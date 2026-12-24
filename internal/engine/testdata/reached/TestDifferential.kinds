@@ -2090,91 +2090,220 @@
 48	reached: values: the first row fails: UNIQUE constraint failed
 21	reached: values: the first row fails: evaluation error
 6	reached: values: the first row fails: string or blob too big
+
+# Primary keys of several columns, of the profile keys: a third of what it reaches.
+3	reached: keys: advice followed: add the rest of the key to the ORDER BY
+3	reached: keys: advice followed: create an index
+1	reached: keys: advice followed: order by the whole key
+4	reached: keys: advice followed: write the tables in the other order
+16	reached: keys: delete that changes no row
+19	reached: keys: delete that changes rows
+3	reached: keys: groups that a key gives
+3	reached: keys: groups that are sorted
+5	reached: keys: inner join in delivered order
+2	reached: keys: inner join in delivered order backward
+1	reached: keys: inner join in delivered order with LIMIT
+16	reached: keys: inner join in sorted order
+1	reached: keys: inner join that is empty before it reads
+7	reached: keys: inner join that looks up by 1 of 2 columns of the key
+11	reached: keys: inner join that looks up by 1 of 2 columns of the key and a range
+4	reached: keys: inner join that looks up by 1 of 3 columns of the key
+2	reached: keys: inner join that looks up by 1 of 3 columns of the key and a range
+3	reached: keys: inner join that looks up by 2 of 3 columns of the key
+2	reached: keys: inner join that looks up by 2 of 3 columns of the key and a range
+12	reached: keys: inner join that looks up by a key of one column
+4	reached: keys: inner join that looks up by an index
+19	reached: keys: inner join that looks up by every column of the key
+10	reached: keys: inner join with GROUP BY
+8	reached: keys: inner join with an aggregate
+9	reached: keys: inner join with rows
+13	reached: keys: inner join without a row
+4	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key
+5	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+3	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key
+1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
+4	reached: keys: inner join: several matches of one row by an index
+17	reached: keys: insert that changes rows
+4	reached: keys: insert that fails: NOT NULL constraint failed
+14	reached: keys: insert that fails: UNIQUE constraint failed
+4	reached: keys: join of 3 tables in delivered order
+1	reached: keys: join of 3 tables in delivered order backward
+1	reached: keys: join of 3 tables in delivered order with LIMIT
+6	reached: keys: join of 3 tables in sorted order
+1	reached: keys: join of 3 tables in sorted order with LIMIT
+2	reached: keys: join of 3 tables that is empty before it reads
+14	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key
+18	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key
+2	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+1	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key
+4	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+11	reached: keys: join of 3 tables that looks up by a key of one column
+30	reached: keys: join of 3 tables that looks up by every column of the key
+4	reached: keys: join of 3 tables with GROUP BY
+6	reached: keys: join of 3 tables with an aggregate
+6	reached: keys: join of 3 tables with rows
+11	reached: keys: join of 3 tables without a row
+17	reached: keys: join of 3 tables: earlier rows without a match
+7	reached: keys: left join in delivered order
+3	reached: keys: left join in sorted order
+1	reached: keys: left join in sorted order with LIMIT
+1	reached: keys: left join that is empty before it reads
+5	reached: keys: left join that looks up by 1 of 2 columns of the key
+4	reached: keys: left join that looks up by 1 of 2 columns of the key and a range
+1	reached: keys: left join that looks up by 1 of 3 columns of the key
+2	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
+1	reached: keys: left join that looks up by 2 of 3 columns of the key
+1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
+5	reached: keys: left join that looks up by a key of one column
+10	reached: keys: left join that looks up by every column of the key
+2	reached: keys: left join with GROUP BY
+6	reached: keys: left join with an aggregate
+5	reached: keys: left join with rows
+1	reached: keys: left join without a row
+3	reached: keys: left join: several matches of one row by 1 of 2 columns of the key
+1	reached: keys: left join: several matches of one row by 1 of 2 columns of the key and a range
+17	reached: keys: left row without a match
+3	reached: keys: refused by the rules: LIMIT under an ORDER BY that can tie
+1	reached: keys: refused by the rules: LIMIT without ORDER BY
+7	reached: keys: refused by the rules: join without a lookup
+3	reached: keys: refused: add the rest of the key to the ORDER BY
+3	reached: keys: refused: create an index
+3	reached: keys: refused: leave ASC out of a PRIMARY KEY
+3	reached: keys: refused: leave DESC out of a PRIMARY KEY
+6	reached: keys: refused: name a column of a PRIMARY KEY once
+1	reached: keys: refused: order by the whole key
+3	reached: keys: refused: write ON CONFLICT in the INSERT
+5	reached: keys: refused: write one PRIMARY KEY
+3	reached: keys: refused: write the tables in the other order
+17	reached: keys: select by 1 of 2 columns of the key
+11	reached: keys: select by 1 of 2 columns of the key and a range
+14	reached: keys: select by 1 of 3 columns of the key
+6	reached: keys: select by 1 of 3 columns of the key and a range
+3	reached: keys: select by 2 of 3 columns of the key
+8	reached: keys: select by 2 of 3 columns of the key and a range
+9	reached: keys: select by a range of the first column of the key
+8	reached: keys: select by an index
+1	reached: keys: select by an index and a range
+24	reached: keys: select by every column of the key
+56	reached: keys: select by every row
+21	reached: keys: select in delivered order
+8	reached: keys: select in delivered order backward
+2	reached: keys: select in delivered order backward with LIMIT
+9	reached: keys: select in delivered order with LIMIT
+15	reached: keys: select in sorted order
+1	reached: keys: select in sorted order with LIMIT
+6	reached: keys: select that fails: s4ql: division by zero
+6	reached: keys: select that is empty before it reads
+12	reached: keys: select with GROUP BY
+17	reached: keys: select with an aggregate
+38	reached: keys: select with rows
+4	reached: keys: select with rows before its error
+30	reached: keys: select without a row
+9	reached: keys: update of 1 of 2 columns of the key that changes no row
+5	reached: keys: update of 1 of 2 columns of the key that changes rows
+1	reached: keys: update of 1 of 2 columns of the key that fails: NOT NULL constraint failed
+8	reached: keys: update of 1 of 2 columns of the key that fails: UNIQUE constraint failed
+5	reached: keys: update of 1 of 3 columns of the key that changes no row
+4	reached: keys: update of 1 of 3 columns of the key that changes rows
+3	reached: keys: update of 1 of 3 columns of the key that fails: UNIQUE constraint failed
+2	reached: keys: update of 2 of 2 columns of the key that changes no row
+1	reached: keys: update of 2 of 2 columns of the key that changes rows
+2	reached: keys: update of 2 of 2 columns of the key that fails: UNIQUE constraint failed
+2	reached: keys: update of 3 of 3 columns of the key that changes no row
+1	reached: keys: update of 3 of 3 columns of the key that fails: UNIQUE constraint failed
+10	reached: keys: update of other columns than those of the key that changes no row
+26	reached: keys: update of other columns than those of the key that changes rows
+456	reached: keys: upsert that changes no row
+759	reached: keys: upsert that changes rows
+21	reached: keys: upsert that fails: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+10	reached: keys: upsert that fails: NOT NULL constraint failed
 # ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
-29	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
-15	addcolumn 1/1: Cannot add a PRIMARY KEY column
-36	addcolumn 1/1: Cannot add a column with non-constant default
-58	addcolumn duplicate column name
-293	addcolumn ok
-7	reached: addcolumn: advice followed: add the column without UNIQUE
-6	reached: addcolumn: advice followed: put the comment after a semicolon
-10	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
-4	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
-12	reached: addcolumn: column with DEFAULT NULL, on a table with rows: added
-2	reached: addcolumn: column with DEFAULT NULL, on a table without rows: added
-9	reached: addcolumn: column with a default of a column, on a table with rows: default value is not constant
-2	reached: addcolumn: column with a default of a column, on a table without rows: default value is not constant
-8	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
+28	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
+18	addcolumn 1/1: Cannot add a PRIMARY KEY column
+35	addcolumn 1/1: Cannot add a column with non-constant default
+70	addcolumn duplicate column name
+299	addcolumn ok
+6	reached: addcolumn: advice followed: add the column without UNIQUE
+7	reached: addcolumn: advice followed: put the comment after a semicolon
+8	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: duplicate column name
+1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
+6	reached: addcolumn: column with DEFAULT NULL, on a table with rows: added
+3	reached: addcolumn: column with DEFAULT NULL, on a table without rows: added
+1	reached: addcolumn: column with DEFAULT NULL, on a table without rows: duplicate column name
+12	reached: addcolumn: column with a default of a column, on a table with rows: default value is not constant
+4	reached: addcolumn: column with a default of a column, on a table without rows: default value is not constant
+5	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
 3	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
 2	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
-7	reached: addcolumn: column with a default of blob, on a table with rows: added
-3	reached: addcolumn: column with a default of blob, on a table without rows: added
+8	reached: addcolumn: column with a default of blob, on a table with rows: added
+2	reached: addcolumn: column with a default of blob, on a table without rows: added
 1	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
 22	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
-4	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: duplicate column name
-1	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
-10	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
-4	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
-20	reached: addcolumn: column with a default of integer, on a table with rows: added
-2	reached: addcolumn: column with a default of integer, on a table with rows: duplicate column name
-1	reached: addcolumn: column with a default of integer, on a table without rows: Cannot add a PRIMARY KEY column
+1	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: duplicate column name
+11	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
+12	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
+18	reached: addcolumn: column with a default of integer, on a table with rows: added
+3	reached: addcolumn: column with a default of integer, on a table with rows: duplicate column name
 7	reached: addcolumn: column with a default of integer, on a table without rows: added
-6	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: added
+1	reached: addcolumn: column with a default of integer, on a table without rows: duplicate column name
+8	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: added
 1	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: duplicate column name
-2	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: added
-2	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
-1	reached: addcolumn: column with a default of real, on a table with rows: Cannot add a PRIMARY KEY column
+3	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: added
+4	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
 7	reached: addcolumn: column with a default of real, on a table with rows: added
 2	reached: addcolumn: column with a default of real, on a table without rows: added
-1	reached: addcolumn: column with a default of real, on a table without rows: duplicate column name
-1	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
-24	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: added
+2	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+16	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: added
 1	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: duplicate column name
 10	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: added
-8	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
+5	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
 1	reached: addcolumn: column with a default of text, on a table with rows: Cannot add a PRIMARY KEY column
-15	reached: addcolumn: column with a default of text, on a table with rows: added
-1	reached: addcolumn: column with a default of text, on a table with rows: duplicate column name
-7	reached: addcolumn: column with a default of text, on a table without rows: added
-19	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a column with non-constant default
-1	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: duplicate column name
-19	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: added
-2	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: duplicate column name
-17	reached: addcolumn: column with an expression for a default, on a table with rows: Cannot add a column with non-constant default
-1	reached: addcolumn: column with an expression for a default, on a table with rows: duplicate column name
-15	reached: addcolumn: column with an expression for a default, on a table without rows: added
-3	reached: addcolumn: column with an expression for a default, on a table without rows: duplicate column name
-19	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
-1	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
-3	reached: addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
-14	reached: addcolumn: column without a default and NOT NULL, on a table without rows: added
+22	reached: addcolumn: column with a default of text, on a table with rows: added
+1	reached: addcolumn: column with a default of text, on a table without rows: Cannot add a PRIMARY KEY column
+6	reached: addcolumn: column with a default of text, on a table without rows: added
+1	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+15	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a column with non-constant default
+2	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: duplicate column name
+17	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: added
+3	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: duplicate column name
+19	reached: addcolumn: column with an expression for a default, on a table with rows: Cannot add a column with non-constant default
+2	reached: addcolumn: column with an expression for a default, on a table with rows: duplicate column name
+17	reached: addcolumn: column with an expression for a default, on a table without rows: added
+4	reached: addcolumn: column with an expression for a default, on a table without rows: duplicate column name
+20	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+2	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+2	reached: addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
+21	reached: addcolumn: column without a default and NOT NULL, on a table without rows: added
 3	reached: addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
-1	reached: addcolumn: column without a default, on a table with rows: Cannot add a PRIMARY KEY column
-52	reached: addcolumn: column without a default, on a table with rows: added
-5	reached: addcolumn: column without a default, on a table with rows: duplicate column name
-15	reached: addcolumn: column without a default, on a table without rows: added
+2	reached: addcolumn: column without a default, on a table with rows: Cannot add a PRIMARY KEY column
+50	reached: addcolumn: column without a default, on a table with rows: added
+10	reached: addcolumn: column without a default, on a table with rows: duplicate column name
+26	reached: addcolumn: column without a default, on a table without rows: added
 2	reached: addcolumn: column without a default, on a table without rows: duplicate column name
-4	reached: addcolumn: createindex that names an added column: no such column
+5	reached: addcolumn: createindex that names an added column: no such column
 28	reached: addcolumn: createindex that names an added column: ok
-8	reached: addcolumn: delete that names an added column: no such column
-45	reached: addcolumn: delete that names an added column: ok
-18	reached: addcolumn: insert that names an added column: NOT NULL constraint failed
-7	reached: addcolumn: insert that names an added column: UNIQUE constraint failed
-20	reached: addcolumn: insert that names an added column: has no column named
-11	reached: addcolumn: insert that names an added column: no such column
-82	reached: addcolumn: insert that names an added column: ok
-14	reached: addcolumn: insert that names an added column: values were supplied
+11	reached: addcolumn: delete that names an added column: no such column
+41	reached: addcolumn: delete that names an added column: ok
+21	reached: addcolumn: insert that names an added column: NOT NULL constraint failed
+5	reached: addcolumn: insert that names an added column: UNIQUE constraint failed
+27	reached: addcolumn: insert that names an added column: has no column named
+14	reached: addcolumn: insert that names an added column: no such column
+1	reached: addcolumn: insert that names an added column: not supported
+71	reached: addcolumn: insert that names an added column: ok
+13	reached: addcolumn: insert that names an added column: values were supplied
 9	reached: addcolumn: refused: add the column without UNIQUE
-5	reached: addcolumn: refused: check the values in the application
-10	reached: addcolumn: refused: drop no constraint
+10	reached: addcolumn: refused: check the values in the application
+8	reached: addcolumn: refused: drop no constraint
 8	reached: addcolumn: refused: make the table under the new name
-9	reached: addcolumn: refused: make the table with NOT NULL
-6	reached: addcolumn: refused: make the table with the new name of the column
-12	reached: addcolumn: refused: make the table without NOT NULL
-4	reached: addcolumn: refused: make the table without the column
-9	reached: addcolumn: refused: put the comment after a semicolon
-18	reached: addcolumn: select that names an added column: no such column
-93	reached: addcolumn: select that names an added column: ok
-1	reached: addcolumn: update that names an added column: NOT NULL constraint failed
-22	reached: addcolumn: update that names an added column: no such column
-96	reached: addcolumn: update that names an added column: ok
+5	reached: addcolumn: refused: make the table with NOT NULL
+4	reached: addcolumn: refused: make the table with the new name of the column
+10	reached: addcolumn: refused: make the table without NOT NULL
+9	reached: addcolumn: refused: make the table without the column
+12	reached: addcolumn: refused: put the comment after a semicolon
+14	reached: addcolumn: select that names an added column: no such column
+90	reached: addcolumn: select that names an added column: ok
+30	reached: addcolumn: update that names an added column: no such column
+85	reached: addcolumn: update that names an added column: ok

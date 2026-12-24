@@ -71,7 +71,7 @@ func (p *pair) walkRows(src string, s *stmt.Insert, args []any, o runner, stop f
 	is.NotError(tb, err)
 	_, columns := p.columnsIn(o, s.Table.Value)
 	query := p.joinQuery(o)
-	w, err := stmttest.WalkInsert(rows, upsertKey(columns), func(src string, args []any) ([]string, int64, string) {
+	w, err := stmttest.WalkInsert(rows, stmttest.KeyNames(columns), func(src string, args []any) ([]string, int64, string) {
 		first, _ := stmttest.Unserved(firstStatement(src))
 		given, err := query(first, args)
 		if err != nil {

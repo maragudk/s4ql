@@ -275,7 +275,7 @@ func chooseAccess(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, conditio
 	if point := pointOf(t, conditions); point != nil {
 		return o.sort(t, access{point: point}), nil
 	}
-	best, err := fit(t, "", primaryKey(t), conditions, b)
+	best, err := fit(t, "", b.keyOf(t), conditions, b)
 	if err != nil {
 		return access{}, err
 	}

@@ -342,8 +342,8 @@ func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex,
 		p.By = append(p.By, IndexKeyColumn{Position: pos, Descending: o.Descending})
 	}
 	p.HasPrimary = true
-	for i, c := range cols {
-		if c.PrimaryKey && !slices.ContainsFunc(p.By, func(b IndexKeyColumn) bool { return i == b.Position }) {
+	for _, i := range KeyOf(cols) {
+		if !slices.ContainsFunc(p.By, func(b IndexKeyColumn) bool { return i == b.Position }) {
 			p.HasPrimary = false
 		}
 	}

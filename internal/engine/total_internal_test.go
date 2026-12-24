@@ -47,7 +47,7 @@ func TestTotalOrder(t *testing.T) {
 			{name: "a composite key", ct: table("t", 1, 3), by: by(3, ^1)},
 			{name: "a composite key beside another column", ct: table("t", 1, 3), by: by(1, 0, ^3)},
 		} {
-			is.NotError(t, totalOrder(test.ct, test.by, limit), test.name)
+			is.NotError(t, totalOrder(&scan{table: test.ct}, test.by, limit, nil), test.name)
 		}
 	})
 
@@ -65,19 +65,21 @@ func TestTotalOrder(t *testing.T) {
 			{name: "every other column", ct: table("u", 2), by: by(0, ^1, 3),
 				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of u to the ORDER BY, such as its primary key c (at offset 42)"},
 			{name: "some columns of a composite key", ct: table("t", 1, 3), by: by(1, 2),
-				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key (b, d) (at offset 42)"},
+				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add d to the ORDER BY, so that it holds the primary key b, d of t (at offset 42)"},
+			{name: "no column of a composite key", ct: table("t", 1, 3), by: by(2, 0),
+				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key b, d (at offset 42)"},
 			{name: "no ORDER BY of a composite key", ct: table("t", 1, 3), by: nil,
-				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key (b, d) (at offset 42)"},
+				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key b, d (at offset 42)"},
 		} {
-			err := totalOrder(test.ct, test.by, limit)
+			err := totalOrder(&scan{table: test.ct}, test.by, limit, nil)
 			is.Error(t, stmt.ErrNotSupported, err, test.name)
 			is.Equal(t, test.want, err.Error(), test.name)
 		}
 	})
 
 	t.Run("should take any order and none without a LIMIT", func(t *testing.T) {
-		is.NotError(t, totalOrder(table("t", 0), nil, nil))
-		is.NotError(t, totalOrder(table("t", 0), by(1), nil))
+		is.NotError(t, totalOrder(&scan{table: table("t", 0)}, nil, nil, nil))
+		is.NotError(t, totalOrder(&scan{table: table("t", 0)}, by(1), nil, nil))
 	})
 
 	t.Run("should refuse the first subquery whose LIMIT is not under a total order, in the order of the text, once the names are looked up", func(t *testing.T) {

@@ -81,7 +81,7 @@ func TestWalkInsert(t *testing.T) {
 				is.NotError(t, err)
 				return given, changes, ""
 			}
-			w, err := stmttest.WalkInsert(insertRows(t, test.src), "k", run, test.stop)
+			w, err := stmttest.WalkInsert(insertRows(t, test.src), []string{"k"}, run, test.stop)
 			is.NotError(t, err)
 			is.Equal(t, test.rows, strings.Join(w.Rows, " "))
 			w.Rows = nil

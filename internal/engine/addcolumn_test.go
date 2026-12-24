@@ -293,6 +293,21 @@ func TestEngine_addColumn(t *testing.T) {
 		is.Equal(t, before, d.i.state())
 	})
 
+	t.Run("should add columns to a table whose key is of several columns, before the key in SQLite's text of the table", func(t *testing.T) {
+		d := newDuo(t, 0, "create table p (a int, b text, c int, primary key (b, a)) strict, without rowid", "create index pi on p (c)", "insert into p values (1, 'x', 5), (2, 'x', 6), (1, 'y', null)")
+		d.run("alter table p add n int not null default 7").ok()
+		d.run("alter table p add d int primary key").is("1/1: Cannot add a PRIMARY KEY column")
+		d.run("alter table p add s text").ok()
+		d.run("insert into p values (3, 'x', 8, 9, 'new')").ok()
+		d.run("insert into p (b, a, n) values ('x', 2, 1) on conflict (a, b) do update set n = excluded.n + n returning *").ok()
+		d.run("select * from p where b = 'x' and n > 7 order by a desc").ok()
+		for _, empty := range []bool{false, true} {
+			d.same()
+			d.i.restart(empty, engine.Options{})
+			d.same()
+		}
+	})
+
 	t.Run("should add columns in one text of several statements", func(t *testing.T) {
 		d := newDuo(t, 0, addSetup...)
 		src := "alter table t add c int not null default 1; -- one\nalter table t add d text; update t set d = 'd' where k = 2; insert into t values (9, 9, '9', 9, '9')"

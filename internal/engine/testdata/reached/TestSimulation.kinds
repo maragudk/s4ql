@@ -1355,148 +1355,262 @@
 62	values: the first row fails: NOT NULL constraint failed
 75	values: the first row fails: UNIQUE constraint failed
 27	values: the first row fails: evaluation error
+
+# Primary keys of several columns, of the profile keys: a third of what it reaches.
+5	keys: advice followed: add the rest of the key to the ORDER BY
+2	keys: advice followed: create an index
+3	keys: advice followed: order by the whole key
+4	keys: advice followed: write the tables in the other order
+2	keys: groups that a key gives
+3	keys: groups that are sorted
+11	keys: inner join in delivered order
+6	keys: inner join in delivered order backward
+2	keys: inner join in delivered order with LIMIT
+16	keys: inner join in sorted order
+2	keys: inner join in sorted order with LIMIT
+2	keys: inner join that is empty before it reads
+17	keys: inner join that looks up by 1 of 2 columns of the key
+18	keys: inner join that looks up by 1 of 2 columns of the key and a range
+7	keys: inner join that looks up by 1 of 3 columns of the key
+5	keys: inner join that looks up by 1 of 3 columns of the key and a range
+4	keys: inner join that looks up by 2 of 3 columns of the key
+3	keys: inner join that looks up by 2 of 3 columns of the key and a range
+19	keys: inner join that looks up by a key of one column
+2	keys: inner join that looks up by an index
+34	keys: inner join that looks up by every column of the key
+15	keys: inner join with GROUP BY
+13	keys: inner join with an aggregate
+16	keys: inner join with rows
+29	keys: inner join without a row
+8	keys: inner join: several matches of one row by 1 of 2 columns of the key
+4	keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+6	keys: inner join: several matches of one row by 1 of 3 columns of the key
+2	keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+2	keys: inner join: several matches of one row by an index
+3	keys: join of 3 tables in delivered order
+3	keys: join of 3 tables in delivered order backward
+8	keys: join of 3 tables in sorted order
+1	keys: join of 3 tables in sorted order with LIMIT
+1	keys: join of 3 tables that is empty before it reads
+26	keys: join of 3 tables that looks up by 1 of 2 columns of the key
+28	keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	keys: join of 3 tables that looks up by 1 of 3 columns of the key
+8	keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+5	keys: join of 3 tables that looks up by 2 of 3 columns of the key
+3	keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+19	keys: join of 3 tables that looks up by a key of one column
+43	keys: join of 3 tables that looks up by every column of the key
+12	keys: join of 3 tables with GROUP BY
+7	keys: join of 3 tables with an aggregate
+7	keys: join of 3 tables with rows
+24	keys: join of 3 tables without a row
+27	keys: join of 3 tables: earlier rows without a match
+10	keys: left join in delivered order
+4	keys: left join in delivered order backward
+1	keys: left join in delivered order with LIMIT
+4	keys: left join in sorted order
+2	keys: left join in sorted order with LIMIT
+1	keys: left join that is empty before it reads
+7	keys: left join that looks up by 1 of 2 columns of the key
+10	keys: left join that looks up by 1 of 2 columns of the key and a range
+2	keys: left join that looks up by 1 of 3 columns of the key
+2	keys: left join that looks up by 1 of 3 columns of the key and a range
+2	keys: left join that looks up by 2 of 3 columns of the key
+1	keys: left join that looks up by 2 of 3 columns of the key and a range
+7	keys: left join that looks up by a key of one column
+18	keys: left join that looks up by every column of the key
+6	keys: left join with GROUP BY
+7	keys: left join with an aggregate
+6	keys: left join with rows
+7	keys: left join without a row
+5	keys: left join: several matches of one row by 1 of 2 columns of the key
+3	keys: left join: several matches of one row by 1 of 2 columns of the key and a range
+1	keys: left join: several matches of one row by 1 of 3 columns of the key
+29	keys: left row without a match
+7	keys: refused by the rules: LIMIT under an ORDER BY that can tie
+5	keys: refused by the rules: LIMIT without ORDER BY
+13	keys: refused by the rules: join without a lookup
+7	keys: refused: add the rest of the key to the ORDER BY
+5	keys: refused: create an index
+14	keys: refused: leave ASC out of a PRIMARY KEY
+15	keys: refused: leave DESC out of a PRIMARY KEY
+11	keys: refused: name a column of a PRIMARY KEY once
+5	keys: refused: order by the whole key
+16	keys: refused: write ON CONFLICT in the INSERT
+21	keys: refused: write one PRIMARY KEY
+5	keys: refused: write the tables in the other order
+34	keys: select by 1 of 2 columns of the key
+27	keys: select by 1 of 2 columns of the key and a range
+12	keys: select by 1 of 3 columns of the key
+9	keys: select by 1 of 3 columns of the key and a range
+6	keys: select by 2 of 3 columns of the key
+10	keys: select by 2 of 3 columns of the key and a range
+14	keys: select by a range of the first column of the key
+7	keys: select by an index
+2	keys: select by an index and a range
+53	keys: select by every column of the key
+122	keys: select by every row
+3	keys: select by no row
+27	keys: select in delivered order
+10	keys: select in delivered order backward
+3	keys: select in delivered order backward with LIMIT
+11	keys: select in delivered order with LIMIT
+21	keys: select in sorted order
+6	keys: select in sorted order with LIMIT
+7	keys: select that fails: s4ql: division by zero
+14	keys: select that is empty before it reads
+19	keys: select with GROUP BY
+28	keys: select with an aggregate
+71	keys: select with rows
+5	keys: select with rows before its error
+98	keys: select without a row
 # ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
 8	addcolumn: advice followed: add the column without UNIQUE
-8	addcolumn: advice followed: give the column a constant default
-10	addcolumn: advice followed: put the comment after a semicolon
-6	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
-2	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
+10	addcolumn: advice followed: give the column a constant default
+9	addcolumn: advice followed: put the comment after a semicolon
+10	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
 3	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: duplicate column name
+1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 12	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
 3	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: attempt to write a readonly database
-5	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
-7	addcolumn: column with DEFAULT NULL and NOT NULL, on no table: no such table
-6	addcolumn: column with DEFAULT NULL, on a table with rows: added
-2	addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
-4	addcolumn: column with DEFAULT NULL, on a table with rows: duplicate column name
-1	addcolumn: column with DEFAULT NULL, on a table without rows: Cannot add a PRIMARY KEY column
-9	addcolumn: column with DEFAULT NULL, on a table without rows: added
+6	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
+6	addcolumn: column with DEFAULT NULL and NOT NULL, on no table: no such table
+5	addcolumn: column with DEFAULT NULL, on a table with rows: added
+1	addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
+2	addcolumn: column with DEFAULT NULL, on a table with rows: duplicate column name
+12	addcolumn: column with DEFAULT NULL, on a table without rows: added
 3	addcolumn: column with DEFAULT NULL, on a table without rows: attempt to write a readonly database
 7	addcolumn: column with DEFAULT NULL, on a table without rows: duplicate column name
-10	addcolumn: column with DEFAULT NULL, on no table: no such table
-7	addcolumn: column with a default of a column, on a table with rows: default value is not constant
-13	addcolumn: column with a default of a column, on a table without rows: default value is not constant
-6	addcolumn: column with a default of a column, on a table without rows: duplicate column name
-8	addcolumn: column with a default of a column, on no table: no such table
-5	addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
-2	addcolumn: column with a default of blob and NOT NULL, on a table with rows: duplicate column name
-9	addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
-4	addcolumn: column with a default of blob and NOT NULL, on a table without rows: attempt to write a readonly database
-5	addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
-9	addcolumn: column with a default of blob and NOT NULL, on no table: no such table
+6	addcolumn: column with DEFAULT NULL, on no table: no such table
+9	addcolumn: column with a default of a column, on a table with rows: default value is not constant
+3	addcolumn: column with a default of a column, on a table with rows: duplicate column name
+18	addcolumn: column with a default of a column, on a table without rows: default value is not constant
+7	addcolumn: column with a default of a column, on a table without rows: duplicate column name
+7	addcolumn: column with a default of a column, on no table: no such table
+6	addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
+2	addcolumn: column with a default of blob and NOT NULL, on a table with rows: attempt to write a readonly database
+6	addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
+3	addcolumn: column with a default of blob and NOT NULL, on a table without rows: attempt to write a readonly database
+8	addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
+5	addcolumn: column with a default of blob and NOT NULL, on no table: no such table
 6	addcolumn: column with a default of blob, on a table with rows: added
-8	addcolumn: column with a default of blob, on a table without rows: added
-3	addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
+2	addcolumn: column with a default of blob, on a table with rows: attempt to write a readonly database
+1	addcolumn: column with a default of blob, on a table with rows: duplicate column name
+1	addcolumn: column with a default of blob, on a table without rows: Cannot add a PRIMARY KEY column
+9	addcolumn: column with a default of blob, on a table without rows: added
+2	addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
 4	addcolumn: column with a default of blob, on a table without rows: duplicate column name
 6	addcolumn: column with a default of blob, on no table: no such table
-62	addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
-5	addcolumn: column with a default of integer and NOT NULL, on a table with rows: attempt to write a readonly database
-10	addcolumn: column with a default of integer and NOT NULL, on a table with rows: duplicate column name
-1	addcolumn: column with a default of integer and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
-21	addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
-5	addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
-38	addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
-25	addcolumn: column with a default of integer and NOT NULL, on no table: no such table
-17	addcolumn: column with a default of integer, on a table with rows: added
-2	addcolumn: column with a default of integer, on a table with rows: attempt to write a readonly database
-10	addcolumn: column with a default of integer, on a table with rows: duplicate column name
-30	addcolumn: column with a default of integer, on a table without rows: added
+63	addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
+4	addcolumn: column with a default of integer and NOT NULL, on a table with rows: attempt to write a readonly database
+8	addcolumn: column with a default of integer and NOT NULL, on a table with rows: duplicate column name
+29	addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
+10	addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
+37	addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
+20	addcolumn: column with a default of integer and NOT NULL, on no table: no such table
+1	addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
+19	addcolumn: column with a default of integer, on a table with rows: added
+5	addcolumn: column with a default of integer, on a table with rows: attempt to write a readonly database
+8	addcolumn: column with a default of integer, on a table with rows: duplicate column name
+1	addcolumn: column with a default of integer, on a table without rows: Cannot add a PRIMARY KEY column
+24	addcolumn: column with a default of integer, on a table without rows: added
 7	addcolumn: column with a default of integer, on a table without rows: attempt to write a readonly database
-15	addcolumn: column with a default of integer, on a table without rows: duplicate column name
-19	addcolumn: column with a default of integer, on no table: no such table
-5	addcolumn: column with a default of real and NOT NULL, on a table with rows: added
+20	addcolumn: column with a default of integer, on a table without rows: duplicate column name
+12	addcolumn: column with a default of integer, on no table: no such table
+8	addcolumn: column with a default of real and NOT NULL, on a table with rows: added
 3	addcolumn: column with a default of real and NOT NULL, on a table with rows: attempt to write a readonly database
 2	addcolumn: column with a default of real and NOT NULL, on a table with rows: duplicate column name
-10	addcolumn: column with a default of real and NOT NULL, on a table without rows: added
-3	addcolumn: column with a default of real and NOT NULL, on a table without rows: attempt to write a readonly database
+11	addcolumn: column with a default of real and NOT NULL, on a table without rows: added
+2	addcolumn: column with a default of real and NOT NULL, on a table without rows: attempt to write a readonly database
 7	addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
-8	addcolumn: column with a default of real and NOT NULL, on no table: no such table
-3	addcolumn: column with a default of real, on a table with rows: added
+7	addcolumn: column with a default of real and NOT NULL, on no table: no such table
+4	addcolumn: column with a default of real, on a table with rows: added
+1	addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
 2	addcolumn: column with a default of real, on a table with rows: duplicate column name
-10	addcolumn: column with a default of real, on a table without rows: added
-1	addcolumn: column with a default of real, on a table without rows: attempt to write a readonly database
-6	addcolumn: column with a default of real, on a table without rows: duplicate column name
+7	addcolumn: column with a default of real, on a table without rows: added
+3	addcolumn: column with a default of real, on a table without rows: attempt to write a readonly database
+8	addcolumn: column with a default of real, on a table without rows: duplicate column name
 6	addcolumn: column with a default of real, on no table: no such table
-23	addcolumn: column with a default of text and NOT NULL, on a table with rows: added
-3	addcolumn: column with a default of text and NOT NULL, on a table with rows: attempt to write a readonly database
-7	addcolumn: column with a default of text and NOT NULL, on a table with rows: duplicate column name
+22	addcolumn: column with a default of text and NOT NULL, on a table with rows: added
+4	addcolumn: column with a default of text and NOT NULL, on a table with rows: attempt to write a readonly database
+8	addcolumn: column with a default of text and NOT NULL, on a table with rows: duplicate column name
 25	addcolumn: column with a default of text and NOT NULL, on a table without rows: added
-11	addcolumn: column with a default of text and NOT NULL, on a table without rows: attempt to write a readonly database
-18	addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
-24	addcolumn: column with a default of text and NOT NULL, on no table: no such table
-1	addcolumn: column with a default of text, on a table with rows: Cannot add a PRIMARY KEY column
+8	addcolumn: column with a default of text and NOT NULL, on a table without rows: attempt to write a readonly database
+25	addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
+16	addcolumn: column with a default of text and NOT NULL, on no table: no such table
 17	addcolumn: column with a default of text, on a table with rows: added
-5	addcolumn: column with a default of text, on a table with rows: attempt to write a readonly database
-6	addcolumn: column with a default of text, on a table with rows: duplicate column name
-2	addcolumn: column with a default of text, on a table without rows: Cannot add a PRIMARY KEY column
-23	addcolumn: column with a default of text, on a table without rows: added
-7	addcolumn: column with a default of text, on a table without rows: attempt to write a readonly database
+4	addcolumn: column with a default of text, on a table with rows: attempt to write a readonly database
+5	addcolumn: column with a default of text, on a table with rows: duplicate column name
+27	addcolumn: column with a default of text, on a table without rows: added
+6	addcolumn: column with a default of text, on a table without rows: attempt to write a readonly database
 12	addcolumn: column with a default of text, on a table without rows: duplicate column name
-21	addcolumn: column with a default of text, on no table: no such table
-20	addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a column with non-constant default
-6	addcolumn: column with an expression for a default and NOT NULL, on a table with rows: attempt to write a readonly database
+10	addcolumn: column with a default of text, on no table: no such table
+2	addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+18	addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a column with non-constant default
+5	addcolumn: column with an expression for a default and NOT NULL, on a table with rows: attempt to write a readonly database
 7	addcolumn: column with an expression for a default and NOT NULL, on a table with rows: duplicate column name
 1	addcolumn: column with an expression for a default and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
-41	addcolumn: column with an expression for a default and NOT NULL, on a table without rows: added
-7	addcolumn: column with an expression for a default and NOT NULL, on a table without rows: attempt to write a readonly database
-22	addcolumn: column with an expression for a default and NOT NULL, on a table without rows: duplicate column name
+42	addcolumn: column with an expression for a default and NOT NULL, on a table without rows: added
+11	addcolumn: column with an expression for a default and NOT NULL, on a table without rows: attempt to write a readonly database
+23	addcolumn: column with an expression for a default and NOT NULL, on a table without rows: duplicate column name
 2	addcolumn: column with an expression for a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
-19	addcolumn: column with an expression for a default and NOT NULL, on no table: no such table
-18	addcolumn: column with an expression for a default, on a table with rows: Cannot add a column with non-constant default
-3	addcolumn: column with an expression for a default, on a table with rows: attempt to write a readonly database
-8	addcolumn: column with an expression for a default, on a table with rows: duplicate column name
-3	addcolumn: column with an expression for a default, on a table without rows: Cannot add a PRIMARY KEY column
-26	addcolumn: column with an expression for a default, on a table without rows: added
-7	addcolumn: column with an expression for a default, on a table without rows: attempt to write a readonly database
-20	addcolumn: column with an expression for a default, on a table without rows: duplicate column name
+14	addcolumn: column with an expression for a default and NOT NULL, on no table: no such table
+19	addcolumn: column with an expression for a default, on a table with rows: Cannot add a column with non-constant default
+5	addcolumn: column with an expression for a default, on a table with rows: attempt to write a readonly database
+6	addcolumn: column with an expression for a default, on a table with rows: duplicate column name
+46	addcolumn: column with an expression for a default, on a table without rows: added
+11	addcolumn: column with an expression for a default, on a table without rows: attempt to write a readonly database
+26	addcolumn: column with an expression for a default, on a table without rows: duplicate column name
 1	addcolumn: column with an expression for a default, on a table without rows: refused, since the transaction emptied the table
-24	addcolumn: column with an expression for a default, on no table: no such table
-23	addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
-4	addcolumn: column without a default and NOT NULL, on a table with rows: attempt to write a readonly database
-6	addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
-32	addcolumn: column without a default and NOT NULL, on a table without rows: added
-9	addcolumn: column without a default and NOT NULL, on a table without rows: attempt to write a readonly database
-29	addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
-4	addcolumn: column without a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
-27	addcolumn: column without a default and NOT NULL, on no table: no such table
+23	addcolumn: column with an expression for a default, on no table: no such table
+15	addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+3	addcolumn: column without a default and NOT NULL, on a table with rows: attempt to write a readonly database
+8	addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
+1	addcolumn: column without a default and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
+35	addcolumn: column without a default and NOT NULL, on a table without rows: added
+12	addcolumn: column without a default and NOT NULL, on a table without rows: attempt to write a readonly database
+17	addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
+2	addcolumn: column without a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
+18	addcolumn: column without a default and NOT NULL, on no table: no such table
 2	addcolumn: column without a default, on a table with rows: Cannot add a PRIMARY KEY column
-38	addcolumn: column without a default, on a table with rows: added
-8	addcolumn: column without a default, on a table with rows: attempt to write a readonly database
-20	addcolumn: column without a default, on a table with rows: duplicate column name
+37	addcolumn: column without a default, on a table with rows: added
+5	addcolumn: column without a default, on a table with rows: attempt to write a readonly database
+16	addcolumn: column without a default, on a table with rows: duplicate column name
 2	addcolumn: column without a default, on a table without rows: Cannot add a PRIMARY KEY column
-58	addcolumn: column without a default, on a table without rows: added
-19	addcolumn: column without a default, on a table without rows: attempt to write a readonly database
-40	addcolumn: column without a default, on a table without rows: duplicate column name
-49	addcolumn: column without a default, on no table: no such table
-4	addcolumn: createindex that names an added column: attempt to write a readonly database
-28	addcolumn: createindex that names an added column: no such column
-23	addcolumn: createindex that names an added column: no such table
-49	addcolumn: createindex that names an added column: ok
-11	addcolumn: delete that names an added column: attempt to write a readonly database
-89	addcolumn: delete that names an added column: no such column
+52	addcolumn: column without a default, on a table without rows: added
+16	addcolumn: column without a default, on a table without rows: attempt to write a readonly database
+45	addcolumn: column without a default, on a table without rows: duplicate column name
+33	addcolumn: column without a default, on no table: no such table
+6	addcolumn: createindex that names an added column: attempt to write a readonly database
+32	addcolumn: createindex that names an added column: no such column
+19	addcolumn: createindex that names an added column: no such table
+42	addcolumn: createindex that names an added column: ok
+12	addcolumn: delete that names an added column: attempt to write a readonly database
+84	addcolumn: delete that names an added column: no such column
 34	addcolumn: delete that names an added column: no such table
-68	addcolumn: delete that names an added column: ok
-29	addcolumn: insert that names an added column: NOT NULL constraint failed
+64	addcolumn: delete that names an added column: ok
+32	addcolumn: insert that names an added column: NOT NULL constraint failed
 6	addcolumn: insert that names an added column: UNIQUE constraint failed
-14	addcolumn: insert that names an added column: attempt to write a readonly database
-251	addcolumn: insert that names an added column: has no column named
-36	addcolumn: insert that names an added column: no such column
-106	addcolumn: insert that names an added column: no such table
-61	addcolumn: insert that names an added column: ok
-75	addcolumn: insert that names an added column: values were supplied
-26	addcolumn: refused: add the column without UNIQUE
+15	addcolumn: insert that names an added column: attempt to write a readonly database
+247	addcolumn: insert that names an added column: has no column named
+37	addcolumn: insert that names an added column: no such column
+98	addcolumn: insert that names an added column: no such table
+58	addcolumn: insert that names an added column: ok
+78	addcolumn: insert that names an added column: values were supplied
+21	addcolumn: refused: add the column without UNIQUE
 26	addcolumn: refused: check the values in the application
-28	addcolumn: refused: drop no constraint
-22	addcolumn: refused: make the table under the new name
-25	addcolumn: refused: make the table with NOT NULL
-24	addcolumn: refused: make the table with the new name of the column
-22	addcolumn: refused: make the table without NOT NULL
-22	addcolumn: refused: make the table without the column
-26	addcolumn: refused: put the comment after a semicolon
-157	addcolumn: select that names an added column: no such column
-71	addcolumn: select that names an added column: no such table
-158	addcolumn: select that names an added column: ok
-24	addcolumn: update that names an added column: attempt to write a readonly database
-181	addcolumn: update that names an added column: no such column
-79	addcolumn: update that names an added column: no such table
-112	addcolumn: update that names an added column: ok
+23	addcolumn: refused: drop no constraint
+26	addcolumn: refused: make the table under the new name
+23	addcolumn: refused: make the table with NOT NULL
+22	addcolumn: refused: make the table with the new name of the column
+26	addcolumn: refused: make the table without NOT NULL
+25	addcolumn: refused: make the table without the column
+30	addcolumn: refused: put the comment after a semicolon
+149	addcolumn: select that names an added column: no such column
+63	addcolumn: select that names an added column: no such table
+160	addcolumn: select that names an added column: ok
+30	addcolumn: update that names an added column: attempt to write a readonly database
+180	addcolumn: update that names an added column: no such column
+66	addcolumn: update that names an added column: no such table
+143	addcolumn: update that names an added column: ok

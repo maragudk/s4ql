@@ -1203,146 +1203,295 @@
 29	reached: values: the first row fails: NOT NULL constraint failed
 35	reached: values: the first row fails: UNIQUE constraint failed
 18	reached: values: the first row fails: evaluation error
+
+# Primary keys of several columns, of the profile keys: a third of what it reaches.
+4	reached: keys: advice followed: add the rest of the key to the ORDER BY
+5	reached: keys: advice followed: create an index
+4	reached: keys: advice followed: order by the whole key
+2	reached: keys: advice followed: write the tables in the other order
+17	reached: keys: delete that changes no row
+17	reached: keys: delete that changes rows
+13	reached: keys: delete that fails: attempt to write a readonly database
+2	reached: keys: groups that a key gives
+2	reached: keys: groups that are sorted
+5	reached: keys: inner join in delivered order
+2	reached: keys: inner join in delivered order backward
+2	reached: keys: inner join in delivered order with LIMIT
+11	reached: keys: inner join in sorted order
+2	reached: keys: inner join in sorted order with LIMIT
+2	reached: keys: inner join that is empty before it reads
+11	reached: keys: inner join that looks up by 1 of 2 columns of the key
+15	reached: keys: inner join that looks up by 1 of 2 columns of the key and a range
+3	reached: keys: inner join that looks up by 1 of 3 columns of the key
+3	reached: keys: inner join that looks up by 1 of 3 columns of the key and a range
+3	reached: keys: inner join that looks up by 2 of 3 columns of the key
+3	reached: keys: inner join that looks up by 2 of 3 columns of the key and a range
+13	reached: keys: inner join that looks up by a key of one column
+6	reached: keys: inner join that looks up by an index
+25	reached: keys: inner join that looks up by every column of the key
+10	reached: keys: inner join with GROUP BY
+11	reached: keys: inner join with an aggregate
+11	reached: keys: inner join with rows
+26	reached: keys: inner join without a row
+4	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key
+3	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key
+4	reached: keys: inner join: several matches of one row by an index
+15	reached: keys: insert that changes rows
+3	reached: keys: insert that fails: NOT NULL constraint failed
+11	reached: keys: insert that fails: UNIQUE constraint failed
+7	reached: keys: insert that fails: attempt to write a readonly database
+2	reached: keys: join of 3 tables in delivered order
+2	reached: keys: join of 3 tables in delivered order backward
+1	reached: keys: join of 3 tables in delivered order with LIMIT
+5	reached: keys: join of 3 tables in sorted order
+2	reached: keys: join of 3 tables in sorted order with LIMIT
+1	reached: keys: join of 3 tables that is empty before it reads
+22	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key
+21	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key
+2	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+6	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key
+2	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+16	reached: keys: join of 3 tables that looks up by a key of one column
+33	reached: keys: join of 3 tables that looks up by every column of the key
+6	reached: keys: join of 3 tables with GROUP BY
+4	reached: keys: join of 3 tables with an aggregate
+5	reached: keys: join of 3 tables with rows
+24	reached: keys: join of 3 tables without a row
+17	reached: keys: join of 3 tables: earlier rows without a match
+7	reached: keys: left join in delivered order
+2	reached: keys: left join in delivered order backward
+1	reached: keys: left join in delivered order with LIMIT
+4	reached: keys: left join in sorted order
+2	reached: keys: left join in sorted order with LIMIT
+1	reached: keys: left join that is empty before it reads
+6	reached: keys: left join that looks up by 1 of 2 columns of the key
+4	reached: keys: left join that looks up by 1 of 2 columns of the key and a range
+1	reached: keys: left join that looks up by 1 of 3 columns of the key
+2	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
+1	reached: keys: left join that looks up by 2 of 3 columns of the key
+1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
+7	reached: keys: left join that looks up by a key of one column
+11	reached: keys: left join that looks up by every column of the key
+5	reached: keys: left join with GROUP BY
+4	reached: keys: left join with an aggregate
+5	reached: keys: left join with rows
+2	reached: keys: left join without a row
+3	reached: keys: left join: several matches of one row by 1 of 2 columns of the key
+1	reached: keys: left join: several matches of one row by 1 of 2 columns of the key and a range
+22	reached: keys: left row without a match
+4	reached: keys: refused by the rules: LIMIT under an ORDER BY that can tie
+4	reached: keys: refused by the rules: LIMIT without ORDER BY
+8	reached: keys: refused by the rules: join without a lookup
+4	reached: keys: refused: add the rest of the key to the ORDER BY
+5	reached: keys: refused: create an index
+6	reached: keys: refused: leave ASC out of a PRIMARY KEY
+4	reached: keys: refused: leave DESC out of a PRIMARY KEY
+6	reached: keys: refused: name a column of a PRIMARY KEY once
+4	reached: keys: refused: order by the whole key
+9	reached: keys: refused: write ON CONFLICT in the INSERT
+4	reached: keys: refused: write one PRIMARY KEY
+2	reached: keys: refused: write the tables in the other order
+26	reached: keys: select by 1 of 2 columns of the key
+21	reached: keys: select by 1 of 2 columns of the key and a range
+9	reached: keys: select by 1 of 3 columns of the key
+5	reached: keys: select by 1 of 3 columns of the key and a range
+4	reached: keys: select by 2 of 3 columns of the key
+5	reached: keys: select by 2 of 3 columns of the key and a range
+12	reached: keys: select by a range of the first column of the key
+7	reached: keys: select by an index
+1	reached: keys: select by an index and a range
+41	reached: keys: select by every column of the key
+89	reached: keys: select by every row
+2	reached: keys: select by no row
+104	reached: keys: select in a read-only transaction
+80	reached: keys: select in a write transaction
+97	reached: keys: select in a write transaction after a change of rows
+17	reached: keys: select in delivered order
+10	reached: keys: select in delivered order backward
+3	reached: keys: select in delivered order backward with LIMIT
+13	reached: keys: select in delivered order with LIMIT
+22	reached: keys: select in sorted order
+4	reached: keys: select in sorted order with LIMIT
+6	reached: keys: select that fails: s4ql: division by zero
+7	reached: keys: select that is empty before it reads
+15	reached: keys: select with GROUP BY
+22	reached: keys: select with an aggregate
+51	reached: keys: select with rows
+3	reached: keys: select with rows before its error
+64	reached: keys: select without a row
+11	reached: keys: update of 1 of 2 columns of the key that changes no row
+5	reached: keys: update of 1 of 2 columns of the key that changes rows
+1	reached: keys: update of 1 of 2 columns of the key that fails: NOT NULL constraint failed
+7	reached: keys: update of 1 of 2 columns of the key that fails: UNIQUE constraint failed
+7	reached: keys: update of 1 of 2 columns of the key that fails: attempt to write a readonly database
+8	reached: keys: update of 1 of 3 columns of the key that changes no row
+7	reached: keys: update of 1 of 3 columns of the key that changes rows
+1	reached: keys: update of 1 of 3 columns of the key that fails: UNIQUE constraint failed
+6	reached: keys: update of 1 of 3 columns of the key that fails: attempt to write a readonly database
+4	reached: keys: update of 2 of 2 columns of the key that changes no row
+3	reached: keys: update of 2 of 2 columns of the key that fails: UNIQUE constraint failed
+1	reached: keys: update of 2 of 2 columns of the key that fails: attempt to write a readonly database
+3	reached: keys: update of 3 of 3 columns of the key that changes no row
+1	reached: keys: update of 3 of 3 columns of the key that changes rows
+2	reached: keys: update of 3 of 3 columns of the key that fails: attempt to write a readonly database
+16	reached: keys: update of other columns than those of the key that changes no row
+14	reached: keys: update of other columns than those of the key that changes rows
+8	reached: keys: update of other columns than those of the key that fails: attempt to write a readonly database
+391	reached: keys: upsert that changes no row
+640	reached: keys: upsert that changes rows
+26	reached: keys: upsert that fails: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+11	reached: keys: upsert that fails: NOT NULL constraint failed
+183	reached: keys: upsert that fails: attempt to write a readonly database
 # ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
-19	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
-15	addcolumn 1/1: Cannot add a PRIMARY KEY column
+11	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
+16	addcolumn 1/1: Cannot add a PRIMARY KEY column
 21	addcolumn 1/1: Cannot add a column with non-constant default
-115	addcolumn attempt to write a readonly database
-60	addcolumn duplicate column name
-99	addcolumn no such table
-6	addcolumn not supported
-227	addcolumn ok
+116	addcolumn attempt to write a readonly database
+64	addcolumn duplicate column name
+109	addcolumn no such table
+7	addcolumn not supported
+234	addcolumn ok
 4	reached: addcolumn: advice followed: add the column without UNIQUE
-2	reached: addcolumn: advice followed: give the column a constant default
-3	reached: addcolumn: advice followed: put the comment after a semicolon
-5	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
-1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
-7	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
-2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: attempt to write a readonly database
-1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
-3	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on no table: no such table
-7	reached: addcolumn: column with DEFAULT NULL, on a table with rows: added
-2	reached: addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
+4	reached: addcolumn: advice followed: give the column a constant default
+4	reached: addcolumn: advice followed: put the comment after a semicolon
+2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
+1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: duplicate column name
+4	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
+1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: attempt to write a readonly database
+2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
+4	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on no table: no such table
+6	reached: addcolumn: column with DEFAULT NULL, on a table with rows: added
+1	reached: addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
 3	reached: addcolumn: column with DEFAULT NULL, on a table without rows: added
-1	reached: addcolumn: column with DEFAULT NULL, on a table without rows: attempt to write a readonly database
+3	reached: addcolumn: column with DEFAULT NULL, on a table without rows: attempt to write a readonly database
 1	reached: addcolumn: column with DEFAULT NULL, on a table without rows: duplicate column name
 3	reached: addcolumn: column with DEFAULT NULL, on no table: no such table
-7	reached: addcolumn: column with a default of a column, on a table with rows: default value is not constant
-5	reached: addcolumn: column with a default of a column, on a table without rows: default value is not constant
-3	reached: addcolumn: column with a default of a column, on no table: no such table
-3	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
-2	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: attempt to write a readonly database
+6	reached: addcolumn: column with a default of a column, on a table with rows: default value is not constant
+6	reached: addcolumn: column with a default of a column, on a table without rows: default value is not constant
+1	reached: addcolumn: column with a default of a column, on a table without rows: duplicate column name
+4	reached: addcolumn: column with a default of a column, on no table: no such table
+5	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
+1	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: attempt to write a readonly database
+1	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 4	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
 1	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: attempt to write a readonly database
-3	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
+2	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
 3	reached: addcolumn: column with a default of blob and NOT NULL, on no table: no such table
 3	reached: addcolumn: column with a default of blob, on a table with rows: added
 4	reached: addcolumn: column with a default of blob, on a table without rows: added
-1	reached: addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
-1	reached: addcolumn: column with a default of blob, on no table: no such table
-12	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
-4	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: attempt to write a readonly database
+2	reached: addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
+1	reached: addcolumn: column with a default of blob, on a table without rows: duplicate column name
+3	reached: addcolumn: column with a default of blob, on no table: no such table
+1	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+10	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
+5	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: attempt to write a readonly database
 2	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: duplicate column name
-10	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
-7	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
-8	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
-6	reached: addcolumn: column with a default of integer and NOT NULL, on no table: no such table
-14	reached: addcolumn: column with a default of integer, on a table with rows: added
-4	reached: addcolumn: column with a default of integer, on a table with rows: attempt to write a readonly database
-3	reached: addcolumn: column with a default of integer, on a table with rows: duplicate column name
+1	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
+16	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
+5	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
+5	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
+10	reached: addcolumn: column with a default of integer and NOT NULL, on no table: no such table
+10	reached: addcolumn: column with a default of integer, on a table with rows: added
+3	reached: addcolumn: column with a default of integer, on a table with rows: attempt to write a readonly database
+1	reached: addcolumn: column with a default of integer, on a table with rows: duplicate column name
 1	reached: addcolumn: column with a default of integer, on a table without rows: Cannot add a PRIMARY KEY column
-8	reached: addcolumn: column with a default of integer, on a table without rows: added
-4	reached: addcolumn: column with a default of integer, on a table without rows: attempt to write a readonly database
-3	reached: addcolumn: column with a default of integer, on a table without rows: duplicate column name
+9	reached: addcolumn: column with a default of integer, on a table without rows: added
+5	reached: addcolumn: column with a default of integer, on a table without rows: attempt to write a readonly database
+2	reached: addcolumn: column with a default of integer, on a table without rows: duplicate column name
 9	reached: addcolumn: column with a default of integer, on no table: no such table
-3	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: added
+2	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: added
 2	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: attempt to write a readonly database
+1	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: duplicate column name
 4	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: added
 1	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: attempt to write a readonly database
 2	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
-4	reached: addcolumn: column with a default of real and NOT NULL, on no table: no such table
-5	reached: addcolumn: column with a default of real, on a table with rows: added
-1	reached: addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
-4	reached: addcolumn: column with a default of real, on a table without rows: added
+3	reached: addcolumn: column with a default of real and NOT NULL, on no table: no such table
+3	reached: addcolumn: column with a default of real, on a table with rows: added
+2	reached: addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
+6	reached: addcolumn: column with a default of real, on a table without rows: added
+1	reached: addcolumn: column with a default of real, on a table without rows: attempt to write a readonly database
+1	reached: addcolumn: column with a default of real, on a table without rows: duplicate column name
 2	reached: addcolumn: column with a default of real, on no table: no such table
-11	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: added
+10	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: added
 6	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: attempt to write a readonly database
-13	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: added
-3	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: attempt to write a readonly database
-4	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
-12	reached: addcolumn: column with a default of text and NOT NULL, on no table: no such table
-12	reached: addcolumn: column with a default of text, on a table with rows: added
+10	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: added
+5	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: attempt to write a readonly database
+6	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
+10	reached: addcolumn: column with a default of text and NOT NULL, on no table: no such table
+11	reached: addcolumn: column with a default of text, on a table with rows: added
 4	reached: addcolumn: column with a default of text, on a table with rows: attempt to write a readonly database
-1	reached: addcolumn: column with a default of text, on a table with rows: duplicate column name
-11	reached: addcolumn: column with a default of text, on a table without rows: added
+2	reached: addcolumn: column with a default of text, on a table with rows: duplicate column name
+13	reached: addcolumn: column with a default of text, on a table without rows: added
 5	reached: addcolumn: column with a default of text, on a table without rows: attempt to write a readonly database
 1	reached: addcolumn: column with a default of text, on a table without rows: duplicate column name
-4	reached: addcolumn: column with a default of text, on no table: no such table
+5	reached: addcolumn: column with a default of text, on no table: no such table
 11	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a column with non-constant default
 5	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: attempt to write a readonly database
 2	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: duplicate column name
 14	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: added
-6	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: attempt to write a readonly database
-2	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: duplicate column name
-3	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
-10	reached: addcolumn: column with an expression for a default and NOT NULL, on no table: no such table
+7	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: attempt to write a readonly database
+3	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: duplicate column name
+4	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
+9	reached: addcolumn: column with an expression for a default and NOT NULL, on no table: no such table
 1	reached: addcolumn: column with an expression for a default, on a table with rows: Cannot add a PRIMARY KEY column
-9	reached: addcolumn: column with an expression for a default, on a table with rows: Cannot add a column with non-constant default
-4	reached: addcolumn: column with an expression for a default, on a table with rows: attempt to write a readonly database
-1	reached: addcolumn: column with an expression for a default, on a table without rows: Cannot add a PRIMARY KEY column
-15	reached: addcolumn: column with an expression for a default, on a table without rows: added
-4	reached: addcolumn: column with an expression for a default, on a table without rows: attempt to write a readonly database
-6	reached: addcolumn: column with an expression for a default, on a table without rows: duplicate column name
+10	reached: addcolumn: column with an expression for a default, on a table with rows: Cannot add a column with non-constant default
+7	reached: addcolumn: column with an expression for a default, on a table with rows: attempt to write a readonly database
+1	reached: addcolumn: column with an expression for a default, on a table with rows: duplicate column name
+16	reached: addcolumn: column with an expression for a default, on a table without rows: added
+5	reached: addcolumn: column with an expression for a default, on a table without rows: attempt to write a readonly database
+4	reached: addcolumn: column with an expression for a default, on a table without rows: duplicate column name
 1	reached: addcolumn: column with an expression for a default, on a table without rows: refused, since the transaction emptied the table
-11	reached: addcolumn: column with an expression for a default, on no table: no such table
-13	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
-1	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+8	reached: addcolumn: column with an expression for a default, on no table: no such table
+8	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 5	reached: addcolumn: column without a default and NOT NULL, on a table with rows: attempt to write a readonly database
 1	reached: addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
-11	reached: addcolumn: column without a default and NOT NULL, on a table without rows: added
-7	reached: addcolumn: column without a default and NOT NULL, on a table without rows: attempt to write a readonly database
-2	reached: addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
+15	reached: addcolumn: column without a default and NOT NULL, on a table without rows: added
+4	reached: addcolumn: column without a default and NOT NULL, on a table without rows: attempt to write a readonly database
+4	reached: addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
 1	reached: addcolumn: column without a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
-8	reached: addcolumn: column without a default and NOT NULL, on no table: no such table
-22	reached: addcolumn: column without a default, on a table with rows: added
-12	reached: addcolumn: column without a default, on a table with rows: attempt to write a readonly database
+10	reached: addcolumn: column without a default and NOT NULL, on no table: no such table
+1	reached: addcolumn: column without a default, on a table with rows: Cannot add a PRIMARY KEY column
+26	reached: addcolumn: column without a default, on a table with rows: added
+8	reached: addcolumn: column without a default, on a table with rows: attempt to write a readonly database
 4	reached: addcolumn: column without a default, on a table with rows: duplicate column name
-2	reached: addcolumn: column without a default, on a table without rows: Cannot add a PRIMARY KEY column
-20	reached: addcolumn: column without a default, on a table without rows: added
-12	reached: addcolumn: column without a default, on a table without rows: attempt to write a readonly database
-3	reached: addcolumn: column without a default, on a table without rows: duplicate column name
-15	reached: addcolumn: column without a default, on no table: no such table
-2	reached: addcolumn: createindex that names an added column: attempt to write a readonly database
-14	reached: addcolumn: createindex that names an added column: no such column
+1	reached: addcolumn: column without a default, on a table without rows: Cannot add a PRIMARY KEY column
+23	reached: addcolumn: column without a default, on a table without rows: added
+11	reached: addcolumn: column without a default, on a table without rows: attempt to write a readonly database
+7	reached: addcolumn: column without a default, on a table without rows: duplicate column name
+21	reached: addcolumn: column without a default, on no table: no such table
+3	reached: addcolumn: createindex that names an added column: attempt to write a readonly database
+16	reached: addcolumn: createindex that names an added column: no such column
 7	reached: addcolumn: createindex that names an added column: no such table
-16	reached: addcolumn: createindex that names an added column: ok
-8	reached: addcolumn: delete that names an added column: attempt to write a readonly database
-33	reached: addcolumn: delete that names an added column: no such column
-14	reached: addcolumn: delete that names an added column: no such table
+14	reached: addcolumn: createindex that names an added column: ok
+6	reached: addcolumn: delete that names an added column: attempt to write a readonly database
+31	reached: addcolumn: delete that names an added column: no such column
+10	reached: addcolumn: delete that names an added column: no such table
 25	reached: addcolumn: delete that names an added column: ok
 10	reached: addcolumn: insert that names an added column: NOT NULL constraint failed
-4	reached: addcolumn: insert that names an added column: UNIQUE constraint failed
-18	reached: addcolumn: insert that names an added column: attempt to write a readonly database
-72	reached: addcolumn: insert that names an added column: has no column named
-19	reached: addcolumn: insert that names an added column: no such column
-37	reached: addcolumn: insert that names an added column: no such table
-1	reached: addcolumn: insert that names an added column: not supported
-32	reached: addcolumn: insert that names an added column: ok
+3	reached: addcolumn: insert that names an added column: UNIQUE constraint failed
+15	reached: addcolumn: insert that names an added column: attempt to write a readonly database
+84	reached: addcolumn: insert that names an added column: has no column named
+17	reached: addcolumn: insert that names an added column: no such column
+31	reached: addcolumn: insert that names an added column: no such table
+30	reached: addcolumn: insert that names an added column: ok
 25	reached: addcolumn: insert that names an added column: values were supplied
-11	reached: addcolumn: refused: add the column without UNIQUE
+12	reached: addcolumn: refused: add the column without UNIQUE
 9	reached: addcolumn: refused: check the values in the application
-11	reached: addcolumn: refused: drop no constraint
-7	reached: addcolumn: refused: make the table under the new name
-8	reached: addcolumn: refused: make the table with NOT NULL
-11	reached: addcolumn: refused: make the table with the new name of the column
+12	reached: addcolumn: refused: drop no constraint
+9	reached: addcolumn: refused: make the table under the new name
+12	reached: addcolumn: refused: make the table with NOT NULL
+12	reached: addcolumn: refused: make the table with the new name of the column
 11	reached: addcolumn: refused: make the table without NOT NULL
 8	reached: addcolumn: refused: make the table without the column
 10	reached: addcolumn: refused: put the comment after a semicolon
-62	reached: addcolumn: select that names an added column: no such column
-22	reached: addcolumn: select that names an added column: no such table
-55	reached: addcolumn: select that names an added column: ok
-1	reached: addcolumn: update that names an added column: NOT NULL constraint failed
-17	reached: addcolumn: update that names an added column: attempt to write a readonly database
-68	reached: addcolumn: update that names an added column: no such column
-31	reached: addcolumn: update that names an added column: no such table
+59	reached: addcolumn: select that names an added column: no such column
+21	reached: addcolumn: select that names an added column: no such table
+60	reached: addcolumn: select that names an added column: ok
+14	reached: addcolumn: update that names an added column: attempt to write a readonly database
+72	reached: addcolumn: update that names an added column: no such column
+24	reached: addcolumn: update that names an added column: no such table
 49	reached: addcolumn: update that names an added column: ok

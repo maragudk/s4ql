@@ -88,8 +88,8 @@ func AccessKey(columns []TableColumn, indexes []TableIndex, a Access) ([]IndexKe
 		}
 		key = slices.Clone(indexes[i].Columns)
 	}
-	for position, c := range columns {
-		if c.PrimaryKey && !slices.ContainsFunc(key, func(k IndexKeyColumn) bool { return k.Position == position }) {
+	for _, position := range KeyOf(columns) {
+		if !slices.ContainsFunc(key, func(k IndexKeyColumn) bool { return k.Position == position }) {
 			key = append(key, IndexKeyColumn{Position: position})
 		}
 	}

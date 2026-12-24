@@ -127,6 +127,12 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 			done.annotations++
 			continue
 		}
+		if ur := change.GetUpsertRows(); bugs.replayFirstColumn && ur != nil {
+			// The planted bug.
+			if err := dropByFirstColumn(c, ur); err != nil {
+				return done, err
+			}
+		}
 		if tick != nil {
 			if err := tick(); err != nil {
 				ticked = true

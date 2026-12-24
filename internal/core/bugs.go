@@ -2,7 +2,9 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"slices"
 
 	"maragu.dev/s4ql/internal/core/internal/testonly"
 	"maragu.dev/s4ql/internal/format"
@@ -21,6 +23,9 @@ type bugs struct {
 	leaseKept bool
 	// positionKept retains the last writer position when catching up again.
 	positionKept bool
+	// replayFirstColumn makes the replay take rows with the same first column of their primary key for one
+	// row, so that the last of them replaces the others.
+	replayFirstColumn bool
 	// spoolReverseTies returns equal keys in reverse insertion order.
 	spoolReverseTies bool
 	// spoolFirstDirection loses descending directions after the first key.
@@ -230,13 +235,15 @@ func recomputed(r *format.CommitReader, recompute func(annotations []string, row
 	}
 }
 
-// PlantHandover sets a lease or cache position fault for tests with the package key.
+// PlantHandover sets a lease, cache position, or replay fault for tests with the package key.
 func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 	switch name {
 	case "leaseKept":
 		o.bugs.leaseKept = true
 	case "positionKept":
 		o.bugs.positionKept = true
+	case "replayFirstColumn":
+		o.bugs.replayFirstColumn = true
 	default:
 		return false
 	}
@@ -299,4 +306,20 @@ func PlantReadSpool(o *Options, name string, _ testonly.Key) bool {
 		return false
 	}
 	return true
+}
+
+// dropByFirstColumn deletes the rows of the table of ur that have the first column of the primary key of one
+// of its rows: the planted bug replayFirstColumn.
+func dropByFirstColumn(c *conn, ur *s4qlpb.UpsertRows) error {
+	t, err := existingTable(c, ur.GetTable(), "upserts rows of")
+	if err != nil {
+		return err
+	}
+	at := slices.Index(ur.GetColumns(), uint32(t.key[0]))
+	for _, row := range ur.GetRows() {
+		if err := c.exec(fmt.Sprint("delete from main.", quote(t.name), " where ", quote(t.columns[t.key[0]].name), " = ?"), values(row.GetValues()[at:at+1])...); err != nil {
+			return err
+		}
+	}
+	return nil
 }

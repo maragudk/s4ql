@@ -355,6 +355,7 @@ func difference(a, b stmt.Statement) string {
 			}
 		}
 		names(an, bn, "column")
+		names(a.PrimaryKey, b.PrimaryKey, "column of PRIMARY KEY")
 	case *stmt.Insert:
 		b := b.(*stmt.Insert)
 		if a.Table.Value != b.Table.Value {
@@ -886,7 +887,9 @@ var nearMisses = map[string][]string{
 		"create table %[1]v (%[2]v %[4]v primary key, , w int not null) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, unique (%[2]v)) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, check (%[2]v > 0)) strict, without rowid",
-		"create table %[1]v (%[2]v %[4]v, primary key (%[2]v)) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v, primary key (%[2]v desc)) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v, primary key (%[2]v, %[2]v)) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v, constraint c primary key (%[2]v)) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key) strict",
 		"create table %[1]v (%[2]v %[4]v primary key) without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key)",
@@ -1481,7 +1484,7 @@ func TestGenerate_nearMisses(t *testing.T) {
 		table, column, value, typ := "", "v", "", ""
 		switch s := s.(type) {
 		case *stmt.CreateTable:
-			key := s.Columns[s.Key()]
+			key := s.Columns[s.Key()[0]]
 			table, column, typ = s.Table.Raw, key.Name.Raw, key.Type.String()
 		case *stmt.Insert:
 			table, value = s.Table.Raw, src[s.Values[0].Span.Start:s.Values[0].Span.End]
@@ -1520,5 +1523,5 @@ func TestGenerate_nearMisses(t *testing.T) {
 		}
 	}
 	t.Logf("%v near misses: %v", c[syntaxError]+c[notSupported]+c[syntaxNotSaid]+c[notSupportedNotSaid], c)
-	excused(t, c, 0, 1962)
+	excused(t, c, 0, 1970)
 }

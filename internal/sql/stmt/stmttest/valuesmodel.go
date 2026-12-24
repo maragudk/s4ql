@@ -328,7 +328,7 @@ func (p *ValuesPlan) walk() error {
 		}
 		return len(quirks) > 0, ""
 	}
-	p.Walk, err = WalkInsert(rows, p.key(), p.run, stop)
+	p.Walk, err = WalkInsert(rows, KeyNames(p.columns), p.run, stop)
 	if err = errors.Join(err, fault); err != nil {
 		return err
 	}
@@ -342,7 +342,7 @@ func (p *ValuesPlan) walk() error {
 			return err
 		}
 		n = 0
-		if p.Walk, err = WalkInsert(rows, p.key(), p.run, stop); err != nil {
+		if p.Walk, err = WalkInsert(rows, KeyNames(p.columns), p.run, stop); err != nil {
 			return err
 		}
 	}
@@ -356,15 +356,6 @@ func (p *ValuesPlan) walk() error {
 }
 
 func tooBigError(text string) bool { return strings.Contains(text, "string or blob too big") }
-
-func (p *ValuesPlan) key() string {
-	for _, c := range p.columns {
-		if c.PrimaryKey {
-			return c.Name
-		}
-	}
-	return ""
-}
 
 // quirks are the operators of DO UPDATE that the row r evaluates and for which SQLite shows a quirk, one
 // of which fails, each at its offset in the text of the insert.
@@ -388,7 +379,7 @@ func (p *ValuesPlan) quirks(r InsertRow) ([]Failure, error) {
 		}
 		return rows, changes, nil
 	}
-	src, args := InsertConflictQuery(r, p.key())
+	src, args := InsertConflictQuery(r, KeyNames(p.columns))
 	if _, inserted, err := probe(src, args); err != nil || inserted > 0 {
 		// SQLite refuses the row or inserts it, so no operator with a column is evaluated, and one
 		// without a column does not fail here.
@@ -401,7 +392,7 @@ func (p *ValuesPlan) quirks(r InsertRow) ([]Failure, error) {
 				if !n.PerRow() {
 					continue
 				}
-				src, args := UpsertQuirkQuery(r.S, r.Src, p.key(), site, n, kind, r.Args)
+				src, args := UpsertQuirkQuery(r.S, r.Src, KeyNames(p.columns), site, n, kind, r.Args)
 				rows, _, err := probe(src, args)
 				if err != nil {
 					return nil, err
