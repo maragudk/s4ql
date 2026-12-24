@@ -724,8 +724,18 @@ func (s *cteSequence) refused(r Rand) Call {
 	case 5:
 		return refuse("leave out the hint", "with x as "+pick("materialized", "not materialized")+" (select k from items"+where+") select k from x", "MATERIALIZED; leave out the hint",
 			"with x as (select k from items"+where+") select k from x")
-	case 6, 7, 8:
-		return DrawBesides(r, r.IntN(3) == 0).call()
+	case 6:
+		return DrawBesides(r, true).call()
+	case 7:
+		return DrawBesides(r, false).call()
+	case 8:
+		// The form for which a rewrite is the easiest to get wrong: a value in the list of a body, which is NULL
+		// in a row of a left join without a match.
+		b := DrawBesides(r, false)
+		for b.Apart != "a value in the list" || !strings.Contains(b.Src, " left ") {
+			b = DrawBesides(r, false)
+		}
+		return b.call()
 	case 9:
 		return refuse("leave out the CTE that nothing reads", "with x as (select k from owners order by k) select k, "+a+" from items"+where, "part of a CTE that nothing reads; leave out the CTE", "select k, "+a+" from items"+where)
 	case 10:
