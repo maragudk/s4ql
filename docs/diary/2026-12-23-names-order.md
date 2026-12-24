@@ -152,3 +152,36 @@ The condition in `pair.stepAlone` in `/internal/engine/differential_test.go`, an
 ### Future work
 
 Joins of three or more tables come after this branch, and need the same search.
+
+## Step 4: The merge with joins of up to eight tables and expressions in VALUES
+
+`main` had got joins of three to eight tables, which this branch had resolved names for in two only. SQLite's order over several ONs is the order of the text, after `where`, and the engine gives it. The profile `joins3` draws names now.
+
+### Why
+
+The rule was measured on two tables, and a join of more adds an ON for each.
+
+### What worked
+
+A probe with a wrong name in every pair of clauses over four tables gave SQLite's order at once. In `rootOf` of `/internal/engine/plan.go`, the first condition of an `on` with several is `Grouped` when a `where` or an earlier `on` comes before it.
+
+### What didn't work
+
+- The first run of `joins3` in `TestDifferential` failed with `the engine gives not supported, and SQLite 1/1: ON clause references tables to its right`. `judgeJoin` took every error of SQLite's prepare for one of names, and the refusal of a left join whose `on` names a later table never came to the model.
+- The first recount had no row of the names over three tables, since the files hold only the kinds in `.kinds`. It ran again with floors for them.
+
+### What I learned
+
+A kind that is not in a `.kinds` file is counted and then dropped without a word.
+
+### What was tricky
+
+An `on` with one condition replaces a missing name that waits under `is null`, and one with two ends the lookup at it.
+
+### What warrants review
+
+`rootOf` in `/internal/engine/plan.go`, and `chainDraw.named` in `/internal/sql/stmt/stmttest/names.go`.
+
+### Future work
+
+The numbers of seeds that find the bugs `chain*` in `/internal/engine/README.md` were measured before `joins3` drew names.
