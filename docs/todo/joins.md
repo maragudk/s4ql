@@ -120,9 +120,14 @@ These landed on `main` beside this step, for one and two tables. In a join of mo
 - **A false condition between values in the `on` of a left join** leaves only the later conditions of that `on` untested. An `or` between values in the `on` of another left join is still tested: in `from a left join b on b.k = a.k and 1 = 0 left join c on c.k = a.k and (1 = 2 or 2 = 2)`, each row of `a` finds its row of `c`. `TestEngine_orChain` pins it.
 - **A search against SQLite,** not committed: 24,000 statements of three to five tables with `or` on up to five of them, `distinct`, aggregates, and the time, in 600 databases and 47,000 runs over the drawn directions, each also judged by an evaluator of the rules in Go. No rows differ. In 521 runs s4ql fails where SQLite gives rows, and in 136 SQLite fails where s4ql gives rows, each time as the rules say: SQLite changed the order of the loops or of the sides. The advice of one join for each side was followed 1,799 times and gave the rows of the refused join. The profiles draw no `or` and no `distinct` over three tables.
 
+### With `case`, its functions, and `count(distinct x)`
+
+- **A `case`, `coalesce`, or another of these functions is tested at the first loop that has every column it names,** also those of a branch that is not taken. The NULLs of a left join without a match go through it as any NULL.
+- **A search against SQLite,** not committed: 660 statements of three to five tables, 389 of them with these forms in the select list, `where`, and `on`, and 271 with `count(distinct x)`, 166 of those in groups, in 20 databases and 1,980 runs over the drawn directions. No rows differ. In 24 runs s4ql gives a division by zero where SQLite gives rows, each time as the rule of the loops says.
+
 ## Next and open
 
-- **Open.** No profile draws an `or` or a `distinct` over three tables or more. `TestEngine_orChain` and a search outside the tree cover them.
+- **Open.** No profile draws an `or`, a `distinct`, a `case` or one of its functions, or a `count(distinct x)` over three tables or more. `TestEngine_orChain` and searches outside the tree cover them.
 - **Later.** Add `using`. A join with `using` must also decide which columns a star shows.
 - **Open.** Should an expression of the outer row, such as `a.k + 1`, supply the key of a lookup? The [roadmap](../roadmap.md#order-of-rows-and-expressions) says no today. The values would be exact. The rule would need to say when an error in the expression comes, since it would be computed once per outer row, before any pair and also where no row matches.
 - **Open.** Two errors of a wrong statement differ from SQLite's, for inner and left joins alike. A missing table in a subquery of `on` is named before one in `where`, where SQLite names the one in `where`. Of two aggregates in `on`, or one in `on` and one in `where`, the engine names the first in its order and SQLite the last.

@@ -464,3 +464,48 @@ With one `on`, "a condition in the `on` of a left join" names the `on`. With sev
 ### Future work
 
 No profile draws an `or` or a `distinct` over three tables.
+
+## Step 9: the merge with `count(distinct x)` and `case`
+
+**Author:** a sub-agent of the lead
+
+### Prompt Context
+
+**Verbatim prompt (excerpt):** "the counts of `TestGenerated` that this branch recorded for `joins3` are from unseeded runs and must be recounted"
+**Interpretation:** A small second merge, with a recount of `joins3` in the driver's check and a small search where the new forms meet joins of three tables or more.
+**Inferred intent:** Land the branch without repeating the thorough merge.
+
+### What I did
+
+- Put `Joins3` at its place in `stmttest.Profiles`, so that no profile sets its slot by hand any more.
+- Gave `stmttest.PlanCountDistinct` the list of tables that `stmttest.PlanJoin` takes.
+- Recounted the four count files. The rows of `joins3` in the engine's three are those of the branch, seven moved in the driver's, and every other profile keeps the rows of `main`.
+- Searched for differences between s4ql and SQLite with the new forms over three to five tables ([the result](../todo/joins.md#with-case-its-functions-and-countdistinct-x)).
+
+### Why
+
+`main` had written the model of `count(distinct x)` for two tables, and its tables are a list on this branch.
+
+### What worked
+
+The search found a fault of the merged model at once, since it compares with SQLite's own answer too.
+
+### What didn't work
+
+`stmttest.CountDistinctModel` read the columns of the third table from the first, so it expected `5,8,10` where s4ql and SQLite gave `1,8,10`. It also computed a `case` in the list as a division, which panicked. No profile draws either.
+
+### What I learned
+
+The engine's differential test does not give the same counts in every run for the kinds `listed: a failure at the first row` and `at a later row`, on `main` either: two runs of `conditional` on `main` gave 54 and 55. So a recount moves rows that no change touched.
+
+### What was tricky
+
+Which rows moved because of the merge. A run of the two profiles on `main` itself moved the same ones.
+
+### What warrants review
+
+`stmttest.CountDistinctModel.evaluate`.
+
+### Future work
+
+No profile draws a `case` or a `count(distinct x)` over three tables.
