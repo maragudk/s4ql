@@ -79,6 +79,9 @@ type JoinModel struct {
 	only string
 	late bool
 	keep []string
+	// ranks reports whether one statement of SQLite gives the groups under a LIMIT, in the order of an
+	// aggregate, and not one for each group.
+	ranks bool
 	// reals is set where a value may be a real.
 	reals bool
 }
@@ -235,7 +238,7 @@ func (m *JoinModel) holds() error {
 	for _, sub := range m.q.Subqueries {
 		failed = errors.Join(failed, holdsSubquery(sub))
 	}
-	if m.one && m.grouped() && m.limit >= 0 && slices.ContainsFunc(m.q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) &&
+	if !m.ranks && m.one && m.grouped() && m.limit >= 0 && slices.ContainsFunc(m.q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) &&
 		slices.ContainsFunc(m.q.Results, func(r stmt.ResultColumn) bool {
 			e := r.Value.Expression
 			return computed(e) && (e.Kind != stmt.ExprAggregate || e.Aggregate == stmt.AggSum || computed(e.Operands[0]))

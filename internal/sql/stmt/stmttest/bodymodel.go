@@ -327,7 +327,7 @@ func mergesBody(body, s *stmt.Select, from []bodyColumn) bool {
 	named := func(t stmt.Term) bool {
 		return is(t.Expression.Column, constant) || is(t.Expression.Column, test) || operand(t.Expression)
 	}
-	for _, c := range s.Where {
+	for _, c := range Leaves(s.Where) {
 		if is(c.Column, constant) || is(c.Column, test) || operand(c.Expression) || slices.ContainsFunc(append([]stmt.Term{c.Tested, c.Value}, c.List...), named) {
 			return false
 		}
@@ -394,8 +394,18 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 		}
 		return t
 	}
-	conditions := func(cs []stmt.Condition) (out []stmt.Condition) {
+	var conditions func(cs []stmt.Condition) []stmt.Condition
+	conditions = func(cs []stmt.Condition) (out []stmt.Condition) {
 		for _, c := range cs {
+			if c.Sides != nil {
+				// An OR stays one condition.
+				c.Sides = slices.Clone(c.Sides)
+				for i, side := range c.Sides {
+					c.Sides[i] = conditions(side)
+				}
+				out = append(out, c)
+				continue
+			}
 			c.Tested, c.Value, c.List = term(c.Tested), term(c.Value), slices.Clone(c.List)
 			for i, t := range c.List {
 				c.List[i] = term(t)
@@ -577,7 +587,7 @@ func (b *BodyModel) model(g *bodySegment) (*JoinModel, error) {
 	plain := *g.sel
 	plain.Distinct = false
 	m := newJoinModel(&plain, g.tables[0], g.tables[1])
-	m.args, m.query, m.reals = b.args, b.query, true
+	m.args, m.query, m.reals, m.ranks = b.args, b.query, true, true
 	m.forced = b.forced != nil && b.forced.Full || g.staged >= 0
 	if g.sel.Limited() {
 		n, ok := BoundValue(g.sel.Limit, b.args).(int64)
