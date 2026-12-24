@@ -185,6 +185,10 @@ To avoid one advice that led to a second refusal, I had written a rule for paren
 
 The final runs then found what three rounds of the panel and my narrow test runs had not. The error of a literal that is too long now sets the count of changes to 0, and the oracle held the old rule for the other profiles: it does not run such a call in SQLite, and left SQLite's count as it was. `go test -short ./internal/engine/` failed in `TestDifferential` with `SQLite counts 1 changes, and the engine's results 0` for a select after such an insert, in `TestDifferential_plantedBugs/randomServes`, and in `TestEngine_update`, and `TestSequences` of the drivercheck still expected `numbered parameter` without its advice. The oracle now requires the count of 0 for a literal and the old count for an argument, and the error of the write in a read-only transaction. Until then I had run only the shard of my own profile after a change that every profile meets.
 
+`valuesRecomputed` failed at 1,000 seeds, where 100 had passed: in seed 1821 the bug computes a key again, and a later commit deletes the row of the key of the log, so the replay stops with `the log is broken: it deletes a row of the table "w" that is not there`. The seed passes without the bug. That symptom and its twin for a change of some columns are now among those that the bug may show.
+
+After the oracle changed for every profile, I ran every profile with `-sequences 400`. `inserts` failed with `insertrows_test.go:572: "InSeRT ... typeof(((excluded.\"1\" * ?) * ?)) = 'real' returning 1": SQLite gives 18/18: string or blob too big`, from a query of the test itself. The archive of `main` at 40f0cdd7 fails with the same statement on this machine, and the nightly passed on Linux with that code, so it is not from this work, and I left it.
+
 One finding of the third round did not hold: the model does not descend into an `or` in the `where` of `do update`, but s4ql refuses `or` there. The test that I wrote for it failed with that refusal, and I took both back.
 
 ### What I learned
