@@ -189,14 +189,14 @@ func setRefusal(c *ast.Compound) string {
 	return fmt.Sprintf("%v; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING %v, with the name of each result column in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a %v (SELECT a FROM ...)", name, having, in)
 }
 
-// existsTakes reports whether an EXISTS can have the select core: one that reads one table, without GROUP BY, an
-// aggregate, or a subquery.
+// existsTakes reports whether an EXISTS can have the select core: one that reads one table by its name alone, without
+// GROUP BY, an aggregate, a subquery, an alias, or a column with its table.
 func (r *recognizer) existsTakes(core *ast.SimpleSelect) bool {
 	if core.From == nil || len(core.From.Items) > 1 || core.GroupBy != nil || core.Having != nil || aggregatesIn(core) {
 		return false
 	}
 	table, ok := core.From.Items[0].Source.(*ast.TableSource)
-	if !ok {
+	if !ok || core.From.Items[0].Alias.Present() || core.From.Items[0].Indexed != nil || table.Name.Schema.Present() {
 		return false
 	}
 	if c, _ := r.scope.find(table.Name); c != nil {
@@ -204,8 +204,14 @@ func (r *recognizer) existsTakes(core *ast.SimpleSelect) bool {
 	}
 	alone := true
 	ast.Walk(core, func(n ast.Node) bool {
-		_, within := n.(*ast.Select)
-		alone = alone && !within
+		switch n := n.(type) {
+		case *ast.Select:
+			alone = false
+		case *ast.ColumnRef:
+			alone = alone && !n.Table.Present()
+		case *ast.ResultColumn:
+			alone = alone && !n.Table.Present() && !n.Alias.Present()
+		}
 		return alone
 	})
 	return alone

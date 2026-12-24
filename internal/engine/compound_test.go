@@ -329,8 +329,12 @@ func TestEngine_compoundRefusals(t *testing.T) {
 		{"should find the reals of an arm behind one of NULL", "select max(v) from (select null as v union all select case when k = 1 then 5 else 1.5 end from p union all select r from p)",
 			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
 			"select max(v) from (select null as v union all select case when k = 1 then 5.0 else 1.5 end from p union all select r from p)"},
-		{"should find the reals of a compound in an arm, beside blobs", "select v from (select 9007199254740993 as v union all select * from (select r from p union all select x'41'))",
-			"values of several types beside reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; give each type a column of its own, with NULL in the SELECTs without it", ""},
+		{"should find the reals of a compound in an arm, beside blobs", "select v from (select a as v from p union all select * from (select r from p union all select x'41'))",
+			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
+			"select v from (select a * 1.0 as v from p union all select * from (select r from p union all select x'41'))"},
+		{"should say to write the integers as reals beside a text too", "select v from (select s as v from p union all select a from p union all select r from p)",
+			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
+			"select v from (select s as v from p union all select a * 1.0 from p union all select r from p)"},
 		{"should say to give each type a column beside reals", "select v from (select coalesce(r, 'n/a') as v from p union all select r from p)",
 			"values of several types beside reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; give each type a column of its own, with NULL in the SELECTs without it", ""},
 		{"should say to order by the position of a value", "select 'b' union all select 'a' order by 'b' limit 1", "expression in ORDER BY; write the position of the result column that holds it, as in ORDER BY 2, and add it to the list of each SELECT where none does",
@@ -370,6 +374,10 @@ func TestEngine_compoundRefusals(t *testing.T) {
 			is.EqualSlice(t, want.rows, rows)
 		})
 	}
+
+	t.Run("should give each type of a compound in a body a column of its own", func(t *testing.T) {
+		distinctDuo(t, 0).run("select v, s from (select r as v, case when r is null then 'n/a' end as s from p union all select r, null from p)").ok()
+	})
 
 	t.Run("should say to give each type of a UNION a column of its own", func(t *testing.T) {
 		d := distinctDuo(t, 0)

@@ -268,7 +268,7 @@ func (d *unionDraw) arm(types []unionType, named bool) (joinTerm, []unionColumn)
 	verb := "select "
 	add := func(v joinTerm, of unionType) {
 		name := v.text
-		if at := strings.LastIndex(name, "."); at >= 0 && !strings.Contains(name, " ") {
+		if at := strings.LastIndex(name, "."); at >= 0 && !strings.ContainsAny(name, " (") {
 			name = name[at+1:]
 		}
 		plain := name != "null" && !strings.ContainsAny(name, " ('?") && (name[0] < '0' || name[0] > '9')
@@ -281,7 +281,7 @@ func (d *unionDraw) arm(types []unionType, named bool) (joinTerm, []unionColumn)
 		}
 		value, _, _ := strings.Cut(v.text, " as ")
 		source := ""
-		if plain && !strings.Contains(value, "(") {
+		if plain {
 			if source = value; !strings.Contains(source, ".") {
 				source = table + "." + source
 			}

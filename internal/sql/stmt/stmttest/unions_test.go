@@ -25,8 +25,10 @@ func TestSequence_unions(t *testing.T) {
 						is.True(t, err != nil && strings.Contains(err.Error(), c.Advice), c.Src)
 					}
 				}
-				if c.Follows != "" {
+				if c.Supported {
 					is.NotError(t, err, c.Src)
+				}
+				if c.Follows != "" {
 					followed[c.Follows]++
 				}
 				sel, ok := s.(*stmt.Select)
