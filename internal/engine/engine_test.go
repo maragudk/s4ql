@@ -2661,6 +2661,10 @@ func (w *changeTrio) own(err, message, src string, args ...any) {
 		got := i.execValues(src, values(args))
 		is.Equal(w.t, err, got.err, what)
 		is.Equal(w.t, message, got.message, what)
+		if err == tooBig {
+			// SQLite measures a literal when it runs the statement.
+			changes = 0
+		}
 		is.Equal(w.t, changes, i.changes, "the count of changes after "+what)
 		is.Equal(w.t, state, i.state(), "the state after "+what)
 	}

@@ -191,7 +191,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		return "", ""
 	}
 	refusals := arithmeticRefusals(t, o, s, args, p.readOnly)
-	if len(refusals) > 0 && got.err != "not supported" && (got.err != tooBig || !p.leafTooLong(s, args)) {
+	if len(refusals) > 0 && got.err != "not supported" && !p.refusedForLength(s, args, got) {
 		return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it first with one of %q", c.Src, args, got, refusals)
 	}
 	constant := false

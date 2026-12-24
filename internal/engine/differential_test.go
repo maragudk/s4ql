@@ -4256,7 +4256,9 @@ func (p *pair) checkType(c stmttest.Call, args []any, got answer) (excuse, failu
 // literal inside an expression of SET or WHERE that is longer than the limit fails when the engine
 // binds the expression, which is stricter than SQLite, which computes it where it computes its
 // operator: there `string or blob too big` is taken without SQLite, and any other answer is left to
-// the rules after. It gives [excusedLong] for an insert and [excusedLongChange] for an update or a
+// the rules after. SQLite measures an argument when it binds it, before any literal, and a literal when
+// it runs the statement, so the error of a literal sets the count of changes to 0 unless an argument is
+// too long too, and a read-only transaction gives its own error first. It gives [excusedLong] for an insert and [excusedLongChange] for an update or a
 // delete if the rule decides the call, or "", and what differs from the rule, or "". A select with
 // such a literal in a condition is compared with SQLite, as [pair.longCondition] says.
 func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string) {
@@ -4314,10 +4316,12 @@ func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string)
 	if p.i.limit == 0 || max(n, inner) <= p.i.limit || p.o.prepare(t, c.Src) != nil {
 		return "", ""
 	}
-	if n <= p.i.limit {
-		if got.err == tooBig {
-			return excuse, ""
-		}
+	args := p.argumentTooLong(c.Args)
+	if p.readOnly && !args && got.err != tooBig {
+		// SQLite refuses the write before it measures a literal.
+		return "", ""
+	}
+	if n <= p.i.limit && got.err != tooBig {
 		return "", ""
 	}
 	if _, where := tableWhere(s); subqueried(s) && correlatedRule(t, p.o, where, subqueriesIn(s)) != "" {
@@ -4326,6 +4330,13 @@ func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string)
 	}
 	if got.err != tooBig {
 		return excuse, fmt.Sprintf("%q with a literal of %v bytes: the engine gives %v, and the rule %q", c.Src, n, got, tooBig)
+	}
+	if got.result.SetsChanges == args || got.result.Changes != 0 || p.readOnly && !args {
+		return excuse, fmt.Sprintf("%q with a literal of %v bytes: the engine's result is %+v, and by the rule a literal alone sets the count of changes to 0, and is not measured in a read-only transaction", c.Src, n, got.result)
+	}
+	if !args {
+		p.o.setChanges(t, 0)
+		p.prev = 0
 	}
 	return excuse, ""
 }

@@ -154,3 +154,51 @@ The life of the spool on every path: `insert.check` closes it on an error, and `
 ### Future work
 
 None beyond step 2.
+
+## Step 4: The panel on its own fixes
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief of step 1.
+**Interpretation:** The brief asks for the panel again when engine code changes after it, so the fixes of step 3 went to all three families, and the fixes of those again.
+**Inferred intent:** A fix written in a hurry after a review is code that nobody has reviewed.
+
+### What I did
+
+The second round read the fixes of step 3, and the third the fixes of the second. The second found that a panic while a later row is computed, such as one of the random source, left the spool open, with its temporary database; that a literal that is too long hid an argument that is too long further on, where SQLite binds every argument before it measures a literal; and that the spool limit could come before SQLite's error of a record that is too long. Each has a test that failed first. The same error of a literal in the select list of a subquery of a write is fixed with them.
+
+The third round found no fault in the engine. It found that my new advice on doubled parentheses was worse than the old one.
+
+### Why
+
+SQLite's order of errors is what a caller sees through the count of changes and in a read-only transaction.
+
+### What worked
+
+The third round ran 116 statements with values that are too long against SQLite in both kinds of transaction, and every difference was one that the documents already name.
+
+### What didn't work
+
+To avoid one advice that led to a second refusal, I had written a rule for parentheses inside a call: leave them out. For `randomblob(((1 + 2)) * 3)` that gives `randomblob(1 + 2 * 3)`, which runs and stores 7 bytes and not 9. All three reviewers found it. The advice now says where a pair is needed, and a test follows it for this statement.
+
+The final runs then found what three rounds of the panel and my narrow test runs had not. The error of a literal that is too long now sets the count of changes to 0, and the oracle held the old rule for the other profiles: it does not run such a call in SQLite, and left SQLite's count as it was. `go test -short ./internal/engine/` failed in `TestDifferential` with `SQLite counts 1 changes, and the engine's results 0` for a select after such an insert, in `TestDifferential_plantedBugs/randomServes`, and in `TestEngine_update`, and `TestSequences` of the drivercheck still expected `numbered parameter` without its advice. The oracle now requires the count of 0 for a literal and the old count for an argument, and the error of the write in a read-only transaction. Until then I had run only the shard of my own profile after a change that every profile meets.
+
+One finding of the third round did not hold: the model does not descend into an `or` in the `where` of `do update`, but s4ql refuses `or` there. The test that I wrote for it failed with that refusal, and I took both back.
+
+### What I learned
+
+Advice that is refused again costs an agent one more try. Advice that runs and stores another value costs the data. So the vaguer advice was the better one until the exact one was right.
+
+### What was tricky
+
+Leaving out the parenthesis after a minus sign can also start a comment, as in `-(-- a comment`, because a comment is not a token.
+
+### What warrants review
+
+`insteadInValues` in `/internal/sql/stmt/recognize.go`, and `checkValueLength` and `literalTooBig` in `/internal/engine/errors.go`.
+
+### Future work
+
+An update whose subquery passes the spool limit while the statement is built leaves the count of changes, where one that passes it later sets it to 0. SQLite has no such limit, so there is no answer to follow, and it was so before this work.
