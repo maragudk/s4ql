@@ -187,3 +187,38 @@ An `on` with one condition replaces a missing name that waits under `is null`, a
 ### Future work
 
 The numbers of seeds that find the bugs `chain*` in `/internal/engine/README.md` were measured before `joins3` drew names.
+
+## Step 5: The merge with expressions in RETURNING
+
+`main` had got expressions in `returning`. Its names resolve in one table, and SQLite shows no alias there to another result column, so nothing of this branch's order applies. The merge also settled two open points of step 4: sums in `TestSimulation.tsv` that seemed not to be those of their cells, and the wider list of symptoms of `chainLaterOnFirst`.
+
+### Why
+
+A number that nobody can explain, or a list of symptoms that was widened because a run failed, hides the next fault.
+
+### What worked
+
+- With the counts below three printed too, each of the 5,140 sums of `TestSimulation` is exactly that of its cells. 498 of them have a cell with a count of 1 or 2.
+- 12,000 joins with wrong names in several clauses gave SQLite's answer each time. With `chainLaterOnFirst`, 7,503 gave another error, and each of them named a later `on` than SQLite does. So the symptom is that of the bug alone.
+- 1,500 writes with aliases, `t.c`, and wrong names in `returning` gave SQLite's rows and errors, or a refusal.
+
+### What didn't work
+
+- My script of step 4 reported `not by the cells of the two 53 largest 4`. It added the rows of the file, and the file has no row for a count below three.
+- Three runs of the profile `selectlist` in `TestDifferential` gave 112, 112, and 111 for `listed: a failure at the first row`, and three of `conditional` 51, 49, and 52. `newPairWith` made its second instance without a seed, so that instance drew one at random.
+
+### What I learned
+
+SQLite gives no offset for a wrong name in an `on`, so a check of which `on` is named needs names that differ.
+
+### What was tricky
+
+`main` changed the counts of `aggregates`, `time`, and others without a change of their digests: a statement that each of them draws, `delete ... returning v + 1`, runs now, and was refused.
+
+### What warrants review
+
+The seed of the second instance in `newPairWith` of `/internal/engine/differential_test.go`.
+
+### Future work
+
+None.
