@@ -245,7 +245,7 @@ func TestEngine_computedKeyOfSeveralColumns(t *testing.T) {
 		{"insert into m (a, b, w) values (7, lower('Z'), 5), (8 - 1, 'z', 6), (1, lower('X'), 7), (7, 'y', 8) on conflict (a, b) do nothing", nil, ""},
 	} {
 		t.Run(fmt.Sprintf("should give SQLite's answer, count, and rows, also after a replay, for %v with %v", c.src, c.args), func(t *testing.T) {
-			for _, returning := range []string{"", " returning b, a, w"} {
+			for _, returning := range []string{"", " returning b, a, w, b || '-' || coalesce(v, '') as bv, a * 10 + coalesce(w, 0), m.a > 6"} {
 				d := keyTables(t)
 				d.setClock(time.Unix(6, 0).UTC())
 				if returning == "" || strings.HasPrefix(c.src, "insert into l ") {
@@ -330,6 +330,33 @@ func TestEngine_changeWithKeyOfSeveralColumns(t *testing.T) {
 				i.restart(true, engine.Options{})
 				is.Equal(t, w.o.state(t), i.state(), "after a replay")
 			}
+		})
+	}
+}
+
+func TestEngine_returningWithKeyOfSeveralColumns(t *testing.T) {
+	const list = " returning *, a, b, b || lower(coalesce(v, '')) || b as text, a + 1, case when m.b = 'x' then m.a else -1 end, a in (1, 7)"
+	for _, c := range []struct{ src, want string }{
+		{"update m set a = a + 10 where b = 'x'", ""},
+		{"update m set a = a + 1 where b = 'y' and a > 1", ""},
+		{"update m set b = b || 'z', a = 0 - a", ""},
+		{"update m set b = lower('Z'), w = a where a = 1 and b = 'y'", ""},
+		{"update m set b = 'x' where a = 0", ""},
+		{"update m set a = 7", "19/1555: UNIQUE constraint failed: m.b, m.a"},
+		{"update m set b = 'x' where b = 'y'", "19/1555: UNIQUE constraint failed: m.b, m.a"},
+		{"update m set b = nullif(b, 'y') where a = 1", "19/1299: NOT NULL constraint failed: m.b"},
+		{"delete from m where b = 'x' and a >= 2", ""},
+		{"delete from m where b in ('x', 'y') and a = 1", ""},
+	} {
+		t.Run("should give SQLite's rows, of the new key for an update and of the old one for a delete, for "+c.src, func(t *testing.T) {
+			d := keyTables(t)
+			src := c.src + list
+			want, got := d.o.runAsWritten(t, src), d.i.queryValues(src, nil)
+			is.Equal(t, c.want, got.err, src)
+			is.Equal(t, want.String(), got.String(), src)
+			state := d.same()
+			d.i.restart(true, engine.Options{})
+			is.Equal(t, state, d.i.state(), "after a replay")
 		})
 	}
 }
