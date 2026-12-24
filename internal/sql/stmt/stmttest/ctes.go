@@ -728,7 +728,7 @@ func (s *cteSequence) refused(r Rand) Call {
 			"with x as (select k from items"+where+") select k from x")
 	case 6:
 		if s.form(2) == 0 {
-			return same("name the columns of the body beside another", "with x as (select k, g from items where h > 1) select * from x join owners as o on o.k = x.g", "with its conditions in WHERE; for each column of its list, also those that * shows, write what the list has for it, in every clause",
+			return same("name the columns of the body beside another", "with x as (select k, g from items where h > 1) select * from x join owners as o on o.k = x.g", "with its conditions in WHERE; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and GROUP BY positions, not aliases",
 				"select x.k, x.g, o.* from items as x join owners as o on o.k = x.g where x.h > 1")
 		}
 		return same("write the table of the body beside another", "with x as (select k, g from items where h > 1) select x.k, o.s from x join owners as o on o.k = x.g", "write its table in its place, with its conditions in WHERE",
@@ -761,7 +761,7 @@ func (s *cteSequence) refused(r Rand) Call {
 			return refuse("run a body that is joined on its aggregate alone", "with x as (select g, count(*) as n from items group by g) select x.g, o.k from x join owners as o on o.k = x.n", "no general rewrite as one SELECT gives these rows; run its SELECT and the rest as two statements",
 				"select g, count(*) as n from items group by g")
 		}
-		return same("join and group", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k", "join its table to the other, and GROUP BY the primary key of the other",
+		return same("join and group", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k", "join its table to the other, with its WHERE and HAVING, and GROUP BY the primary key of the other",
 			"select o.k, count(*) as n from items as i join owners as o on o.k = i.g group by o.k")
 	case 9:
 		return refuse("leave out the CTE that nothing reads", "with x as (select k from owners order by k) select k, "+a+" from items"+where, "part of a CTE that nothing reads; leave out the CTE", "select k, "+a+" from items"+where)

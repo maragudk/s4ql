@@ -45,8 +45,9 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 		if r.inner.Present() {
 			r.reject(inner + "give its value as an argument")
 		}
-		if len(items) > 1 {
-			r.reject(bodyInJoin(core, i, sel, columns, s))
+		// A window function is refused by its own name.
+		if len(items) > 1 && !hasWindow(sel) {
+			r.reject(bodyInJoin(core, i, r.scope, sel, columns, s))
 		}
 	}
 	switch source := item.Source.(type) {

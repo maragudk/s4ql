@@ -5080,11 +5080,11 @@ func TestEngine_rewrites(t *testing.T) {
 		{refused: "parentheses; write 9223372036854775808.0 in place of the two signs and the value", src: "select all -(-9223372036854775808) from t", rewrite: "select all 9223372036854775808.0 from t"},
 		{refused: "COLLATE", src: "select k in ((k collate binary), 5) from t"},
 		{refused: text, src: "select k from t where s in ((k = 1), 'a')", rewrite: "select k from t where s in (case when k = 1 then '1' when k <> 1 then '0' end, 'a')"},
-		// The value of a call is no column of texts, so SQLite compares the condition as a number.
-		{refused: "value of a condition in parentheses; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place", src: "select k from t where lower(s) in ((k = 1), 'a')", rewrite: "select k from t where lower(s) in (case when k = 1 then 1 when k <> 1 then 0 end, 'a')"},
+		// The value of a call is no column of texts, so SQLite compares the condition as a number, which the rewrite then says too.
+		{refused: "value of a condition in parentheses; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place", src: "select k from t where lower(s) in ((k = 1), 'a')"},
 		// Where a statement has no result column to add.
 		{refused: "condition as a value of CASE or a function; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction", src: "update t set n = coalesce(randomblob(1) < x'80', 2)"},
-		{refused: "condition as a value of CASE or a function; write it as a condition of its own, or its opposite where the comparison needs it false, and where NULL counts as true, OR with a test of each operand for NULL", src: "select k from t where coalesce(randomblob(1) < x'80', 0) = 5"},
+		{refused: "condition as a value of CASE or a function; write it as a condition of its own, or its opposite where the comparison needs it false, or compute it outside the statement where NULL counts as true", src: "select k from t where coalesce(randomblob(1) < x'80', 0) = 5"},
 		{refused: maximum, src: "select k from t where n = (select distinct 5 from u)", rewrite: "select k from t where n = (select max(5) from u)"},
 		// Alone, a name in single quotes is a value.
 		{refused: quoted, src: "update t set s = t.'s'", rewrite: "update t set s = \"s\""},

@@ -3786,7 +3786,7 @@ func (r *recognizer) rejectChosen(e ast.Expr) {
 	case r.perValue != "":
 		instead = r.perValue
 	default:
-		instead = asCondition + ", and where NULL counts as true, OR with a test of each operand for NULL"
+		instead = asCondition + ", or compute it outside the statement where NULL counts as true"
 	}
 	r.reject("condition as a value of CASE or a function" + instead)
 }
