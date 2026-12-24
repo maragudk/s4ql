@@ -254,6 +254,8 @@ Built on 2026-12-24 on branch `text-functions2`, in the commit format, the state
 | `select quote(?)` | `function that s4ql does not have; compute the value in the application and pass it as a ?`; with a column, `select the column and compute the value in the application` |
 | `create table t (k int primary key, v text default (quote('a')))` | `function that s4ql does not have; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` |
 
+That last advice runs where the values of the `min`, `max`, or `nullif` have one type. With two types, the call is refused again for that: `length(cast(max(65, 66.5) as text))` says to write every argument with one type, and `length(cast(nullif(5, 'a') as text))` says `an integer compared with text` and names no rewrite.
+
 ### Known differences from SQLite
 
 Each is an error of the evaluation, where SQLite gives a value that s4ql does not have.

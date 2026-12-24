@@ -105,7 +105,7 @@ Two reviewers found the `julianday` alone, from the code. The generator had no f
 
 The planted bug `nullArgument` gave `substr` of a NULL blob a text, so one seed of 1,000 found it by another violation: "the default of the column b, of the type TYPE_BLOB, gives a value of the kind text". The bug leaves such a `substr` alone now.
 
-`codex` reached its limit in the fourth round: "You've hit your usage limit". So Opus alone read that one, and no panel read dbbcb8c9, which answers it. For that commit I ran 4,887 random conditions with long texts, casts, and failing arithmetic in an `or` against SQLite: s4ql gave rows in none where SQLite fails, and failed for the length in none where SQLite does not.
+`codex` reached its limit in the fourth round: "You've hit your usage limit". So Opus alone read that round, and alone read dbbcb8c9, which answers it, in a fifth. That one found no wrong value, and three errors that come early or say another thing than SQLite's; they and the limit of the advice for values of two types are recorded in `/docs/todo/or.md` and `/docs/todo/text-functions.md`, not fixed. For dbbcb8c9 I ran 4,887 random conditions with long texts, casts, and failing arithmetic in an `or` against SQLite: s4ql gave rows in none where SQLite fails, and failed for the length in none where SQLite does not.
 
 My first fix of a slow oracle took `abs` out of the model of joins, and the differential test failed within seconds: "the model of joins does not hold the statement: the function abs". The oracle wrote the argument of `abs` three times, which grew with 3 to the power of the depth. It writes a nested one once, through a subquery.
 

@@ -193,16 +193,17 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 
 // textsAtStart of the conditions, whose plans are fcs, and of those of their sides: the expressions
 // that SQLite computes when a statement starts, whatever a row reaches and also where the table has no
-// row. Those are the sides of a comparison and the elements of IN that have a concatenation, of
+// row, but for two known differences, a CASE and a long list. Those are the sides of a comparison and the elements of IN that have a concatenation, of
 // literals and arguments alone, also in a CAST or arithmetic, which are no calls in SQLite. SQLite
 // computes these where a row reaches them:
 //
 //   - an expression with another call;
 //   - the operand before IN, unless the list has one constant alone, since SQLite reads that as =;
 //   - an expression in ON of a left join, but for one in a subquery there, unless WHERE rejects the row
-//     of NULLs;
-//   - an element of a list of three or more without a column. Those are among the expressions here all
-//     the same, which is a known difference.
+//     of NULLs.
+//
+// SQLite also computes a CASE without a column at the start, which is not among the expressions here, and
+// an element of a list of three or more without a column where a row reaches it, which is.
 func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 	var texts []*expr.Bound
 	add := func(e Expr, bound *expr.Bound) {
