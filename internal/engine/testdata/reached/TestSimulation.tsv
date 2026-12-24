@@ -14944,10 +14944,10 @@ all/aggregates	49	16	groups: LIMIT cuts groups
 all/aggregates	38	12	groups: NULL HAVING comparison
 all/aggregates	29	9	groups: NULL aggregate HAVING rejects a group
 all/aggregates	263	87	groups: NULL expression key
-all/aggregates	563	187	groups: NULL key
+all/aggregates	579	193	groups: NULL key
 all/aggregates	86	28	groups: ORDER BY key alias
 all/aggregates	310	103	groups: WHERE rejects an input
-all/aggregates	111	37	groups: after own writes
+all/aggregates	115	38	groups: after own writes
 all/aggregates	35	11	groups: aggregate HAVING before aggregate LIMIT
 all/aggregates	131	43	groups: aggregate HAVING on expression groups
 all/aggregates	34	11	groups: aggregate HAVING on ranked column groups
@@ -14996,9 +14996,9 @@ all/aggregates	38	12	groups: key strftime
 all/aggregates	64	21	groups: later group enters top N
 all/aggregates	31	10	groups: later input key error
 all/aggregates	33	11	groups: later term displaces a group
-all/aggregates	256	85	groups: no result
+all/aggregates	351	117	groups: no result
 all/aggregates	406	135	groups: one expression
-all/aggregates	215	71	groups: one result
+all/aggregates	253	84	groups: one result
 all/aggregates	136	45	groups: order by aggregate
 all/aggregates	238	79	groups: order by aggregate alias
 all/aggregates	30	10	groups: order by aggregate expression
@@ -15041,8 +15041,8 @@ all/aggregates	6	2	groups: scalar in UPDATE ErrSubqueryRows after own writes
 all/aggregates	116	38	groups: scalar in UPDATE one group
 all/aggregates	13	4	groups: scalar in UPDATE one group after own writes
 all/aggregates	73	24	groups: several expressions
-all/aggregates	675	225	groups: several results
-all/aggregates	409	136	groups: shared NULL key
+all/aggregates	689	229	groups: several results
+all/aggregates	416	138	groups: shared NULL key
 all/aggregates	96	32	groups: sort backward
 all/aggregates	83	27	groups: sort forward
 all/aggregates	85	28	groups: sort inside a group
