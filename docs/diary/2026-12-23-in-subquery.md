@@ -236,4 +236,4 @@ The two reasons for a refusal of types meet at one place in the engine and one i
 
 ### Future work
 
-The refusal of a subquery in `case` says to pass "its value as an argument", also for `in (select ...)`, which has several values.
+No profile draws `case` and `in (select ...)` in one statement. Tests by hand, a search of my own, and that of a reviewer cover the two together.

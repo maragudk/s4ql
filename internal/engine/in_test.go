@@ -1031,6 +1031,14 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			func(t *testing.T, d *duo) []string {
 				return []string{"insert into t (k, n) values (1, 9) on conflict (k) do update set n = 9 where k in " + list(t, d, "select k from u")}
 			}},
+		{"select k, case when a in (select a from u) then 1 else 0 end from t", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list",
+			func(t *testing.T, d *duo) []string {
+				return []string{"select k, case when a in (" + strings.Join(d.i.query("select a from u").rows, ", ") + ") then 1 else 0 end from t"}
+			}},
+		{"select k from t where iif(a not in (select a from u where a is not null), 1, 0) = 1", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list",
+			func(t *testing.T, d *duo) []string {
+				return []string{"select k from t where iif(a not in (" + strings.Join(d.i.query("select a from u where a is not null").rows, ", ") + "), 1, 0) = 1"}
+			}},
 		{"select k, a in (select a from u where a is not null) from t", "IN of a subquery as a value; " + first + "write its values in the list",
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k, a in " + list(t, d, "select a from u where a is not null") + " from t"}

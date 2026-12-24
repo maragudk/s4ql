@@ -3033,8 +3033,10 @@ func (r *recognizer) chosen(e ast.Expr, deep string, p place) (Expression, int) 
 			v, span := r.value(x, false, r.at())
 			return Expression{Kind: ExprValue, Value: v, Span: span}, 1
 		}
-	case *ast.Exists, *ast.InSelect, *ast.InTable:
+	case *ast.Exists:
 		r.noSubquery()
+	case *ast.InSelect, *ast.InTable:
+		r.noSet()
 	case *ast.Unary:
 		if _, ok := x.X.(*ast.Exists); ok {
 			r.noSubquery()
@@ -3053,6 +3055,14 @@ func (r *recognizer) noSubquery() {
 		r.reject("subquery in a DEFAULT")
 	}
 	r.reject("subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN")
+}
+
+// noSet refuses IN of a subquery or of a table where [recognizer.noSubquery] refuses a subquery.
+func (r *recognizer) noSet() {
+	if r.inDefault {
+		r.noSubquery()
+	}
+	r.reject("IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list")
 }
 
 // isTest reports whether e is a condition of a kind that CASE takes after WHEN, or refuses there with
@@ -3115,8 +3125,10 @@ func (r *recognizer) when(e ast.Expr, deep string) (Expression, int) {
 // whenTest is one condition e of those that [recognizer.when] reads.
 func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 	switch x := e.(type) {
-	case *ast.Exists, *ast.InSelect, *ast.InTable:
+	case *ast.Exists:
 		r.noSubquery()
+	case *ast.InSelect, *ast.InTable:
+		r.noSet()
 	case *ast.Subquery:
 		return r.expression(e, deep, anywhere)
 	case *ast.Like, *ast.NullTest:

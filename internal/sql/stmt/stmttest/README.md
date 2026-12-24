@@ -375,7 +375,7 @@ The parts come from three functions:
 - **Several columns** are SQLite's error, which the model holds in `JoinModel.wide`.
 - **`JoinModel.setEvent` checks the event:** `statement.in.values`, `statement.in.null`, and the values in `statement.spool_rows`.
 
-`HasSet` tells whether a statement has IN of a subquery, and `Conditional` gives the prefix of its kinds. To change a rule, change the model and add a case to `insubquerymodel_test.go`.
+`HasSet` tells whether a statement has IN of a subquery, and `FormOf` gives the prefix of its kinds. To change a rule, change the model and add a case to `insubquerymodel_test.go`.
 
 ### Each profile runs on seeds of its own
 
