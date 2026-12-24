@@ -6089,6 +6089,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		one := orFinds(differences...)[:4*len(differences)]
 		return slices.Concat(one, distinctFinds(table, anyOrder, differences...), countFinds([]string{"a table", "groups of a table"}, differences[0], differences[1:]...), keyJoins(differences...))
 	}
+	// unmatchedToo are of a left join that loses a match, so that its row of NULLs passes a WHERE that asks for it.
+	unmatchedToo := slices.DeleteFunc(keyJoins("with rows too many"), func(find string) bool { return strings.HasPrefix(find, "inner join") })
 	// miswritten are the differences of a write that finds other rows, or of a later one that meets the rows
 	// that it left, and what the log and its replay show of them.
 	miswritten := []string{"changes no row, is in no commit, and changes ", " rows in SQLite, and its caller was told ", " for its key after the statements of the commit", " for it after the statements of the commit",
@@ -6869,12 +6871,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// often of the wrong type for it.
 		{"keyTableOrder", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the DISTINCT has statement.access "`, `the event of the count(distinct x) has statement.access "`,
 			"the storage core refused a call that the engine had checked: invalid: a value of kind ", exists}, misread, miswritten)},
-		{"keyFirstFinds", defaultWorkload, "default", stmttest.Keys, append(append([]string{"inner join in delivered order without some rows: the engine gives"}, keyReads("without some rows", "with other rows", "with other rows before its error", "with another error", "with a lower count")...), compared)},
+		{"keyFirstFinds", defaultWorkload, "default", stmttest.Keys, append(append([]string{"inner join in delivered order without some rows: the engine gives"}, keyReads("without some rows", "with other rows", "with other rows before its error", "with another error", "with a lower count")...), append(unmatchedToo, compared)...)},
 		{"keyRangePast", defaultWorkload, "default", stmttest.Keys, append(append([]string{"select of one table in delivered order with rows too many: the engine gives"}, keyReads("with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count")...), compared)},
 		{"keyConflictFirst", defaultWorkload, "default", stmttest.Keys, append(slices.Clone(miswritten), misread...)},
 		// The old row stays in the engine and in the log. A later update meets it where SQLite meets none.
 		{"keyPartKept", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", exists}, misread, miswritten)},
-		{"keyLookupUnique", defaultWorkload, "default", stmttest.Keys, append([]string{"inner join in delivered order without some rows: the engine gives"}, keyJoins("without some rows", "with other rows", "with other rows before its error", "with another error")...)},
+		{"keyLookupUnique", defaultWorkload, "default", stmttest.Keys, append([]string{"inner join in delivered order without some rows: the engine gives"}, append(keyJoins("without some rows", "with other rows", "with other rows before its error", "with another error"), unmatchedToo...)...)},
 		// The NULL reaches the storage core, or the NULL of a later column is the first that fails the insert.
 		{"keyNullTaken", defaultWorkload, "default", stmttest.Keys, []string{"the storage core refused a call that the engine had checked: invalid: NULL in the primary-key column ", "gives 19/1299: NOT NULL constraint failed: li"}},
 		{"keyDistinctPart", defaultWorkload, "default", stmttest.Keys, distinctFinds(table, []string{"delivered", "sorted"}, "with rows too many", "with other rows", "with other rows before its error")},

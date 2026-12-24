@@ -20,9 +20,8 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
-// memory is a [database] in memory, for
-// the fuzz test, which runs many more statements with it than it could on the storage core. It scans
-// by an index as [memTx.scan] says. A write
+// memory is a [database] in memory, for the fuzz test, which runs many more statements with it than it
+// could on the storage core. It scans by an index as [memTx.scan] says. A write
 // transaction changes a copy of the tables, which its commit puts in place. A real that is -0.0 is
 // stored as 0.0, as the core stores it, and the keys are compared as SQLite compares them.
 type memory struct {

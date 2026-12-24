@@ -1486,8 +1486,11 @@ A test checks that every name the pass gives in any test is in these tables.
 | `DESC in a PRIMARY KEY; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions` | A column of a table constraint PRIMARY KEY says DESC. SQLite takes it, and stores the rows in that order. |
 | `column named twice in a PRIMARY KEY; name it once` | A table constraint PRIMARY KEY names a column twice, as Name.Fold compares names. SQLite leaves the second out. |
 | `expression in a PRIMARY KEY` | A table constraint PRIMARY KEY has a literal other than a string, or an expression. SQLite gives `expressions prohibited in PRIMARY KEY and UNIQUE constraints`. |
-| `more than 250 columns in a PRIMARY KEY` | A table constraint PRIMARY KEY names more columns than `stmt.MaxKeyColumns`, for which SQLite's limit on the depth of an expression decides. The offset is that of the 251st. |
-| `ON CONFLICT in a PRIMARY KEY; leave it out, and write ON CONFLICT with the columns of the key in the INSERT` | A table constraint PRIMARY KEY says what an insert does with a key that exists. |
+| `parentheses around a column of a PRIMARY KEY; write the name without them` | A column of a table constraint PRIMARY KEY is in parentheses. |
+| `single-quoted name in a PRIMARY KEY; write it bare or in double quotes` | A column of a table constraint PRIMARY KEY is a string in single quotes, which SQLite reads as a name. |
+| `COLLATE in a PRIMARY KEY; leave COLLATE BINARY out, since it changes nothing` | A column of a table constraint PRIMARY KEY has a collation. s4ql has only BINARY. |
+| `more than 250 columns in a PRIMARY KEY` | A table constraint PRIMARY KEY names more columns than s4ql takes, for which SQLite's limit on the depth of an expression decides. The offset is that of the 251st. |
+| `ON CONFLICT in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (a, b) DO NOTHING for IGNORE, or DO UPDATE SET with every other column for REPLACE` | A table constraint PRIMARY KEY says what an insert does with a key that exists. |
 | `column without a type` | The column has no type. |
 | `column type other than INT, INTEGER, REAL, TEXT, or BLOB` | The column's type is not one of the bare words `int`, `integer`, `real`, `text`, and `blob`. |
 | `NULL constraint` | A column says NULL, without NOT before it. SQLite reads it as no constraint. |
@@ -1756,7 +1759,7 @@ Any other field of an accepted node has the name of the node's type.
 | `parameter` | `Variable` |
 | `column reference` | `ColumnRef` |
 | `parentheses` | `Paren` |
-| `row value; compare each column, as in a = 1 AND b = 2, or a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2)` | `Row` |
+| `row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), or (a = 1 AND b = 2) OR (a = 3 AND b = 4) for IN` | `Row` |
 | `subquery` | `Subquery` |
 | `EXISTS` | `Exists` |
 | `unary operator` | `Unary` |

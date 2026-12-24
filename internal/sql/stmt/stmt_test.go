@@ -439,7 +439,7 @@ func createKeyed(s *stmt.CreateTable) string {
 	for _, n := range s.PrimaryKey {
 		names = append(names, n.Raw)
 	}
-	return strings.Replace(createColumns(s.Table.Value, columns), ") strict, without rowid", ", primary key ("+strings.Join(names, ", ")+")) strict, without rowid", 1)
+	return strings.TrimSuffix(createColumns(s.Table.Value, columns), ") strict, without rowid") + ", primary key (" + strings.Join(names, ", ") + ")) strict, without rowid"
 }
 
 // quoteColumn of the name n by its value in double quotes, after its qualifier if it has one.

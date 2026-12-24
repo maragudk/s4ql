@@ -422,8 +422,6 @@ internal/engine/operator.go buildSink condition: c.GetNullable() => true
 # The sinks of slices 5 and 6.
 internal/engine/engine.go readOnly.insertNew boolean: false => true
 	A sink of a readOnly is built and checked, and never run, so its insertNew is never called.
-internal/engine/operator.go insert.checkNotNull condition: position == i.key => false
-	The table of an insert is the core's, which refuses a table whose primary key takes NULL, as the format does, so the column of the key is never nullable.
 internal/engine/operator.go buildSink condition: p.Columns != nil => true
 	Without a list of columns, the loop over the list does nothing, and the positions stay nil, as without the block.
 
@@ -642,9 +640,9 @@ internal/engine/or.go all condition: err != nil => false
 # The UPDATE and DELETE of slice 8 in the engine, internal/engine.
 internal/engine/engine.go readOnly.delete boolean: false => true
 	A sink of a readOnly is built and checked, and never run, so its delete is never called.
-internal/engine/operator.go update.check condition: position != u.key => true
+internal/engine/operator.go update.check condition: !slices.Contains(u.key, position) => true
 	The table of an update is the core's, which refuses a table whose primary key takes NULL, as the format does, so the column of the key is never nullable.
-internal/engine/operator.go update.runIn swap arguments: compare(row[u.key], old[u.key]) => compare(old[u.key], row[u.key])
+internal/engine/operator.go update.runIn swap arguments: sameValues(row, old, u.key) => sameValues(old, row, u.key)
 	Only whether the two keys are equal is read, which the order of the arguments does not change.
 internal/engine/tx.go Conn.writeIn element: changeNothing: c.e.bugs.changeNothing, =>
 	The planted bug changeNothing is then not planted in a write of a transaction that spans statements, and is found by the statements of their own.
@@ -1165,7 +1163,7 @@ internal/engine/returning.go buildReturning condition: !slices.Contains(key, i) 
 	The planted bug starKeyFirst then gives * with the key first and again in its place, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
 internal/engine/returning.go buildReturning condition: !slices.Contains(key, i) => false
 	The planted bug starKeyFirst then gives * as the key alone, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
-internal/engine/returning.go buildReturning operator: i != key => i == key
+internal/engine/returning.go buildReturning negation: !slices.Contains(key, i) => slices.Contains(key, i)
 	The planted bug starKeyFirst then gives * as the key twice, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
 internal/engine/returning.go buildReturning remove statement: ret.positions = append(ret.positions, i) =>
 	The planted bug starKeyFirst then gives * as the key alone, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
@@ -1199,13 +1197,13 @@ internal/engine/bugs.go changedOneByOne condition: err != nil => false
 	The planted bug ownChanges then goes on past an error of the read of the rows, which the runs of the planted bugs do not meet; the bug, the subqueries computed again after each change, stays, and the tests find it as before.
 internal/engine/bugs.go changedOneByOne remove statement: return int64(len(done)), err =>
 	As the mutant above: an error of the read of the rows, which the runs of the planted bugs do not meet.
-internal/engine/bugs.go changedOneByOne condition: !slices.ContainsFunc(done, func(v *s4qlpb.Value) bool { n, _ := compare(v, row[key]); return n == 0 }) => false
+internal/engine/bugs.go changedOneByOne condition: !slices.ContainsFunc(done, func(v []*s4qlpb.Value) bool { return slices.EqualFunc(v, valuesAt(row, key), equalValues) }) => false
 	The planted bug ownChanges then changes no row, which the tests of the planted bugs find.
-internal/engine/bugs.go changedOneByOne negation: !slices.ContainsFunc(done, func(v *s4qlpb.Value) bool { n, _ := compare(v, row[key]); return n == 0 }) => slices.ContainsFunc(done, func(v *s4qlpb.Value) bool { n, _ := compare(v, row[key]); return n == 0 })
+internal/engine/bugs.go changedOneByOne negation: !slices.ContainsFunc(done, func(v []*s4qlpb.Value) bool { return slices.EqualFunc(v, valuesAt(row, key), equalValues) }) => slices.ContainsFunc(done, func(v []*s4qlpb.Value) bool { return slices.EqualFunc(v, valuesAt(row, key), equalValues) })
 	The first row is not among the rows changed, of which there are none, so the planted bug ownChanges then changes no row, which the tests of the planted bugs find.
-internal/engine/bugs.go changedOneByOne swap arguments: compare(v, row[key]) => compare(row[key], v)
-	Two values are equal in either order.
-internal/engine/bugs.go changedOneByOne remove statement: next = row[key] =>
+internal/engine/bugs.go changedOneByOne swap arguments: slices.EqualFunc(v, valuesAt(row, key), equalValues) => slices.EqualFunc(valuesAt(row, key), v, equalValues)
+	Two keys are equal in either order.
+internal/engine/bugs.go changedOneByOne remove statement: next = valuesAt(row, key) =>
 	The planted bug ownChanges then changes no row, which the tests of the planted bugs find.
 internal/engine/bugs.go changedOneByOne remove statement: break =>
 	The planted bug ownChanges then changes the last row that it did not change first, not the first, and still computes the subqueries again after each change, which the tests of the planted bugs find as they find ownChanges.
@@ -1452,8 +1450,6 @@ internal/engine/operator.go condition.holds boolean: true => false
 	nullCompares left out of a comparison of two columns: the NULL comparison is then false, as without the bug, and its comparisons of arithmetic find it.
 internal/engine/operator.go update.newRow remove statement: return row, nil => #2
 	The check of NOT NULL then runs also for an update of plain values, where update.check has refused every such NULL before the update reads a row.
-internal/engine/operator.go update.checkNotNull condition: position == u.key => false
-	The column of the primary key is never Nullable in a plan, so the check of Nullable after it refuses the NULL key as well.
 internal/engine/operator.go update.runIn condition: errors.Is(err, expr.ErrEvaluation) => true
 	Only with the planted bug evalStops, which then also stops and succeeds at every other error of a new row, another wrong answer, which the tests of the planted bugs find.
 internal/engine/operator.go update.runIn condition: errors.Is(err, expr.ErrEvaluation) => !errors.Is(err, expr.ErrEvaluation)

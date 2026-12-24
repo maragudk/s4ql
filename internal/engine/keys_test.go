@@ -10,7 +10,6 @@ import (
 
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/s4qlpb"
-	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
 // keyTables holds the tables of the tests of primary keys of several columns: m with the key (b, a), in
@@ -113,9 +112,9 @@ func TestEngine_createTableWithKeyOfSeveralColumns(t *testing.T) {
 
 	t.Run("should hold a key of 250 columns", func(t *testing.T) {
 		var columns, key, row []string
-		for i := range stmt.MaxKeyColumns {
+		for i := range 250 {
 			columns = append(columns, fmt.Sprintf("c%v int", i))
-			key = append(key, fmt.Sprint("c", stmt.MaxKeyColumns-1-i))
+			key = append(key, fmt.Sprint("c", 249-i))
 			row = append(row, "0")
 		}
 		d := newDuo(t, 0, fmt.Sprintf("create table t (%v, v text, primary key (%v)) strict, without rowid", strings.Join(columns, ", "), strings.Join(key, ", ")))
@@ -146,9 +145,18 @@ func TestEngine_createTableWithKeyOfSeveralColumns(t *testing.T) {
 			"create table f (a int, b int, primary key (a, b, A)) strict, without rowid", "create table f (a int, b int, primary key (a, b)) strict, without rowid")
 		d.refused("CONSTRAINT name of a PRIMARY KEY; leave it out, since a name changes nothing", ", constraint",
 			"create table g (a int, b int, constraint pk primary key (a, b)) strict, without rowid", "create table g (a int, b int, primary key (a, b)) strict, without rowid")
-		d.refused("ON CONFLICT in a PRIMARY KEY; leave it out, and write ON CONFLICT with the columns of the key in the INSERT", "on conflict",
+		d.refused("ON CONFLICT in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (a, b) DO NOTHING for IGNORE, or DO UPDATE SET with every other column for REPLACE", "on conflict",
 			"create table h (a int, b int, primary key (a, b) on conflict ignore) strict, without rowid", "create table h (a int, b int, primary key (a, b)) strict, without rowid",
 			"insert into h values (1, 1)", "insert into h values (1, 1) on conflict (a, b) do nothing")
+		d.refused("ON CONFLICT in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (a, b) DO NOTHING for IGNORE, or DO UPDATE SET with every other column for REPLACE", "on conflict",
+			"create table o (a int, b int, v int, primary key (a, b) on conflict replace) strict, without rowid", "create table o (a int, b int, v int, primary key (a, b)) strict, without rowid",
+			"insert into o values (1, 1, 1)", "insert into o values (1, 1, 2) on conflict (a, b) do update set v = excluded.v")
+		d.refused("parentheses around a column of a PRIMARY KEY; write the name without them", "(b)",
+			"create table p (a int, b int, primary key (a, (b))) strict, without rowid", "create table p (a int, b int, primary key (a, b)) strict, without rowid")
+		d.refused("single-quoted name in a PRIMARY KEY; write it bare or in double quotes", "'b'",
+			"create table q (a int, b int, primary key (a, 'b')) strict, without rowid", `create table q (a int, b int, primary key (a, "b")) strict, without rowid`)
+		d.refused("COLLATE in a PRIMARY KEY; leave COLLATE BINARY out, since it changes nothing", "a collate",
+			"create table r (a text, b int, primary key (a collate binary, b)) strict, without rowid", "create table r (a text, b int, primary key (a, b)) strict, without rowid")
 		d.refused("second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b)", "primary",
 			"create table i (a int primary key, b int primary key) strict, without rowid", "create table i (a int, b int, primary key (a, b)) strict, without rowid")
 	})
@@ -464,6 +472,7 @@ func TestEngine_joinWithKeyOfSeveralColumns(t *testing.T) {
 		const join = "select s.k, m.b from s join m on m.a = s.k order by s.k, m.b, m.a"
 		d.refused("join without a lookup on m; create an index on m(a) or write the tables in the other order", "m on", join,
 			"select s.k, m.b from m join s on m.a = s.k order by s.k, m.b, m.a", "create index ma on m(a)")
+		is.EqualSlice(t, d.o.runAsWritten(t, join).rows, d.i.query("select s.k, m.b from m join s on m.a = s.k order by s.k, m.b, m.a").rows)
 		d.draws(true, join)
 	})
 
@@ -478,9 +487,10 @@ func TestEngine_joinWithKeyOfSeveralColumns(t *testing.T) {
 
 	t.Run("should move a condition on a later table as the message says, where a leading part of its key finds its rows", func(t *testing.T) {
 		d := &duo{t: t, i: d.i, o: d.o}
-		d.refused("ON that names l, a table after its join; move the condition into WHERE for the same rows", "m on",
-			"select s.k, m.a, l.b, l.c from s join m on m.b = s.m and l.c >= m.a join l on l.a = s.k order by s.k, m.b, m.a, l.a, l.b, l.c",
-			"select s.k, m.a, l.b, l.c from s join m on m.b = s.m join l on l.a = s.k where l.c >= m.a order by s.k, m.b, m.a, l.a, l.b, l.c")
+		const early = "select s.k, m.a, l.b, l.c from s join m on m.b = s.m and l.c >= m.a join l on l.a = s.k order by s.k, m.b, m.a, l.a, l.b, l.c"
+		const moved = "select s.k, m.a, l.b, l.c from s join m on m.b = s.m join l on l.a = s.k where l.c >= m.a order by s.k, m.b, m.a, l.a, l.b, l.c"
+		d.refused("ON that names l, a table after its join; move the condition into WHERE for the same rows", "m on", early, moved)
+		is.EqualSlice(t, d.o.runAsWritten(t, early).rows, d.i.query(moved).rows)
 	})
 }
 
@@ -488,16 +498,19 @@ func TestEngine_refusedRowValueWithKeyOfSeveralColumns(t *testing.T) {
 	t.Run("should refuse a row value, and give SQLite's rows for it by the conditions that the message names", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (a int, b int, v int, primary key (a, b)) strict, without rowid",
 			"insert into t values (0, 3, 0), (1, 1, 1), (1, 2, 2), (1, 3, 3), (2, 1, 4), (2, 2, 5), (3, 0, 6)")
-		const refusal = "row value; compare each column, as in a = 1 AND b = 2, or a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2)"
-		for _, c := range []struct{ where, rewrite string }{
-			{"(a, b) = (1, 2)", "a = 1 AND b = 2"},
-			{"(a, b) > (1, 2)", "a >= 1 AND (a > 1 OR b > 2)"},
+		const refusal = "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), or (a = 1 AND b = 2) OR (a = 3 AND b = 4) for IN"
+		// SQLite takes a list of row values only as VALUES.
+		for _, c := range []struct{ where, sqlite, rewrite string }{
+			{"(a, b) = (1, 2)", "(a, b) = (1, 2)", "a = 1 AND b = 2"},
+			{"(a, b) > (1, 2)", "(a, b) > (1, 2)", "a >= 1 AND (a > 1 OR b > 2)"},
+			{"(a, b) in ((1, 2), (3, 4))", "(a, b) in (values (1, 2), (3, 4))", "(a = 1 AND b = 2) OR (a = 3 AND b = 4)"},
+			{"(a, b) in ((1, 2), (3, 0))", "(a, b) in (values (1, 2), (3, 0))", "(a = 1 AND b = 2) OR (a = 3 AND b = 0)"},
 		} {
 			src := "select * from t where " + c.where + " order by a, b"
 			rewrite := "select * from t where " + c.rewrite + " order by a, b"
 			d.refused(refusal, "(a, b)"+strings.TrimPrefix(c.where, "(a, b)"), src)
 			d.draws(true, rewrite)
-			is.EqualSlice(t, d.o.runAsWritten(t, src).rows, d.i.query(rewrite).rows, rewrite)
+			is.EqualSlice(t, d.o.runAsWritten(t, "select * from t where "+c.sqlite+" order by a, b").rows, d.i.query(rewrite).rows, rewrite)
 		}
 	})
 }
@@ -544,5 +557,10 @@ func TestEngine_limitWithKeyOfSeveralColumns(t *testing.T) {
 		d.refused(strings.Replace(without, `key a, "order"`, `key t.a, t."order"`, 1), "2", "select t.v, v from t limit 2", `select t.v, v from t order by t.a, t."order" limit 2`)
 		d.refused(`LIMIT under an ORDER BY that can tie; add t."order" to the ORDER BY, so that it holds the primary key t.a, t."order" of t`, "2",
 			"select t.v from t order by t.a limit 2", `select t.v from t order by t.a, t."order" limit 2`)
+		// An alias of the select list hides a column of its name from ORDER BY, unless it is of that column.
+		d.refused(`LIMIT under an ORDER BY that can tie; add t.a to the ORDER BY, so that it holds the primary key t.a, "order" of t`, "2",
+			`select v as A, "order" from t order by "order" limit 2`, `select v as A, "order" from t order by "order", t.a limit 2`)
+		d.refused(strings.Replace(without, "key a", "key z.a", 1), "2", "select -v as a from t as z limit 2", `select -v as a from t as z order by z.a, "order" limit 2`)
+		d.refused(strings.Replace(without, `a, "order"`, `a, t."order"`, 1), "2", `select a as a, 1 as "order" from t limit 2`, `select a as a, 1 as "order" from t order by a, t."order" limit 2`)
 	})
 }

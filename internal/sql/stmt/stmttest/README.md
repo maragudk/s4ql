@@ -384,7 +384,7 @@ A sequence of `keys` does not go through the `Generator` either. `keySequence` i
 
 - **The values are few,** 1 to 4 for an integer and six texts, so that rows share the first columns of a key, and an insert meets a key that exists.
 - **`keyDraw.conditions` draws the shapes of an access:** every column of the key, the first of them, those with a range on the next, a later column alone, and `in`.
-- **`keyDraw.join` looks up the inner table** by every column of its key or by the first, from columns of the outer table and from values.
+- **`keyDraw.join` joins two of the tables, or all three one time in three.** It looks up each table after the first by every column of its key or by the first ones, from columns of the tables before it and from values.
 - **`keyDraw.refused` draws a form that s4ql refuses** and queues what the message says to write.
 
 `JoinModel` judges each query, also one of a single table, but one with DISTINCT or `count(distinct x)`, which have models of their own. The checks compare the writes with SQLite as they do for every profile.

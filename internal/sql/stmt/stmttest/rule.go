@@ -2125,7 +2125,18 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		return ""
 	}
 	for _, position := range KeyOf(columns) {
-		key = append(key, qualifier+nameInAdvice(columns[position].Name))
+		text := qualifier + nameInAdvice(columns[position].Name)
+		at := slices.IndexFunc(q.Results, func(r stmt.ResultColumn) bool {
+			return r.Alias.Raw != "" && r.Alias.Fold() == asciiFold(columns[position].Name)
+		})
+		if at >= 0 && qualifier == "" && ColumnOf(columns, q.Results[at].Column) != position {
+			// An alias of the select list hides the column.
+			text = nameInAdvice(name) + "." + text
+			if q.Alias.Raw != "" {
+				text = nameInAdvice(q.Alias.Value) + "." + nameInAdvice(columns[position].Name)
+			}
+		}
+		key = append(key, text)
 		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position }) {
 			total = false
 			missing = append(missing, key[len(key)-1])

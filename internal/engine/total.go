@@ -29,11 +29,13 @@ import (
 // statement: the types of its values and the argument of its LIMIT; see [build.ordered] and
 // [build.change]. The subqueries come first, in the order of the text, and then the select.
 
-// totalOrder refuses the LIMIT l of a query of the table t, whose ORDER BY has the columns by, or none
+// totalOrder refuses the LIMIT l of a query of the scan s, whose ORDER BY has the columns by, or none
 // for a query without ORDER BY, unless the order is total, as the comment above says: "not supported",
 // at the count of the LIMIT, with what to write instead. It is nil for a query without LIMIT, l nil.
-// joins is the number of joins of the query, whose tables t holds together.
-func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit, joins int) error {
+// An alias of the select list, results, can hide a column of the key, which the advice then writes with
+// its table.
+func totalOrder(s *scan, by []core.KeyColumn, l *Limit, results []ResultColumn) error {
+	t, joins := s.table, s.join.count()
 	if l == nil {
 		return nil
 	}
@@ -45,6 +47,9 @@ func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit, joins int)
 	for _, position := range t.GetPrimaryKey() {
 		// In a join and in a select that qualifies its columns, the name of the table comes first.
 		words := strings.Split(t.GetColumns()[position].GetName(), "\x00")
+		if len(words) == 1 && hides(results, words[0]) {
+			words = []string{s.name, words[0]}
+		}
 		for i, word := range words {
 			words[i] = identifier(word)
 		}
@@ -74,6 +79,13 @@ func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit, joins int)
 		What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v", t.GetTable(), named)}
 }
 
+// hides reports whether the bare name of the column in ORDER BY is an alias of the select list, of
+// something else than the column.
+func hides(results []ResultColumn, column string) bool {
+	i := slices.IndexFunc(results, func(r ResultColumn) bool { return r.Alias.Raw != "" && r.Alias.Fold() == fold(column) })
+	return i >= 0 && results[i].Column.Fold() != fold(column)
+}
+
 func holdsPrimaryKey(t *s4qlpb.CreateTable, by []core.KeyColumn) bool {
 	for _, position := range t.GetPrimaryKey() {
 		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(position) }) {
@@ -100,7 +112,8 @@ func (s *subqueries) total() error {
 			// No order decides whether there is a row.
 			continue
 		}
-		if err := in.by.total(in.s, in.by.columns, in.limit); err != nil {
+		// Its select list has no alias.
+		if err := in.by.total(in.s, in.by.columns, in.limit, nil); err != nil {
 			return err
 		}
 	}
@@ -109,9 +122,9 @@ func (s *subqueries) total() error {
 
 // total checks a limit against just the explicit ORDER BY. The scan's
 // additional grouping columns do not make a partial order total.
-func (o orderBy) total(s *scan, by []core.KeyColumn, l *Limit) error {
+func (o orderBy) total(s *scan, by []core.KeyColumn, l *Limit, results []ResultColumn) error {
 	if !o.grouped {
-		return totalOrder(s.table, by, l, s.join.count())
+		return totalOrder(s, by, l, results)
 	}
 	if l != nil && o.explicit < len(o.columns) {
 		return &stmt.NotSupportedError{What: "LIMIT without ORDER BY on every GROUP BY column", Offset: l.Offset}

@@ -101,8 +101,8 @@ func combinedConditions(where []Condition) []Condition {
 	return conditions
 }
 
-// conflictNames of the clause c of an upsert into the table t, whose primary key is the column at the
-// position key: SQLite's errors of its names, in SQLite's order, or the positions of the columns of
+// conflictNames of the clause c of an upsert into the table t, whose primary key is the columns at the
+// positions key: SQLite's errors of its names, in SQLite's order, or the positions of the columns of
 // SET. First come the columns of the target, in their order, with `no such column` for one that the
 // table does not have, and then `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE
 // constraint` for a target that is not the key. Then come the assignments of SET, in the order of the
@@ -279,9 +279,9 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	return nil
 }
 
-// upsert is the sink of an insert with ON CONFLICT: for each row, the insert of the row, which it checks as an [insert] does, where the table has no row of
-// its key, and otherwise nothing for DO NOTHING, or, for DO UPDATE, the change of the row of the key
-// that the table holds, if the conditions of where hold for it, with the values of set. A row whose
+// upsert is the sink of an insert with ON CONFLICT: for each row, the insert of the row, which it checks
+// as an [insert] does, where the table has no row of its key, and otherwise nothing for DO NOTHING, or,
+// for DO UPDATE, the change of the row of the key that the table holds, if the conditions of where hold for it, with the values of set. A row whose
 // record is too long gets `string or blob too big` before the upsert looks for its key, as SQLite
 // builds the record first, also where the table has a row of the key, and so does the row that DO
 // UPDATE changes, when the upsert writes it. Its RETURNING gives the row that it inserts, or the row

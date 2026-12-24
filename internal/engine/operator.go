@@ -94,6 +94,8 @@ type scan struct {
 	distinct *distinct
 	r        reader
 	table    *s4qlpb.CreateTable
+	// name of the table in the statement: its alias, or the name that it was created with.
+	name string
 	// access is how the scan reads the rows of the table.
 	access access
 	// subqueries holds what each subquery of the statement read, scalar or of EXISTS, in the order of
@@ -1202,9 +1204,9 @@ type insertCounts struct {
 	failed int
 }
 
-// insert writes each row of its source into a table whose primary key is one column, as a new row,
-// and fails with SQLite's error for a row whose key the table has, also one that an earlier row of
-// the source wrote. Each row of the source has a value for each column of the table, in the order
+// insert writes each row of its source into a table as a new row, and fails with SQLite's error for a
+// row whose key the table has, also one that an earlier row of the source wrote. Each row of the
+// source has a value for each column of the table, in the order
 // of the table, and for a column that the statement leaves out the literal of its default, or NULL
 // without one, or no value yet where its default is an expression, which the insert computes.
 //
@@ -1553,10 +1555,10 @@ func (r *replaceTable) run(ctx context.Context) (int64, error) {
 }
 
 // update sets columns of each row of its source: the rows that the statement finds, by a scan of a
-// table, below a filter if the statement has a WHERE. It changes them
-// as [changeRows] says, and fails, as SQLite fails the row that it changes, with `string or blob too
-// big` for a row whose record is too long, and with SQLite's error of a key that exists for a row
-// whose new key another row has, also one that an earlier row of the statement wrote. Where SQLite
+// table, below a filter if the statement has a WHERE. It changes them as [changeRows] says, and fails,
+// as SQLite fails the row that it changes, with `string or blob too big` for a row whose record is too
+// long, and with SQLite's error of a key that exists for a row whose new key another row has, also one
+// that an earlier row of the statement wrote. Where SQLite
 // changes the rows in the order of an index, as [changeOrder] says, the update changes them in the
 // order of the key, and replays a run that fails for a row in SQLite's order, as [replayer] says, for
 // SQLite's error.
@@ -2129,7 +2131,10 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if t == nil {
 			return nil, noSuchTable(n.Table.Value)
 		}
-		s := &scan{r: b.r, table: t, access: access{backward: b.how.backward}}
+		s := &scan{r: b.r, table: t, name: t.GetTable(), access: access{backward: b.how.backward}}
+		if n.Alias.Raw != "" {
+			s.name = n.Alias.Value
+		}
 		if n.Inner != nil || n.Qualified {
 			if err := b.scope(ctx, n, s); err != nil {
 				return nil, err
@@ -2404,8 +2409,14 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err := d.total(l); err != nil {
 			return nil, err
 		}
-	} else if err := b.order.total(s, total, l); err != nil {
-		return nil, err
+	} else {
+		var results []ResultColumn
+		if b.list != nil {
+			results = b.list.results
+		}
+		if err := b.order.total(s, total, l, results); err != nil {
+			return nil, err
+		}
 	}
 	var places []place
 	if s.join != nil {

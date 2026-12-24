@@ -147,7 +147,7 @@ type CreateTable struct {
 	Columns []Column
 	// PrimaryKey holds the columns of the table constraint PRIMARY KEY (columns), in its order, which
 	// is that of the key, or nil where a column says PRIMARY KEY itself. No two have one name, as
-	// [Name.Fold] compares names, and there are at most [MaxKeyColumns]. SQLite refuses a column that
+	// [Name.Fold] compares names, and there are at most 250. SQLite refuses a column that
 	// the table does not have after the errors of the columns, also in [CreateTable.ColumnsError].
 	PrimaryKey []Name
 	// SQL is the text that SQLite keeps for the table in sqlite_schema: "CREATE TABLE ", and the
@@ -356,11 +356,6 @@ func (e Expression) nodes() int {
 // its default.
 const maxColumns = 2000
 
-// MaxKeyColumns is the most columns that a PRIMARY KEY names. SQLite takes more, but refuses a
-// condition that is nested deeper than its limit, as one that finds a row by a term for each column
-// of a longer key would be.
-const MaxKeyColumns = 250
-
 // Key of the table: the indexes in Columns of the columns of its primary key, in the order of the
 // key. It leaves a column out that PRIMARY KEY names and the table does not have, for which
 // [CreateTable.ColumnsError] gives SQLite's error.
@@ -383,7 +378,8 @@ func (s *CreateTable) Key() []int {
 
 // column of the name, as [Name.Fold] compares names: its index in Columns, or -1.
 func (s *CreateTable) column(n Name) int {
-	return slices.IndexFunc(s.Columns, func(c Column) bool { return c.Name.Fold() == n.Fold() })
+	name := n.Fold()
+	return slices.IndexFunc(s.Columns, func(c Column) bool { return c.Name.Fold() == name })
 }
 
 // ColumnsError of the statement: the error that SQLite gives for its columns once it has found that

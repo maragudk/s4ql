@@ -602,7 +602,7 @@ func (d *keyDraw) refused() Call {
 		return create(why, "; write one after the columns", wrong)
 	case 4:
 		const why = "write ON CONFLICT in the INSERT"
-		return create(why, "and write ON CONFLICT with the columns of the key in the INSERT", strings.Replace(other.create(key), ")) strict", ") on conflict ignore) strict", 1))
+		return create(why, "leave it out, and in the INSERT write ON CONFLICT (a, b) DO NOTHING for IGNORE", strings.Replace(other.create(key), ")) strict", ") on conflict ignore) strict", 1))
 	case 5:
 		const why = "order by the whole key"
 		then(why, true, "select * from "+t.name+" order by "+key+" limit 2")
@@ -616,7 +616,7 @@ func (d *keyDraw) refused() Call {
 	last := t.key[1]
 	value := map[bool]string{true: "w", false: "k"}[t.isText(last)]
 	src := "select k, " + key + " from owners as p join " + t.name + " as q on q." + last + " = p." + value + " order by k, " + key
-	if d.r.IntN(2) == 0 {
+	if d.r.IntN(2) == 0 || t.isText(last) {
 		const why = adviceIndex
 		name := t.name + "_last"
 		d.s.queue = append(d.s.queue, Call{Src: "create index if not exists " + name + " on " + t.name + " (" + last + ")", Supported: true})
@@ -624,10 +624,10 @@ func (d *keyDraw) refused() Call {
 		d.s.queue = append(d.s.queue, Call{Src: "drop index if exists " + name, Supported: true})
 		return refuse(why, "; create an index on "+t.name+"("+last+")", src, true, true)
 	}
-	// An equality on the first column of the key serves the lookup.
-	const why = "pin the first column of the key too"
-	then(why, true, strings.Replace(src, " on ", " on q."+t.key[0]+" = "+valueSQL(d.keyed(t, t.key[0]))+" and ", 1))
-	return refuse(why, "join without a lookup on "+t.name, src, true, true)
+	// The key of owners, of one column, serves the lookup.
+	const why = "write the tables in the other order"
+	then(why, true, strings.Replace(src, "owners as p join "+t.name+" as q", t.name+" as q join owners as p", 1))
+	return refuse(why, " or write the tables in the other order", src, true, true)
 }
 
 // KeyWrite names what the write s of a table of the columns does with its primary key of several columns, or

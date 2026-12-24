@@ -218,12 +218,9 @@ type Profile struct {
 // no profile has is of [Mixed], until a profile takes the slot.
 const Slots = 32
 
-// The seeds from laterSeeds up, laterCount of them, are those of the slots from Slots to twice that, so
-// that a profile in one of these leaves the seeds of the others where they are.
-const (
-	laterSeeds = 1 << 62
-	laterCount = 1 << 40
-)
+// laterSeeds is the first of 1<<40 seeds that are those of the slots from Slots to twice that, so that a
+// profile in one of these leaves the seeds of the others where they are.
+const laterSeeds = 1 << 62
 
 // The profiles. See [Profiles].
 var (
@@ -462,7 +459,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
 	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, Keys}
-	if len(ps) > Slots {
+	if len(ps) > 2*Slots {
 		panic("stmttest: more profiles than slots")
 	}
 	for i, p := range ps {
@@ -483,7 +480,7 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 // more for a seed of the later slots, and [Mixed] for a slot that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
 	slot := seed % Slots
-	if seed >= laterSeeds && seed < laterSeeds+laterCount {
+	if seed >= laterSeeds && seed < laterSeeds+1<<40 {
 		slot += Slots
 	}
 	for _, p := range Profiles {

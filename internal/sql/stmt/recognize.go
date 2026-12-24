@@ -273,27 +273,27 @@ func (r *recognizer) tablePrimaryKey(k *ast.TablePrimaryKey, key bool) []Name {
 	r.take(k.Primary)
 	r.take(k.Key)
 	r.take(k.LParen)
-	names := r.keyColumns(k.Columns, k.Commas, "a PRIMARY KEY", MaxKeyColumns)
+	names := r.keyColumns(k.Columns, k.Commas, "a PRIMARY KEY")
 	r.take(k.RParen)
 	if k.Conflict != nil && r.isNext(k.Conflict.On) {
-		r.reject("ON CONFLICT in a PRIMARY KEY; leave it out, and write ON CONFLICT with the columns of the key in the INSERT")
+		r.reject("ON CONFLICT in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (a, b) DO NOTHING for IGNORE, or DO UPDATE SET with every other column for REPLACE")
 	}
 	return names
 }
 
 // keyColumns of a constraint of a table that makes the columns of a list unique together, which what
 // names with its article: one or more bare names, or names in double quotes, of which no two are of one
-// column, and at most limit. SQLite reads a string in single quotes there as a name too, and leaves a
-// column out that the list has already; the pass supports neither.
-func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token, what string, limit int) []Name {
+// column, and at most 250, of which SQLite takes more. SQLite reads a string in single quotes there as
+// a name too, and leaves a column out that the list has already; the pass supports neither.
+func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token, what string) []Name {
 	var names []Name
 	seen := map[string]bool{}
 	for i, o := range terms {
 		if i > 0 {
 			r.take(commas[i-1])
 		}
-		if i == limit {
-			r.reject(fmt.Sprintf("more than %v columns in %v", limit, what))
+		if i == 250 {
+			r.reject("more than 250 columns in " + what)
 		}
 		r.accept(o)
 		x, ok := o.X.(*ast.ColumnRef)
@@ -301,12 +301,12 @@ func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token, w
 			switch x := o.X.(type) {
 			case *ast.Literal:
 				if x.Value.Kind == token.String {
-					r.reject("single-quoted name")
+					r.reject("single-quoted name in " + what + "; write it bare or in double quotes")
 				}
 			case *ast.Collate:
-				r.reject("COLLATE")
+				r.reject("COLLATE in " + what + "; leave COLLATE BINARY out, since it changes nothing")
 			case *ast.Paren:
-				r.reject("parentheses")
+				r.reject("parentheses around a column of " + what + "; write the name without them")
 			}
 			// SQLite gives `expressions prohibited in PRIMARY KEY and UNIQUE constraints`.
 			r.reject("expression in " + what)
