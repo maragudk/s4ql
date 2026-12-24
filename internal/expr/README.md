@@ -2,7 +2,7 @@
 
 `internal/expr` computes a `stmt.Expression`, the typed form of an expression that [the pass after the parser](../sql/stmt/README.md#arithmetic) gives, over the values of a row and the arguments of a statement. It computes arithmetic, `+`, `-`, `*`, and `/` on integers and reals and a `-` before an operand, and text: the concatenation `||`, the functions `lower` and `hex`, and `strftime` of the time of the statement. It computes `date`, `time`, `datetime`, `unixepoch`, and `julianday` of that time too, which `current_date`, `current_time`, and `current_timestamp` are other names of. For every expression it gives the value that SQLite gives, of the same type and bit for bit, or an error. It never gives another value. It also computes `randomblob`: a blob of the length that SQLite gives, of bytes that the caller's `Env` gives.
 
-In HAVING and as the whole value of a result column, it also computes a comparison, a test for NULL, and IN and NOT IN of a list, each the integer 1 or 0, or NULL. In HAVING alone it computes OR and AND of these, and IN and NOT IN of a subquery, whose values the caller's `Env` gives.
+In HAVING and as the whole value of a result column, it also computes a comparison, a test for NULL, IN and NOT IN of a list, and LIKE and NOT LIKE, each the integer 1 or 0, or NULL. In HAVING alone it computes OR and AND of these, and IN and NOT IN of a subquery, whose values the caller's `Env` gives.
 
 It does nothing else. It has no other functions, and no arithmetic on text or blobs, and it reads no table: the caller resolves the names of the columns and hands it the rows. It depends on `internal/sql/stmt` and `internal/s4qlpb` only, so the engine can import it.
 
@@ -92,6 +92,16 @@ Each rule below was measured with SQLite 3.54.1, and the tests pin it against SQ
 - **`Find` gives whether a value equals `x`,** whether one is NULL, and whether there is none. IN of no value is 0 and NOT IN is 1, also for a NULL `x`. Otherwise the result is that of IN of a list of the values.
 
 `TestBound_Eval_inSubquery` compares each case with SQLite's IN of the same values as a list.
+
+**LIKE.** `x like p` and `x like p escape e` compute `x`, `p`, and then `e`, in the order of the text, also after one that is NULL, and then match as `expr.Like` does, which the engine calls too for a condition of WHERE and of ON. It gives what SQLite's `like` gives:
+
+- Each value may be of every type, and is read as text: an integer as its digits, a real as SQLite writes it (`realText`, a port of its `%!.17g`, since no format of Go's rounds as it does), and a blob as its bytes. The text ends before its first NUL. This is the one place where s4ql converts a number to text, and it does so because SQLite's `like` has no other meaning for one.
+- `%` matches any number of characters and `_` one. Of all letters only A to Z match their other case. A character is one of UTF-8, and of a blob that is no UTF-8 what SQLite's decoder reads, `readCharacter`.
+- The character after the escape character matches itself, and an escape character at the end of the pattern matches nothing.
+- A pattern of more than 50,000 bytes is `ErrLikePattern`, and an escape that is not one character is `ErrLikeEscape`, both also beside a NULL. The two are errors of SQLite, which the engine gives with SQLite's messages.
+- The match goes back only to the last `%`, so it takes at most as many steps as the product of the two lengths. The limits of the pattern and of a text bound it, and nothing else does: a match is not interrupted.
+
+`x not like p` is 0 for 1, 1 for 0, and NULL for NULL. The type is `TypeNull` where an operand is NULL for every row, and else `TypeInteger`. A LIKE of texts allocates nothing. `TestLike` and `TestRealText` compare tables of edges and 400,000 random draws with SQLite, and `TestBound_Eval_like` pins the rest. `Env.Like` replaces the match in tests that plant a fault.
 
 **OR and AND.** They stand only in HAVING, `stmt.ExprOr` and `stmt.ExprAnd`, with two operands or more, each a condition. OR computes its operands from the left up to the first that is true, and is then 1; without one it is NULL where an operand is NULL, and else 0. AND computes them up to the first that is not true, and has the value of that one, 0 or NULL; without one it is 1. An error of an operand that is not reached does not come. SQLite computes every operand where it needs the value, and `NULL and 0` is 0 there and NULL here. So only whether the value is true is SQLite's, and HAVING asks for nothing else. `Bound.Type` is `TypeNull` where every operand is, and else `TypeInteger`. Neither allocates. `TestBound_Eval_or` and `TestCheck_or` pin this.
 

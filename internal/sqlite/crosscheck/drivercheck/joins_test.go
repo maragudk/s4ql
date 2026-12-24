@@ -15,11 +15,11 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// joined reports whether s is a select from two tables or more, or one with an OR or with IN of a subquery, which [pair.joinOutcome]
+// joined reports whether s is a select from two tables or more, or one with an OR, a LIKE, or IN of a subquery, which [pair.joinOutcome]
 // judges.
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Joins != nil || stmttest.FormOf(sel) != "")
+	return ok && (sel.Joins != nil || sel.HasTable() && stmttest.FormOf(sel) != "")
 }
 
 // ordersStar reports whether s is a select of one table with a * and an ORDER BY that the profile of joins
@@ -76,13 +76,13 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case p.returnings:
 		reached = p.returningReached
-	case !p.ors:
+	case p.filters == "":
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false, p.body), kind)) }
 	}
 	return p.join.JudgeAdvice(refused, reached)
 }
 
-// joinReached counts what the text src reached, of a select over a body, of a DISTINCT, or of an OR where
+// joinReached counts what the text src reached, of a select over a body, of a DISTINCT, or of an OR or a LIKE where
 // it has one or stands for one, and else of a count(distinct x) in the profile of those.
 func (p *pair) joinReached(src string) func(string) {
 	s, _ := stmt.Check(src)
@@ -98,12 +98,12 @@ func (p *pair) joinReached(src string) func(string) {
 			form = stmttest.FormOf(s)
 		}
 		switch {
+		case p.filters != "" && !p.sets:
+			what = p.filters + ": "
 		case form != "":
 			what = form
 		case p.sets:
 			what = "in: "
-		case p.ors:
-			what = "or: "
 		case p.countDistinct || p.keys && sel != nil && stmttest.CountsDistinct(sel):
 			what = "countdistinct: "
 		case p.keys:

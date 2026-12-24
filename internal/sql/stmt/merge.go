@@ -270,7 +270,7 @@ func (m *merge) condition(c Condition) Condition {
 			return Condition{Expression: test, Operator: OpEqual, Value: Term{Value: Integer(1), Span: e.Span}}
 		}
 		return conditionOf(c.Operator, tested, comparand{})
-	case OpIn, OpNotIn:
+	case OpIn, OpNotIn, OpLike, OpNotLike:
 		out := conditionOf(c.Operator, tested, comparand{})
 		if c.Value.Subquery > 0 {
 			out.Value = c.Value

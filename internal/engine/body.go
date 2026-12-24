@@ -143,7 +143,7 @@ func (b *Body) special(s *stmt.Body) {
 		}
 		e, column := r.Value.Expression, r.Column != (stmt.Name{})
 		constant := !column && !e.HasColumn() || oneOf(r.Column, within.constants)
-		test := slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn}, e.Kind) || oneOf(r.Column, within.tests)
+		test := slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprLike}, e.Kind) || oneOf(r.Column, within.tests)
 		if !constant && !test {
 			continue
 		}
@@ -192,7 +192,7 @@ func listOf(s *stmt.Select) []stmt.ResultColumn {
 //
 //   - s names a value of the body that has no column, a literal, a parameter, or EXISTS, elsewhere than
 //     alone in its select list, or has DISTINCT or an aggregate beside one,
-//   - s has a comparison, a test for NULL, or IN of the body in a condition or as an operand, or
+//   - s has a comparison, a test for NULL, IN, or LIKE of the body in a condition or as an operand, or
 //   - s calls an aggregate of randomblob, of which two could become the same call.
 func (b *Body) merges(s *stmt.Select) bool {
 	body := s.Body.Select

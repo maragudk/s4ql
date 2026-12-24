@@ -472,6 +472,24 @@ func TestPair_groups(t *testing.T) {
 	})
 }
 
+func TestEngine_groupRow(t *testing.T) {
+	t.Run("should take min(k) and min(t.k) for one aggregate where it keeps the row of the last one", func(t *testing.T) {
+		// v * 0.0 is -0.0 in the row of the least k and 0.0 in that of the greatest, which are one group.
+		d := newDuo(t, 0, "create table t (k int primary key, v int not null) strict, without rowid", "insert into t values (1, -1), (2, 1)",
+			"create table u (g int primary key) strict, without rowid", "insert into u values (1), (2)")
+		for _, src := range []string{
+			"select v * 0.0, v * 0.0, min(k), max(k), min(t.k) from t group by v * 0.0",
+			"select v * 0.0, v * 0.0, max(T.k), min(k), max(k) from t group by v * 0.0",
+			"select v * 0.0, v * 0.0, min(k + 1), max(k), min(x.K + 1) from t as x group by v * 0.0",
+			"select v * 0.0, v * 0.0, min(k), max(k) from t group by v * 0.0 order by min(t.k)",
+			"select v * 0.0, v * 0.0, min(k), max(k) from t group by v * 0.0 having min(t.k) > 0",
+			"select v * 0.0, v * 0.0, min(k), max(t.k), min(t.k) from t join u on u.g = t.k group by v * 0.0",
+		} {
+			d.run(src).ok()
+		}
+	})
+}
+
 func TestGroupDiagnostics(t *testing.T) {
 	p := newPair(t, newInstance(t, engine.Options{}), tally{})
 	for _, src := range []string{

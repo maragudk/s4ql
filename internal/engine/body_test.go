@@ -135,6 +135,43 @@ func TestEngine_body(t *testing.T) {
 }
 
 // TestEngine_bodyForms runs OR, CASE and its functions, and count(distinct x) in a body and around one.
+func TestEngine_bodyLike(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table m (a int not null, v text, b text, w int, e text, primary key (b, a)) strict, without rowid",
+		"create table s (k int primary key, m text, n int) strict, without rowid",
+		"insert into m values (1, 'px', 'x', 1, '!'), (2, 'Q_', 'x', 2, null), (3, null, 'x', 1, '!'), (1, 'r%', 'y', null, '%'), (2, 'xy', 'y', 5, 'x')",
+		"insert into s values (1, 'x', 1), (2, 'X%', 2), (3, 'y', 2), (4, null, 9)")
+	for _, src := range []string{
+		"select a, v from (select a, v from m) where v like 'P%' order by a",
+		"select a, v from (select a, v from m) where v not like 'p%'",
+		"with c(k, t) as (select a, lower(v) from m) select k from c where t like 'q%'",
+		"with c as (select v, b as p from m) select v from c where v like p || '%'",
+		"with c as (select v, e, b from m where b = 'y') select v from c where v like '%x' escape e or b like 'y'",
+		"with c as (select v from m where v like '_!%' escape '!') select v from c",
+		"with c as (select a, v like '%x%' as t from m) select * from c",
+		"with c as (select a, v like '%x%' as t from m) select a from c where t = 1",
+		"with c as (select a, v not like '%x%' as t from m) select a from c where t is null",
+		"with c as (select a, v like '%x%' as t from m) select a from c where t like '1'",
+		"with c as (select a, v like '%x%' as t from m) select t, count(*) from c group by t order by t",
+		"with c as (select a, v like '%x%' as t from m) select t + 1 from c where a = 1",
+		"with c as (select b, v from m order by b, a limit 0) select b from c where v like '%'",
+		"with c as (select b, count(*) as n, max(v) as t from m group by b) select b, t from c where t like 'x%' or n like '3'",
+		"with c as (select a, v, b, w from m where v like '%x%') select b, w from c where w in (select n from s where m like 'x%') order by 1, w",
+		"with c as (select a, v, b from m) select b as q, count(*) from c where v like '%' and b in (select m from s where m not like '_%\\%' escape '\\') group by q having max(v) like '%y' order by 1",
+	} {
+		t.Run("should give the rows of SQLite for "+src, func(t *testing.T) {
+			d.draws(strings.LastIndex(src, "order by") > strings.LastIndex(src, ")"), src)
+		})
+	}
+	t.Run("should give the errors of LIKE as SQLite does through a merged body", func(t *testing.T) {
+		const q = "with c as (select v, b from m) select v from c where v like b escape 'ab'"
+		want := d.o.runAsWritten(t, q)
+		got := d.i.query(q)
+		is.True(t, want.err != "")
+		is.Equal(t, want.err, got.err, got.message)
+	})
+}
+
 func TestEngine_bodyForms(t *testing.T) {
 	for _, tc := range []struct {
 		src    string

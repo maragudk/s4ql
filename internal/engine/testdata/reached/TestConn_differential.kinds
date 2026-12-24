@@ -1574,3 +1574,106 @@
 50	reached: in: update with in that changes no row
 5	reached: in: update with in that computes a value
 10	reached: in: update with in that fails
+
+# Conditions with LIKE, of the profile like: a third of what it reaches.
+8	reached: like: NULL that like leaves out, in ON of a left join
+4	reached: like: NULL that like leaves out, in ON of an inner join
+86	reached: like: NULL that like leaves out, in WHERE
+4	reached: like: NULL that not like leaves out, in ON of a left join
+3	reached: like: NULL that not like leaves out, in ON of an inner join
+42	reached: like: NULL that not like leaves out, in WHERE
+4	reached: like: advice followed: give the value of a subquery as an argument
+6	reached: like: advice followed: leave COLLATE out
+6	reached: like: advice followed: write LIKE as a condition of its own
+7	reached: like: advice followed: write LIKE for GLOB
+6	reached: like: advice followed: write NOT LIKE
+5	reached: like: advice followed: write the operator for the function
+8	reached: like: advice followed: write the range of a prefix
+7	reached: like: delete with like
+2	reached: like: delete with like and RETURNING
+47	reached: like: delete with like that changes no row
+18	reached: like: escape as a literal: NULL
+2	reached: like: escape as a literal: number
+225	reached: like: escape as a literal: text
+29	reached: like: escape as an argument: text
+59	reached: like: escape of a column of text
+222	reached: like: like below an aggregate or GROUP BY
+8	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
+400	reached: like: like beside the access full_scan
+191	reached: like: like beside the access index
+67	reached: like: like beside the access none
+124	reached: like: like beside the access primary_key
+5	reached: like: like between values that is NULL
+42	reached: like: like between values that is false
+49	reached: like: like between values that is true
+31	reached: like: like in GROUP BY
+94	reached: like: like in HAVING
+69	reached: like: like in ON of a left join
+50	reached: like: like in ON of an inner join
+589	reached: like: like in WHERE
+105	reached: like: like in a select of a left join
+76	reached: like: like in a select of an inner join
+609	reached: like: like in a select of one table
+101	reached: like: like in a subquery
+172	reached: like: like in an or
+36	reached: like: like in delivered order
+60	reached: like: like in sorted order
+130	reached: like: like in the select list
+21	reached: like: like over both tables
+32	reached: like: like read backward
+37	reached: like: like read forward
+42	reached: like: like with a LIMIT that ends it
+376	reached: like: not like
+22	reached: like: pattern as a literal: NULL
+11	reached: like: pattern as a literal: number
+524	reached: like: pattern as a literal: text
+15	reached: like: pattern as an argument: NULL
+12	reached: like: pattern as an argument: blob
+29	reached: like: pattern as an argument: number
+184	reached: like: pattern as an argument: text
+8	reached: like: pattern of a column of blob
+9	reached: like: pattern of a column of int
+9	reached: like: pattern of a column of real
+251	reached: like: pattern of a column of text
+58	reached: like: pattern that is computed
+7	reached: like: refused by the rules: join without a lookup
+8	reached: like: refused by the rules: left join without a lookup
+5	reached: like: refused: give the value of a subquery as an argument
+7	reached: like: refused: leave COLLATE out
+7	reached: like: refused: write LIKE as a condition of its own
+8	reached: like: refused: write LIKE for GLOB
+7	reached: like: refused: write NOT LIKE
+7	reached: like: refused: write the operator for the function
+8	reached: like: refused: write the range of a prefix
+11	reached: like: row that like alone leaves out, in ON of a left join
+9	reached: like: row that like alone leaves out, in ON of an inner join
+156	reached: like: row that like alone leaves out, in WHERE
+4	reached: like: row that like lets through, in ON of a left join
+6	reached: like: row that like lets through, in ON of an inner join
+65	reached: like: row that like lets through, in WHERE
+6	reached: like: row that not like alone leaves out, in ON of a left join
+4	reached: like: row that not like alone leaves out, in ON of an inner join
+56	reached: like: row that not like alone leaves out, in WHERE
+9	reached: like: row that not like lets through, in ON of a left join
+4	reached: like: row that not like lets through, in ON of an inner join
+63	reached: like: row that not like lets through, in WHERE
+187	reached: like: select in a read-only transaction
+167	reached: like: select in a write transaction
+170	reached: like: select in a write transaction after a change of rows
+2	reached: like: tested value as a literal: NULL
+12	reached: like: tested value as a literal: number
+110	reached: like: tested value as a literal: text
+1	reached: like: tested value as an argument: NULL
+2	reached: like: tested value as an argument: blob
+2	reached: like: tested value as an argument: number
+23	reached: like: tested value as an argument: text
+21	reached: like: tested value of a column of blob
+41	reached: like: tested value of a column of int
+9	reached: like: tested value of a column of real
+753	reached: like: tested value of a column of text
+155	reached: like: tested value that is computed
+40	reached: like: update with like
+12	reached: like: update with like and RETURNING
+71	reached: like: update with like that changes no row
+10	reached: like: update with like that computes a value
+3	reached: like: update with like that fails

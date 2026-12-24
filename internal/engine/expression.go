@@ -136,6 +136,8 @@ func (n *resolver) resolve(e stmt.Expression) error {
 			}
 		}
 		return nil
+	case stmt.ExprLike:
+		return n.likeOperands(e.Operator, e.Operands[1], e.Operands[0], e.Operands[2:])
 	}
 	if e.Kind == stmt.ExprIn && e.Subquery > 0 {
 		// SQLite walks the subquery before the operand on the left.
@@ -274,7 +276,8 @@ func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Val
 // fromExpr gives the error err of the evaluator as the engine gives it: a fault of the evaluator,
 // which matches [expr.ErrInternal], as an internal error of the engine; a text longer than the length
 // limit, [expr.ErrTooLong], as SQLite's own `string or blob too big`, which SQLite gives when it
-// steps the statement, as [stepError] says; and every other error, a refusal or an
+// steps the statement, as [stepError] says; one of LIKE, [expr.ErrLikePattern] or [expr.ErrLikeEscape],
+// as SQLite's own, which it gives then too; and every other error, a refusal or an
 // evaluation error, as it is.
 func fromExpr(err error) error {
 	switch {
@@ -282,6 +285,10 @@ func fromExpr(err error) error {
 		return internalError("%v", err)
 	case errors.Is(err, expr.ErrTooLong):
 		return &stepError{err: tooBig()}
+	case errors.Is(err, expr.ErrLikePattern):
+		return &stepError{err: likeError("LIKE or GLOB pattern too complex")}
+	case errors.Is(err, expr.ErrLikeEscape):
+		return &stepError{err: likeError("ESCAPE expression must be a single character")}
 	}
 	return err
 }

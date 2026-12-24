@@ -1024,7 +1024,7 @@ func TestEngine_orWrites(t *testing.T) {
 	}
 }
 
-func TestPair_checkOr(t *testing.T) {
+func TestPair_checkFilter(t *testing.T) {
 	t.Run("should take a statement of no profile whose OR passes a side that SQLite fails, because it tests a subquery last", func(t *testing.T) {
 		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), nil)
 		for _, src := range []string{"create table u (k int primary key) strict, without rowid", "create table t (k int primary key, s text) strict, without rowid", "insert into u values (1)", "insert into t values (1, 'a')", "insert into t values (2, 'b')"} {
@@ -1041,15 +1041,39 @@ func TestPair_checkOr(t *testing.T) {
 	})
 }
 
-// checkOr runs the call c of the statement s, which has an OR or IN of a subquery, on both instances of the pair and compares
+// filtersOf gives the word before the kinds of the profile p, or "" for one other than [stmttest.Or],
+// [stmttest.Like], and [stmttest.InSubquery], whose statements have an OR, a LIKE, or IN of a subquery.
+func filtersOf(p *stmttest.Profile) string {
+	switch p {
+	case stmttest.Or, stmttest.Like:
+		return p.Name
+	case stmttest.InSubquery:
+		return "in"
+	}
+	return ""
+}
+
+// formOf gives the prefix of the kinds of the write s, which has an OR, a LIKE, or IN of a subquery: that of the
+// profile, and for the profile of IN what [stmttest.FormOf] says, since its statements have an OR too.
+func (p *pair) formOf(s stmt.Statement) string {
+	if p.sets {
+		return stmttest.FormOf(s)
+	}
+	return p.filters + ": "
+}
+
+// checkFilter runs the call c of the statement s, which has an OR, a LIKE, or IN of a subquery, on both instances of the pair and compares
 // each with SQLite: a select as [pair.checkJoinModel] does, and an update or a delete as
-// [pair.checkOrWrite] does. A statement of no profile that [stmttest.JoinModel] does not hold is compared
+// [pair.checkFilterWrite] does. A statement of no profile that [stmttest.JoinModel] does not hold is compared
 // with SQLite's rows alone.
-func (p *pair) checkOr(c stmttest.Call, s stmt.Statement) string {
+func (p *pair) checkFilter(c stmttest.Call, s stmt.Statement) string {
 	t := p.t
 	t.Helper()
-	if !p.ors {
+	if p.filters == "" {
 		sel, isSelect := s.(*stmt.Select)
+		if isSelect && sel.Table.Raw == "" {
+			return p.checkValues(c, s)
+		}
 		if isSelect && c.Query {
 			p.last = p.i.queryValues(c.Src, values(c.Args))
 			if p.modelled(c, sel) {
@@ -1064,7 +1088,7 @@ func (p *pair) checkOr(c stmttest.Call, s stmt.Statement) string {
 	if sel, ok := s.(*stmt.Select); ok {
 		return p.checkJoinModel(c, sel)
 	}
-	return p.checkOrWrite(c, s)
+	return p.checkFilterWrite(c, s)
 }
 
 // orWriteOf the write s of the text src with the arguments args, on the database of o, whose outer
@@ -1090,12 +1114,12 @@ func judgeOrWrite(w *stmttest.OrWrite, got answer, event map[string]string) stri
 	return ""
 }
 
-// checkOrWrite runs the update or the delete s of the call c, which has an OR, on both instances of the
+// checkFilterWrite runs the update or the delete s of the call c, which has an OR or a LIKE, on both instances of the
 // pair, and compares each with SQLite: a write fails where the select of its rows by
 // [stmttest.JoinModel] does, and changes nothing then; else its answer, its count, and the tables are
 // SQLite's. SQLite can fail where s4ql does not, because it tests a subquery last, or first where it
 // serves an index: it then changes the rows of the model by their keys.
-func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
+func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 	t, o := p.t, p.o
 	t.Helper()
 	fail := func(format string, args ...any) string {
@@ -1168,7 +1192,7 @@ func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
 			return fail("%v", failure)
 		}
 		if n == 0 {
-			w.Kinds(func(kind string) { p.count(stmttest.FormOf(s) + kind) })
+			w.Kinds(func(kind string) { p.count(p.formOf(s) + kind) })
 		}
 	}
 	if refused && answers[0].err != answers[1].err {
@@ -1199,7 +1223,10 @@ func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
 	}
 	want := o.run(t, c.Src, args...)
 	if want.err != "" && w != nil {
-		p.count(stmttest.FormOf(s) + "write that SQLite fails in its own order")
+		if always := failsAlways(t, o, s, args, false); always != "" {
+			return fail("the engine gives %v, without the error %v of a LIKE for every row", answers[0], always)
+		}
+		p.count(p.formOf(s) + "write that SQLite fails in its own order")
 		want = o.run(t, w.Keyed, w.Args...)
 	}
 	if !c.Query {

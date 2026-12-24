@@ -41,6 +41,7 @@ func TestSelect_Merge(t *testing.T) {
 	}{
 		{"should take the table and the columns of the body", "select v, k from (select k, v from t)", []string{"k", "v"}, "select v, k from t", 0},
 		{"should name a column by its position", "with x(b, a) as (select a, b from t) select a, b from x", []string{"b", "a"}, "select b, a from t", 0},
+		{"should put the values of the body into each operand of LIKE", "select k from (select k, v || 'a' as w, e from t) where w not like e || '%' escape e", []string{"k", "w", "e"}, "select k from t where v || 'a' not like e || '%' escape e", 0},
 		{"should put the conditions of the body first", "select k from (select k, v from t where v > 1) where k < 2 and v = 3", []string{"k", "v"}, "select k from t where v > 1 and k < 2 and v = 3", 0},
 		{"should put an expression in place of its name", "select w * 2 from (select k + 1 as w from t) where w > 3", []string{"w"}, "select (k + 1) * 2 from t where k + 1 > 3", 0},
 		{"should keep the side of a value that comes first", "select k from (select k, k + 1 as w from t) where 3 < w and 4 < k", []string{"k", "w"}, "select k from t where 3 < k + 1 and 4 < k", 0},

@@ -30,13 +30,14 @@ func HasSet(s stmt.Statement) bool {
 }
 
 // FormOf gives the prefix of the kinds of the statement s that [JoinModel] and [OrWrite] judge for its
-// conditions: "in: " for one with IN of a subquery, "or: " for another one with an OR, and "" for any other.
+// conditions: "in: " for one with IN of a subquery, "like: " for another one with a LIKE, "or: " for one with an OR alone, and
+// "" for any other.
 func FormOf(s stmt.Statement) string {
 	switch {
 	case HasSet(s):
 		return "in: "
-	case HasOr(s):
-		return "or: "
+	case HasFilter(s):
+		return FilterWord(s) + ": "
 	}
 	return ""
 }
@@ -280,7 +281,7 @@ func (m *JoinModel) setKinds(o JoinOutcome, count func(string)) error {
 		from = map[bool]string{true: "a left join", false: "an inner join"}[m.matches()]
 	}
 	count("in in a select of " + from)
-	if m.ors() {
+	if HasOr(m.q) {
 		count("in beside or")
 	}
 	if o.Err != "" {

@@ -230,6 +230,8 @@ func TestFormOf(t *testing.T) {
 		{"select k from a where k = 1 or g = 1", "or: "},
 		{"select k from a where k in (1, 2) and g = (select max(g) from b)", ""},
 		{"insert into a values (1, 1, 1)", ""},
+		{"select k from a where k in (select k from b) and g like '1'", "in: "},
+		{"select k from a where g like '1' or k = 1", "like: "},
 	} {
 		s, err := stmt.Check(test.src)
 		is.NotError(t, err)

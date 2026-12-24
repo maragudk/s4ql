@@ -85,6 +85,7 @@ var allowed = map[string]bool{
 	"InList.Commas": true, "InList.RParen": true,
 	"InSelect": true, "InSelect.X": true, "InSelect.Not": true, "InSelect.In": true, "InSelect.LParen": true, "InSelect.Select": true,
 	"InSelect.RParen": true,
+	"Like":            true, "Like.X": true, "Like.Not": true, "Like.Op": true, "Like.Y": true, "Like.Escape": true, "Like.EscapeX": true,
 
 	"Select.With": true, "With": true, "With.With": true, "With.CTEs": true, "With.Commas": true,
 	"CTE": true, "CTE.Name": true, "CTE.Columns": true, "CTE.As": true, "CTE.LParen": true, "CTE.Select": true, "CTE.RParen": true,

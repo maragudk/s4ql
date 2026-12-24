@@ -189,6 +189,8 @@ type Sequence struct {
 	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
 	values *valuesSequence
+	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
+	likes *likeSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -513,6 +515,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
+	}
+	if p.on(areaLikes) {
+		q.likes = newLikeSequence(q.entity(areaLikes, "tables"))
+		q.joins = q.likes.tables
 	}
 	return q, nil
 }
@@ -2825,6 +2831,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.sets != nil {
 		return q.sets.next(q.stream(areaSets))
+	}
+	if q.likes != nil {
+		return q.likes.next(q.stream(areaLikes))
 	}
 	if q.values != nil {
 		return q.values.next(q.stream(areaValuesExprs))

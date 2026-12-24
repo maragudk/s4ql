@@ -483,3 +483,49 @@ A count of zero for a kind that a third of the sequences used to reach is a faul
 ### Future work
 
 None.
+
+## Step 11: The merge with `like`
+
+**Author:** a third builder
+
+### Prompt Context
+
+**Verbatim prompt:** a brief of the lead: merge `like`, show that the widened symptom of two planted bugs is theirs, account for five floors that the new seeds lost, and test the features where they meet.
+
+**Interpretation:** a list that knows IN and OR has to know LIKE too, and a floor changes only with its cause shown.
+
+**Inferred intent:** the branch reaches `main` with nothing weaker than on the three branches it came from.
+
+### What I did
+
+- **LIKE over a body.** `merge.condition` in `/internal/sql/stmt/merge.go` puts the values of a merged body into the pattern and the escape character, as it does for the list of IN. `Body.special` in `/internal/engine/body.go` counts a LIKE among the tests, so a condition on such a column streams the body.
+- **The two bugs.** `TestEngine_bodyDirectionBugs` shows why `bodyConditionDropped` and `bodyListByName` draw no direction for a body: each lets an index or the key give the order.
+- **The rare kinds.** The profile `insubquery` draws more writes that the rules refuse, more subqueries that fail in an OR that no row reaches, and more constants that are too long.
+
+### Why
+
+The branch before the merge, run on the seeds that the profile has now, reaches the same counts as the merge in each of 1,000 sequences. So the merge lost nothing, and the kinds were rare: a delete that the rules refuse came once in 100 seeds of the simulation. More seeds would have cost time in every run for a few statements.
+
+### What worked
+
+Reading each place that names IN, and asking whether LIKE belongs there. Both faults were in code that merged without a conflict.
+
+### What didn't work
+
+`select v from (select v from m) where v like 'P%'` failed with `internal error: LIKE with a value or with 0 operands after it`. A `like` in the list of a body, tested in the `where` around it, failed with `internal error: LIKE of the operator 14 with 2 operands in a comparison`.
+
+### What I learned
+
+No profile draws a LIKE over a body, so the generated checks of the merge would have passed with both faults. `TestEngine_bodyLike` holds these statements.
+
+### What was tricky
+
+`or` and `like` share one harness on `main`, and IN of a subquery had extended that of `or`. The three now share it, and `HasSet` keeps apart what only a subquery needs.
+
+### What warrants review
+
+`merge.condition`, `Body.special`, and the three new draws in `/internal/sql/stmt/stmttest/insubquery.go`.
+
+### Future work
+
+None.

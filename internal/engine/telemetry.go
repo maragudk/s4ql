@@ -128,6 +128,11 @@ const (
 	// another counts too. An OR serves no access, so beside [attrAccess] and [attrRowsRead] it tells a
 	// statement that reads its whole table for want of a condition outside its ORs.
 	attrOrs = "statement.ors"
+	// attrLikes is the number of LIKEs and NOT LIKEs in the conditions of a select, an update, or a
+	// delete, those of its subqueries too, which a statement without one does not have. A LIKE serves no
+	// access, so beside [attrAccess] and [attrRowsRead] it tells a statement that reads more rows than it
+	// needs because it looks for a text by its pattern alone.
+	attrLikes = "statement.likes"
 	// attrSubqueries is the number of subqueries of a select, an update, or a delete, scalar, of
 	// EXISTS, or of IN, which a statement without one does not have.
 	attrSubqueries = "statement.subqueries"
@@ -324,8 +329,8 @@ type report struct {
 	// they are computed.
 	subqueries int
 	read       []subqueryRead
-	// ors is the number of ORs of the statement, as [attrOrs] says.
-	ors int
+	// ors and likes are the numbers of ORs and of LIKEs of the statement, as [attrOrs] and [attrLikes] say.
+	ors, likes int
 	// clause is set for a statement of IF NOT EXISTS or IF EXISTS, looked once its sink is built, and
 	// nothing if that sink does nothing.
 	clause, looked, nothing bool
@@ -358,15 +363,16 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
 	case *stmt.Update:
 		r.kind, r.table, r.subqueries = "update", s.Table.Value, len(s.Subqueries)
-		r.ors = orsOf(s.Where) + orsOfSubqueries(s.Subqueries)
+		r.count(s.Where, nil, s.Subqueries)
 	case *stmt.Delete:
 		r.kind, r.table, r.subqueries = "delete", s.Table.Value, len(s.Subqueries)
-		r.ors = orsOf(s.Where) + orsOfSubqueries(s.Subqueries)
+		r.count(s.Where, nil, s.Subqueries)
 	case *stmt.Select:
 		r.kind, r.grouped = "select", len(s.GroupBy) > 0
 		for {
 			r.subqueries += len(s.Subqueries)
-			r.ors += orsOf(s.On()) + orsOf(s.Where) + orsIn(s.Having) + orsOfSubqueries(s.Subqueries)
+			r.count(s.On(), nil, nil)
+			r.count(s.Where, s.Having, s.Subqueries)
 			if s.Body == nil {
 				break
 			}
@@ -376,38 +382,33 @@ func (r *report) of(s stmt.Statement) {
 	}
 }
 
-// orsOf gives the number of ORs of the conditions, those inside another too.
-func orsOf(conditions []stmt.Condition) int {
-	n := 0
+// count adds the ORs and the LIKEs of the conditions, those inside another OR too, of the expressions of a
+// HAVING, and of the subqueries.
+func (r *report) count(conditions []stmt.Condition, having []stmt.Expression, subqueries []stmt.Select) {
 	for _, c := range conditions {
-		if c.Sides != nil {
-			n++
+		switch {
+		case c.Sides != nil:
+			r.ors++
+		case isLike(c.Operator):
+			r.likes++
 		}
 		for _, side := range c.Sides {
-			n += orsOf(side)
+			r.count(side, nil, nil)
 		}
 	}
-	return n
-}
-
-// orsIn gives the number of ORs of the expressions of a HAVING.
-func orsIn(having []stmt.Expression) int {
-	n := 0
 	for _, e := range having {
-		if e.Kind == stmt.ExprOr {
-			n++
+		switch e.Kind {
+		case stmt.ExprOr:
+			r.ors++
+		case stmt.ExprLike:
+			r.likes++
 		}
-		n += orsIn(e.Operands)
+		r.count(nil, e.Operands, nil)
 	}
-	return n
-}
-
-func orsOfSubqueries(subqueries []stmt.Select) int {
-	n := 0
 	for _, s := range subqueries {
-		n += orsOf(s.Where) + orsOf(s.On()) + orsIn(s.Having)
+		r.count(s.On(), nil, nil)
+		r.count(s.Where, s.Having, nil)
 	}
-	return n
 }
 
 // reads records how the statement reads the rows of its table in the transaction of rd: the access
@@ -731,6 +732,9 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.ors > 0 {
 		attrs = append(attrs, slog.Int(attrOrs, r.ors))
+	}
+	if r.likes > 0 {
+		attrs = append(attrs, slog.Int(attrLikes, r.likes))
 	}
 	if r.subqueries > 0 {
 		attrs = append(attrs, slog.Int(attrSubqueries, r.subqueries))

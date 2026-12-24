@@ -11,8 +11,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// orChange reports whether s is an update or a delete with an OR or with IN of a subquery, which [pair.orOutcome] judges.
-func orChange(s stmt.Statement) bool {
+// filterChange reports whether s is an update or a delete with an OR, a LIKE, or IN of a subquery, which [pair.filterOutcome] judges.
+func filterChange(s stmt.Statement) bool {
 	switch s.(type) {
 	case *stmt.Update, *stmt.Delete:
 		return stmttest.FormOf(s) != ""
@@ -20,8 +20,8 @@ func orChange(s stmt.Statement) bool {
 	return false
 }
 
-// orWrite of the write s of the text src with the arguments args on o, as [stmttest.PlanOrWrite] gives it.
-func (p *pair) orWrite(src string, s stmt.Statement, args []any, o runner) (*stmttest.OrWrite, error) {
+// filterWrite of the write s of the text src with the arguments args on o, as [stmttest.PlanOrWrite] gives it.
+func (p *pair) filterWrite(src string, s stmt.Statement, args []any, o runner) (*stmttest.OrWrite, error) {
 	columns, indexes := p.tableOf(stmttest.OrTable(s).Value, o)
 	return stmttest.PlanOrWrite(src, s, args, stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o)}, nil, p.joinQuery(o))
 }
@@ -34,12 +34,12 @@ func (p *pair) tablesOf(o runner) func(stmt.Name) stmttest.JoinTable {
 	}
 }
 
-// orOutcome judges the run r of the call c of src, the update or the delete s with an OR, with the
+// filterOutcome judges the run r of the call c of src, the update or the delete s with an OR or a LIKE, with the
 // arguments args as SQLite binds them, and raw as the call gave them, on o, by [stmttest.OrWrite]: it
 // fails where the select of its rows does, and then the write does not run in SQLite. Otherwise SQLite
 // runs it, or, where it fails because it tests a subquery last, the write of the rows of the model by
 // their keys, and must give what s4ql gives. It gives what is wrong, or "".
-func (p *pair) orOutcome(src string, c call, s stmt.Statement, args, raw []any, r outcome, o runner) string {
+func (p *pair) filterOutcome(src string, c call, s stmt.Statement, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	before, _ := stages(c)
@@ -53,7 +53,7 @@ func (p *pair) orOutcome(src string, c call, s stmt.Statement, args, raw []any, 
 		p.joinReached(src)("write in a read-only transaction")
 		return ""
 	}
-	w, err := p.orWrite(src, s, args, o)
+	w, err := p.filterWrite(src, s, args, o)
 	if err != nil {
 		return fmt.Sprintf("the model of joins does not hold it: %v", err)
 	}
@@ -116,10 +116,10 @@ func (p *pair) orOutcome(src string, c call, s stmt.Statement, args, raw []any, 
 	return ""
 }
 
-// orOpenWrite judges the first row that s4ql gave in r of src, the update or the delete s with an OR and
+// filterOpenWrite judges the first row that s4ql gave in r of src, the update or the delete s with an OR or a LIKE and
 // RETURNING, with the arguments args, whose rows [pair.openWrite] leaves open: no row fails. It gives the
-// text and the arguments of the write that SQLite runs, as [pair.orOutcome] says, and what is wrong, or "".
-func (p *pair) orOpenWrite(src string, s stmt.Statement, args []any, r outcome, o runner) (string, []any, string) {
+// text and the arguments of the write that SQLite runs, as [pair.filterOutcome] says, and what is wrong, or "".
+func (p *pair) filterOpenWrite(src string, s stmt.Statement, args []any, r outcome, o runner) (string, []any, string) {
 	tb := p.tb
 	tb.Helper()
 	fail := func(format string, more ...any) (string, []any, string) {
@@ -128,7 +128,7 @@ func (p *pair) orOpenWrite(src string, s stmt.Statement, args []any, r outcome, 
 	if p.tx != nil && p.tx.readOnly {
 		return fail("the transaction is read-only")
 	}
-	w, err := p.orWrite(src, s, boundArgs(args), o)
+	w, err := p.filterWrite(src, s, boundArgs(args), o)
 	if err != nil {
 		return fail("the model of joins does not hold it: %v", err)
 	}

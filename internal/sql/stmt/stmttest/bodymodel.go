@@ -507,7 +507,7 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 				}
 			}
 			out = append(out, bodyColumn{name: r.Text, value: write(e), constant: !e.HasColumn() && !e.HasAggregate(), at: -1,
-				test: slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn}, e.Kind)})
+				test: slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprLike}, e.Kind)})
 		}
 		if r.Alias.Raw != "" {
 			out[len(out)-1].name = r.Alias.Value
