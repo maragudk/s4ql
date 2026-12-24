@@ -42,6 +42,8 @@ type windowTerm struct {
 	result     int
 	expression stmt.Expression
 	descending bool
+	// position is whether the text has the position of the result column.
+	position bool
 }
 
 // refusalNames reports whether the refusal got names the column of each key that the window lacks, in
@@ -73,6 +75,40 @@ func HasWindow(q *stmt.Select) bool {
 	return slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Kind == stmt.ExprWindow })
 }
 
+// listedOut gives the select q of the tables with its terms resolved, as [Named] says, and with the columns of
+// each * in its place.
+func listedOut(q *stmt.Select, tables []JoinTable) *stmt.Select {
+	q = Named(q, ColumnsOf(tables)...)
+	if !slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star }) {
+		return q
+	}
+	listed := *q
+	listed.Results, listed.OrderBy = nil, slices.Clone(q.OrderBy)
+	// places are the new numbers of the result columns.
+	places := map[int]int{}
+	for i, r := range q.Results {
+		if !r.Star {
+			listed.Results = append(listed.Results, r)
+			places[i+1] = len(listed.Results)
+			continue
+		}
+		for side, t := range tables {
+			ref := refs(q)[side]
+			if r.StarTable.Raw != "" && r.StarTable.Fold() != ref.Fold() {
+				continue
+			}
+			for _, c := range t.Columns {
+				// The text has no offset for it.
+				listed.Results = append(listed.Results, stmt.ResultColumn{Column: stmt.Name{Raw: Quote(c.Name), Value: c.Name, Qualifier: ref.Value, Offset: -1}})
+			}
+		}
+	}
+	for i, o := range listed.OrderBy {
+		listed.OrderBy[i].Result = places[o.Result]
+	}
+	return &listed
+}
+
 // PlanWindow models the select q of the tables, in the order of the text, as [PlanJoin] models a join. An
 // error is a statement that it does not model, or one of query.
 func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*WindowModel, error) {
@@ -83,6 +119,8 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 	case !HasWindow(q):
 		return nil, errors.New("a select without a window function")
 	}
+	q = listedOut(q, tables)
+	w.q = q
 	if q.Limited() {
 		n, ok := BoundValue(q.Limit, args).(int64)
 		if !ok {
@@ -230,8 +268,8 @@ func (w *WindowModel) holds() error {
 	for _, r := range w.q.Results {
 		e := r.Value.Expression
 		switch {
-		case r.Star || r.Value.Subquery > 0:
-			failed = errors.Join(failed, errors.New("* or a subquery in the select list"))
+		case r.Value.Subquery > 0:
+			failed = errors.Join(failed, errors.New("a subquery in the select list"))
 		case e.Kind == stmt.ExprWindow && e.Window.Function == stmt.WindowRowNumber && !slices.ContainsFunc(w.windows, e.Equal):
 			w.windows = append(w.windows, e)
 			expressions.GroupBy = append(expressions.GroupBy, e.Operands...)
@@ -282,7 +320,7 @@ func (w *WindowModel) order() error {
 	var es []stmt.Expression
 	var err error
 	for _, o := range w.q.OrderBy {
-		t := windowTerm{result: o.Result, expression: o.Expression, descending: o.Descending}
+		t := windowTerm{result: o.Result, expression: o.Expression, descending: o.Descending, position: o.Name.Raw != "" && o.Name.Raw[0] <= '9'}
 		switch {
 		case o.Result > 0:
 			r := w.q.Results[o.Result-1]
@@ -360,6 +398,7 @@ func (w *WindowModel) Total() bool { return w.limit >= 0 || w.before == nil && w
 // leaves no two rows without an order, by the terms that [TotalJoinOrder] says or by the alias of a
 // number. It needs no model that holds q.
 func TotalWindowOrder(q *stmt.Select, tables []JoinTable) bool {
+	q = listedOut(q, tables)
 	w := &WindowModel{q: q, visits: newJoinModel(q, tables)}
 	_ = w.order()
 	return TotalJoinOrder(q, tables) || q.GroupBy == nil && w.total
@@ -819,6 +858,8 @@ func (w *WindowModel) kinds(o windowOutcome, count func(string)) {
 	when(len(w.by) == 0, "rows without an ORDER BY")
 	when(len(w.by) > 0 && !w.total && slices.ContainsFunc(o.given, func(r *windowRow) bool { return r.tied }), "rows that tie in the ORDER BY")
 	when(slices.ContainsFunc(w.by, func(t windowTerm) bool { return t.expression.Kind == stmt.ExprWindow }), "rows in the order of a number")
+	when(slices.ContainsFunc(w.by, func(t windowTerm) bool { return t.expression.Kind == stmt.ExprWindow && t.position }), "rows in the order of the position of a number")
+	when(slices.ContainsFunc(w.q.Results, func(r stmt.ResultColumn) bool { return r.Column.Offset < 0 }), "window function beside a *")
 	for n, e := range w.windows {
 		rows, partitions := o.numbered[n], e.Window.Partitions
 		restarted, shared, null, tied, away, nullKey := false, false, false, false, false, false

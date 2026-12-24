@@ -2194,6 +2194,10 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 // value of each is computed after every check, before the access of the query is chosen; see
 // [subqueries].
 func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, limit int, env expr.Env, how reading) (source, error) {
+	q, err := q.resolved(ctx, r, how.bugs.nameBugs)
+	if err != nil {
+		return nil, err
+	}
 	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries)}
 	return b.node(ctx, q.Root)
 }
@@ -2316,21 +2320,25 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			j.star = n.Star || slices.ContainsFunc(n.Results, func(c ResultColumn) bool { return c.Star && c.StarTable.Raw == "" })
 		}
 		if table.Inner != nil || table.Qualified {
-			n, o, missing = expandStars(n, o, src.(*scan).table)
+			o = resolvedOrder(n, o, src.(*scan).table, true, b.how.bugs.nameBugs)
+			n, missing = expandStars(n, src.(*scan).table)
+		} else {
+			o = resolvedOrder(n, o, src.(*scan).table, false, b.how.bugs.nameBugs)
 		}
 		if err := tooManyResults(n, len(src.columns())); err != nil {
 			return nil, err
 		}
+		var conditions []Condition
+		if f != nil {
+			conditions = f.Conditions
+		}
 		if missing != nil {
-			var conditions []Condition
-			if f != nil {
-				conditions = f.Conditions
-			}
 			if err := b.firstSubqueryTable(ctx, conditions); err != nil {
 				return nil, err
 			}
 			return nil, missing
 		}
+		b.subs.placeOn(conditions)
 		if err := b.subs.tables(ctx, b.r, src.(*scan).table); err != nil {
 			return nil, err
 		}
@@ -2414,6 +2422,17 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	// an ORDER BY of an expression, which [spooledRows] sorts by.
 	var total []core.KeyColumn
 	var keys []sortKey
+	if b.how.bugs.nameGroupRange && b.agg != nil {
+		// The planted bug: GROUP BY comes before ORDER BY, as in the text.
+		for i, e := range b.agg.GroupBy {
+			if err := misplacedGroup(e, i, len(b.list.results)); err != nil {
+				return nil, err
+			}
+		}
+		if err := failedGroups(b.agg, columnPositions(s.table), b.list.aliases, nil, len(b.list.results)); err != nil {
+			return nil, err
+		}
+	}
 	if o != nil {
 		// SQLite looks the columns of the ORDER BY up in the order of the text.
 		var columns []core.KeyColumn
@@ -2423,7 +2442,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		} else if b.list != nil {
 			columns, total, keys, err = b.list.orderKeys(s.table, o)
 		} else {
-			columns, err = orderColumns(s.table, nil, o, nil)
+			columns, err = orderColumns(s.table, nil, o, nil, nil)
 			total = columns
 		}
 		if err != nil {
@@ -2443,11 +2462,18 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := b.order.group(s.table, b.agg, b.list, nil, b); err != nil {
 		return nil, err
 	}
-	if err := checkResolvedKeys(s.table, b.list, b.agg, o, total); err != nil {
-		return nil, err
+	if b.agg == nil {
+		if err := orderedTwice(s.table, o, b.list); err != nil {
+			return nil, err
+		}
+	}
+	if b.agg != nil && b.agg.Refused == nil {
+		if err := checkResolvedKeys(s.table, b.agg); err != nil {
+			return nil, err
+		}
 	}
 	if b.list.spooling() && len(b.list.keys)+len(b.order.columns)-b.order.explicit > core.MaxSpoolKeys {
-		return nil, &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: b.agg.GroupBy[0].Span.Start}
+		return nil, &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: b.agg.GroupOffsets[0]}
 	}
 	b.order.turnMixed, b.order.ascendLast, b.order.skipGap = b.how.bugs.turnMixed, b.how.bugs.ascendLast, b.how.bugs.skipGap
 	if s.join != nil {
@@ -2709,8 +2735,8 @@ func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable
 
 // refusedNames refuses the first unsupported alias or correlated name
 // in text order, once SQLite has resolved the names of the statement. A correlated name in any
-// subquery comes before the ORDER BY of a DISTINCT in one, whose rewrite can be to take the subquery out
-// of the statement.
+// subquery comes before the refused ORDER BY of one, whose rewrite for a DISTINCT can be to take the
+// subquery out of the statement.
 func (b build) refusedNames() error {
 	var first *stmt.NotSupportedError
 	if b.list != nil {
@@ -2751,6 +2777,7 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		allowAgg:   b.agg != nil,
 		aggRefusal: b.aggRefusal,
 	}
+	where, back := b.how.bugs.onFirst(where)
 	conditions, err := b.walkSide(ctx, n, where, outer, lookup)
 	if err != nil {
 		return nil, err
@@ -2758,7 +2785,7 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 	if n.pending != nil {
 		return nil, n.pending
 	}
-	return conditions, nil
+	return back(conditions), nil
 }
 
 // walkSide goes on with the walk n of [build.walkConditions] over the conditions where, which AND joins:
@@ -2766,6 +2793,9 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, outer *s4qlpb.CreateTable, lookup func(stmt.Name, bool) (int, error)) ([]condition, error) {
 	conditions := make([]condition, len(where))
 	for i, c := range where {
+		if c.Grouped && n.pending != nil && !b.how.bugs.namePendingLost {
+			return nil, n.pending
+		}
 		n.on = c.On
 		if b.list != nil {
 			b.list.inOn = c.On
@@ -3068,21 +3098,37 @@ func columnPositions(t *s4qlpb.CreateTable) map[string]int {
 // direction, in the order of the text, or SQLite's `no such column` for the first that t does not
 // have, and then SQLite's `too many terms in ORDER BY clause` above [maxResultColumns] terms. For a
 // subquery, outer is the table of the statement, and a correlated column is taken as [build.walk]
-// says, with the subqueries subs; for a statement outer and subs are nil.
-func orderColumns(t, outer *s4qlpb.CreateTable, o *Order, subs *subqueries) ([]core.KeyColumn, error) {
+// says, with the subqueries subs; for a statement outer and subs are nil. A term that is the position
+// of a result column of results, the select list of a subquery of EXISTS, orders by that column, and
+// by nothing if it is a value, since no order shows there. A position out of range has SQLite's error,
+// as [Order.misplaced] says.
+func orderColumns(t, outer *s4qlpb.CreateTable, o *Order, subs *subqueries, results []ResultColumn) ([]core.KeyColumn, error) {
 	of := columnPositions(t)
-	var columns []core.KeyColumn
-	for _, c := range o.Columns {
-		position, ok := subs.lookup(of, outer, c.Column)
+	columns := []core.KeyColumn{}
+	for i, c := range o.Columns {
+		if c.Position != 0 {
+			if err := o.misplaced(i); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		name := c.Column
+		if c.Result > 0 {
+			if results[c.Result-1].Value != nil {
+				continue
+			}
+			name = results[c.Result-1].Column
+		}
+		position, ok := subs.lookup(of, outer, name)
 		if !ok {
-			return nil, missingScopedColumn(of, outer, c.Column)
+			return nil, missingScopedColumn(of, outer, name)
 		}
 		columns = append(columns, core.KeyColumn{Position: position, Descending: c.Descending})
 	}
 	if len(o.Columns) > maxResultColumns {
 		return nil, tooManyOrderTerms()
 	}
-	return columns, nil
+	return columns, o.beyond()
 }
 
 // bind the values of the conditions of the filter f to conditions, which [build.conditions] gave for
@@ -3695,9 +3741,17 @@ func null() *s4qlpb.Value {
 func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, env expr.Env, how reading) (sink, error) {
 	switch p := p.(type) {
 	case *Update:
-		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(p.Subqueries)}.change(ctx, w, p.Source, p.Set, p.Returning, true)
+		subqueries, err := resolvedSubqueries(ctx, w, p.Subqueries, b.nameBugs)
+		if err != nil {
+			return nil, err
+		}
+		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(subqueries)}.change(ctx, w, p.Source, p.Set, p.Returning, true)
 	case *Delete:
-		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(p.Subqueries)}.change(ctx, w, p.Source, nil, p.Returning, false)
+		subqueries, err := resolvedSubqueries(ctx, w, p.Subqueries, b.nameBugs)
+		if err != nil {
+			return nil, err
+		}
+		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(subqueries)}.change(ctx, w, p.Source, nil, p.Returning, false)
 	case *CreateIndex:
 		return buildCreateIndex(ctx, w, p, limit)
 	case *DropIndex:

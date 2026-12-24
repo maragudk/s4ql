@@ -913,6 +913,50 @@
 4	reached: joins: refused: chain: write the first two tables in the other order
 10	reached: joins: refused: chain: write the tables without parentheses
 
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+146	reached: names: GROUP BY a column before an alias
+134	reached: names: GROUP BY a position
+85	reached: names: GROUP BY a position of an expression
+146	reached: names: GROUP BY an alias
+189	reached: names: ORDER BY a position
+9	reached: names: ORDER BY a position after *
+26	reached: names: ORDER BY a position of a column of *
+101	reached: names: ORDER BY a position of an expression
+9	reached: names: ORDER BY an alias after *
+182	reached: names: ORDER BY an alias before a column
+15	reached: names: error: a position out of range in GROUP BY
+49	reached: names: error: a position out of range in ORDER BY
+9	reached: names: error: an aggregate in GROUP BY
+3	reached: joins: names: GROUP BY a column before an alias
+7	reached: joins: names: GROUP BY a position
+2	reached: joins: names: GROUP BY a position of an expression
+7	reached: joins: names: GROUP BY an alias
+11	reached: joins: names: ORDER BY a column of * before an alias
+73	reached: joins: names: ORDER BY a position
+10	reached: joins: names: ORDER BY a position after *
+51	reached: joins: names: ORDER BY a position of a column of *
+8	reached: joins: names: ORDER BY a position of an expression
+3	reached: joins: names: ORDER BY an alias after *
+10	reached: joins: names: ORDER BY an alias before a column
+3	reached: joins: names: error: a missing name in ON
+16	reached: joins: names: error: a missing name in WHERE
+12	reached: joins: names: error: a missing name in the select list
+3	reached: joins: names: error: an ambiguous name in ON
+13	reached: joins: names: error: an ambiguous name in WHERE
+9	reached: joins: names: error: an ambiguous name in the select list
+9	reached: joins: names: error: a position out of range in ORDER BY
+3	reached: joins: chain: names: GROUP BY a position
+3	reached: joins: chain: names: GROUP BY an alias
+31	reached: joins: chain: names: ORDER BY a position
+3	reached: joins: chain: names: ORDER BY a position of an expression
+4	reached: joins: chain: names: error: a missing name in ON
+7	reached: joins: chain: names: error: a missing name in WHERE
+4	reached: joins: chain: names: error: a missing name in the select list
+4	reached: joins: chain: names: error: an ambiguous name in ON
+7	reached: joins: chain: names: error: an ambiguous name in WHERE
+7	reached: joins: chain: names: error: an ambiguous name in the select list
+
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 207	reached: case: - before a choice
 29	reached: case: a term of GROUP BY in a choice
@@ -1398,10 +1442,12 @@
 34	reached: windows: row_number over an inner join
 2	reached: windows: rows before the error of a window function
 60	reached: windows: rows in the order of a number
+11	reached: windows: rows in the order of the position of a number
 37	reached: windows: rows that tie in the ORDER BY
 97	reached: windows: rows without an ORDER BY
 119	reached: windows: several windows
 211	reached: windows: window by an expression
+55	reached: windows: window function beside a *
 143	reached: windows: window function in a read-only transaction
 165	reached: windows: window function in a write transaction
 90	reached: windows: window function in a write transaction after a change of rows

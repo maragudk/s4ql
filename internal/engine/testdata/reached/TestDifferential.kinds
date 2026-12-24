@@ -1792,6 +1792,49 @@
 5	reached: joins: refused: chain: write the first two tables in the other order
 4	reached: joins: refused: chain: write the tables without parentheses
 
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+104	reached: names: GROUP BY a column before an alias
+87	reached: names: GROUP BY a position
+69	reached: names: GROUP BY a position of an expression
+104	reached: names: GROUP BY an alias
+131	reached: names: ORDER BY a position
+6	reached: names: ORDER BY a position after *
+20	reached: names: ORDER BY a position of a column of *
+71	reached: names: ORDER BY a position of an expression
+6	reached: names: ORDER BY an alias after *
+125	reached: names: ORDER BY an alias before a column
+11	reached: names: error: a position out of range in GROUP BY
+35	reached: names: error: a position out of range in ORDER BY
+5	reached: names: error: an aggregate in GROUP BY
+2	reached: joins: names: GROUP BY a column before an alias
+7	reached: joins: names: GROUP BY a position
+1	reached: joins: names: GROUP BY a position of an expression
+14	reached: joins: names: GROUP BY an alias
+9	reached: joins: names: ORDER BY a column of * before an alias
+70	reached: joins: names: ORDER BY a position
+9	reached: joins: names: ORDER BY a position after *
+43	reached: joins: names: ORDER BY a position of a column of *
+8	reached: joins: names: ORDER BY a position of an expression
+2	reached: joins: names: ORDER BY an alias after *
+6	reached: joins: names: ORDER BY an alias before a column
+3	reached: joins: names: error: a missing name in ON
+12	reached: joins: names: error: a missing name in WHERE
+7	reached: joins: names: error: a missing name in the select list
+3	reached: joins: names: error: an ambiguous name in ON
+13	reached: joins: names: error: an ambiguous name in WHERE
+6	reached: joins: names: error: an ambiguous name in the select list
+5	reached: joins: names: error: a position out of range in ORDER BY
+29	reached: joins: chain: names: ORDER BY a position
+5	reached: joins: chain: names: ORDER BY a position after *
+4	reached: joins: chain: names: ORDER BY a position of a column of *
+3	reached: joins: chain: names: ORDER BY a position of an expression
+3	reached: joins: chain: names: error: a missing name in ON
+7	reached: joins: chain: names: error: a missing name in WHERE
+4	reached: joins: chain: names: error: a missing name in the select list
+8	reached: joins: chain: names: error: an ambiguous name in WHERE
+4	reached: joins: chain: names: error: an ambiguous name in the select list
+
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 141	reached: case: - before a choice
 17	reached: case: a term of GROUP BY in a choice
@@ -2272,10 +2315,12 @@
 39	reached: windows: row_number over an inner join
 2	reached: windows: rows before the error of a window function
 50	reached: windows: rows in the order of a number
+13	reached: windows: rows in the order of the position of a number
 38	reached: windows: rows that tie in the ORDER BY
 73	reached: windows: rows without an ORDER BY
 98	reached: windows: several windows
 167	reached: windows: window by an expression
+46	reached: windows: window function beside a *
 38	reached: windows: window function over no row
 3	reached: windows: window function that fails: 1/1: integer overflow
 19	reached: windows: window function that fails: s4ql: division by zero

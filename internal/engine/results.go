@@ -49,7 +49,7 @@ import (
 // [build.compute] says, and given in every row.
 
 // maxResultColumns is SQLite's limit on the number of result columns in a select list and the
-// number of terms in an ORDER BY clause.
+// number of terms in an ORDER BY or a GROUP BY clause.
 const maxResultColumns = 2000
 
 // tooManyOrderTerms is SQLite's `too many terms in ORDER BY clause`, for an ORDER BY of more than
@@ -151,20 +151,10 @@ func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) e
 	if b.subs.count() == 0 {
 		return nil
 	}
-	on := map[int]bool{}
-	for _, c := range leaves(conditions) {
-		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
-			switch e := e.(type) {
-			case *Subquery:
-				on[e.Number] = c.On
-			case *Exists:
-				on[e.Number] = c.On
-			}
-		}
-	}
+	b.subs.placeOn(conditions)
 	first := 0
 	for i := range b.subs.list {
-		if !on[i+1] {
+		if !b.subs.list[i].on {
 			first = i
 			break
 		}
@@ -214,6 +204,8 @@ type resultList struct {
 	keys    []groupKey
 	keyed   []bool
 	results []ResultColumn
+	// starts are the indexes in items of the first item of each result column.
+	starts []int
 	// items give the columns of each row, one for each column of the query: `*` has one for each
 	// column of the table.
 	items   []resultItem
@@ -227,8 +219,10 @@ type resultList struct {
 	// inOn reports whether the condition whose names are looked up is one of ON, and not of WHERE.
 	inOn bool
 	// scope of the expressions of a scalar subquery's select list and HAVING.
-	scope                 expressionScope
-	aggregateAliasInWhere bool
+	scope expressionScope
+	// aggregateAliasMisused reports whether an alias of an aggregate stands in WHERE, in ON, or inside a
+	// term of GROUP BY.
+	aggregateAliasMisused bool
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
@@ -326,6 +320,7 @@ type resultItem struct {
 func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.CreateTable) (*resultList, error) {
 	of := columnPositions(t)
 	columns := tableColumns(t)
+	values := b.subs.values(outer)
 	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, bugs: b.how.bugs}
 	lookupColumn := func(name stmt.Name, _ bool) error {
 		_, ok := b.subs.lookup(of, outer, name)
@@ -336,7 +331,10 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	}
 	for _, c := range p.Results {
 		name := c.Alias.Value
-		var scope expressionScope
+		// aliased is the scope of an alias of the result column, which has no outer column
+		// where it stands for a value of the outer query.
+		var scope, aliased expressionScope
+		r.starts = append(r.starts, len(r.items))
 		switch {
 		case c.Star:
 			if b.agg != nil && !b.agg.InvalidHaving {
@@ -366,6 +364,12 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				column = columns[position]
 			}
 			scope.local, scope.outer = position >= 0, position < 0
+			aliased = scope
+			if scope.outer {
+				alias, _ := b.subs.lookupOuter(outer, c.Column)
+				_, value := values[c.Column.Fold()]
+				aliased = expressionScope{outer: !value, agg: alias.agg}
+			}
 			if c.Alias != (stmt.Name{}) && !r.bugs.aliasLost {
 				column.Name = name
 			}
@@ -383,11 +387,11 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 					return nil, err
 				}
 				if outer != nil || c.Alias != (stmt.Name{}) {
-					scope = aliasScope(v.Expression, of, nil)
+					scope, aliased = aliasScope(v.Expression, of, nil), aliasScope(v.Expression, of, values)
 				}
 				item.arithmetic = v
 				if v.Expression.Kind == stmt.ExprWindow {
-					item.window, scope.window = r.addWindow(v.Expression, t), true
+					item.window, scope.window, aliased.window = r.addWindow(v.Expression, t), true, true
 					if b.agg == nil {
 						item.position = item.window.position
 					}
@@ -417,7 +421,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 		if c.Alias != (stmt.Name{}) {
 			fold := c.Alias.Fold()
 			if _, ok := r.aliases[fold]; !ok {
-				r.aliases[fold] = resultAlias{name: c.Alias.Value, expressionScope: scope}
+				r.aliases[fold] = resultAlias{name: c.Alias.Value, expressionScope: aliased}
 			}
 		}
 	}
@@ -477,19 +481,12 @@ func (r *resultList) existsItems() []*resultItem {
 	return items
 }
 
-// item of the result column of the number k, from 1, which is not `*` and has no `*` before it: the
-// index of its item, which is k-1. The statement pass refuses an ORDER BY of an alias after `*`, so
-// the result column that an ORDER BY names has none.
+// item of the result column of the number k, from 1, which is not `*`: the index of its item.
 func (r *resultList) item(k int) (int, error) {
-	if k < 1 || k > len(r.results) {
+	if k < 1 || k > len(r.results) || r.results[k-1].Star {
 		return 0, internalError("an ORDER BY of the result column %v of %v", k, len(r.results))
 	}
-	for _, c := range r.results[:k] {
-		if c.Star {
-			return 0, internalError("an ORDER BY of the result column %v, at or after *", k)
-		}
-	}
-	return k - 1, nil
+	return r.starts[k-1], nil
 }
 
 // lookup the name of a condition of the WHERE or the ON of the statement in the table whose columns are of:
@@ -501,6 +498,10 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 	if position, ok := of[name.Fold()]; ok {
 		return position, nil
 	}
+	if r.bugs.nameAmbiguous && ambiguousColumn(of, name) {
+		// The planted bug.
+		return firstOf(of, name), nil
+	}
 	alias, ok := r.aliases[name.Fold()]
 	if !ok || ambiguousColumn(of, name) {
 		return 0, missingColumn(of, name)
@@ -511,7 +512,7 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 	if alias.window {
 		return -1, misuseAliasedWindow(alias.name)
 	}
-	r.aggregateAliasInWhere = r.aggregateAliasInWhere || alias.agg
+	r.aggregateAliasMisused = r.aggregateAliasMisused || alias.agg
 	clause := "WHERE"
 	if r.inOn {
 		clause = "ON"
@@ -521,8 +522,18 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 }
 
 func (r *resultList) refuseAlias(name stmt.Name, clause string) {
-	if r.aliasRefusal == nil || name.Offset < r.aliasRefusal.Offset {
-		r.aliasRefusal = &stmt.NotSupportedError{What: "alias in " + clause, Offset: name.Offset}
+	what := "alias in " + clause
+	if clause == "GROUP BY" || clause == "ORDER BY" {
+		// Alone, an alias is a term there.
+		what = "alias in an expression of " + clause + "; write the expression that it names in its place"
+	}
+	r.refuse(&stmt.NotSupportedError{What: what, Offset: name.Offset})
+}
+
+// refuse records the refusal of a name if it is the first in the text so far.
+func (r *resultList) refuse(refusal *stmt.NotSupportedError) {
+	if r.aliasRefusal == nil || refusal.Offset < r.aliasRefusal.Offset {
+		r.aliasRefusal = refusal
 	}
 }
 
@@ -541,7 +552,13 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	// columns of the table.
 	width := r.sortWidth(t)
 	computed := width
-	for _, c := range o.Columns {
+	for i, c := range o.Columns {
+		if c.Position != 0 {
+			if err := o.misplaced(i); err != nil {
+				return nil, nil, nil, err
+			}
+			continue
+		}
 		var position int
 		var item *resultItem
 		switch c.Result {
@@ -556,6 +573,10 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 				return nil, nil, nil, err
 			}
 			switch it := &r.items[i]; {
+			case it.window != nil && it.window.expression.Window.Function == stmt.WindowCount:
+				// The pass refuses it where no * hides which result column the term is.
+				r.refuse(&stmt.NotSupportedError{What: stmt.WindowCountInOrder, Offset: c.Column.Offset})
+				continue
 			case it.position >= 0:
 				position = it.position
 			case it.arithmetic != nil:
@@ -572,6 +593,9 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	}
 	if len(o.Columns) > maxResultColumns {
 		return nil, nil, nil, tooManyOrderTerms()
+	}
+	if err := o.beyond(); err != nil {
+		return nil, nil, nil, err
 	}
 	if computed == width && !r.windowed() {
 		if len(total) == 0 {
@@ -747,13 +771,18 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			columns[e.Column.Fold()] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
 		}
 	}
-	// SQLite copies the first key into the last matching result.
-	// Other occurrences use the row selected by the last min/max.
+	// SQLite copies the first key into the last matching result, or into the
+	// one at the position that is the term. Other occurrences use the row selected by the last min/max.
 	last := make(map[int]int)
 	if r.inputs != nil {
 		for i, it := range r.items {
 			if it.arithmetic != nil {
 				last[it.arithmetic.Expression.Group] = i
+			}
+		}
+		for i, n := range agg.GroupResults {
+			if n > 0 {
+				last[i+1] = n - 1
 			}
 		}
 		if err := r.inputs.bind(b, t, agg, of, r); err != nil {

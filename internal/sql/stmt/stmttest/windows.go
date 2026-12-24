@@ -398,12 +398,53 @@ func (d *windowDraw) groups() {
 	}
 }
 
+// width is the number of the columns of the table.
+func (d *windowDraw) width(table string) int {
+	n := map[string]int{"laps": 4, "crews": 3}[table]
+	if slices.Contains(d.keys, d.i+"m") {
+		n++
+	}
+	return n
+}
+
+// positions writes some of the terms of ORDER BY or GROUP BY that the select list has as their positions in
+// it, which comes after before columns.
+func (d *windowDraw) positions(terms []string, before int) {
+	for i, term := range terms {
+		text := strings.TrimSuffix(strings.TrimSuffix(term, " desc"), " asc")
+		at := slices.IndexFunc(d.list, func(t joinTerm) bool { return t.text == text || strings.HasSuffix(t.text, " as "+text) })
+		if at >= 0 && d.r.IntN(4) == 0 {
+			terms[i] = fmt.Sprint(before+at+1) + strings.TrimPrefix(term, text)
+		}
+	}
+}
+
 func (d *windowDraw) call() Call {
 	c := Call{Query: true, Supported: true}
 	var list []string
 	for _, t := range d.list {
 		list = append(list, t.text)
 		c.Args = append(c.Args, t.args...)
+	}
+	before, star := 0, ""
+	if d.group == nil && d.r.IntN(8) == 0 {
+		star = "*"
+		if before = d.width("laps"); d.o != "" {
+			before += d.width("crews")
+			if d.r.IntN(2) == 0 {
+				star, before = "o.*", d.width("crews")
+			}
+		}
+		if d.r.IntN(3) == 0 {
+			list, star = append(list, star), ""
+			before = 0
+		}
+	}
+	d.positions(d.group, 0)
+	d.positions(d.by, before)
+	if star != "" {
+		// Only the tables tell which result column a term after the * is.
+		list = slices.Insert(list, 0, star)
 	}
 	c.Src = "select " + strings.Join(list, ", ") + " from " + d.from
 	for i, t := range d.where {
@@ -474,7 +515,7 @@ func (s *windowSequence) refused(r Rand) Call {
 	case 10:
 		return refuse("order by the alias of the number", fmt.Sprintf("select k from laps%v order by row_number() over (order by %v, $key)", where, x), "window function in ORDER BY; select it with an alias, and order by the alias", fmt.Sprintf("select k, row_number() over (order by %v, $key) as n1 from laps%v order by n1", x, where))
 	case 11:
-		return refuse("leave the count out of ORDER BY", "select k, count(*) over () as c from laps"+where+" order by c, $key", "ORDER BY the alias of count(*) over (); leave it out", "select k, count(*) over () as c from laps"+where+" order by $key")
+		return refuse("leave the count out of ORDER BY", "select k, count(*) over () as c from laps"+where+" order by c, $key", "count(*) over () in ORDER BY; leave it out", "select k, count(*) over () as c from laps"+where+" order by $key")
 	case 12:
 		return refuse("number the groups in the application", fmt.Sprintf("select %v, row_number() over (order by %[1]v) from laps%v group by %[1]v order by %[1]v", x, where), "row_number with GROUP BY; put the terms of its window in ORDER BY", fmt.Sprintf("select %v from laps%v group by %[1]v order by %[1]v", x, where))
 	case 13:

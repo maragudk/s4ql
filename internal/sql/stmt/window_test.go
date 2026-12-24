@@ -86,6 +86,7 @@ func TestExpression_Window(t *testing.T) {
 }
 
 func TestExpression_Window_refusals(t *testing.T) {
+	const sorted = "expression with a window function in ORDER BY; leave out the term, with any LIMIT, and order and limit the rows in the application"
 	const (
 		returning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
 		other     = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
@@ -188,9 +189,15 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"insert into t values (1, row_number() over (order by k))", outside, 25},
 		{"select k from t order by row_number() over (order by k)", "window function in ORDER BY; select it with an alias, and order by the alias", 25},
 		{"select a, count(*) from t group by a order by count(*) over ()", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 46},
-		{"select k, count(*) over () as n from t order by n, k", "ORDER BY the alias of count(*) over (); leave it out, since every row has the same count", 48},
-		{"select a, count(*) over () as n from t group by a order by a, n", "ORDER BY the alias of count(*) over (); leave it out, since every row has the same count", 62},
-		{"select *, count(*) over () as n from t order by n, k", "alias after * in ORDER BY", 48},
+		{"select k, count(*) over () as n from t order by n, k", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 48},
+		{"select a, count(*) over () as n from t group by a order by a, n", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 62},
+		{"select k, count(*) over () from t order by 2, k", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 43},
+		{"select a, count(*) over () as n from t group by a order by 2", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 59},
+		{"select k, row_number() over (order by k) as n from t order by n, 2", "column named twice in ORDER BY; leave out the later one", 65},
+		{"select k, row_number() over (order by k) as n from t order by n + 1", sorted, 62},
+		{"select k from t order by row_number() over (order by k) + 1", sorted, 25},
+		{"select a, count(*) over () as n from t group by a order by n * 2", sorted, 59},
+		{"select a, count(*) over () from t group by 1, 2", "window function in GROUP BY; leave out the term, since a window function sees the groups", 46},
 
 		{"select count(*), row_number() over (order by k) from t", beside, 17},
 		{"select count(*) over (partition by a), max(a) from t", beside, 7},

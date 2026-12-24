@@ -1478,7 +1478,8 @@ type pair struct {
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
-// engine of the kind of i, on a database in memory or on the core with the length limit of i.
+// engine of the kind of i, on a database in memory or on the core with the length limit of i and with
+// directions that follow from the seed of i.
 func newPair(t testing.TB, i *instance, y tally) *pair {
 	t.Helper()
 	return newPairWith(t, i, y, engine.Options{})
@@ -1491,7 +1492,9 @@ func newPairWith(t testing.TB, i *instance, y tally, options engine.Options) *pa
 	if i.memory != nil {
 		p.other = newMemoryInstance(t)
 	} else {
-		p.other = newInstanceLimited(t, options, nil, i.limit)
+		// Its seed follows from that of i, since the tests count what it reads too, such as the row at which it
+		// fails first.
+		p.other = newInstanceSeeded(t, options, nil, i.limit, ^i.seed)
 		p.other.planted = i.planted
 	}
 	t.Cleanup(p.o.close)
@@ -1679,7 +1682,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && stmttest.HasOr(s) && !distincts(s) {
 		return p.checkOr(c, s)
 	}
-	if s, err := stmt.Check(src); err == nil && (p.joins && joins(s) || p.keys && stmttest.Keyed(s)) {
+	if s, err := stmt.Check(src); err == nil && (p.joins && (joins(s) || !p.ors && p.advice != stmttest.Conditional.AdviceKind() && ordersStar(s)) || p.keys && stmttest.Keyed(s)) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && (p.countDistinct || p.keys) && countsDistinct(s) {
@@ -6232,6 +6235,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k, row_number() over (order by nosuch, k) from ts",
 		"select k, row_number() over (order by k) as n from ts where n = 1",
 		"select k, sum(k) over () from ts",
+		"select *, row_number() over (order by s, k) as x from ts order by x limit 2",
+		"select s as x, count(*) over () as n from ts group by x, n order by 1",
 		"delete from t1 returning count(*) over ()",
 		// Names with the table or the alias of a select of one table.
 		"select x.k from ts x where x.k = (select k from ts)",
@@ -6244,6 +6249,25 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		// An element of IN that fails after an equal one.
 		"select x.k from ts x left join ts y on y.k = x.k where y.k in (y.k, 1 / (y.k - y.k))",
 		"select x.k, y.k not in (y.k, 1 / (y.k - y.k)) from ts x join ts y on y.k = x.k",
+		// Names and positions of ORDER BY and GROUP BY, and wrong names in several clauses.
+		"select s as k, k as s from ts order by k desc, 2",
+		"select lower(s), count(*) from ts group by 1 order by 2 desc, 1 limit 1",
+		"select *, k + 1 as n, 0 - k as s from ts order by s, 3, 1",
+		"select count(*) as s, s as k from ts group by s order by s, k",
+		"select * from ts order by 0, 9",
+		"select lower(s) as n, max(k) from ts group by n, 9 having n > 1 order by 1 + 0",
+		"select count(*) as n from ts group by n order by 70000",
+		"select x.k, y.s as k from ts x left join ts y on y.k = x.k order by k, 1",
+		"select * from ts x join ts y on y.k = x.k order by 4 desc, 1",
+		"select x.k from ts x join ts y on nope is null and y.k = x.k where s is null and (gone is null and k = 1)",
+		"select k from ts where k = (select max(k) as s from ts group by s order by 1 desc limit 1)",
+		"select k as x from ts where k = (select * from t1 order by 1 limit 1)",
+		"select 0 from ts where k = (select * from t1 order by 1)",
+		"delete from ts where k = (select sum(k) as n from ts where min(k) > 1 group by n + 1)",
+		"select x.s as n, count(*) from ts x join ts y on y.k = x.k group by n, 1 order by n",
+		"select k * 0.0, k * 0.0 as n, max(k), count(*) as c from ts group by 1 order by c, n",
+		"select exists (select * from ts order by k, 1) as e, max(k) from ts group by (k + 1), 9, e",
+		"select k from ts where k = (select max(k) as n from ts group by n, max(n)) and gone = 1",
 	} {
 		// The models of joins and of DISTINCT judge rows, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct"))

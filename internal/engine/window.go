@@ -150,10 +150,11 @@ func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.K
 	}
 	of := columnPositions(t)
 	return slices.ContainsFunc(o.Columns, func(c OrderColumn) bool {
-		if c.Result == 0 || r.items[c.Result-1].window == nil {
+		if c.Result == 0 {
 			return false
 		}
-		return !slices.ContainsFunc(r.items[c.Result-1].window.expression.PartitionBy(), func(e stmt.Expression) bool {
+		w := r.items[r.starts[c.Result-1]].window
+		return w != nil && !slices.ContainsFunc(w.expression.PartitionBy(), func(e stmt.Expression) bool {
 			return e.Kind != stmt.ExprColumn || !slices.ContainsFunc(total, func(k core.KeyColumn) bool { return k.Position == of[e.Column.Fold()] })
 		})
 	})

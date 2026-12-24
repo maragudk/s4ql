@@ -58,6 +58,7 @@ func (c distinctColumn) varies() bool { return c.side >= 0 || c.expression.PerRo
 // PlanDistinct models the SELECT DISTINCT q of the tables, in the order of the text, as [PlanJoin] models
 // a join. An error is a statement that it does not model, or one of query.
 func PlanDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*DistinctModel, error) {
+	q = Named(q, ColumnsOf(tables)...)
 	plain := *q
 	plain.Distinct, plain.OrderBy, plain.Limit = false, nil, stmt.Term{}
 	d := &DistinctModel{q: q, args: args, joined: len(tables) > 1, limit: -1}
@@ -147,7 +148,10 @@ func (d *DistinctModel) result() error {
 			return err
 		}
 	}
+	// starts are the places in d.columns of the result columns.
+	var starts []int
 	for _, r := range d.q.Results {
+		starts = append(starts, len(d.columns))
 		switch {
 		case r.Star:
 			star(r.StarTable)
@@ -168,8 +172,22 @@ func (d *DistinctModel) result() error {
 			d.columns[i].same = i
 		}
 	}
+	// terms are the columns of the tables and, on the side -1, the result columns that the ORDER BY names.
+	terms := map[[2]int]bool{}
+	twice := func(term [2]int, offset int) bool {
+		if terms[term] {
+			// s4ql says so before it says that another term is outside the list.
+			d.refusal, d.refusedAt = "column named twice in ORDER BY; leave out the later one", offset
+			return true
+		}
+		terms[term] = true
+		return false
+	}
 	for _, o := range d.q.OrderBy {
 		at := o.Result - 1
+		if at >= 0 && starts != nil {
+			at = starts[at]
+		}
 		if at < 0 && !o.Expression.Present() {
 			side, position, err := m.resolve(o.Name)
 			if err != nil {
@@ -177,12 +195,26 @@ func (d *DistinctModel) result() error {
 			}
 			at = slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
 			if at < 0 {
-				d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v outside the list of SELECT DISTINCT; ", name(side, position)), o.Name.Offset
-				return nil
+				if twice([2]int{side, position}, o.Name.Offset) {
+					return nil
+				}
+				if d.refusal == "" {
+					d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v outside the list of SELECT DISTINCT; ", name(side, position)), o.Name.Offset
+				}
+				continue
 			}
 		}
 		if at < 0 {
 			return errors.New("an ORDER BY of an expression outside the list")
+		}
+		// One value in two result columns makes two terms, and one column of a table one. s4ql takes a
+		// value that is written out again.
+		once := [2]int{-1, at}
+		if c := d.columns[at]; c.side >= 0 {
+			once = [2]int{c.side, c.position}
+		}
+		if !o.Expression.Present() && twice(once, o.Name.Offset) {
+			return nil
 		}
 		at = d.columns[at].same
 		if d.columns[at].varies() && !d.orders(at) {

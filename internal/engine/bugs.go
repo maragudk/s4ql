@@ -624,6 +624,7 @@ type bugs struct {
 	caseFirstType bool
 
 	rowBugs
+	nameBugs
 	keyBugs
 	returningBugs
 	valueBugs
@@ -816,6 +817,32 @@ func (i *insert) argumentsOfFirst(n int, e stmt.Expression) stmt.Expression {
 		return e
 	}
 	return of(e)
+}
+
+// nameBugs are the planted bugs of what a name and a position stand for, and of the order in which they are looked up.
+type nameBugs struct {
+	// nameOnFirst looks up the names of the ON of a join before those of WHERE, as their order in the text suggests.
+	nameOnFirst bool
+	// nameGroupAlias takes a name of GROUP BY that is an alias and a column of the table for the alias.
+	nameGroupAlias bool
+	// nameOrderColumn takes a name of ORDER BY that is an alias and a column of the table for the column.
+	nameOrderColumn bool
+	// nameFromZero counts the positions of ORDER BY from zero.
+	nameFromZero bool
+	// nameValuePosition takes an alias in ORDER BY of an integer literal for the position that the literal is.
+	nameValuePosition bool
+	// nameTableColumns takes a position of ORDER BY for that of a column of the table.
+	nameTableColumns bool
+	// nameStarOne counts a * as one column in the positions of ORDER BY.
+	nameStarOne bool
+	// nameStarLast takes a name of ORDER BY for an alias after a * before it takes the column of the * of that name.
+	nameStarLast bool
+	// namePendingLost goes on past an AND or an OR in parentheses after a name that is missing.
+	namePendingLost bool
+	// nameAmbiguous takes a name of WHERE and of ON that both tables of a join have for the column of the first.
+	nameAmbiguous bool
+	// nameGroupRange gives the error of a position in GROUP BY before those of ORDER BY.
+	nameGroupRange bool
 }
 
 // returningBugs are the planted bugs of a RETURNING that computes values, which change nothing for one of
@@ -1770,4 +1797,105 @@ func (b bugs) ofOr() *bugs {
 		return &b
 	}
 	return nil
+}
+
+// order gives the ORDER BY o of the projection p of the table t as the planted bugs nameFromZero,
+// nameValuePosition, nameTableColumns, and nameOrderColumn read it.
+func (b nameBugs) order(p *Project, o *Order, t *s4qlpb.CreateTable) *Order {
+	if !b.nameFromZero && !b.nameValuePosition && !b.nameTableColumns && !b.nameOrderColumn {
+		return o
+	}
+	order := *o
+	order.Columns = slices.Clone(o.Columns)
+	of := columnPositions(t)
+	for i := range order.Columns {
+		c := &order.Columns[i]
+		if c.Group > 0 || c.Expression.Present() || c.Result == 0 && c.Position <= 0 {
+			continue
+		}
+		position := c.Column.Raw != "" && c.Column.Raw[0] >= '0' && c.Column.Raw[0] <= '9'
+		switch {
+		case b.nameFromZero && position && c.Position > 0:
+			c.Position++
+		case b.nameFromZero && position && c.Result < len(p.Results) && !p.Results[c.Result].Star:
+			c.Result++
+		case b.nameTableColumns && position:
+			at := max(c.Position, c.Result)
+			if at > len(t.GetColumns()) {
+				continue
+			}
+			table, name, joined := strings.Cut(t.GetColumns()[at-1].GetName(), "\x00")
+			if !joined {
+				table, name = "", table
+			}
+			c.Position, c.Result, c.Column = 0, 0, stmt.Name{Qualifier: table, Value: name, Raw: name, Offset: c.Column.Offset}
+		case b.nameValuePosition && !position && c.Result > 0:
+			n, ok := p.Results[c.Result-1].Value.(*Integer)
+			if ok && n.Value > 0 && n.Value <= int64(len(p.Results)) && !starBefore(p, int(n.Value)) && !p.Results[n.Value-1].Star {
+				c.Result = int(n.Value)
+			}
+		case b.nameOrderColumn && !position && c.Result > 0:
+			if _, ok := of[c.Column.Fold()]; ok {
+				c.Result = 0
+			}
+		}
+	}
+	return &order
+}
+
+// listed gives the result columns that the term c of ORDER BY can stand for as the planted bugs
+// nameStarOne and nameStarLast read them.
+func (b nameBugs) listed(list []listed, c OrderColumn) []listed {
+	switch {
+	case b.nameStarOne && c.Position > 0:
+		var ones []listed
+		for i, l := range list {
+			if l.result > 0 || i == 0 || list[i-1].result > 0 {
+				ones = append(ones, l)
+			}
+		}
+		return ones
+	case b.nameStarLast && c.Position == 0:
+		// A column keeps its place in the list, which only its position reads.
+		return slices.SortedStableFunc(slices.Values(list), func(x, y listed) int { return cmp.Compare(min(y.result, 1), min(x.result, 1)) })
+	}
+	return list
+}
+
+// firstOf gives the position of the first column in of that has the name n in some table: the planted bug nameAmbiguous.
+func firstOf(of map[string]int, n stmt.Name) int {
+	first := -1
+	for name, position := range of {
+		if strings.HasSuffix(name, "\x00"+n.Fold()) && !strings.HasPrefix(name, "\x00") && (first < 0 || position < first) {
+			first = position
+		}
+	}
+	return first
+}
+
+// onFirst gives the conditions where with those of ON before those of WHERE, and what puts them back in
+// their order: the planted bug nameOnFirst.
+func (b nameBugs) onFirst(where []Condition) ([]Condition, func([]condition) []condition) {
+	if !b.nameOnFirst {
+		return where, func(cs []condition) []condition { return cs }
+	}
+	var order []int
+	for _, on := range []bool{true, false} {
+		for i, c := range where {
+			if c.On == on {
+				order = append(order, i)
+			}
+		}
+	}
+	turned := make([]Condition, len(where))
+	for i, at := range order {
+		turned[i] = where[at]
+	}
+	return turned, func(cs []condition) []condition {
+		back := make([]condition, len(cs))
+		for i, at := range order {
+			back[at] = cs[i]
+		}
+		return back
+	}
 }

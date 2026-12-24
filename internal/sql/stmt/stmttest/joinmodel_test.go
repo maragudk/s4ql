@@ -38,7 +38,7 @@ func planJoin(t *testing.T, src string, forced *stmttest.Access, query stmttest.
 	for _, j := range sel.Joins {
 		tables = append(tables, table(j.Table.Value+"_g"))
 	}
-	m, err := stmttest.PlanJoin(sel, args, tables, forced, query)
+	m, err := stmttest.PlanJoin(stmttest.Named(sel, stmttest.ColumnsOf(tables)...), args, tables, forced, query)
 	is.NotError(t, err)
 	return m
 }
@@ -69,6 +69,7 @@ func TestJoinModel_Outcome(t *testing.T) {
 		{name: "should give rows of NULLs under a false constant of ON", src: "select a.k, b.k from a left join b on b.g = a.g and 1 = 0", rows: "1,null 2,null 3,null 4,null"},
 		{name: "should give no row under a false constant of WHERE", src: "select a.k, b.k from a left join b on b.g = a.g where 1 = 0"},
 		{name: "should keep the order of the loops under the alias of a value", src: "select a.k, 7 as n from a join b on b.g = a.g order by n", backward: []bool{true, false}, rows: "4,7 4,7 1,7 1,7"},
+		{name: "should order the rows of one table that tie on the alias of an expression by the primary key, also beside a scan by an index", src: "select k, g * 0 as n from a where g > 0 order by n", backward: []bool{true, false}, rows: "4,0 2,0 1,0"},
 		{name: "should compute the select list of every pair before a sort gives a row", src: "select a.k, 6 / b.h from a join b on b.g = a.g" + sorted, err: stmttest.JoinDivision},
 	}
 	for _, test := range tests {
@@ -101,12 +102,28 @@ func TestJoinModel_Outcome(t *testing.T) {
 	})
 }
 
+func TestTotalJoinOrder(t *testing.T) {
+	t.Run("should find both primary keys at the positions of a *", func(t *testing.T) {
+		table := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT"}}}
+		for src, want := range map[string]bool{
+			"select * from a join b on b.k = a.k order by 1, 3": true,
+			"select * from a join b on b.g = a.g order by 1, 3": true,
+			"select * from a join b on b.g = a.g order by 1, 2": false,
+		} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			is.Equal(t, want, stmttest.TotalJoinOrder(s.(*stmt.Select), []stmttest.JoinTable{table, table}), src)
+		}
+	})
+}
+
 func TestJoinModel_Refusal(t *testing.T) {
 	tests := []struct{ name, src, want string }{
 		{"should ask an inner join for a lookup", "select a.k from a join b on b.h = a.k", "join without a lookup on b; "},
 		{"should take a lookup of WHERE for an inner join", "select a.k from a join b on b.h = a.k where b.k = a.g", ""},
 		{"should not take a lookup of WHERE for a left join", "select a.k from a left join b on b.h = a.k where b.k = a.g", "left join without a lookup on b; "},
 		{"should ask a LIMIT for both keys", "select a.k from a join b on b.k = a.k order by a.k limit 1", "LIMIT on a join without ORDER BY on both primary keys; include "},
+		{"should refuse a term of ORDER BY that repeats a grouping term named by its alias", "select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n order by n, a.g + 1", "column named twice in ORDER BY; leave out the later one (at offset 80)"},
 		{"should name the LIMIT before the lookup", "select a.k from a join b on b.h = a.k limit 1", "LIMIT on a join without ORDER BY on both primary keys; include "},
 		{"should ask a LIMIT on groups for the terms of GROUP BY", "select a.k from a join b on b.k = a.k group by a.k limit 1", "LIMIT without ORDER BY on every GROUP BY column"},
 		{"should take a LIMIT with both keys", "select a.k from a join b on b.k = a.k order by b.k, a.k limit 1", ""},

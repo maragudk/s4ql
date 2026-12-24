@@ -1456,10 +1456,10 @@ func CompetingWriteRefusal(s stmt.Statement, columnsOf func(name string) (string
 // CompetingSubqueryRefusal returns s4ql's refusal when s has two scalar subqueries in WHERE that
 // compete at prepare time (two aggregate subqueries with aggregate or aliased-aggregate misuse in
 // their WHERE, or on an UPDATE/DELETE one such subquery and a wide * subquery of more than one
-// column), or "".
+// column, or both misuses in one subquery), or "".
 func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) string {
 	where, subs := whereOf(s)
-	if len(subs) < 2 || HasAggregateIn(s) {
+	if HasAggregateIn(s) {
 		return ""
 	}
 	_, isSelect := s.(*stmt.Select)
@@ -1471,12 +1471,13 @@ func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (str
 		q := subs[c.Value.Subquery-1]
 		_, inner := columnsOf(q.Table.Value)
 		aggregate := q.HasAggregate() || len(q.GroupBy) > 0
-		hasMisuse := aggregate && (HasAggregateIn(&q) || hasAggregateWhereAlias(&q, inner))
+		plain, aliased := aggregate && HasAggregateIn(&q), aggregate && hasAggregateAlias(&q, inner)
+		hasMisuse := plain || aliased
 		isWide := false
 		if !isSelect && !aggregate && q.Columns == nil {
 			isWide = len(inner) > 1
 		}
-		if hasMisuse && (seenMisuse || seenWide) || isWide && seenMisuse {
+		if !isSelect && plain && aliased || hasMisuse && (seenMisuse || seenWide) || isWide && seenMisuse {
 			return fmt.Sprintf("s4ql: not supported: competing subquery errors in WHERE (at offset %v)", c.Value.Span.Start)
 		}
 		seenMisuse = seenMisuse || hasMisuse
@@ -1485,7 +1486,8 @@ func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (str
 	return ""
 }
 
-func hasAggregateWhereAlias(q *stmt.Select, inner []TableColumn) bool {
+// hasAggregateAlias reports whether WHERE, or a larger term of GROUP BY, has an alias of an aggregate of q.
+func hasAggregateAlias(q *stmt.Select, inner []TableColumn) bool {
 	if inner == nil {
 		return false
 	}
@@ -1507,6 +1509,13 @@ func hasAggregateWhereAlias(q *stmt.Select, inner []TableColumn) bool {
 		}
 		for _, n := range conditionNames(wc) {
 			if ColumnOf(inner, n) < 0 && aliases[n.Fold()] {
+				return true
+			}
+		}
+	}
+	for _, key := range q.GroupBy {
+		for _, n := range expressionNames(key) {
+			if key.Kind != stmt.ExprColumn && ColumnOf(inner, n) < 0 && aliases[n.Fold()] {
 				return true
 			}
 		}
@@ -1677,7 +1686,7 @@ func correlatedAggregatePrepare(outer []TableColumn, s stmt.Statement, columnsOf
 						}
 					}
 				}
-				foundProjectCorrelated = foundProjectCorrelated || ungrouped || outerCall || hasAggregateWhereAlias(&q, inner)
+				foundProjectCorrelated = foundProjectCorrelated || ungrouped || outerCall || hasAggregateAlias(&q, inner)
 			}
 		}
 		if c.ValueFirst && !checkOuterSide() {
