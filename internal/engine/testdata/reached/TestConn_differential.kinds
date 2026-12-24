@@ -1017,3 +1017,111 @@
 3	reached: case: refused: several types in ORDER BY
 5	reached: case: refused: several types in SET
 5	reached: case: refused: several types in WHERE
+
+# Inserts with expressions in VALUES, of the profile valuesexprs: a third of what it reaches.
+25	reached: values: NULL of an expression for a column with a default
+14	reached: values: NULL of an expression for a column without a default
+39	reached: values: a later row fails: NOT NULL constraint failed
+30	reached: values: a later row fails: UNIQUE constraint failed
+29	reached: values: a later row fails: evaluation error
+278	reached: values: a read-only transaction
+12	reached: values: a row that meets an earlier row of its statement
+14	reached: values: a row without an expression beside one with one
+503	reached: values: computed key
+340	reached: values: computed: *
+387	reached: values: computed: +
+338	reached: values: computed: -
+48	reached: values: computed: /
+1791	reached: values: computed: a parameter in an expression
+74	reached: values: computed: hex
+119	reached: values: computed: lower
+153	reached: values: computed: randomblob
+12	reached: values: computed: strftime
+167	reached: values: computed: the current time
+412	reached: values: computed: ||
+3	reached: values: do nothing of one row: NOT NULL constraint failed
+2	reached: values: do nothing of one row: evaluation error
+1	reached: values: do nothing of one row: evaluation error of a default
+150	reached: values: do nothing of one row: ok
+1	reached: values: do nothing of one row: refused
+9	reached: values: do nothing of several rows: NOT NULL constraint failed
+10	reached: values: do nothing of several rows: evaluation error
+2	reached: values: do nothing of several rows: evaluation error of a default
+28	reached: values: do nothing of several rows: ok
+6	reached: values: do nothing of several rows: refused
+2	reached: values: do nothing with RETURNING of one row: NOT NULL constraint failed
+17	reached: values: do nothing with RETURNING of one row: ok
+2	reached: values: do nothing with RETURNING of one row: refused
+7	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+4	reached: values: do nothing with RETURNING of several rows: evaluation error
+2	reached: values: do nothing with RETURNING of several rows: evaluation error of a default
+18	reached: values: do nothing with RETURNING of several rows: ok
+4	reached: values: do nothing with RETURNING of several rows: refused
+9	reached: values: do update of one row: NOT NULL constraint failed
+3	reached: values: do update of one row: evaluation error
+2	reached: values: do update of one row: evaluation error of a default
+61	reached: values: do update of one row: ok
+6	reached: values: do update of one row: refused
+19	reached: values: do update of several rows: NOT NULL constraint failed
+14	reached: values: do update of several rows: evaluation error
+3	reached: values: do update of several rows: evaluation error of a default
+52	reached: values: do update of several rows: ok
+13	reached: values: do update of several rows: refused
+4	reached: values: do update with RETURNING of one row: NOT NULL constraint failed
+4	reached: values: do update with RETURNING of one row: evaluation error
+2	reached: values: do update with RETURNING of one row: evaluation error of a default
+39	reached: values: do update with RETURNING of one row: ok
+2	reached: values: do update with RETURNING of one row: refused
+12	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
+9	reached: values: do update with RETURNING of several rows: evaluation error
+2	reached: values: do update with RETURNING of several rows: evaluation error of a default
+40	reached: values: do update with RETURNING of several rows: ok
+11	reached: values: do update with RETURNING of several rows: refused
+13	reached: values: evaluation error: division by zero
+43	reached: values: evaluation error: integer overflow
+7	reached: values: evaluation error: length of randomblob that is NULL or below 1
+13	reached: values: evaluation error: real result that is not finite
+124	reached: values: excluded.c of a computed value
+103	reached: values: insert in a write transaction: fails
+264	reached: values: insert in a write transaction: ok
+6	reached: values: insert of one row: NOT NULL constraint failed
+18	reached: values: insert of one row: UNIQUE constraint failed
+4	reached: values: insert of one row: evaluation error
+3	reached: values: insert of one row: evaluation error of a default
+34	reached: values: insert of one row: ok
+2	reached: values: insert of one row: refused
+13	reached: values: insert of several rows: NOT NULL constraint failed
+42	reached: values: insert of several rows: UNIQUE constraint failed
+14	reached: values: insert of several rows: evaluation error
+5	reached: values: insert of several rows: evaluation error of a default
+17	reached: values: insert of several rows: ok
+9	reached: values: insert of several rows: refused
+4	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
+15	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
+1	reached: values: insert with RETURNING of one row: evaluation error
+2	reached: values: insert with RETURNING of one row: evaluation error of a default
+25	reached: values: insert with RETURNING of one row: ok
+4	reached: values: insert with RETURNING of one row: refused
+6	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
+23	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
+7	reached: values: insert with RETURNING of several rows: evaluation error
+1	reached: values: insert with RETURNING of several rows: evaluation error of a default
+9	reached: values: insert with RETURNING of several rows: ok
+10	reached: values: insert with RETURNING of several rows: refused
+8	reached: values: names:  values for 
+14	reached: values: names: 1/1: all VALUES must have the same number of terms
+7	reached: values: names: has no column named
+36	reached: values: names: no such column
+90	reached: values: names: no such table
+8	reached: values: refused: compute a function in the application
+11	reached: values: refused: compute an operator in the application
+9	reached: values: refused: compute an or in the application
+8	reached: values: refused: leave the parentheses out
+7	reached: values: refused: leave the sign out
+6	reached: values: refused: name a column in place of DEFAULT VALUES
+10	reached: values: refused: run the subquery of a value on its own
+8	reached: values: refused: write 1 for true
+8	reached: values: refused: write a hex literal as a decimal
+29	reached: values: the first row fails: NOT NULL constraint failed
+35	reached: values: the first row fails: UNIQUE constraint failed
+18	reached: values: the first row fails: evaluation error

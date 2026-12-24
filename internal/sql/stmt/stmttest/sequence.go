@@ -179,6 +179,8 @@ type Sequence struct {
 	ors *orSequence
 	// conditional draws the calls of [Profile.Conditional], or is nil.
 	conditional *conditionalSequence
+	// values draws every call of a profile of expressions in VALUES, or is nil.
+	values *valuesSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -481,6 +483,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaConditional) {
 		q.conditional = newConditionalSequence(q.entity(areaConditional, "tables"))
+	}
+	if p.on(areaValuesExprs) {
+		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
 	}
 	return q, nil
 }
@@ -2468,7 +2473,7 @@ var Others = []string{
 	"insert into %[1]v (%[2]v) values (:a)",
 	"insert into %[1]v (%[2]v) values (@a)",
 	"insert into %[1]v (%[2]v) values ($a)",
-	"insert into %[1]v (%[2]v) values (-?)",
+	"insert into %[1]v (%[2]v) values (+?)",
 	"insert into %[1]v (%[2]v) values (? ?)",
 	"select * from %[1]v where %[2]v = ?",
 	"insert or replace into %[1]v (%[2]v) values (%[3]v)",
@@ -2781,6 +2786,9 @@ func returns(s stmt.Statement) bool {
 func (q *Sequence) next() Call {
 	if q.ors != nil {
 		return q.ors.next(q.stream(areaOrs))
+	}
+	if q.values != nil {
+		return q.values.next(q.stream(areaValuesExprs))
 	}
 	if q.joins != nil && q.joins.chained {
 		return q.joins.next(q.stream(areaChains))

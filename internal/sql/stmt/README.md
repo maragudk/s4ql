@@ -384,7 +384,7 @@ An insert has one or more rows. `Insert.Values` holds the values of the first, `
 
 SQLite gives both before it looks the table up, the first before the second. It can give them before it has read the whole text, so a syntax error later in the statement is of the [known gap](#known-gaps): SQLite gives the error of the rows, and the pass the syntax error. `Insert.RowsError()` gives the error, as `CreateTable.ColumnsError()` gives that of a table.
 
-Each value is a literal or a parameter. A literal is one of five kinds:
+Each value is a literal, a parameter, or an expression. A literal is one of five kinds:
 
 - **An integer:** a decimal integer literal that fits a signed 64-bit integer, with at most one `-` in front, and any spaces and comments between the sign and the digits. `-9223372036854775808` is in. Leading zeros are allowed: they are part of a decimal integer literal, and SQLite stores `00012` as 12 and `-0` as 0. SQLite stores every value of this form as the integer it names, with any number of leading zeros, which the tests check against SQLite for each value.
 - **A real:** a real literal in every form that SQLite's tokenizer reads as one, such as `1.5`, `.5`, `1.`, `1e3`, `1E+3`, and `1.5e-3`, with any number of digits, with at most one `-` in front, and any spaces and comments after the sign. Its value is the 64-bit float that SQLite gives it, bit for bit. `-0.0` is negative zero. A literal below the smallest float, such as `1e-400`, is `0.0`, as in SQLite.
@@ -405,6 +405,8 @@ The pass does not know the table, so `insert into t1 (v1) values ('a')` is a sup
 
 A column that takes NULL and has no DEFAULT gets NULL when the list leaves it out. A column with a DEFAULT gets its default, which is slice 11; see [CREATE TABLE](#create-table).
 
+A value can also be an expression that names no column, whose operators, functions, and operands are those of SET: arithmetic, `||`, `lower`, `hex`, the forms of date and time, `randomblob`, and CASE and its functions, at any depth and with parameters. `insert into t (id, at, n) values ('m_' || lower(hex(randomblob(16))), current_timestamp, ? + 1)` is supported. `Term.Expression` is then set, and `Term.Value` is nil. SQLite finds no column in VALUES, so a name there, alone or in an expression, and with a table or `excluded` before it or not, is an error of SQLite at the run: `no such column: k`. The pass takes the name as a column of `Term.Expression`, and refuses only one with a schema, `main.t.k`, and `stmt.NamesError` gives the error in its place among those of the numbers of values, for the engine.
+
 A value can also be a parameter, a plain `?`, which is slice 2. SQLite gives a `?` the number after the largest one before it, and every parameter of a supported statement is a plain `?`. So the k-th `?` of the statement has the number k. For a parameter, `Term.Parameter` is that number, `Term.Value` is nil, and `Term.Span` is the span of the `?`. `Parameters()` of every statement gives the number of its parameters, as `sqlite3_bind_parameter_count` gives it: the number of `?` in an insert, in the conditions and the LIMIT of a select, in the conditions of a delete, or in the assignments and the conditions of an update, and 0 for every other statement. A `?` in a subquery, which is slice 15, counts with those of the conditions. Which argument binds to a parameter, and what an argument may be, is for the engine and the driver to check; the pass sees only the text.
 
 A column that the list names twice, as `Name.Fold` compares names, is not supported, as `column named twice`. SQLite accepts such a statement and uses the first value for the column: `insert into t (a, b, a) values (3, 'z', 4)` stores 3 in `a`.
@@ -413,6 +415,8 @@ Not supported: REPLACE, INSERT OR, WITH, an alias, DEFAULT VALUES, SELECT, and a
 
 Not supported as the value:
 
+Each name below has the rewrite after it that [What a refusal in VALUES adds](#what-a-refusal-in-values-adds) lists.
+
 - A `+` sign, a second sign, `~`, and NOT.
 - NULL after a sign, `-null` or `+null`, as `NULL after a sign`. SQLite reads both as NULL, and the roadmap lists only the plain word. The offset for `-null` is that of the NULL, as for a string after a sign, and the offset for `+null` is that of the `+`. The other names stay: `- -null` is `second sign`, `+-null` is `+ sign`, `~null` is `~ operator`, and `not null` as a value is `NOT operator`.
 - A hex literal, and a digit separator, also in a real, as in `1_000.5`.
@@ -420,11 +424,10 @@ Not supported as the value:
 - A real that SQLite reads as an infinity.
 - A string or a blob after a `-`, as `string after a sign` and `blob after a sign`. SQLite gives the integer 0 for `select -'a'` and for `select -x'01'`.
 - The bare word TRUE or FALSE, as `TRUE or FALSE`. SQLite reads them as 1 and 0 where no column of the name is.
-- A name. A double-quoted string, such as `"a"`, is a name too: to the grammar it is a column reference, and it is not supported as `column reference`. The pinned build of SQLite has `DQS=0`, so SQLite gives `no such column: "a" - should this be a string literal in single-quotes?` for it.
-- CURRENT_TIME and its kind, and parentheses, also around NULL.
-- A parameter with a number or a name, and a parameter after a sign.
+- Parentheses around a single value, also around NULL, and around parentheses, as in `(4)` and `((1 + 1))`; `(1 + 1)` is supported. A double-quoted string, such as `"a"`, is a name and no string: the pinned build of SQLite has `DQS=0`, so SQLite gives `no such column: "a" - should this be a string literal in single-quotes?` for it, and so does the engine.
+- A parameter with a number or a name.
 - A test for NULL: `is null` and `is not null`, as `IS`, and `isnull`, `notnull`, and `not null` after a value, as `NULL test`.
-- Any other expression, such as `'a' || 'b'`, `cast('1' as int)`, `cast(null as text)`, `null collate binary`, or `nullif(1, 1)`. Arithmetic is one: a value of an insert stays a literal or a `?`, so `values (1 + 1)` is `binary operator`, at the `1`, and `values (-?)` is `parameter after a sign`.
+- A comparison, IN, a scalar subquery, EXISTS, OR, an aggregate, and any other expression that SET does not take either, such as `cast('1' as int)`, `cast(null as text)`, `null collate binary`, or `nullif(1, 1)`.
 
 A parameter can also be the value of a condition of a WHERE, which is slice 7, the value of an assignment of an update, which is slice 8, and the count of the LIMIT of a select, which is slice 13; see [SELECT](#select) and [UPDATE](#update). A parameter anywhere else is not supported for what holds it: a result column, a term of ORDER BY, a DEFAULT in parentheses, and so on. A `?` right after DEFAULT is a syntax error in SQLite, which the pass gives.
 
@@ -812,7 +815,7 @@ Not supported:
 - A subquery in DO UPDATE, as `subquery`, at its parenthesis, in SET as for an update and in WHERE, where an update takes one. SQLite takes both, and a subquery there can name the columns of both rows.
 - A column of the row of the table with the name of its table, as `column with the name of a table`: `set v = t.v`, which SQLite takes. In an upsert into a table named `excluded`, as `Name.Fold` compares names, `excluded.v` is the same: SQLite reads it as the column of the table and not of the row of the insert, `insert into excluded values (1, 5) on conflict (k) do update set v = excluded.v + 100` on a row `(1, 1)` gives 101.
 - `excluded` with a schema, `main.excluded.v`, as `column with the name of a table`, for which SQLite gives `no such column: main.excluded.v`; and in single quotes, in brackets, or in backticks, which SQLite takes, as `single-quoted name`, `name in brackets`, and `name in backticks`.
-- A column of excluded outside DO UPDATE: in VALUES, which SQLite refuses with `no such column: excluded.k`, as `column reference`; in RETURNING, which SQLite refuses with `no such column: excluded.v`, as `result column other than a column or *`; and in an update, as `column with the name of a table`.
+- A column of excluded outside DO UPDATE: in VALUES, where the pass takes it and the engine gives SQLite's `no such column: excluded.k`; in RETURNING, which SQLite refuses with `no such column: excluded.v`, as `result column other than a column or *`; and in an update, as `column with the name of a table`.
 - Everything that an update refuses in SET and in WHERE, by the same names: `column named twice`, `SET of a list of columns`, the names of NOT, `value before IS`, `IS with a value other than NULL`, `IS DISTINCT FROM`, `NULL test`, and the names of arithmetic and of text, such as `string in arithmetic` for `excluded.v + 'a'`.
 - What an insert refuses before the clause keeps its name: REPLACE, INSERT OR, WITH, an alias, and SELECT.
 
@@ -1002,7 +1005,7 @@ Not supported, each at its first token unless the list says otherwise:
 - A second outermost aggregate in the WHERE of an aggregate SELECT, whatever its name, as `second aggregate in WHERE`, at the second aggregate: which aggregate's name and offset SQLite reports in `misuse of aggregate: <Name>()` depends on SQLite's plan.
 - An aggregate in the select list or WHERE of EXISTS, or in the WHERE of an ungrouped scalar subquery of a column or `*`, as `aggregate in a subquery`.
 - An aggregate without FROM as `aggregate without FROM`. Without GROUP BY, an aggregate select that orders by a bare column gives `ORDER BY with an aggregate`. A LIMIT there gives `LIMIT with an aggregate`.
-- In VALUES, RETURNING, and DEFAULT, today's refusal of a function stays (`function call`, `result column other than a column or *`, and `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`).
+- In VALUES, as `aggregate in VALUES`, and in RETURNING and DEFAULT, today's refusal of a function stays (`result column other than a column or *`, and `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`).
 
 ### Arithmetic
 
@@ -1030,10 +1033,11 @@ An `operand` is one of these:
 Where an expression can stand:
 
 - As the value of an assignment of SET, with a column alone as one form of it: `set v = v + 1`, `set v = 1 + 2`, `set v = w`, and `set v = -?`.
+- As a value of an insert, where it has no column: `values (? + 1, -(2 * 3))`.
 - As either side of a comparison of the WHERE of a select, an update, a delete, or a scalar subquery, with each of the six operators in each of their eight spellings: `v + 1 = 2`, `5 < v + 1`, `5 + 1 < v`, `-v = 1`, `a = b + 1`, `a + 1 = b`, and `a * 2 < b * 3`. One side has a column; [the typed form](#the-typed-form) says which side the condition tests.
 - In the select list as a result column, in GROUP BY as a grouping term, in HAVING as part of a condition, and in ORDER BY as a [grouping term or part of an aggregate sort key](#aggregates).
 - In the parentheses of a DEFAULT, without a column and without a parameter: `default (1 + 1)`; see [CREATE TABLE](#create-table).
-- Nowhere else. Each other place keeps its refusal, at the first token of the expression: RETURNING, `returning v + 1`, as `result column other than a column or *`; VALUES, `insert into t values (1 + 1)`, as `binary operator`; ORDER BY of a non-aggregate query, `order by v + 1`, as `ordering term other than a column`; LIMIT, `limit 1 + 1`, as `LIMIT of an expression`; and the operand of IS, `v + 1 is null`, as `binary operator`, and `-v is null`, as `unary operator`.
+- Nowhere else. Each other place keeps its refusal, at the first token of the expression: RETURNING, `returning v + 1`, as `result column other than a column or *`; ORDER BY of a non-aggregate query, `order by v + 1`, as `ordering term other than a column`; LIMIT, `limit 1 + 1`, as `LIMIT of an expression`; and the operand of IS, `v + 1 is null`, as `binary operator`, and `-v is null`, as `unary operator`.
 
 The tree is the one that SQLite builds, which `checkExpressions` checks on every supported text with an expression:
 
@@ -1096,10 +1100,11 @@ The name of a function is bare or in double quotes, in any case of its ASCII let
 Where an expression of text can stand is where arithmetic can:
 
 - As the value of an assignment of SET: `set v = 'm_' || lower(hex(w))`.
+- As a value of an insert, where it has no column: `values ('m_' || lower(?))`.
 - As either side of a comparison of the WHERE of a select, an update, a delete, or a scalar subquery, with each of the six operators: `lower(v) = ?`, `hex(v) > 'A'`, `'x' || v < w`, and `k = (select k from u where lower(x) = 'a')`. The condition tests the side with a column, as [the typed form](#the-typed-form) says.
 - In the select list as a result column, in GROUP BY as a grouping term, in HAVING as part of a condition, and in ORDER BY as a [grouping term or part of an aggregate sort key](#aggregates).
 - In the parentheses of a DEFAULT, without a column and without a parameter: `default ('m_' || lower(hex(x'00ff')))`; see [CREATE TABLE](#create-table).
-- Nowhere else. Each other place keeps its refusal, at the first token of the expression: RETURNING, `returning lower(v)`, as `result column other than a column or *`; VALUES, `insert into t values (lower('a'))`, as `function call`, and `insert into t values ('a' || 'b')`, as `binary operator`; IS, `lower(v) is null`, as `function call`; and ORDER BY and LIMIT as for arithmetic.
+- Nowhere else. Each other place keeps its refusal, at the first token of the expression: RETURNING, `returning lower(v)`, as `result column other than a column or *`; IS, `lower(v) is null`, as `function call`; and ORDER BY and LIMIT as for arithmetic.
 
 The tree is the one that SQLite builds, which `checkExpressions` checks on every supported text with an expression:
 
@@ -1112,7 +1117,7 @@ The depth is SQLite's: a concatenation is an operator, one level more than its d
 
 Not supported, each at the token that the list names, by the rule of [Not supported](#not-supported):
 
-- A function that s4ql does not have, but `timediff` and `random`, which have refusals of their own, as `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`, at its name: `abs(v)` and `upper(v)`. The name was `function other than lower, hex, or strftime` before `randomblob`, `function other than lower or hex` before `strftime`, and `function call` before the piece of work text functions. It is the name in SET, in a comparison, and in the select list. In VALUES and after IS the old name `function call` stays. The other functions of date and time have a name of their own; see [strftime](#strftime).
+- A function that s4ql does not have, but `timediff` and `random`, which have refusals of their own, as `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`, at its name: `abs(v)` and `upper(v)`. The name was `function other than lower, hex, or strftime` before `randomblob`, `function other than lower or hex` before `strftime`, and `function call` before the piece of work text functions. It is the name in SET, in VALUES, in a comparison, and in the select list. After IS the old name `function call` stays. The other functions of date and time have a name of their own; see [strftime](#strftime).
 - Another number of arguments, as `wrong number of arguments`, at the closing parenthesis of `lower()`, or at the comma after the first argument of `lower(v, w)`. SQLite gives `wrong number of arguments to function lower()` once it has found the tables, and `no such table` first on a database without the table, so the pass cannot give SQLite's error and refuses the text. `hex(*)` is `* as an argument`, at the `*`, for the same reason.
 - `DISTINCT` and `ALL` in a call, as `DISTINCT in a call; leave out DISTINCT` and `ALL in a call; leave out ALL`, at the keyword: `lower(distinct v)` and `hex(all v)`. SQLite takes both, and they change nothing.
 - `lower(v order by v)`, `lower(v) filter (where 1)`, and `hex(v) over ()`, as `ORDER BY clause`, `FILTER clause`, and `OVER clause`, at the keyword. SQLite gives `ORDER BY may not be used with non-aggregate lower()`, `FILTER may not be used with non-aggregate lower()`, and `hex() may not be used as a window function` once it has found the tables.
@@ -1147,7 +1152,7 @@ strftime ( operand , 'now' )
 - **The format** is an `operand` as the argument of `lower` takes it: a string literal, a plain `?`, a column, a concatenation, or a call of `lower`, `hex`, or `strftime`. A number, NULL, or a blob as the format has the names of [Text](#text): `strftime(1)` is `number as an argument`.
 - **`'now'`** is a string literal in any case of its ASCII letters, as SQLite's `sqlite3StrICmp` reads the time value, with no space before or after it and no parentheses around it: `'now'`, `'NOW'`, and `'nOw'`.
 - **The name** is found as that of `lower`: bare or in double quotes, in any case of its ASCII letters.
-- **The places** are those of text: SET, either side of a comparison of a WHERE, the select list, and the parentheses of a DEFAULT, where the format has no column and no parameter; see [CREATE TABLE](#create-table). A call of `strftime` is text, so it may be an operand of `||` and the argument of `lower` and `hex`, and in arithmetic it is `text in arithmetic`.
+- **The places** are those of text: SET, VALUES, either side of a comparison of a WHERE, the select list, and the parentheses of a DEFAULT, where the format has no column and no parameter; see [CREATE TABLE](#create-table). A call of `strftime` is text, so it may be an operand of `||` and the argument of `lower` and `hex`, and in arithmetic it is `text in arithmetic`.
 
 Not supported, in this order inside a call: the format first, then the time value at its token, then the first modifier after its comma.
 
@@ -1155,7 +1160,7 @@ Not supported, in this order inside a call: the format first, then the time valu
 - A second argument other than `'now'`, at the argument, by the names of a `time value other than 'now'`: `strftime('%Y', '2024-01-01')`, `strftime('%Y', ?)`, `strftime('%s', w)`, `strftime('%Y', 1700000000)`, `strftime('%Y', ' now')`, `strftime('%Y', 'now ')`, `strftime('%Y', ('now'))`, and `strftime('%Y', "now")`.
 - A third argument, a modifier, by the names of a `modifier of a date and time function`, at the first modifier: `strftime('%Y', 'now', 'utc')` and `strftime('%Y', 'now', '+1 day', 'localtime')`. A time value that is refused comes first: `strftime('%Y', 'now()', 'utc')` is a `time value other than 'now'`.
 - DISTINCT, ALL, parentheses around the format, and the clauses after a call keep the names that they have for `lower`.
-- `insert into t values (strftime('%Y'))` is a `date or time in VALUES`, `returning strftime('%Y')` is a `date or time in RETURNING`, and `create index i on t (strftime('%Y', 'now'))` is `index on an expression`.
+- `returning strftime('%Y')` is a `date or time in RETURNING`, and `create index i on t (strftime('%Y', 'now'))` is `index on an expression`.
 - Syntax errors are SQLite's: `strftime('%Y', 'now'` is `incomplete input`, and `strftime('%Y', 'now',)` is `near ")": syntax error`. SQLite has no error for the number of arguments of `strftime` below 1,001 arguments, and the pass refuses the third before SQLite's `too many arguments on function strftime` could come.
 
 The tests of the pass open SQLite through a VFS of [`internal/sqlite/clockvfs`](../../sqlite/clockvfs) whose clock stands still, since they run a supported text twice and compare the answers.
@@ -1181,7 +1186,7 @@ Not supported, each at the argument unless it says otherwise:
 - A time value other than `'now'`, by the names of a `time value other than 'now'`: `date('2026-12-23')`, `datetime(v)`, and `date('subsec')`.
 - A modifier, by the names of a `modifier of a date and time function`, at the first. The name says what to write instead: `strftime` for the milliseconds of `time` and `datetime`, after `date()` for the latter, since `%Y` writes a year before 0 with a digit less, arithmetic for `unixepoch`, and nothing for `date` and `julianday`, whose value `'subsec'` does not change.
 - `timediff`, at its name.
-- VALUES, RETURNING, and the select list of a scalar subquery, at the name or the keyword, as a `date or time in VALUES`, a `date or time in RETURNING`, and a `date or time in the select list of a subquery`. `(select max(current_date) from t)` is supported, as every other aggregate.
+- RETURNING and the select list of a scalar subquery, at the name or the keyword, as a `date or time in RETURNING` and a `date or time in the select list of a subquery`. `(select max(current_date) from t)` is supported, as every other aggregate.
 - `order by current_timestamp` is `ordering term other than a column`, `current_date is null` in a WHERE is `value before IS`, `create index i on t (date())` is `index on an expression`, and `(current_time)` as a value is `parentheses`, as for every other expression there.
 
 ### randomblob
@@ -1207,7 +1212,7 @@ Not supported, at the first token of the length unless said otherwise:
 - Inside the length, arithmetic keeps its names: `randomblob(1 + 'a')` is `string in arithmetic`, at the string.
 - No argument or more than one, as `wrong number of arguments`, and `*`, as `* as an argument`, as for `lower`: SQLite gives `wrong number of arguments to function randomblob()` once it has found the tables.
 - `random`, as `random other than randomblob`, at the name, with any arguments.
-- The other places keep their refusals: `insert into t values (randomblob(4))` is `function call`, `returning randomblob(4)` is `result column other than a column or *`, and `create index i on t (randomblob(4))` is `index on an expression`.
+- The other places keep their refusals: `returning randomblob(4)` is `result column other than a column or *`, and `create index i on t (randomblob(4))` is `index on an expression`.
 
 The tests of the pass register, on every database they open, a `randomblob` whose bytes are a function of their number, with `AddTestRandomblob` of [`internal/sqlite`](../../sqlite), so that a supported text and its canonical text give the same value. A length of a column of the sample values may be above the length limit, and both texts then give `string or blob too big`.
 
@@ -1233,7 +1238,7 @@ These give the value of one of their operands, or NULL, and compute only the ope
 - **The number of arguments** is SQLite's: `ifnull` and `nullif` take two, and the others two to 1,000. An `iif` with an even number has no ELSE.
 - **The nesting** counts as that of a call: a CASE is a parenthesis for the limit of 100, and one deeper than its deepest operand.
 
-Not supported: a subquery anywhere inside, a condition where a value is chosen or compared, a value alone as a condition, OR, NOT, BETWEEN, NOT BETWEEN, and a literal before IS in a condition, each with a name that says what to write instead; see [Names of the checks](#names-of-the-checks). Parentheses around a whole operand are `parentheses`. In VALUES a CASE is `CASE` and a call `function call`, and in RETURNING both are `result column other than a column or *`.
+Not supported: a subquery anywhere inside, a condition where a value is chosen or compared, a value alone as a condition, OR, NOT, BETWEEN, NOT BETWEEN, and a literal before IS in a condition, each with a name that says what to write instead; see [Names of the checks](#names-of-the-checks). Parentheses around a whole operand are `parentheses`. In RETURNING a CASE and a call are both `result column other than a column or *`.
 
 A DEFAULT is checked when its table is created, so what the engine refuses elsewhere for the types of its operands is refused there by the pass, which knows them all: `default (nullif(1, 1.5))` compares values of several types, and `default (case when 1 = 1 then 1 else 1.5 end)` is `DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column`.
 
@@ -1449,9 +1454,27 @@ The rule for the name, in this order:
 
 1. The checks before parsing, the limits of the parser, and a second statement have names of their own.
 2. Where the recognizer expects a token and finds one of another form, or finds that a part is missing, the name is that of the check, in the first table below.
-3. Otherwise the token at the offset belongs to a construct that the recognizer did not accept. From the root of the tree, the walk goes down through the nodes that the recognizer accepted. If the token is one of such a node's own tokens, the name is that of its field, in the second table. If it is in a child that the recognizer did not accept, the name is that of the child's type, in the third table. So the name is that of the outermost construct around the token that is not supported: `values (1 + 2)` gives `binary operator`, not `literal`.
+3. Otherwise the token at the offset belongs to a construct that the recognizer did not accept. From the root of the tree, the walk goes down through the nodes that the recognizer accepted. If the token is one of such a node's own tokens, the name is that of its field, in the second table. If it is in a child that the recognizer did not accept, the name is that of the child's type, in the third table. So the name is that of the outermost construct around the token that is not supported: `values (1 = 2)` gives `binary operator`, not `literal`.
 
 A test checks that every name the pass gives in any test is in these tables.
+
+### What a refusal in VALUES adds
+
+A refusal of a value in VALUES whose name does not say what to write instead gets one of these after its name. `insert into t values (abs(1))` gives `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time; compute the value in the application and pass it as a ?`. `insteadInValues` picks it.
+
+| Added | After |
+| --- | --- |
+| `; compute the value in the application and pass it as a ?` | Every name that no other row has. |
+| `; write ? for each place that it stands in, and pass the values in the order of the text` | `numbered parameter` and `named parameter`. |
+| `; insert the rows in several statements, in one transaction` | `parameter beyond SQLite's limit`. |
+| `; leave them out, which gives the same value` | `parentheses`, but for `-(-1)`, where two signs would start a comment or be refused, `-(-- a comment`, where the comment would take the sign, and `-(9223372036854775808)`, where the literal would be another, also with spaces and comments between the tokens. |
+| `; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value` | `parentheses` whose first token is a parenthesis, as in `((1 + 1))`, `((4))`, and `randomblob(((1 + 2) * 3))`. |
+| `; leave it out, which gives the same value` | `+ sign`. |
+| `; write 1 or 0` | `TRUE or FALSE`. |
+| `; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?` | `subquery`. |
+| `; run it as the result column of a SELECT of its own, in the same transaction, and pass the value as a ?` | `EXISTS`. |
+
+Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name`, `empty name`, `schema name`, and `column with the name of a table`, since SQLite finds no column in VALUES, whatever its name, nor after `infinite real number`, since s4ql stores no infinity, an argument neither.
 
 ### Names of the checks
 
@@ -1502,7 +1525,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `INSERT OR ABORT; leave OR ABORT out, which is what INSERT does` | The statement is INSERT OR ABORT. |
 | `INSERT OR FAIL; insert each row in a statement of its own and stop at the first error, which keeps the rows before it` | The statement is INSERT OR FAIL. |
 | `INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails` | The statement is INSERT OR ROLLBACK. |
-| `DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out` | INSERT has DEFAULT VALUES. |
+| `DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out` | INSERT has DEFAULT VALUES. |
 | `column named twice` | A column repeats in an INSERT list, the SET of UPDATE or DO UPDATE, a CREATE INDEX, the target of ON CONFLICT, or an ORDER BY. A repeated grouping expression also gives this refusal. In ORDER BY, the alias of a column alone orders by that column, and the alias of a value by its result column, so `select v as n from t order by n, v` names `v` twice, and so does `order by n, n` for any alias `n`. SQLite takes the first value of INSERT for it, the last of SET, makes an index of the column twice, matches no index with the target, and orders by the first of ORDER BY. The offset is that of the later name. A name in brackets or backticks is `name in brackets` or `name in backticks` there, whatever the names before it: SQLite reads `[v]` as `v`, and `"[v]"` as `[v]`. |
 | `SET beyond SQLite's limit` | The SET of UPDATE has more than 2,000 assignments, `SQLITE_MAX_COLUMN`. SQLite gives `too many columns in set list`. The offset is that of the 2,001st assignment. |
 | `INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows` | INSERT has a SELECT in place of VALUES. |
@@ -1615,7 +1638,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `division by zero` | The right operand of `/` is the literal 0 or 0.0, with or without a sign, or a real literal that SQLite reads as 0.0, such as `1e-400`. SQLite gives NULL. The offset is that of the literal. |
 | `expression deeper than SQLite's limit` | The value of an assignment of SET, a result column of the select list, or the expression of a DEFAULT in parentheses is an expression deeper than 1,000, `SQLITE_MAX_EXPR_DEPTH`. SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses. The offset is that of the operator that makes it too deep, or of the token after an operand that makes it too deep. In WHERE, such an expression is `WHERE deeper than SQLite's limit`. It is also the name for an EXISTS of the select list whose height and that of its select are together higher than 1,000, which SQLite refuses when it resolves the names; the offset is that of EXISTS. |
 | `parentheses deeper than 100` | An expression has a 101st parenthesis open inside 100 others, the parenthesis of a call included. SQLite has no such limit, but its parser refuses an expression nested deeper than its stack holds, with `Recursion limit`, from 831 levels of `(1 + (1 + ...))`. The offset is that of the 101st parenthesis. |
-| `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time` | An expression calls any other function than those and `random`, such as `abs(v)` or `upper(v)`. It is the name in SET, in a comparison, and in the select list, where `function call` was the name before the pieces of work text functions and select list, `function other than lower or hex` before `strftime`, and `function other than lower, hex, or strftime` before `randomblob`; after IS and in VALUES the old names stay. The offset is that of the name of the function. |
+| `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time` | An expression calls any other function than those and `random`, such as `abs(v)` or `upper(v)`. It is the name in SET, in VALUES, in a comparison, and in the select list, where `function call` was the name before the pieces of work text functions and select list, `function other than lower or hex` before `strftime`, and `function other than lower, hex, or strftime` before `randomblob`; after IS the old names stay. The offset is that of the name of the function. |
 | `random other than randomblob` | An expression calls `random`, with any arguments. The offset is that of the name of the function. |
 | `length of randomblob below 1` | The length of `randomblob` is an integer literal below 1, with or without a sign, as in `randomblob(0)` or `randomblob(-1)`. SQLite gives one byte. The offset is that of the first token of the length. |
 | `real as the length of randomblob` | The length of `randomblob` is a real literal, with or without a sign, as in `randomblob(2.5)`, or, in a DEFAULT, arithmetic with a real, as in `randomblob(1 + 0.5)`. SQLite takes its integer part. The offset is that of the first token of the length. |
@@ -1627,8 +1650,9 @@ A test checks that every name the pass gives in any test is in these tables.
 | `strftime without a format` | A call of `strftime` has no argument, which SQLite takes and gives NULL for. The offset is that of the closing parenthesis. |
 | `time value other than 'now'; compute the value in the application and pass it as a ?` | The time value of `strftime`, `date`, `time`, `datetime`, `unixepoch`, or `julianday` is not the string literal `'now'` in some case of its letters, and the call has no column: a date, a number, a parameter, `'subsec'`, `' now'`, or `('now')`. The offset is that of the argument. |
 | `time value other than 'now'; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The same in the parentheses of a DEFAULT, which holds no parameter. |
-| `time value other than 'now'; select the column and compute the value in the application` | The call has a column, so that no one parameter can hold the value of every row, and its time value is not the name of the row below. |
-| `time value other than 'now'; write 'now' in single quotes, or select the column of that name and compute the value in the application` | The time value is the name `now` without a table, bare or in double quotes, outside a DEFAULT, RETURNING, and the select list of a subquery. SQLite reads it as a column, and it may be meant as the string. |
+| `time value other than 'now'; select the column and compute the value in the application` | The call has a column, outside VALUES, where SQLite finds none, so that no one parameter can hold the value of every row, and its time value is not the name of the row below. |
+| `time value other than 'now'; write 'now' in single quotes, or select the column of that name and compute the value in the application` | The time value is the name `now` without a table, bare or in double quotes, outside a DEFAULT, VALUES, RETURNING, and the select list of a subquery. SQLite reads it as a column, and it may be meant as the string. |
+| `time value other than 'now'; write 'now' in single quotes` | The same in VALUES, where SQLite finds no column. |
 | `modifier of a date and time function; compute the value in the application and pass it as a ?` | A call of a function of date and time has an argument after its time value, a modifier, such as `'utc'`, `'localtime'`, or `'+1 day'`, and none of the rows below holds. The offset is that of the first modifier. |
 | `modifier of a date and time function; select the column and compute the value in the application` | The same where the call has a column. |
 | `modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The same in the parentheses of a DEFAULT. |
@@ -1637,7 +1661,8 @@ A test checks that every name the pass gives in any test is in these tables.
 | `modifier of a date and time function; write date() || ' ' || strftime('%H:%M:%f')` | The one modifier of `datetime` is `'subsec'` or `'subsecond'`. |
 | `modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or compute the value in the application and pass it as a ?` | The one modifier of `unixepoch` is a literal other than those two. |
 | `modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The same in the parentheses of a DEFAULT. |
-| `date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?` | A value of VALUES is CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP, or a call of `strftime`, `date`, `time`, `datetime`, `unixepoch`, or `julianday`. As an operand of another value it has the name of that value: `lower(date())` is `function call`. |
+| `OR in VALUES; compute the value in the application and pass it as a ?` | A value of VALUES has OR, at its first token. |
+| `aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ?` | A value of VALUES calls an aggregate, such as `count(*)`, or `max` or `min` with one argument, at its name. |
 | `date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in` | A result column of RETURNING is one of them that s4ql supports elsewhere and that is the same for every row: a keyword, a call without another argument than `'now'`, or `strftime` with a literal or a parameter as its format. |
 | `date or time in RETURNING; compute the value in the application` | The same with any other call without a column, such as `returning date('now', '+1 day')`. |
 | `date or time in RETURNING; return the column and compute the value in the application` | The same with any other call with a column, such as `returning date(created)`. |
@@ -1701,9 +1726,10 @@ A test checks that every name the pass gives in any test is in these tables.
 | `DISTINCT in a call; leave out DISTINCT` | DISTINCT in `min`, `max`, or a function that is no aggregate, where it changes nothing. |
 | `ALL in a call; leave out ALL` | ALL in any call, where it changes nothing. |
 | `subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN` | A scalar subquery, EXISTS, NOT EXISTS, or IN of a select or a table is in a CASE or in an argument of `coalesce`, `ifnull`, `nullif`, `iif`, or `if`, as in `coalesce(v, (select k from u))`. The offset is that of its first token, or of the side that IN tests. |
+| `subquery in CASE or a function; run it on its own, in the same transaction, and pass its value as a ?` | The same in VALUES, as in `insert into t values (coalesce((select 1), 2))`. |
 | `subquery in a DEFAULT` | A subquery is in a CASE or in an argument of such a function in a DEFAULT, as in `default (coalesce((select 1), 1))`. SQLite gives `default value of column [v] is not constant`. The offset is as above. |
 | `condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END` | A comparison, a test for NULL, IN, or another condition stands after THEN or ELSE, as an argument whose value a function may give or compare, as in `coalesce(v = 1, 0)`, or as the operand of CASE or after WHEN beside one, as in `case v when v = 1 then 1 end`, where SQLite compares `v` with 1, 0, or NULL. The offset is that of the condition. |
-| `OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN` | The condition of a CASE without an operand, or of `iif` or `if`, has OR. The offset is that of the OR, after the names of what stands before it. |
+| `OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN` | The condition of a CASE without an operand, or of `iif` or `if`, has OR. The offset is that of the OR, after the names of what stands before it. In VALUES, an OR in parentheses gets this too, at the offset of the parenthesis, since the condition without them may be another. |
 | `NOT in a condition of CASE or iif; write the opposite condition, such as <> for =` | Such a condition begins with NOT, and not with NOT EXISTS. The offset is that of the NOT. |
 | `BETWEEN in a condition of CASE or iif; write >= and <= with AND` | Such a condition is BETWEEN. The offset is that of its first token. |
 | `NOT BETWEEN in a condition of CASE or iif; write a WHEN with < and a WHEN with >, with the same THEN` | Such a condition is NOT BETWEEN. The offset is that of its first token. |

@@ -207,6 +207,9 @@ type Profile struct {
 	// Conditional makes every call one of [conditionalSequence]: a statement with CASE or a function that
 	// gives one of its arguments, or a write to its tables. The area of these is off without it.
 	Conditional bool
+	// ValuesExprs makes every call one of [valuesSequence]: an insert with expressions in VALUES, or a
+	// statement on its tables. The area of VALUES is off without it.
+	ValuesExprs bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -416,6 +419,12 @@ var (
 	// upsert, and a default; with operators that fail in a branch that is taken for some rows; and the
 	// forms that s4ql refuses with advice, each followed by the statement that the advice leads to.
 	Conditional = &Profile{Name: "conditional", Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, Conditional: true}
+	// ValuesExprs writes inserts of one to four rows with expressions of every kind in VALUES, also of the
+	// key and with NULL, with a default beside them that reads the time or draws bytes, with both actions
+	// of ON CONFLICT, and with RETURNING; expressions that fail, of the first row and of a later one;
+	// names and numbers of values that SQLite refuses; and the forms that s4ql refuses with advice, each
+	// followed by the statement that the advice leads to. Each call has a time of its own, as in Time.
+	ValuesExprs = &Profile{Name: "valuesexprs", slot: 29, Weights: weights(1, 18, 3, 0, 1, 2, 0, 0), Transactions: 4, Parameters: 1, ValuesExprs: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -436,15 +445,21 @@ func (p *Profile) AdviceKind() string {
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
-// Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
-// taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
+// Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
+// that it names, which leaves the slots before it to profiles to come: slots 28, 30, and 31 are reserved. A
+// profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct}
-	if len(ps) > Slots {
-		panic("stmttest: more profiles than slots")
-	}
-	for i, p := range ps {
-		p.slot = uint64(i)
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, ValuesExprs}
+	next := uint64(0)
+	for _, p := range ps {
+		if p.slot == 0 {
+			p.slot = next
+		}
+		if p.slot < next || p.slot >= Slots {
+			panic("stmttest: the slot of the profile " + p.Name)
+		}
+		next = p.slot + 1
 	}
 	return ps
 }()
@@ -459,8 +474,10 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 // ProfileOf the seed: the profile at the slot of the seed modulo [Slots], and [Mixed] for a slot
 // that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
-	if slot := seed % Slots; slot < uint64(len(Profiles)) {
-		return Profiles[slot]
+	for _, p := range Profiles {
+		if p.slot == seed%Slots {
+			return p
+		}
 	}
 	return Mixed
 }
@@ -545,6 +562,8 @@ const (
 	areaChains = "chains"
 	// areaConditional draws the calls of [conditionalSequence].
 	areaConditional = "conditional"
+	// areaValuesExprs draws the tables and the calls of [valuesSequence].
+	areaValuesExprs = "valuesexprs"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -609,6 +628,8 @@ func (p *Profile) on(area string) bool {
 		return p.Chains
 	case areaConditional:
 		return p.Conditional
+	case areaValuesExprs:
+		return p.ValuesExprs
 	}
 	return true
 }

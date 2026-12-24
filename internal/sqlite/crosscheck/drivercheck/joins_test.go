@@ -58,6 +58,8 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = p.timeReached
 	case p.countDistinct:
 		reached = func(kind string) { p.y.reached("countdistinct: " + kind) }
+	case p.exprs:
+		reached = func(kind string) { p.y.reached("values: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true) + kind) }
 	case p.advice == stmttest.Conditional.AdviceKind():

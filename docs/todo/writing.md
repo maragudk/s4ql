@@ -58,3 +58,35 @@ The first three need a value or a record near the length limit, 1,000,000,000 by
 
 - Mutation testing of the new code, in the workflow in CI.
 - `insert ... select`, if it proves needed.
+
+## Expressions in values, 2026-12-23
+
+`insert into t (id, created, name) values (?, unixepoch(), lower(?))` runs, with one row or several, with and without `on conflict`, and with `returning`. The rule is in [the roadmap](../roadmap.md#order-of-rows-and-expressions). How the engine does it is in `internal/engine/values.go`, and how it is checked in [the engine's README](../../internal/engine/README.md#expressions-in-values). The commit format, the manifest, and the cache did not change.
+
+### Decisions
+
+- **`values` takes what `set` takes, without a column.** Both go through one function of the statement pass, `setValue`, and one binding in the engine, so an expression that `set` gets later runs in `values` too. `TestEngine_valuesExpressions` sets and inserts 30 expressions into columns of four types, and requires the same value or the same message.
+- **The type is checked before anything is computed,** in every row, as the refusals of several rows are. `insert into t (k, n) values (1, 1 / ?), (2, 'a' || 'b')` is refused for the text, and does not divide.
+- **`null` from an expression is a value,** and the column's `default` does not replace it: `values (3, strftime('%Q'))` stores `null`, and fails with `NOT NULL constraint failed` where the column does not take it.
+- **An insert with an expression checks as one that computes a default:** a value of another type is refused before `NOT NULL` is checked, also in an insert of one row.
+- **With `returning`, the values that an insert of several rows computes count against `SpoolLimit`.** SQLite computes every row before it writes the first, and so does s4ql. The computed values are in a spool of their own, of the kind that holds the rows of `returning`: in memory up to 64 KiB, and then in a temporary database. Above the limit the statement fails with `ErrSpoolLimit` and writes nothing. The first row stays in Go and does not count. A computed value of a later row that `returning` gives counts twice, once in each spool. Without `returning`, the insert holds one computed row at a time.
+- **A literal that is too long fails when the statement runs,** as in SQLite, so it sets the count of changes to 0, and a read-only transaction gives `attempt to write a readonly database` first. This was wrong for a literal on its own in `values`, `set`, and the `where` of a write, and is right there too now.
+- **The log holds the values,** by the rule of 2026-11-26: the annotation has the text of the statement, and the rows are the changes. A replay computes nothing, reads no clock, and draws nothing.
+- **Telemetry: no new attribute.** An error names the operator and the offset, and `statement.insert.failed_row` now also names the row whose expression failed. The first row of an insert with `do update` that fails while it is computed has none, as one whose default fails has none. `set` has no attribute for its expressions either.
+- **The refusals.** The messages that named "a default or a parameter" for the time are gone. What each refusal in `values` adds is in [the README of the statement pass](../../internal/sql/stmt/README.md#what-a-refusal-in-values-adds), and `TestValuesAdvice` follows each.
+
+### Known differences from SQLite
+
+With `t (k int primary key, n int, s text, b blob)`:
+
+- **An error where SQLite gives a quirk,** as in `set`: `values (1, 9223372036854775807 + 1)` is an integer overflow, where SQLite makes a real, and then fails with `cannot store REAL value in INT column t.n`; `values (1, 1 / ?)` with 0 is a division by zero, where SQLite stores `null`; and `randomblob(?)` with 0 or `null` is an error, where SQLite gives one byte. A real result that is not finite is an error too.
+- **An overflow in a length.** `values (1, null, null, randomblob(9223372036854775807 + 1))` is an integer overflow, where SQLite gives `string or blob too big` for the real that it made.
+- **A `null` whose expression has another type than its column** is refused, as in `set`: `insert into t (k, s) values (1, ? + 1)` with a nil argument is `an expression of type null for the column t.s of type TEXT`, where SQLite stores `null`.
+- **A refusal before SQLite's error of an earlier row,** as for several rows of literals: `values (1, 1), (2, 'a' || 'b')` is refused also where the table has the key 1.
+
+The differences of several rows near the length limit, above, hold here too.
+
+### Open
+
+- Mutation testing of the new code, in the workflow in CI.
+- The profile `valuesexprs` does not draw `case`, `coalesce`, `ifnull`, `nullif`, and `iif`, which run in `values` as in `set`. `TestEngine_valuesChoices` compares them with SQLite, by hand and in a search.

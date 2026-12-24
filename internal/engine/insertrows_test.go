@@ -314,8 +314,8 @@ func TestInsertAdvice(t *testing.T) {
 			[]string{"insert into t (k, n) values (1, 11) on conflict (k) do update set n = excluded.n, s = excluded.s"}, "", false},
 		{"replace in a table of the key alone", "replace into d2 values (1), (2)", "REPLACE; " + replace, "",
 			[]string{"insert into d2 values (1), (2) on conflict (k) do nothing"}, "", false},
-		{"default values of defaults that are expressions", "insert into d3 default values", "DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out", "",
-			[]string{"insert into d3 (k) values ('ab')"}, "", false},
+		{"default values of defaults that are expressions", "insert into d3 default values", "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out", "",
+			[]string{"insert into d3 (k) values ('a' || 'b')"}, "", false},
 		{"replace with ON CONFLICT", "replace into t values (1, 11, 'b'), (3, 30, 'c') on conflict (k) do nothing", "REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT decides for a key that the table has, while REPLACE also gives a NOT NULL column its default in place of NULL", "",
 			[]string{"insert into t values (1, 11, 'b'), (3, 30, 'c') on conflict (k) do nothing"}, "", false},
 		{"or replace with ON CONFLICT", "insert or replace into t values (1, 11, 'b') on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out, since ON CONFLICT decides for a key that the table has, while OR REPLACE also gives a NOT NULL column its default in place of NULL", "",
@@ -340,7 +340,7 @@ func TestInsertAdvice(t *testing.T) {
 			[]string{"insert into t values (3, 30, 'c'), (1, 11, 'b')"}, unique, false},
 		{"select", "insert into t select k + 10, n, s from t where n > 5 order by k", "INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows", "",
 			[]string{"insert into t values (11, 10, 'a'), (12, 20, null)"}, "", false},
-		{"default values", "insert into d default values", "DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out", "",
+		{"default values", "insert into d default values", "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out", "",
 			[]string{"insert into d (k) values (5)"}, "", false},
 	} {
 		t.Run("should follow the advice for "+c.name, func(t *testing.T) {
@@ -648,6 +648,24 @@ func TestInsertWalk(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Args: args}))
 			is.Equal(t, map[bool]string{true: tooBig}[n > 1000], p.last.err, n)
 		}
+	})
+	t.Run("should keep the count of changes for an argument that is too long, and set it to 0 for a literal", func(t *testing.T) {
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), tally{})
+		exec := func(src, err string, changes int64, args ...any) {
+			t.Helper()
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Args: args}))
+			is.Equal(t, err, p.last.err)
+			counted, _ := p.o.changes(t)
+			is.Equal(t, changes, counted)
+			is.Equal(t, changes, p.i.changes)
+		}
+		exec("create table t (k int primary key, v text) strict, without rowid", "", 0)
+		exec("insert into t values (1, 'a'), (2, 'b')", "", 2)
+		long := strings.Repeat("h", 1001)
+		upsert := " on conflict (k) do update set v = excluded.v where v = ?"
+		exec("insert into t values (3, 'c'), (1, 'd')"+upsert, tooBig, 2, long)
+		exec("insert into t values (3, 'c'), (1, '"+long+"')"+upsert, tooBig, 2, long)
+		exec("insert into t values (3, 'c'), (1, '"+long+"')"+upsert, tooBig, 0, "a")
 	})
 }
 

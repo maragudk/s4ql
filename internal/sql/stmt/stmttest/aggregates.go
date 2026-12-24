@@ -59,7 +59,7 @@ var AggregateRefused = []string{
 	"select count(*) from %[1]v order by %[2]v",                                           // ORDER BY with an aggregate
 	"select count(*) as n from %[1]v order by n limit 1",                                  // LIMIT without GROUP BY
 	"select count(*) from %[1]v limit 1",                                                  // LIMIT with an aggregate
-	"insert into %[1]v (%[2]v) values (count(*))",                                         // function call
+	"insert into %[1]v (%[2]v) values (count(*))",                                         // aggregate in VALUES
 	"delete from %[1]v returning count(*)",                                                // result column other than a column or *
 	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid", // function call
 	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time

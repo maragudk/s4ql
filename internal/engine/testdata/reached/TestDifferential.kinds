@@ -1896,3 +1896,118 @@
 3	reached: case: refused: several types in ORDER BY
 4	reached: case: refused: several types in SET
 5	reached: case: refused: several types in WHERE
+
+# Inserts with expressions in VALUES, of the profile valuesexprs: a third of what it reaches.
+22	reached: values: NULL of an expression for a column with a default
+11	reached: values: NULL of an expression for a column without a default
+31	reached: values: a later row fails: NOT NULL constraint failed
+35	reached: values: a later row fails: UNIQUE constraint failed
+25	reached: values: a later row fails: evaluation error
+6	reached: values: a later row fails: string or blob too big
+14	reached: values: a row that meets an earlier row of its statement
+13	reached: values: a row without an expression beside one with one
+482	reached: values: computed key
+367	reached: values: computed: *
+365	reached: values: computed: +
+348	reached: values: computed: -
+45	reached: values: computed: /
+1808	reached: values: computed: a parameter in an expression
+55	reached: values: computed: hex
+109	reached: values: computed: lower
+155	reached: values: computed: randomblob
+12	reached: values: computed: strftime
+163	reached: values: computed: the current time
+427	reached: values: computed: ||
+4	reached: values: do nothing of one row: NOT NULL constraint failed
+4	reached: values: do nothing of one row: evaluation error
+185	reached: values: do nothing of one row: ok
+1	reached: values: do nothing of one row: refused
+9	reached: values: do nothing of several rows: NOT NULL constraint failed
+8	reached: values: do nothing of several rows: evaluation error
+1	reached: values: do nothing of several rows: evaluation error of a default
+27	reached: values: do nothing of several rows: ok
+7	reached: values: do nothing of several rows: refused
+2	reached: values: do nothing of several rows: string or blob too big
+1	reached: values: do nothing with RETURNING of one row: NOT NULL constraint failed
+1	reached: values: do nothing with RETURNING of one row: evaluation error
+19	reached: values: do nothing with RETURNING of one row: ok
+2	reached: values: do nothing with RETURNING of one row: refused
+1	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+6	reached: values: do nothing with RETURNING of several rows: evaluation error
+2	reached: values: do nothing with RETURNING of several rows: evaluation error of a default
+15	reached: values: do nothing with RETURNING of several rows: ok
+4	reached: values: do nothing with RETURNING of several rows: refused
+2	reached: values: do nothing with RETURNING of several rows: string or blob too big
+7	reached: values: do update of one row: NOT NULL constraint failed
+7	reached: values: do update of one row: evaluation error
+2	reached: values: do update of one row: evaluation error of a default
+58	reached: values: do update of one row: ok
+5	reached: values: do update of one row: refused
+1	reached: values: do update of one row: string or blob too big
+18	reached: values: do update of several rows: NOT NULL constraint failed
+13	reached: values: do update of several rows: evaluation error
+4	reached: values: do update of several rows: evaluation error of a default
+55	reached: values: do update of several rows: ok
+14	reached: values: do update of several rows: refused
+4	reached: values: do update of several rows: string or blob too big
+4	reached: values: do update with RETURNING of one row: NOT NULL constraint failed
+2	reached: values: do update with RETURNING of one row: evaluation error
+3	reached: values: do update with RETURNING of one row: evaluation error of a default
+37	reached: values: do update with RETURNING of one row: ok
+2	reached: values: do update with RETURNING of one row: refused
+14	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
+11	reached: values: do update with RETURNING of several rows: evaluation error
+2	reached: values: do update with RETURNING of several rows: evaluation error of a default
+38	reached: values: do update with RETURNING of several rows: ok
+6	reached: values: do update with RETURNING of several rows: refused
+2	reached: values: do update with RETURNING of several rows: string or blob too big
+12	reached: values: evaluation error: division by zero
+46	reached: values: evaluation error: integer overflow
+9	reached: values: evaluation error: length of randomblob that is NULL or below 1
+16	reached: values: evaluation error: real result that is not finite
+131	reached: values: excluded.c of a computed value
+6	reached: values: insert of one row: NOT NULL constraint failed
+20	reached: values: insert of one row: UNIQUE constraint failed
+5	reached: values: insert of one row: evaluation error
+5	reached: values: insert of one row: evaluation error of a default
+40	reached: values: insert of one row: ok
+4	reached: values: insert of one row: refused
+1	reached: values: insert of one row: string or blob too big
+11	reached: values: insert of several rows: NOT NULL constraint failed
+50	reached: values: insert of several rows: UNIQUE constraint failed
+10	reached: values: insert of several rows: evaluation error
+3	reached: values: insert of several rows: evaluation error of a default
+16	reached: values: insert of several rows: ok
+13	reached: values: insert of several rows: refused
+2	reached: values: insert of several rows: string or blob too big
+4	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
+14	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
+4	reached: values: insert with RETURNING of one row: evaluation error
+2	reached: values: insert with RETURNING of one row: evaluation error of a default
+22	reached: values: insert with RETURNING of one row: ok
+3	reached: values: insert with RETURNING of one row: refused
+12	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
+33	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
+9	reached: values: insert with RETURNING of several rows: evaluation error
+1	reached: values: insert with RETURNING of several rows: evaluation error of a default
+16	reached: values: insert with RETURNING of several rows: ok
+9	reached: values: insert with RETURNING of several rows: refused
+2	reached: values: insert with RETURNING of several rows: string or blob too big
+8	reached: values: names:  values for 
+13	reached: values: names: 1/1: all VALUES must have the same number of terms
+6	reached: values: names: has no column named
+26	reached: values: names: no such column
+2	reached: values: names: no such table
+4	reached: values: refused: compute a function in the application
+7	reached: values: refused: compute an operator in the application
+7	reached: values: refused: compute an or in the application
+4	reached: values: refused: leave the parentheses out
+6	reached: values: refused: leave the sign out
+5	reached: values: refused: name a column in place of DEFAULT VALUES
+6	reached: values: refused: run the subquery of a value on its own
+4	reached: values: refused: write 1 for true
+5	reached: values: refused: write a hex literal as a decimal
+36	reached: values: the first row fails: NOT NULL constraint failed
+48	reached: values: the first row fails: UNIQUE constraint failed
+21	reached: values: the first row fails: evaluation error
+6	reached: values: the first row fails: string or blob too big
