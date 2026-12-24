@@ -22,7 +22,8 @@ import (
 // parameter: the "not supported" that s4ql's rules give for its select list and its EXISTS, besides
 // those of [ArithmeticRefusals], whatever their order. They are, for each value of the select list of
 // s and of the select of each EXISTS, the refusals of its operands, as [expressionClass] gives them,
-// and of a comparison whose operands are of sorts that do not meet, as [compareRefusals] says; the
+// and of a comparison whose operands are of sorts that do not meet, as [compareRefusals] says, and the
+// same of the other clauses that hold expressions, as [clauseRefusals] says; the
 // refusals of the WHERE of the select of each EXISTS are among [ArithmeticRefusals]; a correlated
 // name of the select of an EXISTS, one that its table does not have, which SQLite reads as one of the
 // table of s; and a name of the WHERE of s that is no column of its table and so an alias of its
@@ -64,6 +65,7 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			}
 			refusals = append(refusals, severalIn("ORDER BY", e, columns, args)...)
 		}
+		refusals = append(refusals, clauseRefusals(sel, columns, args)...)
 		for _, c := range where {
 			if c.Operator == stmt.OpExists {
 				continue
@@ -112,6 +114,7 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			continue
 		}
 		refusals = append(refusals, listRefusals(q.Results, inner, args)...)
+		refusals = append(refusals, clauseRefusals(&q, inner, args)...)
 		var innerAliases map[string]bool
 		for _, r := range q.Results {
 			if r.Alias != (stmt.Name{}) {
@@ -192,6 +195,31 @@ func listRefusals(results []stmt.ResultColumn, columns []TableColumn, args []any
 		}
 	}
 	return refusals
+}
+
+// clauseRefusals of the expressions of the GROUP BY, the HAVING, and the ORDER BY of the select q over the
+// columns, with the arguments args, as [listRefusals] gives those of its select list.
+func clauseRefusals(q *stmt.Select, columns []TableColumn, args []any) []string {
+	var values []stmt.ResultColumn
+	var add func(e stmt.Expression)
+	add = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAnd || e.Kind == stmt.ExprOr {
+			for _, side := range e.Operands {
+				add(side)
+			}
+			return
+		}
+		if e.Kind != stmt.ExprColumn {
+			values = append(values, stmt.ResultColumn{Value: stmt.Term{Expression: e}})
+		}
+	}
+	for _, e := range slices.Concat(q.GroupBy, q.Having) {
+		add(e)
+	}
+	for _, o := range q.OrderBy {
+		add(o.Expression)
+	}
+	return listRefusals(values, columns, args)
 }
 
 // compareRefusals of the comparison e over the columns, with the arguments args: the refusals of the

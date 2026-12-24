@@ -1236,3 +1236,31 @@ func TestIsDefaultMessage(t *testing.T) {
 		}
 	})
 }
+
+func TestSelectListRefusals_clauses(t *testing.T) {
+	columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "s", Type: "TEXT", Nullable: true}}
+	columnsOf := func(string) (string, []stmttest.TableColumn) { return "t", columns }
+
+	tests := []struct {
+		src  string
+		want string
+	}{
+		{"select sum(k) from t group by s*unixepoch()", "column of type TEXT in arithmetic (at offset 30)"},
+		{"select sum(k) from t group by k, lower(k)", "column of type INT in a call of lower (at offset 39)"},
+		{"select k from t group by k having count(*) > 0 or max(s) = 1", "text compared with an integer (at offset 50)"},
+		{"select k from t group by k order by max(s) + 1", "aggregate of type text in arithmetic (at offset 36)"},
+		{"select k from t where k = (select max(k) from t group by -s)", "column of type TEXT in arithmetic (at offset 58)"},
+		{"select sum(k) as n from t group by s having max(s) > 'a' order by max(s), s", ""},
+	}
+	for _, test := range tests {
+		t.Run("should give the refusals of the types in GROUP BY, HAVING, and ORDER BY: "+test.src, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			var want []string
+			if test.want != "" {
+				want = []string{"s4ql: not supported: " + test.want}
+			}
+			is.Equal(t, fmt.Sprint(want), fmt.Sprint(stmttest.SelectListRefusals("t", columns, s, nil, columnsOf)))
+		})
+	}
+}
