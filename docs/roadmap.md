@@ -298,7 +298,7 @@ Joins have generated checks since 2026-12-22 ([todo/joins.md](todo/joins.md#step
 
 `count(distinct x)` has generated checks since 2026-12-23 ([todo/distinct.md](todo/distinct.md#countdistinct-x-2026-12-23)): a profile of its own in the same four tests, judged by one model. SQLite gives it the rows that the statement visits, and it computes the groups and every aggregate in Go. The engine simulation checks ten planted bugs in it, three of them in the core's set of values.
 
-The window functions have generated checks since 2026-12-24 ([todo/aggregates.md](todo/aggregates.md#window-functions-2026-12-24)): a profile of its own in the same four tests, judged by one model. SQLite gives it the rows that the `where` leaves, and it numbers, counts, and orders them in Go, so it shares nothing with the window functions of SQLite or of the engine. The engine simulation checks thirteen planted bugs in them.
+The window functions have generated checks since 2026-12-24 ([todo/aggregates.md](todo/aggregates.md#window-functions-2026-12-24)): a profile of its own in the same four tests, judged by one model. SQLite gives it the rows that the `where` leaves, and it numbers, counts, and orders them in Go, so it shares nothing with the window functions of SQLite or of the engine. The engine simulation checks sixteen planted bugs in them, three of them in a body.
 
 `or` has the same checks since 2026-12-23 ([todo/or.md](todo/or.md#generated-checks-and-planted-bugs)), on selects of one table, groups, joins, updates, and deletes, with ten planted bugs.
 
