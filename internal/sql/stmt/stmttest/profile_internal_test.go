@@ -16,26 +16,25 @@ import (
 func TestProfileOf(t *testing.T) {
 	t.Run("should give each profile the seeds of its slot, and the mixed profile those of a slot that no profile has", func(t *testing.T) {
 		is.Equal(t, Mixed, Profiles[0])
-		names, taken := map[string]bool{}, map[uint64]bool{}
-		for i, p := range Profiles {
-			slot := uint64(i)
-			switch p {
-			case Conditional:
-				slot = 26
-			case CountDistinct:
-				slot = 27
-			case ReturningExprs:
-				slot = 30
-			}
-			taken[slot] = true
+		names := map[string]bool{}
+		taken := map[uint64]bool{}
+		for _, p := range Profiles {
 			is.True(t, !names[p.Name], p.Name)
 			names[p.Name] = true
+			slot := p.Seed(0)
+			is.True(t, slot < Slots && !taken[slot], p.Name)
+			taken[slot] = true
 			for k := range uint64(5) {
 				is.Equal(t, slot+k*Slots, p.Seed(k))
 				is.Equal(t, p, ProfileOf(p.Seed(k)))
 			}
 		}
-		is.Equal(t, len(Profiles), len(taken))
+		is.Equal(t, 20, Joins.Seed(0))
+		is.Equal(t, 25, Joins3.Seed(0))
+		is.Equal(t, 26, Conditional.Seed(0))
+		is.Equal(t, 27, CountDistinct.Seed(0))
+		is.Equal(t, 29, ValuesExprs.Seed(0))
+		is.Equal(t, 30, ReturningExprs.Seed(0))
 		for slot := range uint64(Slots) {
 			if !taken[slot] {
 				is.Equal(t, Mixed, ProfileOf(slot+7*Slots))
@@ -165,11 +164,11 @@ func TestNewSequence(t *testing.T) {
 	// recounted, with S4QL_RECOUNT=1.
 	t.Run("should give each profile the sequences that its digest pins, which change only with the areas that the profile has on", func(t *testing.T) {
 		want := map[string]string{
-			"mixed": "b4c5a1a98980361f", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
+			"mixed": "36da6e547746e6e9", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
-			"transactions": "d131350fa1745ac7", "arguments": "8c37d49ea586cc44", "order": "d4a45ffb8c202385",
-			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "7a706f84f4ba9e8c", "several": "08c65a4b2d3295e2", "textfunctions": "231291839bdea779",
-			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "62fc6d5702342dbb", "aggregates": "d7b6da539d7f32e0", "joins": "38e1aac4495a6759", "distinct": "273bde3e144f3bfa", "time": "e4c48a74af15b8e2", "inserts": "42c57ab2e7e1b839", "or": "595a64fb54f06c97", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "returningexprs": "1113996fc059ecb2",
+			"transactions": "d131350fa1745ac7", "arguments": "1cd2f71d26f2d5ea", "order": "d4a45ffb8c202385",
+			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "7a706f84f4ba9e8c", "several": "29506e661de20679", "textfunctions": "231291839bdea779",
+			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "c1db052cddd34358", "aggregates": "6c89d67aababee52", "joins": "38e1aac4495a6759", "distinct": "273bde3e144f3bfa", "time": "3e4425bc78e33c93", "inserts": "42c57ab2e7e1b839", "or": "595a64fb54f06c97", "joins3": "eb4ba463fdf9ffe5", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "returningexprs": "1113996fc059ecb2", "valuesexprs": "dd43f61c6c977d2e",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {
@@ -203,7 +202,7 @@ func TestNewSequence(t *testing.T) {
 			}
 			_, _ = fmt.Fprintf(h, "%x\n", d.Sum(nil)[:8])
 		}
-		is.Equal(t, "4f49fc48f598b242", fmt.Sprintf("%x", h.Sum(nil)[:8]))
+		is.Equal(t, "37f336765a84ab17", fmt.Sprintf("%x", h.Sum(nil)[:8]))
 		for k := range uint64(5) {
 			q, err := NewSequenceWithoutUpserts(Upserts.Seed(k))
 			is.NotError(t, err)

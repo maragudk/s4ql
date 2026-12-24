@@ -191,7 +191,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		return "", ""
 	}
 	refusals := arithmeticRefusals(t, o, s, args, p.readOnly)
-	if len(refusals) > 0 && got.err != "not supported" && (got.err != tooBig || !p.leafTooLong(s, args)) {
+	if len(refusals) > 0 && got.err != "not supported" && !p.refusedForLength(s, args, got) {
 		return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it first with one of %q", c.Src, args, got, refusals)
 	}
 	constant := false
@@ -4000,8 +4000,8 @@ func TestEngine_strftime(t *testing.T) {
 			"select strftime(1)":                                 "number as an argument",
 			"select strftime(n) from t":                          "column of type INT in a call of strftime",
 			"create table u (k int primary key, c text default (strftime('%s', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT",
-			"create index t_now on t (strftime('%Y'))":              "index on an expression",
-			"insert into t (k, updated) values (9, strftime('%s'))": "date or time in VALUES",
+			"create index t_now on t (strftime('%Y'))":                            "index on an expression",
+			"insert into t (k, updated) values (9, strftime('%s', 'now', 'utc'))": "modifier of a date and time function; compute the value in the application and pass it as a ?",
 		} {
 			got := d.run(src)
 			is.Equal(t, "not supported", got.got.err, src)
@@ -4239,10 +4239,7 @@ func TestEngine_currentTime(t *testing.T) {
 			{"select unixepoch(s) from t where k = 1", timeValue + "select the column and compute the value in the application", []string{"select s from t where k = 1", "select ?"},
 				app(time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC).Unix())},
 			{"select timediff('now', '2026-12-02 12:34:56.789')", "timediff; compute the difference in the application", []string{"select ?"}, app("+0000-00-01 00:00:00.000")},
-			{"insert into w (k, at) values (1, current_timestamp)", "date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?",
-				[]string{"drop table w", "create table w (k int primary key, at text default current_timestamp) strict, without rowid", "insert into w (k) values (1)"}, nil},
-			{"insert into w (k, at) values (1, date())", "date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?",
-				[]string{"insert into w (k, at) values (1, ?)"}, app(standing.Format(time.DateOnly))},
+			{"insert into w (k, at) values (1, date('now', '+1 day'))", modifier + argument, []string{"insert into w (k, at) values (1, ?)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
 			{"select date('now', '+' || k || ' day') from t where k = 1", modifier + "select the column and compute the value in the application", []string{"select k from t where k = 1", "select ?"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
 			{"select k from t where s < (select current_timestamp)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
 				[]string{"select k from t where s < current_timestamp"}, nil},
@@ -4489,7 +4486,7 @@ func TestEngine_randomblob(t *testing.T) {
 			{src: "select random()", want: "random other than randomblob"},
 			{src: "select randomblob(4) + 1", want: "blob in arithmetic"},
 			{src: "update t set h = randomblob(4)", want: "an expression of type blob for the column t.h of type TEXT"},
-			{src: "insert into t (k, b) values (9, randomblob(4))", want: "function call"},
+			{src: "insert into t (k, b) values (9, randomblob(0))", want: "length of randomblob below 1; compute the value in the application and pass it as a ?"},
 			{src: "update t set b = randomblob(4) returning randomblob(4) + 1", want: "blob in arithmetic"},
 			{src: "create index t_r on t (randomblob(4))", want: "index on an expression"},
 			{src: "create table u (k int primary key, b blob default (randomblob(0))) strict, without rowid", want: "length of randomblob below 1"},

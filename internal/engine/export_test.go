@@ -102,6 +102,19 @@ func (e *Engine) SetReturningMemory(n int64) {
 	e.returningMemory = n
 }
 
+// WatchReturning gives watch each spool that a statement of the engine e opens from now on for the rows
+// of a RETURNING, or for the values that an insert computes before its first row.
+func (e *Engine) WatchReturning(watch func(*core.ReadSpool)) {
+	open := e.newReturning
+	e.newReturning = func(u *core.SpoolUsage, limit int64) (*core.ReadSpool, error) {
+		s, err := open(u, limit)
+		if err == nil {
+			watch(s)
+		}
+		return s, err
+	}
+}
+
 // SortBufferOf a draw is a limit for [Engine.SetSortBuffer]: that of an engine in use, which holds
 // every row of the generated tests in Go, or none, or the first few rows. No answer and no event may
 // depend on it.
@@ -670,6 +683,29 @@ var plantable = map[string]func(b *bugs){
 	"returningExecBlind":    func(b *bugs) { b.returningExecBlind = true },
 	"returningAliasLost":    func(b *bugs) { b.returningAliasLost = true },
 	"returningStarLast":     func(b *bugs) { b.returningStarLast = true },
+
+	"chainNullsSurvive":   func(b *bugs) { b.chainNullsSurvive = true },
+	"chainEarlierRow":     func(b *bugs) { b.chainEarlierRow = true },
+	"chainMiddleBackward": func(b *bugs) { b.chainMiddleBackward = true },
+	"chainUnmatchedTwice": func(b *bugs) { b.chainUnmatchedTwice = true },
+	"chainConditionLate":  func(b *bugs) { b.chainConditionLate = true },
+	"chainProbeShifted":   func(b *bugs) { b.chainProbeShifted = true },
+	"chainMatchShared":    func(b *bugs) { b.chainMatchShared = true },
+	"chainOnFilters":      func(b *bugs) { b.chainOnFilters = true },
+	"chainOnMatches":      func(b *bugs) { b.chainOnMatches = true },
+	"chainOrderCrossed":   func(b *bugs) { b.chainOrderCrossed = true },
+	"chainLaterOnFirst":   func(b *bugs) { b.chainLaterOnFirst = true },
+
+	"valuesTimePerRow":       func(b *bugs) { b.valuesTimePerRow = true },
+	"valuesTimeApart":        func(b *bugs) { b.valuesTimeApart = true },
+	"valuesRandomOnce":       func(b *bugs) { b.valuesRandomOnce = true },
+	"valuesAllFirst":         func(b *bugs) { b.valuesAllFirst = true },
+	"valuesUnchecked":        func(b *bugs) { b.valuesUnchecked = true },
+	"valuesExcludedNull":     func(b *bugs) { b.valuesExcludedNull = true },
+	"valuesArgumentsOfFirst": func(b *bugs) { b.valuesArgumentsOfFirst = true },
+	"valuesErrorNull":        func(b *bugs) { b.valuesErrorNull = true },
+	"valuesKeptOnError":      func(b *bugs) { b.valuesKeptOnError = true },
+	"valuesDefaultForNull":   func(b *bugs) { b.valuesDefaultForNull = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

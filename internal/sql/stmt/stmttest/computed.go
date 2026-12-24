@@ -382,7 +382,7 @@ var RandomRefused = []string{
 	"select * from %[1]v where %[2]v = randomblob()",                                                  // wrong number of arguments
 	"update %[1]v set %[2]v = randomblob(4, 4)",                                                       // wrong number of arguments
 	"select * from %[1]v where %[2]v = random()",                                                      // random other than randomblob
-	"insert into %[1]v values (randomblob(4))",                                                        // function call
+	"insert into %[1]v values (randomblob(0))",                                                        // length of randomblob below 1
 	"delete from %[1]v returning randomblob(4)",                                                       // runs
 	"create index r on %[1]v (randomblob(4))",                                                         // index on an expression
 	"select * from %[1]v where %[2]v = randomblob((4))",                                               // parentheses

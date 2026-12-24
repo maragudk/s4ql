@@ -54,10 +54,10 @@ func hasAggregateSubquery(s stmt.Statement) bool {
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
 // has a value or an alias, a select without FROM, a DISTINCT, a join, or a select, an update, or a delete with EXISTS,
-// an aggregate scalar subquery, or an OR, or a write with an expression in its RETURNING.
+// an aggregate scalar subquery, or an OR, or a write with an expression in its RETURNING or in VALUES.
 func listedStatement(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || orChange(s) || returnsMore(s)
+	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || orChange(s) || returnsMore(s) || stmttest.HasValueExpressions(s)
 }
 
 // stages of the call c: the step that fails where a run fails before it gives a row, and the one that
@@ -143,7 +143,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		return ""
 	}
 	bound := boundArgs(args)
-	if want, refusals := p.listedPrepare(src, s, bound, o); want != "" {
+	// SQLite refuses the ON of a left join that names a later table once the names are right, and s4ql refuses
+	// it with advice, which the model of joins judges.
+	if want, refusals := p.listedPrepare(src, s, bound, o); want != "" && (!joined(s) || want != "1/1: ON clause references tables to its right") {
 		sel, isSelect := s.(*stmt.Select)
 		agg := isSelect && sel.HasAggregate()
 		if len(refusals) > 0 {
@@ -184,6 +186,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 	}
 	if orChange(s) {
 		return p.orOutcome(src, c, s, bound, args, r, o)
+	}
+	if insert, ok := s.(*stmt.Insert); ok {
+		return p.valuesOutcome(src, c, insert, bound, args, r, o)
 	}
 	refusals := p.listedRefusals(src, s, bound, o)
 	if len(refusals) > 0 || r.notSupported() {

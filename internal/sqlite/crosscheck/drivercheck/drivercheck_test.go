@@ -928,7 +928,8 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		return
 	}
 	insert, ok := s.(*stmt.Insert)
-	if !ok {
+	if !ok || stmttest.HasValueExpressions(s) {
+		// What an insert with expressions in VALUES reaches is counted by [pair.valuesOutcome].
 		return
 	}
 	if insert.More != nil {
@@ -1741,6 +1742,8 @@ type pair struct {
 	countDistinct bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
+	// exprs is set for a sequence of [stmttest.ValuesExprs].
+	exprs bool
 	// ors reports whether the profile of OR generates the calls.
 	ors bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
@@ -2218,6 +2221,8 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 			var raw []any
 			firstSQL, raw, failure = p.orOpenWrite(src, st, runs[0], got, o)
 			replay = [][]any{raw}
+		} else if stmttest.HasValueExpressions(st) {
+			failure = p.valuesOpen(src, st.(*stmt.Insert), runs[0], o)
 		} else if listedStatement(st) || p.valued(st) {
 			var terms []stmt.Term
 			terms, failure = p.listedOpenWrite(src, st, runs[0], got, o)
@@ -5101,7 +5106,7 @@ var sequences = map[string][]step{
 		{callQuery, "select random()", "query: query failed with s4ql: not supported: random other than randomblob (at offset 7)"},
 		{callQuery, "select randomblob(2.5)", "query: query failed with s4ql: not supported: real as the length of randomblob (at offset 18)"},
 		{callQuery, "select randomblob(h) from t5", "query: query failed with s4ql: not supported: column of type TEXT as the length of randomblob (at offset 18)"},
-		{callExec, "insert into t5 (k, b) values (4, randomblob(4))", "exec: exec failed with s4ql: not supported: function call (at offset 33)"},
+		{callExec, "insert into t5 (k, b) values (4, randomblob(4))", "exec: 1 affected, last insert id 0"},
 		{callBegin, "", "begin"},
 		{callExec, "update t5 set b = randomblob(8) where k = 2", "exec: 1 affected, last insert id 0"},
 		{callBeside, "select hex(b) from t5", ""},
@@ -5342,9 +5347,9 @@ var sequences = map[string][]step{
 		{callExec, "", "exec: exec failed with s4ql: not supported: a text that holds no statement"},
 		{callPrepareQuery, " ; -- nothing", "prepare, query: prepare failed with s4ql: not supported: a text that holds no statement"},
 		{callExecArgument, "insert into t1 (v1) values (1)", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
-		{callExec, "insert into t1 (v1) values (?1)", "exec: exec failed with s4ql: not supported: numbered parameter (at offset 28)"},
-		{callExecArgument, "insert into t1 (v1) values (:v)", "exec with an argument: exec failed with s4ql: not supported: named parameter (at offset 28)"},
-		{callExecArgument, "insert into t1 (v1) values (-?)", "exec with an argument: exec failed with s4ql: not supported: parameter after a sign (at offset 29)"},
+		{callExec, "insert into t1 (v1) values (?1)", "exec: exec failed with s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
+		{callExecArgument, "insert into t1 (v1) values (:v)", "exec with an argument: exec failed with s4ql: not supported: named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
+		{callExecArgument, "insert into t1 (v1) values (+?)", "exec with an argument: exec failed with s4ql: not supported: + sign; leave it out, which gives the same value (at offset 28)"},
 		{callBegin, "", "begin"},
 		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows `},
 	},
@@ -5451,7 +5456,7 @@ var sequences = map[string][]step{
 		{callPrepareExecRuns, "insert into t1 (v1) values (3)", "prepare, exec several times: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters; then: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters; then: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		// SQLite gives the error when it prepares the text, and s4ql in each run of the statement.
 		{callPrepareExecRuns, "insert into t9 (v1) values (?)", "prepare, exec several times: exec failed with 1/1: no such table: t9; then: exec failed with 1/1: no such table: t9; then: exec failed with 1/1: no such table: t9"},
-		{callPrepareExecRuns, "insert into t1 (v1) values (?1)", "prepare, exec several times: prepare failed with s4ql: not supported: numbered parameter (at offset 28)"},
+		{callPrepareExecRuns, "insert into t1 (v1) values (?1)", "prepare, exec several times: prepare failed with s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
 		{callPrepareExecRuns, "insert into t1 (v1) values (? ?)", `prepare, exec several times: prepare failed with 1/1: near "?": syntax error`},
 		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 	},
@@ -7966,7 +7971,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	k := seed / stmttest.Slots
 	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
 	p.timed = q.Profile() == stmttest.Time
-	p.ors = q.Profile() == stmttest.Or
+	p.ors, p.exprs = q.Profile() == stmttest.Or, q.Profile() == stmttest.ValuesExprs
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	var log []string
 	fail := func(failure string) {
@@ -8243,7 +8248,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 600
 	case stmttest.Inserts:
 		return 60
-	case stmttest.Joins:
+	case stmttest.Joins, stmttest.Joins3:
 		// Include each error of a join, and each advice that is followed.
 		return 200
 	case stmttest.Distinct, stmttest.CountDistinct:
@@ -8252,7 +8257,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or:
+	case stmttest.Or, stmttest.ValuesExprs:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs:

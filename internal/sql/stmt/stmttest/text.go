@@ -720,7 +720,7 @@ var TextRefused = []string{
 	"update %[1]v set %[2]v = 'a' || (hex(%[2]v))",                    // parentheses
 	"delete from %[1]v returning lower(%[2]v)",                        // runs
 	"select * from %[1]v where lower(%[2]v) is null",                  // function call
-	"insert into %[1]v values ('a' || 'b')",                           // binary operator
+	"insert into %[1]v values ('a' || 1)",                             // number in a concatenation
 	"select * from %[1]v where 'a' || 'b' is null",                    // binary operator
 	"select * from %[1]v where %[2]v || time('now', 'utc') = 'a'",     // modifier of a date and time function
 }

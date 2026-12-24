@@ -181,6 +181,8 @@ type Sequence struct {
 	conditional *conditionalSequence
 	// returnings draws every call of a sequence of [Profile.ReturningExprs], or is nil.
 	returnings *returningSequence
+	// values draws every call of a profile of expressions in VALUES, or is nil.
+	values *valuesSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -481,8 +483,14 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 		q.ors = newOrSequence(q.entity(areaOrs, "tables"))
 		q.joins = q.ors.tables
 	}
+	if p.on(areaChains) {
+		q.joins = newChainSequence(q.entity(areaChains, "tables"))
+	}
 	if p.on(areaConditional) {
 		q.conditional = newConditionalSequence(q.entity(areaConditional, "tables"))
+	}
+	if p.on(areaValuesExprs) {
+		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
 	}
 	return q, nil
 }
@@ -2470,7 +2478,7 @@ var Others = []string{
 	"insert into %[1]v (%[2]v) values (:a)",
 	"insert into %[1]v (%[2]v) values (@a)",
 	"insert into %[1]v (%[2]v) values ($a)",
-	"insert into %[1]v (%[2]v) values (-?)",
+	"insert into %[1]v (%[2]v) values (+?)",
 	"insert into %[1]v (%[2]v) values (? ?)",
 	"select * from %[1]v where %[2]v = ?",
 	"insert or replace into %[1]v (%[2]v) values (%[3]v)",
@@ -2614,7 +2622,7 @@ func (q *Sequence) NextOfColumns() Call {
 		where, subs := whereOf(s)
 		switch s := s.(type) {
 		case *stmt.Select:
-			if s.Join.On != nil {
+			if s.Joins != nil {
 				return c
 			}
 		case *stmt.Insert:
@@ -2784,7 +2792,12 @@ func (q *Sequence) next() Call {
 	if q.ors != nil {
 		return q.ors.next(q.stream(areaOrs))
 	}
-	if q.joins != nil {
+	if q.values != nil {
+		return q.values.next(q.stream(areaValuesExprs))
+	}
+	if q.joins != nil && q.joins.chained {
+		return q.joins.next(q.stream(areaChains))
+	} else if q.joins != nil {
 		return q.joins.next(q.stream(areaJoins))
 	}
 	if q.distinct != nil {

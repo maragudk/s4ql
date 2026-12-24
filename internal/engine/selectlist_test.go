@@ -139,11 +139,18 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		for _, a := range []answer{got, all} {
 			switch {
 			case a.err == "not supported" && slices.Contains(refusals, a.message):
-			case a.err == tooBig && len(refusals) > 0 && p.leafTooLong(s, args):
+			case len(refusals) > 0 && p.refusedForLength(s, args, a):
 			case a.err == "not supported" && p.tooLongForCache(c.Src, a.message):
 			default:
 				return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and the rules %q", c.Src, args, a, a.message, refusals)
 			}
+		}
+		if !isSelect && got.err != "not supported" && !p.argumentTooLong(args) {
+			if !got.result.SetsChanges || got.result.Changes != 0 {
+				return fmt.Sprintf("%q with the arguments %#v: the engine's result is %+v, and a literal that is too long sets the count of changes to 0", c.Src, args, got.result)
+			}
+			o.setChanges(t, 0)
+			p.prev = 0
 		}
 		stmttest.GroupRefusal(c.Src, p.count)
 		p.y.excused(excusedListedRefusal)
@@ -211,13 +218,13 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		// stays after the rollback of what it changed, where the engine gives SQLite's error; after an
 		// error of evaluation, which leaves the count, it stays as before; and after `string or blob
 		// too big` of a computed text or a long record, which the engine sets to 0 even when SQLite
-		// succeeds, it is 0, while an argument or bare literal too long leaves it as before.
+		// succeeds, it is 0, while an argument that is too long leaves it as before.
 		changes, _ := o.changes(t)
 		switch {
 		case got.err == evaluationError:
 			changes = before
 		case got.err == tooBig && !p.listedTooBig:
-			if p.plainTooLong(s, args) {
+			if p.argumentTooLong(args) {
 				changes = before
 			} else {
 				changes = 0
@@ -281,30 +288,18 @@ func (p *pair) listedFlatten(c stmttest.Call, s stmt.Statement, args []any, comp
 	return flatSrc, flatArgs, true
 }
 
-// plainTooLong reports whether an argument or a bare literal (outside an expression) of the write s
-// is longer than the length limit of the pair, for which the engine gives `string or blob too big`
-// without changing the count of changes.
-func (p *pair) plainTooLong(s stmt.Statement, args []any) bool {
-	limit := p.i.limit
-	if limit == 0 {
-		return false
-	}
-	if slices.ContainsFunc(args, func(a any) bool { return byteLength(a) > limit }) {
-		return true
-	}
-	for _, v := range changeTerms(s) {
-		if byteLength(v.Value) > limit {
-			return true
-		}
-	}
-	for _, q := range subqueriesIn(s) {
-		for _, r := range q.Results {
-			if byteLength(r.Value.Value) > limit {
-				return true
-			}
-		}
-	}
-	return false
+// argumentTooLong reports whether one of the arguments args is longer than the length limit of the pair,
+// for which the engine gives `string or blob too big` without changing the count of changes, as SQLite
+// does when it binds it, also after a literal that is too long.
+func (p *pair) argumentTooLong(args []any) bool {
+	return p.i.limit > 0 && slices.ContainsFunc(args, func(a any) bool { return byteLength(a) > p.i.limit })
+}
+
+// refusedForLength reports whether the answer got, to the statement s with the arguments args, is the
+// error of a value that is too long, which may come where a refusal is due, as [pair.leafTooLong] says:
+// `string or blob too big`, or in its place the error of a read-only transaction.
+func (p *pair) refusedForLength(s stmt.Statement, args []any, got answer) bool {
+	return (got.err == tooBig || p.readOnly && got.err == "8/8: attempt to write a readonly database") && p.leafTooLong(s, args)
 }
 
 // listedAsSQLite judges the answers got of the instance and all of the other instance to the call c,

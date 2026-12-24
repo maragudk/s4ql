@@ -733,10 +733,10 @@ func testsValue(s stmt.Statement) bool {
 	return slices.ContainsFunc(where, stmt.Condition.TestsValue)
 }
 
-// joins reports whether s reads two tables.
+// joins reports whether s reads two tables or more.
 func joins(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && sel.Join.On != nil
+	return ok && sel.Joins != nil
 }
 
 // checkValues runs the call c of the statement s, a join or one which [testsValue] reports, on the instances of the
@@ -919,7 +919,7 @@ func conditionsOf(s stmt.Statement) int {
 	_, where := tableWhere(s)
 	n += len(where)
 	if sel, ok := s.(*stmt.Select); ok {
-		n += len(sel.Join.On)
+		n += len(sel.On())
 	}
 	for _, q := range subqueriesIn(s) {
 		n += len(q.Where)

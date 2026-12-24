@@ -21,8 +21,7 @@ import (
 type CountDistinctModel struct {
 	q    *stmt.Select
 	args []any
-	// visits is the statement with * as its list and without GROUP BY and what follows. A statement over
-	// one table is one of a join with a table that has no column.
+	// visits is the statement with * as its list and without GROUP BY and what follows.
 	visits *JoinModel
 	joined bool
 	// plan is how the statement over one table reads its groups, by the rules of [PlanGroups].
@@ -86,20 +85,16 @@ func countDistincts(q *stmt.Select) []stmt.Expression {
 	return aggregatesOf(q, func(a stmt.Aggregate) bool { return a == stmt.AggCountDistinct })
 }
 
-// PlanCountDistinct models the select q of the table outer, joined with inner unless it is nil, as
-// [PlanJoin] models a join. An error is a statement that it does not model, or one of query.
-func PlanCountDistinct(q *stmt.Select, args []any, outer JoinTable, inner *JoinTable, forced *Access, query JoinQuery) (*CountDistinctModel, error) {
+// PlanCountDistinct models the select q of the tables, in the order of the text, as [PlanJoin] models a join. An error is a statement that it does not model, or one of query.
+func PlanCountDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*CountDistinctModel, error) {
 	plain := *q
 	plain.Results, plain.Columns, plain.GroupBy, plain.Having, plain.OrderBy, plain.Limit = nil, nil, nil, nil, nil, stmt.Term{}
-	joined := inner != nil
+	joined := len(tables) > 1
 	d := &CountDistinctModel{q: q, args: args, joined: joined, limit: -1}
-	if inner == nil {
-		inner = &JoinTable{}
-	}
-	m := newJoinModel(&plain, outer, *inner)
+	m := newJoinModel(&plain, tables)
 	d.visits, m.args, m.query, m.forced = m, args, query, forced != nil && forced.Full
 	switch {
-	case outer.Columns == nil || joined && inner.Columns == nil:
+	case slices.ContainsFunc(tables, func(t JoinTable) bool { return t.Columns == nil }):
 		return nil, errors.New("a table that SQLite does not have")
 	case !CountsDistinct(q):
 		return nil, errors.New("a select without count(distinct x)")
@@ -149,7 +144,7 @@ func (d *CountDistinctModel) holds() error {
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
 		switch e.Kind {
-		case stmt.ExprExists, stmt.ExprExcluded, stmt.ExprIn:
+		case stmt.ExprExists, stmt.ExprExcluded, stmt.ExprIn, stmt.ExprCase, stmt.ExprMatch:
 			refuse("%v in the select list, HAVING, or ORDER BY", e.Kind)
 		case stmt.ExprCall:
 			if e.Function != stmt.FuncHex && e.Function != stmt.FuncLower {
@@ -308,7 +303,7 @@ func (d *CountDistinctModel) rows(backward bool) ([]visited, error) {
 	}
 	var out []visited
 	if d.joined {
-		from, args := m.loops([2]bool{}, m.texts((*joinCondition).inOn), m.texts((*joinCondition).inWhere))
+		from, args := m.nest(len(m.tables), make([]bool, len(m.tables)), m.on(), m.wheres())
 		list, err := m.list()
 		if err != nil {
 			return nil, err
@@ -390,8 +385,8 @@ func (d *CountDistinctModel) evaluate(e stmt.Expression, row []any, aggregates f
 		if err != nil {
 			return nil, err
 		}
-		if side == 1 {
-			position += len(d.visits.tables[0].Columns)
+		for _, t := range d.visits.tables[:side] {
+			position += len(t.Columns)
 		}
 		return row[position], nil
 	case stmt.ExprAggregate:
@@ -972,8 +967,11 @@ func (d *CountDistinctModel) Judge(got JoinOutcome, count func(kind string)) (st
 // over names what the statement reads.
 func (d *CountDistinctModel) over() string {
 	how := "a table"
-	if d.joined {
-		how = map[bool]string{true: "a left join", false: "an inner join"}[d.q.Join.Left]
+	switch {
+	case len(d.q.Joins) > 1:
+		how = "several joins"
+	case d.joined:
+		how = map[bool]string{true: "a left join", false: "an inner join"}[d.q.Joins[0].Left]
 	}
 	if len(d.q.GroupBy) > 0 {
 		how = "groups of " + how

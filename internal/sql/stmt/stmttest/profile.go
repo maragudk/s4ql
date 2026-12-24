@@ -201,6 +201,9 @@ type Profile struct {
 	// Ors makes every call one of [orSequence]: a statement with an OR, or a write to its tables. The
 	// area of OR is off without it.
 	Ors bool
+	// Chains makes every call one of the [joinSequence] of three tables: a join of three tables or more,
+	// or a write to one of them. The area of the chains is off without it.
+	Chains bool
 	// Conditional makes every call one of [conditionalSequence]: a statement with CASE or a function that
 	// gives one of its arguments, or a write to its tables. The area of these is off without it.
 	Conditional bool
@@ -208,6 +211,9 @@ type Profile struct {
 	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
 	// RETURNING is off without it.
 	ReturningExprs bool
+	// ValuesExprs makes every call one of [valuesSequence]: an insert with expressions in VALUES, or a
+	// statement on its tables. The area of VALUES is off without it.
+	ValuesExprs bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -406,6 +412,12 @@ var (
 	// and the forms that s4ql refuses with advice, each followed by the statement that the advice leads
 	// to. Its tables are those of Joins.
 	Or = &Profile{Name: "or", Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Ors: true}
+	// Joins3 writes chains of joins, of three to five tables of its own: inner and left joins in every
+	// order, each found by a column of any earlier table; conditions on any tables in each ON and in WHERE,
+	// also two on one table in two places, of which one guards an error of the other; orders that the loops
+	// deliver and others; aggregates and groups; and the forms that s4ql refuses with advice, each followed
+	// by the statement that the advice leads to.
+	Joins3 = &Profile{Name: "joins3", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Chains: true}
 	// Conditional writes CASE, coalesce, ifnull, nullif, and iif on two tables of its own and on a join of
 	// two others: in the select list, WHERE, ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates, SET, an
 	// upsert, and a default; with operators that fail in a branch that is taken for some rows; and the
@@ -416,11 +428,20 @@ var (
 	// conditions, the time of the statement, and random bytes, beside columns and *, with aliases and with
 	// parameters; values that fail for some rows, for all, or before the first; and the forms that s4ql
 	// refuses with advice, each followed by the statements that the advice leads to.
-	ReturningExprs = &Profile{Name: "returningexprs", Weights: weights(1, 13, 1, 0, 8, 5, 0, 0), Transactions: 4, Parameters: 1, ReturningExprs: true}
+	ReturningExprs = &Profile{Name: "returningexprs", slot: 30, Weights: weights(1, 13, 1, 0, 8, 5, 0, 0), Transactions: 4, Parameters: 1, ReturningExprs: true}
+	// ValuesExprs writes inserts of one to four rows with expressions of every kind in VALUES, also of the
+	// key and with NULL, with a default beside them that reads the time or draws bytes, with both actions
+	// of ON CONFLICT, and with RETURNING; expressions that fail, of the first row and of a later one;
+	// names and numbers of values that SQLite refuses; and the forms that s4ql refuses with advice, each
+	// followed by the statement that the advice leads to. Each call has a time of its own, as in Time.
+	ValuesExprs = &Profile{Name: "valuesexprs", slot: 29, Weights: weights(1, 18, 3, 0, 1, 2, 0, 0), Transactions: 4, Parameters: 1, ValuesExprs: true}
 )
 
+// OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
+func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
+
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
-func (p *Profile) DrawsJoins() bool { return p.Joins || p.Ors || p.Conditional }
+func (p *Profile) DrawsJoins() bool { return p.OfJoins() || p.Ors || p.Conditional }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
 // [Call.JudgeAdvice] counts them.
@@ -434,22 +455,22 @@ func (p *Profile) AdviceKind() string {
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
-// Profiles, each at the slot of its place in the list, but for [Conditional] at slot 26, [CountDistinct] at
-// slot 27, and [ReturningExprs] at slot 30: slots 25, 28, and 29 are reserved, each for a profile that comes
-// before the next of them. Another is added at the end. While a slot below that of a profile is free, it sets
-// its slot, as these three do. None is taken out or moved, since the seeds of each profile are those of its
-// slot: see [Profile.Seed].
+// Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
+// that it names, which leaves the slots before it to profiles to come: slots 28 and 31 are reserved. A
+// profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Conditional, CountDistinct, ReturningExprs}
-	if len(ps) > Slots {
-		panic("stmttest: more profiles than slots")
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, ValuesExprs, ReturningExprs}
+	next := uint64(0)
+	for _, p := range ps {
+		if p.slot == 0 {
+			p.slot = next
+		}
+		if p.slot < next || p.slot >= Slots {
+			panic("stmttest: the slot of the profile " + p.Name)
+		}
+		next = p.slot + 1
 	}
-	for i, p := range ps {
-		p.slot = uint64(i)
-	}
-	Conditional.slot = 26
-	CountDistinct.slot = 27
-	ReturningExprs.slot = 30
 	return ps
 }()
 
@@ -547,10 +568,14 @@ const (
 	areaRows = "rows"
 	// areaOrs draws the tables and the calls of [orSequence].
 	areaOrs = "ors"
+	// areaChains draws the calls of [joinSequence] of three tables or more.
+	areaChains = "chains"
 	// areaConditional draws the calls of [conditionalSequence].
 	areaConditional = "conditional"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
+	// areaValuesExprs draws the tables and the calls of [valuesSequence].
+	areaValuesExprs = "valuesexprs"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -611,10 +636,14 @@ func (p *Profile) on(area string) bool {
 		return p.Rows > 0
 	case areaOrs:
 		return p.Ors
+	case areaChains:
+		return p.Chains
 	case areaConditional:
 		return p.Conditional
 	case areaReturningExprs:
 		return p.ReturningExprs
+	case areaValuesExprs:
+		return p.ValuesExprs
 	}
 	return true
 }

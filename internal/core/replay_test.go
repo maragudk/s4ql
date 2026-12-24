@@ -18,6 +18,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
@@ -220,6 +221,32 @@ func TestReplay(t *testing.T) {
 		l.publish()
 		d := w.serve(t, "a", core.Options{})
 		is.Equal(t, "t1(k*0,v): 1,10 | 2,20\nt2(a*0,b*1,c): 1,1,7", read(t, d))
+	})
+
+	t.Run("should give the test that plants a change of the rows each change of a commit object with its annotations, and apply what the test leaves", func(t *testing.T) {
+		w := newWorld(t)
+		l := newHandLog(t, w)
+		l.base()
+		l.commit(func(cw *format.CommitWriter) {
+			is.NotError(t, cw.UpsertRow("t1", []uint32{0, 1}, row(3, 30)))
+			is.NotError(t, cw.DeleteRow("t1", row(1)))
+			is.NotError(t, cw.UpsertRow("t1", []uint32{0, 1}, row(4, 40)))
+			is.NotError(t, cw.Annotate(s4qlpb.Annotation_builder{Statement: s4qlpb.Statement_builder{Sql: new("insert")}.Build()}.Build()))
+		})
+		l.publish()
+		var calls int
+		var last []string
+		var options core.Options
+		coretest.PlantRecompute(&options, func(annotations []string, rows *s4qlpb.UpsertRows) {
+			calls++
+			last = annotations
+			if len(annotations) > 0 && rows.GetRows()[0].GetValues()[0].GetInteger() == 4 {
+				rows.GetRows()[0].GetValues()[1].SetInteger(41)
+			}
+		})
+		is.Equal(t, "t1(k*0,v): 2,20 | 3,30 | 4,41\nt2(a*0,b*1,c): 1,1,100", read(t, w.serve(t, "a", options)))
+		is.True(t, calls >= 3)
+		is.EqualSlice(t, []string{"insert"}, last)
 	})
 
 	// Each of these commit objects is one that a reader of the format accepts, on top of the base,
