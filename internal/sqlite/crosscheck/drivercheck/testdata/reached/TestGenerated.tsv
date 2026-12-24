@@ -6032,8 +6032,8 @@ time	14	4	reached: NULL literal into a column that takes NULL attempt to write a
 time	70	23	reached: NULL literal into a column that takes NULL ok
 time	15	5	reached: ORDER BY that gives two rows or more
 time	34	11	reached: WHERE that gives every row of a table with rows
-time	155	51	reached: WHERE that gives no row of a table with rows
-time	112	37	reached: WHERE that gives some rows of a table
+time	154	51	reached: WHERE that gives no row of a table with rows
+time	113	37	reached: WHERE that gives some rows of a table
 time	21	7	reached: WHERE that reads a get of one key ok
 time	8	2	reached: aggregates: avg after own writes
 time	46	15	reached: aggregates: avg by full table scan
@@ -7507,7 +7507,7 @@ valuesexprs	58	19	reached: values: evaluation error: division by zero
 valuesexprs	242	80	reached: values: evaluation error: integer overflow
 valuesexprs	51	17	reached: values: evaluation error: length of randomblob that is NULL or below 1
 valuesexprs	66	22	reached: values: evaluation error: real result that is not finite
-valuesexprs	461	153	reached: values: excluded.c of a computed value
+valuesexprs	408	136	reached: values: excluded.c of a computed value
 valuesexprs	25	8	reached: values: insert of one row: NOT NULL constraint failed
 valuesexprs	99	33	reached: values: insert of one row: UNIQUE constraint failed
 valuesexprs	25	8	reached: values: insert of one row: evaluation error
