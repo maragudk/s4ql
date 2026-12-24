@@ -519,6 +519,9 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Distinct, stmttest.CountDistinct:
 			// Include each error.
 			times = 4
+		case stmttest.ValuesExprs:
+			// Include each error, and each advice that is followed.
+			times = 6
 		case stmttest.Time:
 			// Include each form in each place in both kinds of transactions.
 			times = 4
@@ -562,6 +565,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	p := newPair(t, i, y)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.of(q.Profile())
+	p.exprs = q.Profile() == stmttest.ValuesExprs
 	defer p.other.close()
 	var log []string
 	fail := func(format string, args ...any) {

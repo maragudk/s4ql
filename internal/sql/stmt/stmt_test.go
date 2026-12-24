@@ -139,7 +139,7 @@ func hasRandomblob(s stmt.Statement) bool {
 	case *stmt.Delete:
 		return inWhere(s.Where) || inSubs(s.Subqueries)
 	case *stmt.Insert:
-		return inSet(s.Conflict.Set) || inWhere(s.Conflict.Where)
+		return slices.ContainsFunc(valueExpressions(s), stmt.Expression.Random) || inSet(s.Conflict.Set) || inWhere(s.Conflict.Where)
 	}
 	return false
 }
@@ -559,24 +559,7 @@ func canonical(s stmt.Statement) string {
 		}
 		return createColumns(s.Table.Value, s.Columns)
 	case *stmt.Insert:
-		var rows []string
-		for _, row := range s.Rows() {
-			var values []string
-			for _, v := range row {
-				if v.Parameter > 0 {
-					values = append(values, "?")
-				} else {
-					values = append(values, literal(v.Value))
-				}
-			}
-			rows = append(rows, "("+strings.Join(values, ", ")+")")
-		}
-		list := ""
-		if s.Columns != nil {
-			list = " (" + quoteNames(s.Columns) + ")"
-		}
-		return fmt.Sprintf("insert into %v%v values %v%v%v", quote(s.Table.Value), list, strings.Join(rows, ", "),
-			canonicalConflict(s.Conflict, canonicalExpression), canonicalReturning(s.Returning))
+		return insertText(s, canonicalExpression)
 	case *stmt.Select:
 		list := "*"
 		if s.Columns != nil {
@@ -1316,6 +1299,9 @@ func (d *db) indexes() [][]string {
 
 // noSuchColumn is SQLite's message for a column named n that the table does not have.
 func noSuchColumn(n stmt.Name) string {
+	if n.Qualifier != "" {
+		return "no such column: " + n.Qualifier + "." + n.Value
+	}
 	if n.Raw[0] == '"' {
 		// SQLite asks whether it should be a string, since its build reads double quotes as names only.
 		return `no such column: "` + n.Value + `" - should this be a string literal in single-quotes?`
@@ -1689,7 +1675,7 @@ func checkDefaults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.
 // table that holds them, and only the stored values are not checked.
 func checkInsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Insert) {
 	t.Helper()
-	if s.More != nil {
+	if s.More != nil || valueExpressions(s) != nil {
 		checkRows(t, open, src, s)
 		return
 	}
@@ -1861,12 +1847,13 @@ func conditionExpressions(c stmt.Condition) []stmt.Expression {
 	return slices.DeleteFunc(all, func(e stmt.Expression) bool { return !e.Present() })
 }
 
-// checkRows is [checkMeaning] of an INSERT of several rows, with ON CONFLICT or without. Each literal
-// has the value that SQLite gives its text. SQLite gives `too many columns in result set` for a first
+// checkRows is [checkMeaning] of an INSERT of several rows, or with an expression in its values, with ON
+// CONFLICT or without. Each literal has the value that SQLite gives its text. SQLite gives `too many columns in result set` for a first
 // row of more than 2,000 values, and `all VALUES must have the same number of terms` for rows that
-// differ in number, both before it looks the table up, and then `no such table`. On a table of a
-// column of the type ANY for each name of the statement, src does what its canonical text does, and
-// what an insert of each of its rows does, one after the other, in a transaction that ends at the
+// differ in number, both before it looks the table up, and then `no such table`, and then the error of
+// a name in the values. On a table of a column of the type ANY for each name of the statement, src does
+// what its canonical text does, and what the text does in which every operator has parentheses of its
+// own, so that SQLite reads the trees of s, and what an insert of each of its rows does, one after the other, in a transaction that ends at the
 // first that fails: the same rows of RETURNING, or none and the same error, and the same rows left in
 // the table, which are those from before where one fails. The table is empty, or has a row of the key
 // of one of the rows of the insert.
@@ -1880,7 +1867,7 @@ func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Inse
 	for _, row := range s.Rows() {
 		checkLiterals(t, open, src, row)
 	}
-	checkExprLiterals(t, open, src, conflictExpressions(s.Conflict))
+	checkExprLiterals(t, open, src, slices.Concat(valueExpressions(s), conflictExpressions(s.Conflict)))
 	_, _, err := open(t).run(src, args)
 	if e := s.RowsError(); e != nil {
 		sqliteError(t, src, err, 1, e.Message)
@@ -1919,6 +1906,16 @@ func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Inse
 	}
 	table := swapCase(s.Table.Value)
 	create := "create table " + quote(table) + " (" + strings.Join(quoted(names), " any, ") + " any, primary key (" + quote(names[0]) + ")) strict, without rowid"
+	if want := firstValueColumn(s); want != "" {
+		d := open(t)
+		d.must(create)
+		_, _, err := d.run(src, args)
+		var e *sqlite.Error
+		if !errors.As(err, &e) || e.Code != 1 || !slices.Contains(strings.Split(want, "\n"), e.Message) {
+			t.Fatalf("%q: SQLite gives %v, want one of %q", src, err, want)
+		}
+		return
+	}
 	switch {
 	case s.Columns != nil && len(s.Columns) != n:
 		d := open(t)
@@ -1962,6 +1959,21 @@ func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Inse
 		v := row[key].Value
 		if p := row[key].Parameter; p > 0 {
 			v = args[p-1]
+		}
+		if e := row[key].Expression; e.Present() {
+			var own []stmt.Value
+			for _, n := range nodesOf(e) {
+				if n.Kind == stmt.ExprParameter {
+					own = append(own, args[n.Parameter-1])
+				}
+			}
+			d := open(t)
+			d.stepLimit = exprStepLimit(e.Random(), 1, 1, false)
+			_, rows, err := d.run("select "+canonicalExpression(e), own)
+			if err != nil {
+				continue
+			}
+			v = rows[0][0]
 		}
 		if _, null := v.(stmt.Null); !null && (i < 3 || i == len(s.More)) {
 			keys = append(keys, v)
@@ -2016,19 +2028,80 @@ func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Inse
 		}
 		is.Equal(t, failed, canonicalFailed, src)
 		is.Equal(t, failed, rowFailed, src)
+		treeFailed, treeGot := run([]string{insertText(s, parenthesized)}, [][]stmt.Value{args})
+		is.Equal(t, failed, treeFailed, src)
 		if !hasRandomblob(s) {
+			is.Equal(t, got, treeGot, src)
 			is.Equal(t, got, canonicalGot, src)
 			is.Equal(t, got, rowGot, src)
 		}
 	}
 }
 
-// upsertText of the insert s with ON CONFLICT, as [canonical] writes it, with each expression of the
-// clause as expression writes it.
-func upsertText(s *stmt.Insert, expression func(stmt.Expression) string) string {
-	c := *s
-	c.Conflict, c.Returning = stmt.Conflict{}, stmt.Returning{}
-	return canonical(&c) + canonicalConflict(s.Conflict, expression) + canonicalReturning(s.Returning)
+// insertText of the insert s, as [canonical] writes it, with each expression of its values and of its
+// ON CONFLICT clause as expression writes it.
+func insertText(s *stmt.Insert, expression func(stmt.Expression) string) string {
+	var rows []string
+	for _, row := range s.Rows() {
+		var values []string
+		for _, v := range row {
+			if v.Expression.Present() {
+				values = append(values, expression(v.Expression))
+			} else {
+				values = append(values, canonicalTerm(v))
+			}
+		}
+		rows = append(rows, "("+strings.Join(values, ", ")+")")
+	}
+	list := ""
+	if s.Columns != nil {
+		list = " (" + quoteNames(s.Columns) + ")"
+	}
+	return fmt.Sprintf("insert into %v%v values %v%v%v", quote(s.Table.Value), list, strings.Join(rows, ", "),
+		canonicalConflict(s.Conflict, expression), canonicalReturning(s.Returning))
+}
+
+// valueExpressions of the insert s: the expressions of its values, in the order of the text.
+func valueExpressions(s *stmt.Insert) []stmt.Expression {
+	var expressions []stmt.Expression
+	for _, row := range s.Rows() {
+		for _, v := range row {
+			if v.Expression.Present() {
+				expressions = append(expressions, v.Expression)
+			}
+		}
+	}
+	return expressions
+}
+
+// firstValueColumn of the insert s: the error of the values of s that SQLite gives on a table that has
+// its columns, for a name in them or for the numbers of values, or "".
+func firstValueColumn(s *stmt.Insert) string {
+	var shapes []stmt.RowShape
+	for _, row := range s.Rows() {
+		shapes = append(shapes, stmt.RowShape{Width: len(row), PerRow: slices.ContainsFunc(row, func(v stmt.Term) bool { return v.Expression.PerRow() })})
+	}
+	err := stmt.NamesError(shapes, func(row int) error {
+		for _, v := range s.Rows()[row] {
+			if columns := expressionColumns(v.Expression); len(columns) > 0 {
+				// SQLite looks for the arguments of an operator from the left to the right, but not of
+				// each: the message is one of those of the value.
+				var messages []string
+				for _, c := range columns {
+					messages = append(messages, noSuchColumn(c))
+				}
+				return errors.New(strings.Join(messages, "\n"))
+			}
+		}
+		return nil
+	})
+	if err == nil {
+		return ""
+	}
+	if e, ok := errors.AsType[*sqlerr.Error](err); ok {
+		return e.Message
+	}
+	return err.Error()
 }
 
 // checkUpsert is [checkMeaning] of an INSERT with ON CONFLICT. Each literal has the value that SQLite
@@ -2046,7 +2119,7 @@ func upsertText(s *stmt.Insert, expression func(stmt.Expression) string) string 
 // UNIQUE constraint`.
 func checkUpsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Insert) {
 	t.Helper()
-	if s.More != nil {
+	if s.More != nil || valueExpressions(s) != nil {
 		checkRows(t, open, src, s)
 		return
 	}
@@ -2113,7 +2186,7 @@ func checkUpsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.In
 	table := swapCase(s.Table.Value)
 	create := fmt.Sprintf("create table %v (%v) strict, without rowid", quote(table), strings.Join(defs, ", "))
 	if len(s.Conflict.Target) > 1 {
-		for _, sql := range []string{src, canonical(s), upsertText(s, parenthesized)} {
+		for _, sql := range []string{src, canonical(s), insertText(s, parenthesized)} {
 			d := open(t)
 			d.must(create)
 			_, _, err := d.run(sql, args)
@@ -2229,7 +2302,7 @@ func checkUpsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.In
 		}
 		got := run(src)
 		is.Equal(t, run(canonical(s)), got, fmt.Sprint(src, " in the state ", i))
-		is.Equal(t, run(upsertText(s, parenthesized)), got, fmt.Sprint(src, " in the state ", i))
+		is.Equal(t, run(insertText(s, parenthesized)), got, fmt.Sprint(src, " in the state ", i))
 	}
 }
 
@@ -6806,6 +6879,80 @@ func TestCheckMeaning_misusedAggregate(t *testing.T) {
 			o, s := verify(t, sql)
 			is.Equal(t, supported, o, sql)
 			is.True(t, s != nil, sql)
+		}
+	})
+}
+
+func TestNamesError(t *testing.T) {
+	t.Run("should give with RowsError what SQLite gives for each insert of up to four rows of constants, of a value for each row, and of names, of one or two values", func(t *testing.T) {
+		values := []string{"1", "lower('a')", "randomblob(1)", "nosuch", "1, 2", "1, randomblob(1)", "nosuch, 2"}
+		d, empty := open(t), open(t)
+		d.must("create table t (k any primary key, v any) strict, without rowid")
+		n := 0
+		var visit func(rows []string)
+		visit = func(rows []string) {
+			if len(rows) > 0 {
+				src := "insert into t values (" + strings.Join(rows, "), (") + ")"
+				s, err := stmt.Check(src)
+				is.NotError(t, err)
+				insert := s.(*stmt.Insert)
+				d.must("begin")
+				_, _, got := d.run(src, nil)
+				d.must("rollback")
+				want := ""
+				if e := insert.RowsError(); e != nil {
+					want = e.Message
+				} else if want = firstValueColumn(insert); want == "" && len(insert.Values) == 1 {
+					want = "table t has 2 columns but 1 values were supplied"
+				}
+				if want != "" {
+					sqliteError(t, src, got, 1, want)
+				} else if got != nil && !strings.Contains(got.Error(), "UNIQUE constraint failed") {
+					t.Fatalf("%q: %v", src, got)
+				}
+				// SQLite gives the error of RowsError without the table too.
+				_, _, without := empty.run(src, nil)
+				if insert.RowsError() == nil {
+					want = "no such table: t"
+				}
+				sqliteError(t, src, without, 1, want)
+				n++
+			}
+			if len(rows) == 4 {
+				return
+			}
+			for _, v := range values {
+				visit(append(slices.Clone(rows), v))
+			}
+		}
+		visit(nil)
+		is.Equal(t, 7+7*7+7*7*7+7*7*7*7, n)
+	})
+
+	t.Run("should give too many columns for a row of more than 2,000 values, as SQLite does", func(t *testing.T) {
+		wide := strings.Repeat("1, ", 2000)
+		d := open(t)
+		d.must("create table t (k any primary key) strict, without rowid")
+		for _, c := range []struct {
+			rows    string
+			rowsErr bool
+		}{
+			{"(" + wide + "1), (1)", true},
+			{"(" + wide + "1), (randomblob(1))", false},
+			{"(randomblob(1)), (" + wide + "1)", false},
+			{"(randomblob(1)), (" + wide + "1), (" + wide + "1)", true},
+			{"(nosuch), (" + wide + "randomblob(1))", false},
+		} {
+			src := "insert into t values " + c.rows
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			insert := s.(*stmt.Insert)
+			is.Equal(t, c.rowsErr, insert.RowsError() != nil)
+			if !c.rowsErr {
+				is.Equal(t, "too many columns in result set", firstValueColumn(insert))
+			}
+			_, _, got := d.run(src, nil)
+			sqliteError(t, c.rows[len(c.rows)-20:], got, 1, "too many columns in result set")
 		}
 	})
 }

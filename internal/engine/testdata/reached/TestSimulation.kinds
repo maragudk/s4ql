@@ -1166,6 +1166,113 @@
 11	case: refused: NOT BETWEEN in CASE
 8	case: refused: NOT in CASE
 8	case: refused: OR in CASE
+
+# Inserts with expressions in VALUES, of the profile valuesexprs: a third of what it reaches.
+226	values: NULL of an expression for a column with a default
+167	values: NULL of an expression for a column without a default
+47	values: a later row fails: NOT NULL constraint failed
+43	values: a later row fails: UNIQUE constraint failed
+52	values: a later row fails: evaluation error
+206	values: a row that meets an earlier row of its statement
+165	values: a row without an expression beside one with one
+6143	values: computed key
+3566	values: computed: *
+4765	values: computed: +
+4199	values: computed: -
+503	values: computed: /
+20899	values: computed: a parameter in an expression
+840	values: computed: hex
+1382	values: computed: lower
+1962	values: computed: randomblob
+144	values: computed: strftime
+2067	values: computed: the current time
+4341	values: computed: ||
+5	values: do nothing of one row: NOT NULL constraint failed
+6	values: do nothing of one row: evaluation error
+2	values: do nothing of one row: evaluation error of a default
+1321	values: do nothing of one row: ok
+1	values: do nothing of one row: refused
+13	values: do nothing of several rows: NOT NULL constraint failed
+12	values: do nothing of several rows: evaluation error
+3	values: do nothing of several rows: evaluation error of a default
+320	values: do nothing of several rows: ok
+9	values: do nothing of several rows: refused
+6	values: do nothing with RETURNING of one row: NOT NULL constraint failed
+2	values: do nothing with RETURNING of one row: evaluation error
+2	values: do nothing with RETURNING of one row: evaluation error of a default
+225	values: do nothing with RETURNING of one row: ok
+3	values: do nothing with RETURNING of one row: refused
+9	values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+11	values: do nothing with RETURNING of several rows: evaluation error
+2	values: do nothing with RETURNING of several rows: evaluation error of a default
+258	values: do nothing with RETURNING of several rows: ok
+8	values: do nothing with RETURNING of several rows: refused
+11	values: do update of one row: NOT NULL constraint failed
+7	values: do update of one row: evaluation error
+4	values: do update of one row: evaluation error of a default
+800	values: do update of one row: ok
+4	values: do update of one row: refused
+35	values: do update of several rows: NOT NULL constraint failed
+21	values: do update of several rows: evaluation error
+6	values: do update of several rows: evaluation error of a default
+654	values: do update of several rows: ok
+21	values: do update of several rows: refused
+8	values: do update with RETURNING of one row: NOT NULL constraint failed
+9	values: do update with RETURNING of one row: evaluation error
+3	values: do update with RETURNING of one row: evaluation error of a default
+472	values: do update with RETURNING of one row: ok
+3	values: do update with RETURNING of one row: refused
+18	values: do update with RETURNING of several rows: NOT NULL constraint failed
+20	values: do update with RETURNING of several rows: evaluation error
+4	values: do update with RETURNING of several rows: evaluation error of a default
+475	values: do update with RETURNING of several rows: ok
+16	values: do update with RETURNING of several rows: refused
+29	values: evaluation error: division by zero
+70	values: evaluation error: integer overflow
+13	values: evaluation error: length of randomblob that is NULL or below 1
+20	values: evaluation error: real result that is not finite
+1806	values: excluded.c of a computed value
+675	values: insert in a write transaction
+203	values: insert of its own that changes nothing
+141	values: insert of its own that fails
+11	values: insert of one row: NOT NULL constraint failed
+44	values: insert of one row: UNIQUE constraint failed
+7	values: insert of one row: evaluation error
+3	values: insert of one row: evaluation error of a default
+447	values: insert of one row: ok
+7	values: insert of one row: refused
+20	values: insert of several rows: NOT NULL constraint failed
+71	values: insert of several rows: UNIQUE constraint failed
+14	values: insert of several rows: evaluation error
+6	values: insert of several rows: evaluation error of a default
+216	values: insert of several rows: ok
+22	values: insert of several rows: refused
+495	values: insert of the log
+4735	values: insert of the log before a transaction
+9	values: insert with RETURNING of one row: NOT NULL constraint failed
+26	values: insert with RETURNING of one row: UNIQUE constraint failed
+5	values: insert with RETURNING of one row: evaluation error
+4	values: insert with RETURNING of one row: evaluation error of a default
+271	values: insert with RETURNING of one row: ok
+5	values: insert with RETURNING of one row: refused
+13	values: insert with RETURNING of several rows: NOT NULL constraint failed
+47	values: insert with RETURNING of several rows: UNIQUE constraint failed
+17	values: insert with RETURNING of several rows: evaluation error
+4	values: insert with RETURNING of several rows: evaluation error of a default
+140	values: insert with RETURNING of several rows: ok
+11	values: insert with RETURNING of several rows: refused
+13	values: refused: compute a function in the application
+12	values: refused: compute an operator in the application
+16	values: refused: compute an or in the application
+15	values: refused: leave the parentheses out
+11	values: refused: leave the sign out
+18	values: refused: name a column in place of DEFAULT VALUES
+12	values: refused: run the subquery of a value on its own
+15	values: refused: write 1 for true
+17	values: refused: write a hex literal as a decimal
+62	values: the first row fails: NOT NULL constraint failed
+75	values: the first row fails: UNIQUE constraint failed
+27	values: the first row fails: evaluation error
 # IN of a subquery, of the profile insubquery: a third of what it reaches.
 58	in: IN in HAVING
 17	in: IN in HAVING in an OR

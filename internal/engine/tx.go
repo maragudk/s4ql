@@ -421,6 +421,10 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		// SQLite looks the names up when it prepares the statement, and refuses the write when it
 		// steps it.
 		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading(false))
+		if _, stepped := errors.AsType[*stepError](err); stepped {
+			// SQLite refuses the write before it finds the error.
+			return Result{SetsChanges: setsChanges(p)}, nil, readOnlyDatabase()
+		}
 		if err != nil {
 			return Result{}, nil, err
 		}
@@ -463,7 +467,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.operandsReversed, planted.excludedNoDefault, planted.randomOnce = c.e.bugs.operandsReversed, c.e.bugs.excludedNoDefault, c.e.bugs.randomOnce
 	planted.timePerRow, planted.timeDefaultFrozen, planted.timePerDefault = c.e.bugs.timePerRow, c.e.bugs.timeDefaultFrozen, c.e.bugs.timePerDefault
 	planted.timeWithDate, planted.timeYearUnsigned = c.e.bugs.timeWithDate, c.e.bugs.timeYearUnsigned
-	planted.rowBugs = c.e.bugs.rowBugs
+	planted.rowBugs, planted.valueBugs = c.e.bugs.rowBugs, c.e.bugs.valueBugs
 	order := c.e.order(p)
 	how := c.e.reading(false)
 	how.usage, how.sets = &r.spool, &r.sets

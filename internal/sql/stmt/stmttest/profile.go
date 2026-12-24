@@ -210,6 +210,9 @@ type Profile struct {
 	// Sets makes every call one of [setSequence]: a statement with IN of a subquery, or a write to its
 	// tables. The area of IN of a subquery is off without it.
 	Sets bool
+	// ValuesExprs makes every call one of [valuesSequence]: an insert with expressions in VALUES, or a
+	// statement on its tables. The area of VALUES is off without it.
+	ValuesExprs bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -431,6 +434,12 @@ var (
 	// errors; and it writes the forms that s4ql refuses with advice, each followed by the statement that
 	// the advice leads to. Its tables are those of Joins.
 	InSubquery = &Profile{Name: "insubquery", slot: Slots, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Sets: true}
+	// ValuesExprs writes inserts of one to four rows with expressions of every kind in VALUES, also of the
+	// key and with NULL, with a default beside them that reads the time or draws bytes, with both actions
+	// of ON CONFLICT, and with RETURNING; expressions that fail, of the first row and of a later one;
+	// names and numbers of values that SQLite refuses; and the forms that s4ql refuses with advice, each
+	// followed by the statement that the advice leads to. Each call has a time of its own, as in Time.
+	ValuesExprs = &Profile{Name: "valuesexprs", slot: 29, Weights: weights(1, 18, 3, 0, 1, 2, 0, 0), Transactions: 4, Parameters: 1, ValuesExprs: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -451,19 +460,23 @@ func (p *Profile) AdviceKind() string {
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
-// Profiles, each at the slot of its place in the list, but for [InSubquery], which has the first slot of the
-// later seeds, [Slots], also while a slot below it is free. Another is added before it, and none is
-// taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
+// Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
+// that it names, which leaves the slots before it to profiles to come: slots 28, 30, and 31 are reserved. A
+// profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct}
-	if len(ps) > Slots {
-		panic("stmttest: more profiles than slots")
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, ValuesExprs, InSubquery}
+	next := uint64(0)
+	for _, p := range ps {
+		if p.slot == 0 {
+			p.slot = next
+		}
+		if p.slot < next || p.slot > Slots {
+			panic("stmttest: the slot of the profile " + p.Name)
+		}
+		next = p.slot + 1
 	}
-	for i, p := range ps {
-		p.slot = uint64(i)
-	}
-	InSubquery.slot = Slots
-	return append(ps, InSubquery)
+	return ps
 }()
 
 // weights of the kinds of statement of a [Profile]: create table, insert, select, drop table,
@@ -570,6 +583,8 @@ const (
 	areaConditional = "conditional"
 	// areaSets draws the tables and the calls of [setSequence].
 	areaSets = "sets"
+	// areaValuesExprs draws the tables and the calls of [valuesSequence].
+	areaValuesExprs = "valuesexprs"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -636,6 +651,8 @@ func (p *Profile) on(area string) bool {
 		return p.Conditional
 	case areaSets:
 		return p.Sets
+	case areaValuesExprs:
+		return p.ValuesExprs
 	}
 	return true
 }
