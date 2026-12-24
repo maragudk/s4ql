@@ -6350,6 +6350,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		eventOther    = "the event of the insert has "
 	)
 	stored := []string{" for its key after the statements of the commit", "the replay of the log holds", ` gives columns "`, ", and the rules, in their order, ", " rows in SQLite, and its caller was told ", "the insert is in the log, and by the rules it fails"}
+	// accepted is a commit that holds what SQLite refuses for its unique values, and refused a write that SQLite
+	// lets pass. collided are what every later statement can show of the rows that such a write left, or lost,
+	// where most of them collide again.
+	const (
+		accepted = "fails in SQLite: 19/2067: UNIQUE constraint failed: "
+		refused  = "19/2067: UNIQUE constraint failed: "
+	)
+	collided := slices.Concat([]string{"the replay of the log holds", "UNIQUE constraint failed: ", "that an update found is gone", "for which an upsert did not insert its row is gone"}, miswritten, misread)
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -7173,6 +7181,30 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"keyDistinctPart", defaultWorkload, "default", stmttest.Keys, distinctFinds(table, []string{"delivered", "sorted"}, "with rows too many", "with other rows", "with other rows before its error")},
 		// The core notices a delete of a row that the replay has dropped, and stops the instance.
 		{"replayFirstColumn", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", ": the log is broken: it deletes a row of the table "}, misread, miswritten)},
+		// The bugs of constraints of uniqueness and unique indexes. The first five let two rows have the same
+		// values, or lose one of them.
+		{"uniquePlain", defaultWorkload, "default", stmttest.Unique, append([]string{accepted, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},
+		{"uniqueBuildBlind", defaultWorkload, "default", stmttest.Unique, append([]string{accepted}, collided...)},
+		{"uniqueInsertReplaces", defaultWorkload, "default", stmttest.Unique, append([]string{"it deletes the key ["}, collided...)},
+		{"uniqueUpdateReplaces", defaultWorkload, "default", stmttest.Unique, append([]string{"it deletes the key ["}, collided...)},
+		{"uniqueStatementBlind", defaultWorkload, "default", stmttest.Unique, append([]string{"the insert of several rows \""}, collided...)},
+		// The next three refuse a write that SQLite lets pass.
+		{"uniqueNullsEqual", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
+		{"uniqueFirstColumn", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
+		{"uniqueSelfCollides", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
+		// The next two give another error than SQLite, and change no row.
+		{"uniqueAsKey", defaultWorkload, "default", stmttest.Unique, []string{"gives 19/1555: UNIQUE constraint failed: "}},
+		{"uniqueOldestFirst", defaultWorkload, "default", stmttest.Unique, []string{", and in SQLite 19/2067: UNIQUE constraint failed: ", ", and in SQLite 19/1555: UNIQUE constraint failed: "}},
+		{"uniqueKeyOrder", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
+		{"uniqueTargetIsKey", defaultWorkload, "default", stmttest.Unique, collided},
+		{"uniqueAnyIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
+		// A group of a GROUP BY that is taken for sorted breaks in two where rows with NULL come between.
+		{"uniqueOrderTotal", defaultWorkload, "default", stmttest.Unique, append([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.direction "`,
+			"select of one table in sorted order with its rows in another order"}, keyReads("with other rows", "without some rows", "with rows too many")...)},
+		// The bugs of the commit object and of its replay.
+		{"deletesLast", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: it deletes a row of the table ", "no instance runs a write ten minutes after the end of the workload"}},
+		{"swapRefused", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: UNIQUE constraint failed: ", "after the end of the workload: UNIQUE constraint failed: "}},
+		{"uniqueForgotten", defaultWorkload, "default", stmttest.Unique, append([]string{"the replay of the log holds", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional can affect: its
 	// form in the statement, or a table that the profile writes with one.
@@ -7239,6 +7271,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			if b.profile == stmttest.Keys {
 				// The tables of the profile that have a key of several columns.
 				form = regexp.MustCompile(`\b(lines|links)\b`)
+			}
+			if b.profile == stmttest.Unique {
+				// The tables of the profile. An instance that a broken log stops names none.
+				form = regexp.MustCompile(`\b(users|seats|others)\b|^no instance runs a write `)
 			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate.

@@ -573,7 +573,7 @@ func s4qlText(tb testing.TB, err error) string {
 		return "no rows"
 	}
 	if e, ok := errors.AsType[*s4ql.Error](err); ok {
-		if errors.Is(err, s4ql.ErrNotSupported) || errors.Is(err, s4ql.ErrEvaluation) || err.Error() != e.Message {
+		if errors.Is(err, s4ql.ErrNotSupported) || errors.Is(err, s4ql.ErrEvaluation) || !advised(err, e) {
 			tb.Fatalf("s4ql gives SQLite's error %+v as %q, which matches ErrNotSupported: %v, or ErrEvaluation: %v", e, err, errors.Is(err, s4ql.ErrNotSupported), errors.Is(err, s4ql.ErrEvaluation))
 		}
 		return fmt.Sprint(e.Code, "/", e.ExtendedCode, ": ", e.Message)
@@ -810,6 +810,9 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 			}
 		}
 		return
+	}
+	if s, _ := stmt.Check(src); p.y != nil && p.uniques && s != nil {
+		p.reachUnique(s, got, o)
 	}
 	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || orChange(s) {
 		return
@@ -1568,7 +1571,7 @@ func messageKind(err string) string {
 		"already exists", "no such table", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name",
 		"too many columns on", "UNIQUE constraint failed", "NOT NULL constraint failed", "syntax error", "incomplete input", "unrecognized token", "no rows",
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
-		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
+		"no such index", "constraint cannot be dropped", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
 		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:", "misuse of aliased aggregate",
 		"all VALUES must have the same number of terms",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
@@ -1585,7 +1588,7 @@ func messageKind(err string) string {
 // prepares a statement, where s4ql gives them when the statement runs.
 var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
-	"there is already a table named", "there is already an index named", "no such index", "row value misused", "sub-select returns",
+	"there is already a table named", "there is already an index named", "no such index", "constraint cannot be dropped", "row value misused", "sub-select returns",
 	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set", "misuse of aggregate function",
 	"all VALUES must have the same number of terms",
 }
@@ -1746,8 +1749,8 @@ type pair struct {
 	exprs bool
 	// ors reports whether the profile of OR generates the calls.
 	ors bool
-	// keys is set for a sequence of [stmttest.Keys].
-	keys bool
+	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], and uniques for one of the second.
+	keys, uniques bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -2739,7 +2742,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 func (p *pair) runSQLite(o runner, c call, s stmt.Statement, first string, runs [][]any) outcome {
 	tb := p.tb
 	tb.Helper()
-	first, _ = stmttest.Unserved(first)
+	first, _ = stmttest.Unserved(p.inOrder(s, first, runs, o))
 	var want outcome
 	_, isSelect := s.(*stmt.Select)
 	if _, ok := o.(inTx); ok && c == callStmtExec && isSelect {
@@ -3073,7 +3076,7 @@ func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) 
 		// The names of the list of an insert and the number of its values get SQLite's errors first, in
 		// both builds, then those of the clause of an upsert, and then the names of its RETURNING.
 		_, columns := p.columnsIn(o, s.Table.Value)
-		if name, ok := insertQuotedMissing(columns, s); ok {
+		if name, ok := p.insertQuotedMissing(columns, s, o); ok {
 			return p.quoted(src, got, name)
 		}
 		return "", false
@@ -3117,24 +3120,26 @@ func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) 
 	return p.quoted(src, got, name)
 }
 
-// upsertMissingName of the upsert s into a table of the columns, whose list of columns and number of
+// upsertMissingName of the upsert s into a table of the columns and the unique sets, whose list of columns and number of
 // values the table takes: the first name of its clause, in SQLite's order, that SQLite's `no such
 // column` names with [stmttest.NameMissing] and whether that error asks about double quotes where
 // the name is in them, [stmttest.NameMisuse] when a misused aggregate in SET or DO UPDATE WHERE
 // stops resolution before any later name or RETURNING, or [stmttest.NameOK] when every name in the
-// clause resolves without aggregate misuse. A target of columns that the table has but that is not
-// its primary key, the one constraint of uniqueness of a table of s4ql, gets SQLite's `ON CONFLICT
+// clause resolves without aggregate misuse. A target of columns that the table has but that are those
+// of none of the sets gets SQLite's `ON CONFLICT
 // clause does not match any PRIMARY KEY or UNIQUE constraint` before SET, the WHERE, and RETURNING
 // are looked at: its first column, [stmttest.NameMissing], and false. An excluded.c is a column of
 // the columns of [stmttest.UpsertColumns], under a name that starts with a NUL byte, which
 // [stmttest.UpsertClause] gives as its raw text too, so its error never asks.
-func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stmt.Name, status stmttest.NameStatus, quotable bool) {
+func upsertMissingName(columns []stmttest.TableColumn, sets []stmttest.UniqueSet, s *stmt.Insert) (name stmt.Name, status stmttest.NameStatus, quotable bool) {
 	for _, n := range s.Conflict.Target {
 		if stmttest.ColumnOf(columns, n) < 0 {
 			return n, stmttest.NameMissing, true
 		}
 	}
-	if len(s.Conflict.Target) != len(stmttest.KeyOf(columns)) || slices.ContainsFunc(s.Conflict.Target, func(n stmt.Name) bool { return !columns[stmttest.ColumnOf(columns, n)].PrimaryKey }) {
+	if s.Conflict.Target != nil && !slices.ContainsFunc(sets, func(set stmttest.UniqueSet) bool {
+		return stmttest.SameColumns(columns, s.Conflict.Target, set.Columns)
+	}) {
 		return s.Conflict.Target[0], stmttest.NameMissing, false
 	}
 	both := stmttest.UpsertColumns(columns)
@@ -3157,13 +3162,13 @@ func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stm
 	return stmt.Name{}, stmttest.NameOK, false
 }
 
-// insertQuotedMissing of the insert or upsert s into a table of the columns: the first name of s
+// insertQuotedMissing of the insert or upsert s into a table of the columns on o: the first name of s
 // that SQLite's `no such column` names where it is in double quotes, which the pinned build refuses
 // and mattn's SQLite reads as a string literal, and true, or the zero [stmt.Name] and false if the
 // table does not exist, the column list or value count fails first as [stmttest.Positions] checks,
 // an earlier unquoted, unquotable, or aggregate-misuse error comes first as [upsertMissingName]
 // reports, or every name is a column of the table.
-func insertQuotedMissing(columns []stmttest.TableColumn, s *stmt.Insert) (stmt.Name, bool) {
+func (p *pair) insertQuotedMissing(columns []stmttest.TableColumn, s *stmt.Insert, o runner) (stmt.Name, bool) {
 	if columns == nil {
 		return stmt.Name{}, false
 	}
@@ -3171,7 +3176,7 @@ func insertQuotedMissing(columns []stmttest.TableColumn, s *stmt.Insert) (stmt.N
 		return stmt.Name{}, false
 	}
 	if s.Conflict.Present() {
-		if name, status, quotable := upsertMissingName(columns, s); status != stmttest.NameOK {
+		if name, status, quotable := upsertMissingName(columns, p.uniqueSets(s.Table.Value, columns, o), s); status != stmttest.NameOK {
 			if status != stmttest.NameMissing || !quotable || !strings.HasPrefix(name.Raw, `"`) {
 				return stmt.Name{}, false
 			}
@@ -3556,7 +3561,7 @@ func (p *pair) checkDefault(src string, s *stmt.Insert, runs [][]any, got outcom
 	}
 	is.NotError(tb, ps.Close())
 	name, columns := p.columnsIn(o, s.Table.Value)
-	if _, ok := insertQuotedMissing(columns, s); ok {
+	if _, ok := p.insertQuotedMissing(columns, s, o); ok {
 		return none()
 	}
 	computes, column, due, err := stmttest.DefaultFailure(columns, s, 0, p.walkQuery(o))
@@ -3668,7 +3673,7 @@ func (p *pair) dueEvaluation(src string, s stmt.Statement, args []any, r outcome
 	}
 	is.NotError(tb, ps.Close())
 	_, columns := p.columnsIn(o, u.Table.Value)
-	if _, ok := insertQuotedMissing(columns, u); ok {
+	if _, ok := p.insertQuotedMissing(columns, u, o); ok {
 		return ""
 	}
 	if quirk, _ := p.upsertQuirk(src, u, columns, args, nil, o); quirk {
@@ -3691,7 +3696,7 @@ func (p *pair) upsertRefusals(src string, s *stmt.Insert, args []any, o runner) 
 	}
 	is.NotError(tb, ps.Close())
 	name, columns := p.columnsIn(o, s.Table.Value)
-	if _, ok := insertQuotedMissing(columns, s); ok {
+	if _, ok := p.insertQuotedMissing(columns, s, o); ok {
 		return nil
 	}
 	return stmttest.UpsertRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly)
@@ -4099,7 +4104,7 @@ func (p *pair) justifyUpsert(src string, s *stmt.Insert, args []any, e *expr.Err
 	}
 	is.NotError(tb, ps.Close())
 	_, columns := p.columnsIn(o, s.Table.Value)
-	if name, ok := insertQuotedMissing(columns, s); ok {
+	if name, ok := p.insertQuotedMissing(columns, s, o); ok {
 		return fmt.Sprintf("is of a statement whose double-quoted missing column %q gets SQLite's name error first", name.Value)
 	}
 	quirk, at := p.upsertQuirk(src, s, columns, args, e, o)
@@ -4767,7 +4772,7 @@ func (p *pair) reachExists(src string, s stmt.Statement, runs [][]any, got outco
 	}
 	tables := map[string][]stmttest.TableColumn{}
 	indexes := map[string]bool{}
-	rows, err := o.QueryContext(tb.Context(), "select type, name from sqlite_schema where type = 'table' or type = 'index' and sql is not null")
+	rows, err := o.QueryContext(tb.Context(), "select type, name from sqlite_schema where type = 'table' union all select 'index', l.name from sqlite_schema m, pragma_index_list(m.name) l where m.type = 'table'")
 	is.NotError(tb, err)
 	var names [][2]string
 	for rows.Next() {
@@ -7974,7 +7979,8 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
 	p.countDistinct = q.Profile() == stmttest.CountDistinct
-	p.keys = q.Profile() == stmttest.Keys
+	p.uniques = q.Profile() == stmttest.Unique
+	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8256,7 +8262,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Conditional, stmttest.ReturningExprs:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
-	case stmttest.Keys:
+	case stmttest.Keys, stmttest.Unique:
 		// Include each advice that is followed.
 		return 150
 	}

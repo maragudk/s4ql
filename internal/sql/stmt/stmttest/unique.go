@@ -116,10 +116,10 @@ func (s *uniqueSequence) table(r Rand, name string) uniqueTable {
 		s.indexes = append(s.indexes, fmt.Sprint("sqlite_autoindex_", t.name, "_", n+1))
 	}
 	// An index that is not unique, whose order an update can follow.
-	if r.IntN(3) > 0 {
+	if r.IntN(4) > 0 {
 		index := t.name + "_n"
 		s.indexes = append(s.indexes, index)
-		indexes = append(indexes, "create index if not exists "+index+" on "+t.name+" ("+[]string{"n", "n desc", "n, a desc", "n, b"}[r.IntN(4)]+")")
+		indexes = append(indexes, "create index if not exists "+index+" on "+t.name+" ("+[]string{"n", "n desc", "n, c desc", "n, b"}[r.IntN(4)]+")")
 	}
 	shuffle(r, after)
 	shuffle(r, indexes)
@@ -144,7 +144,7 @@ func (s *uniqueSequence) next(r Rand) Call {
 		return c
 	}
 	d := &uniqueDraw{r: r, s: s, t: s.tables[[]int{0, 0, 1}[r.IntN(3)]]}
-	switch n := r.IntN(40); {
+	switch n := r.IntN(42); {
 	case n == 0:
 		return batch(s.setup)
 	case n < 2:
@@ -155,9 +155,11 @@ func (s *uniqueSequence) next(r Rand) Call {
 		return d.update()
 	case n < 25:
 		return d.delete()
-	case n < 28:
+	case n < 27:
 		return d.swap()
-	case n < 31:
+	case n < 30:
+		return d.chain()
+	case n < 33:
 		return d.index()
 	}
 	return d.query()
@@ -238,6 +240,12 @@ func (d *uniqueDraw) returning(c Call) Call {
 
 // insert one row or several, some of which have the unique values of another, and most with ON CONFLICT.
 func (d *uniqueDraw) insert() Call {
+	if d.r.IntN(5) == 0 {
+		// Two rows that meet each other, and seldom one of the table.
+		set, k := d.t.sets[d.r.IntN(len(d.t.sets))], 40+2*d.r.IntN(5)
+		src := "insert into " + d.t.name + " values " + d.apart(k, set, nil) + ", " + d.apart(k+1, set, nil)
+		return d.returning(d.call(src + d.pick("", "", " on conflict do nothing", " on conflict ("+strings.Join(set, ", ")+") do update set n = n + 1")))
+	}
 	names := slices.Clone(d.t.columns)
 	src := "insert into " + d.t.name
 	if d.r.IntN(3) == 0 {
@@ -401,6 +409,59 @@ func (d *uniqueDraw) swap() Call {
 			"delete from " + t.name + " where " + name + " = " + x, "insert into " + t.name + " values " + row(name, x) + " on conflict do nothing"}
 	}
 	return batch(srcs)
+}
+
+// chain draws an update that gives each of two rows, which no other statement writes, the unique values of the
+// next, so that it fails in one order of the two and succeeds in the other. An index on n, if the table has
+// one, gives them in an order that can be another than that of the key. The text inserts the rows before it and
+// deletes them after it.
+func (d *uniqueDraw) chain() Call {
+	t := d.t
+	// The set whose values collide, and its column that the update sets.
+	var set []string
+	name := ""
+	for _, s := range t.sets {
+		for _, column := range s {
+			if !slices.ContainsFunc(s, func(name string) bool { return slices.Contains(t.key, name) }) && !t.isText(column) {
+				set, name = s, column
+			}
+		}
+	}
+	if name == "" {
+		return d.swap()
+	}
+	n := d.r.IntN(2)
+	var rows []string
+	for i := range 2 {
+		rows = append(rows, d.apart(31+i, set, map[string]string{name: fmt.Sprint(41 + i), "n": fmt.Sprint(7 + (i+n)%2)}))
+	}
+	src := "update " + t.name + " set " + name + " = " + name + d.pick(" + 1", " - 1") + " where n " + d.pick("> 6", ">= 7")
+	insert := "insert into " + t.name + " values " + strings.Join(rows, ", ") + " on conflict do nothing"
+	return batch([]string{insert, src, "delete from " + t.name + " where n > 6"})
+}
+
+// apart is a row under the key k that shares unique values only with others of the function: those of the
+// columns of set, which are the same in each of them. The values of written stand as they are.
+func (d *uniqueDraw) apart(k int, set []string, written map[string]string) string {
+	var values []string
+	for _, name := range d.t.columns {
+		value, ok := written[name]
+		switch {
+		case ok:
+		case name == "k":
+			value = fmt.Sprint(k)
+		case name == "l", name == "n":
+			value = "0"
+		case slices.Contains(set, name):
+			value = map[bool]string{true: "'e'", false: "50"}[d.t.isText(name)]
+		case slices.Contains(d.t.notNull, name):
+			value = fmt.Sprint(20 + k)
+		default:
+			value = "null"
+		}
+		values = append(values, value)
+	}
+	return "(" + strings.Join(values, ", ") + ")"
 }
 
 // some value of the column of the name that is not NULL.
@@ -592,7 +653,7 @@ func UniqueWrite(s stmt.Statement, columns []TableColumn, sets []UniqueSet) stri
 		}
 		on := "of no set"
 		for _, set := range sets {
-			if sameColumns(columns, s.Conflict.Target, set.Columns) {
+			if SameColumns(columns, s.Conflict.Target, set.Columns) {
 				on = map[bool]string{true: "of the key", false: "of a unique set"}[set.Index == ""]
 			}
 		}
@@ -615,7 +676,7 @@ func UniqueWrite(s stmt.Statement, columns []TableColumn, sets []UniqueSet) stri
 	return ""
 }
 
-// sameColumns reports whether the names are those of the columns at the positions, in any order.
-func sameColumns(columns []TableColumn, names []stmt.Name, positions []int) bool {
+// SameColumns reports whether the names are those of the columns at the positions, in any order.
+func SameColumns(columns []TableColumn, names []stmt.Name, positions []int) bool {
 	return len(names) == len(positions) && !slices.ContainsFunc(names, func(n stmt.Name) bool { return !slices.Contains(positions, ColumnOf(columns, n)) })
 }

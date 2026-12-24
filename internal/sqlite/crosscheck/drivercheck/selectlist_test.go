@@ -754,7 +754,7 @@ func (p *pair) tableOf(name string, o runner) ([]stmttest.TableColumn, []stmttes
 	tb.Helper()
 	table, columns := p.columnsIn(o, name)
 	rows, err := o.QueryContext(tb.Context(), `select m.name, x.cid, x."desc" from sqlite_schema m, pragma_index_xinfo(m.name) x
-		where m.type = 'index' and m.sql is not null and m.tbl_name = ? and x.key order by m.rowid, x.seqno`, table)
+		where m.type = 'index' and m.tbl_name = ?1 and x.key and m.name in (select name from pragma_index_list(?1) where origin <> 'pk') order by m.rowid, x.seqno`, table)
 	is.NotError(tb, err)
 	defer func() { is.NotError(tb, rows.Close()) }()
 	var indexes []stmttest.TableIndex
