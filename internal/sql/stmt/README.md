@@ -1747,7 +1747,7 @@ Any other field of an accepted node has the name of the node's type.
 | `parameter` | `Variable` |
 | `column reference` | `ColumnRef` |
 | `parentheses` | `Paren` |
-| `row value` | `Row` |
+| `row value; compare each column, as in a = 1 AND b = 2, or a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2)` | `Row` |
 | `subquery` | `Subquery` |
 | `EXISTS` | `Exists` |
 | `unary operator` | `Unary` |
@@ -2041,7 +2041,7 @@ On the code as it is now, with the default flags:
 | One mutant of each corpus entry, and the parts before such a byte | 168,292 | 29,535 | 120,774 | 78 | 10,365 | 178 | 5,995 | 1,367 |
 | 20,000 sentences of the grammar and a mutant of each | 40,000 | 0 | 12,996 | 2,356 | 20,175 | 1,479 | 2,895 | 99 |
 | Five mutants of each of 20,000 statements of the generator | 100,000 | 0 | 82,701 | 34 | 6,361 | 165 | 0 | 10,739 |
-| Near misses of 2,000 statements of the generator | 155,080 | 0 | 25,006 | 0 | 127,799 | 2,275 | 0 | 0 |
+| Near misses of 2,000 statements of the generator | 150,934 | 0 | 24,971 | 0 | 123,672 | 2,291 | 0 | 0 |
 
 The two columns "where SQLite does not say" are the texts that the oracle excuses from the comparison with SQLite: SQLite stopped before the end of the statement for a reason that is not the grammar, so nothing holds the pass's answer to SQLite's there. With the default flags and all the texts, the tests require the numbers of both columns exactly, each on its own (`excused` in `check_test.go`). A change of the oracle or of the pass that excuses more texts, or that moves a text from one column to the other, fails them, and the numbers may be changed only on purpose, with the reason.
 
@@ -2154,6 +2154,7 @@ The piece of work arithmetic moved the pinned numbers of the generated tests aga
 - The syntax errors of the mutants where SQLite does not say went from 35 to 34, all with `duplicate column name`.
 - The mutants not supported where SQLite does not say went from 139 to 165: 143 with `unknown table option`, 21 with `duplicate column name`, and 1 with `no such collation sequence`.
 - The excused near misses stayed at 2,275: the near misses write no expression, so their statements are those of before, with the same 258 CREATE TABLE. The near misses went from 153,278 to 155,080: a select has 3 forms more, on each of its 222 statements, and an update has 4, on each of its 284. The 11 forms that the pass now supports were replaced by forms that it refuses, which add none.
+- The excused near misses went from 2,275 to 2,291 with keys of several columns: `primary key (v)` as a table constraint is supported, and three forms that are not took its place, with DESC, with a column twice, and with a name. Eight of the 258 CREATE TABLE have a column named `current_time` or the like, for which SQLite gives `non-deterministic functions prohibited in index expressions` in each form.
 - In the corpus, 205 texts went from not supported to supported: 13 SELECT, 191 UPDATE, and 1 DELETE with an expression. So did 31 of its mutants and 14 of the sentences of the grammar and their mutants. The excused numbers of all three did not move. The numbers of `TestCheck_reals` did not move.
 
 `TestCheck_reals` checks 100,000 texts of real literals: SQLite reads 81,351 as reals and 18,649 as infinities, and the pass answers every one as SQLite gives it. For 6,998 of the texts Go's `strconv.ParseFloat` gives another float than SQLite.

@@ -1242,6 +1242,7 @@ type insert struct {
 	// skipUnique is the planted bug that writes a row without the check of its key, so that it
 	// replaces the row with its key.
 	skipUnique bool
+	keyBugs    keyBugs
 	// convertReal is the planted bug that stores a real that is a whole number in an INT or INTEGER
 	// column as the integer.
 	convertReal bool
@@ -1371,7 +1372,7 @@ func (i *insert) checkNotNull(n int, row []*s4qlpb.Value) error {
 		return internalError("an insert of %v values from %v expressions into %v columns", len(row), len(i.exprs[n]), len(columns))
 	}
 	for position, v := range row {
-		if v.HasNull() && (slices.Contains(i.key, position) || !columns[position].GetNullable()) {
+		if v.HasNull() && (i.keyBugs.checks(i.key, position) || !slices.Contains(i.key, position) && !columns[position].GetNullable()) {
 			return notNullFailed(i.table.GetTable(), columns[position].GetName())
 		}
 	}
@@ -1720,7 +1721,7 @@ func (u *update) checkNotNull(row []*s4qlpb.Value) error {
 	columns := u.table.GetColumns()
 	for _, i := range u.order {
 		position := u.positions[i]
-		if row[position].HasNull() && (slices.Contains(u.key, position) || !columns[position].GetNullable()) {
+		if row[position].HasNull() && (u.bugs.checks(u.key, position) || !slices.Contains(u.key, position) && !columns[position].GetNullable()) {
 			return notNullFailed(u.table.GetTable(), columns[position].GetName())
 		}
 	}
@@ -1809,12 +1810,12 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 		// A row under a new key is the old row deleted and the new one inserted, which the statement's
 		// savepoint takes back if it fails. The storage measures the record of the new row before it
 		// looks for its key, as SQLite does.
-		if !u.bugs.keepOldKey {
+		if !u.bugs.keepOldKey && !(u.bugs.keyPartKept && slices.ContainsFunc(u.key, func(k int) bool { return equalValues(row[k], old[k]) })) {
 			if _, err := u.w.delete(ctx, name, key); err != nil {
 				return err
 			}
 		}
-		// Else the planted bug: the row of the old key stays.
+		// Else a planted bug: the row of the old key stays.
 		inserted, err := u.w.insertNew(ctx, name, row)
 		if err != nil {
 			return err
@@ -2417,7 +2418,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if f != nil && s.join == nil {
-		src = &filter{src: s, conditions: conditions, limit: b.limit}
+		src = &filter{src: s, conditions: b.how.bugs.unserved(s, conditions), limit: b.limit}
 	}
 	if d != nil {
 		var err error
@@ -3773,7 +3774,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				defaults[position] = c.GetDefault()
 			}
 		}
-		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, defaults: defaults, readFirst: len(src.data) > 1 && p.Returning != nil, limit: limit, env: env, ret: ret, planted: b.rowBugs, skipUnique: b.skipUnique, convertReal: b.convertReal,
+		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, defaults: defaults, readFirst: len(src.data) > 1 && p.Returning != nil, limit: limit, env: env, ret: ret, planted: b.rowBugs, keyBugs: b.keyBugs, skipUnique: b.skipUnique, convertReal: b.convertReal,
 			uniqueFirst: b.uniqueFirst && p.Conflict == nil, defaultErrorNull: b.defaultErrorNull, operandsReversed: b.operandsReversed}
 		if b.defaultKept {
 			i.keepDefaults = how.e

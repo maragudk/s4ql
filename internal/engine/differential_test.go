@@ -3080,6 +3080,9 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 		p.evaluatedInTx = false
 	}
 	s, _ := stmt.Check(c.Src)
+	if p.y != nil && p.keys {
+		p.reachKeyWrite(s, got)
+	}
 	if p.y != nil {
 		// What a statement reaches of a default that is an expression and of randomblob is counted
 		// apart from the other kinds, also for an upsert and a statement with arithmetic.
@@ -3203,6 +3206,35 @@ func (p *pair) namedTwice(c stmttest.Call, s stmt.Statement) bool {
 	p.last = a
 	p.y.excused(excusedListedRefusal)
 	return true
+}
+
+// reachKeyWrite counts what the write s, whose answer of the engine is got, did with the primary key of
+// several columns of its table, as [stmttest.KeyWrite] names it, and its outcome.
+func (p *pair) reachKeyWrite(s stmt.Statement, got answer) {
+	p.t.Helper()
+	table, _ := tableWhere(s)
+	if insert, ok := s.(*stmt.Insert); ok {
+		table = insert.Table
+	}
+	if table.Raw == "" {
+		return
+	}
+	_, columns := p.o.columns(p.t, table.Value)
+	what := stmttest.KeyWrite(s, columns)
+	if what == "" {
+		return
+	}
+	switch {
+	case strings.Contains(got.err, ": "):
+		what += " that fails: " + messageKind(got.err)
+	case got.err != "":
+		what += " that fails: " + got.err
+	case p.i.changes == 0:
+		what += " that changes no row"
+	default:
+		what += " that changes rows"
+	}
+	p.y["reached: keys: "+what]++
 }
 
 // tableOf gives the name and the columns of the table of s, as the refusals name it: by its alias in a

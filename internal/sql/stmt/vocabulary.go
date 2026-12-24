@@ -129,7 +129,7 @@ var nodeNames = map[string]string{
 	"Variable":  "parameter",
 	"ColumnRef": "column reference",
 	"Paren":     "parentheses",
-	"Row":       "row value",
+	"Row":       "row value; compare each column, as in a = 1 AND b = 2, or a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2)",
 	"Subquery":  "subquery",
 	"Exists":    "EXISTS",
 	"Unary":     "unary operator",

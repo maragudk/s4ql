@@ -1376,7 +1376,7 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 			return fmt.Sprintf("the engine refuses the join after the rows %v, and the rules before any", got.Rows), nil
 		case count != nil:
 			kind, _, _ := strings.Cut(want, " on ")
-			count("refused by the rules: " + kind)
+			count("refused by the rules: " + strings.TrimSuffix(kind, "; "))
 		}
 		return "", nil
 	}

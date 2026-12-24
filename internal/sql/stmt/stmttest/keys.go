@@ -204,12 +204,19 @@ func (d *keyDraw) insert() Call {
 		}
 		src += " (" + strings.Join(names, ", ") + ")"
 	}
-	missing := d.r.IntN(12) == 0
-	for n := range []int{1, 1, 2, 3}[d.r.IntN(4)] {
+	rows, null := []int{1, 1, 2, 3}[d.r.IntN(4)], -1
+	if d.r.IntN(6) == 0 {
+		// One value of a row, of a column of the key more often than not.
+		if null = d.r.IntN(rows * len(names)); d.r.IntN(2) == 0 {
+			part := d.t.key[d.r.IntN(len(d.t.key))]
+			null = max(slices.Index(names, part), 0) + null/len(names)*len(names)
+		}
+	}
+	for n := range rows {
 		src += []string{" values ", ", "}[min(n, 1)] + "("
 		for i, name := range names {
 			src += []string{"", ", "}[min(i, 1)]
-			if missing && d.r.IntN(4) == 0 {
+			if n*len(names)+i == null {
 				src += d.written(nil)
 				continue
 			}
@@ -264,7 +271,13 @@ func (d *keyDraw) update() Call {
 	switch d.r.IntN(8) {
 	case 0, 1, 2:
 		src += d.t.other + " = " + d.pick(d.t.other+" + 1", d.integer(), "null", "7")
-	case 3, 4:
+	case 3:
+		src += part + " = " + d.value(part)
+	case 4:
+		if d.r.IntN(3) == 0 {
+			src += part + " = null"
+			break
+		}
 		src += part + " = " + d.value(part)
 	case 5:
 		src += d.integer() + " = " + d.integer() + d.pick(" + 1", " - 1", " + 10", " * -1")
@@ -395,7 +408,7 @@ func (d *keyDraw) query() Call {
 		}
 		return fmt.Sprint(" limit ", d.r.IntN(5))
 	}
-	switch d.r.IntN(12) {
+	switch d.r.IntN(13) {
 	case 0:
 		// The rows of a group are side by side where the key holds them so.
 		terms := slices.Clone(t.key[:1+d.r.IntN(len(t.key))])
@@ -416,8 +429,11 @@ func (d *keyDraw) query() Call {
 		return ask(src)
 	case 1:
 		return ask("select " + d.pick("count(*), min("+t.key[0]+"), max("+t.key[1]+")", "count("+t.other+"), sum("+d.integer()+")", "max("+t.key[0]+")") + from + where())
-	case 2:
+	case 2, 6:
 		terms := t.key[:1+d.r.IntN(len(t.key))]
+		if d.r.IntN(3) == 0 {
+			terms = []string{t.key[0], t.other}
+		}
 		src := "select distinct " + strings.Join(terms, ", ") + from + where()
 		return ask(src + " order by " + strings.Join(terms, d.pick(", ", " desc, ")) + limit())
 	case 3:
@@ -594,6 +610,36 @@ func (d *keyDraw) refused() Call {
 	const why = "pin the first column of the key too"
 	then(why, true, strings.Replace(src, " on ", " on q."+t.key[0]+" = "+valueSQL(d.keyed(t, t.key[0]))+" and ", 1))
 	return refuse(why, "join without a lookup on "+t.name, src, true, true)
+}
+
+// KeyWrite names what the write s of a table of the columns does with its primary key of several columns, or
+// gives "" for another statement and for a key of one column.
+func KeyWrite(s stmt.Statement, columns []TableColumn) string {
+	key := KeyOf(columns)
+	if len(key) < 2 {
+		return ""
+	}
+	switch s := s.(type) {
+	case *stmt.Insert:
+		if s.Conflict.Present() {
+			return "upsert"
+		}
+		return "insert"
+	case *stmt.Delete:
+		return "delete"
+	case *stmt.Update:
+		set := 0
+		for _, position := range key {
+			if slices.ContainsFunc(s.Set, func(a stmt.Assignment) bool { return ColumnOf(columns, a.Column) == position }) {
+				set++
+			}
+		}
+		if set == 0 {
+			return "update of other columns than those of the key"
+		}
+		return fmt.Sprint("update of ", set, " of ", len(key), " columns of the key")
+	}
+	return ""
 }
 
 // Keyed reports whether s is a select of the profile [Keys] that [JoinModel] judges: every one of a table but

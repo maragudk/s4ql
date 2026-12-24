@@ -6043,6 +6043,19 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		writeFails    = "the write fails with "
 		writeSucceeds = "], and the rows of its condition the error "
 	)
+	// keyReads are the differences of a select of a table with a key of several columns, after those of its
+	// kinds, of one table, a DISTINCT, or a count(distinct x), and then those of a join.
+	keyReads := func(differences ...string) []string {
+		one := orFinds(differences...)[:4*len(differences)]
+		return slices.Concat(one, distinctFinds(table, anyOrder, differences...), countFinds([]string{"a table", "groups of a table"}, differences[0], differences[1:]...), joinFinds(both, differences...))
+	}
+	// miswritten are the differences of a write that finds other rows, or of a later one that meets the rows
+	// that it left, and what the log and its replay show of them.
+	miswritten := []string{"changes no row, is in no commit, and changes ", " rows in SQLite, and its caller was told ", " for its key after the statements of the commit", " for it after the statements of the commit",
+		" updated rows, and by its rows it is ", "gives the rows of RETURNING columns "}
+	// misread are what every select can show of such rows.
+	misread := append(keyReads("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count", "with a lower count"), compared)
+	const exists = "UNIQUE constraint failed: li"
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -6786,6 +6799,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"caseElseZero", defaultWorkload, "default", stmttest.Conditional, chosen},
 		{"caseNullsEqual", defaultWorkload, "default", stmttest.Conditional, chosen},
 		{"caseFirstType", defaultWorkload, "default", stmttest.Conditional, chosen},
+		// The bugs of a primary key of several columns. A value of one column of the key that pins another is
+		// often of the wrong type for it.
+		{"keyTableOrder", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the DISTINCT has statement.access "`, `the event of the count(distinct x) has statement.access "`,
+			"the storage core refused a call that the engine had checked: invalid: a value of kind ", exists}, misread, miswritten)},
+		{"keyFirstFinds", defaultWorkload, "default", stmttest.Keys, append(keyReads("without some rows", "with other rows", "with other rows before its error", "with another error", "with a lower count"), compared)},
+		{"keyRangePast", defaultWorkload, "default", stmttest.Keys, append(keyReads("with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count"), compared)},
+		{"keyConflictFirst", defaultWorkload, "default", stmttest.Keys, append(slices.Clone(miswritten), misread...)},
+		// The old row stays in the engine and in the log. A later update meets it where SQLite meets none.
+		{"keyPartKept", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", exists}, misread, miswritten)},
+		{"keyLookupUnique", defaultWorkload, "default", stmttest.Keys, joinFinds(both, "without some rows", "with other rows", "with other rows before its error", "with another error")},
+		{"keyNullTaken", defaultWorkload, "default", stmttest.Keys, []string{"the storage core refused a call that the engine had checked: invalid: NULL in the primary-key column "}},
+		{"keyDistinctPart", defaultWorkload, "default", stmttest.Keys, distinctFinds(table, anyOrder, "with rows too many", "with other rows", "with other rows before its error")},
+		// The core notices a delete of a row that the replay has dropped, and stops the instance.
+		{"replayFirstColumn", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", ": the log is broken: it deletes a row of the table "}, misread, miswritten)},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional can affect: its
 	// form in the statement, or a table that the profile writes with one.
@@ -6845,6 +6872,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				// violation names the table and not the form. A wrong write that is not committed yet shows only
 				// in a later read of its transaction.
 				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|goods|parts)\b|from filled\b|from (goods|parts)\b.*, of the transaction \d+ \(write\)`)
+			}
+			if b.profile == stmttest.Keys {
+				// The tables of the profile that have a key of several columns.
+				form = regexp.MustCompile(`\b(lines|links)\b`)
 			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate.

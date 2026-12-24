@@ -514,11 +514,15 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 			if !j.bugs.joinMatchKept {
 				matched = false
 			}
-			pairs := 0
+			pairs, read := 0, 0
 			for right, err := range inner.rows(ctx) {
 				if err != nil {
 					yield(nil, err)
 					return
+				}
+				if read++; read == 2 && j.bugs.keyLookupUnique && partOfKey(inner.table, inner.access) {
+					// The planted bug.
+					break
 				}
 				row := append(slices.Clip(outer), right...)
 				if j.bugs.joinWhereFirst {

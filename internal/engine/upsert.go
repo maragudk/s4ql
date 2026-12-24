@@ -350,7 +350,19 @@ func (u *upsert) upsert(ctx context.Context, row []*s4qlpb.Value) (int64, error)
 			return 1, u.ret.add(ctx, row)
 		}
 	}
-	inserted, err := u.w.insertNew(ctx, name, row)
+	key, inserted := valuesAt(row, u.key), false
+	var err error
+	if u.bugs.keyConflictFirst {
+		// The planted bug: the row meets one that has the first column of its key.
+		var part []*s4qlpb.Value
+		if part, err = firstOfPart(ctx, u.w, name, key); part != nil {
+			key = valuesAt(part, u.key)
+		} else if err == nil {
+			inserted, err = u.w.insertNew(ctx, name, row)
+		}
+	} else {
+		inserted, err = u.w.insertNew(ctx, name, row)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -372,7 +384,7 @@ func (u *upsert) upsert(ctx context.Context, row []*s4qlpb.Value) (int64, error)
 		}
 		return 0, nil
 	}
-	old, err := u.w.get(ctx, name, valuesAt(row, u.key))
+	old, err := u.w.get(ctx, name, key)
 	if err != nil {
 		return 0, err
 	}

@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -463,6 +464,48 @@ func TestEngine_joinWithKeyOfSeveralColumns(t *testing.T) {
 		const join = "select s.k, m.a from s join m on m.b = s.m order by "
 		d.refused("LIMIT on a join without ORDER BY on both primary keys; include s.k, m.b, m.a", "2", join+"s.k, m.b limit 2", join+"s.k, m.b, m.a limit 2")
 		d.draws(true, join+"s.k, m.b, m.a limit 2")
+	})
+}
+
+func TestEngine_refusedRowValueWithKeyOfSeveralColumns(t *testing.T) {
+	t.Run("should refuse a row value, and give SQLite's rows for it by the conditions that the message names", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (a int, b int, v int, primary key (a, b)) strict, without rowid",
+			"insert into t values (0, 3, 0), (1, 1, 1), (1, 2, 2), (1, 3, 3), (2, 1, 4), (2, 2, 5), (3, 0, 6)")
+		const refusal = "row value; compare each column, as in a = 1 AND b = 2, or a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2)"
+		for _, c := range []struct{ where, rewrite string }{
+			{"(a, b) = (1, 2)", "a = 1 AND b = 2"},
+			{"(a, b) > (1, 2)", "a >= 1 AND (a > 1 OR b > 2)"},
+		} {
+			src := "select * from t where " + c.where + " order by a, b"
+			rewrite := "select * from t where " + c.rewrite + " order by a, b"
+			d.refused(refusal, "(a, b)"+strings.TrimPrefix(c.where, "(a, b)"), src)
+			d.draws(true, rewrite)
+			is.EqualSlice(t, d.o.runAsWritten(t, src).rows, d.i.query(rewrite).rows, rewrite)
+		}
+	})
+}
+
+func TestEngine_telemetryWithKeyOfSeveralColumns(t *testing.T) {
+	t.Run("should say that a part of the key reads by the primary key, and how many rows it reads", func(t *testing.T) {
+		h := &events{}
+		d := &duo{t: t, i: newInstance(t, engine.Options{Logger: slog.New(h)}), o: newOracle(t)}
+		for _, src := range []string{
+			"create table t (a int, b int, v int, primary key (a, b)) strict, without rowid",
+			"insert into t values (1, 1, 1), (1, 2, 2), (1, 3, 3), (2, 1, 4), (2, 2, 5), (3, 1, 6)",
+		} {
+			d.run(src).ok()
+		}
+		for _, c := range []struct{ where, access, read string }{
+			{"a = 1 and b = 2", "primary_key", "1"},
+			{"a = 1", "primary_key", "3"},
+			{"a = 1 and b > 1", "primary_key", "2"},
+			{"b = 1", "full_scan", "6"},
+		} {
+			d.run("select v from t where " + c.where).ok()
+			ev, _ := h.last(t)
+			is.Equal(t, c.access, ev["statement.access"], c.where)
+			is.Equal(t, c.read, ev["statement.rows_read"], c.where)
+		}
 	})
 }
 
