@@ -62,7 +62,7 @@ func resultNames(q *stmt.Select, outer, inner []TableColumn) []resultName {
 
 // Named gives the select q, which SQLite prepares, of the tables outer and inner, without columns for a
 // select of one table, with the terms of ORDER BY and GROUP BY resolved: a position after a *, a name of
-// ORDER BY without a table, and an alias in GROUP BY. A position before a * is as the statement pass has it.
+// ORDER BY without a table, an alias in GROUP BY, and the grouping term of each term of ORDER BY. A position before a * is as the statement pass has it.
 // An alias of a value that is the same for every row stays, since s4ql refuses it.
 func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
 	if !q.AliasedGroups() && len(q.OrderBy) == 0 {
@@ -93,7 +93,7 @@ func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
 			named.OrderBy[i] = o
 		}
 	}
-	if q.AliasedGroups() {
+	if q.GroupBy != nil {
 		named.GroupBy = slices.Clone(q.GroupBy)
 		for i, e := range q.GroupBy {
 			if e.Kind != stmt.ExprColumn || e.Column.Qualifier != "" || ColumnOf(outer, e.Column) >= 0 || ColumnOf(inner, e.Column) >= 0 {

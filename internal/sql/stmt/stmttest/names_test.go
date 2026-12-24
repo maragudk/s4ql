@@ -77,6 +77,11 @@ func TestNamed(t *testing.T) {
 		q, outer, inner := selectOf(t, "select k, h as g, g as h from a order by g, 1")
 		q.OrderBy[0].Result = 0
 		is.Equal(t, 2, stmttest.Named(q, outer, inner).OrderBy[0].Result)
+
+		q, outer, inner = selectOf(t, "select g as n, k as n, count(*) from a group by g, k order by n")
+		q.OrderBy[0].Result, q.OrderBy[0].Group = 2, 2
+		named := stmttest.Named(q, outer, inner).OrderBy[0]
+		is.Equal(t, "1 1", fmt.Sprint(named.Result, named.Group))
 	})
 
 	t.Run("should keep a grouping term that only a statement around the select has", func(t *testing.T) {

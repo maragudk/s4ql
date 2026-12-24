@@ -182,10 +182,10 @@ func (d *DistinctModel) result() error {
 	}
 	// terms are the columns of the tables and, on the side -1, the result columns that the ORDER BY names.
 	terms := map[[2]int]bool{}
-	twice := func(term [2]int) bool {
+	twice := func(term [2]int, offset int) bool {
 		if terms[term] {
 			// s4ql says so before it says that another term is outside the list.
-			d.refusal, d.refusedAt = "column named twice in ORDER BY; leave out the later one", 0
+			d.refusal, d.refusedAt = "column named twice in ORDER BY; leave out the later one", offset
 			return true
 		}
 		terms[term] = true
@@ -203,7 +203,7 @@ func (d *DistinctModel) result() error {
 			}
 			at = slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
 			if at < 0 {
-				if twice([2]int{side, position}) {
+				if twice([2]int{side, position}, o.Name.Offset) {
 					return nil
 				}
 				if d.refusal == "" {
@@ -221,7 +221,7 @@ func (d *DistinctModel) result() error {
 		if c := d.columns[at]; c.side >= 0 {
 			once = [2]int{c.side, c.position}
 		}
-		if !o.Expression.Present() && twice(once) {
+		if !o.Expression.Present() && twice(once, o.Name.Offset) {
 			return nil
 		}
 		at = d.columns[at].same

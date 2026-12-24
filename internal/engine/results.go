@@ -325,7 +325,8 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	}
 	for _, c := range p.Results {
 		name := c.Alias.Value
-		// aliased is the scope of an alias of the result column, which a value of the outer query leaves empty.
+		// aliased is the scope of an alias of the result column, which has no outer column
+		// where it stands for a value of the outer query.
 		var scope, aliased expressionScope
 		r.starts = append(r.starts, len(r.items))
 		switch {
