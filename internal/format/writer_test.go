@@ -645,6 +645,15 @@ func FuzzCommitWriter(f *testing.F) {
 						column.SetType(s4qlpb.Type_TYPE_BLOB)
 					}
 				}
+				// The highest bit gives the table a constraint of uniqueness on its second column, before
+				// the primary key by the bit below, or where that is one INTEGER column.
+				if columns := c.GetCreateTable().GetColumns(); nullable&0x80 != 0 && len(columns) > 1 {
+					before := 0
+					if nullable&0x40 != 0 || columns[0].GetType() == s4qlpb.Type_TYPE_INTEGER {
+						before = 1
+					}
+					unique(c, before, []uint32{1})
+				}
 				err = w.CreateTable(c.GetCreateTable())
 			case 1:
 				c = dropTable(table)
@@ -678,6 +687,9 @@ func FuzzCommitWriter(f *testing.F) {
 					}
 				}
 				c = createIndex(table+"_i", table, columns...)
+				if directions&0x80 != 0 {
+					uniqueIndex(c)
+				}
 				err = w.CreateIndex(c.GetCreateIndex())
 			case 7:
 				c = dropIndex(table + "_i")

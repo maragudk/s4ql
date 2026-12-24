@@ -1047,14 +1047,16 @@ func (*change_DropIndex) isChange_Kind() {}
 
 // Creates a table.
 type CreateTable struct {
-	state                  protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Table       *string                `protobuf:"bytes,1,opt,name=table"`
-	xxx_hidden_Columns     *[]*Column             `protobuf:"bytes,2,rep,name=columns"`
-	xxx_hidden_PrimaryKey  []uint32               `protobuf:"varint,3,rep,packed,name=primary_key,json=primaryKey"`
-	XXX_raceDetectHookData protoimpl.RaceDetectHookData
-	XXX_presence           [1]uint32
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	state                             protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Table                  *string                `protobuf:"bytes,1,opt,name=table"`
+	xxx_hidden_Columns                *[]*Column             `protobuf:"bytes,2,rep,name=columns"`
+	xxx_hidden_PrimaryKey             []uint32               `protobuf:"varint,3,rep,packed,name=primary_key,json=primaryKey"`
+	xxx_hidden_Unique                 *[]*UniqueConstraint   `protobuf:"bytes,4,rep,name=unique"`
+	xxx_hidden_UniqueBeforePrimaryKey uint32                 `protobuf:"varint,5,opt,name=unique_before_primary_key,json=uniqueBeforePrimaryKey"`
+	XXX_raceDetectHookData            protoimpl.RaceDetectHookData
+	XXX_presence                      [1]uint32
+	unknownFields                     protoimpl.UnknownFields
+	sizeCache                         protoimpl.SizeCache
 }
 
 func (x *CreateTable) Reset() {
@@ -1108,9 +1110,25 @@ func (x *CreateTable) GetPrimaryKey() []uint32 {
 	return nil
 }
 
+func (x *CreateTable) GetUnique() []*UniqueConstraint {
+	if x != nil {
+		if x.xxx_hidden_Unique != nil {
+			return *x.xxx_hidden_Unique
+		}
+	}
+	return nil
+}
+
+func (x *CreateTable) GetUniqueBeforePrimaryKey() uint32 {
+	if x != nil {
+		return x.xxx_hidden_UniqueBeforePrimaryKey
+	}
+	return 0
+}
+
 func (x *CreateTable) SetTable(v string) {
 	x.xxx_hidden_Table = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 3)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 5)
 }
 
 func (x *CreateTable) SetColumns(v []*Column) {
@@ -1121,6 +1139,15 @@ func (x *CreateTable) SetPrimaryKey(v []uint32) {
 	x.xxx_hidden_PrimaryKey = v
 }
 
+func (x *CreateTable) SetUnique(v []*UniqueConstraint) {
+	x.xxx_hidden_Unique = &v
+}
+
+func (x *CreateTable) SetUniqueBeforePrimaryKey(v uint32) {
+	x.xxx_hidden_UniqueBeforePrimaryKey = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 5)
+}
+
 func (x *CreateTable) HasTable() bool {
 	if x == nil {
 		return false
@@ -1128,9 +1155,21 @@ func (x *CreateTable) HasTable() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
 }
 
+func (x *CreateTable) HasUniqueBeforePrimaryKey() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 4)
+}
+
 func (x *CreateTable) ClearTable() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_Table = nil
+}
+
+func (x *CreateTable) ClearUniqueBeforePrimaryKey() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 4)
+	x.xxx_hidden_UniqueBeforePrimaryKey = 0
 }
 
 type CreateTable_builder struct {
@@ -1143,6 +1182,17 @@ type CreateTable_builder struct {
 	// The primary-key columns, in key order, as positions in `columns`,
 	// starting at 0.
 	PrimaryKey []uint32
+	// The constraints of uniqueness of the table beside its primary key, in the
+	// order of the text. A reader refuses one whose columns are those of the
+	// primary key, or of a constraint before it, in the same order: SQLite makes
+	// no index of its own for it.
+	Unique []*UniqueConstraint
+	// How many of `unique`, from the first, SQLite makes the index of before
+	// that of the primary key, and 0 without the field: those that the text
+	// declares before it, or all of them where the primary key is one column of
+	// the type INTEGER, whose index comes last. Where a row breaks several
+	// constraints, the last made gives the error, so this decides which one.
+	UniqueBeforePrimaryKey *uint32
 }
 
 func (b0 CreateTable_builder) Build() *CreateTable {
@@ -1150,11 +1200,78 @@ func (b0 CreateTable_builder) Build() *CreateTable {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.Table != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 3)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 5)
 		x.xxx_hidden_Table = b.Table
 	}
 	x.xxx_hidden_Columns = &b.Columns
 	x.xxx_hidden_PrimaryKey = b.PrimaryKey
+	x.xxx_hidden_Unique = &b.Unique
+	if b.UniqueBeforePrimaryKey != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 5)
+		x.xxx_hidden_UniqueBeforePrimaryKey = *b.UniqueBeforePrimaryKey
+	}
+	return m0
+}
+
+// One constraint of uniqueness of a table: no two rows have the same values
+// in all of its columns, where a row with NULL in one of them has the same
+// values as no other row.
+type UniqueConstraint struct {
+	state              protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Columns []uint32               `protobuf:"varint,1,rep,packed,name=columns"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *UniqueConstraint) Reset() {
+	*x = UniqueConstraint{}
+	mi := &file_s4ql_v1_commit_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UniqueConstraint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UniqueConstraint) ProtoMessage() {}
+
+func (x *UniqueConstraint) ProtoReflect() protoreflect.Message {
+	mi := &file_s4ql_v1_commit_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *UniqueConstraint) GetColumns() []uint32 {
+	if x != nil {
+		return x.xxx_hidden_Columns
+	}
+	return nil
+}
+
+func (x *UniqueConstraint) SetColumns(v []uint32) {
+	x.xxx_hidden_Columns = v
+}
+
+type UniqueConstraint_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// The columns, in the order of the constraint, as positions in the columns
+	// of the table, starting at 0: at least one, and none twice.
+	Columns []uint32
+}
+
+func (b0 UniqueConstraint_builder) Build() *UniqueConstraint {
+	m0 := &UniqueConstraint{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Columns = b.Columns
 	return m0
 }
 
@@ -1173,7 +1290,7 @@ type Column struct {
 
 func (x *Column) Reset() {
 	*x = Column{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[4]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1185,7 +1302,7 @@ func (x *Column) String() string {
 func (*Column) ProtoMessage() {}
 
 func (x *Column) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[4]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1402,7 +1519,7 @@ type Expression struct {
 
 func (x *Expression) Reset() {
 	*x = Expression{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[5]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1414,7 +1531,7 @@ func (x *Expression) String() string {
 func (*Expression) ProtoMessage() {}
 
 func (x *Expression) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[5]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1590,7 +1707,7 @@ func (b0 Expression_builder) Build() *Expression {
 type case_Expression_Kind protoreflect.FieldNumber
 
 func (x case_Expression_Kind) String() string {
-	md := file_s4ql_v1_commit_proto_msgTypes[5].Descriptor()
+	md := file_s4ql_v1_commit_proto_msgTypes[6].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -1641,7 +1758,7 @@ type Operation struct {
 
 func (x *Operation) Reset() {
 	*x = Operation{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[6]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1653,7 +1770,7 @@ func (x *Operation) String() string {
 func (*Operation) ProtoMessage() {}
 
 func (x *Operation) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[6]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1739,7 +1856,7 @@ type Call struct {
 
 func (x *Call) Reset() {
 	*x = Call{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[7]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1751,7 +1868,7 @@ func (x *Call) String() string {
 func (*Call) ProtoMessage() {}
 
 func (x *Call) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[7]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1837,7 +1954,7 @@ type DropTable struct {
 
 func (x *DropTable) Reset() {
 	*x = DropTable{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[8]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1849,7 +1966,7 @@ func (x *DropTable) String() string {
 func (*DropTable) ProtoMessage() {}
 
 func (x *DropTable) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[8]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1909,13 +2026,14 @@ func (b0 DropTable_builder) Build() *DropTable {
 // definition of the index and none of its entries: replay builds the index
 // from the rows of the table, and keeps it up to date from then on.
 //
-// An index is not unique. The indexes of a table are in the order in which
-// their CreateIndex changes were applied.
+// The indexes of a table are in the order in which their CreateIndex changes
+// were applied, after those of the constraints of its CreateTable.
 type CreateIndex struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Index       *string                `protobuf:"bytes,1,opt,name=index"`
 	xxx_hidden_Table       *string                `protobuf:"bytes,2,opt,name=table"`
 	xxx_hidden_Columns     *[]*IndexColumn        `protobuf:"bytes,3,rep,name=columns"`
+	xxx_hidden_Unique      bool                   `protobuf:"varint,4,opt,name=unique"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
 	XXX_presence           [1]uint32
 	unknownFields          protoimpl.UnknownFields
@@ -1924,7 +2042,7 @@ type CreateIndex struct {
 
 func (x *CreateIndex) Reset() {
 	*x = CreateIndex{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[9]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1936,7 +2054,7 @@ func (x *CreateIndex) String() string {
 func (*CreateIndex) ProtoMessage() {}
 
 func (x *CreateIndex) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[9]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1976,18 +2094,30 @@ func (x *CreateIndex) GetColumns() []*IndexColumn {
 	return nil
 }
 
+func (x *CreateIndex) GetUnique() bool {
+	if x != nil {
+		return x.xxx_hidden_Unique
+	}
+	return false
+}
+
 func (x *CreateIndex) SetIndex(v string) {
 	x.xxx_hidden_Index = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 3)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 4)
 }
 
 func (x *CreateIndex) SetTable(v string) {
 	x.xxx_hidden_Table = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 3)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 4)
 }
 
 func (x *CreateIndex) SetColumns(v []*IndexColumn) {
 	x.xxx_hidden_Columns = &v
+}
+
+func (x *CreateIndex) SetUnique(v bool) {
+	x.xxx_hidden_Unique = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 4)
 }
 
 func (x *CreateIndex) HasIndex() bool {
@@ -2004,6 +2134,13 @@ func (x *CreateIndex) HasTable() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 1)
 }
 
+func (x *CreateIndex) HasUnique() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 3)
+}
+
 func (x *CreateIndex) ClearIndex() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_Index = nil
@@ -2012,6 +2149,11 @@ func (x *CreateIndex) ClearIndex() {
 func (x *CreateIndex) ClearTable() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
 	x.xxx_hidden_Table = nil
+}
+
+func (x *CreateIndex) ClearUnique() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 3)
+	x.xxx_hidden_Unique = false
 }
 
 type CreateIndex_builder struct {
@@ -2024,6 +2166,10 @@ type CreateIndex_builder struct {
 	// The columns of the index, in the order of the index: at least one, and
 	// none twice.
 	Columns []*IndexColumn
+	// Whether the index is unique: no two rows of the table have the same values
+	// in all of its columns, where a row with NULL in one of them has the same
+	// values as no other row. An index without it is not unique.
+	Unique *bool
 }
 
 func (b0 CreateIndex_builder) Build() *CreateIndex {
@@ -2031,14 +2177,18 @@ func (b0 CreateIndex_builder) Build() *CreateIndex {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.Index != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 3)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 4)
 		x.xxx_hidden_Index = b.Index
 	}
 	if b.Table != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 3)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 4)
 		x.xxx_hidden_Table = b.Table
 	}
 	x.xxx_hidden_Columns = &b.Columns
+	if b.Unique != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 4)
+		x.xxx_hidden_Unique = *b.Unique
+	}
 	return m0
 }
 
@@ -2055,7 +2205,7 @@ type IndexColumn struct {
 
 func (x *IndexColumn) Reset() {
 	*x = IndexColumn{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[10]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2067,7 +2217,7 @@ func (x *IndexColumn) String() string {
 func (*IndexColumn) ProtoMessage() {}
 
 func (x *IndexColumn) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[10]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2163,7 +2313,7 @@ type DropIndex struct {
 
 func (x *DropIndex) Reset() {
 	*x = DropIndex{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[11]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2175,7 +2325,7 @@ func (x *DropIndex) String() string {
 func (*DropIndex) ProtoMessage() {}
 
 func (x *DropIndex) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[11]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2240,6 +2390,14 @@ func (b0 DropIndex_builder) Build() *DropIndex {
 // An UpsertRows is a batch that is small enough to hold in memory. A commit
 // that upserts many rows into one table writes several batches, and rows
 // with different columns go into different batches.
+//
+// A writer writes the rows that a commit deletes from a table before those
+// that it upserts into it, since a new row can have the unique values of a
+// deleted one. A batch for a table with a constraint of uniqueness or a unique
+// index lists every column. Its rows can pass through a state in which two
+// have the same unique values, as where two rows exchange theirs, and the last
+// row of the commit leaves none: replay takes the row that is in the way out,
+// and a later row of the commit writes it again.
 type UpsertRows struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Table       *string                `protobuf:"bytes,1,opt,name=table"`
@@ -2253,7 +2411,7 @@ type UpsertRows struct {
 
 func (x *UpsertRows) Reset() {
 	*x = UpsertRows{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[12]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2265,7 +2423,7 @@ func (x *UpsertRows) String() string {
 func (*UpsertRows) ProtoMessage() {}
 
 func (x *UpsertRows) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[12]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2368,7 +2526,7 @@ type DeleteRows struct {
 
 func (x *DeleteRows) Reset() {
 	*x = DeleteRows{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[13]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2380,7 +2538,7 @@ func (x *DeleteRows) String() string {
 func (*DeleteRows) ProtoMessage() {}
 
 func (x *DeleteRows) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[13]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2463,7 +2621,7 @@ type Row struct {
 
 func (x *Row) Reset() {
 	*x = Row{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[14]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2475,7 +2633,7 @@ func (x *Row) String() string {
 func (*Row) ProtoMessage() {}
 
 func (x *Row) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[14]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2524,7 +2682,7 @@ type PrimaryKey struct {
 
 func (x *PrimaryKey) Reset() {
 	*x = PrimaryKey{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[15]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2536,7 +2694,7 @@ func (x *PrimaryKey) String() string {
 func (*PrimaryKey) ProtoMessage() {}
 
 func (x *PrimaryKey) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[15]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2588,7 +2746,7 @@ type Value struct {
 
 func (x *Value) Reset() {
 	*x = Value{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[16]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2600,7 +2758,7 @@ func (x *Value) String() string {
 func (*Value) ProtoMessage() {}
 
 func (x *Value) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[16]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2836,7 +2994,7 @@ func (b0 Value_builder) Build() *Value {
 type case_Value_Kind protoreflect.FieldNumber
 
 func (x case_Value_Kind) String() string {
-	md := file_s4ql_v1_commit_proto_msgTypes[16].Descriptor()
+	md := file_s4ql_v1_commit_proto_msgTypes[17].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -2892,7 +3050,7 @@ type Null struct {
 
 func (x *Null) Reset() {
 	*x = Null{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[17]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2904,7 +3062,7 @@ func (x *Null) String() string {
 func (*Null) ProtoMessage() {}
 
 func (x *Null) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[17]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2939,7 +3097,7 @@ type Annotation struct {
 
 func (x *Annotation) Reset() {
 	*x = Annotation{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[18]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2951,7 +3109,7 @@ func (x *Annotation) String() string {
 func (*Annotation) ProtoMessage() {}
 
 func (x *Annotation) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[18]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3043,7 +3201,7 @@ func (b0 Annotation_builder) Build() *Annotation {
 type case_Annotation_Kind protoreflect.FieldNumber
 
 func (x case_Annotation_Kind) String() string {
-	md := file_s4ql_v1_commit_proto_msgTypes[18].Descriptor()
+	md := file_s4ql_v1_commit_proto_msgTypes[19].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -3080,7 +3238,7 @@ type Statement struct {
 
 func (x *Statement) Reset() {
 	*x = Statement{}
-	mi := &file_s4ql_v1_commit_proto_msgTypes[19]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3092,7 +3250,7 @@ func (x *Statement) String() string {
 func (*Statement) ProtoMessage() {}
 
 func (x *Statement) ProtoReflect() protoreflect.Message {
-	mi := &file_s4ql_v1_commit_proto_msgTypes[19]
+	mi := &file_s4ql_v1_commit_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3174,12 +3332,16 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\fcreate_index\x18\x05 \x01(\v2\x14.s4ql.v1.CreateIndexH\x00R\vcreateIndex\x123\n" +
 	"\n" +
 	"drop_index\x18\x06 \x01(\v2\x12.s4ql.v1.DropIndexH\x00R\tdropIndexB\x06\n" +
-	"\x04kind\"o\n" +
+	"\x04kind\"\xdd\x01\n" +
 	"\vCreateTable\x12\x14\n" +
 	"\x05table\x18\x01 \x01(\tR\x05table\x12)\n" +
 	"\acolumns\x18\x02 \x03(\v2\x0f.s4ql.v1.ColumnR\acolumns\x12\x1f\n" +
 	"\vprimary_key\x18\x03 \x03(\rR\n" +
-	"primaryKey\"\x90\x01\n" +
+	"primaryKey\x121\n" +
+	"\x06unique\x18\x04 \x03(\v2\x19.s4ql.v1.UniqueConstraintR\x06unique\x129\n" +
+	"\x19unique_before_primary_key\x18\x05 \x01(\rR\x16uniqueBeforePrimaryKey\",\n" +
+	"\x10UniqueConstraint\x12\x18\n" +
+	"\acolumns\x18\x01 \x03(\rR\acolumns\"\x90\x01\n" +
 	"\x06Column\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\x04type\x18\x02 \x01(\x0e2\r.s4ql.v1.TypeR\x04type\x12\x1a\n" +
@@ -3198,11 +3360,12 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\bfunction\x18\x01 \x01(\x0e2\x11.s4ql.v1.FunctionR\bfunction\x121\n" +
 	"\targuments\x18\x02 \x03(\v2\x13.s4ql.v1.ExpressionR\targuments\"!\n" +
 	"\tDropTable\x12\x14\n" +
-	"\x05table\x18\x01 \x01(\tR\x05table\"i\n" +
+	"\x05table\x18\x01 \x01(\tR\x05table\"\x81\x01\n" +
 	"\vCreateIndex\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\tR\x05index\x12\x14\n" +
 	"\x05table\x18\x02 \x01(\tR\x05table\x12.\n" +
-	"\acolumns\x18\x03 \x03(\v2\x14.s4ql.v1.IndexColumnR\acolumns\"E\n" +
+	"\acolumns\x18\x03 \x03(\v2\x14.s4ql.v1.IndexColumnR\acolumns\x12\x16\n" +
+	"\x06unique\x18\x04 \x01(\bR\x06unique\"E\n" +
 	"\vIndexColumn\x12\x16\n" +
 	"\x06column\x18\x01 \x01(\rR\x06column\x12\x1e\n" +
 	"\n" +
@@ -3287,7 +3450,7 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\tTYPE_BLOB\x10\x05B!Z\x1fmaragu.dev/s4ql/internal/s4qlpbb\beditionsp\xe9\a"
 
 var file_s4ql_v1_commit_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_s4ql_v1_commit_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_s4ql_v1_commit_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_s4ql_v1_commit_proto_goTypes = []any{
 	(Operator)(0),                 // 0: s4ql.v1.Operator
 	(Function)(0),                 // 1: s4ql.v1.Function
@@ -3296,57 +3459,59 @@ var file_s4ql_v1_commit_proto_goTypes = []any{
 	(*Header)(nil),                // 4: s4ql.v1.Header
 	(*Change)(nil),                // 5: s4ql.v1.Change
 	(*CreateTable)(nil),           // 6: s4ql.v1.CreateTable
-	(*Column)(nil),                // 7: s4ql.v1.Column
-	(*Expression)(nil),            // 8: s4ql.v1.Expression
-	(*Operation)(nil),             // 9: s4ql.v1.Operation
-	(*Call)(nil),                  // 10: s4ql.v1.Call
-	(*DropTable)(nil),             // 11: s4ql.v1.DropTable
-	(*CreateIndex)(nil),           // 12: s4ql.v1.CreateIndex
-	(*IndexColumn)(nil),           // 13: s4ql.v1.IndexColumn
-	(*DropIndex)(nil),             // 14: s4ql.v1.DropIndex
-	(*UpsertRows)(nil),            // 15: s4ql.v1.UpsertRows
-	(*DeleteRows)(nil),            // 16: s4ql.v1.DeleteRows
-	(*Row)(nil),                   // 17: s4ql.v1.Row
-	(*PrimaryKey)(nil),            // 18: s4ql.v1.PrimaryKey
-	(*Value)(nil),                 // 19: s4ql.v1.Value
-	(*Null)(nil),                  // 20: s4ql.v1.Null
-	(*Annotation)(nil),            // 21: s4ql.v1.Annotation
-	(*Statement)(nil),             // 22: s4ql.v1.Statement
-	(*timestamppb.Timestamp)(nil), // 23: google.protobuf.Timestamp
+	(*UniqueConstraint)(nil),      // 7: s4ql.v1.UniqueConstraint
+	(*Column)(nil),                // 8: s4ql.v1.Column
+	(*Expression)(nil),            // 9: s4ql.v1.Expression
+	(*Operation)(nil),             // 10: s4ql.v1.Operation
+	(*Call)(nil),                  // 11: s4ql.v1.Call
+	(*DropTable)(nil),             // 12: s4ql.v1.DropTable
+	(*CreateIndex)(nil),           // 13: s4ql.v1.CreateIndex
+	(*IndexColumn)(nil),           // 14: s4ql.v1.IndexColumn
+	(*DropIndex)(nil),             // 15: s4ql.v1.DropIndex
+	(*UpsertRows)(nil),            // 16: s4ql.v1.UpsertRows
+	(*DeleteRows)(nil),            // 17: s4ql.v1.DeleteRows
+	(*Row)(nil),                   // 18: s4ql.v1.Row
+	(*PrimaryKey)(nil),            // 19: s4ql.v1.PrimaryKey
+	(*Value)(nil),                 // 20: s4ql.v1.Value
+	(*Null)(nil),                  // 21: s4ql.v1.Null
+	(*Annotation)(nil),            // 22: s4ql.v1.Annotation
+	(*Statement)(nil),             // 23: s4ql.v1.Statement
+	(*timestamppb.Timestamp)(nil), // 24: google.protobuf.Timestamp
 }
 var file_s4ql_v1_commit_proto_depIdxs = []int32{
 	4,  // 0: s4ql.v1.CommitObject.header:type_name -> s4ql.v1.Header
 	5,  // 1: s4ql.v1.CommitObject.changes:type_name -> s4ql.v1.Change
-	21, // 2: s4ql.v1.CommitObject.annotations:type_name -> s4ql.v1.Annotation
-	23, // 3: s4ql.v1.Header.commit_time:type_name -> google.protobuf.Timestamp
+	22, // 2: s4ql.v1.CommitObject.annotations:type_name -> s4ql.v1.Annotation
+	24, // 3: s4ql.v1.Header.commit_time:type_name -> google.protobuf.Timestamp
 	6,  // 4: s4ql.v1.Change.create_table:type_name -> s4ql.v1.CreateTable
-	11, // 5: s4ql.v1.Change.drop_table:type_name -> s4ql.v1.DropTable
-	15, // 6: s4ql.v1.Change.upsert_rows:type_name -> s4ql.v1.UpsertRows
-	16, // 7: s4ql.v1.Change.delete_rows:type_name -> s4ql.v1.DeleteRows
-	12, // 8: s4ql.v1.Change.create_index:type_name -> s4ql.v1.CreateIndex
-	14, // 9: s4ql.v1.Change.drop_index:type_name -> s4ql.v1.DropIndex
-	7,  // 10: s4ql.v1.CreateTable.columns:type_name -> s4ql.v1.Column
-	2,  // 11: s4ql.v1.Column.type:type_name -> s4ql.v1.Type
-	8,  // 12: s4ql.v1.Column.default:type_name -> s4ql.v1.Expression
-	19, // 13: s4ql.v1.Expression.literal:type_name -> s4ql.v1.Value
-	9,  // 14: s4ql.v1.Expression.operation:type_name -> s4ql.v1.Operation
-	10, // 15: s4ql.v1.Expression.call:type_name -> s4ql.v1.Call
-	0,  // 16: s4ql.v1.Operation.operator:type_name -> s4ql.v1.Operator
-	8,  // 17: s4ql.v1.Operation.operands:type_name -> s4ql.v1.Expression
-	1,  // 18: s4ql.v1.Call.function:type_name -> s4ql.v1.Function
-	8,  // 19: s4ql.v1.Call.arguments:type_name -> s4ql.v1.Expression
-	13, // 20: s4ql.v1.CreateIndex.columns:type_name -> s4ql.v1.IndexColumn
-	17, // 21: s4ql.v1.UpsertRows.rows:type_name -> s4ql.v1.Row
-	18, // 22: s4ql.v1.DeleteRows.primary_keys:type_name -> s4ql.v1.PrimaryKey
-	19, // 23: s4ql.v1.Row.values:type_name -> s4ql.v1.Value
-	19, // 24: s4ql.v1.PrimaryKey.values:type_name -> s4ql.v1.Value
-	20, // 25: s4ql.v1.Value.null:type_name -> s4ql.v1.Null
-	22, // 26: s4ql.v1.Annotation.statement:type_name -> s4ql.v1.Statement
-	27, // [27:27] is the sub-list for method output_type
-	27, // [27:27] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	12, // 5: s4ql.v1.Change.drop_table:type_name -> s4ql.v1.DropTable
+	16, // 6: s4ql.v1.Change.upsert_rows:type_name -> s4ql.v1.UpsertRows
+	17, // 7: s4ql.v1.Change.delete_rows:type_name -> s4ql.v1.DeleteRows
+	13, // 8: s4ql.v1.Change.create_index:type_name -> s4ql.v1.CreateIndex
+	15, // 9: s4ql.v1.Change.drop_index:type_name -> s4ql.v1.DropIndex
+	8,  // 10: s4ql.v1.CreateTable.columns:type_name -> s4ql.v1.Column
+	7,  // 11: s4ql.v1.CreateTable.unique:type_name -> s4ql.v1.UniqueConstraint
+	2,  // 12: s4ql.v1.Column.type:type_name -> s4ql.v1.Type
+	9,  // 13: s4ql.v1.Column.default:type_name -> s4ql.v1.Expression
+	20, // 14: s4ql.v1.Expression.literal:type_name -> s4ql.v1.Value
+	10, // 15: s4ql.v1.Expression.operation:type_name -> s4ql.v1.Operation
+	11, // 16: s4ql.v1.Expression.call:type_name -> s4ql.v1.Call
+	0,  // 17: s4ql.v1.Operation.operator:type_name -> s4ql.v1.Operator
+	9,  // 18: s4ql.v1.Operation.operands:type_name -> s4ql.v1.Expression
+	1,  // 19: s4ql.v1.Call.function:type_name -> s4ql.v1.Function
+	9,  // 20: s4ql.v1.Call.arguments:type_name -> s4ql.v1.Expression
+	14, // 21: s4ql.v1.CreateIndex.columns:type_name -> s4ql.v1.IndexColumn
+	18, // 22: s4ql.v1.UpsertRows.rows:type_name -> s4ql.v1.Row
+	19, // 23: s4ql.v1.DeleteRows.primary_keys:type_name -> s4ql.v1.PrimaryKey
+	20, // 24: s4ql.v1.Row.values:type_name -> s4ql.v1.Value
+	20, // 25: s4ql.v1.PrimaryKey.values:type_name -> s4ql.v1.Value
+	21, // 26: s4ql.v1.Value.null:type_name -> s4ql.v1.Null
+	23, // 27: s4ql.v1.Annotation.statement:type_name -> s4ql.v1.Statement
+	28, // [28:28] is the sub-list for method output_type
+	28, // [28:28] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_s4ql_v1_commit_proto_init() }
@@ -3362,19 +3527,19 @@ func file_s4ql_v1_commit_proto_init() {
 		(*change_CreateIndex)(nil),
 		(*change_DropIndex)(nil),
 	}
-	file_s4ql_v1_commit_proto_msgTypes[5].OneofWrappers = []any{
+	file_s4ql_v1_commit_proto_msgTypes[6].OneofWrappers = []any{
 		(*expression_Literal)(nil),
 		(*expression_Operation)(nil),
 		(*expression_Call)(nil),
 	}
-	file_s4ql_v1_commit_proto_msgTypes[16].OneofWrappers = []any{
+	file_s4ql_v1_commit_proto_msgTypes[17].OneofWrappers = []any{
 		(*value_Integer)(nil),
 		(*value_Real)(nil),
 		(*value_Text)(nil),
 		(*value_Blob)(nil),
 		(*value_Null)(nil),
 	}
-	file_s4ql_v1_commit_proto_msgTypes[18].OneofWrappers = []any{
+	file_s4ql_v1_commit_proto_msgTypes[19].OneofWrappers = []any{
 		(*annotation_Statement)(nil),
 	}
 	type x struct{}
@@ -3383,7 +3548,7 @@ func file_s4ql_v1_commit_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_s4ql_v1_commit_proto_rawDesc), len(file_s4ql_v1_commit_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   20,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

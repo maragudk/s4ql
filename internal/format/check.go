@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -290,8 +291,9 @@ func checkChange(c *s4qlpb.Change) error {
 	}
 }
 
-// checkCreateTable has a name, at least one column, columns with names and types, and a primary key
-// of distinct positions in its columns, none of which takes NULL.
+// checkCreateTable has a name, at least one column, columns with names and types, a primary key of
+// distinct positions in its columns, none of which takes NULL, and constraints of uniqueness as
+// [checkUnique] says.
 func checkCreateTable(ct *s4qlpb.CreateTable) error {
 	if err := checkIdentifier(ct.GetTable()); err != nil {
 		return in(err, "table")
@@ -338,6 +340,49 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 		if columns[position].GetNullable() {
 			return inElement(refuse(ErrMalformed, "is column %v, which takes NULL", position), "primary_key", i)
 		}
+	}
+	return checkUnique(ct)
+}
+
+// checkUnique constraints of the create table ct, whose columns and primary key are checked: each has
+// distinct positions in the columns, at least one, and none has the positions of the primary key or of
+// a constraint before it in the same order; and as many as the table has, or fewer, come before the
+// primary key, but all of them where the key is one column of the type INTEGER.
+func checkUnique(ct *s4qlpb.CreateTable) error {
+	sets := [][]uint32{ct.GetPrimaryKey()}
+	for i, u := range ct.GetUnique() {
+		columns := u.GetColumns()
+		if len(columns) == 0 {
+			return inElement(refuse(ErrMalformed, "has no columns"), "unique", i)
+		}
+		seen := make(map[uint32]bool, len(columns))
+		for j, position := range columns {
+			switch {
+			case position >= uint32(len(ct.GetColumns())):
+				return inElement(inElement(refuse(ErrMalformed, "is column %v of %v", position, len(ct.GetColumns())), "columns", j), "unique", i)
+			case seen[position]:
+				return inElement(inElement(refuse(ErrMalformed, "lists column %v twice", position), "columns", j), "unique", i)
+			}
+			seen[position] = true
+		}
+		for j, set := range sets {
+			switch {
+			case !slices.Equal(set, columns):
+			case j == 0:
+				return inElement(refuse(ErrMalformed, "has the columns of the primary key"), "unique", i)
+			default:
+				return inElement(refuse(ErrMalformed, "has the columns of constraint %v", j-1), "unique", i)
+			}
+		}
+		sets = append(sets, columns)
+	}
+	before, n := ct.GetUniqueBeforePrimaryKey(), uint32(len(ct.GetUnique()))
+	if before > n {
+		return in(refuse(ErrMalformed, "is %v of %v", before, n), "unique_before_primary_key")
+	}
+	key := ct.GetPrimaryKey()
+	if len(key) == 1 && ct.GetColumns()[key[0]].GetType() == s4qlpb.Type_TYPE_INTEGER && before != n {
+		return in(refuse(ErrMalformed, "is %v of %v for a primary key of one INTEGER column", before, n), "unique_before_primary_key")
 	}
 	return nil
 }

@@ -90,6 +90,26 @@ message CreateTable {
   // The primary-key columns, in key order, as positions in `columns`,
   // starting at 0.
   repeated uint32 primary_key = 3;
+  // The constraints of uniqueness of the table beside its primary key, in the
+  // order of the text. A reader refuses one whose columns are those of the
+  // primary key, or of a constraint before it, in the same order: SQLite makes
+  // no index of its own for it.
+  repeated UniqueConstraint unique = 4;
+  // How many of `unique`, from the first, SQLite makes the index of before
+  // that of the primary key, and 0 without the field: those that the text
+  // declares before it, or all of them where the primary key is one column of
+  // the type INTEGER, whose index comes last. Where a row breaks several
+  // constraints, the last made gives the error, so this decides which one.
+  uint32 unique_before_primary_key = 5;
+}
+
+// One constraint of uniqueness of a table: no two rows have the same values
+// in all of its columns, where a row with NULL in one of them has the same
+// values as no other row.
+message UniqueConstraint {
+  // The columns, in the order of the constraint, as positions in the columns
+  // of the table, starting at 0: at least one, and none twice.
+  repeated uint32 columns = 1;
 }
 
 // One column of a table.
@@ -397,8 +417,8 @@ message DropTable {
 // definition of the index and none of its entries: replay builds the index
 // from the rows of the table, and keeps it up to date from then on.
 //
-// An index is not unique. The indexes of a table are in the order in which
-// their CreateIndex changes were applied.
+// The indexes of a table are in the order in which their CreateIndex changes
+// were applied, after those of the constraints of its CreateTable.
 message CreateIndex {
   // The name of the index. No table and no other index has it.
   string index = 1;
@@ -407,6 +427,10 @@ message CreateIndex {
   // The columns of the index, in the order of the index: at least one, and
   // none twice.
   repeated IndexColumn columns = 3;
+  // Whether the index is unique: no two rows of the table have the same values
+  // in all of its columns, where a row with NULL in one of them has the same
+  // values as no other row. An index without it is not unique.
+  bool unique = 4;
 }
 
 // One column of an index.
@@ -433,6 +457,14 @@ message DropIndex {
 // An UpsertRows is a batch that is small enough to hold in memory. A commit
 // that upserts many rows into one table writes several batches, and rows
 // with different columns go into different batches.
+//
+// A writer writes the rows that a commit deletes from a table before those
+// that it upserts into it, since a new row can have the unique values of a
+// deleted one. A batch for a table with a constraint of uniqueness or a unique
+// index lists every column. Its rows can pass through a state in which two
+// have the same unique values, as where two rows exchange theirs, and the last
+// row of the commit leaves none: replay takes the row that is in the way out,
+// and a later row of the commit writes it again.
 message UpsertRows {
   // The name of the table.
   string table = 1;

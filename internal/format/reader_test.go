@@ -359,7 +359,7 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse a change with a known kind and a field it does not know as newer", b: changeRecord(withUnknown(dropTable("t"), 8, protowire.VarintType))},
 		{name: "should refuse a field it does not know in create index as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := createIndex("i", "t", ascending(0))
-			withUnknown(c.GetCreateIndex(), 4, protowire.VarintType)
+			withUnknown(c.GetCreateIndex(), 5, protowire.VarintType)
 			return c
 		}())},
 		{name: "should refuse a field it does not know in a column of an index as newer", b: changeRecord(func() *s4qlpb.Change {
@@ -374,7 +374,12 @@ func TestCommitReader(t *testing.T) {
 		}())},
 		{name: "should refuse a field it does not know in create table as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := createTable("t", []string{"a"}, []uint32{0})
-			withUnknown(c.GetCreateTable(), 4, protowire.VarintType)
+			withUnknown(c.GetCreateTable(), 6, protowire.VarintType)
+			return c
+		}())},
+		{name: "should refuse a field it does not know in a constraint of uniqueness as newer", b: changeRecord(func() *s4qlpb.Change {
+			c := unique(createTable("t", []string{"a", "b"}, []uint32{0}), 0, []uint32{1})
+			withUnknown(c.GetCreateTable().GetUnique()[0], 2, protowire.VarintType)
 			return c
 		}())},
 		{name: "should refuse a field it does not know in a column as newer", b: changeRecord(func() *s4qlpb.Change {
@@ -546,6 +551,13 @@ func TestCommitReader(t *testing.T) {
 			c.GetCreateTable().GetColumns()[1].SetNullable(true)
 			return c
 		}()), why: "primary_key[1] is column 1, which takes NULL"},
+		{name: "should refuse a constraint of uniqueness without columns", b: changeRecord(unique(createTable("t", []string{"a", "b"}, []uint32{0}), 0, []uint32{1}, nil)), why: "unique[1] has no columns"},
+		{name: "should refuse a constraint of uniqueness that points outside the columns", b: changeRecord(unique(createTable("t", []string{"a", "b"}, []uint32{0}), 0, []uint32{1, 2})), why: "unique[0].columns[1] is column 2 of 2"},
+		{name: "should refuse a constraint of uniqueness that lists a column twice", b: changeRecord(unique(createTable("t", []string{"a", "b"}, []uint32{0}), 0, []uint32{1, 0, 1})), why: "unique[0].columns[2] lists column 1 twice"},
+		{name: "should refuse a constraint of uniqueness of the primary key", b: changeRecord(unique(createTable("t", []string{"a", "b"}, []uint32{0, 1}), 0, []uint32{1, 0}, []uint32{0, 1})), why: "unique[1] has the columns of the primary key"},
+		{name: "should refuse a constraint of uniqueness that is there twice", b: changeRecord(unique(createTable("t", []string{"a", "b"}, []uint32{0}), 0, []uint32{1, 0}, []uint32{1}, []uint32{1, 0})), why: "unique[2] has the columns of constraint 0"},
+		{name: "should refuse more constraints before the primary key than there are", b: changeRecord(unique(createTable("t", []string{"a", "b"}, []uint32{0}), 2, []uint32{1})), why: "unique_before_primary_key is 2 of 1"},
+		{name: "should refuse a constraint after a primary key of one INTEGER column", b: changeRecord(unique(createTypedTable("t", []string{"a", "b"}, []s4qlpb.Type{s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_INT}, []uint32{0}), 0, []uint32{1})), why: "unique_before_primary_key is 0 of 1 for a primary key of one INTEGER column"},
 		{name: "should refuse a default without a kind", b: changeRecord(withDefault(createTable("t", []string{"a", "b"}, []uint32{0}), 1, &s4qlpb.Value{})), why: "columns[1].default.literal has no kind"},
 		{name: "should refuse a default that is a real for a column of type INT", b: changeRecord(withDefault(createTable("t", []string{"a", "b"}, []uint32{0}), 1, realValue(1))), why: "columns[1].default.literal is a value of kind real, which a column of type TYPE_INT does not hold"},
 		{name: "should refuse a default that is text for a column of type INTEGER", b: changeRecord(withDefault(createTypedTable("t", []string{"a"}, []s4qlpb.Type{s4qlpb.Type_TYPE_INTEGER}, []uint32{0}), 0, text("1"))), why: "columns[0].default.literal is a value of kind text, which a column of type TYPE_INTEGER does not hold"},
@@ -990,6 +1002,26 @@ func createTypedTable(table string, columns []string, types []s4qlpb.Type, prima
 	return s4qlpb.Change_builder{CreateTable: s4qlpb.CreateTable_builder{Table: &table, Columns: cs, PrimaryKey: primaryKey}.Build()}.Build()
 }
 
+// unique gives the create table c the constraints of uniqueness of the columns of sets, of which the
+// first before come before the primary key, and returns c.
+func unique(c *s4qlpb.Change, before int, sets ...[]uint32) *s4qlpb.Change {
+	var constraints []*s4qlpb.UniqueConstraint
+	for _, columns := range sets {
+		constraints = append(constraints, s4qlpb.UniqueConstraint_builder{Columns: columns}.Build())
+	}
+	c.GetCreateTable().SetUnique(constraints)
+	if before > 0 {
+		c.GetCreateTable().SetUniqueBeforePrimaryKey(uint32(before))
+	}
+	return c
+}
+
+// uniqueIndex makes the create index c one of a unique index, and returns c.
+func uniqueIndex(c *s4qlpb.Change) *s4qlpb.Change {
+	c.GetCreateIndex().SetUnique(true)
+	return c
+}
+
 // nullable makes the columns at the given positions of the create table c take NULL, and returns c.
 func nullable(c *s4qlpb.Change, positions ...int) *s4qlpb.Change {
 	for _, position := range positions {
@@ -1327,7 +1359,43 @@ func commitSamples() []commitSample {
 				{annotation: statement("insert into every (c) values (?)")},
 			},
 		},
+		{
+			file:       "commit-v0-unique.bin",
+			parent:     format.Name(sha256.Sum256([]byte("commit-v0-all.bin"))),
+			commitTime: time.Date(2026, 12, 24, 9, 32, 0, 0, time.UTC),
+			random:     format.Random{0x21, 0xc7, 0x0b, 0x94, 0x5e, 0xf8, 0x36, 0x6a, 0xd1, 0x02, 0xbd, 0x47, 0x8e, 0x19, 0xa3, 0x70},
+			write: func(w *format.CommitWriter) error {
+				return errors.Join(
+					w.CreateTable(uniqueTable().GetCreateTable()),
+					w.CreateTable(uniqueInteger().GetCreateTable()),
+					w.DeleteRow("kv", []*s4qlpb.Value{text("ü"), integer(-7)}),
+					w.UpsertRow("kv", []uint32{0, 1, 2}, []*s4qlpb.Value{integer(8), text("ü"), realValue(2.5)}),
+					w.CreateIndex(uniqueIndex(createIndex("kv_c", "kv", descending(2))).GetCreateIndex()),
+					w.Annotate(statement("create unique index kv_c on kv (c desc)")),
+				)
+			},
+			want: []item{
+				{change: uniqueTable()},
+				{change: uniqueInteger()},
+				{change: deleteRows("kv", []*s4qlpb.Value{text("ü"), integer(-7)})},
+				{change: upsertRows("kv", []uint32{0, 1, 2}, []*s4qlpb.Value{integer(8), text("ü"), realValue(2.5)})},
+				{change: uniqueIndex(createIndex("kv_c", "kv", descending(2)))},
+				{annotation: statement("create unique index kv_c on kv (c desc)")},
+			},
+		},
 	}
+}
+
+// uniqueTable is the create table of a table with constraints of uniqueness on both sides of its
+// primary key, of one column and of two, one of them of the columns of the key in another order.
+func uniqueTable() *s4qlpb.Change {
+	return unique(nullable(createTable("users", []string{"org", "id", "email"}, []uint32{0, 1}), 2), 1, []uint32{2}, []uint32{1, 0}, []uint32{0, 2})
+}
+
+// uniqueInteger is the create table of a table whose primary key is one INTEGER column, which comes
+// after every constraint of uniqueness.
+func uniqueInteger() *s4qlpb.Change {
+	return unique(createTypedTable("n", []string{"id", "u"}, []s4qlpb.Type{s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT}, []uint32{0}), 1, []uint32{1})
 }
 
 // everyDefault is [everyType] with a default for each column but the last, of its type, and one
