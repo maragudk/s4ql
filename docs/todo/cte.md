@@ -5,7 +5,7 @@
 A CTE and a subquery alone in `from` are [built](#a-cte-or-a-subquery-alone-in-from-2026-12-23). **The order of the rest,** decided by the lead from the research:
 
 1. [`coalesce` and `case`](expressions.md#case-coalesce-ifnull-nullif-and-iif), built on 2026-12-23. A `left join` to a grouped CTE needs `coalesce`, since a missing group gives NULL.
-2. A CTE as a join's first table, after joins of three or more tables have landed.
+2. A CTE as a join's first table.
 3. A CTE as a later table of a join, or used twice. This needs a spool with a lookup, and is the open case of an inner table without a key in [joins.md](joins.md).
 
 A statement that joins two CTEs of one `with` comes with the last two steps. Markus on 2026-12-23: "Add multiple CTEs to the list?"
@@ -19,12 +19,13 @@ A statement that joins two CTEs of one `with` comes with the last two steps. Mar
 ### Decisions
 
 - **A plain body is merged, and every other one is streamed.** A condition around a merged body can then find its rows by a key, and a streamed body stores nothing of its own.
+- **A plain body can be a join of up to eight tables, and is merged too.** The conditions of the `on` of its inner joins then come after those of its `where` and before those of the `select` around it, and a left join keeps its `on`. So `select v from (select t.k, w.v from t join u on u.t = t.k left join w on w.k = u.k) as x where k = 1` finds its row of `t` by the key. An `on` that names a later table is refused in a body as elsewhere. A join with an aggregate, `group by`, `distinct`, or `limit` is streamed, and no condition around it goes into it.
 - **A `limit` around a body requires an `order by` on what tells the body's rows apart.** The rows have no primary key, so the engine derives one from the body: the primary keys of its tables, its grouping terms, or the list of its `distinct`. The body's own `order by` does not count, since rows that tie in it have no order. The refusal names the columns that the `order by` lacks, and says when the body must list them first.
 - **`randomblob` in a body is refused.** SQLite computes such a column once, or again each time the `select` around it names the column, as its planner chooses. So one column of one row can show two values. A streamed body would give each value once, but not always SQLite's answer.
 - **`order by` without `limit` in a body is refused,** since SQLite keeps that order only sometimes.
 - **A CTE that nothing reads is parsed and its arguments are measured,** but its names are not looked up, as in SQLite. A form in it that s4ql does not support is refused, with the advice to leave out the CTE.
 - **The event says how each body ran.** `statement.bodies` has `merged` or `streamed` for each, the innermost first; `statement.bodies.rows` has the rows that the streamed ones gave, and `statement.bodies.direction` the directions drawn for them. The attributes of the table and its access are those of the innermost `select`. A body has no span of its own.
-- **The profile `cte` has slot 28 of `stmttest.Slots`.** `Profiles` lists only the slots that are filled, so the shard of `cte` is 28/28 while slot 25 is empty.
+- **The profile `cte` has slot 28 of `stmttest.Slots`.** `Profiles` lists only the slots that are filled, so the shard of `cte` is 29 of 30.
 - **A body column can have values of several types,** such as `coalesce(i, 1.5)`, which no column of a table has. The engine gives it a type of its own (`expr.ColumnNumber` and `expr.ColumnMixed`), and refuses to compare, sort, or group by it, as for the expression itself, whether the body is merged or streamed.
 - **An `or` of a body stays one condition** when the body is merged, so `where (a or b) and c` keeps its parentheses. `or`, `case` and its functions, and `count(distinct x)` run in a body and around one, and change nothing about which bodies are merged.
 - **The text for `with` in `stmttest.InsertRefused` is now `with w as (select 1) insert ...`,** since a CTE before a `select` runs. This text alone moved the digest of the profile `inserts`.

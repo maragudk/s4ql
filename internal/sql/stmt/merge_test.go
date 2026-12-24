@@ -103,7 +103,7 @@ func TestSelect_Merge(t *testing.T) {
 			}
 			is.Equal(t, "abcd", tables, join)
 			compared := map[string]string{}
-			for _, c := range slices.Concat(twice.Where, twice.Join.On) {
+			for _, c := range slices.Concat(twice.Where, twice.On()) {
 				if k := c.Value.Subquery; k > 0 {
 					compared[twice.Subqueries[k-1].Table.Value] = c.Column.Qualifier + "." + c.Column.Value
 				}

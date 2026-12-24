@@ -168,7 +168,7 @@ type Delete struct {
 // NULL without a row, or an error at its second row. A subquery reads the state that
 // the statement reads, once, before the statement gives or changes any row.
 type Query struct {
-	Joined     bool // The outer scan has an inner lookup.
+	Joins      int // How many tables the query joins to the first.
 	Root       Node
 	Subqueries []*Query
 
@@ -182,7 +182,7 @@ type Query struct {
 	WithError *sqlerr.Error
 }
 
-// Scan reads one table and, with Inner, looks up the second table for each row.
+// Scan reads one table and, with Inner, looks up the next table for each row.
 // Left is set on the inner scan of a left join, and On then holds the conditions
 // of its ON, which decide which rows match. ON of an inner join filters as WHERE
 // does, so its conditions are in the [Filter] above, after those of WHERE.
@@ -296,10 +296,12 @@ type Condition struct {
 	// operator.
 	List       []Expr
 	ValueFirst bool
-	// On reports whether the condition is one of ON, for the messages that name its clause.
-	On bool
+	// On reports whether the condition is one of ON, for the messages that name its clause, and Join is
+	// the number of its join then, from 1.
+	On   bool
+	Join int
 	// Sides of [stmt.OpOr], in the order of the text, each the conditions that AND joins there. The
-	// condition has nothing else then but On, which its sides have too. Nil for every other operator.
+	// condition has nothing else then but On and Join, which its sides have too. Nil for every other operator.
 	Sides [][]Condition
 }
 
@@ -322,12 +324,12 @@ func leaves(conditions []Condition) []Condition {
 	return ls
 }
 
-// setOn marks the conditions, and those of their sides, as conditions of ON.
-func setOn(conditions []Condition) {
+// setOn marks the conditions, and those of their sides, as conditions of the ON of the join of the number.
+func setOn(conditions []Condition, join int) {
 	for i := range conditions {
-		conditions[i].On = true
+		conditions[i].On, conditions[i].Join = true, join
 		for _, side := range conditions[i].Sides {
-			setOn(side)
+			setOn(side, join)
 		}
 	}
 }
@@ -361,7 +363,7 @@ type Project struct {
 	Star    bool
 	Columns []stmt.Name
 	Results []ResultColumn
-	// Stars holds the offsets of the stars of a join, as [stmt.Join] has them.
+	// Stars holds the offsets of the stars of a join, as [stmt.Select] has them.
 	Stars      []int
 	Distinct   bool
 	DistinctAt int
@@ -526,7 +528,7 @@ func NewPlan(s stmt.Statement) Plan {
 // selectOf is the plan of the select s, with its subqueries and its body.
 func selectOf(s *stmt.Select) *Query {
 	q := queryOf(s)
-	q.Joined = s.Join.On != nil
+	q.Joins = len(s.Joins)
 	q.Subqueries = subqueriesOf(s.Subqueries)
 	if s.Body != nil {
 		q.Body, q.Select = bodyOf(s), s
@@ -544,12 +546,14 @@ func queryOf(s *stmt.Select) *Query {
 		scan := &Scan{Table: s.Table, Alias: s.Alias, Qualified: s.Qualified}
 		source = scan
 		conditions := conditionsOf(s.Where)
-		if j := s.Join; j.On != nil {
-			scan.Inner = &Scan{Table: j.Table, Alias: j.Alias}
+		last := scan
+		for n, j := range s.Joins {
+			last.Inner = &Scan{Table: j.Table, Alias: j.Alias}
+			last = last.Inner
 			on := conditionsOf(j.On)
-			setOn(on)
+			setOn(on, n+1)
 			if j.Left {
-				scan.Inner.Left, scan.Inner.On = true, on
+				last.Left, last.On = true, on
 			} else {
 				// SQLite appends inner-join constraints to WHERE.
 				conditions = append(conditions, on...)
@@ -577,7 +581,7 @@ func queryOf(s *stmt.Select) *Query {
 		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
 	}
 	if s.Results != nil {
-		p := &Project{Source: source, Stars: s.Join.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
+		p := &Project{Source: source, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 		for _, r := range s.Results {
 			c := ResultColumn{Star: r.Star, StarTable: r.StarTable, Column: r.Column, Alias: r.Alias, Text: r.Text}
 			if !r.Star && r.Column == (stmt.Name{}) {
@@ -587,7 +591,7 @@ func queryOf(s *stmt.Select) *Query {
 		}
 		return &Query{Root: p}
 	}
-	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Join.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}}
+	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}}
 }
 
 // aggregate of the query, or nil for a plain select, and the number

@@ -56,7 +56,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [randomness.md](todo/randomness.md): the piece of work randomness, `randomblob` with the host's random bytes, computed anew for each row and each call.
 - [in-list.md](todo/in-list.md): the piece of work IN of a list, `x in (a, b, ...)` and `x not in (...)` in a `where` and as a value.
 - [aggregates.md](todo/aggregates.md): the piece of work aggregates, `count`, `min`, `max`, `sum`, and `avg`, and then `group by` with `having`.
-- [joins.md](todo/joins.md) covers inner and left joins of two tables, the order of the loops, and the index required for the inner lookup.
+- [joins.md](todo/joins.md) covers inner and left joins of two to eight tables, the order of the loops, and the index required for the inner lookup.
 - [agent-skill.md](todo/agent-skill.md): an agent skill for s4ql's dialect, the forms it supports and the rewrites of those it refuses, agreed and not built.
 - [or.md](todo/or.md): the piece of work `or`, `or` and parentheses around conditions in `where`, `on`, and `having`, a filter that serves no access.
 - [distinct.md](todo/distinct.md): the piece of work `select distinct`, its refusals with their rewrites, its known differences from SQLite, and `count(distinct x)`.

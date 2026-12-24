@@ -33,11 +33,12 @@ func planJoin(t *testing.T, src string, forced *stmttest.Access, query stmttest.
 			Indexes: []stmttest.TableIndex{{Name: index, Columns: []stmttest.IndexKeyColumn{{Position: 1}}}},
 		}
 	}
-	sel, inner := s.(*stmt.Select), stmttest.JoinTable{}
-	if sel.Join.Table.Raw != "" {
-		inner = table("b_g")
+	sel := s.(*stmt.Select)
+	tables := []stmttest.JoinTable{table(sel.Table.Value + "_g")}
+	for _, j := range sel.Joins {
+		tables = append(tables, table(j.Table.Value+"_g"))
 	}
-	m, err := stmttest.PlanJoin(sel, args, table("a_g"), inner, forced, query)
+	m, err := stmttest.PlanJoin(sel, args, tables, forced, query)
 	is.NotError(t, err)
 	return m
 }
@@ -59,7 +60,7 @@ func TestJoinModel_Outcome_having(t *testing.T) {
 		{"should test HAVING on a term of the groups after the conditions of the join", 2, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := planJoin(t, src, nil, joinQuery(t), test.above).Outcome([2]bool{})
+			got, err := planJoin(t, src, nil, joinQuery(t), test.above).Outcome(make([]bool, 2))
 			is.NotError(t, err)
 			is.Equal(t, test.want, got.Err)
 		})
@@ -70,23 +71,23 @@ func TestJoinModel_Outcome(t *testing.T) {
 	const drawn, sorted = "1,1 1,2 2,null 3,null 4,1 4,2", " order by b.h desc, a.k, b.k"
 	tests := []struct {
 		name, src string
-		backward  [2]bool
+		backward  []bool
 		rows, err string
 	}{
 		{name: "should give the pairs of a left join and a row of NULLs for each row without one", src: "select a.k, b.k from a left join b on b.g = a.g", rows: drawn},
-		{name: "should turn the outer loop alone", src: "select a.k, b.k from a left join b on b.g = a.g", backward: [2]bool{true, false}, rows: "4,1 4,2 3,null 2,null 1,1 1,2"},
-		{name: "should turn the inner loop alone", src: "select a.k, b.k from a left join b on b.g = a.g", backward: [2]bool{false, true}, rows: "1,2 1,1 2,null 3,null 4,2 4,1"},
+		{name: "should turn the outer loop alone", src: "select a.k, b.k from a left join b on b.g = a.g", backward: []bool{true, false}, rows: "4,1 4,2 3,null 2,null 1,1 1,2"},
+		{name: "should turn the inner loop alone", src: "select a.k, b.k from a left join b on b.g = a.g", backward: []bool{false, true}, rows: "1,2 1,1 2,null 3,null 4,2 4,1"},
 		{name: "should give the one row of an aggregate with HAVING over no pair", src: "select count(*) from a join b on b.k = a.k where b.k > 99 having count(*) = 0", rows: "0"},
 		{name: "should give the pairs alone of an inner join", src: "select a.k, b.k from a join b on b.g = a.g", rows: "1,1 1,2 4,1 4,2"},
-		{name: "should keep the order of the loops where the terms of ORDER BY tie", src: "select a.k, b.k from a join b on b.g = a.g order by a.g", backward: [2]bool{true, true}, rows: "4,2 4,1 1,2 1,1"},
-		{name: "should not turn a delivered order", src: "select a.k, b.k from a join b on b.k = a.k order by a.k", backward: [2]bool{true, true}, rows: "1,1 2,2 3,3 4,4"},
+		{name: "should keep the order of the loops where the terms of ORDER BY tie", src: "select a.k, b.k from a join b on b.g = a.g order by a.g", backward: []bool{true, true}, rows: "4,2 4,1 1,2 1,1"},
+		{name: "should not turn a delivered order", src: "select a.k, b.k from a join b on b.k = a.k order by a.k", backward: []bool{true, true}, rows: "1,1 2,2 3,3 4,4"},
 		{name: "should test ON for each row of an outer table beside an empty lookup", src: "select a.k, b.k from a join b on 6 / a.h > 0 and b.k = 99", err: stmttest.JoinDivision},
-		{name: "should give the pairs before an error of ON", src: "select a.k, b.k from a left join b on b.g = a.g and 6 / b.h > 0", backward: [2]bool{false, true}, rows: "1,2", err: stmttest.JoinDivision},
+		{name: "should give the pairs before an error of ON", src: "select a.k, b.k from a left join b on b.g = a.g and 6 / b.h > 0", backward: []bool{false, true}, rows: "1,2", err: stmttest.JoinDivision},
 		{name: "should guard WHERE of a left join by ON", src: "select a.k, b.k from a left join b on b.g = a.g and b.h > 0 where 6 / b.h > 0", rows: "1,2 4,2"},
 		{name: "should not guard WHERE of an inner join by ON", src: "select a.k, b.k from a join b on b.g = a.g and b.h > 0 where 6 / b.h > 0", err: stmttest.JoinDivision},
 		{name: "should give rows of NULLs under a false constant of ON", src: "select a.k, b.k from a left join b on b.g = a.g and 1 = 0", rows: "1,null 2,null 3,null 4,null"},
 		{name: "should give no row under a false constant of WHERE", src: "select a.k, b.k from a left join b on b.g = a.g where 1 = 0"},
-		{name: "should keep the order of the loops under the alias of a value", src: "select a.k, 7 as n from a join b on b.g = a.g order by n", backward: [2]bool{true, false}, rows: "4,7 4,7 1,7 1,7"},
+		{name: "should keep the order of the loops under the alias of a value", src: "select a.k, 7 as n from a join b on b.g = a.g order by n", backward: []bool{true, false}, rows: "4,7 4,7 1,7 1,7"},
 		{name: "should compute the select list of every pair before a sort gives a row", src: "select a.k, 6 / b.h from a join b on b.g = a.g" + sorted, err: stmttest.JoinDivision},
 	}
 	for _, test := range tests {
@@ -100,20 +101,20 @@ func TestJoinModel_Outcome(t *testing.T) {
 
 	t.Run("should name the operator that fails and its place", func(t *testing.T) {
 		src := "select a.k from a left join b on b.g = a.g and b.h + 9223372036854775807 > 0 where b.h * 9223372036854775807 > 0"
-		got, err := planJoin(t, src, nil, joinQuery(t)).Outcome([2]bool{false, true})
+		got, err := planJoin(t, src, nil, joinQuery(t)).Outcome([]bool{false, true})
 		is.NotError(t, err)
 		is.Equal(t, fmt.Sprintf("s4ql: integer overflow in + (at offset %v)", strings.Index(src, "b.h + ")), got.Err)
 	})
 
 	t.Run("should give the error of a subquery of two rows", func(t *testing.T) {
 		src := "select a.k from a join b on b.k = a.k where a.k = (select k from b)"
-		got, err := planJoin(t, src, nil, joinQuery(t)).Outcome([2]bool{})
+		got, err := planJoin(t, src, nil, joinQuery(t)).Outcome([]bool{})
 		is.NotError(t, err)
 		is.Equal(t, fmt.Sprintf("%v (at offset %v)", stmttest.JoinTwoRows, strings.Index(src, "(select")), got.Err)
 	})
 
 	t.Run("should not compute a constant of HAVING for LIMIT 0", func(t *testing.T) {
-		got, err := planJoin(t, "select a.k, count(*) from a join b on b.k = a.k group by a.k having 1 / ? = 1 order by a.k limit 0", nil, joinQuery(t), int64(0)).Outcome([2]bool{})
+		got, err := planJoin(t, "select a.k, count(*) from a join b on b.k = a.k group by a.k having 1 / ? = 1 order by a.k limit 0", nil, joinQuery(t), int64(0)).Outcome([]bool{})
 		is.NotError(t, err)
 		is.Equal(t, "", got.Err)
 	})
@@ -160,7 +161,7 @@ func TestPlanJoin(t *testing.T) {
 			got := m.Outer
 			got.Pins = nil
 			is.Equal(t, stmttest.Quote(accessText(test.access)), stmttest.Quote(accessText(got)))
-			outcome, err := m.Outcome([2]bool{})
+			outcome, err := m.Outcome([]bool{})
 			is.NotError(t, err)
 			is.Equal(t, test.err, kindOfError(outcome.Err))
 		})
@@ -194,7 +195,7 @@ func TestPlanJoin_holds(t *testing.T) {
 			is.NotError(t, err)
 			table := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}, {Name: "h", Type: "INT"}}}
 			query := joinQuery(t, "create table c (k int primary key, r real, b blob) strict, without rowid", "insert into c values (1, 0.5, x'01')")
-			_, err = stmttest.PlanJoin(s.(*stmt.Select), nil, table, table, nil, query)
+			_, err = stmttest.PlanJoin(s.(*stmt.Select), nil, []stmttest.JoinTable{table, table}, nil, query)
 			is.Equal(t, test.holds, err == nil, fmt.Sprint(err))
 		})
 	}
@@ -280,13 +281,140 @@ func TestJoinModel_Judge(t *testing.T) {
 		} {
 			var kinds []string
 			m := planJoin(t, src, nil, joinQuery(t))
-			got, err := m.Outcome([2]bool{})
+			got, err := m.Outcome([]bool{})
 			is.NotError(t, err)
 			failure, err := m.Judge(got, func(kind string) { kinds = append(kinds, kind) })
 			is.NotError(t, err)
 			is.Equal(t, "", failure)
 			is.True(t, slices.Contains(kinds, want), src)
 			is.True(t, !slices.Contains(kinds, "row of NULLs that WHERE keeps"), src)
+		}
+	})
+}
+
+// TestJoinModel_chains has joins of three tables, whose rows SQLite gives for the statement as it is
+// written too.
+func TestJoinModel_chains(t *testing.T) {
+	const total = " order by a.k, b.k, c.k"
+	for _, src := range []string{
+		"select a.k, b.k, c.k from a join b on b.g = a.g join a c on c.k = b.k",
+		"select a.k, b.k, c.k from a left join b on b.g = a.g left join a c on c.k = b.k",
+		"select a.k, b.k, c.k from a left join b on b.g = a.g join a c on c.g = a.g",
+		"select a.k, b.k, c.k from a left join b on b.g = a.g join a c on c.k = b.k",
+		"select a.k, b.k, c.k from a join b on b.g = a.g left join a c on c.k = b.k and a.h > 1",
+		"select a.k, b.k, c.k from a join b on b.g = a.g left join a c on c.k = b.k and b.h > 1",
+		"select a.k, b.k, c.k from a left join b on b.g = a.g join a c on c.k = a.k and b.h > 1",
+		"select a.k, b.k, c.k from a left join b on b.g = a.g left join a c on c.k = b.k where b.k is null",
+		"select a.k, b.k, c.k from a left join b on b.g = a.g left join a c on c.k = b.k where c.k is null and b.h >= 0",
+		"select a.k, b.k, c.k from a left join b on b.g = a.g left join a c on c.k = a.h and 1 = 0",
+		"select a.k, b.k, c.k from a join b on b.g = a.g join a c on c.k = a.h and null = 1",
+	} {
+		t.Run(src, func(t *testing.T) {
+			query := joinQuery(t)
+			want, err := query(src+total, nil)
+			is.NotError(t, err)
+			got, err := planJoin(t, src+total, nil, query).Outcome([]bool{})
+			is.NotError(t, err)
+			is.Equal(t, "", got.Err)
+			is.EqualSlice(t, want, got.Rows)
+			for i := range 8 {
+				drawn := []bool{i&1 > 0, i&2 > 0, i&4 > 0}
+				got, err := planJoin(t, src, nil, query).Outcome(drawn)
+				is.NotError(t, err)
+				var by []string
+				for j, key := range []string{"a.k", "b.k", "c.k"} {
+					by = append(by, key+map[bool]string{true: " desc"}[drawn[j]])
+				}
+				want, err := query(src+" order by "+strings.Join(by, ", "), nil)
+				is.NotError(t, err)
+				is.EqualSlice(t, want, got.Rows)
+			}
+		})
+	}
+
+	t.Run("should test each condition at the first loop that has its columns, WHERE before each ON", func(t *testing.T) {
+		const from = "select a.k from a join b on b.g = a.g join a c on c.k = b.k"
+		for _, tc := range []struct {
+			src  string
+			rows int
+			// at is the start of the division that fails, or "".
+			at string
+		}{
+			// The second row of a has h 0, and no row of b. The rows of the first one come before it.
+			{from + " and 6 / a.h > 0" + total, 2, "6 /"},
+			// The first row of b has h 0.
+			{from + " and 6 / b.h > 0" + total, 0, "6 /"},
+			{from + " and 6 / b.h > 0 where 5 / b.h > 0" + total, 0, "5 /"},
+			{from + " and 6 / b.h > 0 where b.h > 0" + total, 2, ""},
+			{from + " and b.h > 0 where 6 / b.h > 0" + total, 0, "6 /"},
+			{"select a.k from a join b on b.g = a.g and 6 / b.h > 0 join a c on c.k = b.k and b.h > 0" + total, 0, "6 /"},
+			{"select a.k from a join b on b.g = a.g and b.h > 0 join a c on c.k = b.k and 6 / b.h > 0" + total, 2, ""},
+			// The second row of a finds no pair, whose ON alone tests it.
+			{"select a.k from a join b on b.g = a.g left join a c on c.k = b.k and 6 / a.h > 0" + total, 4, ""},
+			{"select a.k from a join b on b.g = a.g left join a c on c.k = b.k and 6 / b.h > 0" + total, 0, "6 /"},
+		} {
+			got, err := planJoin(t, tc.src, nil, joinQuery(t)).Outcome([]bool{})
+			is.NotError(t, err)
+			want := ""
+			if tc.at != "" {
+				want = fmt.Sprintf("%v in / (at offset %v)", stmttest.JoinDivision, strings.Index(tc.src, tc.at))
+			}
+			is.Equal(t, want, got.Err, tc.src)
+			is.Equal(t, tc.rows, len(got.Rows), tc.src)
+		}
+	})
+
+	t.Run("should name what differs, and count what a chain reaches", func(t *testing.T) {
+		const src = "select a.k, b.k, c.k from a left join b on b.g = a.g left join a c on c.k = b.k"
+		m := planJoin(t, src, nil, joinQuery(t))
+		got, err := m.Outcome([]bool{})
+		is.NotError(t, err)
+		var kinds []string
+		failure, err := m.Judge(got, func(kind string) { kinds = append(kinds, kind) })
+		is.NotError(t, err)
+		is.Equal(t, "", failure)
+		for _, kind := range []string{"chain of 3 tables", "chain: left join after left join", "chain: a row of NULLs that left join gives NULLs again"} {
+			is.True(t, slices.Contains(kinds, kind), kind)
+		}
+		wrong := got
+		wrong.Rows = got.Rows[1:]
+		failure, err = m.Judge(wrong, nil)
+		is.NotError(t, err)
+		is.True(t, strings.HasPrefix(failure, "chain of joins in the drawn order without some rows: "), failure)
+	})
+
+	t.Run("should count what the rows of a chain reach, and not what a filter hides", func(t *testing.T) {
+		const met, several = "chain: a row of NULLs that a later join meets", "chain: several matches of one row of a table in the middle"
+		for _, tc := range []struct {
+			src, kind string
+			want      bool
+		}{
+			{"select a.k from a left join b on b.k = a.k and b.h > 99 join a c on c.k = a.k", met, true},
+			{"select a.k from a left join b on b.k = a.k and b.h > 99 join a c on c.k = a.k where b.k is not null", met, false},
+			{"select a.k from a left join b on b.k = a.k and b.h > 99 join a c on c.k = a.k and b.k is not null", met, false},
+			{"select a.k from a join b on b.k = a.k join a c on c.g = b.g", several, true},
+			// Each row of a finds the one row of b, which finds one row.
+			{"select a.k from a join b on b.k = 1 join a c on c.k = b.k", several, false},
+		} {
+			m := planJoin(t, tc.src, nil, joinQuery(t))
+			got, err := m.Outcome([]bool{})
+			is.NotError(t, err)
+			counted := false
+			failure, err := m.Judge(got, func(kind string) { counted = counted || kind == tc.kind })
+			is.NotError(t, err)
+			is.Equal(t, "", failure)
+			is.Equal(t, tc.want, counted, tc.src)
+		}
+	})
+
+	t.Run("should refuse an ON that names a later table", func(t *testing.T) {
+		for src, want := range map[string]string{
+			"select a.k from a join b on b.g = a.g and b.h = c.h join a c on c.k = a.k":      "ON that names c",
+			"select a.k from a left join b on b.g = a.g and b.h = c.h join a c on c.k = a.k": "ON of a left join that names c",
+			"select a.k from a join b on b.g = a.g join a c on c.h = a.k":                    "join without a lookup on a; ",
+		} {
+			got := planJoin(t, src, nil, joinQuery(t)).Refusal()
+			is.True(t, got != "" && strings.HasPrefix(want, got), got)
 		}
 	})
 }

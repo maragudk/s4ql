@@ -41,7 +41,7 @@ type bodySegment struct {
 	// sel is the select. Its table is that of the innermost, or none for one that reads the rows of the
 	// segment before it, or that has no FROM.
 	sel    *stmt.Select
-	tables [2]JoinTable
+	tables []JoinTable
 	// staged is the number of the columns of the rows of the segment before it, or -1.
 	staged int
 	// one is whether it reads one row at the most from the segment before it.
@@ -115,19 +115,19 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 		var from []bodyColumn
 		switch i {
 		case 0:
-			g := &bodySegment{sel: &stmt.Select{Table: s.Table, Alias: s.Alias, Join: s.Join}, staged: -1}
+			g := &bodySegment{sel: &stmt.Select{Table: s.Table, Alias: s.Alias, Joins: slices.Clone(s.Joins)}, tables: make([]JoinTable, 1), staged: -1}
 			if s.HasTable() {
 				g.tables[0] = table(s.Table)
 				if g.tables[0].Columns == nil {
 					return nil, errors.New("a table that SQLite does not have")
 				}
 			}
-			if s.Join.On != nil {
-				g.tables[1] = table(s.Join.Table)
-				if g.tables[1].Columns == nil {
+			for n, j := range s.Joins {
+				g.tables = append(g.tables, table(j.Table))
+				if g.tables[n+1].Columns == nil {
 					return nil, errors.New("a table that SQLite does not have")
 				}
-				g.sel.Join.On = nil
+				g.sel.Joins[n].On = nil
 			}
 			b.segments = append(b.segments, g)
 			from = g.columns()
@@ -148,7 +148,7 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			merged := mergesBody(levels[i-1], s, from)
 			b.merged = append(b.merged, merged)
 			if !merged {
-				g := &bodySegment{sel: &stmt.Select{}, staged: len(from), one: key == nil && !hidden}
+				g := &bodySegment{sel: &stmt.Select{}, tables: make([]JoinTable, 1), staged: len(from), one: key == nil && !hidden}
 				g.tables[0].Columns = []TableColumn{{Name: "seq", Type: "INT", PrimaryKey: true}}
 				from = slices.Clone(from)
 				for c := range from {
@@ -195,11 +195,7 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			key = nil
 			g := b.segments[0]
 			for c := range from {
-				side, position := 0, c
-				if n := len(g.tables[0].Columns); c >= n {
-					side, position = 1, c-n
-				}
-				if g.tables[side].Columns[position].PrimaryKey {
+				if side, position := g.place(c); g.tables[side].Columns[position].PrimaryKey {
 					key = append(key, c)
 				}
 			}
@@ -207,8 +203,8 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 		position := func(n stmt.Name) int { return columnAt(from, n) }
 		if g := b.segments[0]; i == 0 && g.joined() {
 			position = func(n stmt.Name) int {
-				side, at, _ := newJoinModel(s, g.tables[0], g.tables[1]).resolve(n)
-				return at + side*len(g.tables[0].Columns)
+				side, at, _ := newJoinModel(s, g.tables).resolve(n)
+				return g.width(side) + at
 			}
 		}
 		key, hidden = bodyKey(s, position, out, key, hidden)
@@ -216,10 +212,10 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	}
 	if g := b.segments[0]; g.joined() && b.refusal == "" {
 		if g.sel.Distinct {
-			if d, err := PlanDistinct(g.sel, args, g.tables[0], &g.tables[1], forced, query); err == nil && strings.Contains(d.refusal, refusedLookup) {
+			if d, err := PlanDistinct(g.sel, args, g.tables, forced, query); err == nil && strings.Contains(d.refusal, refusedLookup) {
 				b.refusal, b.refusedAt = d.refusal, -1
 			}
-		} else if m, err := PlanJoin(g.sel, args, g.tables[0], g.tables[1], forced, query); err == nil && !m.Lookup {
+		} else if m, err := PlanJoin(g.sel, args, g.tables, forced, query); err == nil && !m.Lookup {
 			b.refusal, b.refusedAt = m.Refusal(), -1
 		}
 	}
@@ -236,10 +232,10 @@ func columnAt(columns []bodyColumn, n stmt.Name) int {
 	return slices.IndexFunc(columns, func(c bodyColumn) bool { return asciiFold(c.name) == asciiFold(n.Value) })
 }
 
-// columns of the tables of the segment, those of the two tables of a join after each other.
+// columns of the tables of the segment, those of each table of a join after those of the ones before it.
 func (g *bodySegment) columns() []bodyColumn {
 	var columns []bodyColumn
-	m := newJoinModel(g.sel, g.tables[0], g.tables[1])
+	m := newJoinModel(g.sel, g.tables)
 	for side, t := range g.tables {
 		for _, c := range t.Columns {
 			qualifier := ""
@@ -252,7 +248,25 @@ func (g *bodySegment) columns() []bodyColumn {
 	return columns
 }
 
-func (g *bodySegment) joined() bool { return g.tables[1].Columns != nil }
+func (g *bodySegment) joined() bool { return len(g.tables) > 1 }
+
+// width is the number of the columns before those of the table at side.
+func (g *bodySegment) width(side int) int {
+	n := 0
+	for _, t := range g.tables[:side] {
+		n += len(t.Columns)
+	}
+	return n
+}
+
+// place of the column c of [bodySegment.columns]: its table, and its position there.
+func (g *bodySegment) place(c int) (side, position int) {
+	for c >= len(g.tables[side].Columns) {
+		c -= len(g.tables[side].Columns)
+		side++
+	}
+	return side, c
+}
 
 // bodyKey of the rows of the select s, where position gives the place of a column in its FROM, whose rows come apart by the columns of key, unless hidden: the
 // columns of its result out that tell its rows apart, or true if it shows too few.
@@ -355,9 +369,9 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 	lookup := func(n stmt.Name) int {
 		at := -1
 		if innermost && g.joined() {
-			side, position, err := newJoinModel(s, g.tables[0], g.tables[1]).resolve(n)
+			side, position, err := newJoinModel(s, g.tables).resolve(n)
 			if failed = errors.Join(failed, err); err == nil {
-				at = position + side*len(g.tables[0].Columns)
+				at = g.width(side) + position
 			}
 		} else {
 			at = columnAt(from, n)
@@ -432,14 +446,16 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 	sel := g.sel
 	if innermost {
 		sel.Where = conditions(s.Where)
-		sel.Join.On = conditions(s.Join.On)
-	} else {
-		at := &sel.Where
-		if g.joined() && !sel.Join.Left {
-			// Those of an inner join come after those of WHERE.
-			at = &sel.Join.On
+		for i, j := range s.Joins {
+			if j.Left {
+				sel.Joins[i].On = conditions(j.On)
+				continue
+			}
+			// Those of an inner join filter after those of WHERE, and before those of the selects around it.
+			sel.Where = append(sel.Where, conditions(j.On)...)
 		}
-		*at = append(*at, conditions(s.Where)...)
+	} else {
+		sel.Where = append(sel.Where, conditions(s.Where)...)
 		g.around += len(s.Where)
 	}
 	sel.Subqueries = append(sel.Subqueries, s.Subqueries...)
@@ -452,11 +468,11 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 		out = append(out, c)
 	}
 	star := func(table stmt.Name) {
-		names := newJoinModel(s, g.tables[0], g.tables[1]).names
+		names := newJoinModel(s, g.tables).names
 		for i := range from {
 			side := 0
-			if innermost && i >= len(g.tables[0].Columns) {
-				side = 1
+			if innermost {
+				side, _ = g.place(i)
 			}
 			if table.Raw == "" || !innermost || !g.joined() || asciiFold(table.Value) == names[side] {
 				column(i)
@@ -586,7 +602,7 @@ func (b *BodyModel) Refusal() string { return b.refusal }
 func (b *BodyModel) model(g *bodySegment) (*JoinModel, error) {
 	plain := *g.sel
 	plain.Distinct = false
-	m := newJoinModel(&plain, g.tables[0], g.tables[1])
+	m := newJoinModel(&plain, g.tables)
 	m.args, m.query, m.reals, m.ranks = b.args, b.query, true, true
 	m.forced = b.forced != nil && b.forced.Full || g.staged >= 0
 	if g.sel.Limited() {
@@ -638,9 +654,9 @@ func literalRows(columns []TableColumn, rows []string) (string, error) {
 	return "(select " + strings.Join(list, ", ") + " from (values " + strings.Join(literals, ", ") + ") order by column1 limit -1) as a", nil
 }
 
-// run the segment in the direction of backward, and with the inner loop of a join in that of inner, over
+// run the segment in the direction of backward, and with each loop of a join after the first in that of inner, over
 // the rows of before, or nil for one over a table.
-func (b *BodyModel) run(g *bodySegment, before *bodyRows, backward, inner bool) (*bodyRows, error) {
+func (b *BodyModel) run(g *bodySegment, before *bodyRows, backward bool, inner []bool) (*bodyRows, error) {
 	if g.joined() {
 		return b.runJoin(g, backward, inner)
 	}
@@ -1109,7 +1125,7 @@ func (b *BodyModel) distinct(g *bodySegment, from string, args []any, before *bo
 		// Any LIMIT holds the one row, and needs no ORDER BY.
 		sel.Limit = stmt.Term{}
 	}
-	d, err := PlanDistinct(&sel, b.args, g.tables[0], nil, forced, b.query)
+	d, err := PlanDistinct(&sel, b.args, g.tables, forced, b.query)
 	switch {
 	case err != nil:
 		return err
@@ -1153,10 +1169,10 @@ func (b *BodyModel) distinct(g *bodySegment, from string, args []any, before *bo
 }
 
 // runJoin runs the segment, whose innermost select is a join, as [JoinModel] and [DistinctModel] do.
-func (b *BodyModel) runJoin(g *bodySegment, backward, inner bool) (*bodyRows, error) {
+func (b *BodyModel) runJoin(g *bodySegment, backward bool, inner []bool) (*bodyRows, error) {
 	out := &bodyRows{unsure: true}
 	if g.sel.Distinct {
-		d, err := PlanDistinct(g.sel, b.args, g.tables[0], &g.tables[1], b.forced, b.query)
+		d, err := PlanDistinct(g.sel, b.args, g.tables, b.forced, b.query)
 		if err != nil {
 			return nil, err
 		}
@@ -1167,14 +1183,14 @@ func (b *BodyModel) runJoin(g *bodySegment, backward, inner bool) (*bodyRows, er
 		out.rows, out.err = o.Rows, o.Err
 		return out, err
 	}
-	m, err := PlanJoin(g.sel, b.args, g.tables[0], g.tables[1], b.forced, b.query)
+	m, err := PlanJoin(g.sel, b.args, g.tables, b.forced, b.query)
 	if err != nil {
 		return nil, err
 	}
 	if m.Refusal() != "" {
 		return nil, errors.New("a join that s4ql refuses: " + m.Refusal())
 	}
-	o, err := m.Outcome([2]bool{backward, inner})
+	o, err := m.Outcome(append([]bool{backward}, inner...))
 	out.rows, out.err = o.Rows, o.Err
 	return out, err
 }
@@ -1279,10 +1295,16 @@ func (b *BodyModel) Outcome(event map[string]string) (JoinOutcome, []*bodyRows, 
 	drawn := make([]string, len(b.segments))
 	copy(drawn, strings.Split(event["statement.bodies.direction"], ","))
 	drawn[len(drawn)-1] = event["statement.direction"]
+	inner := make([]bool, len(b.segments[0].tables)-1)
+	for i, d := range strings.Split(event["statement.join.direction"], ",") {
+		if i < len(inner) {
+			inner[i] = d == "backward"
+		}
+	}
 	var ran []*bodyRows
 	var before *bodyRows
 	for i, g := range b.segments {
-		out, err := b.run(g, before, drawn[i] == "backward", event["statement.join.direction"] == "backward")
+		out, err := b.run(g, before, drawn[i] == "backward", inner)
 		if err != nil {
 			return JoinOutcome{}, nil, err
 		}

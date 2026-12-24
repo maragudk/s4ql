@@ -78,8 +78,8 @@ func checkBodies(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Se
 				if x.Body == nil && x.Table.Raw != "" {
 					tables = append(tables, x.Table.Value)
 				}
-				if x.Join.Table.Raw != "" {
-					tables = append(tables, x.Join.Table.Value)
+				for _, j := range x.Joins {
+					tables = append(tables, j.Table.Value)
 				}
 			}
 			for i := range v.NumField() {

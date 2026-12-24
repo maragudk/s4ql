@@ -496,6 +496,28 @@ type bugs struct {
 	joinLimitFirst bool
 	// joinUncharged charges the rows of the spool of a join to no budget of the statement.
 	joinUncharged bool
+	// chainNullsSurvive gives a row of NULLs of a left join a row of NULLs again in an inner join after it that has no match.
+	chainNullsSurvive bool
+	// chainEarlierRow tests the pairs of a join after the first with the outer row before, and not with their own.
+	chainEarlierRow bool
+	// chainMiddleBackward reads each table between the first and the last of a chain against its direction.
+	chainMiddleBackward bool
+	// chainUnmatchedTwice gives a row of NULLs twice where the next left join has no match for it either.
+	chainUnmatchedTwice bool
+	// chainConditionLate tests the conditions that filter a table in the middle of a chain after the last join.
+	chainConditionLate bool
+	// chainProbeShifted takes the key of a lookup from the table right before it, and not from the earlier one that its ON names.
+	chainProbeShifted bool
+	// chainMatchShared takes a match of a left join for one of the left join after it.
+	chainMatchShared bool
+	// chainOnFilters makes a condition of the ON of a later left join filter the row of an earlier inner table that it names alone.
+	chainOnFilters bool
+	// chainOnMatches lets a condition of the ON of an inner join on an earlier table of a left join decide what matches there.
+	chainOnMatches bool
+	// chainOrderCrossed gives the directions of a delivered order to the inner tables in the wrong order.
+	chainOrderCrossed bool
+	// chainLaterOnFirst tests the conditions of a later ON before those of WHERE and of an earlier ON.
+	chainLaterOnFirst bool
 	// distinctLimitFirst applies the LIMIT of a DISTINCT to the rows before their duplicates go.
 	distinctLimitFirst bool
 	// distinctUnsorted compares each row of a DISTINCT with the row before it alone, without the sort.
@@ -575,6 +597,101 @@ type bugs struct {
 
 	rowBugs
 	bodyBugs
+	valueBugs
+}
+
+// valueBugs are the planted bugs of the expressions of VALUES, which change nothing for an insert of
+// literals and arguments alone.
+type valueBugs struct {
+	// valuesTimePerRow makes the expressions of each row read a time of their own.
+	valuesTimePerRow bool
+	// valuesTimeApart makes the expressions of VALUES read another time than the rest of the statement,
+	// the defaults of the same rows among it.
+	valuesTimeApart bool
+	// valuesRandomOnce gives an expression that calls randomblob in a row after the first the value
+	// that the first row has in its place, if that calls it too.
+	valuesRandomOnce bool
+	// valuesAllFirst computes the expressions of every row before the statement writes the first, so
+	// that an error of a later row comes before that of a constraint of an earlier one.
+	valuesAllFirst bool
+	// valuesUnchecked stores the value of an expression without the check of its type.
+	valuesUnchecked bool
+	// valuesExcludedNull makes excluded.c of a column that an expression gives NULL.
+	valuesExcludedNull bool
+	// valuesArgumentsOfFirst gives an expression in a row after the first the arguments that the first
+	// row has in the same places.
+	valuesArgumentsOfFirst bool
+	// valuesErrorNull gives NULL for an expression whose evaluation fails.
+	valuesErrorNull bool
+	// valuesKeptOnError ends the statement at a row whose expression fails, with success and with the
+	// rows before it.
+	valuesKeptOnError bool
+	// valuesDefaultForNull gives a column whose expression is NULL its default.
+	valuesDefaultForNull bool
+}
+
+// plantEnv changes env, that of the expressions of VALUES, for the planted bugs valuesTimePerRow and
+// valuesTimeApart, of which the first calls it for each row.
+func (b valueBugs) plantEnv(env expr.Env, e *Engine, row bool) expr.Env {
+	if b.valuesTimePerRow && row || b.valuesTimeApart && !row {
+		m := moment{host: e.host}
+		env.Now = m.now
+	}
+	return env
+}
+
+// ofFirst gives the value of the expression at index k of the n-th row for the planted bug
+// valuesRandomOnce: that of the first row in the same place, or nil.
+func (i *insert) ofFirst(n, k int) *s4qlpb.Value {
+	if n == 0 || !i.wrong.valuesRandomOnce || !i.values[n][k].e.Random() || i.first == nil {
+		return nil
+	}
+	position := i.values[n][k].position
+	for _, v := range i.values[0] {
+		if v.position == position && v.e.Random() {
+			return i.first[position]
+		}
+	}
+	return nil
+}
+
+// argumentsOfFirst gives the expression e of the n-th row with the parameters that the first row has,
+// for the planted bug valuesArgumentsOfFirst: each one as many places before its own as a row of the
+// text has parameters.
+func (i *insert) argumentsOfFirst(n int, e stmt.Expression) stmt.Expression {
+	if n == 0 || !i.wrong.valuesArgumentsOfFirst {
+		return e
+	}
+	perRow := 0
+	var count func(e stmt.Expression)
+	count = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprParameter {
+			perRow++
+		}
+		for _, o := range e.Operands {
+			count(o)
+		}
+	}
+	for _, x := range i.exprs[0] {
+		switch x := x.(type) {
+		case *Parameter:
+			perRow++
+		case *Arithmetic:
+			count(x.Expression)
+		}
+	}
+	var of func(e stmt.Expression) stmt.Expression
+	of = func(e stmt.Expression) stmt.Expression {
+		if e.Kind == stmt.ExprParameter && perRow > 0 {
+			e.Parameter = (e.Parameter-1)%perRow + 1
+		}
+		e.Operands = slices.Clone(e.Operands)
+		for k, o := range e.Operands {
+			e.Operands[k] = of(o)
+		}
+		return e
+	}
+	return of(e)
 }
 
 // fault that is planted in the evaluation of a CASE or a function that gives one of its arguments, or 0.
@@ -659,7 +776,7 @@ type bodyBugs struct {
 // replanned is the level with the select s in place of its own.
 func (l *level) replanned(s *stmt.Select) *level {
 	q := queryOf(s)
-	q.Joined, q.Subqueries, q.Select = s.Join.On != nil, subqueriesOf(s.Subqueries), s
+	q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
 	out := *l
 	out.query = q
 	return &out
@@ -760,6 +877,7 @@ func (i *insert) plantRows() {
 	if i.planted.rowsReversed {
 		slices.Reverse(i.src.data)
 		slices.Reverse(i.exprs)
+		slices.Reverse(i.values)
 		i.first = nil
 	}
 }
@@ -1272,6 +1390,31 @@ func (j *nestedLoop) holds(f *filter, row []*s4qlpb.Value) (bool, error) {
 	return true, nil
 }
 
+// nullsBefore reports whether the outer row of the loop has the row of NULLs of the join before it.
+func (j *nestedLoop) nullsBefore(outer []*s4qlpb.Value) bool {
+	return j.before != nil && outer[j.before.width()+primaryKey(j.before.inner.table)[0]].HasNull()
+}
+
+// shifted gives the position of the outer column that supplies a lookup of the loop j. With the planted
+// bug chainProbeShifted, it is the column of the table right before it that has the place and the type of
+// the column at the position outer in its own table.
+func (b *bugs) shifted(j *nestedLoop, outer int) int {
+	if !b.chainProbeShifted || j.before == nil {
+		return outer
+	}
+	at := outer
+	for _, l := range j.loops() {
+		if outer >= l.width() {
+			at = outer - l.width()
+		}
+	}
+	columns, before := j.outer.table.GetColumns(), j.before.width()
+	if to := before + at; to < len(columns) && columns[to].GetType() == columns[outer].GetType() {
+		return to
+	}
+	return outer
+}
+
 // plantedClock is what [moment.env] does to the clock of a statement of the engine with a planted bug
 // of the time, or nil.
 func (e *Engine) plantedClock() func(now func() time.Time) func() time.Time {
@@ -1358,7 +1501,9 @@ func (b bugs) timeFormsOf(s stmt.Statement) {
 		for i := range q.Results {
 			of(&q.Results[i].Value.Expression)
 		}
-		conditions(q.Join.On)
+		for _, j := range q.Joins {
+			conditions(j.On)
+		}
 		conditions(q.Where)
 		for i := range q.Having {
 			of(&q.Having[i])
@@ -1371,6 +1516,11 @@ func (b bugs) timeFormsOf(s stmt.Statement) {
 	case *stmt.Select:
 		query(s)
 	case *stmt.Insert:
+		for _, row := range s.Rows() {
+			for i := range row {
+				of(&row[i].Expression)
+			}
+		}
 		set(s.Conflict.Set)
 		conditions(s.Conflict.Where)
 	case *stmt.Update:

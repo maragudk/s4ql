@@ -200,6 +200,8 @@ type randomness struct {
 	counting bool
 	draws    int
 	bytes    int
+	// panics is the number of the draw that panics, or 0.
+	panics int
 }
 
 // count the draws from now on, with bytes of their number: see [randomness].
@@ -215,6 +217,9 @@ func (r *randomness) fill(p []byte) {
 	defer r.mu.Unlock()
 	r.draws++
 	r.bytes += len(p)
+	if r.draws == r.panics {
+		panic("the draw that the test panics at")
+	}
 	if !r.counting {
 		fixedrandom.Fill(p)
 		return
@@ -1279,6 +1284,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
 	p.distinct, p.countDistinct, p.bodies = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.CTE
+	p.exprs = q.Profile() == stmttest.ValuesExprs
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1439,6 +1445,8 @@ type pair struct {
 	countDistinct bool
 	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel].
 	bodies bool
+	// exprs is set for a sequence of [stmttest.ValuesExprs].
+	exprs bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1540,6 +1548,9 @@ func (p *pair) stepAt(c stmttest.Call) string {
 	if failure != "" {
 		return failure
 	}
+	if p.exprs {
+		return ""
+	}
 	timeReached(c, p.last, func(kind string) { p.count("time: " + kind) })
 	return ""
 }
@@ -1584,6 +1595,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "countdistinct: "
 	case p.bodies:
 		return "cte: "
+	case p.exprs:
+		return "values: "
 	case !c.At.IsZero():
 		return "time: "
 	case p.ors:
@@ -1603,6 +1616,9 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
+	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
+		return p.checkInsertValues(c, s.(*stmt.Insert))
+	}
 	walk := p.walkInsert(c)
 	failure := p.stepAlone(c)
 	if failure == "" && walk != nil {
@@ -1646,7 +1662,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return failure
 		}
 		if sel := s.(*stmt.Select); !p.modelled(c, sel) {
-			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTable(t, sel.Table), p.o.joinTable(t, sel.Join.Table)))
+			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel)))
 		}
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	} else if err == nil && p.namedTwice(c, s) {
@@ -3198,7 +3214,7 @@ func (o *oracle) tableOf(t testing.TB, s stmt.Statement) (string, []stmttest.Tab
 func onAndWhere(s stmt.Statement) []stmt.Condition {
 	_, where := tableWhere(s)
 	if sel, ok := s.(*stmt.Select); ok {
-		return slices.Concat(sel.Join.On, where)
+		return slices.Concat(sel.On(), where)
 	}
 	return where
 }
@@ -4355,7 +4371,9 @@ func (p *pair) checkType(c stmttest.Call, args []any, got answer) (excuse, failu
 // literal inside an expression of SET or WHERE that is longer than the limit fails when the engine
 // binds the expression, which is stricter than SQLite, which computes it where it computes its
 // operator: there `string or blob too big` is taken without SQLite, and any other answer is left to
-// the rules after. It gives [excusedLong] for an insert and [excusedLongChange] for an update or a
+// the rules after. SQLite measures an argument when it binds it, before any literal, and a literal when
+// it runs the statement, so the error of a literal sets the count of changes to 0 unless an argument is
+// too long too, and a read-only transaction gives its own error first. It gives [excusedLong] for an insert and [excusedLongChange] for an update or a
 // delete if the rule decides the call, or "", and what differs from the rule, or "". A select with
 // such a literal in a condition is compared with SQLite, as [pair.longCondition] says.
 func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string) {
@@ -4413,10 +4431,12 @@ func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string)
 	if p.i.limit == 0 || max(n, inner) <= p.i.limit || p.o.prepare(t, c.Src) != nil {
 		return "", ""
 	}
-	if n <= p.i.limit {
-		if got.err == tooBig {
-			return excuse, ""
-		}
+	args := p.argumentTooLong(c.Args)
+	if p.readOnly && !args && got.err != tooBig {
+		// SQLite refuses the write before it measures a literal.
+		return "", ""
+	}
+	if n <= p.i.limit && got.err != tooBig {
 		return "", ""
 	}
 	if _, where := tableWhere(s); subqueried(s) && correlatedRule(t, p.o, where, subqueriesIn(s)) != "" {
@@ -4425,6 +4445,13 @@ func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string)
 	}
 	if got.err != tooBig {
 		return excuse, fmt.Sprintf("%q with a literal of %v bytes: the engine gives %v, and the rule %q", c.Src, n, got, tooBig)
+	}
+	if got.result.SetsChanges == args || got.result.Changes != 0 || p.readOnly && !args {
+		return excuse, fmt.Sprintf("%q with a literal of %v bytes: the engine's result is %+v, and by the rule a literal alone sets the count of changes to 0, and is not measured in a read-only transaction", c.Src, n, got.result)
+	}
+	if !args {
+		p.o.setChanges(t, 0)
+		p.prev = 0
 	}
 	return excuse, ""
 }
@@ -4998,8 +5025,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.Joins, stmttest.Or:
-		// Include each error of a join, and a lookup by two columns.
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.ValuesExprs:
+		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct:
 		// Include each error, and each advice that is followed.
@@ -5920,7 +5947,8 @@ func FuzzSQL_core(f *testing.F) {
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of upserts, of inserts of several rows, of common table
-// expressions, of strftime, of the current time, and of randomblob. The clock of the instance moves
+// expressions, of expressions in VALUES, of strftime, of the current time, and of randomblob. The clock
+// of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -5967,6 +5995,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.s, max(y.k) as n from ts as x left join ts as y on y.k = x.k and x.k > 1 group by x.s having count(y.k) = 0 order by n",
 		"select * from ts as x join ts as y on y.k = x.k",
 		"select x.k from ts as x right join ts as y on y.k = x.k",
+		"select x.k, y.k, z.k from ts x join ts y on y.k = x.k join ts z on z.k = y.k",
+		"select * from ts x left join ts y on y.k = x.k and y.k > 1 left join ts z on z.k = y.k order by x.k, y.k desc, z.k limit 2",
+		"select x.k, z.k from ts x left join ts y on y.k = x.k and y.k > 1 join ts z on z.k = x.k and 6 / (y.k - 2) < 0",
+		"select x.k, z.k from ts x left join ts y on y.k = x.k and 6 / (y.k - 2) < 0 join ts z on z.k = y.k where y.k <> 2",
+		"select z.s, count(*), max(y.k) as n from ts x left join ts y on y.k = x.k join ts z on z.k = x.k where y.k is null group by z.s order by n",
+		"select x.k from ts x join ts y on y.k = x.k and y.k < z.k join ts z on z.k = 2",
+		"select x.k from ts x left join ts y on y.k = x.k and y.k < z.k join ts z on z.k = x.k",
+		"select x.k from ts x join ts y on y.k = x.k join ts z on z.k = x.k + y.k",
+		"select x.k from ts x left join ts y on x.k > 0 join ts z on z.k = x.k and y.k = x.k",
+		"select x.k from ts x join (ts y join ts z on z.k = y.k) on y.k = x.k",
+		"select a.v1, b.v1, c.v1, d.v1 from t1 a join t1 b on b.v1 = a.v1 left join t1 c on c.v1 = b.v1 + 0 and c.v1 = a.v1 cross join t1 d on d.v1 = c.v1 order by d.v1, a.v1, b.v1, c.v1",
 		// OR, which the pair judges by the rules of or_test.go.
 		"select * from ts where k = 1 or s = 'a'",
 		"select k from ts where k > 1 and (s = 'a' or s is null and k <> 2 or 6 / (k - 2) < 0) order by k desc limit 2",
@@ -5975,6 +6014,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select s, count(*) from ts where k = ? or ? is null group by s having count(*) > 1 or s is null order by s",
 		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and (x.s = 'a' or y.s is null) where x.k > 0 or y.k is null order by x.k, y.k",
 		"select x.k from ts as x join ts as y on y.k = x.k or y.s = x.s",
+		"select x.k, y.k, z.k from ts as x left join ts as y on y.k = x.k and 1 = 0 left join ts as z on z.k = x.k and (1 = 2 or 2 = 2) where x.k > 0 or z.k is null order by x.k, y.k, z.k",
 		"update ts set s = 'b' where s = 'a' or k = 2 returning *",
 		"delete from ts where 1 = '1' or 1 = 1",
 		"delete from ts where (k = 1 or (s = 'a' and k + 9223372036854775807 > 0))",
@@ -6178,6 +6218,22 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"insert into d2 (k, o) values (1, 2), (2, 3)",
 		"insert into d3 (k) values (2), (3), (4) returning *",
 		"insert into d3 (k, n) values (2, 'x'), (1, null), (3, 4)",
+		// Expressions in VALUES, which the pair judges by [stmttest.ValuesPlan].
+		"insert into t1 values (? + 1) returning v1",
+		"insert into t1 values (1 + 1), (2 * 3), (6 / 2), (-(2 * 3))",
+		"insert into t1 values (2), (1 / ?), (3)",
+		"insert into t1 values (v1 + 1)",
+		"insert into t1 values (2), (excluded.v1)",
+		"insert into t1 values (1 + 1), (2, 3)",
+		"insert into t1 values ('a' || 'b')",
+		"insert into t1 values ((select max(v1) from t1))",
+		"insert into ts (k, s) values (5, lower(hex(randomblob(4)))), (6, lower(hex(randomblob(4)))) returning s",
+		"insert into ts (k, s) values (5, current_timestamp), (unixepoch(), datetime('now') || ?)",
+		"insert into ts (k, s) values (? * 1, 'x' || ?), (2 - 1, lower('Y')) on conflict (k) do update set s = excluded.s || s where excluded.k > 0 returning *",
+		"insert into ts (k, s) values (9223372036854775807 + ?, 'a'), (3, null || ?) on conflict (k) do nothing",
+		"insert into d1 (k, s, n) values (2 + 1, strftime('%Q'), ? + 1) returning *",
+		"insert into d2 (k, o) values (1 + 1, 2 * 2)",
+		"insert into d3 (k, b, c) values (4, randomblob(? - 1), strftime('%f')), (5 * 1, x'01', strftime('%f')) returning *",
 		"insert or ignore into t1 values (1), (2)",
 		"insert or replace into t1 values (1), (2)",
 		"insert into t1 select v1 + 5 from t1",

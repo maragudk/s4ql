@@ -1,6 +1,13 @@
 package core
 
-import "maragu.dev/s4ql/internal/core/internal/testonly"
+import (
+	"errors"
+	"io"
+
+	"maragu.dev/s4ql/internal/core/internal/testonly"
+	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/s4qlpb"
+)
 
 // bugs that tests plant in this package, to show that their checks find them. Each field
 // switches on one wrong decision, at the one place where the right one is made, and the comment at
@@ -149,6 +156,60 @@ type bugs struct {
 	// closeHidesStop makes [Tx.Rollback] and [ReadTx.Close] return nil once [DB.Close] has begun,
 	// also after a stop for another cause before it.
 	closeHidesStop bool
+	// recompute, if it is not nil, changes the rows of each change that replay applies, which it gets
+	// with the annotations of the commit object, as a replay does that computes the values of a statement
+	// again in place of taking those of the log.
+	recompute *func(annotations []string, rows *s4qlpb.UpsertRows)
+}
+
+// PlantRecompute sets what changes the rows that replay applies, for tests with the package key.
+func PlantRecompute(o *Options, recompute func(annotations []string, rows *s4qlpb.UpsertRows), _ testonly.Key) {
+	o.bugs.recompute = &recompute
+}
+
+// recomputed gives what [format.CommitReader.Next] of r gives, with the rows of each change as
+// recompute changes them. It reads the commit object to its end at the first call, since the
+// annotations come after the changes.
+func recomputed(r *format.CommitReader, recompute func(annotations []string, rows *s4qlpb.UpsertRows)) func() (*s4qlpb.Change, *s4qlpb.Annotation, error) {
+	var changes []*s4qlpb.Change
+	var annotations []*s4qlpb.Annotation
+	read := false
+	return func() (*s4qlpb.Change, *s4qlpb.Annotation, error) {
+		if !read {
+			var texts []string
+			for {
+				change, annotation, err := r.Next()
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				if err != nil {
+					return nil, nil, err
+				}
+				if annotation != nil {
+					annotations, texts = append(annotations, annotation), append(texts, annotation.GetStatement().GetSql())
+					continue
+				}
+				changes = append(changes, change)
+			}
+			read = true
+			for _, change := range changes {
+				if change.HasUpsertRows() {
+					recompute(texts, change.GetUpsertRows())
+				}
+			}
+		}
+		if len(changes) > 0 {
+			change := changes[0]
+			changes = changes[1:]
+			return change, nil, nil
+		}
+		if len(annotations) > 0 {
+			annotation := annotations[0]
+			annotations = annotations[1:]
+			return nil, annotation, nil
+		}
+		return nil, nil, io.EOF
+	}
 }
 
 // PlantHandover sets a lease or cache position fault for tests with the package key.

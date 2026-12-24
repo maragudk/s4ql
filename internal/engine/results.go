@@ -616,7 +616,7 @@ func (r *resultList) valueLengths(b build) error {
 			if err != nil {
 				return err
 			}
-			if err := checkLength(v, limit); err != nil {
+			if err := checkValueLength(it.plain, v, args, limit); err != nil {
 				return err
 			}
 			it.value = v
@@ -663,11 +663,11 @@ func expressionLengths(e stmt.Expression, args []*s4qlpb.Value, limit int) error
 		switch v := e.Value.(type) {
 		case stmt.Text:
 			if len(v) > limit {
-				return tooBig()
+				return literalTooBig(args, limit)
 			}
 		case stmt.Blob:
 			if len(v) > limit {
-				return tooBig()
+				return literalTooBig(args, limit)
 			}
 		}
 		return nil

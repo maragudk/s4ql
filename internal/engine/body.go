@@ -420,7 +420,7 @@ func mergeLevels(levels []*level, bugs bugs) []*level {
 		in := segments[len(segments)-1]
 		body := in.expanded()
 		// An inner join that was merged before has its ON there, and no join is without a condition.
-		if bugs.bodyConditionDropped && (body.Join.On == nil || len(body.Join.On) > 0) {
+		if bugs.bodyConditionDropped && !slices.ContainsFunc(body.Joins, func(j stmt.Join) bool { return len(j.On) == 0 }) {
 			body.Where = nil
 		}
 		s, hidden := l.expanded().Merge(body, l.columnNames())
@@ -428,7 +428,7 @@ func mergeLevels(levels []*level, bugs bugs) []*level {
 			s.Where = slices.Concat(s.Where[n:], s.Where[:n])
 		}
 		q := queryOf(s)
-		q.Joined, q.Subqueries, q.Select = s.Join.On != nil, subqueriesOf(s.Subqueries), s
+		q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
 		// The merged level has the table of the level that it holds, by whose names it is written.
 		segments[len(segments)-1] = &level{query: q, from: in.from, unkeyed: in.unkeyed, bugs: in.bugs, table: in.table, last: l.last, hidden: hidden}
 	}

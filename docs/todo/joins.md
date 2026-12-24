@@ -67,16 +67,83 @@ The profile `joins` of the generator writes inner and left joins of two tables o
 
 - **A column named twice.** The rules of the generator did not know the refusal of `group by g, a.g` and `order by g, a.g`. `TwiceRule` has it.
 
+## Step 6: joins of three tables or more
+
+A top-level `select` joins up to eight tables, inner and left in any mix, with everything that a join of two tables has. The [rules of 2026-12-22](#decided-with-markus) hold for each table after the first. The [roadmap](../roadmap.md#order-of-rows-and-expressions) has the rule of evaluation, and the [engine's README](../../internal/engine/README.md#three-tables-or-more) how the loops carry it out.
+
+### Decisions
+
+- **At most eight tables.** SQLite takes 64. A join of more than eight is more likely a mistake than a question. Nothing in the design costs more with the number, so the limit can be raised.
+- **One loop, repeated.** The rows of each loop are the outer rows of the next. Two tables run the same code as eight, so the checks of steps 1 to 5 test it too.
+- **An `on` that names a later table is refused.** SQLite takes it for an inner join as a condition of `where`, and fails for a left one. The message gives the first piece of advice after which the keys and indexes find the rows of both tables, or else the first that needs one more index or two, which it names. The one that moves a condition out of the `on` of a left join comes last, because the condition then decides something else. If no equality finds the rows of the later table, the advice to move a condition asks for one too, unless the next refusal names one that a left join does not use:
+  - Move the condition into `where`, for the same rows, where an equality finds the rows of an inner join without the later table. If the `on` keeps no other condition, that equality is repeated in it.
+  - Join the later table first.
+  - Join the later table first, and sort the conditions of the two `on`s by the tables that they name, for two inner joins next to each other. An equality of `where` that finds the rows of the later table is repeated in its `on` if nothing else goes there.
+  - Move the condition into the `on` of the later table, for a left join.
+  - Give the table a lookup by an earlier table or a constant. The message says that this can give other rows.
+- **Another order of the tables gives the columns of a `*` in another order.** For a `select` with a `*`, the advice above gives the qualified stars that keep them, or asks for the columns where two tables have the same name.
+- **The other order of the tables** is advised only for the first two. A later table cannot always move, because the tables between may find their rows by the one before them.
+- **Refusals that name a rewrite.** The [vocabulary of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has the messages for more than eight tables, a `right join` after another join, tables in parentheses, a `left join` of several tables in parentheses, and a join in a subquery. The last has one text for a subquery that stands alone and another for one that names a table outside it. That second one reads the keys of the outer rows first, because a join in place of the subquery would multiply the rows that an outer `count(*)` counts, and lose those without a match. Where the rewrite takes two statements, the message says to run them in one transaction. `TestJoinChainRefusals` and `TestJoinChainAdvice` follow each advice.
+- **A `limit` needs the primary key of every table** in `order by`.
+- **One set of attributes in telemetry.** Each `statement.join.*` text holds the words of all joins, joined by commas, as `statement.subqueries.*` does, and the counts are sums. `statement.join.table_lookups` is new. It gives the lookups of each join, which tells which join multiplies the rows.
+
+### Known differences from SQLite
+
+No kind needs three tables, and in each the rows are SQLite's where both give rows. The first two reach further than with two tables. `TestJoinChainDifferences` pins them.
+
+- **An empty table anywhere ends SQLite's inner joins.** SQLite stops at the first outer row when any table joined with `join` is empty, also the last of three. In `select a.k from a join b on b.v = a.v join empty e on e.k = b.k where hex(a.v) <> 'x'`, with a later `a.v` that is too long for `hex`, s4ql gives the error and SQLite no row.
+- **SQLite leaves out a left join in the middle** if nothing reads its columns and it matches at most one row. In `select a.k, c.k from a left join b on b.k = a.k and hex(b.v) <> 'x' left join a c on c.k = a.k`, with a `b.v` that is too long, s4ql gives the error and SQLite the rows.
+- **SQLite carries a constant from one table to another.** From `b.k = 1 and b.k = a.k` it also has `a.k = 1`, and then reads one row of `a`. s4ql reads every row of `a`, since no condition on `a` alone finds its rows. In `select a.k, c.k from a join b on b.k = 1 and b.k = a.k left join a c on c.k = b.k where hex(a.v) <> 'x'`, with another `a.v` that is too long, s4ql gives the error and SQLite the row. This holds for two tables too. Writing `a.k = 1` as well gives the row in both.
+- **Unchanged with more tables:** the error beside an index of the right table ([step 3](#step-3-left-joins)) and the long row in delivered order ([step 2](#step-2-fixes-from-the-review)).
+
+### Fixed: a bare name that three tables have
+
+The engine resolved a bare name that three tables have to the third, where SQLite says `ambiguous column name`. The fault was in the code for two tables, which could not show it. `TestJoinChainNames` pins the fix.
+
+### Checks
+
+- **A search against SQLite,** not committed: 90,000 statements in 1,500 databases, in 255,894 runs over the drawn directions, found no difference. Another 30,000 on the final code, in 85,299 runs, found none either. An earlier search of 64,490 statements found eight, all faults of the search or of the model.
+- **A second search by a second builder,** not committed either, with its own generator and its own evaluator of the rules in Go: 40,000 statements of three and four tables in 1,000 databases, in 93,405 runs, without a difference. On the final code it ran another 200,000 statements in 466,074 runs, without a difference either. It reported each of fourteen planted bugs that it ran with.
+- **A search that follows the advice** for an `on` that names a later table, not committed: of 57,342 such joins, 11,376 ran in the end, and the 7,962 that SQLite takes as written gave its rows.
+- **The profile `joins3`** writes joins of three to five tables among writes to them, and the refusals, whose advice the next calls follow. The four generated checks of [step 4](#step-4-generated-checks-and-planted-bugs) run it with floors, and `FuzzSQL` has eleven seeds of such joins. The [generator's README](../../internal/sql/stmt/stmttest/README.md#joins-of-three-tables-or-more) has the details.
+- **One model for every join.** `stmttest.JoinModel` holds any number of tables, and also compares `statement.join.table_lookups`.
+- **The budget of the spools.** `checkChainSpools` in the simulation probes the sorts and groups of three tables under a small limit.
+- **Eleven planted bugs,** whose names start with `chain`. The [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them, and [its results](../../internal/engine/README.md#results) say how many of 1,000 seeds find each. `chainOnFilters` runs in the hammer environment, as CI's sanitizer, whose runs have no crashes, found it by its own violation in 1 of the first 100 seeds of the default one, where the test asks for two.
+- **The oracle itself,** checked by three faults that were put in and taken out again: an engine that refuses a third table, a SQLite that fails for every statement with two joins, and a model that reads every table after the second forward. Each of the four generated checks reported all three.
+
+### With `or`, `distinct`, and the current time
+
+These landed on `main` beside this step, for one and two tables. In a join of more tables they follow the same rules, and none needed a new one.
+
+- **An `or` is tested whole at the first loop that has every column it names,** as any other condition. In the `on` of a left join it decides which rows match, and a row that nothing matches stays.
+- **An `or` finds no rows of any table.** A table whose rows only an `or` could find is refused, exactly as with two tables. The advice of one join for each side comes where every side alone would find the rows, also by a column of any earlier table. Of a left join, the rows that no pair has then go through the later joins as rows of NULLs.
+- **A false condition between values in the `on` of a left join** leaves only the later conditions of that `on` untested. An `or` between values in the `on` of another left join is still tested: in `from a left join b on b.k = a.k and 1 = 0 left join c on c.k = a.k and (1 = 2 or 2 = 2)`, each row of `a` finds its row of `c`. `TestEngine_orChain` pins it.
+- **A search against SQLite,** not committed: 24,000 statements of three to five tables with `or` on up to five of them, `distinct`, aggregates, and the time, in 600 databases and 47,000 runs over the drawn directions, each also judged by an evaluator of the rules in Go. No rows differ. In 521 runs s4ql fails where SQLite gives rows, and in 136 SQLite fails where s4ql gives rows, each time as the rules say: SQLite changed the order of the loops or of the sides. The advice of one join for each side was followed 1,799 times and gave the rows of the refused join. The profiles draw no `or` and no `distinct` over three tables.
+
+### With `case`, its functions, and `count(distinct x)`
+
+- **A `case`, `coalesce`, or another of these functions is tested at the first loop that has every column it names,** also those of a branch that is not taken. The NULLs of a left join without a match go through it as any NULL.
+- **A search against SQLite,** not committed: 660 statements of three to five tables, 389 of them with these forms in the select list, `where`, and `on`, and 271 with `count(distinct x)`, 166 of those in groups, in 20 databases and 1,980 runs over the drawn directions. No rows differ. In 24 runs s4ql gives a division by zero where SQLite gives rows, each time as the rule of the loops says.
+
 ## Next and open
 
-- **Agreed, not built: joins of three or more tables.** Markus agreed on 2026-12-23, to be built after the rewrites in the refusal messages. The [three rules of 2026-12-22](#decided-with-markus) on inner joins carry over unchanged: the written order is the loop order, each table after the first is found by a key or an index or the statement is refused with advice, and without `order by` each table has its own drawn direction. Open for the builder: the order of evaluation across three loops, how a left join's row of NULLs meets a third table, and a search against SQLite and planted bugs of its own, since published outer-join bugs cluster in chains of joins.
+- **Open.** No profile draws an `or`, a `distinct`, a `case` or one of its functions, or a `count(distinct x)` over three tables or more. `TestEngine_orChain` and searches outside the tree cover them.
 - **Later.** Add `using`. A join with `using` must also decide which columns a star shows.
 - **Open.** Should an expression of the outer row, such as `a.k + 1`, supply the key of a lookup? The [roadmap](../roadmap.md#order-of-rows-and-expressions) says no today. The values would be exact. The rule would need to say when an error in the expression comes, since it would be computed once per outer row, before any pair and also where no row matches.
 - **Open.** Two errors of a wrong statement differ from SQLite's, for inner and left joins alike. A missing table in a subquery of `on` is named before one in `where`, where SQLite names the one in `where`. Of two aggregates in `on`, or one in `on` and one in `where`, the engine names the first in its order and SQLite the last.
 - **Open.** Two older differences, found by a verification on 2026-12-23 and not caused by step 4, share a cause with the one above: SQLite resolves names in the select list, then `where`, then `on`, and s4ql takes `on` before `where`. (a) In `select x.k from a x join b y on exists (select nope from c) and y.k=x.k where y.nope is null`, SQLite reports `y.nope` at offset 78, and s4ql reports `nope` at offset 47. (b) For `select * from a x join b y on y.k=x.k order by x.k,k`, SQLite gives rows. s4ql refuses with `column named twice`, and the refusal points at the star (offset 7), not at `k`.
-- **Open.** The advice for a `limit` without a total order writes the columns of the primary key without the quotes that a name such as `"parent-id"` needs, for one table and for a join. The advice for a missing lookup quotes them.
+- **Open.** The advice for an `on` that names a later table looks at two tables only. An order that moves a third one, such as `from a join d on d.k = 0 join b on b.x = d.k join c on ...`, can run where it finds no rewrite. In a search over 56,960 such joins, 191 had one.
+- **Open.** The advice to swap the tables, for a `right join` and for the first two tables of a join without a lookup, does not say that the columns of a `*` then come in another order. Where two tables have the same name, no advice names them apart, and none mentions a star of that name, `x.*`, whose columns change places too.
+- **Open.** A subquery with a join that names a column of the statement around it without its table is told to run alone, and then fails for that name. The statement pass knows no tables.
+- **Open.** An `on` that names two later tables gets advice for the last one first, and the next refusal has the advice for the other. The first step does not look ahead: another table may have to stay after the one that it moves before, and then the condition moves in the end, with a `create index` too many. Likewise, the advice can ask for an equality that the step after it moves into the `on`, or that the index it names makes usable.
+- **Open.** The key that the advice for a `limit` writes can be hidden by an alias of the select list, as in `select x as k from a limit 1`, and then needs its table's name. The same holds for `order by` with columns in place of a `*`.
+- **Open.** The advice for tables in parentheses does not mention an alias of the parentheses, as in `join (b join c on ...) as g`, whose columns then need the names of their own tables.
+- **Open.** An equality with a subquery that draws `randomblob`, repeated in an `on` as the advice says, draws twice.
+- **Open.** `joins3` draws only two of the kinds of advice for an `on` that names a later table, both without an index. `TestJoinChainRefusals` has the others.
 - **Open.** An `exists` in `where` that finds nothing leaves no row to read (`never`), wherever it stands, as [the select list](select-list.md#step-3-comparisons-and-exists-as-values) has it, for one table and for a join. A scalar subquery between values counts at its place in the text. So `where hex(a.v) <> 'x' and exists (select * from e)` gives no row for a text that is too long for `hex`, where SQLite fails for a left join and for a `delete`, and gives no row for a `select` that it turns into a join with `e`. In the `on` of a left join an `exists` counts at its place.
 - **Open.** The profile `joins` writes every column with its table or alias. It draws no bare name that only one table has and no ambiguous name. Its tables have integer and text columns only, no real or blob.
 - **Open.** Where no model holds a join of `FuzzSQL`, an evaluation error is excused if the text has an operator that can fail, whether or not a row makes it fail, and so is a `string or blob too big`. The profile draws no such join.
-- **Open.** The model does not compare `statement.join.lookups` and `statement.spool_bytes`, and no `statement.spool_rows` of a grouped join.
+- **Open.** The model does not compare `statement.join.lookups` and `statement.spool_bytes`, and no `statement.spool_rows` of a grouped join. For three tables or more it compares the lookups of each join, in `statement.join.table_lookups`, but not their sum.
+- **Open.** Joins in subqueries and in parentheses stay refused. A `left join` of left joins in parentheses has a form without the parentheses when no `on` inside is true of a row of NULLs. The message does not offer it yet.
+- **Open.** The engine never changes the order of the loops. The caller chooses it by the order of the text.
 - **Open.** How should the engine handle an inner table without an index for the lookup? One option is a spool with a seek by key. When to work further on joins in subqueries is open.
