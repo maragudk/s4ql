@@ -78,10 +78,10 @@ func buildReturning(ctx context.Context, b build, t *s4qlpb.CreateTable, r *Retu
 	switch {
 	case r.Star && b.bugs.starKeyFirst:
 		// The planted bug: the key first, and then the other columns in the order of the table.
-		key := int(t.GetPrimaryKey()[0])
-		ret.positions = append(ret.positions, key)
+		key := primaryKey(t)
+		ret.positions = append(ret.positions, key...)
 		for i := range columns {
-			if i != key {
+			if !slices.Contains(key, i) {
 				ret.positions = append(ret.positions, i)
 			}
 		}

@@ -1528,6 +1528,8 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	prefix, what := "joins: ", "join"
 	if stmttest.HasOr(s) {
 		prefix, what = "or: ", "select"
+	} else if p.keys {
+		prefix, what = "keys: ", "select"
 	}
 	return p.checkModel(c, prefix, what, func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 		return judgeJoin(p.t, p.o, c, s, got, event, forced, count)

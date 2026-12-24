@@ -88,10 +88,19 @@ func fieldKeys(n ast.Node, t ast.Token) []string {
 }
 
 // nodeName of the node n, from [nodeNames], which names every type of node. NOT INDEXED has a name of
-// its own, apart from INDEXED BY, which is a node of the same type.
+// its own, apart from INDEXED BY, which is a node of the same type. A row value before IN of VALUES has
+// that of the row value, whose advice for IN holds for it as for a list.
 func nodeName(n ast.Node) string {
-	if ib, ok := n.(*ast.IndexedBy); ok && ib.Not.Present() {
-		return "NOT INDEXED"
+	switch n := n.(type) {
+	case *ast.IndexedBy:
+		if n.Not.Present() {
+			return "NOT INDEXED"
+		}
+	case *ast.InSelect:
+		_, row := n.X.(*ast.Row)
+		if _, values := n.Select.First.(*ast.Values); row && values && n.Select.Compounds == nil {
+			return nodeNames["Row"]
+		}
 	}
 	return nodeNames[reflect.TypeOf(n).Elem().Name()]
 }
@@ -106,6 +115,7 @@ var fieldNames = map[string]string{
 	"CreateTable.As":                     "CREATE TABLE AS",
 	"PrimaryKeyConstraint.Order":         "ASC or DESC",
 	"PrimaryKeyConstraint.Autoincrement": "AUTOINCREMENT",
+	"TablePrimaryKey.Autoincrement":      "AUTOINCREMENT",
 	"DefaultConstraint.Name":             "name after DEFAULT",
 	"CreateIndex.Unique":                 "UNIQUE INDEX",
 	"OrderingTerm.Nulls":                 "NULLS FIRST or NULLS LAST",
@@ -128,7 +138,7 @@ var nodeNames = map[string]string{
 	"Variable":  "parameter",
 	"ColumnRef": "column reference",
 	"Paren":     "parentheses",
-	"Row":       "row value",
+	"Row":       "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN",
 	"Subquery":  "subquery",
 	"Exists":    "EXISTS",
 	"Unary":     "unary operator",

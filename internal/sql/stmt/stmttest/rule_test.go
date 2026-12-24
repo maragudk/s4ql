@@ -938,8 +938,8 @@ func TestOrderRule(t *testing.T) {
 		{"select * from t order by a limit 3", fmt.Sprintf(ties, "t", "K", 33)},
 		{"select * from nosuch limit 1", ""},
 		{"select * from c order by y, z, x limit 1", ""},
-		{"select * from c order by y, z limit 1", fmt.Sprintf(ties, "c", "(x, y)", 36)},
-		{"select * from c limit 1", fmt.Sprintf(unordered, "c", "(x, y)", 22)},
+		{"select * from c order by y, z limit 1", "s4ql: not supported: LIMIT under an ORDER BY that can tie; add x to the ORDER BY, so that it holds the primary key x, y of c (at offset 36)"},
+		{"select * from c limit 1", fmt.Sprintf(unordered, "c", "x, y", 22)},
 		// The subqueries come first, in the order of the text, and then the select.
 		{"select * from t where k = (select v from u order by v limit 1) order by a limit 1", fmt.Sprintf(ties, "t", "K", 80)},
 		{"select * from t where k = (select v from u order by w limit 1) order by a limit 1", fmt.Sprintf(ties, "u", "v", 60)},
