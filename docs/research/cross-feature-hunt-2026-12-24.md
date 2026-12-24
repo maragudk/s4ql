@@ -33,11 +33,21 @@ select t.n, count(*) from t group by n;
 
 SQLite gives the groups. s4ql refuses the statement with `column outside GROUP BY`, although `t.n` is the column of the `group by`. The same holds the other way round, in `having`, in `order by`, inside an expression such as `t.n + 1`, and in a join. `select distinct t.n from t order by n` runs. The message names no other form to write, and an agent that reads it looks for the fault in the wrong place.
 
+`group by` and `order by` by alias or position (`d8ad150a`) did not change it. They give two ways around it, `group by 1` and an alias in every clause, and more places where it shows. These are refused, the first two as `ORDER BY other than a GROUP BY column` and the third as `column outside GROUP BY`:
+
+```sql
+select t.n as m, count(*) from t group by n order by m;
+select t.n, count(*) from t group by 1 order by n;
+select n, count(*) from t group by 1 having t.n > 0;
+```
+
+The first is a usual query of a report over a join: `select u.name as who, count(*) from u left join p on p.owner = u.id group by name order by who`. One spelling throughout, or a position in both clauses, runs.
+
 No generated check draws it: each profile writes a grouping term with one spelling throughout a statement.
 
 ## What was searched
 
-About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns). s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
+About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions). s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
@@ -75,8 +85,23 @@ At `47fa0feb`, which brought primary keys of several columns, about 124,000 stat
 
 Of the 29 statements that divide by zero among the generated ones, SQLite confirms 28 when a divisor of zero is made to fail. The other is in a subquery that SQLite skips and s4ql computes, by its rule. The 55 overflows were not proved.
 
+### Names, aliases, and positions
+
+At `d8ad150a`, which brought `group by` and `order by` by alias or position and SQLite's order of name errors, about 123,000 statements met them with everything older. Only findings 1 and 2, rows that tie, and the recorded sign of a zero differed.
+
+| Theme | Statements |
+| --- | --- |
+| By hand: finding 2 in every clause, aliases that trade the names of columns or of each other, positions of expressions, aggregates, and the columns of a `*`, every spelling of a number, several wrong names at once, subqueries, writes, keys of several columns, 2,000 terms, arguments inside a repeated term, the clock, quoted and folded names, and reports | 517 |
+| Aliases, positions, and expressions crossed at random in groups, `having`, `distinct`, order, and limits, over one table and joins of two and three with aliases that are names of other tables | 30,020 |
+| The advice of the refusals among these, followed again and again until a statement ran or no advice was left: where one ran, it gave SQLite's rows, but for rows that tie under a `limit` | about 7,400 |
+| The same crossings with one or more names broken in any clause: 6,634 give the same error, and none another | 15,038 |
+| Generated: the themes of the first table, with aliases and positions in groups and orders | 55,056 |
+| Through the public package beside mattn's driver: prepared statements whose position counts the columns of a `*`, or whose alias is also a column, over tables that change | about 14,600 |
+
+Of 27 statements that divide by zero, SQLite confirms 25. One of the others is in a subquery that SQLite skips, and one in an `on` whose row SQLite's `where` drops first; s4ql computes both by its rules. The 24 overflows were not proved.
+
 ## Blind spots of the generated checks
 
 - No profile puts a real column through `case` or `coalesce` and its kind in `returning`. It hides finding 1.
-- No profile names one column with and without its table in a grouped statement. It hides finding 2.
+- No profile names one column with and without its table in a grouped statement. It hides finding 2, also since the profiles draw aliases and positions.
 - The profiles draw joins, groups, and `distinct` over integers and text. Reals and blobs as keys of a join or a group, and integers and reals together under `count(distinct ...)`, are in `TestHunt` alone. They hide no fault.
