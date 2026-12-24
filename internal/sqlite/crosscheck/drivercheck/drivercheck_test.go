@@ -2043,6 +2043,9 @@ func (p *pair) note(src string, got outcome, o runner) {
 			if dmlNoRows && (strings.HasPrefix(kind, "insert") || strings.HasPrefix(kind, "update") || strings.HasPrefix(kind, "delete")) && p.changedRows(st, runOut, o) {
 				t.written = true
 			}
+			if dmlNoRows && kind == "droptable" {
+				delete(t.filled, st.(*stmt.DropTable).Table.Fold())
+			}
 		case strings.HasPrefix(kind, "insert"):
 			t.wrote = true
 			if p.changedRows(st, runOut, o) {
@@ -5235,6 +5238,10 @@ var sequences = map[string][]step{
 		{callBegin, "", ""},
 		{callExec, "delete from t3; alter table t3 add c int not null", ""},
 		{callRollback, "", `rollback`},
+		{callBegin, "", ""},
+		{callQueryRow, "drop table t3", ""},
+		{callExec, "create table t3 (k int primary key) strict, without rowid; alter table t3 add c int not null", ""},
+		{callRollback, "", `rollback`},
 	},
 	// A comparison, a test for NULL, and EXISTS as result columns, and EXISTS as a condition of a
 	// select, an update, and a delete: SQLite's 1, 0, and NULL, read once before the first row, in the
@@ -7563,8 +7570,6 @@ func TestPair(t *testing.T) {
 			}
 
 			// Negative: s4ql wrongly adding a column to a table that the transaction emptied must fail.
-			_, failure = p.step("insert into t4 (v1) values (100)", callExec, false)
-			is.Equal(t, "", failure)
 			_, failure = p.step("", callBegin, false)
 			is.Equal(t, "", failure)
 			emptied := "delete from t4; alter table t4 add v9 int not null"
@@ -8928,9 +8933,8 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 // the tables there before the part runs, or "" if they give none: the check of the text, an
 // argument that s4ql does not support, as [argumentRefusal] gives it, and, as [pair.checkRefused]
 // judges a statement alone, that of a column that is added, as [pair.addRefusal] gives it, one of the
-// refusals of an upsert, as [pair.upsertRefusals] gives them,
-// one of the refusals of its arithmetic, as [pair.arithmeticRefusals] gives them, or of the type of
-// a value, as [pair.typeRefusal] gives it.
+// refusals of an upsert, as [pair.upsertRefusals] gives them, one of the refusals of its arithmetic,
+// as [pair.arithmeticRefusals] gives them, or of the type of a value, as [pair.typeRefusal] gives it.
 func (p *pair) refusedAlone(src string, args []any, o runner) string {
 	s, err := stmt.Check(src)
 	switch {

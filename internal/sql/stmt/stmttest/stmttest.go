@@ -1729,8 +1729,8 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 		// A comment that is open where the text of the column ends is not supported.
 		gap = func(bool) { g.b.WriteString([]string{" ", "\n\t", "/* a\nb */", " -- c\n/**/ "}[g.r.IntN(4)]) }
 	}
-	// kept is where the text that SQLite keeps for a table or an index ends: at the semicolon, or at
-	// the end of the text.
+	// kept is where the text that SQLite keeps for a table, an index, or an added column ends: at the
+	// semicolon, or at the end of the text. That of a column ends before the spaces there.
 	kept := -1
 	if g.r.IntN(2) == 0 {
 		gap(false)
