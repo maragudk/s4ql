@@ -115,6 +115,9 @@ func hasRandomblob(s stmt.Statement) bool {
 		}
 		return false
 	}
+	if slices.ContainsFunc(returningOf(s).Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Random() }) {
+		return true
+	}
 	switch s := s.(type) {
 	case *stmt.CreateTable:
 		for _, c := range s.Columns {
@@ -594,9 +597,9 @@ func canonical(s stmt.Statement) string {
 		for _, a := range s.Set {
 			set = append(set, quote(a.Column.Value)+" = "+canonicalTerm(a.Value))
 		}
-		return fmt.Sprintf("update %v set %v%v%v", quote(s.Table.Value), strings.Join(set, ", "), canonicalWhere(s.Where, s.Subqueries), canonicalReturning(s.Returning))
+		return fmt.Sprintf("update %v set %v%v%v", quote(s.Table.Value), strings.Join(set, ", "), canonicalWhere(s.Where, s.Subqueries), canonicalReturning(s.Returning, canonicalExpression))
 	case *stmt.Delete:
-		return fmt.Sprintf("delete from %v%v%v", quote(s.Table.Value), canonicalWhere(s.Where, s.Subqueries), canonicalReturning(s.Returning))
+		return fmt.Sprintf("delete from %v%v%v", quote(s.Table.Value), canonicalWhere(s.Where, s.Subqueries), canonicalReturning(s.Returning, canonicalExpression))
 	case *stmt.DropTable:
 		if s.IfExists {
 			return "drop table if exists " + quote(s.Table.Value)
@@ -950,16 +953,43 @@ func canonicalConflict(c stmt.Conflict, expression func(stmt.Expression) string)
 	return text + " do update set " + strings.Join(set, ", ") + whereText(c.Where, nil, expression)
 }
 
-// canonicalReturning of the RETURNING clause r: " returning " and its columns, or *, or "" if the
-// statement has none.
-func canonicalReturning(r stmt.Returning) string {
+// returningOf the statement s: its RETURNING clause, or the zero one.
+func returningOf(s stmt.Statement) stmt.Returning {
+	switch s := s.(type) {
+	case *stmt.Insert:
+		return s.Returning
+	case *stmt.Update:
+		return s.Returning
+	case *stmt.Delete:
+		return s.Returning
+	}
+	return stmt.Returning{}
+}
+
+// canonicalReturning of the RETURNING clause r: " returning " and its columns, or *, or its result
+// columns, with each expression as expression writes it, or "" if the statement has none. A value
+// without an alias gets its Text as its alias, so that SQLite names the column as it names that of the
+// text that r is from.
+func canonicalReturning(r stmt.Returning, expression func(stmt.Expression) string) string {
 	switch {
 	case !r.Present():
 		return ""
+	case r.Results != nil:
+		results := slices.Clone(r.Results)
+		for i, c := range results {
+			if c.Text != "" {
+				results[i].Alias = stmt.Name{Raw: quote(c.Text), Value: c.Text}
+			}
+		}
+		return " returning " + resultList(results, func(v stmt.Term) string { return resultTerm(v, nil, expression) }, true)
 	case r.Columns == nil:
 		return " returning *"
 	}
-	return " returning " + quoteNames(r.Columns)
+	var list []string
+	for _, n := range r.Columns {
+		list = append(list, quoteColumn(n))
+	}
+	return " returning " + strings.Join(list, ", ")
 }
 
 func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
@@ -1091,6 +1121,10 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		// joins the same name can occur on either or both sides. Check the
 		// round trip here. The engine tests compare rows on concrete schemas.
 		is.Equal(t, sel.Parameters(), c.Parameters(), src)
+		return
+	}
+	if r := returningOf(s); r.Results != nil || r.Qualified {
+		checkReturningResults(t, open, src, s, r)
 		return
 	}
 	if testsValue(s) || needsTable(s) {
@@ -2119,7 +2153,7 @@ func insertText(s *stmt.Insert, expression func(stmt.Expression) string) string 
 		list = " (" + quoteNames(s.Columns) + ")"
 	}
 	return fmt.Sprintf("insert into %v%v values %v%v%v", quote(s.Table.Value), list, strings.Join(rows, ", "),
-		canonicalConflict(s.Conflict, expression), canonicalReturning(s.Returning))
+		canonicalConflict(s.Conflict, expression), canonicalReturning(s.Returning, canonicalExpression))
 }
 
 // valueExpressions of the insert s: the expressions of its values, in the order of the text.
@@ -2469,6 +2503,174 @@ func checkReturningMissing(t testing.TB, open func(testing.TB) *db, src string, 
 			sqliteError(t, src, err, 1, noSuchColumn(r))
 			return
 		}
+	}
+}
+
+// checkReturningResults of the statement s of src, whose RETURNING clause r computes a value, gives an
+// alias, has * beside another result column, or names a table. SQLite gives one answer to three texts of
+// s: src, its canonical text, and the canonical text in which every operator of an expression of r has
+// parentheses of its own, so that SQLite reads r with the tree of s. The answer is the names of the
+// result columns, the rows, the error, the count of changes, and the rows left in the table. The table
+// has a column of the type ANY for each name that the statement says, or for an insert without a list a
+// column for each of its values, and is empty or has rows of [expressionSamples], one of them with the
+// key of a row of an insert. Each literal of r has the value that SQLite gives its text.
+func checkReturningResults(t testing.TB, open func(testing.TB) *db, src string, s stmt.Statement, r stmt.Returning) {
+	t.Helper()
+	var named []stmt.Name
+	var where []stmt.Condition
+	var set []stmt.Assignment
+	var subqueries []stmt.Select
+	var table stmt.Name
+	var rows [][]stmt.Term
+	least := 0
+	switch s := s.(type) {
+	case *stmt.Insert:
+		table, set, where, rows = s.Table, s.Conflict.Set, s.Conflict.Where, s.Rows()
+		named = slices.Concat(s.Conflict.Target, s.Columns)
+		if s.Columns == nil {
+			least = len(s.Values)
+		}
+	case *stmt.Update:
+		table, set, where, subqueries = s.Table, s.Set, s.Where, s.Subqueries
+	case *stmt.Delete:
+		table, where, subqueries = s.Table, s.Where, s.Subqueries
+	}
+	var expressions []stmt.Expression
+	for _, a := range set {
+		named = append(named, a.Column)
+		if a.Value.Expression.Present() {
+			expressions = append(expressions, a.Value.Expression)
+		}
+	}
+	for _, c := range leaves(where) {
+		if c.Column != (stmt.Name{}) {
+			named = append(named, c.Column)
+		}
+		expressions = append(expressions, conditionExpressions(c)...)
+	}
+	named = append(named, r.Columns...)
+	for _, c := range r.Results {
+		if c.Column != (stmt.Name{}) {
+			named = append(named, c.Column)
+		}
+		if c.Value.Expression.Present() {
+			expressions = append(expressions, c.Value.Expression)
+			checkExprLiterals(t, open, src, []stmt.Expression{c.Value.Expression})
+		} else if c.Value.Span != (stmt.Span{}) {
+			checkLiterals(t, open, src, []stmt.Term{c.Value})
+		}
+	}
+	for _, e := range expressions {
+		named = append(named, expressionColumns(e)...)
+	}
+	tables := []stmt.Name{table}
+	for _, q := range subqueries {
+		tables = append(tables, q.Table)
+		named = append(named, subqueryNames(q)...)
+	}
+	var names []string
+	for _, n := range named {
+		n.Qualifier = ""
+		if !slices.ContainsFunc(names, func(name string) bool { return stmt.Name{Value: name}.Fold() == n.Fold() }) {
+			names = append(names, swapCase(n.Value))
+		}
+	}
+	for i := 0; len(names) < max(least, 1); i++ {
+		names = append(names, fmt.Sprint("s4ql c", i))
+	}
+	if len(names) > 2000 {
+		// No table has more columns, SQLITE_MAX_COLUMN.
+		return
+	}
+	args := make([]stmt.Value, s.Parameters())
+	for i := range args {
+		args[i] = expressionSamples[(len(src)+3*i)%len(expressionSamples)]
+	}
+	_, _, err := open(t).run(src, args)
+	if i, ok := s.(*stmt.Insert); !ok || i.RowsError() == nil {
+		sqliteError(t, src, err, 1, "no such table: "+table.Value)
+	}
+
+	tree := canonical(s)
+	switch s := s.(type) {
+	case *stmt.Insert:
+		c := *s
+		c.Returning = stmt.Returning{}
+		tree = canonical(&c)
+	case *stmt.Update:
+		c := *s
+		c.Returning = stmt.Returning{}
+		tree = canonical(&c)
+	case *stmt.Delete:
+		c := *s
+		c.Returning = stmt.Returning{}
+		tree = canonical(&c)
+	}
+	tree += canonicalReturning(r, parenthesized)
+
+	keys := []stmt.Value{stmt.Integer(-1), stmt.Integer(3), stmt.Text("s4ql key"), stmt.Blob("s4ql key")}
+	if len(rows) > 0 {
+		// The value of the first column of the table in the last row of the insert.
+		last := rows[len(rows)-1]
+		at := 0
+		if i := s.(*stmt.Insert); i.Columns != nil {
+			at = slices.IndexFunc(i.Columns, func(n stmt.Name) bool { return n.Fold() == stmt.Name{Value: names[0]}.Fold() })
+		}
+		if at >= 0 && at < len(last) {
+			v := last[at].Value
+			if p := last[at].Parameter; p > 0 {
+				v = args[p-1]
+			}
+			if _, null := v.(stmt.Null); v != nil && !null {
+				keys = slices.DeleteFunc(keys, func(k stmt.Value) bool {
+					// The integer 3 and the real 3.0 are one key.
+					i, isInteger := k.(stmt.Integer)
+					r, isReal := v.(stmt.Real)
+					return show(k) == show(v) || isInteger && isReal && float64(i) == float64(r)
+				})
+				keys = append(keys, v)
+			}
+		}
+	}
+	for _, filled := range []bool{false, true} {
+		answer := func(sql string) string {
+			d := open(t)
+			made := map[string]bool{}
+			for _, n := range tables {
+				if n.Raw == "" || made[n.Fold()] {
+					continue
+				}
+				made[n.Fold()] = true
+				d.must(fmt.Sprintf("create table %v (%v any, primary key (%v)) strict, without rowid",
+					quote(n.Value), strings.Join(quoted(names), " any, "), quote(names[0])))
+				if !filled {
+					continue
+				}
+				var stored [][]stmt.Value
+				for i, k := range keys {
+					row := []stmt.Value{k}
+					for j := 1; j < len(names); j++ {
+						row = append(row, expressionSamples[(i+j)%len(expressionSamples)])
+					}
+					stored = append(stored, row)
+				}
+				d.insert(n.Value, stored)
+			}
+			d.stepLimit = exprStepLimit(hasRandomblob(s), max(len(names)*max(1, len(r.Results)), len(r.Columns)), 3+len(rows), true)
+			d.resultBudget = resultBudget
+			columns, got, err := d.run(sql, args)
+			d.stepLimit = 0
+			message := fmt.Sprint(err)
+			_, left, err := d.run("select * from "+quote(table.Value), nil)
+			d.resultBudget = 0
+			if err != nil && !errors.Is(err, errBudgetExceeded) {
+				is.NotError(t, err)
+			}
+			return fmt.Sprintf("%q\n%v\n%v\n%v\n%v", columns, showRows(got), message, show(d.value("select changes()")), showRows(left))
+		}
+		got := answer(src)
+		is.Equal(t, got, answer(canonical(s)), src)
+		is.Equal(t, got, answer(tree), src)
 	}
 }
 
@@ -4734,7 +4936,7 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 			}
 		}
 		names = append(names, checkConflict(t, src, b, &end, &parameters, s.Conflict)...)
-		names = append(names, checkReturning(t, src, b, end, s.Returning)...)
+		names = append(names, checkReturning(t, src, b, end, &parameters, s.Returning)...)
 		is.Equal(t, parameters, s.Parameters(), src)
 	case *stmt.Select:
 		parameters := 0
@@ -4762,7 +4964,7 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		subs := &subqueryState{all: s.Subqueries}
 		names = append(names, checkConditions(t, src, b, end, &parameters, s.Where, subs)...)
 		subs.done(t, src)
-		names = append(names, checkReturning(t, src, b, conditionsEnd(end, s.Where), s.Returning)...)
+		names = append(names, checkReturning(t, src, b, conditionsEnd(end, s.Where), &parameters, s.Returning)...)
 		is.Equal(t, parameters, s.Parameters(), src)
 	case *stmt.Delete:
 		parameters := 0
@@ -4770,7 +4972,7 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		subs := &subqueryState{all: s.Subqueries}
 		names = append([]stmt.Name{s.Table}, checkConditions(t, src, b, end, &parameters, s.Where, subs)...)
 		subs.done(t, src)
-		names = append(names, checkReturning(t, src, b, conditionsEnd(end, s.Where), s.Returning)...)
+		names = append(names, checkReturning(t, src, b, conditionsEnd(end, s.Where), &parameters, s.Returning)...)
 		is.Equal(t, parameters, s.Parameters(), src)
 	case *stmt.DropTable:
 		names = []stmt.Name{s.Table}
@@ -4938,29 +5140,49 @@ func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	if s.Results == nil {
 		return nil
 	}
-	if s.Columns != nil || len(s.Results) == 0 {
-		t.Fatalf("%q: %v columns and %v result columns", src, len(s.Columns), len(s.Results))
+	end := b.Start
+	names := checkResultList(t, src, b, &end, parameters, s.Columns, s.Results, subs, s.GroupBy == nil && s.Having == nil)
+	if subs == nil && !s.HasAggregate() && s.GroupBy == nil {
+		for _, r := range s.Results {
+			if r.Alias.Raw != "" {
+				t.Fatalf("%q: the alias %q at %v", src, r.Alias.Raw, r.Alias.Offset)
+			}
+		}
+	}
+	if s.HasTable() && end > s.Table.Offset {
+		t.Fatalf("%q: the select list ends at %v, after the table at %v", src, end, s.Table.Offset)
+	}
+	return names
+}
+
+// checkResultList of the result columns results of a select list or a RETURNING of src in the bounds b,
+// after end and after as many parameters, beside its columns: what [checkResultPositions] says of each,
+// and with other that there is a result column other than a column alone. It moves end and parameters
+// past the list, and gives the names of the columns, of the aliases, and of the subqueries of EXISTS.
+func checkResultList(t testing.TB, src string, b stmt.Span, end, parameters *int, columns []stmt.Name, results []stmt.ResultColumn, subs *subqueryState, other bool) []stmt.Name {
+	t.Helper()
+	if columns != nil || len(results) == 0 {
+		t.Fatalf("%q: %v columns and %v result columns", src, len(columns), len(results))
 	}
 	plain := true
-	for _, r := range s.Results {
+	for _, r := range results {
 		plain = plain && r.Column.Raw != "" && r.Alias.Raw == ""
 	}
-	if plain && s.GroupBy == nil && s.Having == nil {
-		t.Fatalf("%q: a select list of columns alone in Results", src)
+	if plain && other {
+		t.Fatalf("%q: a list of columns alone in Results", src)
 	}
 	var names []stmt.Name
-	end := b.Start
-	for _, r := range s.Results {
+	for _, r := range results {
 		kinds := 0
 		if r.Star {
 			kinds++
 		}
 		if r.Column.Raw != "" {
 			kinds++
-			if r.Column.Offset < end {
+			if r.Column.Offset < *end {
 				t.Fatalf("%q: the result column %q at %v", src, r.Column.Raw, r.Column.Offset)
 			}
-			end = r.Column.Offset + len(r.Column.Raw)
+			*end = r.Column.Offset + len(r.Column.Raw)
 			names = append(names, r.Column)
 		}
 		if r.Value.Span != (stmt.Span{}) {
@@ -4972,9 +5194,9 @@ func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 				if r.Value.Span != e.Span || r.Value.Value != nil || r.Value.Parameter != 0 || e.Operands != nil || e.Operator != 0 {
 					t.Fatalf("%q: EXISTS at %v in the term at %v", src, e.Span, r.Value.Span)
 				}
-				names = append(names, checkExists(t, src, b, &end, parameters, e.Span, e.Subquery, subs)...)
+				names = append(names, checkExists(t, src, b, end, parameters, e.Span, e.Subquery, subs)...)
 			} else {
-				names = append(names, checkTerm(t, src, b, &end, parameters, r.Value, nil)...)
+				names = append(names, checkTerm(t, src, b, end, parameters, r.Value, nil)...)
 			}
 			if text := strings.TrimRight(src[r.Value.Span.Start:nextToken(src, r.Value.Span.End)], " \t\n\v\f\r"); r.Alias.Raw == "" && r.Text != text {
 				t.Fatalf("%q: the text %q of the value at %v, want %q", src, r.Text, r.Value.Span, text)
@@ -4984,15 +5206,12 @@ func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 			t.Fatalf("%q: the result column %+v", src, r)
 		}
 		if r.Alias.Raw != "" {
-			if r.Star || r.Alias.Offset < end || r.Alias.Value == "" || subs == nil && !s.HasAggregate() && s.GroupBy == nil {
+			if r.Star || r.Alias.Offset < *end || r.Alias.Value == "" {
 				t.Fatalf("%q: the alias %q at %v", src, r.Alias.Raw, r.Alias.Offset)
 			}
-			end = r.Alias.Offset + len(r.Alias.Raw)
+			*end = r.Alias.Offset + len(r.Alias.Raw)
 			names = append(names, r.Alias)
 		}
-	}
-	if s.HasTable() && end > s.Table.Offset {
-		t.Fatalf("%q: the select list ends at %v, after the table at %v", src, end, s.Table.Offset)
 	}
 	return names
 }
@@ -5054,16 +5273,17 @@ func conditionsEnd(end int, where []stmt.Condition) int {
 }
 
 // checkReturning of the RETURNING clause r of a statement of src in the bounds b, after the end of
-// what comes before it: a statement without RETURNING has the zero Returning. The span of a clause
-// starts at the keyword RETURNING, after end, and ends at the end of its last column, or of its * for
-// a clause without columns, after which only a semicolon of the statement may come. Its columns come
-// after the keyword, each after the one before it, and there is one at least if Columns is not nil.
-// It gives the names of the columns.
-func checkReturning(t testing.TB, src string, b stmt.Span, end int, r stmt.Returning) []stmt.Name {
+// what comes before it and after as many parameters: a statement without RETURNING has the zero
+// Returning. The span of a clause starts at the keyword RETURNING, after end, and ends with its last
+// result column, or with its * for a clause of * alone, after which only a semicolon of the statement
+// may come. Its columns come after the keyword, each after the one before it, and there is one at least
+// if Columns is not nil. Its result columns are as [checkResultList] says. It moves
+// parameters past those of r, and gives the names of the columns and of the aliases.
+func checkReturning(t testing.TB, src string, b stmt.Span, end int, parameters *int, r stmt.Returning) []stmt.Name {
 	t.Helper()
 	if !r.Present() {
-		if r.Columns != nil {
-			t.Fatalf("%q: no RETURNING, and the columns %v", src, r.Columns)
+		if r.Columns != nil || r.Results != nil || r.Qualified {
+			t.Fatalf("%q: no RETURNING, and %+v", src, r)
 		}
 		return nil
 	}
@@ -5074,26 +5294,40 @@ func checkReturning(t testing.TB, src string, b stmt.Span, end int, r stmt.Retur
 	if !onlySpace(src[sp.End:b.End]) {
 		t.Fatalf("%q: RETURNING at %v, before %q", src, sp, src[sp.End:b.End])
 	}
-	if r.Columns == nil {
-		if src[sp.End-1] != '*' || !onlySpace(src[sp.Start+len("returning"):sp.End-1]) {
+	end = sp.Start + len("returning")
+	var names []stmt.Name
+	switch {
+	case r.Results != nil:
+		names = checkResultList(t, src, b, &end, parameters, r.Columns, r.Results, &subqueryState{}, true)
+		if len(r.Results) == 1 && r.Results[0].Star {
+			t.Fatalf("%q: RETURNING * in Results", src)
+		}
+		if last := r.Results[len(r.Results)-1]; last.Star {
+			if !strings.HasSuffix(src[:sp.End], "*") || sp.End < end {
+				t.Fatalf("%q: RETURNING at %v, without its last *", src, sp)
+			}
+			return names
+		}
+	case r.Columns == nil:
+		if src[sp.End-1] != '*' || !onlySpace(src[end:sp.End-1]) {
 			t.Fatalf("%q: RETURNING * at %v", src, sp)
 		}
 		return nil
-	}
-	if len(r.Columns) == 0 {
+	case len(r.Columns) == 0:
 		t.Fatalf("%q: RETURNING of no column", src)
-	}
-	end = sp.Start + len("returning")
-	for _, c := range r.Columns {
-		if c.Offset < end {
-			t.Fatalf("%q: RETURNING %q at %v", src, c.Raw, c.Offset)
+	default:
+		for _, c := range r.Columns {
+			if c.Offset < end {
+				t.Fatalf("%q: RETURNING %q at %v", src, c.Raw, c.Offset)
+			}
+			end = c.Offset + len(c.Raw)
 		}
-		end = c.Offset + len(c.Raw)
+		names = r.Columns
 	}
 	if end != sp.End {
 		t.Fatalf("%q: RETURNING at %v, its last column ends at %v", src, sp, end)
 	}
-	return r.Columns
+	return names
 }
 
 // checkConflict of the ON CONFLICT clause c of an insert of src in the bounds b, after the end of

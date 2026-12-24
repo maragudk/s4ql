@@ -670,6 +670,20 @@ var plantable = map[string]func(b *bugs){
 	"caseNullsEqual": func(b *bugs) { b.caseNullsEqual = true },
 	"caseFirstType":  func(b *bugs) { b.caseFirstType = true },
 
+	"returningOld":          func(b *bugs) { b.returningOld = true },
+	"returningGone":         func(b *bugs) { b.returningGone = true },
+	"returningNothing":      func(b *bugs) { b.returningNothing = true },
+	"returningClock":        func(b *bugs) { b.returningClock = true },
+	"returningDrawsOnce":    func(b *bugs) { b.returningDrawsOnce = true },
+	"returningErrorKept":    func(b *bugs) { b.returningErrorKept = true },
+	"returningErrorLate":    func(b *bugs) { b.returningErrorLate = true },
+	"returningDivisionNull": func(b *bugs) { b.returningDivisionNull = true },
+	"returningConstantLate": func(b *bugs) { b.returningConstantLate = true },
+	"returningPartEarly":    func(b *bugs) { b.returningPartEarly = true },
+	"returningExecBlind":    func(b *bugs) { b.returningExecBlind = true },
+	"returningAliasLost":    func(b *bugs) { b.returningAliasLost = true },
+	"returningStarLast":     func(b *bugs) { b.returningStarLast = true },
+
 	"chainNullsSurvive":   func(b *bugs) { b.chainNullsSurvive = true },
 	"chainEarlierRow":     func(b *bugs) { b.chainEarlierRow = true },
 	"chainMiddleBackward": func(b *bugs) { b.chainMiddleBackward = true },
@@ -713,6 +727,7 @@ const (
 	AttrTable        = attrTable
 	AttrSQL          = attrSQL
 	AttrRows         = attrRows
+	AttrFailedRow    = attrInsertFailedRow
 	AttrAccess       = attrAccess
 	AttrIndex        = attrIndex
 	AttrDirection    = attrDirection

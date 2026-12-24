@@ -734,7 +734,6 @@
 2	time: advice followed: leave the column out of an insert
 15	time: advice followed: leave the modifier out
 10	time: advice followed: select the column
-17	time: advice followed: select the time in a statement of its own
 8	time: advice followed: subtract seconds
 11	time: advice followed: write strftime for datetime
 19	time: advice followed: write strftime for time
@@ -773,7 +772,6 @@
 19	time: refused: pass the value of a modifier
 17	time: refused: pass the value of another time
 16	time: refused: select the column
-12	time: refused: select the time in a statement of its own
 15	time: refused: subtract seconds
 12	time: refused: write strftime for datetime
 20	time: refused: write strftime for time
@@ -1212,6 +1210,90 @@
 11	case: refused: NOT BETWEEN in CASE
 8	case: refused: NOT in CASE
 8	case: refused: OR in CASE
+# Expressions in RETURNING, of the profile returningexprs: a third of what it reaches.
+737	returning: * beside other result columns
+56	returning: SQLite's error: NOT NULL constraint failed
+40	returning: SQLite's error: UNIQUE constraint failed
+2	returning: SQLite's error: string or blob too big
+3162	returning: alias
+535	returning: call of coalesce
+71	returning: call of date
+321	returning: call of datetime
+538	returning: call of hex
+121	returning: call of if
+209	returning: call of ifnull
+168	returning: call of iif
+52	returning: call of julianday
+812	returning: call of lower
+127	returning: call of nullif
+857	returning: call of randomblob
+261	returning: call of strftime
+89	returning: call of time
+515	returning: call of unixepoch
+2549	returning: column beside an expression
+1674	returning: column by the name of its table
+19	returning: delete that fails
+470	returning: delete that returns a row
+407	returning: delete that returns no row
+483	returning: delete that returns several rows
+13	returning: error before the first row: division by zero
+13	returning: error before the first row: integer overflow
+33	returning: error of a row: division by zero
+31	returning: error of a row: integer overflow
+13	returning: error of a row: length of randomblob that is NULL or below 1
+9	returning: error of a row: real result that is not finite
+390	returning: expression over a column that the update sets
+6	returning: insert of several rows or nothing that fails
+48	returning: insert of several rows or nothing that returns a row
+14	returning: insert of several rows or nothing that returns no row
+236	returning: insert of several rows or nothing that returns several rows
+14	returning: insert of several rows or update that fails
+51	returning: insert of several rows or update that returns a row
+5	returning: insert of several rows or update that returns no row
+614	returning: insert of several rows or update that returns several rows
+10	returning: insert of several rows that fails
+418	returning: insert of several rows that returns several rows
+4	returning: insert or nothing that fails
+337	returning: insert or nothing that returns a row
+18	returning: insert or nothing that returns no row
+7	returning: insert or update that fails
+824	returning: insert or update that returns a row
+31	returning: insert or update that returns no row
+9	returning: insert that fails
+753	returning: insert that returns a row
+1088	returning: operator *
+1086	returning: operator +
+1631	returning: operator -
+1088	returning: operator /
+221	returning: operator AND
+934	returning: operator CASE
+1083	returning: operator ||
+38	returning: refused: add seconds to the time in RETURNING
+74	returning: refused: run a subquery of RETURNING after the statement
+32	returning: refused: run an EXISTS of RETURNING after the statement
+34	returning: refused: write * for * of a table in RETURNING
+226	returning: result of !=
+207	returning: result of <
+162	returning: result of <=
+234	returning: result of =
+183	returning: result of >
+187	returning: result of >=
+241	returning: result of IN
+113	returning: result of IS NOT NULL
+103	returning: result of IS NULL
+158	returning: result of NOT IN
+42	returning: update that fails
+613	returning: update that returns a row
+614	returning: update that returns no row
+706	returning: update that returns several rows
+4740	returning: value
+1183	returning: value alone
+454	returning: write in a read-only transaction
+1136	returning: write in a write transaction
+663	returning: write of its own that changes nothing
+56	returning: write of its own that fails
+665	returning: write of the log
+5243	returning: write of the log before a transaction
 
 # Inserts with expressions in VALUES, of the profile valuesexprs: a third of what it reaches.
 226	values: NULL of an expression for a column with a default

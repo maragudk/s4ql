@@ -1169,7 +1169,7 @@ internal/engine/returning.go buildReturning operator: i != key => i == key
 	The planted bug starKeyFirst then gives * as the key twice, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
 internal/engine/returning.go buildReturning remove statement: ret.positions = append(ret.positions, i) =>
 	The planted bug starKeyFirst then gives * as the key alone, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
-internal/engine/returning.go returning.add condition: v.HasReal() => true
+internal/engine/returning.go stored condition: v.HasReal() => true
 	GetReal of a value that holds no real, or of nil for NULL, is +0.0, whose sign bit is clear, so math.Signbit(f) is false and the value is given as it is.
 internal/engine/tx.go Conn.writeIn remove statement: planted.oldValues, planted.deleteNone, planted.starKeyFirst = c.e.bugs.oldValues, c.e.bugs.deleteNone, c.e.bugs.starKeyFirst =>
 	The planted bugs oldValues, deleteNone, and starKeyFirst left out of a write in a transaction, which statements of their own find, as for skipUnique and convertReal.
@@ -1704,7 +1704,7 @@ internal/engine/operator.go elements element: Column: fc.Column, =>
 	build.values and build.types, which read the elements, take the name of the tested column in their messages from its position in the table.
 
 # The planted bugs of groups and aggregates, in aggregate.sameGroup, aggregate.rows, build.ordered,
-# and resultRows.rows. Each mutant is reached only with its bug planted, and changes which wrong
+# and resultList.valueOf. Each mutant is reached only with its bug planted, and changes which wrong
 # answers the bug gives; TestSimulation_plantedBugs still finds the bug.
 internal/engine/operator.go aggregate.sameGroup operator: i > 0 => i >= 0
 	The planted bug groupNullTail then also splits the groups of a NULL in the first key, as groupNull does, another wrong answer.
@@ -1726,7 +1726,7 @@ internal/engine/operator.go build.ordered operator: len(a.group) > 0 => len(a.gr
 	The case also needs a LIMIT, which an aggregate without GROUP BY never has: the pass refuses it.
 internal/engine/operator.go build.ordered condition: len(a.group) > 0 => true #2
 	The planted bug groupErrorFirst then also reads ahead of the one row of an aggregate without GROUP BY, which has nothing after it; its tests find it with GROUP BY as before.
-internal/engine/results.go resultRows.rows operator: 2*len(p.list.aggTerms) => 2/len(p.list.aggTerms)
+internal/engine/results.go resultList.valueOf operator: 2*len(r.aggTerms) => 2/len(r.aggTerms)
 	The planted bug aggExprFromFirst then acts only where the query has one aggregate, for which 2*1 and 2/1 agree; its tests find it there as before.
 
 # The planted bug convertReal, in insert.checkTypes.

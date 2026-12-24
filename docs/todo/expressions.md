@@ -48,11 +48,10 @@ select id, unixepoch() from posts where created <= current_timestamp;
 - **The places** are those of `strftime`. A `default` takes a keyword bare or in parentheses and a function in parentheses only, as SQLite does, and it is computed at the time of each `insert`.
 - **Storage.** A write stores the value, and a replay computes nothing. A default is stored as a call of one of five new functions of the commit format; see [storage-formats.md](storage-formats.md).
 - **Telemetry.** Nothing is new. The time is on neither the span nor the event.
-- **Refused, with the rewrite in the message.** The messages for `returning` and the select list of a subquery hold for `strftime` too, which was a `result column other than a column or *` in `returning`. In `values` the time [runs](writing.md#expressions-in-values-2026-12-23).
+- **Refused, with the rewrite in the message.** The message for the select list of a subquery holds for `strftime` too. The time runs [in `values`](writing.md#expressions-in-values-2026-12-23) and [in `returning`](writing.md#expressions-in-returning-2026-12-23), which refused it before.
 
   | The form | What the message says to write |
   | --- | --- |
-  | `returning current_timestamp` | A `select` of the time, as a statement of its own, or a column that the statement stores it in. |
   | `(select current_date)` | The time in place of the subquery, or `max()` of it, without `order by` and `limit 1`, where the subquery has a `from`. |
   | `date('2026-12-23')` | Compute the value in the application, and pass it as a `?`. |
   | `unixepoch(created)` | Select the column, and compute the value in the application. |
