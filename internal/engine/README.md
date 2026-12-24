@@ -2483,14 +2483,14 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `valuesRecomputed` | 301 of 1,000, 282 of them by its own violation, "the replay of the log holds" | none, a bug of expressions in `values` | 0 |
 | `inNullForgotten` | 529 of 1,000, 207 of them by its own violation, "select of one table in the drawn order with rows too many" | none, a bug of IN of a subquery | 0 |
 | `inNullFound` | 611 of 1,000, 371 of them by its own violation, "select of one table in the drawn order with rows too many" | none, a bug of IN of a subquery | 0 |
-| `inEmptyNull` | 247 of 1,000, 55 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of IN of a subquery | 0 |
+| `inEmptyNull` | 467 of 1,000, 130 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of IN of a subquery | 0 |
 | `inOwnChanges` | 625 of 1,000, 175 of them by its own violation, "the engine changes no row, and SQLite" | none, a bug of IN of a subquery | 0 |
 | `inUncharged` | 859 of 1,000, 844 of them by its own violation, "the event of the join has statement.spool_rows" | none, a bug of IN of a subquery | 0 |
 | `inDuplicates` | 279 of 1,000, 146 of them by its own violation, "select of one table in the drawn order with rows too many" | none, a bug of IN of a subquery | 0 |
 | `inValueOrder` | 376 of 1,000, 304 of them by its own violation, "select of one table in the drawn order with its rows in another order" | none, a bug of IN of a subquery | 0 |
 | `inFirstColumn` | 263 of 1,000, 131 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of IN of a subquery | 0 |
-| `inKept` | 269 of 1,000, 52 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of IN of a subquery | 0 |
-| `inLimitDropped` | 601 of 1,000, 70 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of IN of a subquery | 0 |
+| `inKept` | 766 of 1,000, 321 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of IN of a subquery | 0 |
+| `inLimitDropped` | 822 of 1,000, 141 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of IN of a subquery | 0 |
 | `inErrorLost` | 418 of 1,000, 153 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of IN of a subquery | 0 |
 | `inHavingEarly` | 240 of 1,000, 238 of them by its own violation, "select of one table with aggregates with another error" | none, a bug of IN of a subquery | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |

@@ -402,7 +402,7 @@ None beyond step 7's.
 
 - **`sql`:** `/internal/engine/testdata/reached/TestSimulation.tsv` had no exact row of `insubquery`, and the sums of `default` and `hammer` left its seeds out. The full `TestSimulation` had not run on the branch, only its shard, and a shard checks no exact count and no sum. I recounted in full.
 - **`asan-engine (1)`:** a case of `TestEngine_inSubqueryErrors` required that SQLite take a record just over the limit. SQLite measures a record in `OP_MakeRecord` only where it needs more than `szMalloc`, the memory that the register has. The address sanitizer gives exactly what is asked for, so SQLite refuses there. The case takes both answers of SQLite now, and still one of s4ql.
-- **`asan-engine (4)`:** `inLimitDropped` was found by its own violation in none of the first 100 seeds without crashes, and the sanitizer runs none. I moved it to the hammer environment, as `turnMixed` and `chainOnFilters`, and `inEmptyNull` and `inKept` with it, which were found in 7 and 10 of 300 there. Floors and symptoms are the same.
+- **`asan-engine (4)`:** `inLimitDropped` was found by its own violation in none of the first 100 seeds without crashes, and the sanitizer runs none. I moved it to the hammer environment, as `turnMixed` and `chainOnFilters`, and `inEmptyNull` and `inKept` with it, which were found in 7 and 10 of 300 there. The floors are the same.
 
 Then I merged `main` with #389, and recounted.
 
@@ -417,6 +417,8 @@ An overlay that turns the crashes off gives on a Mac the counts of CI's sanitize
 ### What didn't work
 
 The recount after the merge changed four rows of `conditional` and `time` in `TestDifferential.tsv`, `listed: a failure at the first row` and `at a later row`. Three runs of the same code gave 52, 53, and 51 for one of them. The second instance of a pair draws a seed of its own for its directions. I kept the rows of `main`.
+
+The twelve planted bugs at 1,000 seeds then stopped at `inKept`: seed 1099511640544 finds it in the hammer environment by "the replay of the log holds", which was not among its symptoms. The seed passes without the bug. With it, an `UPDATE` late in the run, statement 343, takes the values of an earlier run, and writes the row 7 of `posts` where it should write the row 12. The count is right, the row 7 already held the `NULL` that the `UPDATE` sets, so the commit agrees with SQLite, and nothing reads the row 12 again before the replay. I added that symptom to `inKept` alone.
 
 ### What I learned
 
