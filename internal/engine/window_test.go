@@ -244,13 +244,16 @@ func TestEngine_window(t *testing.T) {
 			"select k, s, case when hex(randomblob(1)) = '00' then '' else s end, row_number() over (order by k) from t order by k desc limit 1",
 			"select k, strftime('%' || hex(randomblob(2))) is null, case hex(randomblob(1)) when '00' then '' else s || s end, count(*) over () from t order by k desc limit 1",
 			"select k, hex(randomblob(300)), case when hex(randomblob(1)) = '00' then '' else hex(randomblob(300)) end, count(*) over () from t group by k order by k desc",
+			"select k, count(*) over () from t group by k order by k desc, case when hex(randomblob(1)) = '00' then '' else iif(max(k) = 1, '" + strings.Repeat("z", 600) + "', '') end, lower(case when hex(randomblob(1)) = '00' then '' else iif(max(k) = 1, '" + strings.Repeat("z", 600) + "', '') end) limit 1",
 		} {
 			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err, src)
 			got := d.i.query(src)
 			is.True(t, strings.Contains(got.message, "window function over a row over the length limit; leave out a long column"), src, got.message)
 			is.Equal(t, 0, len(got.before), src)
 		}
-		ordered(t, d, "select k, coalesce(hex(randomblob(2)), 1), count(*) over () from t where k = 2 order by k")
+		ordered(t, d, "select k, coalesce(hex(randomblob(k)), ''), count(*) over () from t order by k",
+			"select k, case when k > 1 then hex(randomblob(k)) end, row_number() over (order by k) from t order by k",
+			"select k, max(hex(randomblob(k))), count(*) over () from t group by k order by k")
 		ordered(t, d, "select k, s, row_number() over (order by k) from t order by k", "select k, s, count(*) over () from t order by k",
 			"select k, row_number() over (order by k) from t order by k", "select k, count(*) over () from t group by k order by k")
 	})
@@ -628,13 +631,17 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select k, count(*) over () from p where k = 1"},
 		{refused: "select max(k), count(*) over (partition by g) from p", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row", at: "count",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
-		{refused: "select 42, sum(max(k)) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and a column beside it, each in a statement of its own without LIMIT, and compute the value in the application", at: "sum",
+		{refused: "select sum(n) over (order by max(k)) from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and a column of its row with ORDER BY and LIMIT 1, each in a statement of its own, and compute the value and apply a LIMIT in the application", at: "sum",
+			rewrite: "select n from p order by k desc limit 1"},
+		{refused: "select 42, sum(max(k)) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and a column of its row with ORDER BY and LIMIT 1, each in a statement of its own, and compute the value and apply a LIMIT in the application", at: "sum",
 			rewrite: "select 42, max(k) from p"},
 		{refused: "select max(k) from p order by row_number() over (order by k)", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row", at: "row",
 			rewrite: "select max(k) from p"},
 		{refused: "select max(k) from p order by sum(max(k)) over ()", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row", at: "sum",
 			rewrite: "select max(k) from p"},
-		{refused: "select distinct count(*) over (), max(k) from p", what: "DISTINCT with a window function beside an aggregate; leave out both, and a LIMIT, since there is one row", at: "distinct",
+		{refused: "select distinct count(*) over (), max(k) from p limit 0", what: "DISTINCT with a window function beside an aggregate; leave out both, since there is one row, and apply a LIMIT in the application", at: "distinct",
+			rewrite: "select max(k) from p", apply: func([]string) []string { return nil }},
+		{refused: "select distinct count(*) over (), max(k) from p", what: "DISTINCT with a window function beside an aggregate; leave out both, since there is one row, and apply a LIMIT in the application", at: "distinct",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append([]string{"1"}, row...) })},
 		{refused: "select g, row_number() over (order by count(*), g) from p group by g order by g limit 2",
 			what: "row_number with GROUP BY; leave out LIMIT, put the terms of its window in ORDER BY, and number and limit the groups in the application", at: "row",

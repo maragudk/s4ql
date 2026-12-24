@@ -260,7 +260,7 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		dirs[i] = k.descending && !how.bugs.descAscends
 	}
 	src = &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: n, how: charge(), check: func(key, row []*s4qlpb.Value) error {
-		return length.results(key, columns(row), row)
+		return length.results(key, columns(row), row, 0)
 	}}, list: r, counts: at.windows, limited: limited, n: n}
 	if apart != nil {
 		return &windowUncharged{source: src, apart: apart, usage: b.how.usage}
@@ -348,18 +348,17 @@ func (l *windowLength) columns(key, columns []*s4qlpb.Value) error {
 
 // results refuses a row by the record of columns, as [windowLength.columns] does, and by that of key with
 // the select list of row. It computes the list, without the bytes of a randomblob, only for a row that is
-// long enough. A value whose length that does not tell counts as the longest that it can be: one whose
+// long enough. The key has unknown more bytes. A value whose length that does not tell counts as the longest that it can be: one whose
 // length the random bytes can decide, and one that s4ql has no answer for.
-func (l *windowLength) results(key, columns, row []*s4qlpb.Value) error {
+func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64) error {
 	if err := l.columns(key, columns); err != nil {
 		return err
 	}
 	size := l.size(slices.Concat(key, key), columns)
-	if size+l.growth.of(size) <= l.limit {
+	if size+l.growth.of(size)+unknown <= l.limit {
 		return nil
 	}
 	var list []*s4qlpb.Value
-	unknown := int64(0)
 	for i, it := range l.list.items {
 		if it.arithmetic != nil && !fixedLength(it.arithmetic.Expression) {
 			if unknown += l.growths[i].of(size); l.size(key, list)+unknown > l.limit {
@@ -409,7 +408,17 @@ func (l *windowLength) refusal() error {
 // fixedLength reports whether the length of the value of e is the same with other bytes of its randomblobs.
 func fixedLength(e stmt.Expression) bool {
 	switch {
-	case !e.Random():
+	case !e.Random(), e.Kind == stmt.ExprAggregate:
+		// A row has the value of an aggregate.
+		return true
+	case e.Chooses() && e.Function != stmt.FuncNullif:
+		// Such a value is never NULL by its random bytes, so they do not choose.
+		choices := e.Choices()
+		for i, o := range e.Operands {
+			if o.Random() && !(slices.Contains(choices, i) && fixedLength(o)) {
+				return false
+			}
+		}
 		return true
 	case e.Kind == stmt.ExprConcat, e.Function == stmt.FuncHex, e.Function == stmt.FuncLower:
 		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !fixedLength(o) })
@@ -672,16 +681,21 @@ type windowGroups struct {
 	// stands there: SQLite takes a value for each.
 	copies []int
 	length *windowLength
-	how    reading
+	// drawn bounds each term of ORDER BY whose length random bytes can decide, and is nil for the others.
+	drawn []*windowGrowth
+	how   reading
 }
 
 // sortKeys that a plan of SQLite can hold beside the row of a group: the terms of GROUP BY, and those of
-// ORDER BY, each of which it copies for itself also where the select list has the same expression.
-func (w *windowGroups) sortKeys(row []*s4qlpb.Value) []*s4qlpb.Value {
-	keys := slices.Clone(row[len(w.list.aggTerms):])
-	for _, k := range w.list.keys {
+// ORDER BY, each of which it copies for itself also where the select list has the same expression. unknown
+// bounds the bytes of those whose length random bytes can decide.
+func (w *windowGroups) sortKeys(row []*s4qlpb.Value) (keys []*s4qlpb.Value, unknown int64) {
+	keys = slices.Clone(row[len(w.list.aggTerms):])
+	for i, k := range w.list.keys {
 		// An error comes with the sort of the groups.
-		switch {
+		switch g := w.drawn[i]; {
+		case g != nil:
+			unknown += g.of(w.length.size(row, nil))
 		case k.result > 0:
 			if v, err := w.list.items[k.result-1].withoutRandom().groupValue(row); err == nil {
 				keys = append(keys, v)
@@ -694,7 +708,7 @@ func (w *windowGroups) sortKeys(row []*s4qlpb.Value) []*s4qlpb.Value {
 			keys = append(keys, row[k.position])
 		}
 	}
-	return keys
+	return keys, unknown
 }
 
 // countGroups counts the groups of src for the window functions of the select list, if it has any.
@@ -723,6 +737,15 @@ func (b build) countGroups(src source, limited bool) source {
 		}
 	}
 	for _, k := range b.list.keys {
+		e := k.expression
+		if k.result > 0 && b.list.items[k.result-1].arithmetic != nil {
+			e = &b.list.items[k.result-1].arithmetic.Expression
+		}
+		var drawn *windowGrowth
+		if e != nil && !fixedLength(*e) {
+			drawn = new(b.windowGrowth(*e))
+		}
+		w.drawn = append(w.drawn, drawn)
 		switch {
 		case k.result > 0 && b.list.items[k.result-1].arithmetic != nil:
 			walk(b.list.items[k.result-1].arithmetic.Expression)
@@ -754,7 +777,8 @@ func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 			// Every row is grouped by now.
 			w.length.beside = numbers + in.longest
 		}
-		if err := w.length.results(w.sortKeys(row), columns, row); err != nil {
+		keys, unknown := w.sortKeys(row)
+		if err := w.length.results(keys, columns, row, unknown); err != nil {
 			return err
 		}
 		return s.Put(ctx, []*s4qlpb.Value{integerValue(w.counts.rows)}, row)

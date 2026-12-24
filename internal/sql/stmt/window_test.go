@@ -97,7 +97,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		groups    = "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
 		inWindow  = "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row"
 		beside    = "window function beside an aggregate without GROUP BY; leave it out, since there is one row"
-		over      = "window function over an aggregate without GROUP BY; select the aggregate, and a column beside it, each in a statement of its own without LIMIT, and compute the value in the application"
+		over      = "window function over an aggregate without GROUP BY; select the aggregate, and a column of its row with ORDER BY and LIMIT 1, each in a statement of its own, and compute the value and apply a LIMIT in the application"
 	)
 	for _, tc := range []struct {
 		sql, what string
@@ -201,7 +201,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select max(a) from t order by sum(max(a)) over ()", beside, 30},
 		{"select max(a) from t order by row_number() over (order by a)", beside, 30},
 		{"select max(b), sum(max(a)) over () from t", over, 15},
-		{"select distinct count(*) over (), max(a) from t", "DISTINCT with a window function beside an aggregate; leave out both, and a LIMIT, since there is one row", 7},
+		{"select distinct count(*) over (), max(a) from t", "DISTINCT with a window function beside an aggregate; leave out both, since there is one row, and apply a LIMIT in the application", 7},
 		{"select sum(a) over (), (select max(a) from u) from t", aggregate, 7},
 		{"select k, rank() over (order by a) from t order by k limit 2", "window function other than row_number and count(*) over (); leave out LIMIT, select the rows with the terms of the window in ORDER BY, and compute the value and limit the rows in the application", 10},
 		{"select a, sum(count(*)) over () from t group by a order by a limit 1", "aggregate over a window with GROUP BY; leave out LIMIT, and compute the value and limit the groups in the application", 10},

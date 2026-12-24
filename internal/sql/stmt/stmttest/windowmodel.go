@@ -59,8 +59,9 @@ func (w *WindowModel) refusalNames(got string) bool {
 	return is(qualified) || len(w.visits.tables) == 1 && is(bare)
 }
 
-// ErrZeros is the error of [PlanWindow] for a select whose GROUP BY computes a real. The sign of a zero is
-// then that of the first row that the access reads, in SQLite too, unless a min or a max picks the row.
+// ErrZeros is the error of [PlanWindow] for a select whose GROUP BY computes a real, in a group whose row no
+// min or max of a primary key decides. The sign of a zero is then that of the first row that the access
+// reads, in SQLite too.
 var ErrZeros = errors.New("a term of GROUP BY whose zeros can have two signs")
 
 // HasWindow reports whether the select q has a window function.
