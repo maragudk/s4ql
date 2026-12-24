@@ -58,7 +58,7 @@ func (d *setDraw) integers() joinTerm {
 		}
 		return text("select 6 / h from posts", "select h * 3 from authors", "select k from posts where 6 / h > 1", "select 6 / (k - 2) from authors", "select max(h) * 3 from posts")
 	}
-	switch d.r.IntN(21) {
+	switch d.r.IntN(23) {
 	case 0, 1, 2:
 		return text("select g from posts", "select g from authors", "select p from posts", "select p from posts where p is not null", "select g from posts where g is not null")
 	case 3, 4:
@@ -85,6 +85,8 @@ func (d *setDraw) integers() joinTerm {
 			"select m.k from authors m left join posts n on n.p = m.k where n.k is null", "select count(*) from authors m join posts n on n.p = m.k group by m.k", "select n.p from posts n join posts m on m.k = n.h order by n.k, m.k limit 2")
 	case 19:
 		return text("select h - 1 from posts", "select k + 1 from authors", "select k from posts where g = 1 or h > 2", "select k from posts where lower(s) = 'b'", "select -k from posts where k < 4", "select k * 2 from authors")
+	case 20, 21:
+		return text("select coalesce(g, 2) from posts", "select case when h > 2 then g else k end from authors", "select nullif(g, 2) from posts", "select max(iif(g = 1, k, h)) from posts group by p", "select g from posts where case when h > 1 then g else 1 end = 1")
 	}
 	return text("select h from posts as q where q.g in (1, 2)", "select q.k from authors q where q.k >= 2 and q.h < 4")
 }
@@ -127,6 +129,8 @@ func (d *setDraw) set() joinTerm {
 		if !d.calm {
 			left.text = "6 / " + s.column("h")
 		}
+	case 5:
+		left.text = d.pick("coalesce("+s.column("g")+", 2)", "case when "+s.column("h")+" > 2 then "+s.column("k")+" else "+s.column("g")+" end")
 	}
 	return joinTerm{text: left.text + in + q.text + ")", args: append(left.args, q.args...)}
 }
@@ -214,16 +218,17 @@ func (d *setDraw) grouped() Call {
 	c := Call{Query: true, Supported: true}
 	group := d.pick(d.a.column("g"), d.a.column("g"), d.a.column("s"), "")
 	list := d.pick("count(*)", "count(*), max("+k+")", "min("+d.a.column("s")+"), sum("+k+")")
-	if d.r.IntN(6) == 0 {
+	over := d.r.IntN(5) == 0
+	if over {
 		// It overflows for a group of two such values, also one that HAVING leaves out.
-		list = "sum(" + h + " - " + h + " + 9223372036854775807)"
+		list, group = "sum("+h+" - "+h+" + 9223372036854775807)", d.a.column("g")
 	}
 	if group != "" {
 		list = group + ", " + list
 	}
 	c.Src = "select " + list + " from " + d.a.table
-	having := d.r.IntN(3) > 0
-	if !having || d.r.IntN(3) == 0 {
+	having := over || d.r.IntN(3) > 0
+	if !having || !over && d.r.IntN(3) == 0 {
 		t := joined("and", d.conditions(d.a, true))
 		c.Src, c.Args = c.Src+" where "+t.text, t.args
 	}
@@ -241,13 +246,20 @@ func (d *setDraw) grouped() Call {
 				left = append(left, group, group, group, "min("+group+")")
 			}
 			q := d.integers()
+			if over {
+				left = left[4:7]
+			}
 			return joinTerm{text: d.pick(left...) + in + q.text + ")", args: q.args}
 		}
 		leaf := func() joinTerm {
 			return joinTerm{text: d.pick("count(*) > 1", "count(*) = 1", "max("+h+") > 3", "min("+k+") <= 2", "count("+k+") in (1, 3)")}
 		}
 		t := set()
-		switch d.r.IntN(8) {
+		beside := d.r.IntN(8)
+		if over {
+			beside = 8
+		}
+		switch beside {
 		case 0:
 			t = joined("and", []joinTerm{t, leaf()})
 		case 1:

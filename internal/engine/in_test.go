@@ -17,6 +17,7 @@ import (
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 // inSetUp is the table of [TestEngine_in]: a column of each type beside the key, with an index
@@ -1369,5 +1370,28 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			is.Equal(t, "not supported", got.err, c.src)
 			is.Equal(t, "s4ql: not supported: "+c.want, got.message, c.src)
 		}
+	})
+}
+
+func TestJudgeJoin_inSubquery(t *testing.T) {
+	judge := func(t *testing.T, src string, fake bool) string {
+		d := newDuo(t, 1000, "create table t (k int primary key, a int, s text) strict, without rowid", "create table u (k int primary key, a int) strict, without rowid",
+			"insert into t values (1, 10, 'a')", "update t set s = hex(hex(hex(hex('0123456789012345678901234567890123456789'))))", "insert into t values (2, 20, 'b')", "insert into u values (1, 10)")
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		got := d.i.query(src)
+		if fake {
+			got = answer{columns: got.columns}
+		}
+		is.Equal(t, "", got.err, src)
+		return judgeJoin(t, d.o, stmttest.Call{Src: src, Query: true}, s.(*stmt.Select), got, nil, nil, nil)
+	}
+
+	t.Run("should take the rows of the engine where SQLite computes a text too long before IN of a subquery in an OR", func(t *testing.T) {
+		is.Equal(t, "", judge(t, "select k from t where a in (select a from u) or hex(s) = 'q'", false))
+	})
+
+	t.Run("should report rows where SQLite gives another error", func(t *testing.T) {
+		is.True(t, strings.Contains(judge(t, "select k from t where a in (select k, a from u) or k = 1", true), "sub-select returns 2 columns"))
 	})
 }

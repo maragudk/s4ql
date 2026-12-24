@@ -6795,7 +6795,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"inKept", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setDrift)},
 		{"inLimitDropped", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setDrift)},
 		{"inErrorLost", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with another error"), setDrift)},
-		{"inHavingEarly", defaultWorkload, "default", stmttest.InSubquery, setFinds("with another error")},
+		{"inHavingEarly", defaultWorkload, "default", stmttest.InSubquery, append([]string{"select of one table with aggregates with another error: the engine gives"}, setFinds("with another error")...)},
 		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
 		// changes nothing but an error, which comes where none is due, or before another.
 		{"choiceEager", defaultWorkload, "default", stmttest.Conditional, append([]string{"by the rules of order"}, append(joinFinds(both, "with another error", "with other rows before its error"),

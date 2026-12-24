@@ -147,5 +147,4 @@ Evaluation errors differ as they do everywhere: `a in (select k + 92233720368547
 
 - **Correlated subqueries.** `in` with a name of the statement around it comes together with a correlated `exists` ([the next forms](next-forms.md)).
 - **The depth of a `having` over a join.** `select x.n from t x join u y on y.k = x.k group by x.n, x.s having x.s is null and ...` with 998 terms runs in s4ql, and SQLite refuses it as too deep. It holds for every condition there, also without a subquery, and is older than this step.
-- **`case` and `in (select ...)` in one generated statement.** No profile draws both. The tests of `in_test.go` and a search that is not in the repository compared them with SQLite.
 - **Lookups by the values.** They come together with lookups by the elements of a list; see [Open](#open) of step 1.

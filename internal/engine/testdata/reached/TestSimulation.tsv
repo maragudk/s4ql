@@ -4198,250 +4198,252 @@ default/countdistinct	252	84	upserts that change no row, compared with SQLite
 default/countdistinct	739	246	upserts with DO NOTHING that succeeded and changed a row
 default/countdistinct	719	239	upserts with DO NOTHING that succeeded and changed no row
 default/countdistinct	476	158	upserts with SQLite's error
-default/insubquery	471	157	NULL values in the log
-default/insubquery	1219	406	SQLite's error
-default/insubquery	49	16	close and open
-default/insubquery	601	200	commits
-default/insubquery	80	26	commits of more than one statement
-default/insubquery	136	45	commits with a parameter
-default/insubquery	1569	523	committed writes
-default/insubquery	21	7	crash, then a copy of the cache
-default/insubquery	19	6	crash, then an empty cache
-default/insubquery	11	3	crash, then an empty cache, of a log with an index
+default/insubquery	440	146	NULL values in the log
+default/insubquery	1241	413	SQLite's error
+default/insubquery	46	15	close and open
+default/insubquery	525	175	commits
+default/insubquery	69	23	commits of more than one statement
+default/insubquery	132	44	commits with a parameter
+default/insubquery	1476	492	committed writes
+default/insubquery	19	6	crash, then a copy of the cache
+default/insubquery	21	7	crash, then an empty cache
+default/insubquery	13	4	crash, then an empty cache, of a log with an index
 default/insubquery	44	14	create index: 1/1: no such table: …
 default/insubquery	7	2	create index: 8/8: attempt to write a readonly database
-default/insubquery	308	102	create index: ok
-default/insubquery	8	2	deletes read by an index
-default/insubquery	4	1	deletes with arithmetic that changed rows of their own
-default/insubquery	16	5	deletes with arithmetic that succeeded in a transaction
-default/insubquery	9	3	deletes with arithmetic that succeeded of their own
-default/insubquery	4	1	deletes with subqueries that changed rows in a transaction
-default/insubquery	10	3	deletes with subqueries that changed rows of their own
-default/insubquery	53	17	deletes with subqueries that succeeded
-default/insubquery	31	10	deletes with subqueries that succeeded in a transaction
-default/insubquery	22	7	deletes with subqueries that succeeded of their own
-default/insubquery	43	14	deletes with subqueries with SQLite's error
-default/insubquery	37	12	distinct: DISTINCT over a table
-default/insubquery	6	2	distinct: DISTINCT over a table: duplicates dropped
-default/insubquery	17	5	distinct: DISTINCT over an inner join
-default/insubquery	3	1	distinct: LIMIT 0
-default/insubquery	4	1	distinct: duplicate next to its first row
-default/insubquery	4	1	distinct: sorted order
-default/insubquery	41	13	drop index: ok
-default/insubquery	148	49	failed: no lease
-default/insubquery	9	3	failed: stopped
-default/insubquery	57	19	failed: timeout
-default/insubquery	50	16	fault: broken read
-default/insubquery	15	5	fault: conflict
-default/insubquery	13	4	fault: cut-off
-default/insubquery	92	30	fault: lost request
-default/insubquery	83	27	fault: lost response
-default/insubquery	86	28	fault: no answer
-default/insubquery	16	5	fault: outage
-default/insubquery	143	47	fault: slow way
+default/insubquery	316	105	create index: ok
+default/insubquery	9	3	deletes read by an index
+default/insubquery	5	1	deletes with arithmetic that changed rows in a transaction
+default/insubquery	5	1	deletes with arithmetic that changed rows of their own
+default/insubquery	12	4	deletes with arithmetic that succeeded in a transaction
+default/insubquery	12	4	deletes with arithmetic that succeeded of their own
+default/insubquery	5	1	deletes with subqueries and RETURNING that gave rows
+default/insubquery	11	3	deletes with subqueries that changed rows in a transaction
+default/insubquery	5	1	deletes with subqueries that changed rows of their own
+default/insubquery	52	17	deletes with subqueries that succeeded
+default/insubquery	32	10	deletes with subqueries that succeeded in a transaction
+default/insubquery	20	6	deletes with subqueries that succeeded of their own
+default/insubquery	38	12	deletes with subqueries with SQLite's error
+default/insubquery	34	11	distinct: DISTINCT over a table
+default/insubquery	5	1	distinct: DISTINCT over a table: duplicates dropped
+default/insubquery	21	7	distinct: DISTINCT over an inner join
+default/insubquery	3	1	distinct: duplicate next to its first row
+default/insubquery	3	1	distinct: sorted order
+default/insubquery	3	1	drop index: 1/1: no such index: …
+default/insubquery	42	14	drop index: ok
+default/insubquery	146	48	failed: no lease
+default/insubquery	10	3	failed: stopped
+default/insubquery	63	21	failed: timeout
+default/insubquery	54	18	fault: broken read
+default/insubquery	18	6	fault: conflict
+default/insubquery	20	6	fault: cut-off
+default/insubquery	98	32	fault: lost request
+default/insubquery	81	27	fault: lost response
+default/insubquery	94	31	fault: no answer
+default/insubquery	19	6	fault: outage
+default/insubquery	141	47	fault: slow way
 default/insubquery	8	2	fault: write applied after a crash
-default/insubquery	16	5	fault: write applied after its caller gave up
-default/insubquery	41	13	fault: write stuck in the network
+default/insubquery	19	6	fault: write applied after its caller gave up
+default/insubquery	72	24	fault: write stuck in the network
 default/insubquery	42	14	in: IN in HAVING
-default/insubquery	24	8	in: IN in HAVING in an OR
-default/insubquery	23	7	in: IN in ON of a left join
-default/insubquery	14	4	in: IN in ON of an inner join
-default/insubquery	234	78	in: IN in WHERE
-default/insubquery	14	4	in: IN in an OR of ON of a left join
-default/insubquery	8	2	in: IN in an OR of ON of an inner join
-default/insubquery	111	37	in: IN in an OR of WHERE
-default/insubquery	7	2	in: IN of a value that is NULL
-default/insubquery	9	3	in: IN of a value that is false
-default/insubquery	8	2	in: IN of a value that is true
-default/insubquery	21	7	in: NOT IN in HAVING
-default/insubquery	8	2	in: NOT IN in HAVING in an OR
-default/insubquery	14	4	in: NOT IN in ON of a left join
-default/insubquery	14	4	in: NOT IN in ON of an inner join
-default/insubquery	157	52	in: NOT IN in WHERE
-default/insubquery	4	1	in: NOT IN in an OR of ON of a left join
-default/insubquery	6	2	in: NOT IN in an OR of ON of an inner join
-default/insubquery	55	18	in: NOT IN in an OR of WHERE
+default/insubquery	13	4	in: IN in HAVING in an OR
+default/insubquery	17	5	in: IN in ON of a left join
+default/insubquery	13	4	in: IN in ON of an inner join
+default/insubquery	226	75	in: IN in WHERE
+default/insubquery	9	3	in: IN in an OR of ON of a left join
+default/insubquery	9	3	in: IN in an OR of ON of an inner join
+default/insubquery	116	38	in: IN in an OR of WHERE
+default/insubquery	6	2	in: IN of a value that is NULL
+default/insubquery	12	4	in: IN of a value that is false
+default/insubquery	5	1	in: IN of a value that is true
+default/insubquery	24	8	in: NOT IN in HAVING
+default/insubquery	7	2	in: NOT IN in HAVING in an OR
+default/insubquery	22	7	in: NOT IN in ON of a left join
+default/insubquery	12	4	in: NOT IN in ON of an inner join
+default/insubquery	139	46	in: NOT IN in WHERE
+default/insubquery	3	1	in: NOT IN in an OR of ON of a left join
+default/insubquery	45	15	in: NOT IN in an OR of WHERE
 default/insubquery	10	3	in: NOT IN of a value that is NULL
-default/insubquery	7	2	in: NOT IN of a value that is false
-default/insubquery	15	5	in: NOT IN of a value that is true
-default/insubquery	5	1	in: NULL that NOT IN beside no value lets through
-default/insubquery	967	322	in: a plain subquery
-default/insubquery	19	6	in: a subquery of a left join
-default/insubquery	36	12	in: a subquery of an inner join
-default/insubquery	100	33	in: a subquery with DISTINCT
-default/insubquery	240	80	in: a subquery with GROUP BY
-default/insubquery	57	19	in: a subquery with ORDER BY alone
-default/insubquery	118	39	in: a subquery with ORDER BY and LIMIT
-default/insubquery	334	111	in: a subquery with an aggregate
-default/insubquery	24	8	in: advice followed: leave out an ORDER BY that decides nothing
-default/insubquery	8	2	in: advice followed: name the column of the table
-default/insubquery	12	4	in: advice followed: write a left join for a correlated NOT IN
+default/insubquery	6	2	in: NOT IN of a value that is false
+default/insubquery	13	4	in: NOT IN of a value that is true
+default/insubquery	8	2	in: NULL that NOT IN beside no value lets through
+default/insubquery	888	296	in: a plain subquery
+default/insubquery	10	3	in: a subquery of a left join
+default/insubquery	31	10	in: a subquery of an inner join
+default/insubquery	87	29	in: a subquery with DISTINCT
+default/insubquery	260	86	in: a subquery with GROUP BY
+default/insubquery	29	9	in: a subquery with ORDER BY alone
+default/insubquery	121	40	in: a subquery with ORDER BY and LIMIT
+default/insubquery	261	87	in: a subquery with an aggregate
+default/insubquery	17	5	in: advice followed: leave out an ORDER BY that decides nothing
+default/insubquery	10	3	in: advice followed: name the column of the table
+default/insubquery	11	3	in: advice followed: write a left join for a correlated NOT IN
 default/insubquery	9	3	in: advice followed: write one IN for each SELECT
-default/insubquery	13	4	in: advice followed: write one NOT IN for each SELECT
-default/insubquery	9	3	in: advice followed: write the value in the list
-default/insubquery	15	5	in: advice followed: write the values of VALUES in the list
-default/insubquery	99	33	in: delete with in
-default/insubquery	28	9	in: delete with in and RETURNING
-default/insubquery	196	65	in: delete with in that changes no row
-default/insubquery	4	1	in: delete with in that fails
-default/insubquery	13	4	in: error before any row: 1/1: sub-select returns 2 columns - expected 1
+default/insubquery	9	3	in: advice followed: write one NOT IN for each SELECT
+default/insubquery	11	3	in: advice followed: write the value in the list
+default/insubquery	16	5	in: advice followed: write the values of VALUES in the list
+default/insubquery	111	37	in: delete with in
+default/insubquery	38	12	in: delete with in and RETURNING
+default/insubquery	133	44	in: delete with in that changes no row
+default/insubquery	5	1	in: delete with in that fails
+default/insubquery	12	4	in: error before any row: 1/1: sub-select returns 2 columns - expected 1
 default/insubquery	3	1	in: error before any row: 1/1: sub-select returns 5 columns - expected 1
-default/insubquery	21	7	in: error before any row: s4ql: division by zero
-default/insubquery	4	1	in: error before any row: s4ql: integer overflow
-default/insubquery	12	4	in: in beside an error: 1/1: integer overflow
-default/insubquery	5	1	in: in beside an error: s4ql: division by zero
-default/insubquery	243	81	in: in beside or
-default/insubquery	75	25	in: in in a select of a left join
-default/insubquery	57	19	in: in in a select of an inner join
-default/insubquery	566	188	in: in in a select of one table
-default/insubquery	23	7	in: in in delivered order
-default/insubquery	41	13	in: in in sorted order
-default/insubquery	13	4	in: in under LIMIT 0
-default/insubquery	20	6	in: in with a LIMIT that ends it
-default/insubquery	165	55	in: in with an aggregate or GROUP BY
-default/insubquery	12	4	in: or beside the access full_scan
-default/insubquery	12	4	in: or in ON of a left join
-default/insubquery	12	4	in: or in a select of a left join
-default/insubquery	12	4	in: or over both tables
-default/insubquery	4	1	in: or read backward
-default/insubquery	7	2	in: or read forward
-default/insubquery	37	12	in: refused by the rules: correlated subquery in 
-default/insubquery	17	5	in: refused by the rules: join without a lookup
-default/insubquery	27	9	in: refused by the rules: left join without a lookup
+default/insubquery	26	8	in: error before any row: s4ql: division by zero
+default/insubquery	7	2	in: error before any row: s4ql: integer overflow
+default/insubquery	26	8	in: in beside an error: 1/1: integer overflow
+default/insubquery	6	2	in: in beside an error: s4ql: division by zero
+default/insubquery	212	70	in: in beside or
+default/insubquery	82	27	in: in in a select of a left join
+default/insubquery	47	15	in: in in a select of an inner join
+default/insubquery	538	179	in: in in a select of one table
+default/insubquery	24	8	in: in in delivered order
+default/insubquery	23	7	in: in in sorted order
+default/insubquery	12	4	in: in under LIMIT 0
+default/insubquery	16	5	in: in with a LIMIT that ends it
+default/insubquery	148	49	in: in with an aggregate or GROUP BY
+default/insubquery	11	3	in: or beside the access full_scan
+default/insubquery	11	3	in: or in ON of a left join
+default/insubquery	11	3	in: or in a select of a left join
+default/insubquery	11	3	in: or over both tables
+default/insubquery	6	2	in: or read backward
+default/insubquery	4	1	in: or read forward
+default/insubquery	36	12	in: refused by the rules: correlated subquery in 
+default/insubquery	21	7	in: refused by the rules: join without a lookup
+default/insubquery	23	7	in: refused by the rules: left join without a lookup
 default/insubquery	23	7	in: refused: join the table of a correlated IN
-default/insubquery	40	13	in: refused: leave out an ORDER BY that decides nothing
-default/insubquery	15	5	in: refused: name the column of the table
-default/insubquery	14	4	in: refused: write a left join for a correlated NOT IN
-default/insubquery	19	6	in: refused: write one IN for each SELECT
-default/insubquery	23	7	in: refused: write one NOT IN for each SELECT
+default/insubquery	38	12	in: refused: leave out an ORDER BY that decides nothing
+default/insubquery	14	4	in: refused: name the column of the table
+default/insubquery	13	4	in: refused: write a left join for a correlated NOT IN
+default/insubquery	21	7	in: refused: write one IN for each SELECT
+default/insubquery	20	6	in: refused: write one NOT IN for each SELECT
 default/insubquery	18	6	in: refused: write the value in the list
 default/insubquery	25	8	in: refused: write the values of VALUES in the list
-default/insubquery	38	12	in: row that IN beside a NULL leaves out
-default/insubquery	31	10	in: row that IN beside a NULL lets through
-default/insubquery	22	7	in: row that IN beside no value leaves out
-default/insubquery	68	22	in: row that IN beside values leaves out
-default/insubquery	54	18	in: row that IN beside values lets through
-default/insubquery	19	6	in: row that NOT IN beside a NULL leaves out
-default/insubquery	14	4	in: row that NOT IN beside no value lets through
-default/insubquery	39	13	in: row that NOT IN beside values leaves out
-default/insubquery	46	15	in: row that NOT IN beside values lets through
-default/insubquery	6	2	in: row that no side lets through, in ON of a left join
-default/insubquery	3	1	in: row that the first side lets through
-default/insubquery	4	1	in: rows before the error of a select with in
-default/insubquery	24	8	in: side with IS NULL
-default/insubquery	117	39	in: subquery of NULL alone
-default/insubquery	1191	397	in: subquery of the table of the statement
-default/insubquery	319	106	in: subquery with a NULL
-default/insubquery	474	158	in: subquery with a value twice
-default/insubquery	314	104	in: subquery without a row
-default/insubquery	389	129	in: update with in
-default/insubquery	111	37	in: update with in and RETURNING
-default/insubquery	139	46	in: update with in that changes no row
-default/insubquery	43	14	in: update with in that computes a value
-default/insubquery	28	9	in: update with in that fails
-default/insubquery	174	58	in: write in a write transaction
-default/insubquery	73	24	in: write of its own that changes nothing
-default/insubquery	15	5	in: write of its own that fails
-default/insubquery	124	41	in: write of the log
-default/insubquery	473	157	in: write of the log before a transaction
-default/insubquery	38	12	indexes dropped while the rows of a query that read by them were open
-default/insubquery	196	65	joins in a read-only transaction compared with SQLite
-default/insubquery	575	191	joins in a write transaction compared with SQLite
-default/insubquery	571	190	joins of their own compared with SQLite
+default/insubquery	37	12	in: row that IN beside a NULL leaves out
+default/insubquery	26	8	in: row that IN beside a NULL lets through
+default/insubquery	23	7	in: row that IN beside no value leaves out
+default/insubquery	63	21	in: row that IN beside values leaves out
+default/insubquery	35	11	in: row that IN beside values lets through
+default/insubquery	14	4	in: row that NOT IN beside a NULL leaves out
+default/insubquery	15	5	in: row that NOT IN beside no value lets through
+default/insubquery	41	13	in: row that NOT IN beside values leaves out
+default/insubquery	48	16	in: row that NOT IN beside values lets through
+default/insubquery	7	2	in: row that no side lets through, in ON of a left join
+default/insubquery	4	1	in: row that the first side lets through
+default/insubquery	22	7	in: side with IS NULL
+default/insubquery	90	30	in: subquery of NULL alone
+default/insubquery	1082	360	in: subquery of the table of the statement
+default/insubquery	3	1	in: subquery that fails in an OR that no row reaches
+default/insubquery	318	106	in: subquery with a NULL
+default/insubquery	456	152	in: subquery with a value twice
+default/insubquery	257	85	in: subquery without a row
+default/insubquery	346	115	in: update with in
+default/insubquery	108	36	in: update with in and RETURNING
+default/insubquery	163	54	in: update with in that changes no row
+default/insubquery	44	14	in: update with in that computes a value
+default/insubquery	21	7	in: update with in that fails
+default/insubquery	168	56	in: write in a write transaction
+default/insubquery	76	25	in: write of its own that changes nothing
+default/insubquery	8	2	in: write of its own that fails
+default/insubquery	108	36	in: write of the log
+default/insubquery	420	140	in: write of the log before a transaction
+default/insubquery	37	12	indexes dropped while the rows of a query that read by them were open
+default/insubquery	173	57	joins in a read-only transaction compared with SQLite
+default/insubquery	622	207	joins in a write transaction compared with SQLite
+default/insubquery	519	173	joins of their own compared with SQLite
 default/insubquery	53	17	joins of their own refused or failed, checked by the rules
-default/insubquery	693	231	not run
+default/insubquery	730	243	not run
 default/insubquery	127	42	pending
-default/insubquery	273	91	query not read to its end
-default/insubquery	145	48	read-only transactions
-default/insubquery	85	28	refused for the type
+default/insubquery	255	85	query not read to its end
+default/insubquery	142	47	read-only transactions
+default/insubquery	81	27	refused for the type
 default/insubquery	35	11	replays of a log with an index
-default/insubquery	785	261	rows of several columns
-default/insubquery	126	42	selects read by an index
-default/insubquery	163	54	selects with LIMIT that succeeded
-default/insubquery	86	28	selects with ORDER BY that gave rows
-default/insubquery	234	78	selects with ORDER BY with SQLite's error
-default/insubquery	59	19	selects with arithmetic that succeeded in a transaction
-default/insubquery	49	16	selects with arithmetic that succeeded of their own
-default/insubquery	222	74	selects with subqueries that gave rows
-default/insubquery	651	217	selects with subqueries that succeeded
-default/insubquery	366	122	selects with subqueries that succeeded in a transaction
-default/insubquery	285	95	selects with subqueries that succeeded of their own
-default/insubquery	338	112	selects with subqueries with SQLite's error
-default/insubquery	292	97	skipped
-default/insubquery	3245	1081	statements in a transaction
-default/insubquery	309	103	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default/insubquery	249	83	statements of IF NOT EXISTS or IF EXISTS that did their work
-default/insubquery	68	22	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-default/insubquery	837	279	statements on an engine that forces an index path
-default/insubquery	51	17	statements read by the index that their engine forces
-default/insubquery	193	64	statements that do nothing in a transaction, compared with SQLite
-default/insubquery	116	38	statements that do nothing, compared with SQLite
-default/insubquery	160	53	statements with RETURNING
-default/insubquery	14	4	statements with RETURNING of their own that gave rows
-default/insubquery	11	3	statements with RETURNING that gave rows in a transaction
-default/insubquery	5	1	statements with RETURNING that gave rows in a transaction that was rolled back
-default/insubquery	64	21	statements with RETURNING with SQLite's error
-default/insubquery	37	12	statements with a correlated subquery, refused
-default/insubquery	10	3	statements with a value on the left
-default/insubquery	6	2	statements with a value on the left with SQLite's error
-default/insubquery	664	221	statements with arithmetic
-default/insubquery	18	6	statements with arithmetic refused for its types in a transaction
-default/insubquery	23	7	statements with arithmetic refused for its types of their own
-default/insubquery	20	6	statements with arithmetic that failed: s4ql: division by zero in a transaction
-default/insubquery	23	7	statements with arithmetic that failed: s4ql: division by zero of their own
-default/insubquery	4	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-default/insubquery	162	54	statements with arithmetic with SQLite's error
-default/insubquery	1406	468	statements with subqueries
+default/insubquery	693	231	rows of several columns
+default/insubquery	138	46	selects read by an index
+default/insubquery	146	48	selects with LIMIT that succeeded
+default/insubquery	66	22	selects with ORDER BY that gave rows
+default/insubquery	238	79	selects with ORDER BY with SQLite's error
+default/insubquery	74	24	selects with arithmetic that succeeded in a transaction
+default/insubquery	60	20	selects with arithmetic that succeeded of their own
+default/insubquery	208	69	selects with subqueries that gave rows
+default/insubquery	602	200	selects with subqueries that succeeded
+default/insubquery	351	117	selects with subqueries that succeeded in a transaction
+default/insubquery	251	83	selects with subqueries that succeeded of their own
+default/insubquery	353	117	selects with subqueries with SQLite's error
+default/insubquery	286	95	skipped
+default/insubquery	3266	1088	statements in a transaction
+default/insubquery	338	112	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/insubquery	230	76	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/insubquery	64	21	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/insubquery	1144	381	statements on an engine that forces an index path
+default/insubquery	68	22	statements read by the index that their engine forces
+default/insubquery	233	77	statements that do nothing in a transaction, compared with SQLite
+default/insubquery	105	35	statements that do nothing, compared with SQLite
+default/insubquery	167	55	statements with RETURNING
+default/insubquery	15	5	statements with RETURNING of their own that gave rows
+default/insubquery	12	4	statements with RETURNING that gave rows in a transaction
+default/insubquery	4	1	statements with RETURNING that gave rows in a transaction that was rolled back
+default/insubquery	67	22	statements with RETURNING with SQLite's error
+default/insubquery	36	12	statements with a correlated subquery, refused
+default/insubquery	6	2	statements with a value on the left
+default/insubquery	5	1	statements with a value on the left with SQLite's error
+default/insubquery	714	238	statements with arithmetic
+default/insubquery	23	7	statements with arithmetic refused for its types in a transaction
+default/insubquery	21	7	statements with arithmetic refused for its types of their own
+default/insubquery	25	8	statements with arithmetic that failed: s4ql: division by zero in a transaction
+default/insubquery	16	5	statements with arithmetic that failed: s4ql: division by zero of their own
+default/insubquery	3	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+default/insubquery	3	1	statements with arithmetic that failed: s4ql: integer overflow of their own
+default/insubquery	194	64	statements with arithmetic with SQLite's error
+default/insubquery	1385	461	statements with subqueries
 default/insubquery	37	12	statements with subqueries that failed: no lease
-default/insubquery	10	3	statements with subqueries that failed: timeout
-default/insubquery	794	264	statements with subqueries that succeeded, whose subqueries the engine did not compute
-default/insubquery	222	74	statements with two subqueries or more that succeeded
-default/insubquery	3381	1127	succeeded
-default/insubquery	70	23	texts of several statements in a transaction
-default/insubquery	52	17	texts of several statements of their own
-default/insubquery	10	3	texts of several statements that failed after a statement succeeded in a transaction
+default/insubquery	13	4	statements with subqueries that failed: timeout
+default/insubquery	751	250	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default/insubquery	203	67	statements with two subqueries or more that succeeded
+default/insubquery	3195	1065	succeeded
+default/insubquery	72	24	texts of several statements in a transaction
+default/insubquery	47	15	texts of several statements of their own
+default/insubquery	16	5	texts of several statements that failed after a statement succeeded in a transaction
 default/insubquery	24	8	texts of several statements that failed after a statement succeeded of their own
-default/insubquery	10	3	texts of several statements that failed after a statement succeeded, as SQLite's error
-default/insubquery	16	5	texts of several statements that failed after a statement succeeded, as failed
-default/insubquery	8	2	texts of several statements that failed after a statement succeeded, as unknown
-default/insubquery	7	2	texts of several statements that failed at their first statement in a transaction
-default/insubquery	8	2	texts of several statements that failed at their first statement of their own
-default/insubquery	53	17	texts of several statements that ran to their end in a transaction
-default/insubquery	15	5	texts of several statements that ran to their end of their own
-default/insubquery	25	8	texts of several statements with a commit of each of two statements or more
-default/insubquery	9	3	texts of several statements with one commit
+default/insubquery	16	5	texts of several statements that failed after a statement succeeded, as SQLite's error
+default/insubquery	14	4	texts of several statements that failed after a statement succeeded, as failed
+default/insubquery	10	3	texts of several statements that failed after a statement succeeded, as unknown
+default/insubquery	4	1	texts of several statements that failed at their first statement in a transaction
+default/insubquery	9	3	texts of several statements that failed at their first statement of their own
+default/insubquery	52	17	texts of several statements that ran to their end in a transaction
+default/insubquery	9	3	texts of several statements that ran to their end of their own
+default/insubquery	20	6	texts of several statements with a commit of each of two statements or more
+default/insubquery	8	2	texts of several statements with one commit
 default/insubquery	325	108	transactions committed
-default/insubquery	6	2	transactions not committed
-default/insubquery	148	49	transactions rolled back
-default/insubquery	6	2	transactions unknown
-default/insubquery	36	12	unknown
-default/insubquery	960	320	updates and deletes
-default/insubquery	159	53	updates and deletes in a transaction whose count of changes is compared with SQLite
-default/insubquery	35	11	updates and deletes of their own whose count of changes is compared with SQLite
-default/insubquery	35	11	updates and deletes that change no row, compared with SQLite
-default/insubquery	259	86	updates and deletes that succeeded and changed rows
+default/insubquery	7	2	transactions not committed
+default/insubquery	138	46	transactions rolled back
+default/insubquery	4	1	transactions unknown
+default/insubquery	35	11	unknown
+default/insubquery	938	312	updates and deletes
+default/insubquery	128	42	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/insubquery	37	12	updates and deletes of their own whose count of changes is compared with SQLite
+default/insubquery	42	14	updates and deletes that change no row, compared with SQLite
+default/insubquery	235	78	updates and deletes that succeeded and changed rows
 default/insubquery	301	100	updates and deletes with SQLite's error
-default/insubquery	31	10	updates read by an index
-default/insubquery	102	34	updates with arithmetic that changed rows in a transaction
-default/insubquery	34	11	updates with arithmetic that changed rows of their own
-default/insubquery	121	40	updates with arithmetic that succeeded in a transaction
-default/insubquery	56	18	updates with arithmetic that succeeded of their own
-default/insubquery	12	4	updates with subqueries and RETURNING that gave rows
-default/insubquery	25	8	updates with subqueries that changed rows in a transaction
-default/insubquery	15	5	updates with subqueries that changed rows of their own
-default/insubquery	92	30	updates with subqueries that succeeded
-default/insubquery	50	16	updates with subqueries that succeeded in a transaction
-default/insubquery	42	14	updates with subqueries that succeeded of their own
+default/insubquery	45	15	updates read by an index
+default/insubquery	90	30	updates with arithmetic that changed rows in a transaction
+default/insubquery	33	11	updates with arithmetic that changed rows of their own
+default/insubquery	110	36	updates with arithmetic that succeeded in a transaction
+default/insubquery	54	18	updates with arithmetic that succeeded of their own
+default/insubquery	11	3	updates with subqueries and RETURNING that gave rows
+default/insubquery	24	8	updates with subqueries that changed rows in a transaction
+default/insubquery	14	4	updates with subqueries that changed rows of their own
+default/insubquery	99	33	updates with subqueries that succeeded
+default/insubquery	55	18	updates with subqueries that succeeded in a transaction
+default/insubquery	44	14	updates with subqueries that succeeded of their own
 default/insubquery	69	23	updates with subqueries with SQLite's error
-default/insubquery	2285	761	upserts
-default/insubquery	857	285	upserts in a transaction whose count of changes is compared with SQLite
-default/insubquery	229	76	upserts of their own in the log, checked by the rules
-default/insubquery	222	74	upserts of their own whose count of changes is compared with SQLite
-default/insubquery	200	66	upserts that change no row, compared with SQLite
-default/insubquery	664	221	upserts with DO NOTHING that succeeded and changed a row
-default/insubquery	615	205	upserts with DO NOTHING that succeeded and changed no row
-default/insubquery	313	104	upserts with SQLite's error
-default/insubquery	80	26	writes with arithmetic in the log
+default/insubquery	2241	747	upserts
+default/insubquery	820	273	upserts in a transaction whose count of changes is compared with SQLite
+default/insubquery	179	59	upserts of their own in the log, checked by the rules
+default/insubquery	174	58	upserts of their own whose count of changes is compared with SQLite
+default/insubquery	178	59	upserts that change no row, compared with SQLite
+default/insubquery	608	202	upserts with DO NOTHING that succeeded and changed a row
+default/insubquery	564	188	upserts with DO NOTHING that succeeded and changed no row
+default/insubquery	327	109	upserts with SQLite's error
+default/insubquery	76	25	writes with arithmetic in the log
 idle	10	3	NULL values in the log
 idle	1782	594	SQLite's error
 idle	95	31	close and open
@@ -9070,250 +9072,254 @@ hammer/countdistinct	557	185	upserts that change no row, compared with SQLite
 hammer/countdistinct	1121	373	upserts with DO NOTHING that succeeded and changed a row
 hammer/countdistinct	1639	546	upserts with DO NOTHING that succeeded and changed no row
 hammer/countdistinct	757	252	upserts with SQLite's error
-hammer/insubquery	708	236	NULL values in the log
-hammer/insubquery	2615	871	SQLite's error
-hammer/insubquery	653	217	commits
-hammer/insubquery	100	33	commits of more than one statement
-hammer/insubquery	276	92	commits with a parameter
-hammer/insubquery	2278	759	committed writes
-hammer/insubquery	5	1	count(*) selects that failed with an evaluation error
+hammer/insubquery	727	242	NULL values in the log
+hammer/insubquery	2570	856	SQLite's error
+hammer/insubquery	648	216	commits
+hammer/insubquery	108	36	commits of more than one statement
+hammer/insubquery	287	95	commits with a parameter
+hammer/insubquery	2310	770	committed writes
+hammer/insubquery	10	3	count(*) selects that failed with an evaluation error
 hammer/insubquery	95	31	create index: 1/1: no such table: …
-hammer/insubquery	19	6	create index: 8/8: attempt to write a readonly database
-hammer/insubquery	619	206	create index: ok
-hammer/insubquery	15	5	deletes read by an index
-hammer/insubquery	3	1	deletes with arithmetic that changed rows in a transaction
-hammer/insubquery	4	1	deletes with arithmetic that changed rows of their own
-hammer/insubquery	11	3	deletes with arithmetic that succeeded in a transaction
-hammer/insubquery	20	6	deletes with arithmetic that succeeded of their own
-hammer/insubquery	3	1	deletes with subqueries and RETURNING that gave rows
-hammer/insubquery	13	4	deletes with subqueries that changed rows in a transaction
-hammer/insubquery	15	5	deletes with subqueries that changed rows of their own
-hammer/insubquery	106	35	deletes with subqueries that succeeded
+hammer/insubquery	13	4	create index: 8/8: attempt to write a readonly database
+hammer/insubquery	617	205	create index: ok
+hammer/insubquery	8	2	deletes read by an index
+hammer/insubquery	4	1	deletes with arithmetic that changed rows in a transaction
+hammer/insubquery	3	1	deletes with arithmetic that changed rows of their own
+hammer/insubquery	19	6	deletes with arithmetic that succeeded in a transaction
+hammer/insubquery	17	5	deletes with arithmetic that succeeded of their own
+hammer/insubquery	5	1	deletes with subqueries and RETURNING that gave rows
+hammer/insubquery	17	5	deletes with subqueries that changed rows in a transaction
+hammer/insubquery	6	2	deletes with subqueries that changed rows of their own
+hammer/insubquery	97	32	deletes with subqueries that succeeded
 hammer/insubquery	49	16	deletes with subqueries that succeeded in a transaction
-hammer/insubquery	57	19	deletes with subqueries that succeeded of their own
-hammer/insubquery	99	33	deletes with subqueries with SQLite's error
-hammer/insubquery	77	25	distinct: DISTINCT over a table
-hammer/insubquery	10	3	distinct: DISTINCT over a table: duplicates dropped
-hammer/insubquery	20	6	distinct: DISTINCT over an inner join
-hammer/insubquery	4	1	distinct: delivered order
-hammer/insubquery	3	1	distinct: duplicate apart from its first row
-hammer/insubquery	8	2	distinct: duplicate next to its first row
-hammer/insubquery	4	1	distinct: sorted order
-hammer/insubquery	8	2	drop index: 1/1: no such index: …
-hammer/insubquery	72	24	drop index: ok
-hammer/insubquery	190	63	failed: no lease
-hammer/insubquery	436	145	failed: timeout
-hammer/insubquery	3	1	fault: broken read
-hammer/insubquery	33	11	fault: conflict
-hammer/insubquery	7	2	fault: cut-off
-hammer/insubquery	39	13	fault: lost request
-hammer/insubquery	33	11	fault: lost response
-hammer/insubquery	41	13	fault: no answer
-hammer/insubquery	5	1	fault: outage
-hammer/insubquery	81	27	fault: slow way
-hammer/insubquery	18	6	fault: write applied after its caller gave up
-hammer/insubquery	48	16	fault: write stuck in the network
-hammer/insubquery	119	39	in: IN in HAVING
-hammer/insubquery	42	14	in: IN in HAVING in an OR
-hammer/insubquery	62	20	in: IN in ON of a left join
-hammer/insubquery	47	15	in: IN in ON of an inner join
-hammer/insubquery	560	186	in: IN in WHERE
+hammer/insubquery	48	16	deletes with subqueries that succeeded of their own
+hammer/insubquery	90	30	deletes with subqueries with SQLite's error
+hammer/insubquery	102	34	distinct: DISTINCT over a table
+hammer/insubquery	15	5	distinct: DISTINCT over a table: duplicates dropped
+hammer/insubquery	22	7	distinct: DISTINCT over an inner join
+hammer/insubquery	3	1	distinct: LIMIT 0
+hammer/insubquery	9	3	distinct: duplicate apart from its first row
+hammer/insubquery	10	3	distinct: duplicate next to its first row
+hammer/insubquery	6	2	distinct: duplicate with a NULL
+hammer/insubquery	12	4	distinct: sorted order
+hammer/insubquery	10	3	drop index: 1/1: no such index: …
+hammer/insubquery	74	24	drop index: ok
+hammer/insubquery	176	58	failed: no lease
+hammer/insubquery	467	155	failed: timeout
+hammer/insubquery	38	12	fault: conflict
+hammer/insubquery	13	4	fault: cut-off
+hammer/insubquery	36	12	fault: lost request
+hammer/insubquery	28	9	fault: lost response
+hammer/insubquery	40	13	fault: no answer
+hammer/insubquery	3	1	fault: outage
+hammer/insubquery	74	24	fault: slow way
+hammer/insubquery	11	3	fault: write applied after its caller gave up
+hammer/insubquery	68	22	fault: write stuck in the network
+hammer/insubquery	115	38	in: IN in HAVING
+hammer/insubquery	35	11	in: IN in HAVING in an OR
+hammer/insubquery	51	17	in: IN in ON of a left join
+hammer/insubquery	45	15	in: IN in ON of an inner join
+hammer/insubquery	601	200	in: IN in WHERE
 hammer/insubquery	14	4	in: IN in an OR of ON of a left join
-hammer/insubquery	17	5	in: IN in an OR of ON of an inner join
-hammer/insubquery	271	90	in: IN in an OR of WHERE
-hammer/insubquery	30	10	in: IN of a value that is NULL
-hammer/insubquery	50	16	in: IN of a value that is false
-hammer/insubquery	9	3	in: IN of a value that is true
-hammer/insubquery	62	20	in: NOT IN in HAVING
-hammer/insubquery	17	5	in: NOT IN in HAVING in an OR
-hammer/insubquery	30	10	in: NOT IN in ON of a left join
-hammer/insubquery	31	10	in: NOT IN in ON of an inner join
-hammer/insubquery	380	126	in: NOT IN in WHERE
-hammer/insubquery	9	3	in: NOT IN in an OR of ON of a left join
-hammer/insubquery	11	3	in: NOT IN in an OR of ON of an inner join
-hammer/insubquery	111	37	in: NOT IN in an OR of WHERE
-hammer/insubquery	19	6	in: NOT IN of a value that is NULL
-hammer/insubquery	10	3	in: NOT IN of a value that is false
-hammer/insubquery	38	12	in: NOT IN of a value that is true
-hammer/insubquery	7	2	in: NULL that NOT IN beside no value lets through
-hammer/insubquery	2659	886	in: a plain subquery
-hammer/insubquery	43	14	in: a subquery of a left join
-hammer/insubquery	143	47	in: a subquery of an inner join
-hammer/insubquery	231	77	in: a subquery with DISTINCT
-hammer/insubquery	759	253	in: a subquery with GROUP BY
-hammer/insubquery	124	41	in: a subquery with ORDER BY alone
-hammer/insubquery	340	113	in: a subquery with ORDER BY and LIMIT
-hammer/insubquery	1019	339	in: a subquery with an aggregate
-hammer/insubquery	31	10	in: advice followed: leave out an ORDER BY that decides nothing
-hammer/insubquery	26	8	in: advice followed: name the column of the table
-hammer/insubquery	19	6	in: advice followed: write a left join for a correlated NOT IN
-hammer/insubquery	33	11	in: advice followed: write one IN for each SELECT
-hammer/insubquery	24	8	in: advice followed: write one NOT IN for each SELECT
-hammer/insubquery	31	10	in: advice followed: write the value in the list
-hammer/insubquery	25	8	in: advice followed: write the values of VALUES in the list
-hammer/insubquery	461	153	in: delete with in
-hammer/insubquery	112	37	in: delete with in and RETURNING
-hammer/insubquery	308	102	in: delete with in that changes no row
-hammer/insubquery	12	4	in: delete with in that fails
-hammer/insubquery	33	11	in: error before any row: 1/1: sub-select returns 2 columns - expected 1
+hammer/insubquery	22	7	in: IN in an OR of ON of an inner join
+hammer/insubquery	272	90	in: IN in an OR of WHERE
+hammer/insubquery	34	11	in: IN of a value that is NULL
+hammer/insubquery	48	16	in: IN of a value that is false
+hammer/insubquery	18	6	in: IN of a value that is true
+hammer/insubquery	66	22	in: NOT IN in HAVING
+hammer/insubquery	18	6	in: NOT IN in HAVING in an OR
+hammer/insubquery	29	9	in: NOT IN in ON of a left join
+hammer/insubquery	27	9	in: NOT IN in ON of an inner join
+hammer/insubquery	422	140	in: NOT IN in WHERE
+hammer/insubquery	5	1	in: NOT IN in an OR of ON of a left join
+hammer/insubquery	15	5	in: NOT IN in an OR of ON of an inner join
+hammer/insubquery	106	35	in: NOT IN in an OR of WHERE
+hammer/insubquery	24	8	in: NOT IN of a value that is NULL
+hammer/insubquery	7	2	in: NOT IN of a value that is false
+hammer/insubquery	34	11	in: NOT IN of a value that is true
+hammer/insubquery	9	3	in: NULL that NOT IN beside no value lets through
+hammer/insubquery	2702	900	in: a plain subquery
+hammer/insubquery	31	10	in: a subquery of a left join
+hammer/insubquery	110	36	in: a subquery of an inner join
+hammer/insubquery	136	45	in: a subquery with DISTINCT
+hammer/insubquery	806	268	in: a subquery with GROUP BY
+hammer/insubquery	134	44	in: a subquery with ORDER BY alone
+hammer/insubquery	258	86	in: a subquery with ORDER BY and LIMIT
+hammer/insubquery	950	316	in: a subquery with an aggregate
+hammer/insubquery	35	11	in: advice followed: leave out an ORDER BY that decides nothing
+hammer/insubquery	25	8	in: advice followed: name the column of the table
+hammer/insubquery	18	6	in: advice followed: write a left join for a correlated NOT IN
+hammer/insubquery	23	7	in: advice followed: write one IN for each SELECT
+hammer/insubquery	23	7	in: advice followed: write one NOT IN for each SELECT
+hammer/insubquery	30	10	in: advice followed: write the value in the list
+hammer/insubquery	30	10	in: advice followed: write the values of VALUES in the list
+hammer/insubquery	402	134	in: delete with in
+hammer/insubquery	140	46	in: delete with in and RETURNING
+hammer/insubquery	350	116	in: delete with in that changes no row
+hammer/insubquery	8	2	in: delete with in that fails
+hammer/insubquery	3	1	in: delete with in that the rules refuse
+hammer/insubquery	31	10	in: error before any row: 1/1: sub-select returns 2 columns - expected 1
 hammer/insubquery	11	3	in: error before any row: 1/1: sub-select returns 5 columns - expected 1
-hammer/insubquery	46	15	in: error before any row: s4ql: division by zero
-hammer/insubquery	11	3	in: error before any row: s4ql: integer overflow
-hammer/insubquery	22	7	in: in beside an error: 1/1: integer overflow
+hammer/insubquery	54	18	in: error before any row: s4ql: division by zero
+hammer/insubquery	13	4	in: error before any row: s4ql: integer overflow
+hammer/insubquery	55	18	in: in beside an error: 1/1: integer overflow
 hammer/insubquery	12	4	in: in beside an error: s4ql: division by zero
-hammer/insubquery	4	1	in: in beside an error: s4ql: integer overflow
-hammer/insubquery	506	168	in: in beside or
-hammer/insubquery	168	56	in: in in a select of a left join
-hammer/insubquery	146	48	in: in in a select of an inner join
-hammer/insubquery	1253	417	in: in in a select of one table
-hammer/insubquery	60	20	in: in in delivered order
-hammer/insubquery	56	18	in: in in sorted order
-hammer/insubquery	30	10	in: in under LIMIT 0
-hammer/insubquery	34	11	in: in with a LIMIT that ends it
-hammer/insubquery	387	129	in: in with an aggregate or GROUP BY
-hammer/insubquery	19	6	in: or beside the access full_scan
-hammer/insubquery	19	6	in: or in ON of a left join
-hammer/insubquery	19	6	in: or in a select of a left join
-hammer/insubquery	19	6	in: or over both tables
-hammer/insubquery	12	4	in: or read backward
-hammer/insubquery	3	1	in: or read forward
-hammer/insubquery	52	17	in: refused by the rules: correlated subquery in 
-hammer/insubquery	63	21	in: refused by the rules: join without a lookup
-hammer/insubquery	69	23	in: refused by the rules: left join without a lookup
-hammer/insubquery	27	9	in: refused: join the table of a correlated IN
+hammer/insubquery	3	1	in: in beside an error: s4ql: integer overflow
+hammer/insubquery	475	158	in: in beside or
+hammer/insubquery	177	59	in: in in a select of a left join
+hammer/insubquery	143	47	in: in in a select of an inner join
+hammer/insubquery	1325	441	in: in in a select of one table
+hammer/insubquery	43	14	in: in in delivered order
+hammer/insubquery	57	19	in: in in sorted order
+hammer/insubquery	29	9	in: in under LIMIT 0
+hammer/insubquery	36	12	in: in with a LIMIT that ends it
+hammer/insubquery	381	127	in: in with an aggregate or GROUP BY
+hammer/insubquery	18	6	in: or beside the access full_scan
+hammer/insubquery	18	6	in: or in ON of a left join
+hammer/insubquery	18	6	in: or in a select of a left join
+hammer/insubquery	18	6	in: or over both tables
+hammer/insubquery	9	3	in: or read backward
+hammer/insubquery	8	2	in: or read forward
+hammer/insubquery	58	19	in: refused by the rules: correlated subquery in 
+hammer/insubquery	61	20	in: refused by the rules: join without a lookup
+hammer/insubquery	67	22	in: refused by the rules: left join without a lookup
+hammer/insubquery	30	10	in: refused: join the table of a correlated IN
 hammer/insubquery	57	19	in: refused: leave out an ORDER BY that decides nothing
 hammer/insubquery	48	16	in: refused: name the column of the table
-hammer/insubquery	25	8	in: refused: write a left join for a correlated NOT IN
+hammer/insubquery	28	9	in: refused: write a left join for a correlated NOT IN
 hammer/insubquery	63	21	in: refused: write one IN for each SELECT
-hammer/insubquery	62	20	in: refused: write one NOT IN for each SELECT
-hammer/insubquery	59	19	in: refused: write the value in the list
-hammer/insubquery	48	16	in: refused: write the values of VALUES in the list
-hammer/insubquery	83	27	in: row that IN beside a NULL leaves out
-hammer/insubquery	54	18	in: row that IN beside a NULL lets through
-hammer/insubquery	43	14	in: row that IN beside no value leaves out
-hammer/insubquery	170	56	in: row that IN beside values leaves out
-hammer/insubquery	119	39	in: row that IN beside values lets through
-hammer/insubquery	42	14	in: row that NOT IN beside a NULL leaves out
-hammer/insubquery	29	9	in: row that NOT IN beside no value lets through
-hammer/insubquery	96	32	in: row that NOT IN beside values leaves out
-hammer/insubquery	114	38	in: row that NOT IN beside values lets through
-hammer/insubquery	9	3	in: row that no side lets through, in ON of a left join
+hammer/insubquery	59	19	in: refused: write one NOT IN for each SELECT
+hammer/insubquery	55	18	in: refused: write the value in the list
+hammer/insubquery	50	16	in: refused: write the values of VALUES in the list
+hammer/insubquery	103	34	in: row that IN beside a NULL leaves out
+hammer/insubquery	67	22	in: row that IN beside a NULL lets through
+hammer/insubquery	52	17	in: row that IN beside no value leaves out
+hammer/insubquery	163	54	in: row that IN beside values leaves out
+hammer/insubquery	125	41	in: row that IN beside values lets through
+hammer/insubquery	59	19	in: row that NOT IN beside a NULL leaves out
+hammer/insubquery	45	15	in: row that NOT IN beside no value lets through
+hammer/insubquery	109	36	in: row that NOT IN beside values leaves out
+hammer/insubquery	126	42	in: row that NOT IN beside values lets through
+hammer/insubquery	12	4	in: row that no side lets through, in ON of a left join
 hammer/insubquery	4	1	in: row that the first side lets through
-hammer/insubquery	7	2	in: rows before the error of a select with in
-hammer/insubquery	38	12	in: side with IS NULL
-hammer/insubquery	253	84	in: subquery of NULL alone
-hammer/insubquery	3331	1110	in: subquery of the table of the statement
-hammer/insubquery	17	5	in: subquery that fails in an OR that no row reaches
-hammer/insubquery	837	279	in: subquery with a NULL
-hammer/insubquery	1203	401	in: subquery with a value twice
-hammer/insubquery	887	295	in: subquery without a row
-hammer/insubquery	1493	497	in: update with in
-hammer/insubquery	462	154	in: update with in and RETURNING
-hammer/insubquery	453	151	in: update with in that changes no row
-hammer/insubquery	184	61	in: update with in that computes a value
-hammer/insubquery	29	9	in: update with in that fails
-hammer/insubquery	313	104	in: write in a write transaction
-hammer/insubquery	178	59	in: write of its own that changes nothing
-hammer/insubquery	24	8	in: write of its own that fails
-hammer/insubquery	218	72	in: write of the log
-hammer/insubquery	2026	675	in: write of the log before a transaction
-hammer/insubquery	68	22	indexes dropped while the rows of a query that read by them were open
-hammer/insubquery	504	168	joins in a read-only transaction compared with SQLite
-hammer/insubquery	1221	407	joins in a write transaction compared with SQLite
-hammer/insubquery	1377	459	joins of their own compared with SQLite
-hammer/insubquery	132	44	joins of their own refused or failed, checked by the rules
-hammer/insubquery	2033	677	not run
-hammer/insubquery	675	225	query not read to its end
-hammer/insubquery	288	96	read-only transactions
-hammer/insubquery	189	63	refused for the type
+hammer/insubquery	6	2	in: rows before the error of a select with in
+hammer/insubquery	36	12	in: side with IS NULL
+hammer/insubquery	249	83	in: subquery of NULL alone
+hammer/insubquery	3461	1153	in: subquery of the table of the statement
+hammer/insubquery	13	4	in: subquery that fails in an OR that no row reaches
+hammer/insubquery	708	236	in: subquery with a NULL
+hammer/insubquery	1105	368	in: subquery with a value twice
+hammer/insubquery	929	309	in: subquery without a row
+hammer/insubquery	1455	485	in: update with in
+hammer/insubquery	463	154	in: update with in and RETURNING
+hammer/insubquery	334	111	in: update with in that changes no row
+hammer/insubquery	204	68	in: update with in that computes a value
+hammer/insubquery	33	11	in: update with in that fails
+hammer/insubquery	308	102	in: write in a write transaction
+hammer/insubquery	161	53	in: write of its own that changes nothing
+hammer/insubquery	22	7	in: write of its own that fails
+hammer/insubquery	225	75	in: write of the log
+hammer/insubquery	1870	623	in: write of the log before a transaction
+hammer/insubquery	66	22	indexes dropped while the rows of a query that read by them were open
+hammer/insubquery	526	175	joins in a read-only transaction compared with SQLite
+hammer/insubquery	1271	423	joins in a write transaction compared with SQLite
+hammer/insubquery	1345	448	joins of their own compared with SQLite
+hammer/insubquery	141	47	joins of their own refused or failed, checked by the rules
+hammer/insubquery	1901	633	not run
+hammer/insubquery	661	220	query not read to its end
+hammer/insubquery	309	103	read-only transactions
+hammer/insubquery	191	63	refused for the type
 hammer/insubquery	37	12	replays of a log with an index
-hammer/insubquery	980	326	rows of several columns
-hammer/insubquery	306	102	selects read by an index
-hammer/insubquery	338	112	selects with LIMIT that succeeded
-hammer/insubquery	140	46	selects with ORDER BY that gave rows
-hammer/insubquery	591	197	selects with ORDER BY with SQLite's error
-hammer/insubquery	155	51	selects with arithmetic that succeeded in a transaction
-hammer/insubquery	120	40	selects with arithmetic that succeeded of their own
-hammer/insubquery	436	145	selects with subqueries that gave rows
-hammer/insubquery	1478	492	selects with subqueries that succeeded
-hammer/insubquery	784	261	selects with subqueries that succeeded in a transaction
-hammer/insubquery	694	231	selects with subqueries that succeeded of their own
+hammer/insubquery	1091	363	rows of several columns
+hammer/insubquery	293	97	selects read by an index
+hammer/insubquery	321	107	selects with LIMIT that succeeded
+hammer/insubquery	137	45	selects with ORDER BY that gave rows
+hammer/insubquery	579	193	selects with ORDER BY with SQLite's error
+hammer/insubquery	200	66	selects with arithmetic that succeeded in a transaction
+hammer/insubquery	171	57	selects with arithmetic that succeeded of their own
+hammer/insubquery	474	158	selects with subqueries that gave rows
+hammer/insubquery	1506	502	selects with subqueries that succeeded
+hammer/insubquery	822	274	selects with subqueries that succeeded in a transaction
+hammer/insubquery	684	228	selects with subqueries that succeeded of their own
 hammer/insubquery	4	1	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/insubquery	861	287	selects with subqueries with SQLite's error
-hammer/insubquery	647	215	skipped
-hammer/insubquery	6349	2116	statements in a transaction
-hammer/insubquery	748	249	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer/insubquery	343	114	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer/insubquery	127	42	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-hammer/insubquery	389	129	statements that do nothing in a transaction, compared with SQLite
-hammer/insubquery	359	119	statements that do nothing, compared with SQLite
-hammer/insubquery	416	138	statements with RETURNING
-hammer/insubquery	22	7	statements with RETURNING of their own that gave rows
-hammer/insubquery	5	1	statements with RETURNING of their own through Query that failed in their write transaction
-hammer/insubquery	17	5	statements with RETURNING that gave rows in a transaction
-hammer/insubquery	8	2	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer/insubquery	150	50	statements with RETURNING with SQLite's error
-hammer/insubquery	52	17	statements with a correlated subquery, refused
+hammer/insubquery	4	1	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer/insubquery	846	282	selects with subqueries with SQLite's error
+hammer/insubquery	654	218	skipped
+hammer/insubquery	6471	2157	statements in a transaction
+hammer/insubquery	731	243	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/insubquery	353	117	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/insubquery	121	40	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/insubquery	410	136	statements that do nothing in a transaction, compared with SQLite
+hammer/insubquery	321	107	statements that do nothing, compared with SQLite
+hammer/insubquery	436	145	statements with RETURNING
+hammer/insubquery	27	9	statements with RETURNING of their own that gave rows
+hammer/insubquery	4	1	statements with RETURNING of their own through Query that failed in their write transaction
+hammer/insubquery	3	1	statements with RETURNING of their own through Query whose outcome is unknown
+hammer/insubquery	23	7	statements with RETURNING that gave rows in a transaction
+hammer/insubquery	13	4	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer/insubquery	145	48	statements with RETURNING with SQLite's error
+hammer/insubquery	58	19	statements with a correlated subquery, refused
 hammer/insubquery	16	5	statements with a value on the left
 hammer/insubquery	6	2	statements with a value on the left read by a key or an index
-hammer/insubquery	4	1	statements with a value on the left with SQLite's error
-hammer/insubquery	1368	456	statements with arithmetic
-hammer/insubquery	30	10	statements with arithmetic refused for its types in a transaction
-hammer/insubquery	35	11	statements with arithmetic refused for its types of their own
-hammer/insubquery	36	12	statements with arithmetic that failed: s4ql: division by zero in a transaction
-hammer/insubquery	32	10	statements with arithmetic that failed: s4ql: division by zero of their own
-hammer/insubquery	377	125	statements with arithmetic with SQLite's error
-hammer/insubquery	3272	1090	statements with subqueries
-hammer/insubquery	46	15	statements with subqueries that failed: no lease
-hammer/insubquery	105	35	statements with subqueries that failed: timeout
-hammer/insubquery	1760	586	statements with subqueries that succeeded, whose subqueries the engine did not compute
-hammer/insubquery	526	175	statements with two subqueries or more that succeeded
-hammer/insubquery	6338	2112	succeeded
-hammer/insubquery	136	45	texts of several statements in a transaction
-hammer/insubquery	116	38	texts of several statements of their own
-hammer/insubquery	28	9	texts of several statements that failed after a statement succeeded in a transaction
-hammer/insubquery	98	32	texts of several statements that failed after a statement succeeded of their own
-hammer/insubquery	28	9	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer/insubquery	84	28	texts of several statements that failed after a statement succeeded, as failed
-hammer/insubquery	14	4	texts of several statements that failed after a statement succeeded, as unknown
-hammer/insubquery	11	3	texts of several statements that failed at their first statement in a transaction
-hammer/insubquery	12	4	texts of several statements that failed at their first statement of their own
-hammer/insubquery	97	32	texts of several statements that ran to their end in a transaction
-hammer/insubquery	6	2	texts of several statements that ran to their end of their own
-hammer/insubquery	42	14	texts of several statements with a commit of each of two statements or more
-hammer/insubquery	21	7	texts of several statements with one commit
-hammer/insubquery	664	221	transactions committed
-hammer/insubquery	18	6	transactions not committed
-hammer/insubquery	254	84	transactions rolled back
-hammer/insubquery	13	4	transactions unknown
-hammer/insubquery	48	16	unknown
-hammer/insubquery	2137	712	updates and deletes
-hammer/insubquery	269	89	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer/insubquery	50	16	updates and deletes of their own whose count of changes is compared with SQLite
-hammer/insubquery	81	27	updates and deletes that change no row, compared with SQLite
-hammer/insubquery	467	155	updates and deletes that succeeded and changed rows
-hammer/insubquery	673	224	updates and deletes with SQLite's error
-hammer/insubquery	25	8	updates read by an index
-hammer/insubquery	180	60	updates with arithmetic that changed rows in a transaction
-hammer/insubquery	35	11	updates with arithmetic that changed rows of their own
-hammer/insubquery	212	70	updates with arithmetic that succeeded in a transaction
-hammer/insubquery	77	25	updates with arithmetic that succeeded of their own
-hammer/insubquery	18	6	updates with subqueries and RETURNING that gave rows
-hammer/insubquery	33	11	updates with subqueries that changed rows in a transaction
-hammer/insubquery	35	11	updates with subqueries that changed rows of their own
-hammer/insubquery	183	61	updates with subqueries that succeeded
-hammer/insubquery	80	26	updates with subqueries that succeeded in a transaction
-hammer/insubquery	103	34	updates with subqueries that succeeded of their own
-hammer/insubquery	184	61	updates with subqueries with SQLite's error
-hammer/insubquery	4197	1399	upserts
-hammer/insubquery	1441	480	upserts in a transaction whose count of changes is compared with SQLite
-hammer/insubquery	146	48	upserts of their own in the log, checked by the rules
-hammer/insubquery	139	46	upserts of their own whose count of changes is compared with SQLite
-hammer/insubquery	355	118	upserts that change no row, compared with SQLite
-hammer/insubquery	962	320	upserts with DO NOTHING that succeeded and changed a row
-hammer/insubquery	973	324	upserts with DO NOTHING that succeeded and changed no row
+hammer/insubquery	4	1	statements with a value on the left that found rows
+hammer/insubquery	1575	525	statements with arithmetic
+hammer/insubquery	45	15	statements with arithmetic refused for its types in a transaction
+hammer/insubquery	39	13	statements with arithmetic refused for its types of their own
+hammer/insubquery	33	11	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer/insubquery	38	12	statements with arithmetic that failed: s4ql: division by zero of their own
+hammer/insubquery	3	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+hammer/insubquery	433	144	statements with arithmetic with SQLite's error
+hammer/insubquery	3281	1093	statements with subqueries
+hammer/insubquery	44	14	statements with subqueries that failed: no lease
+hammer/insubquery	117	39	statements with subqueries that failed: timeout
+hammer/insubquery	1766	588	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer/insubquery	529	176	statements with two subqueries or more that succeeded
+hammer/insubquery	6510	2170	succeeded
+hammer/insubquery	140	46	texts of several statements in a transaction
+hammer/insubquery	111	37	texts of several statements of their own
+hammer/insubquery	21	7	texts of several statements that failed after a statement succeeded in a transaction
+hammer/insubquery	88	29	texts of several statements that failed after a statement succeeded of their own
+hammer/insubquery	21	7	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/insubquery	77	25	texts of several statements that failed after a statement succeeded, as failed
+hammer/insubquery	11	3	texts of several statements that failed after a statement succeeded, as unknown
+hammer/insubquery	10	3	texts of several statements that failed at their first statement in a transaction
+hammer/insubquery	11	3	texts of several statements that failed at their first statement of their own
+hammer/insubquery	109	36	texts of several statements that ran to their end in a transaction
+hammer/insubquery	12	4	texts of several statements that ran to their end of their own
+hammer/insubquery	33	11	texts of several statements with a commit of each of two statements or more
+hammer/insubquery	24	8	texts of several statements with one commit
+hammer/insubquery	661	220	transactions committed
+hammer/insubquery	17	5	transactions not committed
+hammer/insubquery	247	82	transactions rolled back
+hammer/insubquery	20	6	transactions unknown
+hammer/insubquery	38	12	unknown
+hammer/insubquery	2132	710	updates and deletes
+hammer/insubquery	278	92	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/insubquery	61	20	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/insubquery	78	26	updates and deletes that change no row, compared with SQLite
+hammer/insubquery	524	174	updates and deletes that succeeded and changed rows
+hammer/insubquery	667	222	updates and deletes with SQLite's error
+hammer/insubquery	33	11	updates read by an index
+hammer/insubquery	188	62	updates with arithmetic that changed rows in a transaction
+hammer/insubquery	49	16	updates with arithmetic that changed rows of their own
+hammer/insubquery	215	71	updates with arithmetic that succeeded in a transaction
+hammer/insubquery	92	30	updates with arithmetic that succeeded of their own
+hammer/insubquery	26	8	updates with subqueries and RETURNING that gave rows
+hammer/insubquery	40	13	updates with subqueries that changed rows in a transaction
+hammer/insubquery	37	12	updates with subqueries that changed rows of their own
+hammer/insubquery	172	57	updates with subqueries that succeeded
+hammer/insubquery	83	27	updates with subqueries that succeeded in a transaction
+hammer/insubquery	89	29	updates with subqueries that succeeded of their own
+hammer/insubquery	179	59	updates with subqueries with SQLite's error
+hammer/insubquery	4198	1399	upserts
+hammer/insubquery	1594	531	upserts in a transaction whose count of changes is compared with SQLite
+hammer/insubquery	129	43	upserts of their own in the log, checked by the rules
+hammer/insubquery	126	42	upserts of their own whose count of changes is compared with SQLite
+hammer/insubquery	339	113	upserts that change no row, compared with SQLite
+hammer/insubquery	949	316	upserts with DO NOTHING that succeeded and changed a row
+hammer/insubquery	1110	370	upserts with DO NOTHING that succeeded and changed no row
 hammer/insubquery	481	160	upserts with SQLite's error
-hammer/insubquery	97	32	writes with arithmetic in the log
+hammer/insubquery	109	36	writes with arithmetic in the log
 turns	880	293	NULL values in the log
 turns	317	105	SQLite's error
 turns	1322	440	commits

@@ -5763,7 +5763,7 @@ func TestIn(t *testing.T) {
 		is.Equal(t, "s4ql: integer overflow in + (at offset 37)", err.Error())
 
 		for _, c := range []struct{ src, want string }{
-			{"select id from users where id in ()", "empty IN list (at offset 34)"},
+			{"select id from users where id in ()", "empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1 (at offset 34)"},
 			{"select id from users u where id in (select id from users where name = u.name)", "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list (at offset 70)"},
 			{"select id from users where id in users", "IN of a table; write IN (SELECT ... FROM ...) with the column of the table (at offset 27)"},
 			{"select id from users where (id, name) in ((1, 'ada'))", "row value (at offset 27)"},
