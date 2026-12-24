@@ -7202,7 +7202,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"uniqueAsKey", defaultWorkload, "default", stmttest.Unique, []string{"gives 19/1555: UNIQUE constraint failed: "}},
 		{"uniqueOldestFirst", defaultWorkload, "default", stmttest.Unique, []string{", and in SQLite 19/2067: UNIQUE constraint failed: ", ", and in SQLite 19/1555: UNIQUE constraint failed: "}},
 		{"uniqueKeyOrder", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
-		{"uniqueTargetIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
+		// The upsert that finds it by its own violation has DO UPDATE. Its wrong rows show in later statements too.
+		{"uniqueTargetIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{") do update set "}, collided...)},
 		{"uniqueAnyIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
 		// A group of a GROUP BY that is taken for sorted breaks in two where rows with NULL come between.
 		{"uniqueOrderTotal", defaultWorkload, "default", stmttest.Unique, append([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.direction "`,
@@ -7226,7 +7227,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// scoped to what the bug can affect.
 	must := map[string]string{
 		"columnsKept":             "from relay where v >= 0",
-		"uniqueTargetIsKey":       " do update ",
 		"countBackward":           "aggregate query",
 		"timePerSubquery":         "(select ",
 		"countOutsideTx":          "aggregate query in a write transaction: ",

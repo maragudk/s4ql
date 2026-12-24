@@ -112,7 +112,7 @@ func (c *updateCollision) later() error {
 	e := *c.failed
 	e.Advice = "the UPDATE changes the row that has these values after this one; write one in a transaction that gives each row values that no row has, and then one for each row, by its key, with its new values"
 	if c.integers {
-		e.Advice = "the UPDATE changes the row that has these values after this one; write two in one transaction, the first to values that no row has, as in SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n WHERE n < 0"
+		e.Advice = "the UPDATE changes the row that has these values after this one; write two in one transaction: where no value is negative before or after, SET n = -1 - (n + 1) in place of SET n = n + 1, and then SET n = -1 - n WHERE n < 0; otherwise give each row values that no row has, and then each row its new values, by its key"
 	}
 	return &e
 }

@@ -990,7 +990,7 @@ func (r *recognizer) conflict(table Name, us []*ast.Upsert) Conflict {
 	c.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	if len(us) > 1 && r.isNext(us[1].On) {
 		// SQLite takes the first clause whose target the row of the insert meets.
-		r.reject("second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every other unique set of the table, and otherwise keep one clause and look for the row with the values of the others before the INSERT, in the same transaction, and if there is one, run its change as an UPDATE in place of the INSERT, or nothing for DO NOTHING")
+		r.reject("second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every other unique set of the table, and otherwise insert one row at a time and keep the last clause: before the INSERT, in the same transaction, look for the row with the values of each clause before it, in their order, and at the first that there is, run its change as an UPDATE in place of the INSERT, or nothing for DO NOTHING")
 	}
 	return c
 }

@@ -315,8 +315,7 @@ func TestTx_Commit_unique(t *testing.T) {
 		d := w.serve(t, "a", o)
 		ct := withUnique(typedTable("t", s4qlpb.Type_TYPE_BLOB, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_INT), 0, []uint32{2})
 		ct.SetPrimaryKey([]uint32{0, 1})
-		// The table keeps a real of an integer value in fewer bytes than what RETURNING gives: a row of the second
-		// key fits the limit, and the key that RETURNING gives does not.
+		// The rows of the second key are as long as the limit allows.
 		short, long := make([]byte, 4), make([]byte, 993)
 		transact(t, d, createWith(ct), upsert("t", short, 1.0, 1), upsert("t", long, 1.0, 2))
 		transact(t, d, upsert("t", short, 1.0, 3), upsert("t", long, 1.0, 1), upsert("t", short, 1.0, 2))
