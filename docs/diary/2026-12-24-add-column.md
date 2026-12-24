@@ -202,7 +202,7 @@ None beyond the open points.
 
 ### What I did
 
-Ran the panel three times: on the whole branch, on the fixes of the first round, and on the fixes of the second. Acted on each finding that held, and recorded the others in `/docs/todo/schema.md`.
+Ran the panel three times: on the whole branch, on the fixes of the first round, and on the fixes of the second. Then the lead changed the panel to one Claude reviewer on Opus and one OpenAI reviewer, and the two read the fixes of the third round and the merge of `main`. Acted on each finding that held, and recorded the others in `/docs/todo/schema.md`.
 
 ### Why
 
@@ -232,8 +232,50 @@ A multi-statement text in the driver's check: the tables that a transaction empt
 
 ### What warrants review
 
-The last round of fixes changed messages, comments, and tests after the third panel, and no logic of the engine or the core.
+After the last review only two comments and the check of the driver changed. The logic of the engine and the core is as the third round read it, beside the merge.
 
 ### Future work
 
 `pragma quick_check` swallows a failed read, and an older s4ql can serve from a cache that has the column. Both are open in `/docs/todo/schema.md`.
+
+## Step 5: The merge of the names of `group by` and `order by`
+
+**Author:** add-column builder
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here, a correction to my last note, no reply needed: the review panel is two reviewers, one Claude sub-agent on Opus and one OpenAI reviewer (codex). No Fable reviewer, no Gemini, no second OpenAI. Carry on.
+**Interpretation:** The last round of review has these two readers. `main` had moved in the meantime, so the merge is part of what they read.
+**Inferred intent:** A smaller panel, and a branch that merges without work for the lead.
+
+### What I did
+
+Merged `main` at a341b072, resolved six files, counted again what the four generated checks reach, and ran the suites again.
+
+### Why
+
+Another builder's work had landed in the same tables of planted bugs, digests, and counts.
+
+### What worked
+
+A script compares each file of counts with that of `main`: only rows of `addcolumn` and the totals over all profiles moved.
+
+### What didn't work
+
+I took `main`'s side of the line of digests, which dropped the digest of my profile, and `TestNewSequence` failed with `Expected "32", but got "31"`.
+
+### What I learned
+
+The counts of a few `listed: a failure at` rows of the profiles `time` and `conditional` differ by one or two between runs of the same code, so a recount moves them without a cause in the change.
+
+### What was tricky
+
+The check of the driver took a table for emptied that a `drop table` through `QueryRow` had removed, since that call ends in `no rows` and counted as failed. The OpenAI reviewer found it.
+
+### What warrants review
+
+The resolutions in `/internal/engine/tx.go` and `/internal/engine/bugs.go`.
+
+### Future work
+
+None beyond the open points.
