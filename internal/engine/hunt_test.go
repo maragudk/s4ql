@@ -11,7 +11,7 @@ import (
 	"maragu.dev/s4ql/internal/engine"
 )
 
-// huntStep is a statement of a case of [TestHunt], with its arguments.
+// huntStep is a statement of a case of [TestHunt], with its arguments, or begin, commit, or rollback.
 type huntStep struct {
 	src  string
 	args []any
@@ -68,8 +68,9 @@ func huntQuery(src string) bool {
 	return strings.HasPrefix(src, "select") || strings.HasPrefix(src, "with") || strings.Contains(src, " returning ")
 }
 
-// hunt runs the step on both and says how they differ, or gives "".
-func (d *duo) hunt(s huntStep) string {
+// hunt runs the step on both and says how they differ, or gives "". inTx is whether a transaction is
+// open, in which the tables are not compared, since they are read outside it.
+func (d *duo) hunt(s huntStep, inTx bool) string {
 	d.t.Helper()
 	query := huntQuery(s.src)
 	runs := 1
@@ -116,6 +117,15 @@ func (d *duo) hunt(s huntStep) string {
 	if changes, _ := d.o.changes(d.t); changes != d.i.changes {
 		return fmt.Sprintf("the count of changes is %v, and that of SQLite %v", d.i.changes, changes)
 	}
+	if inTx {
+		return ""
+	}
+	return d.huntState()
+}
+
+// huntState says how the tables of both differ, or gives "".
+func (d *duo) huntState() string {
+	d.t.Helper()
 	if got, want := d.i.state(), d.o.state(d.t); got != want {
 		return fmt.Sprintf("the engine holds\n%v\nand SQLite\n%v", got, want)
 	}
@@ -417,6 +427,58 @@ func TestHunt(t *testing.T) {
 				refused: "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON",
 				rewrite: "select u.id, coalesce(x.title, '-') as title from u left join p as x on x.id = u.id"},
 		)},
+		{name: "columns added between the statements of a transaction, read by rows older and newer than each, and rolled back", steps: hunted(
+			huntStep{src: "begin"},
+			huntStep{src: "insert into u values (6, 1, 'new', 3.0, null, 1)"},
+			huntStep{src: "update u set name = 'eve' where id = 2"},
+			huntStep{src: "alter table u add half real not null default -0.0"},
+			huntStep{src: "insert into u (id, half) values (7, 0.5) returning *"},
+			huntStep{src: "alter table u add column mark text default 'a%'"},
+			huntStep{src: "update u set mark = null, half = 3.0 where id in (select id from u where half = 0.0 and team = 1) returning id, half, mark"},
+			huntStep{src: "alter table u add mark int"},
+			huntStep{src: "alter table u add must int not null"},
+			huntStep{src: "create index u_mark on u (mark desc, half)"},
+			huntStep{src: "select half, mark, count(*) from u group by 1, 2 order by 2, 1", ordered: true},
+			huntStep{src: "commit"},
+			huntStep{src: "begin"},
+			huntStep{src: "alter table u add gone int default 5"},
+			huntStep{src: "update u set gone = 6, half = 9.0 where id = 1 returning *"},
+			huntStep{src: "rollback"},
+			huntStep{src: "select gone from u"},
+			huntStep{src: "alter table u add gone blob default x'00'"},
+			huntStep{src: "select * from u where mark like 'A%' and gone = x'00' order by half desc, id", ordered: true},
+			huntStep{src: "select id from u where name like mark or half like '-%' or half like '0.0'"},
+			huntStep{src: "insert into u values (1, 1, 'x', 1.0, null, null)"},
+			huntStep{src: "insert into u (id, name) values (3, 'three'), (8, 'eight') on conflict (id) do update set half = half + 1.0, mark = excluded.mark, gone = excluded.gone where half <= 0.0 returning *"},
+			huntStep{src: "select m, n from (select mark as m, count(*) as n from u group by mark) as x where m in (select mark from u where id = 3) or m is null order by m", ordered: true},
+			huntStep{src: "select a.id, b.id from u a left join u b on b.mark = a.mark and b.half = a.half and b.id > a.id order by a.id, b.id", ordered: true},
+			huntStep{src: "delete from u where mark = 'a%' and half < 1.0 returning id, gone"},
+		)},
+		{name: "columns added to a table with a key of several columns, to one without rows, and to one that the transaction emptied", steps: []huntStep{
+			{src: "create table t (a int, b text, primary key (b, a)) strict, without rowid"},
+			{src: "alter table t add n int not null"},
+			{src: "alter table t add w text default (lower(hex(x'ab')) || 'x')"},
+			{src: "insert into t (a, b, n) values (1, 'x', 1), (2, 'x', 2)"},
+			{src: "alter table t add s text not null default ''"},
+			{src: "alter table t add i int default -9223372036854775808"},
+			{src: "alter table t add r real default 1e16"},
+			{src: "update t set b = b || 'y', a = 3 - a where i < 0 and s = '' returning *"},
+			{src: "create index t_i on t (i, r desc, s)"},
+			{src: "select r, i, s, w, n, a, b from t where i = -9223372036854775808 and r = 1e16 order by r, b desc, a", ordered: true},
+			{src: "begin"},
+			{src: "delete from t"},
+			{src: "alter table t add z int not null default 4"},
+			{src: "insert into t (a, b, n) values (1, 'x', 1) returning *"},
+			{src: "commit"},
+			{src: "begin"},
+			{src: "drop table t"},
+			{src: "create table t (k int primary key) strict, without rowid"},
+			{src: "insert into t values (1)"},
+			{src: "alter table t add v int default 3"},
+			{src: "insert into t values (2, null)"},
+			{src: "commit"},
+			{src: "select * from t"},
+		}},
 		{name: "a whole real of a column through a function in returning", finding: 1, steps: []huntStep{
 			{src: "create table t (k int primary key, r real) strict, without rowid"},
 			{src: "insert into t values (1, 3.0) returning r, r + 0.0, -r"},
@@ -433,8 +495,27 @@ func TestHunt(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			d := newDuo(t, c.limit)
+			inTx := false
 			for i, s := range c.steps {
-				differs := d.hunt(s)
+				if s.src == "begin" || s.src == "commit" || s.src == "rollback" {
+					inTx = s.src == "begin"
+					do, both := d.i.c.Begin, oracleBegin(false)
+					switch s.src {
+					case "commit":
+						do, both = d.i.c.Commit, oracleEnd(false, true)
+					case "rollback":
+						do, both = d.i.c.Rollback, oracleEnd(false, false)
+					}
+					is.NotError(t, do(t.Context()))
+					for _, src := range both {
+						is.Equal(t, "", d.o.run(t, src).err)
+					}
+					if !inTx {
+						is.Equal(t, "", d.huntState(), s.src)
+					}
+					continue
+				}
+				differs := d.hunt(s, inTx)
 				if c.finding > 0 && i == len(c.steps)-1 {
 					is.True(t, differs != "", fmt.Sprintf("finding %v is fixed: take its number away from this case, and mark it in docs/research/cross-feature-hunt-2026-12-24.md: %v", c.finding, s.src))
 					return

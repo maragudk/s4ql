@@ -63,7 +63,7 @@ No check follows this advice with a body that computes a value, or with an aggre
 
 ## What was searched
 
-About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), and about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery). s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
+About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery), and about 166,000 over [added columns](#added-columns). s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
@@ -141,9 +141,27 @@ At `f231dc9f`, which brought common table expressions, a subquery alone in `from
 | By hand: bodies merged and streamed, their names given to each other's columns, groups, `distinct`, orders by columns that are not listed, limits, joins of three tables, `like`, `or`, `case`, tests as columns, values of several types, chains of up to 101 bodies, CTEs that nothing reads or that hide a table, name errors at two levels, numbers of arguments and of subqueries across levels; `in` with NULL on either side, over no row, over the table that is written, in `on` and `having`; 12,000 rows and small spools; the advice of the refusals | about 1,050 |
 | Generated: up to four selects in each other over one to three tables, merged and streamed, whose columns take their names from eleven, with `in (select ...)`, scalar subqueries, and `exists` in `where`, `on`, and `having`, and updates and deletes with them | 171,656 |
 | About 4,000 of these with a term taken out of the `order by` before a `limit`, and the advice followed until it ran | 41,851 |
-| Through the public package beside mattn's driver | about 15,900 |
+| Through the public package beside mattn's driver. The rows of a statement that starts with `with` were compared only in a second run, at `95a47694` | about 15,900 |
 
 The advice that names the terms to add to an `order by` under a `limit` held each time: after at most four rounds of it no statement was refused for a tie, and none gave other rows than SQLite. The 83 statements that were then refused for a `limit` without any `order by`, or without every grouping term, were not followed further.
+
+### Added columns
+
+At `95a47694`, which brought `alter table ... add column`, about 166,000 statements ran before, between, and after added columns. No answer differed from SQLite's but in the ways that are recorded. After each series the tables were compared again after a replay of the log from empty, row for row, and with 2,616 more reopenings of the same cache, most of them right after a column was added.
+
+| Theme | Statements |
+| --- | --- |
+| By hand: a new column in `select *`, inserts without a list, joins that it makes ambiguous, `like`, groups by position, `in` of a subquery, CTE bodies, upserts, `returning`, indexes, and keys of several columns; several columns in a transaction between writes of the same rows; roll backs; a table that the transaction emptied or created again; names, comments, and read-only transactions | about 190 |
+| Every type with every kind of default, 60 refused forms among them, on tables with and without rows: signs and whole numbers of a real, the ends of an integer, NULL, expressions, the time, other types | 5,456 |
+| Defaults of 100 to 1,001 bytes beside rows of 0 to 999, under a length limit of 1,000 | 1,344 |
+| A table that grows to 2,000 columns, in transactions of 331 | 2,031 |
+| Generated: `create`, `drop`, `alter`, and indexes of the same names, with writes, roll backs, and replays | 31,114 |
+| Generated: the nested selects, `in` of subqueries, and writes of the last section over tables that gain columns | 46,086 |
+| Through the public package beside mattn's driver: statements prepared before a column is added and run after it, and texts of several statements | about 79,500 |
+
+A statement in a transaction while the rows of another are open is refused in s4ql, an `alter table` like every other. Failures of the disk, for which an instance now stops, were not part of the search.
+
+The refusal of `real not null default 0`, `DEFAULT of another type than its column`, does not say to write `0.0`. SQLite takes the form, and it is a usual way to add a column.
 
 ## Blind spots of the generated checks
 
