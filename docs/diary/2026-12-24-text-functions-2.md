@@ -124,3 +124,27 @@ The rows of `/internal/engine/testdata/reached` that a recount writes move for `
 ### Future work
 
 None beyond that of step 1.
+
+## Step 3: The merge with `main`
+
+**Author:** builder
+
+`main` had gained expressions in `values` and `returning`, keys of several columns, joins of three tables, names in `group by` and `order by`, and `like`.
+
+### What I did
+
+- The seeds follow `main`'s rule for a slot from 32 on, and the counts of `textfns` are new.
+- The refused form `abs(-3)` in `values` runs now, so the profile `valuesexprs` refuses `sign(-3)`. That moves its digest, and some of its counts by one or a few.
+- `main` had a second port of SQLite's text of a real for `like`. It is gone, and `like` uses `stmt.RealText`.
+
+### What didn't work
+
+A search over statements that mix both sides, and a review by codex, found that the two halves did not know each other. `delete from t where k = 99 returning cast(? || ? as text)` gave no row for a text over the limit, where SQLite fails before any row, since `stmt.Expression.Calls` took a `cast` for a call. In an `or`, the rule for `in` was applied to `like`, which is a call in SQLite. `TestEngine_castAtStart` holds both.
+
+### What I learned
+
+SQLite's `returning coalesce(r, 1.0)` gives the integer 100 for a `real` column of 100.0 after an insert or an update, and `typeof` of the same expression is `real`. s4ql gives the real, and `/docs/todo/writing.md` says so.
+
+### Future work
+
+None from this step.

@@ -7210,7 +7210,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"replaceEmpty", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"castRounds", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"castHex", defaultWorkload, "default", stmttest.TextFns, chosen},
-		{"instrBytes", defaultWorkload, "default", stmttest.TextFns, chosen},
+		// This one runs in the hammer environment, as turnMixed does. There 13 of the first 100 seeds find
+		// it by its own violation, and in the default one 1 of them does.
+		{"instrBytes", hammerWorkload, "hammer", stmttest.TextFns, chosen},
 		{"nullArgument", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"extremeNull", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"roundEven", defaultWorkload, "default", stmttest.TextFns, chosen},

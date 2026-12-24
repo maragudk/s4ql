@@ -1993,7 +1993,7 @@ The layers:
    | `replaceEmpty` | `replace` finds the empty pattern before every character. | Default, `textfns` |
    | `castRounds` | `cast` of a text to an integer rounds. | Default, `textfns` |
    | `castHex` | `cast` of a text to an integer reads hexadecimal digits after `0x`. | Default, `textfns` |
-   | `instrBytes` | `instr` of a text gives the position in bytes. | Default, `textfns` |
+   | `instrBytes` | `instr` of a text gives the position in bytes. | Hammer, whose first 100 seeds find it 13 times by its own violation, and those of default once; `textfns` |
    | `nullArgument` | A function that is NULL for a NULL gives a value for it, but `abs` of a NULL and `substr` of one. | Default, `textfns` |
    | `extremeNull` | `min` and `max` of several arguments leave out those that are NULL. | Default, `textfns` |
    | `roundEven` | `round` without digits takes a half to the even integer. | Default, `textfns` |
