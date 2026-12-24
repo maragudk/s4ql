@@ -286,8 +286,8 @@ func TestEngine_insertRows(t *testing.T) {
 // then does that it leaves what the refused form leaves in SQLite, and where the message names a
 // difference, that both show it.
 func TestInsertAdvice(t *testing.T) {
-	const ignore = "INSERT OR IGNORE; write ON CONFLICT (key) DO NOTHING, which skips a row for its key only, while OR IGNORE also skips a row that has NULL in a NOT NULL column"
-	const replace = "write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
+	const ignore = "INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column"
+	const replace = "write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	const notNull = "19/1299: NOT NULL constraint failed: t.n"
 	const unique = "19/1555: UNIQUE constraint failed: t.k"
 	message := func(a answer) string {
@@ -305,9 +305,9 @@ func TestInsertAdvice(t *testing.T) {
 		differs bool
 	}{
 		{"or ignore", "insert or ignore into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, 'd')", ignore, "",
-			[]string{"insert into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, 'd') on conflict (k) do nothing"}, "", false},
+			[]string{"insert into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, 'd') on conflict do nothing"}, "", false},
 		{"or ignore of a row with NULL in a NOT NULL column", "insert or ignore into t values (3, null, 'c'), (4, 40, 'd')", ignore, "",
-			[]string{"insert into t values (3, null, 'c'), (4, 40, 'd') on conflict (k) do nothing"}, notNull, true},
+			[]string{"insert into t values (3, null, 'c'), (4, 40, 'd') on conflict do nothing"}, notNull, true},
 		{"or replace", "insert or replace into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, null)", "INSERT OR REPLACE; " + replace, "",
 			[]string{"insert into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, null) on conflict (k) do update set n = excluded.n, s = excluded.s"}, "", false},
 		{"replace of a row without a column, set to its default", "replace into t (k, n) values (1, 11)", "REPLACE; " + replace, "",

@@ -181,7 +181,7 @@ func (x *memTx) indexes(_ context.Context, name string) ([]*s4qlpb.CreateIndex, 
 func (x *memTx) index(_ context.Context, name string) (*s4qlpb.CreateIndex, error) {
 	for _, t := range x.tables {
 		for _, ix := range t.indexes {
-			if fold(ix.GetIndex()) == fold(name) {
+			if fold(ix.GetIndex()) == fold(name) && !strings.HasPrefix(ix.GetIndex(), "sqlite_") {
 				return ix, nil
 			}
 		}
@@ -324,6 +324,13 @@ func (x *memTx) rowsRead() int64 {
 
 func (x *memTx) createIndex(_ context.Context, ci *s4qlpb.CreateIndex) error {
 	t := x.tables[fold(ci.GetTable())]
+	if ci.GetUnique() {
+		for _, row := range t.rows {
+			if s := setOf(ci); t.holds(s, row, true) {
+				return t.failed(s)
+			}
+		}
+	}
 	t.indexes = append(t.indexes, ci)
 	return nil
 }
@@ -369,7 +376,20 @@ func (x *memTx) createTable(_ context.Context, ct *s4qlpb.CreateTable) error {
 			c.SetDefault(s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Real: new(0.0)}.Build()}.Build())
 		}
 	}
-	x.tables[fold(ct.GetTable())] = &memTable{ct: ct, rows: map[string][]*s4qlpb.Value{}}
+	t := &memTable{ct: ct, rows: map[string][]*s4qlpb.Value{}}
+	for i, u := range ct.GetUnique() {
+		n := i + 1
+		if i >= int(ct.GetUniqueBeforePrimaryKey()) {
+			// The index of the primary key comes before it.
+			n++
+		}
+		ix := s4qlpb.CreateIndex_builder{Index: new(fmt.Sprint("sqlite_autoindex_", ct.GetTable(), "_", n)), Table: new(ct.GetTable()), Unique: new(true)}
+		for _, position := range u.GetColumns() {
+			ix.Columns = append(ix.Columns, s4qlpb.IndexColumn_builder{Column: new(position)}.Build())
+		}
+		t.indexes = append(t.indexes, ix.Build())
+	}
+	x.tables[fold(ct.GetTable())] = t
 	return nil
 }
 
@@ -380,6 +400,9 @@ func (x *memTx) dropTable(_ context.Context, name string) error {
 
 func (x *memTx) upsert(_ context.Context, name string, row []*s4qlpb.Value) error {
 	t := x.tables[fold(name)]
+	if s, ok := t.collides(row, false); ok {
+		return t.failed(s)
+	}
 	stored := make([]*s4qlpb.Value, len(row))
 	for i, v := range row {
 		if v.HasReal() && v.GetReal() == 0 {
@@ -392,12 +415,72 @@ func (x *memTx) upsert(_ context.Context, name string, row []*s4qlpb.Value) erro
 }
 
 // insertNew does not measure the record of the row, as a memory holds rows of any length.
-func (x *memTx) insertNew(ctx context.Context, name string, row []*s4qlpb.Value) (bool, error) {
+func (x *memTx) insertNew(ctx context.Context, name string, row []*s4qlpb.Value, on core.Conflict) (bool, error) {
 	t := x.tables[fold(name)]
-	if _, ok := t.rows[memKeyOf(valuesAt(row, primaryKey(t.ct)))]; ok {
-		return false, nil
+	if len(on.Target) > 0 {
+		if s := (uniqueSet{columns: on.Target}); t.holds(s, row, false) {
+			return false, nil
+		}
+	}
+	if s, ok := t.collides(row, true); ok {
+		if on.Any {
+			return false, nil
+		}
+		return false, t.failed(s)
 	}
 	return true, x.upsert(ctx, name, row)
+}
+
+// collides gives the first set of unique columns of t, in the order in which SQLite checks them, in which
+// a row of t has the values of row: a new row, or one of the key of row as it is now if not.
+func (t *memTable) collides(row []*s4qlpb.Value, isNew bool) (uniqueSet, bool) {
+	var sets []uniqueSet
+	key := uniqueSet{columns: primaryKey(t.ct)}
+	for i, ix := range t.indexes {
+		if i == int(t.ct.GetUniqueBeforePrimaryKey()) {
+			sets = append(sets, key)
+		}
+		if ix.GetUnique() {
+			sets = append(sets, setOf(ix))
+		}
+	}
+	if len(t.indexes) <= int(t.ct.GetUniqueBeforePrimaryKey()) {
+		sets = append(sets, key)
+	}
+	for _, s := range slices.Backward(sets) {
+		if t.holds(s, row, !isNew) {
+			return s, true
+		}
+	}
+	return uniqueSet{}, false
+}
+
+// holds reports whether a row of t, or if other one with another key, has the values of row in the columns
+// of s.
+func (t *memTable) holds(s uniqueSet, row []*s4qlpb.Value, other bool) bool {
+	key := memKeyOf(valuesAt(row, primaryKey(t.ct)))
+	for k, r := range t.rows {
+		if other && k == key {
+			continue
+		}
+		if !slices.ContainsFunc(s.columns, func(p int) bool { return r[p].HasNull() || row[p].HasNull() || !equalValues(r[p], row[p]) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// setOf the columns of the unique index ix.
+func setOf(ix *s4qlpb.CreateIndex) uniqueSet {
+	s := uniqueSet{index: ix.GetIndex()}
+	for _, c := range ix.GetColumns() {
+		s.columns = append(s.columns, int(c.GetColumn()))
+	}
+	return s
+}
+
+func (t *memTable) failed(s uniqueSet) error {
+	return uniqueFailed(&core.UniqueError{PrimaryKey: s.index == "", Message: s.failure(t.ct)})
 }
 
 func (x *memTx) delete(_ context.Context, name string, key []*s4qlpb.Value) (bool, error) {
@@ -539,7 +622,11 @@ func (m *memory) state(text func(*s4qlpb.Value) string) string {
 				}
 				cs = append(cs, column)
 			}
-			indexes = append(indexes, strconv.Quote(ci.GetIndex())+" ("+strings.Join(cs, ", ")+")")
+			unique := ""
+			if ci.GetUnique() {
+				unique = " unique"
+			}
+			indexes = append(indexes, strconv.Quote(ci.GetIndex())+unique+" ("+strings.Join(cs, ", ")+")")
 		}
 		if len(indexes) > 0 {
 			fmt.Fprintf(&b, "%v: %v\n", strconv.Quote(t.ct.GetTable()), strings.Join(indexes, " "))
@@ -657,6 +744,14 @@ func TreeText(e *s4qlpb.Expression, text func(*s4qlpb.Value) string) string {
 			s4qlpb.Function_FUNCTION_IF:       "if",
 		}[e.GetCall().GetFunction()]; ok {
 			return function + "(" + strings.Join(arguments, ", ") + ")"
+		}
+		if f := e.GetCall().GetFunction(); f >= s4qlpb.Function_FUNCTION_LENGTH && f <= s4qlpb.Function_FUNCTION_MAX {
+			// The value of the enumeration has the name of the function, and of the type of a cast.
+			name := strings.TrimPrefix(f.String(), "FUNCTION_")
+			if typ, ok := strings.CutPrefix(name, "CAST_"); ok {
+				return "cast(" + strings.Join(arguments, ", ") + " as " + typ + ")"
+			}
+			return strings.ToLower(name) + "(" + strings.Join(arguments, ", ") + ")"
 		}
 		return fmt.Sprintf("the function %v of %v", e.GetCall().GetFunction(), arguments)
 	}

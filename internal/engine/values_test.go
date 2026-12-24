@@ -801,16 +801,16 @@ func TestValuesAdvice(t *testing.T) {
 		instead     string
 		insteadArgs []any
 	}{
-		{"(3, abs(-3), 'x')", nil, "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time" + compute, "", "(3, ?, 'x')", []any{int64(3)}},
+		{"(3, sign(-3), 'x')", nil, "function that s4ql does not have" + compute, "", "(3, ?, 'x')", []any{int64(-1)}},
 		{"(3, 7 % 4, 'x')", nil, "binary operator" + compute, "", "(3, ?, 'x')", []any{int64(3)}},
 		{"(3, 1 = 1, 'x')", nil, "", "", "(3, ?, 'x')", []any{int64(1)}},
 		{"(3, 1 or 0, 'x')", nil, "OR in VALUES" + compute, "", "(3, ?, 'x')", []any{int64(1)}},
 		{"(3, 1 in (1, 2), 'x')", nil, "", "", "(3, ?, 'x')", []any{int64(1)}},
 		{"(3, null is null, 'x')", nil, "", "", "(3, ?, 'x')", []any{int64(1)}},
 		{"(3, not 1, 'x')", nil, "NOT operator; write the value that it gives, 0, 1, or NULL", "", "(3, 0, 'x')", nil},
-		{"(3, cast('5' as int), 'x')", nil, "CAST" + compute, "", "(3, ?, 'x')", []any{int64(5)}},
+		{"(3, cast('5' as bigint), 'x')", nil, "type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER", "", "(3, cast('5' as INTEGER), 'x')", nil},
 		{"(3, 0x10, 'x')", nil, "hex literal" + compute, "", "(3, ?, 'x')", []any{int64(16)}},
-		{"(3, 1, upper('x'))", nil, "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time" + compute, "", "(3, 1, ?)", []any{"X"}},
+		{"(3, 1, upper(5))", nil, "number as an argument; write CAST(... AS TEXT)", "", "(3, 1, upper(CAST(5 AS TEXT)))", nil},
 		{"(3, 1, date('now', '+1 day'))", nil, "modifier of a date and time function" + compute, "", "(3, 1, ?)", []any{standing.AddDate(0, 0, 1).Format(time.DateOnly)}},
 		{"(3, 1, 1 || 'a')", nil, "number in a concatenation" + compute, "", "(3, 1, ?)", []any{"1a"}},
 		{"(3, (4), 'x')", nil, "parentheses; leave them out, which gives the same value", "", "(3, 4, 'x')", nil},

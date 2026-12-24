@@ -128,6 +128,15 @@ func manyColumns(n int) []string {
 	return names
 }
 
+// positionsUpTo are the positions of the first n columns of a table.
+func positionsUpTo(n int) []uint32 {
+	positions := make([]uint32, n)
+	for i := range positions {
+		positions[i] = uint32(i)
+	}
+	return positions
+}
+
 const baseState = "t1(k*0,v): 1,10 | 2,20\nt2(a*0,b*1,c): 1,1,100"
 
 // change builders for commit objects that the writer of the format does not write.
@@ -262,6 +271,7 @@ func TestReplay(t *testing.T) {
 		"creates a table whose name is reserved":                          {changes: []*s4qlpb.Change{createTable(tableOf("s4ql_x", 1, "k"))}, reason: `it creates the table "s4ql_x", whose name is reserved`},
 		"creates a table with more columns than the cache can hold":       {changes: []*s4qlpb.Change{createTable(tableOf("t3", 1, manyColumns(2001)...))}, reason: `sqlite: too many columns on t3`},
 		"creates a table with a longer primary key than a write takes":    {changes: []*s4qlpb.Change{createTable(tableOf("t3", 251, manyColumns(251)...))}, reason: `it creates the table "t3" with a primary key of 251 columns, where the limit is 250`},
+		"creates a table with a constraint of too many unique columns":    {changes: []*s4qlpb.Change{createTable(withUnique(tableOf("t3", 1, manyColumns(252)...), 0, positionsUpTo(252)[1:]))}, reason: `it creates the table "t3" with a constraint of uniqueness of 251 columns, where the limit is 250`},
 		"drops a table that does not exist":                               {changes: []*s4qlpb.Change{dropTableChange("t3")}, reason: `it drops the table "t3", which does not exist`},
 		"drops the cache's own table":                                     {changes: []*s4qlpb.Change{dropTableChange("s4ql_cache")}, reason: `it drops the table "s4ql_cache", which does not exist`},
 		"upserts rows of a table that does not exist":                     {changes: []*s4qlpb.Change{upsertRows("t3", []uint32{0}, row(1))}, reason: `it upserts rows of the table "t3", which does not exist`},

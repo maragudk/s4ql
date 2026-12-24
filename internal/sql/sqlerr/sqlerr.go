@@ -17,6 +17,9 @@ const (
 	// CodeConstraintPrimaryKey is SQLITE_CONSTRAINT_PRIMARYKEY, the extended code of a primary key
 	// that a statement would have twice.
 	CodeConstraintPrimaryKey = CodeConstraint | 6<<8
+	// CodeConstraintUnique is SQLITE_CONSTRAINT_UNIQUE, the extended code of the values of a constraint
+	// of uniqueness, or of a unique index, that a statement would have twice.
+	CodeConstraintUnique = CodeConstraint | 8<<8
 	// CodeConstraintNotNull is SQLITE_CONSTRAINT_NOTNULL, the extended code of a column of NOT NULL
 	// that a statement would leave without a value.
 	CodeConstraintNotNull = CodeConstraint | 5<<8
@@ -43,9 +46,16 @@ type Error struct {
 	// gives it, or -1 where it is not known. It is extra information: SQLite does not give the same
 	// offset on every connection, and s4ql does not promise it.
 	Offset int
+
+	// Advice is s4ql's own, and no part of SQLite's message: what to write instead, where there is a
+	// statement that does what the one that failed was to do. It is empty where there is none.
+	Advice string
 }
 
-// Error gives SQLite's message.
+// Error gives SQLite's message, and the advice after it if there is some.
 func (e *Error) Error() string {
+	if e.Advice != "" {
+		return e.Message + "; " + e.Advice
+	}
 	return e.Message
 }

@@ -100,6 +100,15 @@ type bugs struct {
 	keyTwice bool
 	// forgetDelete makes a commit object leave out the rows that the transaction deleted.
 	forgetDelete bool
+	// deletesLast makes a commit object hold the rows that the transaction deleted from a table after
+	// those that it upserted.
+	deletesLast bool
+	// swapRefused makes replay refuse an upserted row that has the unique values of another row, also
+	// where a later row of the commit object changes that one.
+	swapRefused bool
+	// uniqueForgotten makes a commit object hold a unique index as one that is not unique, and a table
+	// without its constraints of uniqueness.
+	uniqueForgotten bool
 	// blobCut makes a commit object cut each blob of a row that it upserts at the blob's first zero
 	// byte, while the cache keeps the whole blob.
 	blobCut bool
@@ -235,7 +244,7 @@ func recomputed(r *format.CommitReader, recompute func(annotations []string, row
 	}
 }
 
-// PlantHandover sets a lease, cache position, or replay fault for tests with the package key.
+// PlantHandover sets a lease, cache position, commit object, or replay fault for tests with the package key.
 func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 	switch name {
 	case "leaseKept":
@@ -246,6 +255,12 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.replayFirstColumn = true
 	case "staleSwap":
 		o.bugs.staleSwap = true
+	case "deletesLast":
+		o.bugs.deletesLast = true
+	case "swapRefused":
+		o.bugs.swapRefused = true
+	case "uniqueForgotten":
+		o.bugs.uniqueForgotten = true
 	default:
 		return false
 	}
