@@ -2090,3 +2090,60 @@
 48	reached: values: the first row fails: UNIQUE constraint failed
 21	reached: values: the first row fails: evaluation error
 6	reached: values: the first row fails: string or blob too big
+
+# Window functions, of the profile windows: a third of what it reaches.
+24	reached: windows: LIMIT 0
+174	reached: windows: NULL in the ORDER BY of a window
+1	reached: windows: advice followed: compute with the number in the application
+2	reached: windows: advice followed: end the ORDER BY of the window with both keys
+2	reached: windows: advice followed: end the ORDER BY of the window with the key
+5	reached: windows: advice followed: give the window an ORDER BY
+4	reached: windows: advice followed: leave out DISTINCT before a number
+2	reached: windows: advice followed: leave out the frame
+3	reached: windows: advice followed: leave the count out of ORDER BY
+4	reached: windows: advice followed: order by the alias of the number
+4	reached: windows: advice followed: put NULL last with a term
+4	reached: windows: advice followed: write the window in OVER
+40	reached: windows: count beside a number
+38	reached: windows: count of rows that the LIMIT leaves out
+18	reached: windows: count(*) over () over a left join
+110	reached: windows: count(*) over () over a table
+10	reached: windows: count(*) over () over an inner join
+13	reached: windows: count(*) over () over groups of a left join
+54	reached: windows: count(*) over () over groups of a table
+8	reached: windows: count(*) over () over groups of an inner join
+59	reached: windows: one window function twice
+97	reached: windows: partition of NULL with several rows
+184	reached: windows: partitions of several rows
+5	reached: windows: refused by the rules: row_number under an ORDER BY that can tie
+2	reached: windows: refused: compute a running sum in the application
+3	reached: windows: refused: compute another window function in the application
+1	reached: windows: refused: compute with the number in the application
+3	reached: windows: refused: count in a statement of its own
+3	reached: windows: refused: end the ORDER BY of the window with both keys
+2	reached: windows: refused: end the ORDER BY of the window with the key
+5	reached: windows: refused: give the window an ORDER BY
+4	reached: windows: refused: leave out DISTINCT before a number
+2	reached: windows: refused: leave out the frame
+3	reached: windows: refused: leave the count out of ORDER BY
+5	reached: windows: refused: number the groups in the application
+4	reached: windows: refused: order by the alias of the number
+4	reached: windows: refused: put NULL last with a term
+4	reached: windows: refused: select an aggregate over a partition with GROUP BY
+5	reached: windows: refused: write the window in OVER
+44	reached: windows: row_number over a left join
+279	reached: windows: row_number over a table
+37	reached: windows: row_number over an inner join
+3	reached: windows: rows before the error of a window function
+48	reached: windows: rows in the order of a number
+43	reached: windows: rows that tie in the ORDER BY
+80	reached: windows: rows without an ORDER BY
+99	reached: windows: several windows
+164	reached: windows: window by an expression
+39	reached: windows: window function over no row
+19	reached: windows: window function that fails: s4ql: division by zero
+7	reached: windows: window function that fails: s4ql: integer overflow
+108	reached: windows: window function with LIMIT
+332	reached: windows: window in another order than that of the scan
+252	reached: windows: window whose first term ties
+250	reached: windows: window with a descending term

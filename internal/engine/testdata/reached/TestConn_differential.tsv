@@ -2508,3 +2508,114 @@ returningexprs	13	4	reached: upsert on a conflict ok
 returningexprs	18	6	reached: upsert without a conflict ok
 returningexprs	53	17	update attempt to write a readonly database
 returningexprs	201	67	update with a parameter attempt to write a readonly database
+windows	4	1	reached: ORDER BY that gives rows in a write transaction after a change of rows
+windows	87	29	reached: WHERE run by every path on a table with an index
+windows	40	13	reached: arithmetic: table read back after an evaluation error in a write transaction
+windows	99	33	reached: changed both ways
+windows	23	7	reached: changed both ways in a read-only transaction
+windows	16	5	reached: chosen every row, sorted
+windows	14	4	reached: commit of a transaction whose update or delete changed rows
+windows	15	5	reached: commit of a transaction with a create index or a drop index
+windows	19	6	reached: commit of a transaction with an evaluation error
+windows	29	9	reached: create index attempt to write a readonly database
+windows	29	9	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+windows	66	22	reached: create index if not exists did its work in a write transaction
+windows	32	10	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+windows	67	22	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+windows	20	6	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+windows	38	12	reached: create table if not exists did its work in a write transaction
+windows	41	13	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+windows	101	33	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+windows	7	2	reached: distinct: DISTINCT in a write transaction
+windows	11	3	reached: distinct: DISTINCT over a table
+windows	9	3	reached: distinct: DISTINCT over a table: duplicates dropped
+windows	3	1	reached: distinct: delivered order
+windows	5	1	reached: distinct: duplicate apart from its first row
+windows	6	2	reached: distinct: duplicate next to its first row
+windows	6	2	reached: distinct: sorted order
+windows	7	2	reached: groups: NULL key
+windows	10	3	reached: groups: key only
+windows	4	1	reached: groups: one result
+windows	17	5	reached: groups: several results
+windows	3	1	reached: groups: shared NULL key
+windows	3	1	reached: groups: sort backward
+windows	3	1	reached: groups: sort forward
+windows	81	27	reached: path that sorts
+windows	8	2	reached: read both ways
+windows	6	2	reached: roll back of a transaction whose update or delete changed rows
+windows	10	3	reached: roll back of a transaction with a create index or a drop index
+windows	10	3	reached: roll back of a transaction with an evaluation error
+windows	23	7	reached: select read by the access that the model chooses
+windows	17	5	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+windows	1494	498	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+windows	610	203	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+windows	23	7	reached: several statements: a text in a read-only transaction
+windows	57	19	reached: several statements: a text in a write transaction
+windows	15	5	reached: several statements: commit of a read-only transaction in which a text failed
+windows	4	1	reached: several statements: roll back of a read-only transaction in which a text failed
+windows	21	7	reached: several statements: stopped after a statement ran, in a read-only transaction
+windows	21	7	reached: several statements: stopped at a middle statement: SQLite's error
+windows	431	143	reached: upsert in a read-only transaction attempt to write a readonly database
+windows	1019	339	reached: upsert on a conflict ok
+windows	1490	496	reached: upsert without a conflict ok
+windows	97	32	reached: windows: LIMIT 0
+windows	599	199	reached: windows: NULL in the ORDER BY of a window
+windows	12	4	reached: windows: advice followed: compute with the number in the application
+windows	11	3	reached: windows: advice followed: end the ORDER BY of the window with both keys
+windows	6	2	reached: windows: advice followed: end the ORDER BY of the window with the key
+windows	14	4	reached: windows: advice followed: give the window an ORDER BY
+windows	22	7	reached: windows: advice followed: leave out DISTINCT before a number
+windows	16	5	reached: windows: advice followed: leave out the frame
+windows	8	2	reached: windows: advice followed: leave the count out of ORDER BY
+windows	10	3	reached: windows: advice followed: order by the alias of the number
+windows	12	4	reached: windows: advice followed: put NULL last with a term
+windows	20	6	reached: windows: advice followed: write the window in OVER
+windows	168	56	reached: windows: count beside a number
+windows	145	48	reached: windows: count of rows that the LIMIT leaves out
+windows	84	28	reached: windows: count(*) over () over a left join
+windows	446	148	reached: windows: count(*) over () over a table
+windows	48	16	reached: windows: count(*) over () over an inner join
+windows	50	16	reached: windows: count(*) over () over groups of a left join
+windows	220	73	reached: windows: count(*) over () over groups of a table
+windows	28	9	reached: windows: count(*) over () over groups of an inner join
+windows	234	78	reached: windows: one window function twice
+windows	309	103	reached: windows: partition of NULL with several rows
+windows	649	216	reached: windows: partitions of several rows
+windows	6	2	reached: windows: refused by the rules: join without a lookup
+windows	7	2	reached: windows: refused by the rules: left join without a lookup
+windows	18	6	reached: windows: refused by the rules: row_number under an ORDER BY that can tie
+windows	15	5	reached: windows: refused: compute a running sum in the application
+windows	13	4	reached: windows: refused: compute another window function in the application
+windows	14	4	reached: windows: refused: compute with the number in the application
+windows	14	4	reached: windows: refused: count in a statement of its own
+windows	11	3	reached: windows: refused: end the ORDER BY of the window with both keys
+windows	7	2	reached: windows: refused: end the ORDER BY of the window with the key
+windows	17	5	reached: windows: refused: give the window an ORDER BY
+windows	22	7	reached: windows: refused: leave out DISTINCT before a number
+windows	17	5	reached: windows: refused: leave out the frame
+windows	8	2	reached: windows: refused: leave the count out of ORDER BY
+windows	11	3	reached: windows: refused: number the groups in the application
+windows	11	3	reached: windows: refused: order by the alias of the number
+windows	13	4	reached: windows: refused: put NULL last with a term
+windows	15	5	reached: windows: refused: select an aggregate over a partition with GROUP BY
+windows	21	7	reached: windows: refused: write the window in OVER
+windows	163	54	reached: windows: row_number over a left join
+windows	1151	383	reached: windows: row_number over a table
+windows	119	39	reached: windows: row_number over an inner join
+windows	10	3	reached: windows: rows before the error of a window function
+windows	211	70	reached: windows: rows in the order of a number
+windows	145	48	reached: windows: rows that tie in the ORDER BY
+windows	288	96	reached: windows: rows without an ORDER BY
+windows	396	132	reached: windows: several windows
+windows	675	225	reached: windows: window by an expression
+windows	454	151	reached: windows: window function in a read-only transaction
+windows	656	218	reached: windows: window function in a write transaction
+windows	237	79	reached: windows: window function in a write transaction after a change of rows
+windows	247	82	reached: windows: window function over no row
+windows	69	23	reached: windows: window function that fails: s4ql: division by zero
+windows	26	8	reached: windows: window function that fails: s4ql: integer overflow
+windows	507	169	reached: windows: window function with LIMIT
+windows	1192	397	reached: windows: window in another order than that of the scan
+windows	860	286	reached: windows: window whose first term ties
+windows	950	316	reached: windows: window with a descending term
+windows	8	2	update with a parameter attempt to write a readonly database
