@@ -119,6 +119,27 @@ func checkArgument(number int, a *s4qlpb.Value) error {
 	return fmt.Errorf("%w: argument %v, which %v", stmt.ErrNotSupported, number, which)
 }
 
+// checkValueLength is [checkLength] of the value v of e, a literal or a parameter of a statement with the
+// arguments args. SQLite measures a literal when it steps the statement, after it has bound every
+// argument, so the error of one is a [stepError] unless an argument is too long as well.
+func checkValueLength(e Expr, v *s4qlpb.Value, args []*s4qlpb.Value, limit int) error {
+	err := checkLength(v, limit)
+	if _, argument := e.(*Parameter); err == nil || argument {
+		return err
+	}
+	return literalTooBig(args, limit)
+}
+
+// literalTooBig is the error of a literal that is longer than the limit: see [checkValueLength].
+func literalTooBig(args []*s4qlpb.Value, limit int) error {
+	for _, a := range args {
+		if err := checkLength(a, limit); err != nil {
+			return err
+		}
+	}
+	return &stepError{err: tooBig()}
+}
+
 // checkLength of the value v: SQLite's error for a text or a blob that is longer than limit bytes,
 // which SQLite gives when it binds such an argument.
 func checkLength(v *s4qlpb.Value, limit int) error {
@@ -308,17 +329,27 @@ func notNullFailed(table, column string) error {
 		Message: "NOT NULL constraint failed: " + table + "." + column, Offset: -1}
 }
 
-// uniqueFailed is `UNIQUE constraint failed: %s.%s`, for a primary key of one column, with the names
-// as the table stores them.
-func uniqueFailed(table, column string) error {
+// uniqueFailed is `UNIQUE constraint failed: %s.%s, %s.%s`, for the primary key of the table t, which
+// is the columns at the positions key, in the order of the key and with the names as the table stores
+// them.
+func uniqueFailed(t *s4qlpb.CreateTable, key []int) error {
+	names := make([]string, len(key))
+	for i, position := range key {
+		names[i] = t.GetTable() + "." + t.GetColumns()[position].GetName()
+	}
 	return &sqlerr.Error{Code: sqlerr.CodeConstraint, ExtendedCode: sqlerr.CodeConstraintPrimaryKey,
-		Message: "UNIQUE constraint failed: " + table + "." + column, Offset: -1}
+		Message: "UNIQUE constraint failed: " + strings.Join(names, ", "), Offset: -1}
 }
 
 // tooBig is `string or blob too big`, which SQLite gives for a text or a blob, and a row, that is
 // longer than its limit.
 func tooBig() error {
 	return &sqlerr.Error{Code: sqlerr.CodeTooBig, ExtendedCode: sqlerr.CodeTooBig, Message: "string or blob too big", Offset: -1}
+}
+
+// likeError is SQLite's error of LIKE with the message, which it gives where a row reaches the LIKE.
+func likeError(message string) error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
 }
 
 // subqueryRowsError is the error of a scalar subquery, at the offset of its opening parenthesis, that

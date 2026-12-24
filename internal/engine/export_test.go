@@ -102,6 +102,19 @@ func (e *Engine) SetReturningMemory(n int64) {
 	e.returningMemory = n
 }
 
+// WatchReturning gives watch each spool that a statement of the engine e opens from now on for the rows
+// of a RETURNING, or for the values that an insert computes before its first row.
+func (e *Engine) WatchReturning(watch func(*core.ReadSpool)) {
+	open := e.newReturning
+	e.newReturning = func(u *core.SpoolUsage, limit int64) (*core.ReadSpool, error) {
+		s, err := open(u, limit)
+		if err == nil {
+			watch(s)
+		}
+		return s, err
+	}
+}
+
 // SortBufferOf a draw is a limit for [Engine.SetSortBuffer]: that of an engine in use, which holds
 // every row of the generated tests in Go, or none, or the first few rows. No answer and no event may
 // depend on it.
@@ -447,6 +460,14 @@ var plantable = map[string]func(b *bugs){
 	"openBound":             func(b *bugs) { b.openBound = true },
 	"changeNothing":         func(b *bugs) { b.changeNothing = true },
 	"keepOldKey":            func(b *bugs) { b.keepOldKey = true },
+	"keyTableOrder":         func(b *bugs) { b.keyTableOrder = true },
+	"keyFirstFinds":         func(b *bugs) { b.keyFirstFinds = true },
+	"keyRangePast":          func(b *bugs) { b.keyRangePast = true },
+	"keyConflictFirst":      func(b *bugs) { b.keyConflictFirst = true },
+	"keyPartKept":           func(b *bugs) { b.keyPartKept = true },
+	"keyLookupUnique":       func(b *bugs) { b.keyLookupUnique = true },
+	"keyNullTaken":          func(b *bugs) { b.keyNullTaken = true },
+	"keyDistinctPart":       func(b *bugs) { b.keyDistinctPart = true },
 	"pinByPlace":            func(b *bugs) { b.pinByPlace = true },
 	"replaceExisting":       func(b *bugs) { b.replaceExisting = true },
 	"unturnedBound":         func(b *bugs) { b.unturnedBound = true },
@@ -657,6 +678,66 @@ var plantable = map[string]func(b *bugs){
 	"caseNullsEqual": func(b *bugs) { b.caseNullsEqual = true },
 	"caseFirstType":  func(b *bugs) { b.caseFirstType = true },
 
+	"returningOld":          func(b *bugs) { b.returningOld = true },
+	"returningGone":         func(b *bugs) { b.returningGone = true },
+	"returningNothing":      func(b *bugs) { b.returningNothing = true },
+	"returningClock":        func(b *bugs) { b.returningClock = true },
+	"returningDrawsOnce":    func(b *bugs) { b.returningDrawsOnce = true },
+	"returningErrorKept":    func(b *bugs) { b.returningErrorKept = true },
+	"returningErrorLate":    func(b *bugs) { b.returningErrorLate = true },
+	"returningDivisionNull": func(b *bugs) { b.returningDivisionNull = true },
+	"returningConstantLate": func(b *bugs) { b.returningConstantLate = true },
+	"returningPartEarly":    func(b *bugs) { b.returningPartEarly = true },
+	"returningExecBlind":    func(b *bugs) { b.returningExecBlind = true },
+	"returningAliasLost":    func(b *bugs) { b.returningAliasLost = true },
+	"returningStarLast":     func(b *bugs) { b.returningStarLast = true },
+
+	"chainNullsSurvive":   func(b *bugs) { b.chainNullsSurvive = true },
+	"chainEarlierRow":     func(b *bugs) { b.chainEarlierRow = true },
+	"chainMiddleBackward": func(b *bugs) { b.chainMiddleBackward = true },
+	"chainUnmatchedTwice": func(b *bugs) { b.chainUnmatchedTwice = true },
+	"chainConditionLate":  func(b *bugs) { b.chainConditionLate = true },
+	"chainProbeShifted":   func(b *bugs) { b.chainProbeShifted = true },
+	"chainMatchShared":    func(b *bugs) { b.chainMatchShared = true },
+	"chainOnFilters":      func(b *bugs) { b.chainOnFilters = true },
+	"chainOnMatches":      func(b *bugs) { b.chainOnMatches = true },
+	"chainOrderCrossed":   func(b *bugs) { b.chainOrderCrossed = true },
+	"chainLaterOnFirst":   func(b *bugs) { b.chainLaterOnFirst = true },
+
+	"valuesTimePerRow":       func(b *bugs) { b.valuesTimePerRow = true },
+	"valuesTimeApart":        func(b *bugs) { b.valuesTimeApart = true },
+	"valuesRandomOnce":       func(b *bugs) { b.valuesRandomOnce = true },
+	"valuesAllFirst":         func(b *bugs) { b.valuesAllFirst = true },
+	"valuesUnchecked":        func(b *bugs) { b.valuesUnchecked = true },
+	"valuesExcludedNull":     func(b *bugs) { b.valuesExcludedNull = true },
+	"valuesArgumentsOfFirst": func(b *bugs) { b.valuesArgumentsOfFirst = true },
+	"valuesErrorNull":        func(b *bugs) { b.valuesErrorNull = true },
+	"valuesKeptOnError":      func(b *bugs) { b.valuesKeptOnError = true },
+	"valuesDefaultForNull":   func(b *bugs) { b.valuesDefaultForNull = true },
+
+	"nameOnFirst":       func(b *bugs) { b.nameOnFirst = true },
+	"nameGroupAlias":    func(b *bugs) { b.nameGroupAlias = true },
+	"nameOrderColumn":   func(b *bugs) { b.nameOrderColumn = true },
+	"nameFromZero":      func(b *bugs) { b.nameFromZero = true },
+	"nameValuePosition": func(b *bugs) { b.nameValuePosition = true },
+	"nameTableColumns":  func(b *bugs) { b.nameTableColumns = true },
+	"nameStarOne":       func(b *bugs) { b.nameStarOne = true },
+	"nameStarLast":      func(b *bugs) { b.nameStarLast = true },
+	"namePendingLost":   func(b *bugs) { b.namePendingLost = true },
+	"nameAmbiguous":     func(b *bugs) { b.nameAmbiguous = true },
+	"nameGroupRange":    func(b *bugs) { b.nameGroupRange = true },
+
+	"likeCase":          func(b *bugs) { b.likeCase = true },
+	"likeFoldsAll":      func(b *bugs) { b.likeFoldsAll = true },
+	"likeByte":          func(b *bugs) { b.likeByte = true },
+	"likePercentOne":    func(b *bugs) { b.likePercentOne = true },
+	"likeEscapeIgnored": func(b *bugs) { b.likeEscapeIgnored = true },
+	"likeEscapeAny":     func(b *bugs) { b.likeEscapeAny = true },
+	"likeNullFalse":     func(b *bugs) { b.likeNullFalse = true },
+	"likeSwapped":       func(b *bugs) { b.likeSwapped = true },
+	"likeNumber":        func(b *bugs) { b.likeNumber = true },
+	"likePrefix":        func(b *bugs) { b.likePrefix = true },
+
 	"lengthBytes":  func(b *bugs) { b.lengthBytes = true },
 	"substrZero":   func(b *bugs) { b.substrZero = true },
 	"substrStart":  func(b *bugs) { b.substrStart = true },
@@ -678,6 +759,7 @@ const (
 	AttrTable        = attrTable
 	AttrSQL          = attrSQL
 	AttrRows         = attrRows
+	AttrFailedRow    = attrInsertFailedRow
 	AttrAccess       = attrAccess
 	AttrIndex        = attrIndex
 	AttrDirection    = attrDirection

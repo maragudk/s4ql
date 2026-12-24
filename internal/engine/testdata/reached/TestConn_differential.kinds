@@ -574,7 +574,6 @@
 6	reached: time: advice followed: leave the column out of an insert
 10	reached: time: advice followed: leave the modifier out
 10	reached: time: advice followed: select the column
-20	reached: time: advice followed: select the time in a statement of its own
 6	reached: time: advice followed: subtract seconds
 9	reached: time: advice followed: write strftime for datetime
 11	reached: time: advice followed: write strftime for time
@@ -613,7 +612,6 @@
 8	reached: time: refused: pass the value of a modifier
 10	reached: time: refused: pass the value of another time
 12	reached: time: refused: select the column
-12	reached: time: refused: select the time in a statement of its own
 8	reached: time: refused: subtract seconds
 9	reached: time: refused: write strftime for datetime
 11	reached: time: refused: write strftime for time
@@ -834,6 +832,130 @@
 51	reached: or: update with or that changes no row
 10	reached: or: update with or that computes a value
 15	reached: or: update with or that fails
+# Joins of three tables or more, of the profile joins3: a third of what it reaches.
+6	reached: joins: advice followed: chain: compare the key with a column alone
+8	reached: joins: advice followed: chain: join the first tables alone
+2	reached: joins: advice followed: chain: join the later table first
+1	reached: joins: advice followed: chain: join the later table of an inner ON first
+7	reached: joins: advice followed: chain: move the condition into WHERE
+12	reached: joins: advice followed: chain: move the equality into its own ON
+6	reached: joins: advice followed: chain: order by every key
+7	reached: joins: advice followed: chain: pin the first column of a key
+12	reached: joins: advice followed: chain: write JOIN for the same rows
+3	reached: joins: advice followed: chain: write the first two tables in the other order
+5	reached: joins: advice followed: chain: write the tables without parentheses
+42	reached: joins: chain emptied by a condition
+295	reached: joins: chain of 3 tables
+82	reached: joins: chain of 4 tables
+38	reached: joins: chain of five or more tables
+6	reached: joins: chain that fails: s4ql: division by zero
+9	reached: joins: chain that fails: s4ql: integer overflow
+49	reached: joins: chain with GROUP BY
+253	reached: joins: chain with a table more than once
+25	reached: joins: chain with an aggregate
+5	reached: joins: chain: LIMIT 0
+110	reached: joins: chain: ON of inner join with a condition on the tables before it alone
+92	reached: joins: chain: ON of left join with a condition on the tables before it alone
+113	reached: joins: chain: WHERE on a table in the middle
+113	reached: joins: chain: a row of NULLs that a later join meets
+18	reached: joins: chain: a row of NULLs that inner join gives a match
+42	reached: joins: chain: a row of NULLs that inner join removes
+55	reached: joins: chain: a row of NULLs that left join gives NULLs again
+19	reached: joins: chain: a row of NULLs that left join gives a match
+4	reached: joins: chain: condition between values in a later ON that is NULL
+6	reached: joins: chain: condition between values in a later ON that is false
+11	reached: joins: chain: condition between values in a later ON that is true
+54	reached: joins: chain: condition on three tables
+9	reached: joins: chain: delivered order
+8	reached: joins: chain: delivered order of every key
+8	reached: joins: chain: delivered order of every key with LIMIT
+7	reached: joins: chain: delivered order of some keys
+22	reached: joins: chain: first table backward
+18	reached: joins: chain: first table forward
+149	reached: joins: chain: inner join after inner join
+141	reached: joins: chain: inner join after left join
+101	reached: joins: chain: inner join after the first with a match
+213	reached: joins: chain: inner join with a lookup by an index
+302	reached: joins: chain: inner join with a lookup by the primary key
+16	reached: joins: chain: later tables in one direction
+24	reached: joins: chain: later tables in two directions
+162	reached: joins: chain: left join after inner join
+146	reached: joins: chain: left join after left join
+112	reached: joins: chain: left join after the first with a match
+117	reached: joins: chain: left join after the first without a match
+201	reached: joins: chain: left join with a lookup by an index
+298	reached: joins: chain: left join with a lookup by the primary key
+217	reached: joins: chain: lookup by a column of a table before the last one
+24	reached: joins: chain: lookup by a condition outside its own ON
+104	reached: joins: chain: lookup by a constant after the first join
+6	reached: joins: chain: lookup by columns of two tables
+2	reached: joins: chain: rows before its error
+20	reached: joins: chain: second table backward
+20	reached: joins: chain: second table forward
+28	reached: joins: chain: several matches of one row of a table in the middle
+30	reached: joins: chain: sorted order
+10	reached: joins: chain: sorted order with LIMIT
+18	reached: joins: chain: third table backward
+22	reached: joins: chain: third table forward
+8	reached: joins: refused by the rules: ON
+2	reached: joins: refused by the rules: ON of a left join
+10	reached: joins: refused: chain: RIGHT join
+6	reached: joins: refused: chain: compare the key with a column alone
+6	reached: joins: refused: chain: create an index
+8	reached: joins: refused: chain: join the first tables alone
+2	reached: joins: refused: chain: join the later table first
+1	reached: joins: refused: chain: join the later table of an inner ON first
+7	reached: joins: refused: chain: move the condition into WHERE
+6	reached: joins: refused: chain: move the equality of WHERE into ON, or write JOIN
+5	reached: joins: refused: chain: move the equality of a later ON into its own, or write JOIN
+6	reached: joins: refused: chain: order by every key
+7	reached: joins: refused: chain: pin the first column of a key
+4	reached: joins: refused: chain: write the first two tables in the other order
+10	reached: joins: refused: chain: write the tables without parentheses
+
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+146	reached: names: GROUP BY a column before an alias
+134	reached: names: GROUP BY a position
+85	reached: names: GROUP BY a position of an expression
+146	reached: names: GROUP BY an alias
+189	reached: names: ORDER BY a position
+9	reached: names: ORDER BY a position after *
+26	reached: names: ORDER BY a position of a column of *
+101	reached: names: ORDER BY a position of an expression
+9	reached: names: ORDER BY an alias after *
+182	reached: names: ORDER BY an alias before a column
+15	reached: names: error: a position out of range in GROUP BY
+49	reached: names: error: a position out of range in ORDER BY
+9	reached: names: error: an aggregate in GROUP BY
+3	reached: joins: names: GROUP BY a column before an alias
+7	reached: joins: names: GROUP BY a position
+2	reached: joins: names: GROUP BY a position of an expression
+7	reached: joins: names: GROUP BY an alias
+11	reached: joins: names: ORDER BY a column of * before an alias
+73	reached: joins: names: ORDER BY a position
+10	reached: joins: names: ORDER BY a position after *
+51	reached: joins: names: ORDER BY a position of a column of *
+8	reached: joins: names: ORDER BY a position of an expression
+3	reached: joins: names: ORDER BY an alias after *
+10	reached: joins: names: ORDER BY an alias before a column
+3	reached: joins: names: error: a missing name in ON
+16	reached: joins: names: error: a missing name in WHERE
+12	reached: joins: names: error: a missing name in the select list
+3	reached: joins: names: error: an ambiguous name in ON
+13	reached: joins: names: error: an ambiguous name in WHERE
+9	reached: joins: names: error: an ambiguous name in the select list
+9	reached: joins: names: error: a position out of range in ORDER BY
+3	reached: joins: chain: names: GROUP BY a position
+3	reached: joins: chain: names: GROUP BY an alias
+31	reached: joins: chain: names: ORDER BY a position
+3	reached: joins: chain: names: ORDER BY a position of an expression
+4	reached: joins: chain: names: error: a missing name in ON
+7	reached: joins: chain: names: error: a missing name in WHERE
+4	reached: joins: chain: names: error: a missing name in the select list
+4	reached: joins: chain: names: error: an ambiguous name in ON
+7	reached: joins: chain: names: error: an ambiguous name in WHERE
+7	reached: joins: chain: names: error: an ambiguous name in the select list
 
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 207	reached: case: - before a choice
@@ -937,6 +1059,439 @@
 3	reached: case: refused: several types in ORDER BY
 5	reached: case: refused: several types in SET
 5	reached: case: refused: several types in WHERE
+# Expressions in RETURNING, of the profile returningexprs: a third of what it reaches.
+62	reached: returning: * beside other result columns
+34	reached: returning: SQLite's error: NOT NULL constraint failed
+28	reached: returning: SQLite's error: UNIQUE constraint failed
+7	reached: returning: advice followed: add seconds to the time in RETURNING
+21	reached: returning: advice followed: run a subquery of RETURNING after the statement
+10	reached: returning: advice followed: run an EXISTS of RETURNING after the statement
+8	reached: returning: advice followed: write * for * of a table in RETURNING
+232	reached: returning: alias
+32	reached: returning: call of coalesce
+6	reached: returning: call of date
+16	reached: returning: call of datetime
+37	reached: returning: call of hex
+7	reached: returning: call of if
+15	reached: returning: call of ifnull
+11	reached: returning: call of iif
+5	reached: returning: call of julianday
+55	reached: returning: call of lower
+17	reached: returning: call of nullif
+66	reached: returning: call of randomblob
+24	reached: returning: call of strftime
+7	reached: returning: call of time
+36	reached: returning: call of unixepoch
+198	reached: returning: column beside an expression
+126	reached: returning: column by the name of its table
+8	reached: returning: delete that fails
+34	reached: returning: delete that returns a row
+53	reached: returning: delete that returns no row
+37	reached: returning: delete that returns several rows
+4	reached: returning: error before the first row: division by zero
+6	reached: returning: error before the first row: integer overflow
+16	reached: returning: error of a row: division by zero
+19	reached: returning: error of a row: integer overflow
+6	reached: returning: error of a row: length of randomblob that is NULL or below 1
+3	reached: returning: error of a row: real result that is not finite
+42	reached: returning: expression over a column that the update sets
+3	reached: returning: insert of several rows or nothing that fails
+5	reached: returning: insert of several rows or nothing that returns a row
+2	reached: returning: insert of several rows or nothing that returns no row
+17	reached: returning: insert of several rows or nothing that returns several rows
+4	reached: returning: insert of several rows or update that fails
+3	reached: returning: insert of several rows or update that returns a row
+45	reached: returning: insert of several rows or update that returns several rows
+6	reached: returning: insert of several rows that fails
+25	reached: returning: insert of several rows that returns several rows
+1	reached: returning: insert or nothing that fails
+19	reached: returning: insert or nothing that returns a row
+10	reached: returning: insert or nothing that returns no row
+6	reached: returning: insert or update that fails
+63	reached: returning: insert or update that returns a row
+8	reached: returning: insert or update that returns no row
+5	reached: returning: insert that fails
+47	reached: returning: insert that returns a row
+84	reached: returning: operator *
+84	reached: returning: operator +
+125	reached: returning: operator -
+80	reached: returning: operator /
+13	reached: returning: operator AND
+69	reached: returning: operator CASE
+66	reached: returning: operator ||
+13	reached: returning: refused: add seconds to the time in RETURNING
+30	reached: returning: refused: run a subquery of RETURNING after the statement
+14	reached: returning: refused: run an EXISTS of RETURNING after the statement
+13	reached: returning: refused: write * for * of a table in RETURNING
+17	reached: returning: result of !=
+15	reached: returning: result of <
+8	reached: returning: result of <=
+17	reached: returning: result of =
+14	reached: returning: result of >
+15	reached: returning: result of >=
+13	reached: returning: result of IN
+10	reached: returning: result of IS NOT NULL
+4	reached: returning: result of IS NULL
+18	reached: returning: result of NOT IN
+20	reached: returning: update that fails
+63	reached: returning: update that returns a row
+94	reached: returning: update that returns no row
+58	reached: returning: update that returns several rows
+354	reached: returning: value
+88	reached: returning: value alone
+
+# Inserts with expressions in VALUES, of the profile valuesexprs: a third of what it reaches.
+25	reached: values: NULL of an expression for a column with a default
+14	reached: values: NULL of an expression for a column without a default
+39	reached: values: a later row fails: NOT NULL constraint failed
+30	reached: values: a later row fails: UNIQUE constraint failed
+29	reached: values: a later row fails: evaluation error
+278	reached: values: a read-only transaction
+12	reached: values: a row that meets an earlier row of its statement
+14	reached: values: a row without an expression beside one with one
+503	reached: values: computed key
+340	reached: values: computed: *
+387	reached: values: computed: +
+338	reached: values: computed: -
+48	reached: values: computed: /
+1791	reached: values: computed: a parameter in an expression
+74	reached: values: computed: hex
+119	reached: values: computed: lower
+153	reached: values: computed: randomblob
+12	reached: values: computed: strftime
+167	reached: values: computed: the current time
+412	reached: values: computed: ||
+3	reached: values: do nothing of one row: NOT NULL constraint failed
+2	reached: values: do nothing of one row: evaluation error
+1	reached: values: do nothing of one row: evaluation error of a default
+150	reached: values: do nothing of one row: ok
+1	reached: values: do nothing of one row: refused
+9	reached: values: do nothing of several rows: NOT NULL constraint failed
+10	reached: values: do nothing of several rows: evaluation error
+2	reached: values: do nothing of several rows: evaluation error of a default
+28	reached: values: do nothing of several rows: ok
+6	reached: values: do nothing of several rows: refused
+2	reached: values: do nothing with RETURNING of one row: NOT NULL constraint failed
+17	reached: values: do nothing with RETURNING of one row: ok
+2	reached: values: do nothing with RETURNING of one row: refused
+7	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+4	reached: values: do nothing with RETURNING of several rows: evaluation error
+2	reached: values: do nothing with RETURNING of several rows: evaluation error of a default
+18	reached: values: do nothing with RETURNING of several rows: ok
+4	reached: values: do nothing with RETURNING of several rows: refused
+9	reached: values: do update of one row: NOT NULL constraint failed
+3	reached: values: do update of one row: evaluation error
+2	reached: values: do update of one row: evaluation error of a default
+61	reached: values: do update of one row: ok
+6	reached: values: do update of one row: refused
+19	reached: values: do update of several rows: NOT NULL constraint failed
+14	reached: values: do update of several rows: evaluation error
+3	reached: values: do update of several rows: evaluation error of a default
+52	reached: values: do update of several rows: ok
+13	reached: values: do update of several rows: refused
+4	reached: values: do update with RETURNING of one row: NOT NULL constraint failed
+4	reached: values: do update with RETURNING of one row: evaluation error
+2	reached: values: do update with RETURNING of one row: evaluation error of a default
+39	reached: values: do update with RETURNING of one row: ok
+2	reached: values: do update with RETURNING of one row: refused
+12	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
+9	reached: values: do update with RETURNING of several rows: evaluation error
+2	reached: values: do update with RETURNING of several rows: evaluation error of a default
+40	reached: values: do update with RETURNING of several rows: ok
+11	reached: values: do update with RETURNING of several rows: refused
+13	reached: values: evaluation error: division by zero
+43	reached: values: evaluation error: integer overflow
+7	reached: values: evaluation error: length of randomblob that is NULL or below 1
+13	reached: values: evaluation error: real result that is not finite
+124	reached: values: excluded.c of a computed value
+103	reached: values: insert in a write transaction: fails
+264	reached: values: insert in a write transaction: ok
+6	reached: values: insert of one row: NOT NULL constraint failed
+18	reached: values: insert of one row: UNIQUE constraint failed
+4	reached: values: insert of one row: evaluation error
+3	reached: values: insert of one row: evaluation error of a default
+34	reached: values: insert of one row: ok
+2	reached: values: insert of one row: refused
+13	reached: values: insert of several rows: NOT NULL constraint failed
+42	reached: values: insert of several rows: UNIQUE constraint failed
+14	reached: values: insert of several rows: evaluation error
+5	reached: values: insert of several rows: evaluation error of a default
+17	reached: values: insert of several rows: ok
+9	reached: values: insert of several rows: refused
+4	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
+15	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
+1	reached: values: insert with RETURNING of one row: evaluation error
+2	reached: values: insert with RETURNING of one row: evaluation error of a default
+25	reached: values: insert with RETURNING of one row: ok
+4	reached: values: insert with RETURNING of one row: refused
+6	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
+23	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
+7	reached: values: insert with RETURNING of several rows: evaluation error
+1	reached: values: insert with RETURNING of several rows: evaluation error of a default
+9	reached: values: insert with RETURNING of several rows: ok
+10	reached: values: insert with RETURNING of several rows: refused
+8	reached: values: names:  values for 
+14	reached: values: names: 1/1: all VALUES must have the same number of terms
+7	reached: values: names: has no column named
+36	reached: values: names: no such column
+90	reached: values: names: no such table
+8	reached: values: refused: compute a function in the application
+11	reached: values: refused: compute an operator in the application
+9	reached: values: refused: compute an or in the application
+8	reached: values: refused: leave the parentheses out
+7	reached: values: refused: leave the sign out
+6	reached: values: refused: name a column in place of DEFAULT VALUES
+10	reached: values: refused: run the subquery of a value on its own
+8	reached: values: refused: write 1 for true
+8	reached: values: refused: write a hex literal as a decimal
+29	reached: values: the first row fails: NOT NULL constraint failed
+35	reached: values: the first row fails: UNIQUE constraint failed
+18	reached: values: the first row fails: evaluation error
+
+# Primary keys of several columns, of the profile keys: a third of what it reaches.
+4	reached: keys: advice followed: add the rest of the key to the ORDER BY
+5	reached: keys: advice followed: create an index
+4	reached: keys: advice followed: order by the whole key
+2	reached: keys: advice followed: write the tables in the other order
+17	reached: keys: delete that changes no row
+17	reached: keys: delete that changes rows
+13	reached: keys: delete that fails: attempt to write a readonly database
+2	reached: keys: groups that a key gives
+2	reached: keys: groups that are sorted
+5	reached: keys: inner join in delivered order
+2	reached: keys: inner join in delivered order backward
+2	reached: keys: inner join in delivered order with LIMIT
+11	reached: keys: inner join in sorted order
+2	reached: keys: inner join in sorted order with LIMIT
+2	reached: keys: inner join that is empty before it reads
+11	reached: keys: inner join that looks up by 1 of 2 columns of the key
+15	reached: keys: inner join that looks up by 1 of 2 columns of the key and a range
+3	reached: keys: inner join that looks up by 1 of 3 columns of the key
+3	reached: keys: inner join that looks up by 1 of 3 columns of the key and a range
+3	reached: keys: inner join that looks up by 2 of 3 columns of the key
+3	reached: keys: inner join that looks up by 2 of 3 columns of the key and a range
+13	reached: keys: inner join that looks up by a key of one column
+6	reached: keys: inner join that looks up by an index
+25	reached: keys: inner join that looks up by every column of the key
+10	reached: keys: inner join with GROUP BY
+11	reached: keys: inner join with an aggregate
+11	reached: keys: inner join with rows
+26	reached: keys: inner join without a row
+4	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key
+3	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key
+4	reached: keys: inner join: several matches of one row by an index
+15	reached: keys: insert that changes rows
+3	reached: keys: insert that fails: NOT NULL constraint failed
+11	reached: keys: insert that fails: UNIQUE constraint failed
+7	reached: keys: insert that fails: attempt to write a readonly database
+2	reached: keys: join of 3 tables in delivered order
+2	reached: keys: join of 3 tables in delivered order backward
+1	reached: keys: join of 3 tables in delivered order with LIMIT
+5	reached: keys: join of 3 tables in sorted order
+2	reached: keys: join of 3 tables in sorted order with LIMIT
+1	reached: keys: join of 3 tables that is empty before it reads
+22	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key
+21	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key
+2	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+6	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key
+2	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+16	reached: keys: join of 3 tables that looks up by a key of one column
+33	reached: keys: join of 3 tables that looks up by every column of the key
+6	reached: keys: join of 3 tables with GROUP BY
+4	reached: keys: join of 3 tables with an aggregate
+5	reached: keys: join of 3 tables with rows
+24	reached: keys: join of 3 tables without a row
+17	reached: keys: join of 3 tables: earlier rows without a match
+7	reached: keys: left join in delivered order
+2	reached: keys: left join in delivered order backward
+1	reached: keys: left join in delivered order with LIMIT
+4	reached: keys: left join in sorted order
+2	reached: keys: left join in sorted order with LIMIT
+1	reached: keys: left join that is empty before it reads
+6	reached: keys: left join that looks up by 1 of 2 columns of the key
+4	reached: keys: left join that looks up by 1 of 2 columns of the key and a range
+1	reached: keys: left join that looks up by 1 of 3 columns of the key
+2	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
+1	reached: keys: left join that looks up by 2 of 3 columns of the key
+1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
+7	reached: keys: left join that looks up by a key of one column
+11	reached: keys: left join that looks up by every column of the key
+5	reached: keys: left join with GROUP BY
+4	reached: keys: left join with an aggregate
+5	reached: keys: left join with rows
+2	reached: keys: left join without a row
+3	reached: keys: left join: several matches of one row by 1 of 2 columns of the key
+1	reached: keys: left join: several matches of one row by 1 of 2 columns of the key and a range
+22	reached: keys: left row without a match
+4	reached: keys: refused by the rules: LIMIT under an ORDER BY that can tie
+4	reached: keys: refused by the rules: LIMIT without ORDER BY
+8	reached: keys: refused by the rules: join without a lookup
+4	reached: keys: refused: add the rest of the key to the ORDER BY
+5	reached: keys: refused: create an index
+6	reached: keys: refused: leave ASC out of a PRIMARY KEY
+4	reached: keys: refused: leave DESC out of a PRIMARY KEY
+6	reached: keys: refused: name a column of a PRIMARY KEY once
+4	reached: keys: refused: order by the whole key
+9	reached: keys: refused: write ON CONFLICT in the INSERT
+4	reached: keys: refused: write one PRIMARY KEY
+2	reached: keys: refused: write the tables in the other order
+26	reached: keys: select by 1 of 2 columns of the key
+21	reached: keys: select by 1 of 2 columns of the key and a range
+9	reached: keys: select by 1 of 3 columns of the key
+5	reached: keys: select by 1 of 3 columns of the key and a range
+4	reached: keys: select by 2 of 3 columns of the key
+5	reached: keys: select by 2 of 3 columns of the key and a range
+12	reached: keys: select by a range of the first column of the key
+7	reached: keys: select by an index
+1	reached: keys: select by an index and a range
+41	reached: keys: select by every column of the key
+89	reached: keys: select by every row
+2	reached: keys: select by no row
+104	reached: keys: select in a read-only transaction
+80	reached: keys: select in a write transaction
+97	reached: keys: select in a write transaction after a change of rows
+17	reached: keys: select in delivered order
+10	reached: keys: select in delivered order backward
+3	reached: keys: select in delivered order backward with LIMIT
+13	reached: keys: select in delivered order with LIMIT
+22	reached: keys: select in sorted order
+4	reached: keys: select in sorted order with LIMIT
+6	reached: keys: select that fails: s4ql: division by zero
+7	reached: keys: select that is empty before it reads
+15	reached: keys: select with GROUP BY
+22	reached: keys: select with an aggregate
+51	reached: keys: select with rows
+3	reached: keys: select with rows before its error
+64	reached: keys: select without a row
+11	reached: keys: update of 1 of 2 columns of the key that changes no row
+5	reached: keys: update of 1 of 2 columns of the key that changes rows
+1	reached: keys: update of 1 of 2 columns of the key that fails: NOT NULL constraint failed
+7	reached: keys: update of 1 of 2 columns of the key that fails: UNIQUE constraint failed
+7	reached: keys: update of 1 of 2 columns of the key that fails: attempt to write a readonly database
+8	reached: keys: update of 1 of 3 columns of the key that changes no row
+7	reached: keys: update of 1 of 3 columns of the key that changes rows
+1	reached: keys: update of 1 of 3 columns of the key that fails: UNIQUE constraint failed
+6	reached: keys: update of 1 of 3 columns of the key that fails: attempt to write a readonly database
+4	reached: keys: update of 2 of 2 columns of the key that changes no row
+3	reached: keys: update of 2 of 2 columns of the key that fails: UNIQUE constraint failed
+1	reached: keys: update of 2 of 2 columns of the key that fails: attempt to write a readonly database
+3	reached: keys: update of 3 of 3 columns of the key that changes no row
+1	reached: keys: update of 3 of 3 columns of the key that changes rows
+2	reached: keys: update of 3 of 3 columns of the key that fails: attempt to write a readonly database
+16	reached: keys: update of other columns than those of the key that changes no row
+14	reached: keys: update of other columns than those of the key that changes rows
+8	reached: keys: update of other columns than those of the key that fails: attempt to write a readonly database
+391	reached: keys: upsert that changes no row
+640	reached: keys: upsert that changes rows
+26	reached: keys: upsert that fails: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+11	reached: keys: upsert that fails: NOT NULL constraint failed
+183	reached: keys: upsert that fails: attempt to write a readonly database
+
+# Conditions with LIKE, of the profile like: a third of what it reaches.
+8	reached: like: NULL that like leaves out, in ON of a left join
+4	reached: like: NULL that like leaves out, in ON of an inner join
+86	reached: like: NULL that like leaves out, in WHERE
+4	reached: like: NULL that not like leaves out, in ON of a left join
+3	reached: like: NULL that not like leaves out, in ON of an inner join
+42	reached: like: NULL that not like leaves out, in WHERE
+4	reached: like: advice followed: give the value of a subquery as an argument
+6	reached: like: advice followed: leave COLLATE out
+6	reached: like: advice followed: write LIKE as a condition of its own
+7	reached: like: advice followed: write LIKE for GLOB
+6	reached: like: advice followed: write NOT LIKE
+5	reached: like: advice followed: write the operator for the function
+8	reached: like: advice followed: write the range of a prefix
+7	reached: like: delete with like
+2	reached: like: delete with like and RETURNING
+47	reached: like: delete with like that changes no row
+18	reached: like: escape as a literal: NULL
+2	reached: like: escape as a literal: number
+225	reached: like: escape as a literal: text
+29	reached: like: escape as an argument: text
+59	reached: like: escape of a column of text
+222	reached: like: like below an aggregate or GROUP BY
+8	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
+400	reached: like: like beside the access full_scan
+191	reached: like: like beside the access index
+67	reached: like: like beside the access none
+124	reached: like: like beside the access primary_key
+5	reached: like: like between values that is NULL
+42	reached: like: like between values that is false
+49	reached: like: like between values that is true
+31	reached: like: like in GROUP BY
+94	reached: like: like in HAVING
+69	reached: like: like in ON of a left join
+50	reached: like: like in ON of an inner join
+589	reached: like: like in WHERE
+105	reached: like: like in a select of a left join
+76	reached: like: like in a select of an inner join
+609	reached: like: like in a select of one table
+101	reached: like: like in a subquery
+172	reached: like: like in an or
+36	reached: like: like in delivered order
+60	reached: like: like in sorted order
+130	reached: like: like in the select list
+21	reached: like: like over both tables
+32	reached: like: like read backward
+37	reached: like: like read forward
+42	reached: like: like with a LIMIT that ends it
+376	reached: like: not like
+22	reached: like: pattern as a literal: NULL
+11	reached: like: pattern as a literal: number
+524	reached: like: pattern as a literal: text
+15	reached: like: pattern as an argument: NULL
+12	reached: like: pattern as an argument: blob
+29	reached: like: pattern as an argument: number
+184	reached: like: pattern as an argument: text
+8	reached: like: pattern of a column of blob
+9	reached: like: pattern of a column of int
+9	reached: like: pattern of a column of real
+251	reached: like: pattern of a column of text
+58	reached: like: pattern that is computed
+7	reached: like: refused by the rules: join without a lookup
+8	reached: like: refused by the rules: left join without a lookup
+5	reached: like: refused: give the value of a subquery as an argument
+7	reached: like: refused: leave COLLATE out
+7	reached: like: refused: write LIKE as a condition of its own
+8	reached: like: refused: write LIKE for GLOB
+7	reached: like: refused: write NOT LIKE
+7	reached: like: refused: write the operator for the function
+8	reached: like: refused: write the range of a prefix
+11	reached: like: row that like alone leaves out, in ON of a left join
+9	reached: like: row that like alone leaves out, in ON of an inner join
+156	reached: like: row that like alone leaves out, in WHERE
+4	reached: like: row that like lets through, in ON of a left join
+6	reached: like: row that like lets through, in ON of an inner join
+65	reached: like: row that like lets through, in WHERE
+6	reached: like: row that not like alone leaves out, in ON of a left join
+4	reached: like: row that not like alone leaves out, in ON of an inner join
+56	reached: like: row that not like alone leaves out, in WHERE
+9	reached: like: row that not like lets through, in ON of a left join
+4	reached: like: row that not like lets through, in ON of an inner join
+63	reached: like: row that not like lets through, in WHERE
+187	reached: like: select in a read-only transaction
+167	reached: like: select in a write transaction
+170	reached: like: select in a write transaction after a change of rows
+2	reached: like: tested value as a literal: NULL
+12	reached: like: tested value as a literal: number
+110	reached: like: tested value as a literal: text
+1	reached: like: tested value as an argument: NULL
+2	reached: like: tested value as an argument: blob
+2	reached: like: tested value as an argument: number
+23	reached: like: tested value as an argument: text
+21	reached: like: tested value of a column of blob
+41	reached: like: tested value of a column of int
+9	reached: like: tested value of a column of real
+753	reached: like: tested value of a column of text
+155	reached: like: tested value that is computed
+40	reached: like: update with like
+12	reached: like: update with like and RETURNING
+71	reached: like: update with like that changes no row
+10	reached: like: update with like that computes a value
+3	reached: like: update with like that fails
+
 # The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
 244	reached: functions: a function in an aggregate
 410	reached: functions: a function in DEFAULT

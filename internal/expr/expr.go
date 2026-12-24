@@ -3,7 +3,7 @@
 // concatenation || of text; the functions lower, hex, strftime, and randomblob, and date, time,
 // datetime, unixepoch, and julianday of the current time; CASE and the functions coalesce, ifnull,
 // nullif, iif, and if, which give the value of one of their operands; and, as the whole expression or
-// as a condition of CASE or iif, a comparison, a test for NULL, and IN and NOT IN of a list, and OR and
+// as a condition of CASE or iif, a comparison, a test for NULL, IN and NOT IN of a list, and LIKE and NOT LIKE, and OR and
 // AND of those, which give the integer 1 or 0, or NULL. For every expression it gives the
 // value that SQLite gives, bit for bit and of the same type, or an error, and never another value;
 // for randomblob, a blob of the length that SQLite gives, of bytes from the [Env] of the statement.
@@ -12,14 +12,15 @@
 // refuses one of a type that its place does not take: text or a blob in arithmetic, a number or a
 // blob in a concatenation or as the argument of lower, a number as the argument of hex, and
 // anything but an integer as the length of randomblob; and
-// operands of two types in a comparison, by the rule of exact types. A value that CASE or a function
+// operands of two types in a comparison, by the rule of exact types. LIKE takes every type, and
+// reads the text of each value. A value that CASE or a function
 // may give stands where the whole of it stands, and is held to the same rule. Once the arguments of the
 // statement are known, [Program.Bind] refuses an argument of such a type in the same way, and gives
 // the type of the result. [Bound.Eval] then computes the value for a row, or gives an
 // [*Error]: for an integer overflow, a division by zero, or a real result that is not finite, where
 // SQLite gives a real, NULL, or an infinity; and for a text longer than the length limit, where
-// SQLite fails too; and for a length of randomblob that is NULL or below 1, where SQLite gives one
-// byte. Arithmetic allocates nothing; an operation that makes new text or a blob allocates it.
+// SQLite fails too; for a pattern or an escape character that LIKE refuses, as SQLite does; and for a
+// length of randomblob that is NULL or below 1, where SQLite gives one byte. Arithmetic allocates nothing; an operation that makes new text or a blob allocates it.
 package expr
 
 import (
@@ -28,6 +29,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -133,11 +135,11 @@ const (
 	placeStrftime
 	// placeLength is the length of randomblob, which takes an integer.
 	placeLength
-	// placeCompare is an operand of a comparison or of a test for NULL, which takes every type, and a
-	// literal NULL.
+	// placeCompare is an operand of a comparison, of a test for NULL, or of LIKE, which takes every
+	// type, and a literal NULL.
 	placeCompare
 	// placeCondition is a condition of CASE or iif, or an operand of OR and AND: a comparison, a test for
-	// NULL, IN, or an OR or AND of its own.
+	// NULL, IN, LIKE, or an OR or AND of its own.
 	placeCondition
 	// placeArgument is less than the place of every argument, which has a [stmt.Argument] added to it, and
 	// the function in its upper byte.
@@ -249,7 +251,7 @@ func placeOf(k stmt.ExpressionKind, f stmt.Function) place {
 		return placeLength
 	case k == stmt.ExprCall:
 		return placeHex
-	case k == stmt.ExprCompare || k == stmt.ExprIsNull || k == stmt.ExprIn:
+	case k == stmt.ExprCompare || k == stmt.ExprIsNull || k == stmt.ExprIn || k == stmt.ExprLike:
 		return placeCompare
 	case k == stmt.ExprOr || k == stmt.ExprAnd:
 		return placeCondition
@@ -262,7 +264,7 @@ type node struct {
 	kind stmt.ExpressionKind
 	// function of a call.
 	function stmt.Function
-	// op of a comparison, a test for NULL, or IN of a list.
+	// op of a comparison, a test for NULL, IN of a list, or LIKE.
 	op stmt.Operator
 	// place of the node.
 	place place
@@ -276,9 +278,11 @@ type node struct {
 	typ Type
 	// left and right operands of an operator, as indexes in the nodes. A negation and a call have a
 	// left one only, and nothing reads them for another node. IN has the operand before it as its
-	// left one, and its elements in list. OR and AND have neither.
+	// left one, and its elements in list, and so LIKE its pattern and its escape character. OR and AND
+	// have neither.
 	left, right int32
-	// list of the elements of IN, or of the operands of OR and AND, or of all those of CASE or of a
+	// list of the elements of IN, of the pattern of LIKE and its escape character, or of the operands of
+	// OR and AND, or of all those of CASE or of a
 	// function that gives one of them, or of one that [stmt.Function.Computes], as indexes in the nodes,
 	// in the order of the text.
 	list []int32
@@ -401,7 +405,7 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 	condition := p == placeRoot && !chosen || p == placeCondition
 	if p == placeCondition {
 		switch e.Kind {
-		case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprOr, stmt.ExprAnd:
+		case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprLike, stmt.ExprOr, stmt.ExprAnd:
 		default:
 			return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
 		}
@@ -516,6 +520,13 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 		}
 		n.op = e.Operator
 		operands = len(e.Operands)
+	case stmt.ExprLike:
+		// The pass gives LIKE as the whole value of a result column, or as a condition, only.
+		if !condition || e.Operator != stmt.OpLike && e.Operator != stmt.OpNotLike || len(e.Operands) < 2 || len(e.Operands) > 3 {
+			return 0, internalError("%v of the operator %v with %v operands %v", e.Kind, int(e.Operator), len(e.Operands), p)
+		}
+		n.op = e.Operator
+		operands = len(e.Operands)
 	case stmt.ExprOr, stmt.ExprAnd:
 		if !condition || len(e.Operands) < 2 {
 			return 0, internalError("%v with %v operands %v", e.Kind, len(e.Operands), p)
@@ -552,7 +563,7 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 		}
 	}
 	switch {
-	case e.Kind == stmt.ExprIn:
+	case e.Kind == stmt.ExprIn || e.Kind == stmt.ExprLike:
 		for _, o := range e.Operands[1:] {
 			j, err := x.add(o, operandPlace, columns, slot)
 			if err != nil {
@@ -760,6 +771,7 @@ func (x *Program) Type() (Type, bool) {
 // [TypeText], [TypeInteger], or [TypeReal], since they are never NULL; and that of a comparison
 // [TypeNull] if an operand is NULL, and [TypeInteger] otherwise, and that of a test for NULL
 // [TypeInteger]; that of OR and AND [TypeNull] if every operand is NULL, and [TypeInteger] otherwise;
+// that of LIKE [TypeNull] if an operand is NULL, and [TypeInteger] otherwise;
 // and that of IN [TypeNull] if the operand before it is NULL or every element is,
 // and [TypeInteger] otherwise; and that of a CASE or a function that gives one of several values the
 // type of all of them that are not [TypeNull], or [TypeNumber] or [TypeMixed] where they differ. The
@@ -847,6 +859,11 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, sort, error) {
 				if types[j] != TypeNull {
 					types[i] = TypeInteger
 				}
+			}
+		case stmt.ExprLike:
+			types[i] = TypeInteger
+			if types[n.left] == TypeNull || slices.ContainsFunc(n.list, func(j int32) bool { return types[j] == TypeNull }) {
+				types[i] = TypeNull
 			}
 		case stmt.ExprIn:
 			l := x.sortOf(n.left, types)
@@ -1097,6 +1114,16 @@ type Env struct {
 	Random func(p []byte)
 	// Fault is what a test plants in the evaluation, and 0 outside tests.
 	Fault Fault
+	// Like gives LIKE in place of [Like], or is nil for that.
+	Like LikeFunc
+}
+
+// Matcher gives the function of e that gives LIKE: its Like, or [Like] where that is nil.
+func (e Env) Matcher() LikeFunc {
+	if e.Like != nil {
+		return e.Like
+	}
+	return Like
 }
 
 // Bound is a [Program] with the arguments of its statement, the length limit, and the [Env], from
@@ -1113,6 +1140,8 @@ type Bound struct {
 	random func(p []byte)
 	// fault of the [Env].
 	fault Fault
+	// matcher gives LIKE.
+	matcher LikeFunc
 }
 
 // Bind the arguments args of the statement to x, by the numbers of its parameters, which count from
@@ -1161,7 +1190,7 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) 
 			return Bound{}, &Error{Kind: ErrTooLong, Op: n.kind, Span: n.span}
 		}
 	}
-	b := Bound{x: x, args: args, typ: typ, sort: of, limit: limit, random: env.Random, fault: env.Fault}
+	b := Bound{x: x, args: args, typ: typ, sort: of, limit: limit, random: env.Random, fault: env.Fault, matcher: env.Matcher()}
 	if x.calls(stmt.FuncRandomblob) && env.Random == nil {
 		return Bound{}, internalError("a call of randomblob without random bytes")
 	}
@@ -1257,6 +1286,11 @@ func (b Bound) Slot(position int) Slot {
 // text or blob element whose 1-column record ([InRecordLength]) exceeds the limit fails with
 // [ErrTooLong]. It is 1 if the operand equals an element, as = compares them, and else NULL if the
 // operand or an element is NULL, and else 0. NOT IN is 0 for 1, 1 for 0, and NULL for NULL.
+//
+// LIKE computes the operand before it, its pattern, and then its escape character, in the order of the
+// text, also after one that is NULL, so that an error of any of them comes, and matches as [Like] says,
+// whose error it gives as an [ErrLikePattern] or an [ErrLikeEscape]. NOT LIKE is 0 for 1, 1 for 0, and
+// NULL for NULL.
 //
 // OR and AND are conditions, of which only whether they are true counts, so they compute no more than
 // that takes, as SQLite does for a row that a condition keeps or leaves out. OR computes its operands
@@ -1427,6 +1461,8 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 		return truth(v.Null() == (n.op == stmt.OpIsNull)), nil
 	case stmt.ExprIn:
 		return b.in(n, row)
+	case stmt.ExprLike:
+		return b.like(n, row)
 	case stmt.ExprOr, stmt.ExprAnd:
 		return b.connective(n, row)
 	}

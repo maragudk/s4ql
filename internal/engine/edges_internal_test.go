@@ -33,7 +33,7 @@ func TestExpandStars(t *testing.T) {
 			for range c.stars {
 				p.Results = append(p.Results, star)
 			}
-			p, _, missing := expandStars(p, nil, table.Build())
+			p, missing := expandStars(p, table.Build())
 			is.NotError(t, missing)
 			is.Equal(t, c.columns, len(p.Results), fmt.Sprint(c.stars))
 		}

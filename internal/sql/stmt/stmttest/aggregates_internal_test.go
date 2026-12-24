@@ -1,6 +1,7 @@
 package stmttest
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -128,8 +129,7 @@ func TestAggregates(t *testing.T) {
 				is.NotError(t, err, src)
 				continue
 			}
-			is.True(t, err != nil, src)
-			is.True(t, strings.HasPrefix(err.Error(), "s4ql: not supported:"), fmt.Sprintf("%q: %v", src, err))
+			is.Equal(t, !returnsValue(src), errors.Is(err, stmt.ErrNotSupported), fmt.Sprintf("%q: %v", src, err))
 			is.True(t, IsAggregateRefused(src), src)
 			if strings.Contains(form, "%") {
 				quoted := fmt.Sprintf(form, `"t ""1"""`, `"v 1"`)
@@ -252,11 +252,11 @@ func TestAggregates(t *testing.T) {
 						is.NotError(t, err, c.Src)
 						continue
 					}
-					is.True(t, err != nil, c.Src)
+					is.True(t, err != nil || returnsValue(c.Src), c.Src)
 					if IsAggregateRefused(c.Src) {
 						refused++
 					}
-					if strings.Contains(err.Error(), ": second aggregate in WHERE") {
+					if err != nil && strings.Contains(err.Error(), ": second aggregate in WHERE") {
 						withSecondAgg++
 					}
 					continue

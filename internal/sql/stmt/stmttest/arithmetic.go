@@ -186,7 +186,7 @@ func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf fun
 		for _, ob := range sub.OrderBy {
 			if ob.Expression.Present() {
 				addNames(expressionNames(ob.Expression))
-			} else if ob.Result == 0 {
+			} else if ob.Result == 0 && ob.Position == 0 {
 				names = append(names, ob.Name)
 			}
 		}
@@ -1088,28 +1088,13 @@ func UpsertPartsFailure(s *stmt.Insert, args []any, limit int, query func(src st
 func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set []stmt.Assignment, update, returning bool, args []any,
 	query func(string, []any) ([]string, error)) (*Failure, bool, error) {
 
-	key := -1
-	for i, c := range a.Columns {
-		if c.PrimaryKey {
-			if key >= 0 {
-				return nil, false, errors.New("a table whose primary key has more than one column")
-			}
-			key = i
-		}
-	}
-	if key < 0 {
+	key := KeyOf(a.Columns)
+	if key == nil {
 		return nil, false, errors.New("a table without a primary key")
 	}
-	read := []IndexKeyColumn{{Position: key}}
-	if a.Access.Index != "" {
-		i := slices.IndexFunc(a.Indexes, func(ix TableIndex) bool { return ix.Name == a.Access.Index })
-		if i < 0 {
-			return nil, false, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
-		}
-		read = slices.Clone(a.Indexes[i].Columns)
-		if !slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == key }) {
-			read = append(read, IndexKeyColumn{Position: key})
-		}
+	read, ok := AccessKey(a.Columns, a.Indexes, a.Access)
+	if !ok {
+		return nil, false, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
 	}
 	positions := make([]int, len(set))
 	perRow := false
@@ -1128,7 +1113,7 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 	onePass := update && !returning && !a.TwoPass && !slices.ContainsFunc(positions, func(p int) bool {
 		return slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == p })
 	})
-	change := []IndexKeyColumn{{Position: key}}
+	change, _ := AccessKey(a.Columns, nil, Access{})
 	if onePass {
 		change = read
 	}
@@ -1138,7 +1123,7 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 	if update && !perRow {
 		for p, c := range a.Columns {
 			i := slices.Index(positions, p)
-			if i < 0 || c.Nullable && p != key {
+			if i < 0 || c.Nullable && !c.PrimaryKey {
 				continue
 			}
 			text, bound := TermText(set[i].Value, nil, args)
@@ -1156,7 +1141,7 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 	conditions, conditionArgs := w.where(where, args)
 	changes, changeArgs := "null", []any(nil)
 	if update {
-		changes, changeArgs = w.set(a.Columns, set, positions, key, perRow, args)
+		changes, changeArgs = w.set(a.Columns, set, positions, perRow, args)
 	}
 	rangeText, rangeArgs := whereText(a.Range, nil, args)
 	order := func(key []IndexKeyColumn) string {
@@ -1173,7 +1158,8 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 	// Two queries, neither of which puts a whole row in a record, which could be longer than the
 	// length limit: the WHERE of each row in the order of the access, and the change of each row that
 	// it holds for in the order of the change.
-	name, primary := Quote(table.Value), Quote(a.Columns[key].Name)
+	// The key of a row is the texts of its columns.
+	name, primary := Quote(table.Value), quotedList(KeyNames(a.Columns))
 	type row struct {
 		read          int
 		where, change int // 0 for NULL
@@ -1523,7 +1509,7 @@ func (w *walk) where(where []stmt.Condition, args []any) (string, []any) {
 // code of the step of the first operator with a column that fails, and then, if perRow, of the first
 // column that it sets, at its position of positions, in the order of the table, that gets NULL and
 // does not take it, as [walk] says; or NULL.
-func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int, key int, perRow bool, args []any) (string, []any) {
+func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int, perRow bool, args []any) (string, []any) {
 	var text strings.Builder
 	var bound []any
 	for _, a := range set {
@@ -1533,7 +1519,7 @@ func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int
 	}
 	for p, c := range columns {
 		i := slices.Index(positions, p)
-		if !perRow || i < 0 || c.Nullable && p != key {
+		if !perRow || i < 0 || c.Nullable && !c.PrimaryKey {
 			continue
 		}
 		value, valueArgs := TermText(set[i].Value, nil, args)

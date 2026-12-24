@@ -513,16 +513,19 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Aggregates:
 			// Include ungrouped maxima which ignore NULL inputs.
 			times = 23
-		case stmttest.Joins, stmttest.Or:
+		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
 		case stmttest.Distinct, stmttest.CountDistinct:
 			// Include each error.
 			times = 4
-		case stmttest.Time:
-			// Include each form in each place in both kinds of transactions.
+		case stmttest.ValuesExprs:
+			// Include each error, and each advice that is followed.
+			times = 6
+		case stmttest.Time, stmttest.ReturningExprs:
+			// Include each form in each place in both kinds of transactions, or each error of each statement.
 			times = 4
-		case stmttest.Conditional, stmttest.TextFns:
+		case stmttest.Conditional, stmttest.Keys, stmttest.TextFns:
 			// Include an upsert that chooses, and each advice that is followed.
 			times = 6
 		}
@@ -561,8 +564,11 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	r := q.Stream("transactions")
 	p := newPair(t, i, y)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
+	p.joins, p.filters, p.advice = q.Profile().DrawsJoins(), filtersOf(q.Profile()), q.Profile().AdviceKind()
 	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
+	p.keys = q.Profile() == stmttest.Keys
+	p.returnings = q.Profile() == stmttest.ReturningExprs
+	p.exprs = q.Profile() == stmttest.ValuesExprs
 	defer p.other.close()
 	var log []string
 	fail := func(format string, args ...any) {

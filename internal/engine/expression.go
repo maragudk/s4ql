@@ -91,6 +91,9 @@ func columnLookup(found func(stmt.Name) bool) func(stmt.Name, bool) error {
 // resolve the names of the expression e: the error that ends the walk, or nil where the walk goes
 // on, perhaps with a pending error.
 func (n *resolver) resolve(e stmt.Expression) error {
+	if e.Grouped && n.pending != nil {
+		return n.pending
+	}
 	switch e.Kind {
 	case stmt.ExprColumn:
 		return n.placed(n.lookup(e.Column, n.allowAgg))
@@ -135,6 +138,8 @@ func (n *resolver) resolve(e stmt.Expression) error {
 			}
 		}
 		return nil
+	case stmt.ExprLike:
+		return n.likeOperands(e.Operator, e.Operands[1], e.Operands[0], e.Operands[2:])
 	}
 	if n.pending != nil {
 		return n.pending
@@ -260,15 +265,20 @@ func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Val
 // fromExpr gives the error err of the evaluator as the engine gives it: a fault of the evaluator,
 // which matches [expr.ErrInternal], as an internal error of the engine; a text longer than the length
 // limit, [expr.ErrTooLong], as SQLite's own `string or blob too big`, which SQLite gives when it
-// steps the statement, as [stepError] says; abs of the smallest integer,
-// [expr.ErrAbsolute], as SQLite's own `integer overflow`, given at the same step; and every other error, a
-// refusal or an evaluation error, as it is.
+// steps the statement, as [stepError] says; one of LIKE, [expr.ErrLikePattern] or [expr.ErrLikeEscape],
+// as SQLite's own, which it gives then too; abs of the smallest integer, [expr.ErrAbsolute], as SQLite's
+// own `integer overflow`, given at the same step; and every other error, a refusal or an evaluation
+// error, as it is.
 func fromExpr(err error) error {
 	switch {
 	case errors.Is(err, expr.ErrInternal):
 		return internalError("%v", err)
 	case errors.Is(err, expr.ErrTooLong):
 		return &stepError{err: tooBig()}
+	case errors.Is(err, expr.ErrLikePattern):
+		return &stepError{err: likeError("LIKE or GLOB pattern too complex")}
+	case errors.Is(err, expr.ErrLikeEscape):
+		return &stepError{err: likeError("ESCAPE expression must be a single character")}
 	case errors.Is(err, expr.ErrAbsolute):
 		return &stepError{err: integerOverflow()}
 	}

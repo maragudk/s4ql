@@ -23,12 +23,12 @@ func planDistinct(t *testing.T, src string, args ...any) *stmttest.DistinctModel
 			Indexes: []stmttest.TableIndex{{Name: name + "_g", Columns: []stmttest.IndexKeyColumn{{Position: 1}}}},
 		}
 	}
-	var inner *stmttest.JoinTable
-	if q.Join.On != nil {
-		inner = new(table(q.Join.Table.Value))
+	tables := []stmttest.JoinTable{table(q.Table.Value)}
+	for _, j := range q.Joins {
+		tables = append(tables, table(j.Table.Value))
 	}
 	// a has g 1, 7, NULL, 1, and h 1, 0, 2, 3.
-	m, err := stmttest.PlanDistinct(q, args, table(q.Table.Value), inner, nil, joinQuery(t, "insert into a values (5, null, -1), (6, 7, 1)"))
+	m, err := stmttest.PlanDistinct(q, args, tables, nil, joinQuery(t, "insert into a values (5, null, -1), (6, 7, 1)"))
 	is.NotError(t, err, src)
 	return m
 }
@@ -46,6 +46,7 @@ func TestDistinctModel_Outcome(t *testing.T) {
 		{name: "should stop a delivered order at the LIMIT", src: "select distinct g from a order by g limit 2", rows: "null 1", compared: 3, kept: 2},
 		{name: "should sort what no key delivers", src: "select distinct h from a", rows: "-1 0 1 2 3", compared: 6, kept: 5},
 		{name: "should turn the columns that tie alone", src: "select distinct g, h > 0 as n from a order by n", drawn: true, rows: "7,0 null,0 7,1 1,1 null,1", compared: 6, kept: 5},
+		{name: "should order by an alias after a *", src: "select distinct b.*, 0 - a.h as n from a join b on b.k = a.g order by n, 1", rows: "1,1,0,-3 1,1,0,-1", compared: 2, kept: 2},
 		{name: "should compare every row before the LIMIT of a sort", src: "select distinct h from a order by h desc limit 2", rows: "3 2", compared: 6, kept: 5},
 		{name: "should take the zeros of both signs as equal", src: "select distinct h * 0.0 from a", rows: "0", compared: 6, kept: 1},
 		{name: "should give the rows before an error of a delivered order", src: "select distinct k, 6 / h from a", rows: "1,6", err: stmttest.JoinDivision, compared: 1, kept: 1},
@@ -86,6 +87,22 @@ func TestDistinctModel_Refusal(t *testing.T) {
 			is.Equal(t, test.want != "", stmttest.DistinctRefusal("s4ql: not supported: "+got))
 		})
 	}
+}
+
+func TestDistinctModel_Refusal_twice(t *testing.T) {
+	t.Run("should refuse a column or a result column that the ORDER BY names twice after a *, and take an expression that it repeats", func(t *testing.T) {
+		for src, want := range map[string]string{
+			"select distinct *, 0 - k as n from a order by n, 4":                  "column named twice in ORDER BY; leave out the later one",
+			"select distinct *, g as n from a order by 2, n":                      "column named twice in ORDER BY; leave out the later one",
+			"select distinct *, 0 - g as n, 0 - g as m from a order by n, m":      "",
+			"select distinct 0 - g, 0 - g as n from a order by 0 - g, n":          "",
+			"select distinct a.* from a join b on b.k = a.k order by b.h, a.k, 1": "column named twice in ORDER BY; leave out the later one",
+			"select distinct a.* from a join b on b.k = a.k order by b.h, a.k":    "ORDER BY b.h outside the list of SELECT DISTINCT; ",
+			"select distinct 0 - g as n from a order by n, 0 - g":                 "",
+		} {
+			is.Equal(t, want, planDistinct(t, src).Refusal(), src)
+		}
+	})
 }
 
 func TestDistinctModel_Judge(t *testing.T) {
@@ -139,7 +156,7 @@ func TestPlanDistinct(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err)
 			columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}}
-			_, err = stmttest.PlanDistinct(s.(*stmt.Select), nil, stmttest.JoinTable{Columns: columns}, nil, nil, joinQuery(t))
+			_, err = stmttest.PlanDistinct(s.(*stmt.Select), nil, []stmttest.JoinTable{{Columns: columns}}, nil, joinQuery(t))
 			is.True(t, err != nil)
 		})
 	}

@@ -229,8 +229,6 @@ func TestEngine_selectList(t *testing.T) {
 		w.same(false, "select i + 1 as k from t where k = 2")
 		w.same(false, "select i + 1 as k from t where k = (select k from u where x = 'b')")
 		// A column of * of the name of a later alias would win over it, which only the table tells.
-		w.refused("alias after * in ORDER BY", "i limit", "select *, k as i from t order by i limit 2")
-		w.refused("alias after * in ORDER BY", "k desc", "select *, 0 - k as k from t where k > 1 order by k desc")
 		w.refused("alias in WHERE", "n >", "select i + 1 as n, k from t where n > 5")
 		w.refused("alias in WHERE", "key +", "select k as key from t where key + 1 > 2")
 		w.refused("alias in WHERE", "n is", `select i * 2 as "N" from t where n is not null`)

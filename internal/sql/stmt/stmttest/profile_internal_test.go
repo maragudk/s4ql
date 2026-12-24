@@ -17,37 +17,35 @@ func TestProfileOf(t *testing.T) {
 	t.Run("should give each profile the seeds of its slot, and the mixed profile those of a slot that no profile has", func(t *testing.T) {
 		is.Equal(t, Mixed, Profiles[0])
 		names, taken := map[string]bool{}, map[uint64]bool{}
-		for i, p := range Profiles {
-			slot := uint64(i)
-			switch p {
-			case Conditional:
-				slot = 26
-			case CountDistinct:
-				slot = 27
-			case TextFns:
-				slot = 34
-			}
-			taken[slot] = true
+		for _, p := range Profiles {
 			is.True(t, !names[p.Name], p.Name)
 			names[p.Name] = true
+			first := p.Seed(0)
+			is.True(t, !taken[first], p.Name)
+			taken[first] = true
 			for k := range uint64(5) {
-				want := slot + k*Slots
-				if slot >= Slots {
-					want += laterSeeds - Slots
-				}
-				is.Equal(t, want, p.Seed(k))
-				is.Equal(t, p, ProfileOf(want))
-				is.Equal(t, k, SeedNumber(want))
+				is.Equal(t, first+k*Slots, p.Seed(k))
+				is.Equal(t, p, ProfileOf(p.Seed(k)))
 			}
 		}
-		is.Equal(t, len(Profiles), len(taken))
+		is.Equal(t, 20, Joins.Seed(0))
+		is.Equal(t, 25, Joins3.Seed(0))
+		is.Equal(t, 26, Conditional.Seed(0))
+		is.Equal(t, 27, CountDistinct.Seed(0))
+		is.Equal(t, 29, ValuesExprs.Seed(0))
+		is.Equal(t, 30, ReturningExprs.Seed(0))
+		is.Equal(t, 31, Like.Seed(0))
+		is.Equal(t, 1<<62+33-Slots, Keys.Seed(0))
+		is.Equal(t, 1<<62+34-Slots, TextFns.Seed(0))
 		for slot := range uint64(Slots) {
 			if !taken[slot] {
 				is.Equal(t, Mixed, ProfileOf(slot+7*Slots))
 			}
-			if !taken[Slots+slot] {
-				is.Equal(t, Mixed, ProfileOf(laterSeeds+slot+7*Slots))
+			if !taken[1<<62+slot] {
+				is.Equal(t, Mixed, ProfileOf(1<<62+slot+7*Slots))
 			}
+			// A seed drawn from all 64 bits has the profile of one of the first slots.
+			is.Equal(t, ProfileOf(slot), ProfileOf(1<<62+1<<50+slot))
 		}
 	})
 
@@ -173,11 +171,11 @@ func TestNewSequence(t *testing.T) {
 	// recounted, with S4QL_RECOUNT=1.
 	t.Run("should give each profile the sequences that its digest pins, which change only with the areas that the profile has on", func(t *testing.T) {
 		want := map[string]string{
-			"mixed": "b4c5a1a98980361f", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
+			"mixed": "36da6e547746e6e9", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
-			"transactions": "d131350fa1745ac7", "arguments": "8c37d49ea586cc44", "order": "d4a45ffb8c202385",
-			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "6b4021677b71f6d5", "several": "c83cc3ec0669487d", "textfunctions": "929e1581941f0270",
-			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "62fc6d5702342dbb", "aggregates": "73878353b4999e2e", "joins": "38e1aac4495a6759", "distinct": "273bde3e144f3bfa", "time": "e4c48a74af15b8e2", "inserts": "42c57ab2e7e1b839", "or": "595a64fb54f06c97", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "textfns": "ad264e6c9496664a",
+			"transactions": "d131350fa1745ac7", "arguments": "1cd2f71d26f2d5ea", "order": "d4a45ffb8c202385",
+			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "6b4021677b71f6d5", "several": "ed3099e42c765aee", "textfunctions": "929e1581941f0270",
+			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "c1db052cddd34358", "aggregates": "a77e3c7f10f1764f", "joins": "348154aa7878f0e6", "distinct": "273bde3e144f3bfa", "time": "3e4425bc78e33c93", "inserts": "42c57ab2e7e1b839", "or": "595a64fb54f06c97", "joins3": "924180cad518cefe", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "returningexprs": "1113996fc059ecb2", "like": "31c8f6f1680bd687", "valuesexprs": "f33cc697e766bbcf", "keys": "2f4efdf881fb4bc2", "textfns": "4f19a88579c189db",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {
@@ -211,7 +209,7 @@ func TestNewSequence(t *testing.T) {
 			}
 			_, _ = fmt.Fprintf(h, "%x\n", d.Sum(nil)[:8])
 		}
-		is.Equal(t, "4f49fc48f598b242", fmt.Sprintf("%x", h.Sum(nil)[:8]))
+		is.Equal(t, "37f336765a84ab17", fmt.Sprintf("%x", h.Sum(nil)[:8]))
 		for k := range uint64(5) {
 			q, err := NewSequenceWithoutUpserts(Upserts.Seed(k))
 			is.NotError(t, err)

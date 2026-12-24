@@ -888,11 +888,17 @@ func TestExistsRule(t *testing.T) {
 }
 
 func TestTwiceRule(t *testing.T) {
-	const twice = "s4ql: not supported: column named twice (at offset "
+	twice := func(clause string, offset int) string {
+		return fmt.Sprintf("s4ql: not supported: column named twice in %v; leave out the later one (at offset %v)", clause, offset)
+	}
 	columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "v", Type: "INT"}}
 	for _, tc := range []struct{ name, src, want string }{
-		{"should refuse a column of ORDER BY with its table and without", "select k from t order by v, t.v", twice + "28)"},
-		{"should refuse a term of GROUP BY with its table and without", "select count(*) from t group by v + 1, t.v + 1", twice + "39)"},
+		{"should refuse a column of ORDER BY with its table and without", "select k from t order by v, t.v", twice("ORDER BY", 28)},
+		{"should refuse a term of GROUP BY with its table and without", "select count(*) from t group by v + 1, t.v + 1", "s4ql: not supported: column named twice in GROUP BY; write it once, in one spelling throughout the statement (at offset 39)"},
+		{"should refuse a column of * by its position and its name", "select * from t order by v desc, 2", twice("ORDER BY", 33)},
+		{"should refuse an alias of a value after * twice", "select *, v + 1 as n from t order by n, 3", twice("ORDER BY", 40)},
+		{"should refuse a term of GROUP BY and its alias", "select v + 1 as n, count(*) from t group by v + 1, n", twice("GROUP BY", 51)},
+		{"should take the column of the name of an alias", "select v + 1 as k, count(*) from t group by v + 1, k", ""},
 		{"should take an alias beside the column of its name", "select k as v from t order by v, t.v", ""},
 		{"should take two columns", "select k from t order by v, t.k", ""},
 		{"should take a term of GROUP BY and one of ORDER BY", "select t.v from t group by t.v order by t.v", ""},
@@ -938,8 +944,8 @@ func TestOrderRule(t *testing.T) {
 		{"select * from t order by a limit 3", fmt.Sprintf(ties, "t", "K", 33)},
 		{"select * from nosuch limit 1", ""},
 		{"select * from c order by y, z, x limit 1", ""},
-		{"select * from c order by y, z limit 1", fmt.Sprintf(ties, "c", "(x, y)", 36)},
-		{"select * from c limit 1", fmt.Sprintf(unordered, "c", "(x, y)", 22)},
+		{"select * from c order by y, z limit 1", "s4ql: not supported: LIMIT under an ORDER BY that can tie; add x to the ORDER BY, so that it holds the primary key x, y of c (at offset 36)"},
+		{"select * from c limit 1", fmt.Sprintf(unordered, "c", "x, y", 22)},
 		// The subqueries come first, in the order of the text, and then the select.
 		{"select * from t where k = (select v from u order by v limit 1) order by a limit 1", fmt.Sprintf(ties, "t", "K", 80)},
 		{"select * from t where k = (select v from u order by w limit 1) order by a limit 1", fmt.Sprintf(ties, "u", "v", 60)},
@@ -1230,4 +1236,32 @@ func TestIsDefaultMessage(t *testing.T) {
 			is.Equal(t, want, stmttest.IsDefaultMessage(message), message)
 		}
 	})
+}
+
+func TestSelectListRefusals_clauses(t *testing.T) {
+	columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "s", Type: "TEXT", Nullable: true}}
+	columnsOf := func(string) (string, []stmttest.TableColumn) { return "t", columns }
+
+	tests := []struct {
+		src  string
+		want string
+	}{
+		{"select sum(k) from t group by s*unixepoch()", "column of type TEXT in arithmetic (at offset 30)"},
+		{"select sum(k) from t group by k, lower(k)", "column of type INT in a call of lower (at offset 39)"},
+		{"select k from t group by k having count(*) > 0 or max(s) = 1", "text compared with an integer (at offset 50)"},
+		{"select k from t group by k order by max(s) + 1", "aggregate of type text in arithmetic (at offset 36)"},
+		{"select k from t where k = (select max(k) from t group by -s)", "column of type TEXT in arithmetic (at offset 58)"},
+		{"select sum(k) as n from t group by s having max(s) > 'a' order by max(s), s", ""},
+	}
+	for _, test := range tests {
+		t.Run("should give the refusals of the types in GROUP BY, HAVING, and ORDER BY: "+test.src, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			var want []string
+			if test.want != "" {
+				want = []string{"s4ql: not supported: " + test.want}
+			}
+			is.Equal(t, fmt.Sprint(want), fmt.Sprint(stmttest.SelectListRefusals("t", columns, s, nil, columnsOf)))
+		})
+	}
 }

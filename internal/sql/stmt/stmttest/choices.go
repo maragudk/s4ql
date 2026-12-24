@@ -53,7 +53,7 @@ func expressionSites(s stmt.Statement, holds func(stmt.Expression) bool) []choic
 		for _, r := range s.Results {
 			add("the select list", r.Value.Expression)
 		}
-		where("ON", s.Join.On)
+		where("ON", s.On())
 		where("WHERE", s.Where)
 		for _, g := range s.GroupBy {
 			add("GROUP BY", g)

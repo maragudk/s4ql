@@ -191,7 +191,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		return "", ""
 	}
 	refusals := arithmeticRefusals(t, o, s, args, p.readOnly)
-	if len(refusals) > 0 && got.err != "not supported" && (got.err != tooBig || !p.leafTooLong(s, args)) {
+	if len(refusals) > 0 && got.err != "not supported" && !p.refusedForLength(s, args, got) {
 		return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it first with one of %q", c.Src, args, got, refusals)
 	}
 	constant := false
@@ -460,12 +460,7 @@ func (p *pair) modelAccess(sel *stmt.Select, args []any) (stmttest.WriteAccess, 
 // rangeOf the access a of a table of the columns and the indexes: the conditions that hold for a row
 // that it reads, nil for every row, and true; or false for an index that the table does not have.
 func rangeOf(columns []stmttest.TableColumn, indexes []stmttest.TableIndex, a stmttest.Access) ([]stmt.Condition, bool) {
-	var primary []int
-	for i, c := range columns {
-		if c.PrimaryKey {
-			primary = append(primary, i)
-		}
-	}
+	primary := stmttest.KeyOf(columns)
 	key := primary
 	if a.Index != "" {
 		i := slices.IndexFunc(indexes, func(i stmttest.TableIndex) bool { return i.Name == a.Index })
@@ -899,25 +894,15 @@ func gave(got answer, f *stmttest.Failure) bool {
 // changedBefore reports whether the update u, with the arguments args, which failed with the
 // evaluation error ee at an operator of its SET, changed a row before the row that failed, by
 // SQLite's rows: whether its WHERE holds for a row, and the first such row in the order of the key,
-// which the update changes first, shows the quirk of no operator of SET. An update with a subquery,
-// and one of a table whose key has more than one column, are left out.
+// which the update changes first, shows the quirk of no operator of SET. An update with a subquery
+// is left out.
 func (p *pair) changedBefore(u *stmt.Update, args []any, ee *expr.Error) bool {
-	t, o := p.t, p.o
+	t := p.t
 	t.Helper()
 	if ee == nil || u.Subqueries != nil {
 		return false
 	}
-	var key []string
-	_, columns := o.columns(t, u.Table.Value)
-	for _, c := range columns {
-		if c.PrimaryKey {
-			key = append(key, stmttest.Quote(c.Name))
-		}
-	}
-	if len(key) != 1 {
-		return false
-	}
-	first, firstArgs := stmttest.SelectText(&stmt.Select{Table: u.Table, Where: u.Where}, args, " order by "+key[0]+" limit 1")
+	first, firstArgs := stmttest.SelectText(&stmt.Select{Table: u.Table, Where: u.Where}, args, " order by "+p.keyOrder(u.Table)+" limit 1")
 	if !p.rows(first, firstArgs) {
 		return false
 	}
@@ -4003,8 +3988,8 @@ func TestEngine_strftime(t *testing.T) {
 			"select strftime(1)":                                 "number as an argument",
 			"select strftime(n) from t":                          "column of type INT in a call of strftime",
 			"create table u (k int primary key, c text default (strftime('%s', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT",
-			"create index t_now on t (strftime('%Y'))":              "index on an expression",
-			"insert into t (k, updated) values (9, strftime('%s'))": "date or time in VALUES",
+			"create index t_now on t (strftime('%Y'))":                            "index on an expression",
+			"insert into t (k, updated) values (9, strftime('%s', 'now', 'utc'))": "modifier of a date and time function; compute the value in the application and pass it as a ?",
 		} {
 			got := d.run(src)
 			is.Equal(t, "not supported", got.got.err, src)
@@ -4147,13 +4132,13 @@ func TestEngine_currentTime(t *testing.T) {
 				is.Equal(t, `"2026-12-03 23:59:59","2026-12-03","23:59:59",1796342399,real 2.4613784999999884e+06,"59.999"`, row)
 			}
 			is.Equal(t, 1, i.clock.count()-reads)
-			a = i.query("update t set updated = datetime(), n = unixepoch() where updated < current_timestamp returning updated, n, updated = current_timestamp")
+			a = i.query("update t set updated = datetime(), n = unixepoch() where updated < current_timestamp returning updated, n, date('now', '+1 day')")
 			is.Equal(t, "not supported", a.err)
 			is.Equal(t, 1, i.clock.count()-reads, "a refusal reads no clock")
-			a = i.query("update t set updated = datetime(), n = unixepoch() where updated < current_timestamp returning updated, n")
+			a = i.query("update t set updated = datetime(), n = unixepoch() where updated < current_timestamp returning updated, n, updated = current_timestamp, strftime('%f')")
 			is.Equal(t, 4, len(a.rows), a.message)
 			for _, row := range a.rows {
-				is.Equal(t, `"2026-12-03 23:59:59",1796342399`, row)
+				is.Equal(t, `"2026-12-03 23:59:59",1796342399,1,"59.999"`, row)
 			}
 			is.Equal(t, 2, i.clock.count()-reads)
 		}
@@ -4242,15 +4227,7 @@ func TestEngine_currentTime(t *testing.T) {
 			{"select unixepoch(s) from t where k = 1", timeValue + "select the column and compute the value in the application", []string{"select s from t where k = 1", "select ?"},
 				app(time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC).Unix())},
 			{"select timediff('now', '2026-12-02 12:34:56.789')", "timediff; compute the difference in the application", []string{"select ?"}, app("+0000-00-01 00:00:00.000")},
-			{"insert into w (k, at) values (1, current_timestamp)", "date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?",
-				[]string{"drop table w", "create table w (k int primary key, at text default current_timestamp) strict, without rowid", "insert into w (k) values (1)"}, nil},
-			{"insert into w (k, at) values (1, date())", "date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?",
-				[]string{"insert into w (k, at) values (1, ?)"}, app(standing.Format(time.DateOnly))},
-			{"insert into w (k) values (2) returning current_time", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in", []string{"insert into w (k) values (2)", "select current_time"}, nil},
-			{"update t set updated = 'x' where k = 1 returning current_timestamp", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in",
-				[]string{"update t set updated = 'x' where k = 1", "select current_timestamp"}, nil},
-			{"update t set updated = current_timestamp where k = 1 returning current_timestamp", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in",
-				[]string{"update t set updated = current_timestamp where k = 1 returning updated"}, nil},
+			{"insert into w (k, at) values (1, date('now', '+1 day'))", modifier + argument, []string{"insert into w (k, at) values (1, ?)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
 			{"select date('now', '+' || k || ' day') from t where k = 1", modifier + "select the column and compute the value in the application", []string{"select k from t where k = 1", "select ?"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
 			{"select k from t where s < (select current_timestamp)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
 				[]string{"select k from t where s < current_timestamp"}, nil},
@@ -4264,14 +4241,13 @@ func TestEngine_currentTime(t *testing.T) {
 				[]string{"select k from t where s < (select max(?) from t where k = 1)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
 			{"select k from t where s < (select date('now', '+1 day') from t where k = 100)", "date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM",
 				[]string{"select k from t where s < (select max(?) from t where k = 100)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
-			{"delete from t where k = 1 returning unixepoch('now', '-1 day')", "date or time in RETURNING; compute the value in the application", []string{"delete from t where k = 1", "select ?"}, app(standing.AddDate(0, 0, -1).Unix())},
-			{"delete from t where k = 1 returning strftime()", "date or time in RETURNING; compute the value in the application", []string{"delete from t where k = 1", "select ?"}, []any{nil}},
+			{"delete from t where k = 1 returning unixepoch('now', '-1 day')", modifier + "add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + argument, []string{"delete from t where k = 1 returning unixepoch() - 86400"}, nil},
+			{"delete from t where k = 1 returning date('now', '+1 day')", modifier + argument, []string{"delete from t where k = 1 returning ?"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
 			{"select k from t where s < (select date('2026-12-23'))", "date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM",
 				[]string{"select k from t where s < ?"}, app("2026-12-23")},
 			{"select k from t where s < (select date(s, '+1 day') from t where k = 1)", "date or time in the select list of a subquery; select the column in a statement of its own, compute the value in the application, and pass it as a ? in place of the subquery",
 				[]string{"select s from t where k = 1", "select k from t where s < ?"}, app(time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))},
-			{"delete from t where k = 1 returning current_date", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in", []string{"delete from t where k = 1", "select current_date"}, nil},
-			{"delete from t where k = 1 returning date(s)", "date or time in RETURNING; return the column and compute the value in the application", []string{"delete from t where k = 1 returning s", "select ?"}, app("2026-12-03")},
+			{"delete from t where k = 1 returning date(s)", timeValue + "return the column and compute the value in the application", []string{"delete from t where k = 1 returning s", "select ?"}, app("2026-12-03")},
 			{"select k from t where s < (select date() from t where k = 100)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
 				[]string{"select k from t where s < (select max(date()) from t where k = 100)"}, nil},
 		} {
@@ -4348,7 +4324,7 @@ func TestEngine_currentTime(t *testing.T) {
 			"select k from t where s = unixepoch()":       "an expression of type integer compared with the column t.s of type TEXT",
 			"select unixepoch() = julianday()":            "an integer compared with a real",
 			"select sum(current_date) from t":             "text in sum",
-			"select k from t order by current_timestamp":  "ordering term other than a column",
+			"select k from t order by current_timestamp":  "value in ORDER BY; leave out the term, which orders nothing",
 			"select current_date + 1":                     "text in arithmetic",
 			"create index t_now on t (current_timestamp)": "index on an expression",
 		} {
@@ -4498,8 +4474,8 @@ func TestEngine_randomblob(t *testing.T) {
 			{src: "select random()", want: "random other than randomblob"},
 			{src: "select randomblob(4) + 1", want: "blob in arithmetic"},
 			{src: "update t set h = randomblob(4)", want: "an expression of type blob for the column t.h of type TEXT"},
-			{src: "insert into t (k, b) values (9, randomblob(4))", want: "function call"},
-			{src: "update t set b = randomblob(4) returning randomblob(4)", want: "result column other than a column or *"},
+			{src: "insert into t (k, b) values (9, randomblob(0))", want: "length of randomblob below 1; compute the value in the application and pass it as a ?"},
+			{src: "update t set b = randomblob(4) returning randomblob(4) + 1", want: "blob in arithmetic"},
 			{src: "create index t_r on t (randomblob(4))", want: "index on an expression"},
 			{src: "create table u (k int primary key, b blob default (randomblob(0))) strict, without rowid", want: "length of randomblob below 1"},
 		} {

@@ -1182,6 +1182,8 @@ func TestEngine_defaultExpressions(t *testing.T) {
 				{"insert into r (k, nosuch) values (9, 1)", "1/1: table r has no column named nosuch"},
 				{"insert into r (k, w) values (9, 'text')", "not supported"},
 				{"insert into r (k, a) values (9, 1.5)", "not supported"},
+				{"insert into r (k, a) values (9, 1.5) returning 1 + 1", "not supported"},
+				{"insert into r (k, a) values (9, 1), (10, 1.5) on conflict (k) do nothing returning 1 + 1", "not supported"},
 				{"insert into r (k) values (9) on conflict (nosuch) do nothing", "1/1: no such column: nosuch"},
 				{"insert into r (k) values (9, 10)", "1/1: 2 values for 1 columns"},
 			} {

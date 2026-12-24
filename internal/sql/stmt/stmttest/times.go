@@ -320,7 +320,7 @@ func (s *timeSequence) draw(d *timeDraw) Call {
 }
 
 // refused gives a form that s4ql refuses with advice, and puts the calls that follow the advice in the
-// queue.
+// queue, or an update that returns a time.
 func (s *timeSequence) refused(d *timeDraw) Call {
 	refuse := func(src, why, advice string, then ...string) Call {
 		for _, src := range then {
@@ -352,15 +352,20 @@ func (s *timeSequence) refused(d *timeDraw) Call {
 	case 6:
 		return refuse("select unixepoch(at) from events", "select the column", "time value other than 'now'; select the column and compute the value in the application", "select at from events")
 	case 7:
-		return refuse("insert into events (k, at) values ("+k+", "+d.form(d.pick("at", "day", "hms"))+")", "leave the column out of an insert", "date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?",
+		// A form is drawn and not used, so that what the sequence draws after it stays.
+		d.form(d.pick("at", "day", "hms"))
+		return refuse("insert into events default values", "leave the column out of an insert", "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out",
 			"insert into events (k) values ("+k+")")
 	case 8:
 		return refuse("select k from events where at <= (select "+d.form("at")+")", "write the time in place of a subquery", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
 			"select k from events where at <= "+d.form("at"))
 	}
+	// An update that runs, which has the place of a refused form, so that no sequence of a seed changes.
 	form := d.form(d.pick("at", "sec"))
-	return refuse("update events set s = 'r' where k = "+k+" returning "+form, "select the time in a statement of its own", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in",
-		"update events set s = 'r' where k = "+k, "select "+form)
+	s.queue = append(s.queue, (&timeDraw{}).call("update events set s = 'r' where k = "+k), (&timeDraw{}).call("select "+form))
+	c := d.call("update events set s = 'r' where k = " + k + " returning " + form)
+	c.Supported = false
+	return c
 }
 
 // TimeKinds of the statement s, which ran: for each form of its text that reads the time of the
@@ -418,7 +423,7 @@ func TimeKinds(s stmt.Statement) []string {
 		for _, r := range s.Results {
 			walk("the select list", r.Value.Expression)
 		}
-		conditions("ON", s.Join.On)
+		conditions("ON", s.On())
 		for _, e := range s.Having {
 			walk("HAVING", e)
 		}

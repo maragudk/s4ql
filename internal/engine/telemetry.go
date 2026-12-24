@@ -3,7 +3,9 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,7 +77,9 @@ const (
 	// of rows or groups, or the storage sorted the whole access first.
 	// A delivered order of groups can still sort within each group.
 	attrOrder = "statement.order"
-	// attrJoinKind is the kind of a join, inner or left.
+	// attrJoinKind is the kind of a join, inner or left. A statement with several joins has the word of
+	// each in this attribute and in the other texts beside it here, in the order of the text, joined by
+	// commas. The counts are those of all its joins together.
 	attrJoinKind = "statement.join.kind"
 	// attrJoinTable is the name of the inner table of a join, as it was created. Only a join has it
 	// and the attributes beside it here.
@@ -87,6 +91,9 @@ const (
 	// attrJoinLookups is the number of lookups in the inner table that the join ran. An outer row
 	// that fails its own conditions, or gives NULL to the lookup, runs none.
 	attrJoinLookups = "statement.join.lookups"
+	// attrJoinTableLookups is the number of lookups of each join of several, in the order of the text,
+	// joined by commas. It tells which join gives the rows that the next one looks up.
+	attrJoinTableLookups = "statement.join.table_lookups"
 	// attrJoinUnmatched is the number of outer rows of a left join that no inner row matched, whether or
 	// not WHERE left out the row of NULLs. An inner join has none.
 	attrJoinUnmatched = "statement.join.unmatched"
@@ -108,6 +115,11 @@ const (
 	// another counts too. An OR serves no access, so beside [attrAccess] and [attrRowsRead] it tells a
 	// statement that reads its whole table for want of a condition outside its ORs.
 	attrOrs = "statement.ors"
+	// attrLikes is the number of LIKEs and NOT LIKEs in the conditions of a select, an update, or a
+	// delete, those of its subqueries too, which a statement without one does not have. A LIKE serves no
+	// access, so beside [attrAccess] and [attrRowsRead] it tells a statement that reads more rows than it
+	// needs because it looks for a text by its pattern alone.
+	attrLikes = "statement.likes"
 	// attrSubqueries is the number of subqueries of a select, an update, or a delete, scalar or of
 	// EXISTS, which a statement without one does not have.
 	attrSubqueries = "statement.subqueries"
@@ -154,8 +166,8 @@ const (
 	// [attrInsertRows] rows that met a row of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
 	// insert with ON CONFLICT has it.
 	attrInsertUpdated = "statement.insert.updated"
-	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking or
-	// writing when it failed, which no error of a constraint names. An insert that failed before its
+	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking,
+	// writing, or computing the RETURNING of when it failed, which no error of a constraint names. An insert that failed before its
 	// first row, as for a name, for the type of a value, or for what it computes or measures before
 	// it writes, has none.
 	attrInsertFailedRow = "statement.insert.failed_row"
@@ -288,8 +300,8 @@ type report struct {
 	// they are computed.
 	subqueries int
 	read       []subqueryRead
-	// ors is the number of ORs of the statement, as [attrOrs] says.
-	ors int
+	// ors and likes are the numbers of ORs and of LIKEs of the statement, as [attrOrs] and [attrLikes] say.
+	ors, likes int
 	// clause is set for a statement of IF NOT EXISTS or IF EXISTS, looked once its sink is built, and
 	// nothing if that sink does nothing.
 	clause, looked, nothing bool
@@ -322,49 +334,44 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
 	case *stmt.Update:
 		r.kind, r.table, r.subqueries = "update", s.Table.Value, len(s.Subqueries)
-		r.ors = orsOf(s.Where) + orsOfSubqueries(s.Subqueries)
+		r.count(s.Where, nil, s.Subqueries)
 	case *stmt.Delete:
 		r.kind, r.table, r.subqueries = "delete", s.Table.Value, len(s.Subqueries)
-		r.ors = orsOf(s.Where) + orsOfSubqueries(s.Subqueries)
+		r.count(s.Where, nil, s.Subqueries)
 	case *stmt.Select:
 		r.kind, r.table, r.subqueries = "select", s.Table.Value, len(s.Subqueries)
 		r.grouped = len(s.GroupBy) > 0
-		r.ors = orsOf(s.Join.On) + orsOf(s.Where) + orsIn(s.Having) + orsOfSubqueries(s.Subqueries)
+		r.count(s.On(), nil, nil)
+		r.count(s.Where, s.Having, s.Subqueries)
 	}
 }
 
-// orsOf gives the number of ORs of the conditions, those inside another too.
-func orsOf(conditions []stmt.Condition) int {
-	n := 0
+// count adds the ORs and the LIKEs of the conditions, those inside another OR too, of the expressions of a
+// HAVING, and of the subqueries.
+func (r *report) count(conditions []stmt.Condition, having []stmt.Expression, subqueries []stmt.Select) {
 	for _, c := range conditions {
-		if c.Sides != nil {
-			n++
+		switch {
+		case c.Sides != nil:
+			r.ors++
+		case isLike(c.Operator):
+			r.likes++
 		}
 		for _, side := range c.Sides {
-			n += orsOf(side)
+			r.count(side, nil, nil)
 		}
 	}
-	return n
-}
-
-// orsIn gives the number of ORs of the expressions of a HAVING.
-func orsIn(having []stmt.Expression) int {
-	n := 0
 	for _, e := range having {
-		if e.Kind == stmt.ExprOr {
-			n++
+		switch e.Kind {
+		case stmt.ExprOr:
+			r.ors++
+		case stmt.ExprLike:
+			r.likes++
 		}
-		n += orsIn(e.Operands)
+		r.count(nil, e.Operands, nil)
 	}
-	return n
-}
-
-func orsOfSubqueries(subqueries []stmt.Select) int {
-	n := 0
 	for _, s := range subqueries {
-		n += orsOf(s.Where) + orsIn(s.Having)
+		r.count(s.Where, s.Having, nil)
 	}
-	return n
 }
 
 // reads records how the statement reads the rows of its table in the transaction of rd: the access
@@ -449,6 +456,48 @@ func scanOf(built any) *scan {
 		return o.src.scanned()
 	}
 	return nil
+}
+
+// attrs of the joins of a statement: the words of each in the order of the text, joined by commas, and
+// their counts in sum. A word that a join does not have is empty, and an attribute that none has is left out.
+func (j *nestedLoop) attrs() []slog.Attr {
+	var kinds, tables, accesses, indexes, directions, each []string
+	var lookups, unmatched int64
+	left := false
+	for _, l := range j.loops() {
+		access, index, _ := l.inner.access.describe()
+		kind, direction := "inner", ""
+		if l.leftJoin {
+			kind, left = "left", true
+		}
+		switch {
+		case !l.drawn:
+		case l.inner.access.backward:
+			direction = "backward"
+		default:
+			direction = "forward"
+		}
+		kinds, tables, accesses = append(kinds, kind), append(tables, l.inner.table.GetTable()), append(accesses, access)
+		indexes, directions, each = append(indexes, index), append(directions, direction), append(each, fmt.Sprint(l.lookups))
+		lookups, unmatched = lookups+l.lookups, unmatched+l.unmatched
+	}
+	var attrs []slog.Attr
+	if left {
+		attrs = append(attrs, slog.Int64(attrJoinUnmatched, unmatched))
+	}
+	attrs = append(attrs, slog.String(attrJoinKind, strings.Join(kinds, ",")), slog.String(attrJoinTable, strings.Join(tables, ",")),
+		slog.String(attrJoinAccess, strings.Join(accesses, ",")), slog.Int64(attrJoinLookups, lookups))
+	if len(each) > 1 {
+		attrs = append(attrs, slog.String(attrJoinTableLookups, strings.Join(each, ",")))
+	}
+	some := func(words []string) bool { return slices.ContainsFunc(words, func(w string) bool { return w != "" }) }
+	if some(indexes) {
+		attrs = append(attrs, slog.String(attrJoinIndex, strings.Join(indexes, ",")))
+	}
+	if some(directions) {
+		attrs = append(attrs, slog.String(attrJoinDirection, strings.Join(directions, ",")))
+	}
+	return attrs
 }
 
 // subqueryAttrs of what the subqueries of the statement read: [attrSubqueriesFound],
@@ -553,24 +602,8 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 			attrs = append(attrs, slog.String(attrParent, r.position.String()))
 		}
 	}
-	if j := r.join; j != nil {
-		kind, index, _ := j.inner.access.describe()
-		joined := "inner"
-		if j.leftJoin {
-			joined = "left"
-			attrs = append(attrs, slog.Int64(attrJoinUnmatched, j.unmatched))
-		}
-		attrs = append(attrs, slog.String(attrJoinKind, joined), slog.String(attrJoinTable, j.inner.table.GetTable()), slog.String(attrJoinAccess, kind), slog.Int64(attrJoinLookups, j.lookups))
-		if index != "" {
-			attrs = append(attrs, slog.String(attrJoinIndex, index))
-		}
-		if j.drawn {
-			d := "forward"
-			if j.inner.access.backward {
-				d = "backward"
-			}
-			attrs = append(attrs, slog.String(attrJoinDirection, d))
-		}
+	if r.join != nil {
+		attrs = append(attrs, r.join.attrs()...)
 	}
 	if r.access != "" {
 		attrs = append(attrs, slog.String(attrAccess, r.access))
@@ -592,6 +625,9 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.ors > 0 {
 		attrs = append(attrs, slog.Int(attrOrs, r.ors))
+	}
+	if r.likes > 0 {
+		attrs = append(attrs, slog.Int(attrLikes, r.likes))
 	}
 	if r.subqueries > 0 {
 		attrs = append(attrs, slog.Int(attrSubqueries, r.subqueries))

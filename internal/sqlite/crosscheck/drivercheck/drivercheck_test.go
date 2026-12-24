@@ -149,7 +149,7 @@ type outcome struct {
 	// gives them, that came before its error, which the text of the outcome does not hold.
 	before []string
 	// event holds the attributes of s4ql's event of the last run of a statement with GROUP BY, a
-	// join, or an OR, as [eventContext] says, or is nil.
+	// join, an OR, or a LIKE, as [eventContext] says, or is nil.
 	event map[string]string
 }
 
@@ -399,6 +399,13 @@ func (p *pair) returningWidth(s stmt.Statement, o runner) int {
 		return len(r.Columns)
 	}
 	_, columns := p.columnsIn(o, table.Value)
+	if r.Results != nil {
+		width := 0
+		for _, c := range r.Results {
+			width += map[bool]int{false: 1, true: max(len(columns), 1)}[c.Star]
+		}
+		return width
+	}
 	return max(len(columns), 1)
 }
 
@@ -790,7 +797,8 @@ func statementKind(src string) string {
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
 // subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join, a SELECT DISTINCT,
-// or a select with an OR is left to [pair.joinOutcome], and an update or a delete with an OR to [pair.orOutcome].
+// or a select with an OR or a LIKE is left to [pair.joinOutcome], and an update or a delete with one to
+// [pair.filterOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
@@ -804,7 +812,7 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		}
 		return
 	}
-	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || orChange(s) {
+	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || filterChange(s) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -921,7 +929,8 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		return
 	}
 	insert, ok := s.(*stmt.Insert)
-	if !ok {
+	if !ok || stmttest.HasValueExpressions(s) {
+		// What an insert with expressions in VALUES reaches is counted by [pair.valuesOutcome].
 		return
 	}
 	if insert.More != nil {
@@ -1056,7 +1065,7 @@ func (p *pair) reachUpsert(src string, s *stmt.Insert, runs [][]any, got outcome
 	conflict := false
 	if p.tx == nil || !p.tx.readOnly {
 		restore := keepChanges(tb, o)
-		q, qArgs := stmttest.UpsertConflictQuery(s, src, upsertKey(columns), boundArgs(args))
+		q, qArgs := stmttest.UpsertConflictQuery(s, src, stmttest.KeyNames(columns), boundArgs(args))
 		_, inserted, failed := upsertProbe(tb, o, q, qArgs)
 		restore()
 		switch {
@@ -1103,7 +1112,8 @@ func (p *pair) reachUpsert(src string, s *stmt.Insert, runs [][]any, got outcome
 // by RETURNING.
 func (p *pair) reachReturning(s stmt.Statement, runs [][]any, got outcome, o runner, kind func(outcome) string, count func(string)) {
 	r := returningOf(s)
-	if !r.Present() {
+	if !r.Present() || r.Results != nil {
+		// [stmttest.ReturningWrite.Kinds] counts one with more than columns.
 		return
 	}
 	statement := map[bool]string{true: "insert", false: "update"}[isInsert(s)]
@@ -1561,7 +1571,7 @@ func messageKind(err string) string {
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
 		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
 		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:", "misuse of aliased aggregate",
-		"all VALUES must have the same number of terms",
+		"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
@@ -1578,7 +1588,7 @@ var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
 	"there is already a table named", "there is already an index named", "no such index", "row value misused", "sub-select returns",
 	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set", "misuse of aggregate function",
-	"all VALUES must have the same number of terms",
+	"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause",
 }
 
 // The kinds of the texts that the comparison excuses, under which [tally.excused] counts them.
@@ -1733,8 +1743,14 @@ type pair struct {
 	countDistinct bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
-	// ors reports whether the profile of OR generates the calls.
-	ors bool
+	// exprs is set for a sequence of [stmttest.ValuesExprs].
+	exprs bool
+	// filters is the name of the profile of OR or of that of LIKE, if it generates the calls, or "".
+	filters string
+	// keys is set for a sequence of [stmttest.Keys].
+	keys bool
+	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
+	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -2202,10 +2218,14 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
-		if orChange(st) {
+		if returnsMore(st) {
+			failure = p.returningOpenWrite(src, st, runs[0], got, o)
+		} else if filterChange(st) {
 			var raw []any
-			firstSQL, raw, failure = p.orOpenWrite(src, st, runs[0], got, o)
+			firstSQL, raw, failure = p.filterOpenWrite(src, st, runs[0], got, o)
 			replay = [][]any{raw}
+		} else if stmttest.HasValueExpressions(st) {
+			failure = p.valuesOpen(src, st.(*stmt.Insert), runs[0], o)
 		} else if listedStatement(st) || p.valued(st) {
 			var terms []stmt.Term
 			terms, failure = p.listedOpenWrite(src, st, runs[0], got, o)
@@ -3119,7 +3139,7 @@ func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stm
 			return n, stmttest.NameMissing, true
 		}
 	}
-	if len(s.Conflict.Target) != 1 || !columns[stmttest.ColumnOf(columns, s.Conflict.Target[0])].PrimaryKey {
+	if len(s.Conflict.Target) != len(stmttest.KeyOf(columns)) || slices.ContainsFunc(s.Conflict.Target, func(n stmt.Name) bool { return !columns[stmttest.ColumnOf(columns, n)].PrimaryKey }) {
 		return s.Conflict.Target[0], stmttest.NameMissing, false
 	}
 	both := stmttest.UpsertColumns(columns)
@@ -4119,7 +4139,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	}
 	defer keepChanges(tb, o)()
 	bound := boundArgs(args)
-	key := upsertKey(columns)
+	key := stmttest.KeyNames(columns)
 	// The rule evaluates an operator with a column or a call of randomblob only on a conflict, where
 	// SQLite takes the proposed row, which the rule checks before it computes such an operator.
 	conflict := false
@@ -4153,16 +4173,6 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 		}
 	}
 	return false, at
-}
-
-// upsertKey of the table of the columns: the name of its primary key, or "".
-func upsertKey(columns []stmttest.TableColumn) string {
-	for _, c := range columns {
-		if c.PrimaryKey {
-			return c.Name
-		}
-	}
-	return ""
 }
 
 // upsertProbe runs the query q with the arguments args on o, in a savepoint that is rolled back, or,
@@ -4689,7 +4699,7 @@ func (p *pair) columnsIn(o runner, name string) (string, []stmttest.TableColumn)
 		is.NotError(tb, rows.Scan(&table, &c.Name, &c.Type, &pk, &notNull, &c.Default))
 		// The key of a table WITHOUT ROWID never takes NULL, also when SQLite reports it without NOT
 		// NULL.
-		c.PrimaryKey = pk == 1
+		c.PrimaryKey, c.Place = pk > 0, pk
 		c.Nullable = !c.PrimaryKey && notNull == 0
 		columns = append(columns, c)
 	}
@@ -5093,7 +5103,7 @@ var sequences = map[string][]step{
 		{callQuery, "select random()", "query: query failed with s4ql: not supported: random other than randomblob (at offset 7)"},
 		{callQuery, "select randomblob(2.5)", "query: query failed with s4ql: not supported: real as the length of randomblob (at offset 18)"},
 		{callQuery, "select randomblob(h) from t5", "query: query failed with s4ql: not supported: column of type TEXT as the length of randomblob (at offset 18)"},
-		{callExec, "insert into t5 (k, b) values (4, randomblob(4))", "exec: exec failed with s4ql: not supported: function call (at offset 33)"},
+		{callExec, "insert into t5 (k, b) values (4, randomblob(4))", "exec: 1 affected, last insert id 0"},
 		{callBegin, "", "begin"},
 		{callExec, "update t5 set b = randomblob(8) where k = 2", "exec: 1 affected, last insert id 0"},
 		{callBeside, "select hex(b) from t5", ""},
@@ -5334,9 +5344,9 @@ var sequences = map[string][]step{
 		{callExec, "", "exec: exec failed with s4ql: not supported: a text that holds no statement"},
 		{callPrepareQuery, " ; -- nothing", "prepare, query: prepare failed with s4ql: not supported: a text that holds no statement"},
 		{callExecArgument, "insert into t1 (v1) values (1)", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
-		{callExec, "insert into t1 (v1) values (?1)", "exec: exec failed with s4ql: not supported: numbered parameter (at offset 28)"},
-		{callExecArgument, "insert into t1 (v1) values (:v)", "exec with an argument: exec failed with s4ql: not supported: named parameter (at offset 28)"},
-		{callExecArgument, "insert into t1 (v1) values (-?)", "exec with an argument: exec failed with s4ql: not supported: parameter after a sign (at offset 29)"},
+		{callExec, "insert into t1 (v1) values (?1)", "exec: exec failed with s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
+		{callExecArgument, "insert into t1 (v1) values (:v)", "exec with an argument: exec failed with s4ql: not supported: named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
+		{callExecArgument, "insert into t1 (v1) values (+?)", "exec with an argument: exec failed with s4ql: not supported: + sign; leave it out, which gives the same value (at offset 28)"},
 		{callBegin, "", "begin"},
 		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows `},
 	},
@@ -5443,7 +5453,7 @@ var sequences = map[string][]step{
 		{callPrepareExecRuns, "insert into t1 (v1) values (3)", "prepare, exec several times: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters; then: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters; then: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		// SQLite gives the error when it prepares the text, and s4ql in each run of the statement.
 		{callPrepareExecRuns, "insert into t9 (v1) values (?)", "prepare, exec several times: exec failed with 1/1: no such table: t9; then: exec failed with 1/1: no such table: t9; then: exec failed with 1/1: no such table: t9"},
-		{callPrepareExecRuns, "insert into t1 (v1) values (?1)", "prepare, exec several times: prepare failed with s4ql: not supported: numbered parameter (at offset 28)"},
+		{callPrepareExecRuns, "insert into t1 (v1) values (?1)", "prepare, exec several times: prepare failed with s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
 		{callPrepareExecRuns, "insert into t1 (v1) values (? ?)", `prepare, exec several times: prepare failed with 1/1: near "?": syntax error`},
 		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 	},
@@ -7955,10 +7965,14 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	r := q.Stream("calls")
 	// The variant of the sequence, its pinned connections and its restart, comes from the number of
 	// the seed among the seeds of its profile, so that each profile runs with every variant.
-	k := stmttest.SeedNumber(seed)
+	k := seed / stmttest.Slots
 	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
 	p.timed = q.Profile() == stmttest.Time
-	p.ors = q.Profile() == stmttest.Or
+	if q.Profile() == stmttest.Or || q.Profile() == stmttest.Like {
+		p.filters = q.Profile().Name
+	}
+	p.exprs = q.Profile() == stmttest.ValuesExprs
+	p.returnings = q.Profile() == stmttest.ReturningExprs
 	var log []string
 	fail := func(failure string) {
 		t.Helper()
@@ -7968,6 +7982,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
 	p.countDistinct = q.Profile() == stmttest.CountDistinct
+	p.keys = q.Profile() == stmttest.Keys
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8234,7 +8249,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 600
 	case stmttest.Inserts:
 		return 60
-	case stmttest.Joins:
+	case stmttest.Joins, stmttest.Joins3:
 		// Include each error of a join, and each advice that is followed.
 		return 200
 	case stmttest.Distinct, stmttest.CountDistinct:
@@ -8243,12 +8258,15 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or:
+	case stmttest.Or, stmttest.Like, stmttest.ValuesExprs:
 		// Include each advice that is followed, and a write that fails.
 		return 200
-	case stmttest.Conditional, stmttest.TextFns:
-		// Include each advice that is followed, and an upsert that chooses.
+	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
+		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
+	case stmttest.Keys:
+		// Include each advice that is followed.
+		return 150
 	}
 	return 13
 }

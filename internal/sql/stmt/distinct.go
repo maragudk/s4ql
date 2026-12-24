@@ -110,12 +110,16 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		if i > 0 {
 			r.take(o.Commas[i-1])
 		}
-		switch term.X.(type) {
+		_, _, literal := integerLiteral(term.X)
+		switch x := term.X.(type) {
+		case *ast.Unary:
+			_, _, literal = integerLiteral(x.X)
+			literal = literal && x.Op.Kind == token.Minus
 		case *ast.ColumnRef, *ast.Collate, *ast.Paren, *ast.Literal, *ast.Variable:
-			c := r.orderColumn(term, seen, results)
-			c.Result = aliasOf(results, c.Name.Fold())
-			seen[orderTarget(results, c.Name.Fold())] = true
-			columns = append(columns, c)
+			literal = true
+		}
+		if literal || positionInDisguise(term.X) {
+			columns = append(columns, r.orderColumn(term, seen, s, "write it without parentheses"))
 			continue
 		}
 		at := r.at()
@@ -125,10 +129,7 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		}
 		e, h := r.sortExpression(term.X)
 		height = max(height, h)
-		if term.Order.Present() {
-			r.take(term.Order)
-		}
-		c := OrderColumn{Expression: e, Descending: term.Order.Kind == token.Desc}
+		c := OrderColumn{Expression: e, Descending: r.descending(term)}
 		c.Result = r.resultOf(results, e)
 		switch {
 		case c.Result == 0:
@@ -154,7 +155,7 @@ func (r *recognizer) distinctAdvice(s *Select, e Expression, alone, limited bool
 		return "leave out ORDER BY, which decides nothing for one row"
 	case r.inner.Present() && !limited:
 		return "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
-	case r.inner.Present() && (!alone || s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn}, e.Kind)):
+	case r.inner.Present() && (!alone || s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn, ExprLike}, e.Kind)):
 		// The least values of two terms can be of two rows, the groups have no *, and min takes no comparison.
 		return "read the value in a statement of its own, and bind it"
 	case r.inner.Present():

@@ -54,10 +54,10 @@ func hasAggregateSubquery(s stmt.Statement) bool {
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
 // has a value or an alias, a select without FROM, a DISTINCT, a join, or a select, an update, or a delete with EXISTS,
-// an aggregate scalar subquery, or an OR.
+// an aggregate scalar subquery, an OR, a LIKE, or a write with an expression in its RETURNING or in VALUES.
 func listedStatement(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || orChange(s)
+	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || filterChange(s) || returnsMore(s) || stmttest.HasValueExpressions(s)
 }
 
 // stages of the call c: the step that fails where a run fails before it gives a row, and the one that
@@ -143,7 +143,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		return ""
 	}
 	bound := boundArgs(args)
-	if want, refusals := p.listedPrepare(src, s, bound, o); want != "" {
+	// SQLite refuses the ON of a left join that names a later table once the names are right, and s4ql refuses
+	// it with advice, which the model of joins judges.
+	if want, refusals := p.listedPrepare(src, s, bound, o); want != "" && (!joined(s) || want != "1/1: ON clause references tables to its right") {
 		sel, isSelect := s.(*stmt.Select)
 		agg := isSelect && sel.HasAggregate()
 		if len(refusals) > 0 {
@@ -164,6 +166,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 			return fmt.Sprintf("the pinned build of SQLite gives %q when it prepares the text", want)
 		}
 		p.y.reached("listed: SQLite's error when it prepares the text")
+		if p.join.Names && p.join.Src == src {
+			p.y.reached("names: an error of SQLite")
+		}
 		switch {
 		case strings.Contains(r.err, "misuse of aliased aggregate"):
 			p.y.reached("aggregates: SQLite misuse of aliased aggregate")
@@ -179,8 +184,14 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 	if p.modelled(s) || p.valued(s) {
 		return p.joinOutcome(src, c, s.(*stmt.Select), bound, args, r, o)
 	}
-	if orChange(s) {
-		return p.orOutcome(src, c, s, bound, args, r, o)
+	if returnsMore(s) {
+		return p.returningOutcome(src, c, s, bound, args, r, o)
+	}
+	if filterChange(s) {
+		return p.filterOutcome(src, c, s, bound, args, r, o)
+	}
+	if insert, ok := s.(*stmt.Insert); ok {
+		return p.valuesOutcome(src, c, insert, bound, args, r, o)
 	}
 	refusals := p.listedRefusals(src, s, bound, o)
 	if len(refusals) > 0 || r.notSupported() {
@@ -914,6 +925,15 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 // its values of their Go types, and the failure the first that the walk finds, as
 // [pair.listedGiven] says. A select without FROM gives its one row so.
 func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Select, args, raw []any, r outcome, o runner, hasWhere, aggSubEmpty bool) string {
+	if f.HasTable() {
+		columns, _ := p.tableOf(f.Table.Value, o)
+		if p.join.Names && p.join.Src == src && r.failed == "" {
+			for _, kind := range stmttest.NameKinds(src, f, columns) {
+				p.y.reached("names: " + kind)
+			}
+		}
+		f = stmttest.Named(f, columns)
+	}
 	if len(f.GroupBy) > 0 {
 		return p.grouped(src, c, f, args, raw, r, o)
 	}
@@ -991,10 +1011,8 @@ func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Sel
 		directions = []bool{a.Backward}
 	}
 	var primary []string
-	for _, col := range columns {
-		if col.PrimaryKey {
-			primary = append(primary, stmttest.Quote(col.Name))
-		}
+	for _, name := range stmttest.KeyNames(columns) {
+		primary = append(primary, stmttest.Quote(name))
 	}
 	where, whereArgs := rw.Where(f.Where, args)
 	from := " from " + stmttest.Quote(f.Table.Value)

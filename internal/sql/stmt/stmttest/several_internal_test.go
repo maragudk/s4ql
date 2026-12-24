@@ -131,7 +131,7 @@ func TestSequence_several(t *testing.T) {
 				}
 				is.Equal(t, c.Each, !slices.Contains(c.Supports, false), "Each is whether all of Supports are")
 				parts, err := stmt.Split(c.Src)
-				if err != nil && (strings.Contains(err.Error(), "column named twice") || strings.Contains(err.Error(), "alias after * in ORDER BY")) {
+				if err != nil && strings.Contains(err.Error(), "column named twice") {
 					refused++
 					is.True(t, !c.Each, c.Src)
 					is.True(t, len(parts) < len(c.Supports) && !c.Supports[len(parts)], c.Src)

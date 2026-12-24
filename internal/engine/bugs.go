@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"iter"
 	"slices"
 	"strings"
@@ -496,6 +498,28 @@ type bugs struct {
 	joinLimitFirst bool
 	// joinUncharged charges the rows of the spool of a join to no budget of the statement.
 	joinUncharged bool
+	// chainNullsSurvive gives a row of NULLs of a left join a row of NULLs again in an inner join after it that has no match.
+	chainNullsSurvive bool
+	// chainEarlierRow tests the pairs of a join after the first with the outer row before, and not with their own.
+	chainEarlierRow bool
+	// chainMiddleBackward reads each table between the first and the last of a chain against its direction.
+	chainMiddleBackward bool
+	// chainUnmatchedTwice gives a row of NULLs twice where the next left join has no match for it either.
+	chainUnmatchedTwice bool
+	// chainConditionLate tests the conditions that filter a table in the middle of a chain after the last join.
+	chainConditionLate bool
+	// chainProbeShifted takes the key of a lookup from the table right before it, and not from the earlier one that its ON names.
+	chainProbeShifted bool
+	// chainMatchShared takes a match of a left join for one of the left join after it.
+	chainMatchShared bool
+	// chainOnFilters makes a condition of the ON of a later left join filter the row of an earlier inner table that it names alone.
+	chainOnFilters bool
+	// chainOnMatches lets a condition of the ON of an inner join on an earlier table of a left join decide what matches there.
+	chainOnMatches bool
+	// chainOrderCrossed gives the directions of a delivered order to the inner tables in the wrong order.
+	chainOrderCrossed bool
+	// chainLaterOnFirst tests the conditions of a later ON before those of WHERE and of an earlier ON.
+	chainLaterOnFirst bool
 	// distinctLimitFirst applies the LIMIT of a DISTINCT to the rows before their duplicates go.
 	distinctLimitFirst bool
 	// distinctUnsorted compares each row of a DISTINCT with the row before it alone, without the sort.
@@ -572,6 +596,26 @@ type bugs struct {
 	caseNullsEqual bool
 	// caseFirstType gives the integers and reals of one CASE or function in the type of the first of them.
 	caseFirstType bool
+	// likeCase matches the letters of LIKE by their case.
+	likeCase bool
+	// likeFoldsAll folds the case of every letter in LIKE, and not of the ASCII letters alone.
+	likeFoldsAll bool
+	// likeByte makes a _ of LIKE match a byte, and not a character.
+	likeByte bool
+	// likePercentOne makes a % of LIKE match one character at least.
+	likePercentOne bool
+	// likeEscapeIgnored ignores ESCAPE.
+	likeEscapeIgnored bool
+	// likeEscapeAny ignores an ESCAPE that is not one character, which is an error.
+	likeEscapeAny bool
+	// likeNullFalse makes LIKE false where an operand is NULL, so that NOT LIKE is true there.
+	likeNullFalse bool
+	// likeSwapped matches the pattern of LIKE against its left side as the pattern.
+	likeSwapped bool
+	// likeNumber makes a number match no pattern of LIKE, where LIKE reads its text.
+	likeNumber bool
+	// likePrefix makes a pattern of LIKE match the start of a text.
+	likePrefix bool
 	// lengthBytes makes length count the bytes of a text.
 	lengthBytes bool
 	// substrZero makes substr count its positions from 0.
@@ -598,7 +642,319 @@ type bugs struct {
 	roundEven bool
 
 	rowBugs
+	nameBugs
+	keyBugs
+	returningBugs
+	valueBugs
 }
+
+// keyBugs are the planted bugs of a primary key of several columns, which change nothing for one of one
+// column.
+type keyBugs struct {
+	// keyTableOrder pins and bounds the columns of a primary key in the order of the table, and not of the
+	// key.
+	keyTableOrder bool
+	// keyFirstFinds makes a query by every column of a primary key take the first row with its first column.
+	keyFirstFinds bool
+	// keyRangePast reads a scan of the rows with the first columns of a primary key on past its end, to the
+	// end of the key for equalities alone and without its upper bound for a range, and leaves the conditions
+	// that the scan serves to it.
+	keyRangePast bool
+	// keyConflictFirst makes an upsert meet the first row with the first column of its key.
+	keyConflictFirst bool
+	// keyPartKept makes an update that changes some columns of the primary key of a row leave the old row.
+	keyPartKept bool
+	// keyLookupUnique ends the lookup of a join by the first columns of a primary key at its first row.
+	keyLookupUnique bool
+	// keyNullTaken checks NOT NULL on the first column of a primary key alone.
+	keyNullTaken bool
+	// keyDistinctPart takes the rows of a SELECT DISTINCT that holds the first column of a primary key for
+	// distinct, and drops none.
+	keyDistinctPart bool
+}
+
+// keyOf the table t as a scan by its primary key takes its columns: in their order, or in that of the table
+// with the planted bug keyTableOrder.
+func (b keyBugs) keyOf(t *s4qlpb.CreateTable) []int {
+	key := primaryKey(t)
+	if b.keyTableOrder {
+		slices.Sort(key)
+	}
+	return key
+}
+
+// checks reports whether an insert or an update checks NOT NULL on the column at the position of the key.
+func (b keyBugs) checks(key []int, position int) bool {
+	return slices.Contains(key, position) && (!b.keyNullTaken || position == key[0])
+}
+
+// unserved gives the conditions that the filter of the scan s has to test: all of them, or with the planted
+// bug keyRangePast those that its access does not serve.
+func (b keyBugs) unserved(s *scan, conditions []condition) []condition {
+	if !b.keyRangePast || s.join != nil || !partOfKey(s.table, s.access) {
+		return conditions
+	}
+	key := primaryKey(s.table)
+	served := key[:len(s.access.equal)]
+	if s.access.lower.value != nil || s.access.upper.value != nil {
+		served = key[:len(served)+1]
+	}
+	return slices.DeleteFunc(slices.Clone(conditions), func(c condition) bool {
+		serves := c.op == stmt.OpEqual || c.op == stmt.OpLess || c.op == stmt.OpLessOrEqual || c.op == stmt.OpGreater || c.op == stmt.OpGreaterOrEqual
+		return serves && slices.Contains(served, c.position) && len(bounds([]condition{c})) > 0
+	})
+}
+
+// partOfKey reports whether the access a of the table t reads by some of the columns of its primary key.
+func partOfKey(t *s4qlpb.CreateTable, a access) bool {
+	return a.index == "" && len(a.equal) > 0 && len(a.equal) < len(t.GetPrimaryKey())
+}
+
+// firstOfPart gives the first row of the table of the name whose first column of the primary key is that of
+// key, or nil.
+func firstOfPart(ctx context.Context, r reader, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	for row, err := range r.scan(ctx, name, core.IndexScan{Equal: key[:1]}) {
+		return row, err
+	}
+	return nil, nil
+}
+
+// partKeys reads the rows of its reader but for the planted bugs keyFirstFinds and keyRangePast.
+type partKeys struct {
+	reader
+	bugs keyBugs
+}
+
+func (p partKeys) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if p.bugs.keyFirstFinds && len(key) > 1 {
+		return firstOfPart(ctx, p.reader, name, key)
+	}
+	return p.reader.get(ctx, name, key)
+}
+
+func (p partKeys) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+	if n := len(s.Equal); p.bugs.keyRangePast && s.Index == "" && n > 0 {
+		if s.Lower.Value == nil && s.Upper.Value == nil {
+			s.Equal, s.Lower = s.Equal[:n-1], core.Bound{Value: s.Equal[n-1]}
+		} else {
+			s.Upper = core.Bound{}
+		}
+	}
+	return p.reader.scan(ctx, name, s)
+}
+
+// valueBugs are the planted bugs of the expressions of VALUES, which change nothing for an insert of
+// literals and arguments alone.
+type valueBugs struct {
+	// valuesTimePerRow makes the expressions of each row read a time of their own.
+	valuesTimePerRow bool
+	// valuesTimeApart makes the expressions of VALUES read another time than the rest of the statement,
+	// the defaults of the same rows among it.
+	valuesTimeApart bool
+	// valuesRandomOnce gives an expression that calls randomblob in a row after the first the value
+	// that the first row has in its place, if that calls it too.
+	valuesRandomOnce bool
+	// valuesAllFirst computes the expressions of every row before the statement writes the first, so
+	// that an error of a later row comes before that of a constraint of an earlier one.
+	valuesAllFirst bool
+	// valuesUnchecked stores the value of an expression without the check of its type.
+	valuesUnchecked bool
+	// valuesExcludedNull makes excluded.c of a column that an expression gives NULL.
+	valuesExcludedNull bool
+	// valuesArgumentsOfFirst gives an expression in a row after the first the arguments that the first
+	// row has in the same places.
+	valuesArgumentsOfFirst bool
+	// valuesErrorNull gives NULL for an expression whose evaluation fails.
+	valuesErrorNull bool
+	// valuesKeptOnError ends the statement at a row whose expression fails, with success and with the
+	// rows before it.
+	valuesKeptOnError bool
+	// valuesDefaultForNull gives a column whose expression is NULL its default.
+	valuesDefaultForNull bool
+}
+
+// plantEnv changes env, that of the expressions of VALUES, for the planted bugs valuesTimePerRow and
+// valuesTimeApart, of which the first calls it for each row.
+func (b valueBugs) plantEnv(env expr.Env, e *Engine, row bool) expr.Env {
+	if b.valuesTimePerRow && row || b.valuesTimeApart && !row {
+		m := moment{host: e.host}
+		env.Now = m.now
+	}
+	return env
+}
+
+// ofFirst gives the value of the expression at index k of the n-th row for the planted bug
+// valuesRandomOnce: that of the first row in the same place, or nil.
+func (i *insert) ofFirst(n, k int) *s4qlpb.Value {
+	if n == 0 || !i.wrong.valuesRandomOnce || !i.values[n][k].e.Random() || i.first == nil {
+		return nil
+	}
+	position := i.values[n][k].position
+	for _, v := range i.values[0] {
+		if v.position == position && v.e.Random() {
+			return i.first[position]
+		}
+	}
+	return nil
+}
+
+// argumentsOfFirst gives the expression e of the n-th row with the parameters that the first row has,
+// for the planted bug valuesArgumentsOfFirst: each one as many places before its own as a row of the
+// text has parameters.
+func (i *insert) argumentsOfFirst(n int, e stmt.Expression) stmt.Expression {
+	if n == 0 || !i.wrong.valuesArgumentsOfFirst {
+		return e
+	}
+	perRow := 0
+	var count func(e stmt.Expression)
+	count = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprParameter {
+			perRow++
+		}
+		for _, o := range e.Operands {
+			count(o)
+		}
+	}
+	for _, x := range i.exprs[0] {
+		switch x := x.(type) {
+		case *Parameter:
+			perRow++
+		case *Arithmetic:
+			count(x.Expression)
+		}
+	}
+	var of func(e stmt.Expression) stmt.Expression
+	of = func(e stmt.Expression) stmt.Expression {
+		if e.Kind == stmt.ExprParameter && perRow > 0 {
+			e.Parameter = (e.Parameter-1)%perRow + 1
+		}
+		e.Operands = slices.Clone(e.Operands)
+		for k, o := range e.Operands {
+			e.Operands[k] = of(o)
+		}
+		return e
+	}
+	return of(e)
+}
+
+// nameBugs are the planted bugs of what a name and a position stand for, and of the order in which they are looked up.
+type nameBugs struct {
+	// nameOnFirst looks up the names of the ON of a join before those of WHERE, as their order in the text suggests.
+	nameOnFirst bool
+	// nameGroupAlias takes a name of GROUP BY that is an alias and a column of the table for the alias.
+	nameGroupAlias bool
+	// nameOrderColumn takes a name of ORDER BY that is an alias and a column of the table for the column.
+	nameOrderColumn bool
+	// nameFromZero counts the positions of ORDER BY from zero.
+	nameFromZero bool
+	// nameValuePosition takes an alias in ORDER BY of an integer literal for the position that the literal is.
+	nameValuePosition bool
+	// nameTableColumns takes a position of ORDER BY for that of a column of the table.
+	nameTableColumns bool
+	// nameStarOne counts a * as one column in the positions of ORDER BY.
+	nameStarOne bool
+	// nameStarLast takes a name of ORDER BY for an alias after a * before it takes the column of the * of that name.
+	nameStarLast bool
+	// namePendingLost goes on past an AND or an OR in parentheses after a name that is missing.
+	namePendingLost bool
+	// nameAmbiguous takes a name of WHERE and of ON that both tables of a join have for the column of the first.
+	nameAmbiguous bool
+	// nameGroupRange gives the error of a position in GROUP BY before those of ORDER BY.
+	nameGroupRange bool
+}
+
+// returningBugs are the planted bugs of a RETURNING that computes values, which change nothing for one of
+// * and columns alone.
+type returningBugs struct {
+	// returningOld makes an update compute each value of its RETURNING over the row as it was before the
+	// update.
+	returningOld bool
+	// returningGone makes a delete compute each value of its RETURNING over the row that is there after it,
+	// whose every column is NULL.
+	returningGone bool
+	// returningNothing makes RETURNING give the row that DO NOTHING passes over.
+	returningNothing bool
+	// returningClock makes the expressions of RETURNING read the clock again.
+	returningClock bool
+	// returningDrawsOnce computes a value with random bytes for the first row, and gives it to each other.
+	returningDrawsOnce bool
+	// returningErrorKept leaves out a row whose RETURNING fails, and the statement succeeds.
+	returningErrorKept bool
+	// returningErrorLate gives the error of a RETURNING once every row is written, so that the error of a
+	// later row comes first.
+	returningErrorLate bool
+	// returningDivisionNull gives NULL for a value of RETURNING that divides by zero.
+	returningDivisionNull bool
+	// returningConstantLate computes nothing of a RETURNING before the first row.
+	returningConstantLate bool
+	// returningPartEarly computes the parts of a constant with a call in RETURNING before the first row.
+	returningPartEarly bool
+	// returningExecBlind computes nothing of a RETURNING through [Conn.Exec].
+	returningExecBlind bool
+	// returningAliasLost names the columns of RETURNING without their aliases.
+	returningAliasLost bool
+	// returningStarLast gives the columns of a * in RETURNING after every other result column.
+	returningStarLast bool
+}
+
+// plantResults gives the result columns of a RETURNING for the planted bugs returningAliasLost and
+// returningStarLast.
+func (b returningBugs) plantResults(results []ResultColumn) []ResultColumn {
+	results = slices.Clone(results)
+	for i := range results {
+		if b.returningAliasLost {
+			results[i].Alias = stmt.Name{}
+		}
+	}
+	if b.returningStarLast {
+		slices.SortStableFunc(results, func(x, y ResultColumn) int {
+			return cmp.Compare(map[bool]int{true: 1}[x.Star], map[bool]int{true: 1}[y.Star])
+		})
+	}
+	return results
+}
+
+// plantItem computes the item of a RETURNING over the row for the planted bugs of single values. A bug
+// that ends the statement's evaluation of the row gives errLeftOut.
+func (r *returning) plantItem(i int, it resultItem, row []*s4qlpb.Value) (*s4qlpb.Value, error) {
+	if it.bound == nil {
+		return r.list.valueOf(it, row)
+	}
+	b := r.planted
+	switch {
+	case b.returningOld && r.was != nil:
+		row = r.was
+	case b.returningGone && r.gone:
+		row = make([]*s4qlpb.Value, len(row))
+		for i := range row {
+			row[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+		}
+	}
+	if v := r.drawn[i]; v != nil {
+		return v, nil
+	}
+	v, err := r.list.valueOf(it, row)
+	switch {
+	case err != nil && b.returningDivisionNull && errors.Is(err, expr.ErrDivisionByZero):
+		return s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build(), nil
+	case err != nil && b.returningErrorKept:
+		return nil, errLeftOut
+	case err != nil && b.returningErrorLate:
+		if r.late == nil {
+			r.late = err
+		}
+		return nil, errLeftOut
+	case err == nil && b.returningDrawsOnce && it.arithmetic.Expression.Random():
+		if r.drawn == nil {
+			r.drawn = map[int]*s4qlpb.Value{}
+		}
+		r.drawn[i] = v
+	}
+	return v, err
+}
+
+// errLeftOut leaves a row out of a RETURNING, for the planted bugs of [returning.plantItem].
+var errLeftOut = errors.New("left out by a planted bug")
 
 // fault that is planted in the evaluation of a CASE, a function, or a CAST, or 0.
 func (b bugs) fault() expr.Fault {
@@ -688,6 +1044,7 @@ func (i *insert) plantRows() {
 	if i.planted.rowsReversed {
 		slices.Reverse(i.src.data)
 		slices.Reverse(i.exprs)
+		slices.Reverse(i.values)
 		i.first = nil
 	}
 }
@@ -698,7 +1055,7 @@ func (i *insert) met(row []*s4qlpb.Value) bool {
 	if !i.planted.rowsBlind && !i.planted.rowsReturnedOnce {
 		return false
 	}
-	key := row[i.key].String()
+	key := fmt.Sprint(valuesAt(row, i.key))
 	if i.keys[key] {
 		return true
 	}
@@ -810,8 +1167,12 @@ type keptAccess string
 type keptIndexes string
 type keptColumns string
 
-// reader of a query on r: r, or with the planted bug openBound r as [openBounds] reads it.
+// reader of a query on r: r, or with the planted bug openBound r as [openBounds] reads it, or with those of
+// [partKeys] as that does.
 func (b bugs) reader(r reader) reader {
+	if b.keyFirstFinds || b.keyRangePast {
+		return partKeys{r, b.keyBugs}
+	}
 	if b.openBound {
 		return openBounds{r}
 	}
@@ -984,29 +1345,29 @@ func zeroOf(t s4qlpb.Type) *s4qlpb.Value {
 }
 
 // changedOneByOne calls change with the primary key of each row that the filter f gives, whose key is
-// the column at the position key, one row at a time, and computes the subqueries of f again after
+// the columns at the positions key, one row at a time, and computes the subqueries of f again after
 // each change, as [filter.again] does, so that the next row is the first that f gives then of those
 // that it did not change: the planted bug ownChanges, in place of [changeRows].
-func changedOneByOne(ctx context.Context, key int, f *filter, updatesKey bool, change func(key []*s4qlpb.Value) error) (int64, error) {
+func changedOneByOne(ctx context.Context, key []int, f *filter, updatesKey bool, change func(key []*s4qlpb.Value) error) (int64, error) {
 	// Cap iterations only when the UPDATE modifies the primary key (e.g. k = k + 1), which could
 	// otherwise generate new keys and loop forever when re-scanning under this planted bug.
 	const maxKeySteps = 256
-	var done []*s4qlpb.Value
+	var done [][]*s4qlpb.Value
 	for !updatesKey || len(done) < maxKeySteps {
-		var next *s4qlpb.Value
+		var next []*s4qlpb.Value
 		for row, err := range f.rows(ctx) {
 			if err != nil {
 				return int64(len(done)), err
 			}
-			if !slices.ContainsFunc(done, func(v *s4qlpb.Value) bool { n, _ := compare(v, row[key]); return n == 0 }) {
-				next = row[key]
+			if !slices.ContainsFunc(done, func(v []*s4qlpb.Value) bool { return slices.EqualFunc(v, valuesAt(row, key), equalValues) }) {
+				next = valuesAt(row, key)
 				break
 			}
 		}
 		if next == nil {
 			return int64(len(done)), nil
 		}
-		if err := change([]*s4qlpb.Value{next}); err != nil {
+		if err := change(next); err != nil {
 			return int64(len(done)), err
 		}
 		done = append(done, next)
@@ -1015,6 +1376,12 @@ func changedOneByOne(ctx context.Context, key int, f *filter, updatesKey bool, c
 		}
 	}
 	return int64(len(done)), nil
+}
+
+// equalValues reports whether a and b, which are not NULL, are equal.
+func equalValues(a, b *s4qlpb.Value) bool {
+	n, _ := compare(a, b)
+	return n == 0
 }
 
 // reversedOperands of the expression e of a default: e with the two operands of each operation of
@@ -1200,6 +1567,31 @@ func (j *nestedLoop) holds(f *filter, row []*s4qlpb.Value) (bool, error) {
 	return true, nil
 }
 
+// nullsBefore reports whether the outer row of the loop has the row of NULLs of the join before it.
+func (j *nestedLoop) nullsBefore(outer []*s4qlpb.Value) bool {
+	return j.before != nil && outer[j.before.width()+primaryKey(j.before.inner.table)[0]].HasNull()
+}
+
+// shifted gives the position of the outer column that supplies a lookup of the loop j. With the planted
+// bug chainProbeShifted, it is the column of the table right before it that has the place and the type of
+// the column at the position outer in its own table.
+func (b *bugs) shifted(j *nestedLoop, outer int) int {
+	if !b.chainProbeShifted || j.before == nil {
+		return outer
+	}
+	at := outer
+	for _, l := range j.loops() {
+		if outer >= l.width() {
+			at = outer - l.width()
+		}
+	}
+	columns, before := j.outer.table.GetColumns(), j.before.width()
+	if to := before + at; to < len(columns) && columns[to].GetType() == columns[outer].GetType() {
+		return to
+	}
+	return outer
+}
+
 // plantedClock is what [moment.env] does to the clock of a statement of the engine with a planted bug
 // of the time, or nil.
 func (e *Engine) plantedClock() func(now func() time.Time) func() time.Time {
@@ -1286,7 +1678,9 @@ func (b bugs) timeFormsOf(s stmt.Statement) {
 		for i := range q.Results {
 			of(&q.Results[i].Value.Expression)
 		}
-		conditions(q.Join.On)
+		for _, j := range q.Joins {
+			conditions(j.On)
+		}
 		conditions(q.Where)
 		for i := range q.Having {
 			of(&q.Having[i])
@@ -1299,6 +1693,11 @@ func (b bugs) timeFormsOf(s stmt.Statement) {
 	case *stmt.Select:
 		query(s)
 	case *stmt.Insert:
+		for _, row := range s.Rows() {
+			for i := range row {
+				of(&row[i].Expression)
+			}
+		}
 		set(s.Conflict.Set)
 		conditions(s.Conflict.Where)
 	case *stmt.Update:
@@ -1438,6 +1837,210 @@ func (b bugs) eager(conditions []condition) error {
 func (b bugs) ofOr() *bugs {
 	if b.orFlat || b.orBothSides || b.orErrorLost || b.orNullEnds || b.orFalseEnds || b.orLastFilters || b.orOuterLoop {
 		return &b
+	}
+	return nil
+}
+
+// order gives the ORDER BY o of the projection p of the table t as the planted bugs nameFromZero,
+// nameValuePosition, nameTableColumns, and nameOrderColumn read it.
+func (b nameBugs) order(p *Project, o *Order, t *s4qlpb.CreateTable) *Order {
+	if !b.nameFromZero && !b.nameValuePosition && !b.nameTableColumns && !b.nameOrderColumn {
+		return o
+	}
+	order := *o
+	order.Columns = slices.Clone(o.Columns)
+	of := columnPositions(t)
+	for i := range order.Columns {
+		c := &order.Columns[i]
+		if c.Group > 0 || c.Expression.Present() || c.Result == 0 && c.Position <= 0 {
+			continue
+		}
+		position := c.Column.Raw != "" && c.Column.Raw[0] >= '0' && c.Column.Raw[0] <= '9'
+		switch {
+		case b.nameFromZero && position && c.Position > 0:
+			c.Position++
+		case b.nameFromZero && position && c.Result < len(p.Results) && !p.Results[c.Result].Star:
+			c.Result++
+		case b.nameTableColumns && position:
+			at := max(c.Position, c.Result)
+			if at > len(t.GetColumns()) {
+				continue
+			}
+			table, name, joined := strings.Cut(t.GetColumns()[at-1].GetName(), "\x00")
+			if !joined {
+				table, name = "", table
+			}
+			c.Position, c.Result, c.Column = 0, 0, stmt.Name{Qualifier: table, Value: name, Raw: name, Offset: c.Column.Offset}
+		case b.nameValuePosition && !position && c.Result > 0:
+			n, ok := p.Results[c.Result-1].Value.(*Integer)
+			if ok && n.Value > 0 && n.Value <= int64(len(p.Results)) && !starBefore(p, int(n.Value)) && !p.Results[n.Value-1].Star {
+				c.Result = int(n.Value)
+			}
+		case b.nameOrderColumn && !position && c.Result > 0:
+			if _, ok := of[c.Column.Fold()]; ok {
+				c.Result = 0
+			}
+		}
+	}
+	return &order
+}
+
+// listed gives the result columns that the term c of ORDER BY can stand for as the planted bugs
+// nameStarOne and nameStarLast read them.
+func (b nameBugs) listed(list []listed, c OrderColumn) []listed {
+	switch {
+	case b.nameStarOne && c.Position > 0:
+		var ones []listed
+		for i, l := range list {
+			if l.result > 0 || i == 0 || list[i-1].result > 0 {
+				ones = append(ones, l)
+			}
+		}
+		return ones
+	case b.nameStarLast && c.Position == 0:
+		// A column keeps its place in the list, which only its position reads.
+		return slices.SortedStableFunc(slices.Values(list), func(x, y listed) int { return cmp.Compare(min(y.result, 1), min(x.result, 1)) })
+	}
+	return list
+}
+
+// firstOf gives the position of the first column in of that has the name n in some table: the planted bug nameAmbiguous.
+func firstOf(of map[string]int, n stmt.Name) int {
+	first := -1
+	for name, position := range of {
+		if strings.HasSuffix(name, "\x00"+n.Fold()) && !strings.HasPrefix(name, "\x00") && (first < 0 || position < first) {
+			first = position
+		}
+	}
+	return first
+}
+
+// onFirst gives the conditions where with those of ON before those of WHERE, and what puts them back in
+// their order: the planted bug nameOnFirst.
+func (b nameBugs) onFirst(where []Condition) ([]Condition, func([]condition) []condition) {
+	if !b.nameOnFirst {
+		return where, func(cs []condition) []condition { return cs }
+	}
+	var order []int
+	for _, on := range []bool{true, false} {
+		for i, c := range where {
+			if c.On == on {
+				order = append(order, i)
+			}
+		}
+	}
+	turned := make([]Condition, len(where))
+	for i, at := range order {
+		turned[i] = where[at]
+	}
+	return turned, func(cs []condition) []condition {
+		back := make([]condition, len(cs))
+		for i, at := range order {
+			back[at] = cs[i]
+		}
+		return back
+	}
+}
+
+// like is LIKE with one of the bugs of b planted that change what it gives, or nil for [expr.Like].
+func (b bugs) like() expr.LikeFunc {
+	// with gives a text changed by f, and any other value as it is.
+	with := func(v expr.Value, f func(string) string) (expr.Value, error) {
+		text, ok := v.Text()
+		if !ok {
+			return v, nil
+		}
+		return expr.ValueOf(s4qlpb.Value_builder{Text: new(f(text))}.Build())
+	}
+	// changing gives LIKE of the operands with their texts changed: x and the escape by f, and the pattern
+	// by pattern, which gets the escape too.
+	changing := func(f func(string) string, change func(pattern, escape string) string) expr.LikeFunc {
+		return func(x, pattern, escape expr.Value, escapes bool) (expr.Value, error) {
+			e, _ := escape.Text()
+			x, errX := with(x, f)
+			pattern, errP := with(pattern, func(p string) string { return change(p, e) })
+			escape, errE := with(escape, f)
+			if err := cmp.Or(errX, errP, errE); err != nil {
+				return expr.Value{}, err
+			}
+			return expr.Like(x, pattern, escape, escapes)
+		}
+	}
+	each := func(f func(string) string) expr.LikeFunc {
+		return changing(f, func(p, _ string) string { return f(p) })
+	}
+	same := func(s string) string { return s }
+	// giving gives what LIKE gives, changed by f where it does not fail.
+	giving := func(f func(x, pattern, v expr.Value) bool) expr.LikeFunc {
+		return func(x, pattern, escape expr.Value, escapes bool) (expr.Value, error) {
+			v, err := expr.Like(x, pattern, escape, escapes)
+			if err == nil && f(x, pattern, v) {
+				return expr.ValueOf(s4qlpb.Value_builder{Integer: new(int64(0))}.Build())
+			}
+			return v, err
+		}
+	}
+	number := func(v expr.Value) bool { return v.Type() == expr.TypeInteger || v.Type() == expr.TypeReal }
+	switch {
+	case b.likeCase:
+		// A capital letter becomes a character that no other one matches.
+		return each(func(s string) string {
+			return strings.Map(func(r rune) rune {
+				if 'A' <= r && r <= 'Z' {
+					return 0xE000 + r
+				}
+				return r
+			}, s)
+		})
+	case b.likeFoldsAll:
+		return each(strings.ToLower)
+	case b.likeByte:
+		// Each byte becomes the character of its number.
+		return each(func(s string) string {
+			var runes []rune
+			for i := range len(s) {
+				runes = append(runes, rune(s[i]))
+			}
+			return string(runes)
+		})
+	case b.likePercentOne:
+		return changing(same, func(pattern, escape string) string {
+			var text strings.Builder
+			for i, r := range pattern {
+				if r == '%' && escape != "%" && escape != "_" && (escape == "" || !strings.HasSuffix(pattern[:i], escape)) {
+					text.WriteByte('_')
+				}
+				text.WriteRune(r)
+			}
+			return text.String()
+		})
+	case b.likePrefix:
+		return changing(same, func(pattern, escape string) string {
+			if escape == "%" || escape != "" && strings.HasSuffix(pattern, escape) {
+				return pattern
+			}
+			return pattern + "%"
+		})
+	case b.likeSwapped:
+		return func(x, pattern, escape expr.Value, escapes bool) (expr.Value, error) {
+			return expr.Like(pattern, x, escape, escapes)
+		}
+	case b.likeEscapeIgnored:
+		return func(x, pattern, _ expr.Value, _ bool) (expr.Value, error) {
+			return expr.Like(x, pattern, expr.Value{}, false)
+		}
+	case b.likeEscapeAny:
+		return func(x, pattern, escape expr.Value, escapes bool) (expr.Value, error) {
+			v, err := expr.Like(x, pattern, escape, escapes)
+			if errors.Is(err, expr.ErrLikeEscape) {
+				return expr.Like(x, pattern, expr.Value{}, false)
+			}
+			return v, err
+		}
+	case b.likeNullFalse:
+		return giving(func(_, _, v expr.Value) bool { return v.Null() })
+	case b.likeNumber:
+		return giving(func(x, pattern, v expr.Value) bool { return !v.Null() && (number(x) || number(pattern)) })
 	}
 	return nil
 }
