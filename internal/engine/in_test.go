@@ -949,8 +949,10 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 			d.run(src).is("18/18: string or blob too big")
 		}
 		d.run("select k from t where x'01' in (select randomblob(997) from t)").ok()
-		// SQLite keeps the record in the memory of the argument of hex, and checks nothing.
-		is.Equal(t, "", d.o.run(t, "select k from t where 'a' in (select hex(b) from t)").err)
+		// SQLite measures a record only where it needs more memory than the register that takes it has. That
+		// of hex often has room to spare, and with the address sanitizer, which gives no byte more than
+		// SQLite asks for, it has none.
+		is.True(t, slices.Contains([]string{"", "18/18: string or blob too big"}, d.o.run(t, "select k from t where 'a' in (select hex(b) from t)").err))
 		is.Equal(t, "18/18: string or blob too big", d.i.query("select k from t where 'a' in (select hex(b) from t)").err)
 		d.run("select k from t where 'a' not in (select s || '" + strings.Repeat("v", 998) + "' from e)").ok()
 	})
