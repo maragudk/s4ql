@@ -352,8 +352,7 @@ func (e Expression) nodes() int {
 	return n
 }
 
-// maxColumns of a table in SQLite, SQLITE_MAX_COLUMN, which the binding in internal/sqlite keeps at
-// its default.
+// maxColumns of a table, and most terms of GROUP BY, in SQLite, the default of SQLITE_MAX_COLUMN.
 const maxColumns = 2000
 
 // Key of the table: the indexes in Columns of the columns of its primary key, in the order of the
@@ -677,6 +676,8 @@ type Expression struct {
 	// Group is the one-based index of a matching computed GROUP BY term
 	// outside an aggregate, or zero. A match leaves the expression intact.
 	Group int
+	// Grouped reports whether the condition of HAVING is grouped as [Condition.Grouped] says.
+	Grouped bool
 	// Kind of the node, or 0 for no expression.
 	Kind ExpressionKind
 	// Value of the literal of [ExprValue]: an [Integer] or a [Real], with its sign, as an operand of
@@ -1189,8 +1190,20 @@ type Select struct {
 	// AND, so that a row is read only if it meets every one, or nil if the statement has no WHERE.
 	// Two of them may test one column.
 	Where []Condition
-	// GroupBy holds the distinct grouping expressions, in text order.
+	// GroupBy holds the distinct grouping expressions, in text order. A term that is the position of a
+	// result column holds the column or the expression of that result column, and so does one that is an
+	// alias, once [Select.ResolveGroups] has told it from a column of the table. A position that no
+	// result column has is an [ExprValue] of an [Integer]. That, and a term with an aggregate, are for
+	// SQLite's errors only.
 	GroupBy []Expression
+	// GroupOffsets are the offsets of the terms of GroupBy in the text, where the span of a term that
+	// stands for a result column is that of the result column.
+	GroupOffsets []int
+	// GroupResults are the numbers, from 1, of the result columns whose positions the terms of GroupBy
+	// are, each 0 for a term that is no position.
+	GroupResults []int
+	// aliased says how to finish a select whose GROUP BY names an alias of its select list, or is nil.
+	aliased *aliasedGroups
 	// GroupExtremum selects the representative input for expressions
 	// computed again on a group. It is zero without a min or max.
 	GroupExtremum Expression
@@ -1298,9 +1311,15 @@ type OrderColumn struct {
 	// if none matches. For a name it is the number of the result column whose alias is Name, as
 	// [Name.Fold] compares names, and the first such if several are; or 0 where Name is a column of the
 	// table, because no result column has it as an alias. SQLite takes a name of ORDER BY for an alias
-	// before it looks for it in the table; the pass refuses the alias of a result column after *, whose
-	// columns SQLite names as aliases.
+	// before it looks for it in the table.
+	// Where a * comes before the result column, a column of the * of that name wins over the alias,
+	// which only the table tells. The position of a result column gives its Result too, or its Name if
+	// the select list is in [Select.Columns].
 	Result int
+	// Position is that of a result column, from 1, where only the table tells which one it is, after a
+	// *, or whether there is one; or -1 for a position below 1, which no result column has. It is 0
+	// for every other term, and Name and Result are then as above.
+	Position int
 	// Descending reports whether the column says DESC. A column that says ASC, or neither, is in
 	// ascending order.
 	Descending bool
@@ -1374,6 +1393,11 @@ type Condition struct {
 	// on the right, as in `5 < a`. It is never set for [OpIsNull] and [OpIsNotNull], whose column is
 	// always on the left.
 	ValueFirst bool
+	// Grouped reports whether the condition is the first of several that AND or OR joins in
+	// parentheses on the right of another condition, as b is in `a AND (b AND c)`. The rows are those
+	// of the text without the parentheses. SQLite looks the names up in another way: it stops at the
+	// operator in the parentheses if a name before it is missing.
+	Grouped bool
 }
 
 // TestsValue reports whether the condition tests a value without a column or an aggregate, its
@@ -1722,7 +1746,11 @@ func (s *Select) Parameters() int {
 			n += c.Expression.parameters()
 		}
 	}
-	for _, e := range s.GroupBy {
+	for i, e := range s.GroupBy {
+		if s.GroupOffsets != nil && e.Span.Start < s.GroupOffsets[i] {
+			// The term is a position or an alias, and its expression stands in the select list.
+			continue
+		}
 		n += e.parameters()
 	}
 	for _, e := range s.Having {

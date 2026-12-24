@@ -176,6 +176,9 @@ func (d *chainDraw) statement() Call {
 	if d.r.IntN(7) == 0 {
 		return d.refused()
 	}
+	if d.r.IntN(4) == 0 {
+		return d.named()
+	}
 	return d.call(false)
 }
 

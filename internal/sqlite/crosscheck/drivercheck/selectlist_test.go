@@ -166,6 +166,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 			return fmt.Sprintf("the pinned build of SQLite gives %q when it prepares the text", want)
 		}
 		p.y.reached("listed: SQLite's error when it prepares the text")
+		if p.join.Names && p.join.Src == src {
+			p.y.reached("names: an error of SQLite")
+		}
 		switch {
 		case strings.Contains(r.err, "misuse of aliased aggregate"):
 			p.y.reached("aggregates: SQLite misuse of aliased aggregate")
@@ -921,6 +924,15 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 // its values of their Go types, and the failure the first that the walk finds, as
 // [pair.listedGiven] says. A select without FROM gives its one row so.
 func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Select, args, raw []any, r outcome, o runner, hasWhere, aggSubEmpty bool) string {
+	if f.HasTable() {
+		columns, _ := p.tableOf(f.Table.Value, o)
+		if p.join.Names && p.join.Src == src && r.failed == "" {
+			for _, kind := range stmttest.NameKinds(src, f, columns) {
+				p.y.reached("names: " + kind)
+			}
+		}
+		f = stmttest.Named(f, columns)
+	}
 	if len(f.GroupBy) > 0 {
 		return p.grouped(src, c, f, args, raw, r, o)
 	}

@@ -106,7 +106,11 @@ func (s *joinSequence) next(r Rand) Call {
 	if s.chained {
 		return newChainDraw(r, s).statement()
 	}
-	return newJoinDraw(r, s).statement()
+	d := newJoinDraw(r, s)
+	if r.IntN(3) == 0 {
+		return d.named()
+	}
+	return d.statement()
 }
 
 // again runs the setup in one text.
@@ -161,6 +165,8 @@ type joinDraw struct {
 	s    *joinSequence
 	op   string // join, inner join, cross join, or left join
 	a, b joinSide
+	// tables are all those of a join of three tables or more, of which a and b are two, or nil.
+	tables []joinSide
 	// on and where hold conditions, each with the arguments of its parameters.
 	on, where []joinTerm
 	list      string
@@ -206,6 +212,15 @@ func (d *joinDraw) call() Call {
 // statement draws a join that s4ql supports, or one that it refuses, whose advice the next calls
 // follow.
 func (d *joinDraw) statement() Call {
+	d.compose()
+	if d.r.IntN(7) == 0 {
+		return d.refused()
+	}
+	return d.call()
+}
+
+// compose draws the conditions, the select list, and the order of the rows.
+func (d *joinDraw) compose() {
 	d.on = []joinTerm{d.lookup()}
 	for range []int{0, 0, 1, 1, 1, 2}[d.r.IntN(6)] {
 		d.on = append(d.on, d.condition(d.left()))
@@ -228,10 +243,6 @@ func (d *joinDraw) statement() Call {
 		d.on, d.where = append(d.on, guard), append(d.where, fails)
 	}
 	d.output()
-	if d.r.IntN(7) == 0 {
-		return d.refused()
-	}
-	return d.call()
 }
 
 // equal writes an equality of two operands with either one first.

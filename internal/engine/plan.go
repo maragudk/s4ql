@@ -176,6 +176,9 @@ type Query struct {
 	Joins      int // How many tables the query joins to the first.
 	Root       Node
 	Subqueries []*Query
+	// aliased is the select of a query whose GROUP BY names an alias of its select list, which
+	// [Query.resolved] resolves before the query is built, or nil.
+	aliased *stmt.Select
 }
 
 // Scan reads one table and, with Inner, looks up the next table for each row.
@@ -201,17 +204,23 @@ type Scan struct {
 type Order struct {
 	Source  Node
 	Columns []OrderColumn
+	// width is the number of result columns once [resolvedOrder] has set it, for the error of a
+	// position.
+	width int
 }
 
 // OrderColumn is a name or an expression of an [Order], ascending with
 // NULL before every value, or, if Descending, descending, with NULL after every value. Result is the
-// number, from 1, of the result column of the [Project] above whose alias the name is, which it
-// orders by in place of a column of the table, or 0 for a column of the table.
+// number, from 1, of the result column of the [Project] above whose alias or position the name is, which it
+// orders by in place of a column of the table, or 0 for a column of the table. Position is that of a
+// result column that only the table tells, as [stmt.OrderColumn] has it, or 0. [resolvedOrder]
+// resolves it.
 type OrderColumn struct {
 	Group      int
 	Expression stmt.Expression
 	Column     stmt.Name
 	Result     int
+	Position   int
 	Descending bool
 }
 
@@ -240,10 +249,17 @@ type Aggregate struct {
 	Source     Node
 	Aggregates []AggregateTerm
 	GroupBy    []stmt.Expression
-	Extremum   int // one-based aggregate selecting the representative row
-	Having     []stmt.Expression
+	// GroupOffsets are those of the terms of GroupBy, as [stmt.Select.GroupOffsets] says.
+	GroupOffsets []int
+	// GroupResults are the result columns of the terms of GroupBy, as [stmt.Select.GroupResults] says.
+	GroupResults []int
+	Extremum     int // one-based aggregate selecting the representative row
+	Having       []stmt.Expression
 	// InvalidHaving records HAVING on a non-aggregate query for name resolution.
 	InvalidHaving bool
+	// Refused is what is not supported in the grouping terms, of which one is an alias, or nil. It comes
+	// after SQLite's errors of the names, as every refusal does that depends on the table.
+	Refused *stmt.NotSupportedError
 }
 
 // AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x), count(distinct x),
@@ -299,6 +315,10 @@ type Condition struct {
 	// Sides of [stmt.OpOr], in the order of the text, each the conditions that AND joins there. The
 	// condition has nothing else then but On and Join, which its sides have too. Nil for every other operator.
 	Sides [][]Condition
+	// Grouped reports whether the condition is the first of several in parentheses, as
+	// [stmt.Condition.Grouped] says, or of an ON after a WHERE or another ON, where SQLite ends the walk over the
+	// names at the operator that joins them if a name before it is missing.
+	Grouped bool
 }
 
 // leaves of the conditions, in the order of the text: each condition that is not [stmt.OpOr], and in
@@ -526,6 +546,15 @@ func NewPlan(s stmt.Statement) Plan {
 // a [*Values], and has no clause after its select list, which would change its rows; its subqueries
 // are those of EXISTS in its select list.
 func queryOf(s *stmt.Select) *Query {
+	q := &Query{Root: rootOf(s)}
+	if s.AliasedGroups() {
+		q.aliased = s
+	}
+	return q
+}
+
+// rootOf the plan of the select s, as [queryOf] says.
+func rootOf(s *stmt.Select) Node {
 	var source Node = &Values{Rows: [][]Expr{{}}}
 	switch {
 	case s.HasTable():
@@ -538,6 +567,9 @@ func queryOf(s *stmt.Select) *Query {
 			last = last.Inner
 			on := conditionsOf(j.On)
 			setOn(on, n+1)
+			if len(on) > 1 && (s.Where != nil || n > 0) {
+				on[0].Grouped = true
+			}
 			if j.Left {
 				last.Left, last.On = true, on
 			} else {
@@ -554,12 +586,12 @@ func queryOf(s *stmt.Select) *Query {
 	if s.HasAggregate() || s.GroupBy != nil || s.Having != nil {
 		terms := collectAggregates(s.Results, s.Having, s.OrderBy)
 		extremum := aggregateTermIndex(terms, aggregateTermOf(s.GroupExtremum)) + 1
-		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
+		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}
 		for _, c := range s.OrderBy {
-			o.Columns = append(o.Columns, OrderColumn{Group: c.Group, Expression: c.Expression, Column: c.Name, Result: c.Result, Descending: c.Descending})
+			o.Columns = append(o.Columns, OrderColumn{Group: c.Group, Expression: c.Expression, Column: c.Name, Result: c.Result, Position: c.Position, Descending: c.Descending})
 		}
 		source = o
 	}
@@ -567,9 +599,9 @@ func queryOf(s *stmt.Select) *Query {
 		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
 	}
 	if s.Results != nil {
-		return &Query{Root: &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt}}
+		return &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 	}
-	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}}
+	return &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 }
 
 // aggregate of the query, or nil for a plain select, and the number
@@ -708,7 +740,7 @@ func rowsOf(table stmt.Name, where []stmt.Condition) Node {
 func conditionsOf(where []stmt.Condition) []Condition {
 	var conditions []Condition
 	for _, c := range where {
-		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst}
+		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst, Grouped: c.Grouped}
 		switch {
 		case !c.TestsValue():
 		case c.Tested.Expression.Random():
@@ -929,8 +961,11 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 			} else {
 				fmt.Fprint(b, " ", c.Column.Raw)
 			}
-			if c.Result > 0 {
+			switch {
+			case c.Result > 0:
 				fmt.Fprint(b, " (result ", c.Result, ")")
+			case c.Position != 0:
+				b.WriteString(" (position)")
 			}
 			if c.Descending {
 				b.WriteString(" desc")

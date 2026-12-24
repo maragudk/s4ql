@@ -15,7 +15,7 @@ func TestSequence_selectList(t *testing.T) {
 	// refused reports whether err is a refusal of the pass that the faults of the area give, which
 	// the sequence does not mark as supported.
 	refused := func(err error) bool {
-		for _, s := range []string{"column named twice", "alias after * in ORDER BY"} {
+		for _, s := range []string{"column named twice"} {
 			if strings.Contains(err.Error(), s) {
 				return true
 			}
@@ -281,7 +281,7 @@ func TestSequence_selectList(t *testing.T) {
 			}
 			is.True(t, !strings.Contains(src, "%!"), src)
 			_, err := stmt.Check(src)
-			if form == "select distinct %[2]v from %[1]v" {
+			if form == "select distinct %[2]v from %[1]v" || form == "select *, %[2]v as n from %[1]v order by n" {
 				is.NotError(t, err, src)
 				continue
 			}

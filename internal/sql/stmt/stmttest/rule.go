@@ -2040,9 +2040,10 @@ func ExistsRule(tables map[string][]TableColumn, indexes map[string]bool, s stmt
 
 // TwiceRule of the select q, which SQLite prepares, of one table of the columns: s4ql's "not supported"
 // for a column of ORDER BY, or a term of GROUP BY, that an earlier one of the clause is too, where one is
-// written with its table and one is not; or "". The statement pass refuses the other repetitions.
+// written with its table and one is not, or only the table tells what one stands for; or "". The statement
+// pass refuses the other repetitions.
 func TwiceRule(columns []TableColumn, q *stmt.Select) string {
-	const twice = "s4ql: not supported: column named twice (at offset %v)"
+	const twice = "s4ql: not supported: column named twice in %v (at offset %v)"
 	var bare func(e stmt.Expression) stmt.Expression
 	bare = func(e stmt.Expression) stmt.Expression {
 		e.Column.Qualifier = ""
@@ -2052,22 +2053,29 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 		}
 		return e
 	}
+	named := Named(q, columns)
 	seen := map[int]bool{}
-	for _, o := range q.OrderBy {
+	for i, o := range named.OrderBy {
 		position := ColumnOf(columns, OrderedName(q, o))
-		if o.Expression.Present() || o.Group > 0 || position < 0 {
+		if position < 0 && o.Result > 0 {
+			position = -o.Result
+		}
+		if o.Expression.Present() || o.Group > 0 || position == -1 && o.Result == 0 {
 			continue
 		}
 		if seen[position] {
-			return fmt.Sprintf(twice, o.Name.Offset)
+			return fmt.Sprintf(twice, "ORDER BY; leave out the later one", q.OrderBy[i].Name.Offset)
 		}
 		seen[position] = true
 	}
 	var terms []stmt.Expression
-	for _, e := range q.GroupBy {
+	for i, e := range named.GroupBy {
 		term := bare(e)
 		if slices.ContainsFunc(terms, term.Equal) {
-			return fmt.Sprintf(twice, e.Span.Start)
+			if !slices.ContainsFunc(named.GroupBy[:i], e.Equal) {
+				return fmt.Sprintf(twice, "GROUP BY; write it once, in one spelling throughout the statement", q.GroupOffsets[i])
+			}
+			return fmt.Sprintf(twice, "GROUP BY; leave out the later one", q.GroupOffsets[i])
 		}
 		terms = append(terms, term)
 	}
@@ -2109,7 +2117,7 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		if columns == nil {
 			continue
 		}
-		if rule := orderRuleOf(name, columns, q); rule != "" {
+		if rule := orderRuleOf(name, columns, Named(q, columns)); rule != "" {
 			return rule
 		}
 	}
@@ -2120,7 +2128,13 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 // [OrderRule], or "".
 func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 	if len(q.GroupBy) > 0 {
-		if len(q.OrderBy) < len(q.GroupBy) {
+		ordered := map[int]bool{}
+		for _, o := range q.OrderBy {
+			if o.Group > 0 {
+				ordered[o.Group] = true
+			}
+		}
+		if len(ordered) < len(q.GroupBy) {
 			return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column (at offset %v)", q.Limit.Span.Start)
 		}
 		return ""
