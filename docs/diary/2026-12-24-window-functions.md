@@ -341,6 +341,7 @@ The profile `aggregates` had drawn `count(*) over ()` as an unsupported form all
 Two reviews before this merge, the ninth and the tenth of the branch, found 23 points between them, all in the oracle, the tests, and the messages. Most of them were places where the oracle would have accepted a wrong answer, such as an excuse for the sign of a zero that covered every column and not only the grouped ones.
 
 Under the race detector, the shard 3/3 took 1,413 seconds on this branch and 1,034 on `main`, but at a load of 25 against 15, and the shard 1/3 took 1,005 seconds. The part of the planted bugs in 3/3 took 1,010 of the 1,200 seconds of its timeout at that load.
+The shard 1/3 took 787 seconds on `main`. The difference is the load of the machine: without the detector, one after the other, the planted bugs of 1/3 took 231 seconds of processor time on `main` and 238 here, of which the five of window functions took 4.
 
 ### What warrants review
 
