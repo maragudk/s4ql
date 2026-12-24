@@ -41,7 +41,9 @@ In all but the first, s4ql gives an error where SQLite gives rows. `t` has the c
 
 - An aggregate or an expression over a column of a body that is NULL in every row counts as an integer. So `select max(n) from (select null as n) union select 'a'` is refused for its types, where SQLite gives both rows. `select n from (select null as n) union select 'a'` runs.
 
-- `a * 1.0`, which the refusals of integers beside reals advise, rounds an integer beyond 2^53. A `union` of such integers can then drop two that differ. Give the integers a column of their own there, which the message for `union` names as the other way. The rewrite also makes `v / 2` around the compound a division of reals.
+- `a * 1.0`, which the refusals of integers beside reals advise, rounds an integer beyond 2^53. A `union` of such integers can then drop two that differ. Give the integers a column of their own there. An integer is then never equal to a real, so this is right only where no integer equals a real of the other arms. The rewrite also makes `v / 2` around the compound a division of reals.
+
+- **The advice for integers, reals, and texts in one column can be followed to other rows.** The refusal of `select 'x' union select 1 union select 1.0` as a statement offers one type in every `select`, or a column for each type. With a column for each type, 1 and 1.0 are no longer equal, and the count is 3 where SQLite gives 2. The right rewrite is that of the message for a body: one column of reals for all the numbers, and one for the texts. With an `order by`, the column of the texts comes first in it, since NULL sorts before everything: `order by s, r` gives the numbers first, as SQLite does. No message says so.
 
 ### Open
 
