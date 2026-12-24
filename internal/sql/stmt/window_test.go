@@ -1,0 +1,200 @@
+package stmt_test
+
+import (
+	"errors"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+func TestExpression_Window(t *testing.T) {
+	t.Run("should read count(*) over () and row_number() as whole result columns", func(t *testing.T) {
+		s, err := stmt.Check("select k, count(*) over () as n, row_number() over (partition by a, lower(b) || ? order by b desc, a + 1, k asc) from t where a > ? order by k limit 2")
+		is.NotError(t, err)
+		sel := s.(*stmt.Select)
+		is.Equal(t, 2, sel.Parameters())
+		is.Equal(t, 3, len(sel.Results))
+		is.True(t, !sel.HasAggregate())
+
+		count := sel.Results[1].Value.Expression
+		is.Equal(t, stmt.ExprWindow, count.Kind)
+		is.Equal(t, stmt.WindowCount, count.Window.Function)
+		is.Equal(t, 0, len(count.Operands))
+		is.Equal(t, stmt.Span{Start: 10, End: 26}, count.Span)
+		is.Equal(t, "n", sel.Results[1].Alias.Value)
+
+		number := sel.Results[2].Value.Expression
+		is.Equal(t, stmt.ExprWindow, number.Kind)
+		is.Equal(t, stmt.WindowRowNumber, number.Window.Function)
+		is.Equal(t, 2, number.Window.Partitions)
+		is.EqualSlice(t, []bool{true, false, false}, number.Window.Descending)
+		is.Equal(t, 5, len(number.Operands))
+		is.Equal(t, 2, len(number.PartitionBy()))
+		is.Equal(t, 3, len(number.OrderBy()))
+		is.Equal(t, "a", number.Operands[0].Column.Value)
+		is.Equal(t, stmt.ExprConcat, number.Operands[1].Kind)
+		is.Equal(t, "b", number.Operands[2].Column.Value)
+		is.Equal(t, stmt.ExprAdd, number.Operands[3].Kind)
+		is.Equal(t, "row_number() over (partition by a, lower(b) || ? order by b desc, a + 1, k asc)", sel.Results[2].Text)
+		is.Equal(t, stmt.TypeInteger, stmt.TypeOf(number))
+		is.True(t, number.PerRow())
+		is.True(t, count.PerRow())
+	})
+
+	t.Run("should read them in every place of a select list", func(t *testing.T) {
+		for _, src := range []string{
+			"select count(*) over () from t",
+			"select COUNT(*) OVER () from t",
+			`select "row_number"() over (order by k) from t`,
+			"select *, row_number() over (order by k) as rn from t order by k",
+			"select row_number() over (order by k) as rn, * from t order by rn limit 1",
+			"select t.*, count(*) over () from t join u on u.k=t.k",
+			"select row_number() over (partition by t.a order by u.v desc, t.k, u.k) from t left join u on u.t=t.k",
+			"select row_number() over (partition by a > 1 order by a is null, k) from t",
+			"select a, count(*), count(*) over () from t group by a having count(*) > 1 order by a limit 2",
+			"select a + 1 as g, sum(b), count(*) over () as total from t group by a + 1 order by sum(b), g",
+			"select row_number() over (order by k), row_number() over (order by a, k), count(*) over (), count(*) over () from t",
+		} {
+			_, err := stmt.Check(src)
+			is.NotError(t, err, src)
+		}
+	})
+
+	t.Run("should tell two windows apart by function, terms, and directions", func(t *testing.T) {
+		read := func(call string) stmt.Expression {
+			s, err := stmt.Check("select " + call + " from t")
+			is.NotError(t, err, call)
+			return s.(*stmt.Select).Results[0].Value.Expression
+		}
+		all := []string{
+			"count(*) over ()",
+			"row_number() over (order by k)",
+			"row_number() over (order by k desc)",
+			"row_number() over (order by a, k)",
+			"row_number() over (partition by a order by k)",
+			"row_number() over (partition by a, k order by k)",
+			"row_number() over (partition by a order by k, k)",
+		}
+		for i, a := range all {
+			for j, b := range all {
+				is.Equal(t, i == j, read(a).Equal(read(b)), a+" and "+b)
+			}
+		}
+	})
+}
+
+func TestExpression_Window_refusals(t *testing.T) {
+	const (
+		other     = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
+		aggregate = "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY"
+		filter    = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
+		named     = "named window; write its PARTITION BY and ORDER BY in the parentheses of OVER"
+		outside   = "window function outside the select list; select it as a column of its own, and filter or compute with it in the application"
+		operand   = "window function in an expression; select it as a column of its own, and compute with it in the application"
+		beside    = "window function beside an aggregate without GROUP BY; leave it out, since there is one row"
+	)
+	for _, tc := range []struct {
+		sql, what string
+		offset    int
+	}{
+		{"select rank() over (order by a) from t", other, 7},
+		{"select dense_rank() over (partition by a order by b) from t", other, 7},
+		{"select k, lag(a) over (order by k) from t", other, 10},
+		{"select lead(a, 1, 0) over (order by k) from t", other, 7},
+		{"select first_value(a) over (partition by b order by k) from t", other, 7},
+		{"select last_value(a) over (order by k) from t", other, 7},
+		{"select nth_value(a, 2) over (order by k) from t", other, 7},
+		{"select ntile(4) over (order by k) from t", other, 7},
+		{"select percent_rank() over (order by k) from t", other, 7},
+		{"select cume_dist() over (order by k) from t", other, 7},
+		{"select rank() from t", other, 7},
+		{"select lag(a) over w from t window w as (order by k)", other, 7},
+		{"select sum(a) over (order by k) from t", other, 7},
+		{"select sum(a) over (order by k rows between 1 preceding and current row) from t", other, 7},
+		{"select count(*) over (order by k) from t", other, 7},
+		{"select count(*) over (rows unbounded preceding) from t", other, 7},
+		{"select count(a) over (partition by b order by k) from t", other, 7},
+		{"select group_concat(a) over (partition by b) from t", other, 7},
+		{"select total(a) over () from t", other, 7},
+		{"select sum(a) over () from t", aggregate, 7},
+		{"select count(*) over (partition by b) from t", aggregate, 7},
+		{"select count(a) over (partition by b) from t", aggregate, 7},
+		{"select max(a) over (partition by b) from t", aggregate, 7},
+		{"select count(distinct a) over () from t", aggregate, 7},
+		{"select count(*) filter (where a > 1) over () from t", filter, 7},
+		{"select sum(a) filter (where a > 1) over (partition by b) from t", filter, 7},
+		{"select row_number() filter (where a > 1) over (order by k) from t", filter, 7},
+		{"select row_number() over w from t window w as (order by k)", named, 7},
+		{"select row_number() over (w order by k) from t window w as (partition by a)", named, 7},
+		{"select count(*) over w from t window w as ()", named, 7},
+		{"select k from t window w as (order by k)", "WINDOW clause; leave it out, and write the window in the parentheses of OVER", 16},
+		{"select k from t group by k window w as (order by k)", "WINDOW clause; leave it out, and write the window in the parentheses of OVER", 27},
+		{"select lower(b) over () from t", "OVER after a function that is no window function; leave out OVER", 7},
+		{"select row_number() from t", "row_number without OVER; write row_number() over (order by ...), with the columns of the primary key as the last terms", 7},
+		{"select row_number() over () from t", "row_number without ORDER BY in its window; add an ORDER BY with the columns of the primary key", 7},
+		{"select row_number() over (partition by a) from t", "row_number without ORDER BY in its window; add an ORDER BY with the columns of the primary key", 7},
+		{"select row_number() over (order by k rows unbounded preceding) from t", "window frame of row_number; leave it out, since it decides nothing", 7},
+		{"select row_number(*) over (order by k) from t", "* in row_number; write row_number()", 7},
+		{"select row_number(1) over (order by k) from t", "wrong number of arguments", 18},
+		{"select row_number(distinct) over (order by k) from t", "DISTINCT in a call; leave out DISTINCT", 18},
+		{"select count() over () from t", "count without *", 13},
+
+		{"select row_number() over (order by 1) from t", "constant in a window; leave it out, since it orders and separates no rows", 35},
+		{"select row_number() over (partition by ?, a order by k) from t", "constant in a window; leave it out, since it orders and separates no rows", 39},
+		{"select row_number() over (order by k, 1 + 1) from t", "constant in a window; leave it out, since it orders and separates no rows", 38},
+		{"select row_number() over (order by hex(randomblob(4)), k) from t", "randomblob in a window; select the value as a column, and number the rows in the application", 35},
+		{"select row_number() over (order by sum(a)) from t", beside, 7},
+		{"select row_number() over (order by k nulls last) from t", "NULLS FIRST or NULLS LAST in a window; put a term before this one, IS NULL of it for NULLS LAST and IS NOT NULL for NULLS FIRST", 37},
+		{"select row_number() over (order by b collate nocase, k) from t", "COLLATE", 35},
+		{"select row_number() over (order by (select k from u), k) from t", "subquery", 35},
+		{"select row_number() over (order by exists (select k from u), k) from t", "EXISTS in a sort key", 35},
+
+		{"select row_number() over (order by k) + 1 from t", operand, 7},
+		{"select 1 + count(*) over () from t", operand, 11},
+		{"select coalesce(count(*) over (), 1) from t", operand, 16},
+		{"select row_number() over (order by k) = 1 from t", operand, 7},
+		{"select (count(*) over ()) from t", "parentheses", 7},
+		{"select k from t where row_number() over (order by k) = 1", outside, 22},
+		{"select k from t where count(*) over () is null", outside, 22},
+		{"select k from t where 1 = row_number() over (order by k)", outside, 26},
+		{"select k from t where a in (count(*) over ())", outside, 28},
+		{"select t.k from t join u on u.k = row_number() over (order by t.k)", outside, 34},
+		{"select a, count(*) from t group by a having count(*) over () > 1", outside, 44},
+		{"select a, count(*) from t group by a, count(*) over ()", outside, 38},
+		{"select sum(count(*) over ()) from t", outside, 11},
+		{"select row_number() over (order by count(*) over (), k) from t", outside, 35},
+		{"update t set a = row_number() over (order by k)", outside, 17},
+		{"delete from t where row_number() over (order by k) = 1", outside, 20},
+		{"insert into t values (1, row_number() over (order by k))", outside, 25},
+		{"select k from t order by row_number() over (order by k)", "window function in ORDER BY; select it with an alias, and order by the alias", 25},
+		{"select a, count(*) from t group by a order by count(*) over ()", "window function in ORDER BY; select it with an alias, and order by the alias", 46},
+		{"select k, count(*) over () as n from t order by n, k", "ORDER BY the alias of count(*) over (); leave it out, since every row has the same count", 48},
+		{"select a, count(*) over () as n from t group by a order by a, n", "ORDER BY the alias of count(*) over (); leave it out, since every row has the same count", 62},
+
+		{"select count(*), row_number() over (order by k) from t", beside, 17},
+		{"select count(*) over (), max(a) from t", beside, 25},
+		{"select a, row_number() over (order by a) from t group by a", "row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application", 10},
+		{"select distinct a, count(*) over () from t", "DISTINCT with count(*) over (); leave out the count, and select count(*) in a statement of its own, in the same transaction", 7},
+		{"select distinct a, row_number() over (order by k) from t", "DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number", 7},
+		{"select distinct a, row_number() over (partition by b order by k) from t", "DISTINCT with row_number; leave out DISTINCT, and drop the duplicates in the application", 7},
+		{"select distinct a, row_number() over (partition by b order by k) from t order by a, k limit 3", "DISTINCT with row_number; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application", 7},
+		{"select count(*) over ()", "window function without FROM; write 1 in place of it", 7},
+		{"select 1, row_number() over (order by 1)", "window function without FROM; write 1 in place of it", 10},
+		{"select k from t where a = (select row_number() over (order by k) from u)", "window function in a subquery; read the value in a statement of its own, and bind it", 34},
+		{"select k from t where a = (select count(*) over () from u)", "window function in a subquery; read the value in a statement of its own, and bind it", 34},
+		{"select k from t where exists (select count(*) over () from u)", "window function in the list of EXISTS; write 1 in place of it, since the list is not computed", 37},
+	} {
+		_, err := stmt.Check(tc.sql)
+		var refused *stmt.NotSupportedError
+		if !errors.As(err, &refused) {
+			t.Errorf("%v: %v, not a refusal", tc.sql, err)
+			continue
+		}
+		if tc.what != refused.What || tc.offset != refused.Offset {
+			t.Errorf("%v:\n got %v at %v\nwant %v at %v", tc.sql, refused.What, refused.Offset, tc.what, tc.offset)
+		}
+		checkNotSupported(t, tc.sql, err, refused)
+	}
+}

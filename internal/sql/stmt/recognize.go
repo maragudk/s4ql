@@ -1141,7 +1141,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			columns = r.resultColumn(rc, len(core.Columns), columns)
 		}
 	} else {
-		columns, results, height = r.selectList(core)
+		columns, results, height = r.selectList(core, exists)
 	}
 	if core.From == nil {
 		if r.inner.Present() {
@@ -1201,6 +1201,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		var depth int
 		s.Having, depth = r.having(h.X, s.GroupBy)
 		height = max(height, depth)
+	}
+	if w := core.Window; w != nil && r.isNext(w.Window) {
+		r.reject("WINDOW clause; leave it out, and write the window in the parentheses of OVER")
 	}
 	if core.OrderBy != nil {
 		var depth int
@@ -1473,7 +1476,7 @@ func aggregateResult(e ast.Expr) bool {
 		case *ast.Subquery, *ast.Exists:
 			return false
 		case *ast.FuncCall:
-			found = found || isAggregateName(asciiLower(dequote(c.Name)), len(c.Args))
+			found = found || !callsWindow(c) && isAggregateName(asciiLower(dequote(c.Name)), len(c.Args))
 		}
 		return !found
 	})
@@ -1575,6 +1578,7 @@ func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn, aggregate b
 		}
 		if _, plain := term.X.(*ast.ColumnRef); aggregate && !plain {
 			r.accept(term)
+			r.noWindowOrder(term.X)
 			e, h := r.sortExpression(term.X)
 			height = max(height, h)
 			if term.Order.Present() {
@@ -1704,9 +1708,12 @@ func orderTarget(results []ResultColumn, fold string) string {
 // so the later one orders nothing.
 func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, results []ResultColumn) OrderColumn {
 	r.accept(o)
+	r.noWindowOrder(o.X)
 	switch x := o.X.(type) {
 	case *ast.ColumnRef:
 		switch {
+		case !x.Table.Present() && r.isNext(x.Column) && quotingName(x.Column) == "" && isWindowCount(results, aliasOf(results, asciiLower(dequote(x.Column)))):
+			r.reject("ORDER BY the alias of count(*) over (); leave it out, since every row has the same count")
 		case x.Table.Present():
 			// Qualified names never designate result aliases.
 		case isTrueOrFalse(x):
@@ -2860,6 +2867,7 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	}
 	var f Function
 	var argument place
+	r.noWindow(c)
 	name := asciiLower(dequote(c.Name))
 	if r.inValues && isAggregateName(name, len(c.Args)) {
 		// Of several rows with a value that is not constant, SQLite makes a select of each, which gives
@@ -3234,6 +3242,7 @@ func isAggregateName(name string, args int) bool {
 // aggregate recognizes count(*) or one argument in parentheses, that of count with or without DISTINCT. Each call adds one
 // level to the height of its argument and counts toward [maxParentheses].
 func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expression, int) {
+	r.noWindow(c)
 	lower := asciiLower(dequote(c.Name))
 	numeric := lower == "sum" || lower == "avg"
 	if !numeric && lower != "count" && lower != "min" && lower != "max" {
@@ -3519,10 +3528,12 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 			r.reject("WHERE deeper than SQLite's limit")
 		}
 	} else {
-		switch e.X.(type) {
+		switch x := e.X.(type) {
 		case *ast.InList, *ast.InSelect, *ast.InTable:
 			// IN as the operand of IS, as of any other operator.
 			r.reject("IN as an operand")
+		case *ast.FuncCall:
+			r.noWindow(x)
 		}
 		c.Column = r.conditionColumn(e.X, "value before IS")
 	}
@@ -3606,6 +3617,12 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 	ref, ok := rc.Expr.(*ast.ColumnRef)
 	if !ok || ref.Table.Present() {
 		if r.at() == rc.Bounds().Start {
+			if c, ok := rc.Expr.(*ast.FuncCall); ok && r.inner.Present() && callsWindow(c) {
+				if what := windowForm(c); what != "" {
+					r.reject(what)
+				}
+				r.reject("window function in a subquery; read the value in a statement of its own, and bind it")
+			}
 			if rc.Expr != nil && isDateOrTime(rc.Expr) {
 				r.timeResult(rc.Expr)
 			}
@@ -3627,7 +3644,7 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 // the names of a list of * alone or of columns alone without an alias, as [Select.Columns] holds
 // them, and any other list as [Select.Results] holds it, and the height of its deepest result column
 // as SQLite counts it.
-func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn, int) {
+func (r *recognizer) selectList(core *ast.SimpleSelect, exists bool) ([]Name, []ResultColumn, int) {
 	var results []ResultColumn
 	height := 1
 	hasAgg := false
@@ -3637,7 +3654,7 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 		if i > 0 {
 			r.take(core.Commas[i-1])
 		}
-		res, h := r.result(rc)
+		res, h := r.result(core, exists, rc)
 		aggPos, hasResAgg := firstAggregateOffset(res.Value.Expression)
 		colPos, forbidden := forbiddenBesideAggregate(res, rc.Bounds().Start)
 		if core.GroupBy != nil {
@@ -3701,6 +3718,9 @@ func forbiddenBesideAggregate(rc ResultColumn, start int) (int, string) {
 	}
 	if rc.Column != (Name{}) {
 		return rc.Column.Offset, "column beside an aggregate"
+	}
+	if rc.Value.Expression.Kind == ExprWindow {
+		return start, besideAggregate
 	}
 	if off, ok := bareColumnOffset(rc.Value.Expression); ok {
 		return off, "column beside an aggregate"
@@ -3769,7 +3789,7 @@ func duplicateRandomAggregate(e Expression, seen *[]Expression) (int, bool) {
 // alias: AS and a bare name, or one in double quotes, that is not empty. SQLite takes an alias without
 // AS, and one in single quotes, brackets, or backticks, which the pass supports nowhere. It gives the
 // result column and its height as SQLite counts it: 1 for * and a column, and that of its value.
-func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
+func (r *recognizer) result(core *ast.SimpleSelect, exists bool, rc *ast.ResultColumn) (ResultColumn, int) {
 	if r.at() != rc.Bounds().Start {
 		// A token before the result column, such as DISTINCT, is next.
 		r.unexpected()
@@ -3804,7 +3824,9 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 		inResult := r.inResult
 		r.inResult = true
 		r.accept(rc)
-		if x, h, ok := r.conditionValue(rc.Expr); ok {
+		if c, ok := rc.Expr.(*ast.FuncCall); ok && callsWindow(c) {
+			res.Value = Term{Expression: r.window(core, exists, c), Span: spanOf(rc.Expr)}
+		} else if x, h, ok := r.conditionValue(rc.Expr); ok {
 			res.Value, height = Term{Expression: x, Span: spanOf(rc.Expr)}, h
 		} else if plainValue(rc.Expr) {
 			// SQLite reads a sign as an operator of its own, one deeper than its literal.

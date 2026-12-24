@@ -731,6 +731,8 @@ func canonicalExpression(e stmt.Expression) string {
 			return quote(e.Name.Value) + "(*)"
 		}
 		return quote(e.Name.Value) + "(" + aggregateArguments(e, canonicalExpression) + ")"
+	case stmt.ExprWindow:
+		return windowText(e, canonicalExpression)
 	case stmt.ExprCompare:
 		// The operands of a comparison bind more tightly than it, and are no comparison.
 		return canonicalExpression(e.Operands[0]) + " " + e.Operator.String() + " " + canonicalExpression(e.Operands[1])
@@ -757,6 +759,28 @@ func canonicalExpression(e stmt.Expression) string {
 		panic("canonicalExpression of EXISTS, whose subquery resultTerm writes")
 	}
 	return group(e.Operands[0], true) + " " + e.Kind.String() + " " + group(e.Operands[1], false)
+}
+
+// windowText of a function over a window e, with each term as text gives it.
+func windowText(e stmt.Expression, text func(stmt.Expression) string) string {
+	if e.Window.Function == stmt.WindowCount {
+		return "count(*) over ()"
+	}
+	var partition, order []string
+	for _, x := range e.PartitionBy() {
+		partition = append(partition, text(x))
+	}
+	for i, x := range e.OrderBy() {
+		order = append(order, text(x))
+		if e.Window.Descending[i] {
+			order[i] += " desc"
+		}
+	}
+	b := "row_number() over ("
+	if partition != nil {
+		b += "partition by " + strings.Join(partition, ", ") + " "
+	}
+	return b + "order by " + strings.Join(order, ", ") + ")"
 }
 
 // choiceText of a call, a CASE, or AND e, with each operand as text gives it.
@@ -819,6 +843,8 @@ func parenthesized(e stmt.Expression) string {
 			return quote(e.Name.Value) + "(*)"
 		}
 		return quote(e.Name.Value) + "(" + aggregateArguments(e, parenthesized) + ")"
+	case stmt.ExprWindow:
+		return windowText(e, parenthesized)
 	case stmt.ExprNegate:
 		return "(-" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCall, stmt.ExprCase, stmt.ExprMatch:
@@ -5338,6 +5364,72 @@ func sameType(typ stmt.Type, v stmt.Value) bool {
 	return false
 }
 
+// checkWindow checks a function over a window e, as [checkExpression] does: the text of its span is the
+// call and the clauses of its window around its terms, with only spaces, comments, and parentheses
+// between the tokens. It gives the names of its columns.
+func checkWindow(t testing.TB, src string, end, parameters *int, e stmt.Expression) []stmt.Name {
+	t.Helper()
+	sp, w := e.Span, e.Window
+	if e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 || w.Partitions > len(e.Operands) || len(e.OrderBy()) != len(w.Descending) {
+		t.Fatalf("%q: the window function %+v", src, e)
+	}
+	// between gives the texts of the tokens of src from start to end.
+	between := func(start, end int) string {
+		var texts []string
+		for _, tk := range token.Tokens(src[start:end]) {
+			if tk.Kind != token.Space && tk.Kind != token.Comment {
+				texts = append(texts, strings.ToLower(tk.Text(src[start:end])))
+			}
+		}
+		return strings.Join(texts, " ")
+	}
+	if w.Function == stmt.WindowCount {
+		if text := strings.Replace(between(sp.Start, sp.End), `"count"`, "count", 1); text != "count ( * ) over ( )" || e.Operands != nil {
+			t.Fatalf("%q: the window function %q with %v terms", src, text, len(e.Operands))
+		}
+		*end = sp.End
+		return nil
+	}
+	if w.Function != stmt.WindowRowNumber || len(w.Descending) == 0 {
+		t.Fatalf("%q: the window function %+v", src, e)
+	}
+	var names []stmt.Name
+	*end = sp.Start
+	var before string
+	for _, x := range e.Operands {
+		before += " " + between(*end, x.Span.Start)
+		names = append(names, checkExpression(t, src, sp, end, parameters, x)...)
+		if !x.HasColumn() || x.Random() || x.HasAggregate() {
+			t.Fatalf("%q: the term %+v of a window", src, x)
+		}
+		before += " ?"
+	}
+	before += " " + between(*end, sp.End)
+	// Parentheses around an operator are in no span, so they are left out on both sides.
+	want := "row_number over"
+	for i := range e.Operands {
+		switch {
+		case i == w.Partitions && i > 0:
+			want += " order by ?"
+		case i == 0 && w.Partitions > 0:
+			want += " partition by ?"
+		case i == 0:
+			want += " order by ?"
+		default:
+			want += " , ?"
+		}
+		if i >= w.Partitions && w.Descending[i-w.Partitions] {
+			want += " desc"
+		}
+	}
+	got := strings.Join(strings.Fields(strings.NewReplacer(" asc", "", "(", "", ")", "", `"row_number"`, "row_number").Replace(before)), " ")
+	if got != want {
+		t.Fatalf("%q: the window function %q, not %q", src, got, want)
+	}
+	*end = sp.End
+	return names
+}
+
 // checkExpression e of a statement of src in the bounds b, after the end of what comes before it and
 // after as many parameters: its span is after end and in b, its operands come in the order of the
 // text inside its span, with only parentheses, spaces, and comments around them and its operator
@@ -5354,6 +5446,9 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	}
 	if e.Kind != stmt.ExprAggregate && (e.Aggregate != 0 || e.Name != (stmt.Name{})) {
 		t.Fatalf("%q: the expression %v with the aggregate %v %+v", src, e.Kind, e.Aggregate, e.Name)
+	}
+	if e.Kind != stmt.ExprWindow && (e.Window.Function != 0 || e.Window.Partitions != 0 || e.Window.Descending != nil) {
+		t.Fatalf("%q: the expression %v with the window %+v", src, e.Kind, e.Window)
 	}
 	if e.Kind != stmt.ExprCompare && e.Kind != stmt.ExprIsNull && e.Kind != stmt.ExprIn && e.Operator != 0 || e.Subquery != 0 {
 		t.Fatalf("%q: the expression %v with the operator %v and the subquery %v", src, e.Kind, e.Operator, e.Subquery)
@@ -5547,6 +5642,8 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 		*end = sp.Start
 		names = checkExpression(t, src, sp, end, parameters, x)
 		checkPlace(t, src, e.Kind, e.Function, x)
+	case stmt.ExprWindow:
+		names = checkWindow(t, src, end, parameters, e)
 	case stmt.ExprAggregate:
 		if e.Aggregate.String() == "" || e.Name.Offset != sp.Start || src[sp.Start:sp.Start+len(e.Name.Raw)] != e.Name.Raw ||
 			e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 {
@@ -6199,10 +6296,10 @@ func TestExpressionKind_String(t *testing.T) {
 		var got []string
 		for _, k := range []stmt.ExpressionKind{0, stmt.ExprValue, stmt.ExprParameter, stmt.ExprColumn, stmt.ExprNegate, stmt.ExprAdd,
 			stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat, stmt.ExprCall, stmt.ExprExcluded, stmt.ExprCompare,
-			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAggregate, stmt.ExprOr, stmt.ExprAnd, stmt.ExprCase, stmt.ExprMatch, stmt.ExprMatch + 1} {
+			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAggregate, stmt.ExprOr, stmt.ExprAnd, stmt.ExprCase, stmt.ExprMatch, stmt.ExprWindow, stmt.ExprWindow + 1} {
 			got = append(got, k.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", "aggregate", "OR", "AND", "CASE", "CASE", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", "aggregate", "OR", "AND", "CASE", "CASE", "window function", ""}), fmt.Sprint(got))
 		is.True(t, !stmt.Expression{}.Present())
 	})
 }

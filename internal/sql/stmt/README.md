@@ -1692,6 +1692,32 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `aggregate without FROM` | A select without FROM has an aggregate in its select list, as in `select count(*)` or `select min(1)`. The offset is the end of the statement or its semicolon. |
 | `ORDER BY with an aggregate` | An aggregate select without GROUP BY orders by a name other than an aggregate alias. The offset is that of ORDER. |
 | `LIMIT with an aggregate` | An aggregate select without GROUP BY has a LIMIT clause. The offset is that of LIMIT. |
+| `window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application` | The call is one of `rank`, `dense_rank`, `percent_rank`, `cume_dist`, `ntile`, `lag`, `lead`, `first_value`, `last_value`, and `nth_value`, or an aggregate over a window with ORDER BY or a frame, or an aggregate other than count, min, max, sum, and avg over any window. The offset is that of the name of the function, as in the rows below that say nothing else. |
+| `aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY` | An aggregate stands over a window without ORDER BY and without a frame, and is not `count(*) over ()`, as `count(*) over (partition by a)` and `sum(a) over ()`. |
+| `FILTER beside OVER; write the condition in the WHERE of a statement of its own` | A call over a window has a FILTER. SQLite refuses it for row_number. |
+| `named window; write its PARTITION BY and ORDER BY in the parentheses of OVER` | OVER names a window, as in `over w` and `over (w order by a)`. |
+| `WINDOW clause; leave it out, and write the window in the parentheses of OVER` | The select has a WINDOW clause, and no OVER before it names a window. The offset is that of WINDOW. |
+| `OVER after a function that is no window function; leave out OVER` | The call is one of a function that SQLite takes no OVER after, as in `lower(a) over ()`, for which it gives `lower() may not be used as a window function`. |
+| `row_number without OVER; write row_number() over (order by ...), with the columns of the primary key as the last terms` | The call has no OVER. SQLite gives `misuse of window function row_number()`. |
+| `row_number without ORDER BY in its window; add an ORDER BY with the columns of the primary key` | SQLite numbers the rows as its plan visits them then. |
+| `window frame of row_number; leave it out, since it decides nothing` | The window has a frame, as ROWS or RANGE, which SQLite does not read for row_number. |
+| `* in row_number; write row_number()` | The parentheses hold a `*`, which SQLite takes. |
+| `constant in a window; leave it out, since it orders and separates no rows` | A term of PARTITION BY or ORDER BY has no column. SQLite reads an integer there as a constant, and not as the position of a result column. The offset is that of the term. |
+| `randomblob in a window; select the value as a column, and number the rows in the application` | A term of PARTITION BY or ORDER BY calls randomblob. The offset is that of the term. |
+| `NULLS FIRST or NULLS LAST in a window; put a term before this one, IS NULL of it for NULLS LAST and IS NOT NULL for NULLS FIRST` | A term of the window's ORDER BY says where its NULLs go. The offset is that of NULLS. |
+| `window function in an expression; select it as a column of its own, and compute with it in the application` | The call is an operand or an argument in the select list. |
+| `window function outside the select list; select it as a column of its own, and filter or compute with it in the application` | The call stands in a condition, in GROUP BY, HAVING, SET, or VALUES, in the argument of an aggregate, or in a window. SQLite gives `misuse of window function row_number()`. |
+| `window function in ORDER BY; select it with an alias, and order by the alias` | The call is a term of ORDER BY. |
+| `ORDER BY the alias of count(*) over (); leave it out, since every row has the same count` | The offset is that of the alias. |
+| `window function beside an aggregate without GROUP BY; leave it out, since there is one row` | The select list has both, or a term of the window has an aggregate. |
+| `row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application` | |
+| `DISTINCT with count(*) over (); leave out the count, and select count(*) in a statement of its own, in the same transaction` | The offset, as in the three rows below, is that of the DISTINCT. SQLite counts the rows before DISTINCT drops any. |
+| `DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number` | The window has no PARTITION BY. |
+| `DISTINCT with row_number; leave out DISTINCT, and drop the duplicates in the application` | The window has a PARTITION BY, and the select no LIMIT. |
+| `DISTINCT with row_number; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The window has a PARTITION BY, and the select a LIMIT. |
+| `window function without FROM; write 1 in place of it` | |
+| `window function in a subquery; read the value in a statement of its own, and bind it` | |
+| `window function in the list of EXISTS; write 1 in place of it, since the list is not computed` | |
 | `* beside an aggregate` | `*` and an aggregate are in the same select list, as in `select count(*), * from t` or `select *, min(a) from t`. The offset is that of the later of the two. |
 | `* with GROUP BY` | A grouped select lists `t.*`, or `*` and another result column, as in `select *, g from t group by g`. The offset is that of the first `*`. |
 | `column beside an aggregate` | A bare column outside every aggregate and an aggregate are in the same select list, as in `select count(*), v from t`, `select v, count(*) from t`, or `select min(a) + b from t`. The offset is that of the later of the two. |

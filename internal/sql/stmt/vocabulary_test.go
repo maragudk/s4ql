@@ -84,7 +84,9 @@ var allowed = map[string]bool{
 
 	"Paren": true, "Paren.LParen": true, "Paren.X": true, "Paren.RParen": true,
 
-	"FuncCall": true, "FuncCall.Name": true, "FuncCall.LParen": true, "FuncCall.Distinct": true, "FuncCall.Star": true, "FuncCall.Args": true, "FuncCall.Commas": true, "FuncCall.RParen": true,
+	"FuncCall": true, "FuncCall.Name": true, "FuncCall.LParen": true, "FuncCall.Distinct": true, "FuncCall.Star": true, "FuncCall.Args": true, "FuncCall.Commas": true, "FuncCall.RParen": true, "FuncCall.Over": true,
+	"Over": true, "Over.Over": true, "Over.LParen": true, "Over.Window": true, "Over.RParen": true,
+	"Window": true, "Window.Partition": true, "Window.PartitionBy": true, "Window.PartitionExprs": true, "Window.PartitionCommas": true, "Window.OrderBy": true,
 
 	"Case": true, "Case.Case": true, "Case.Operand": true, "Case.Whens": true, "Case.Else": true, "Case.ElseX": true, "Case.End": true,
 	"When": true, "When.When": true, "When.Condition": true, "When.Then": true, "When.Result": true,
