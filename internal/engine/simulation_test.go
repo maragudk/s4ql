@@ -6983,14 +6983,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of IN of a subquery, on the profile that has one in most statements.
 		{"inNullForgotten", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with rows too many"), setDrift)},
 		{"inNullFound", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with rows too many"), setDrift)},
-		{"inEmptyNull", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setAccess, setDrift)},
+		// In the hammer environment, as for turnMixed, and so are inKept and inLimitDropped: in the default one
+		// without crashes, as under the address sanitizer, 7, 10, and 7 of 300 seeds find them by their own
+		// violation, of inLimitDropped none in the first 100, and in this one 42, 95, and 47.
+		{"inEmptyNull", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setAccess, setDrift)},
 		{"inOwnChanges", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(changed, setDrift, []string{"the replay of the log holds"})},
 		{"inUncharged", defaultWorkload, "default", stmttest.InSubquery, []string{spool, spooled}},
 		{"inDuplicates", defaultWorkload, "default", stmttest.InSubquery, setFinds("with rows too many", "with other rows", "with other rows before its error")},
 		{"inValueOrder", defaultWorkload, "default", stmttest.InSubquery, setFinds("with its rows in another order", "with other rows", "with rows too many", "with other rows before its error", "with another error")},
 		{"inFirstColumn", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with another error"), "the engine does not give the error of SQLite, 1/1: sub-select returns ", `the engine refuses the join with "join without a lookup on `, `the engine refuses the join with "left join without a lookup on `)},
-		{"inKept", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setAccess, setDrift)},
-		{"inLimitDropped", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setAccess, setDrift)},
+		{"inKept", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setAccess, setDrift)},
+		{"inLimitDropped", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setAccess, setDrift)},
 		{"inErrorLost", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with another error"), setDrift)},
 		{"inHavingEarly", defaultWorkload, "default", stmttest.InSubquery, append([]string{"select of one table with aggregates with another error: the engine gives"}, setFinds("with another error", "with other rows before its error")...)},
 		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes

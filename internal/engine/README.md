@@ -1868,14 +1868,14 @@ The layers:
    | `valueSetKept` | The values that a set drops at the end of a group still count against `SpoolLimit`. | Hammer, `countdistinct` |
    | `inNullForgotten` | A NOT IN whose subquery gave a NULL is true for a value that is not among the others. | Default, `insubquery` |
    | `inNullFound` | A NULL on the left equals a NULL of the subquery. | Default, `insubquery` |
-   | `inEmptyNull` | NULL NOT IN of a subquery without a row is NULL, not true. | Default, `insubquery` |
+   | `inEmptyNull` | NULL NOT IN of a subquery without a row is NULL, not true. | Hammer, `insubquery` |
    | `inOwnChanges` | An update or a delete reads its subqueries again after each row that it changes. | Hammer, `insubquery` |
    | `inUncharged` | The values do not count against `SpoolLimit`. | Default, `insubquery` |
    | `inDuplicates` | A row comes once for each time that the subquery gives its value, as a join gives it. | Default, `insubquery` |
    | `inValueOrder` | The rows of one table come in the order in which the subquery gives their values, as a lookup of each value gives them. | Default, `insubquery` |
    | `inFirstColumn` | A subquery of several columns gives its first, without an error. | Default, `insubquery` |
-   | `inKept` | A statement whose plan prints as that of an earlier one keeps the values of that run. | Default, `insubquery` |
-   | `inLimitDropped` | The subquery loses its ORDER BY and LIMIT. | Default, `insubquery` |
+   | `inKept` | A statement whose plan prints as that of an earlier one keeps the values of that run. | Hammer, `insubquery` |
+   | `inLimitDropped` | The subquery loses its ORDER BY and LIMIT. | Hammer, `insubquery` |
    | `inErrorLost` | The values end at a row that fails, and its error is lost. | Default, `insubquery` |
    | `inHavingEarly` | A condition of HAVING on grouping columns with a subquery tests the rows, and not the groups. | Default, `insubquery` |
    | `timePerExpression` | Each expression that reads the time reads the clock. | Default, `time` |
