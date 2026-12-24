@@ -54,7 +54,6 @@ mixed	226	75	reached: read both ways
 mixed	58	19	reached: read both ways in a read-only transaction
 mixed	3	1	reached: roll back of a transaction whose update or delete changed rows
 mixed	5	1	reached: roll back of a transaction with a create index or a drop index
-mixed	3	1	reached: rows: fails before its rows: no such table
 mixed	70	23	reached: select read by the access that the model chooses
 mixed	4	1	reached: select with a subquery ok in a write transaction
 mixed	7	2	reached: select with a value on the left ok, no row found in a write transaction
@@ -236,9 +235,6 @@ arguments	3	1	reached: drop table if exists attempt to write a readonly database
 arguments	3	1	reached: drop table if exists did its work in a write transaction
 arguments	186	62	reached: read both ways
 arguments	39	13	reached: read both ways in a read-only transaction
-arguments	6	2	reached: rows: fails before its rows: has no column named
-arguments	3	1	reached: rows: fails before its rows: no such table
-arguments	5	1	reached: rows: fails before its rows: not supported
 arguments	84	28	reached: select read by the access that the model chooses
 arguments	6	2	reached: select without ORDER BY whose rows came in the order of the key of its access
 arguments	3	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
@@ -504,9 +500,6 @@ several	16	5	reached: roll back of a transaction whose statement with RETURNING 
 several	16	5	reached: roll back of a transaction whose update or delete changed rows
 several	16	5	reached: roll back of a transaction with a create index or a drop index
 several	9	3	reached: roll back of a transaction with an evaluation error
-several	4	1	reached: rows: fails before its rows: has no column named
-several	3	1	reached: rows: fails before its rows: no such table
-several	3	1	reached: rows: insert in a write transaction: has no column named
 several	174	58	reached: select read by the access that the model chooses
 several	40	13	reached: select with arithmetic read by the access that the model chooses
 several	37	12	reached: select without ORDER BY whose rows came in the order of the key of its access
@@ -525,22 +518,22 @@ several	37	12	reached: several statements: a text of 5 statements that ran to it
 several	110	36	reached: several statements: commit of a read-only transaction in which a text failed
 several	151	50	reached: several statements: commit of a write transaction in which a text failed
 several	34	11	reached: several statements: fewer arguments than parameters
-several	129	43	reached: several statements: more arguments than parameters
+several	128	42	reached: several statements: more arguments than parameters
 several	109	36	reached: several statements: one commit of a text outside a transaction
 several	77	25	reached: several statements: refused for a space that mattn trims
 several	54	18	reached: several statements: roll back of a read-only transaction in which a text failed
 several	75	25	reached: several statements: roll back of a write transaction in which a text failed
 several	62	20	reached: several statements: stopped after a statement ran, in a read-only transaction
 several	231	77	reached: several statements: stopped after a statement ran, in a write transaction
-several	154	51	reached: several statements: stopped at a middle statement: SQLite's error
+several	149	49	reached: several statements: stopped at a middle statement: SQLite's error
 several	55	18	reached: several statements: stopped at a middle statement: a constraint
 several	14	4	reached: several statements: stopped at a middle statement: an evaluation error
-several	91	30	reached: several statements: stopped at a middle statement: not supported
+several	96	32	reached: several statements: stopped at a middle statement: not supported
 several	7	2	reached: several statements: stopped at a middle statement: too few arguments
-several	692	230	reached: several statements: stopped at the first statement: SQLite's error
+several	690	230	reached: several statements: stopped at the first statement: SQLite's error
 several	81	27	reached: several statements: stopped at the first statement: a constraint
 several	27	9	reached: several statements: stopped at the first statement: an evaluation error
-several	212	70	reached: several statements: stopped at the first statement: not supported
+several	215	71	reached: several statements: stopped at the first statement: not supported
 several	19	6	reached: several statements: stopped at the first statement: too few arguments
 several	70	23	reached: several statements: stopped at the last statement: SQLite's error
 several	25	8	reached: several statements: stopped at the last statement: a constraint
