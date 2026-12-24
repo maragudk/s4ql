@@ -7521,3 +7521,340 @@ countdistinct	10	3	write transaction: reached: several statements: ok
 countdistinct	123	41	write transaction: rows left open
 countdistinct	75	25	write transaction: select ok with rows after a write of the transaction
 countdistinct	61	20	write transaction: select while rows are open
+keys	431	143	begin ok
+keys	4	1	beside a write transaction: select ok with rows
+keys	339	113	call begin
+keys	18	6	call begin in a transaction
+keys	14	4	call begin read-only in a transaction
+keys	2819	939	call exec
+keys	297	99	call exec with arguments
+keys	1235	411	call prepare, exec
+keys	634	211	call prepare, exec several times
+keys	61	20	call prepare, exec several times with arguments
+keys	127	42	call prepare, exec with arguments
+keys	273	91	call prepare, query
+keys	118	39	call prepare, query with arguments
+keys	536	178	call query
+keys	296	98	call query row
+keys	122	40	call query row with arguments
+keys	230	76	call query with arguments
+keys	15	5	createindex attempt to write a readonly database
+keys	21	7	createindex no such table
+keys	168	56	createindex ok
+keys	583	194	createtable ok
+keys	15	5	dropindex ok
+keys	71	23	droptable ok
+keys	252	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+keys	15	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+keys	28	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+keys	11	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+keys	71	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+keys	19	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+keys	62	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+keys	533	177	insert no such table
+keys	3526	1175	insert ok
+keys	28	9	insert with a parameter UNIQUE constraint failed
+keys	50	16	insert with a parameter no such table
+keys	238	79	insert with a parameter ok
+keys	67	22	other not supported
+keys	34	11	reached: NULL argument into a column that takes NULL ok
+keys	8	2	reached: NULL argument into the key NOT NULL constraint failed
+keys	110	36	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+keys	1441	480	reached: NULL literal into a column that takes NULL ok
+keys	11	3	reached: NULL literal into the key NOT NULL constraint failed
+keys	4	1	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+keys	4	1	reached: SET of the key NOT NULL constraint failed
+keys	43	14	reached: SET of the key UNIQUE constraint failed
+keys	30	10	reached: SET of the key ok, rows changed
+keys	10	3	reached: SET with literal null ok, rows changed
+keys	7	2	reached: argument NULL as *[]uint8
+keys	8	2	reached: argument NULL as *float64
+keys	3	1	reached: argument NULL as *int64
+keys	13	4	reached: argument NULL as *sql.NullString
+keys	9	3	reached: argument NULL as *string
+keys	11	3	reached: argument NULL as sql.NullFloat64
+keys	5	1	reached: argument NULL as sql.NullInt64
+keys	10	3	reached: argument NULL as sql.NullString
+keys	11	3	reached: argument NULL as sql.Null[[]uint8]
+keys	24	8	reached: argument empty string
+keys	288	96	reached: argument int64
+keys	12	4	reached: argument nil
+keys	173	57	reached: argument string
+keys	11	3	reached: countdistinct: NULL that does not count
+keys	49	16	reached: countdistinct: count(distinct x) over a table
+keys	22	7	reached: countdistinct: count(distinct x) over a table: duplicate dropped
+keys	15	5	reached: countdistinct: duplicate apart from its like
+keys	5	1	reached: countdistinct: first row of a count(distinct x)
+keys	14	4	reached: create index if not exists attempt to write a readonly database
+keys	139	46	reached: create index if not exists did its work
+keys	15	5	reached: create index if not exists no such table
+keys	16	5	reached: create table if not exists attempt to write a readonly database
+keys	453	151	reached: create table if not exists did its work
+keys	8	2	reached: delete with RETURNING * ok
+keys	8	2	reached: delete with RETURNING that gives no row
+keys	5	1	reached: delete with RETURNING that gives several rows
+keys	3	1	reached: delete with RETURNING through prepare, query ok
+keys	9	3	reached: delete with RETURNING through query ok
+keys	3	1	reached: delete with RETURNING through query, rows left open ok
+keys	8	2	reached: delete with WHERE attempt to write a readonly database
+keys	68	22	reached: delete with WHERE ok, no row found
+keys	41	13	reached: delete with WHERE ok, rows changed
+keys	71	23	reached: distinct: DISTINCT over a table
+keys	17	5	reached: distinct: DISTINCT over a table: duplicates dropped
+keys	6	2	reached: distinct: LIMIT 0
+keys	4	1	reached: distinct: delivered order
+keys	3	1	reached: distinct: duplicate apart from its first row
+keys	3	1	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
+keys	14	4	reached: distinct: duplicate next to its first row
+keys	25	8	reached: distinct: first row of a DISTINCT
+keys	20	6	reached: distinct: rows that differ in the last column alone
+keys	8	2	reached: distinct: sorted order
+keys	3	1	reached: distinct: sorted order with LIMIT
+keys	6	2	reached: drop index if exists did its work
+keys	4	1	reached: drop index if exists did nothing: no index of the name exists
+keys	49	16	reached: drop table if exists did its work
+keys	10	3	reached: drop table if exists did nothing: no table of the name exists
+keys	7	2	reached: insert into INT UNIQUE constraint failed
+keys	234	78	reached: insert into INT attempt to write a readonly database
+keys	2925	975	reached: insert into INT ok
+keys	107	35	reached: insert into TEXT attempt to write a readonly database
+keys	732	244	reached: insert into TEXT ok
+keys	3	1	reached: insert that leaves out a column that takes NULL ok
+keys	18	6	reached: insert with NULL in the key: NOT NULL constraint failed
+keys	15	5	reached: insert with RETURNING * ok
+keys	11	3	reached: insert with RETURNING through prepare, query ok
+keys	16	5	reached: insert with RETURNING through query ok
+keys	7	2	reached: insert with RETURNING through query row ok
+keys	3	1	reached: insert with RETURNING through query, rows left open ok
+keys	4	1	reached: insert with a column without a value: NOT NULL constraint failed
+keys	5	1	reached: insert with a list UNIQUE constraint failed
+keys	12	4	reached: insert with a list attempt to write a readonly database
+keys	77	25	reached: insert with a list ok
+keys	4	1	reached: insert without a list UNIQUE constraint failed
+keys	329	109	reached: insert without a list attempt to write a readonly database
+keys	3580	1193	reached: insert without a list ok
+keys	5	1	reached: keys: advice followed: create an index
+keys	11	3	reached: keys: advice followed: write the tables in the other order
+keys	130	43	reached: keys: first row of a join
+keys	8	2	reached: keys: groups that a key gives
+keys	7	2	reached: keys: groups that are sorted
+keys	14	4	reached: keys: inner join in delivered order
+keys	23	7	reached: keys: inner join in sorted order
+keys	22	7	reached: keys: inner join that looks up by 1 of 2 columns of the key
+keys	19	6	reached: keys: inner join that looks up by 1 of 2 columns of the key and a range
+keys	9	3	reached: keys: inner join that looks up by 1 of 3 columns of the key
+keys	6	2	reached: keys: inner join that looks up by 1 of 3 columns of the key and a range
+keys	9	3	reached: keys: inner join that looks up by 2 of 3 columns of the key
+keys	5	1	reached: keys: inner join that looks up by 2 of 3 columns of the key and a range
+keys	30	10	reached: keys: inner join that looks up by a key of one column
+keys	5	1	reached: keys: inner join that looks up by an index
+keys	52	17	reached: keys: inner join that looks up by every column of the key
+keys	27	9	reached: keys: inner join with GROUP BY
+keys	19	6	reached: keys: inner join with an aggregate
+keys	25	8	reached: keys: inner join with rows
+keys	44	14	reached: keys: inner join without a row
+keys	9	3	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key
+keys	7	2	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+keys	4	1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key
+keys	4	1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+keys	4	1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
+keys	4	1	reached: keys: inner join: several matches of one row by an index
+keys	5	1	reached: keys: join of 3 tables in delivered order
+keys	4	1	reached: keys: join of 3 tables in delivered order backward
+keys	5	1	reached: keys: join of 3 tables in sorted order
+keys	6	2	reached: keys: join of 3 tables that is empty before it reads
+keys	24	8	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key
+keys	32	10	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+keys	10	3	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key
+keys	3	1	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+keys	4	1	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key
+keys	7	2	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+keys	16	5	reached: keys: join of 3 tables that looks up by a key of one column
+keys	50	16	reached: keys: join of 3 tables that looks up by every column of the key
+keys	6	2	reached: keys: join of 3 tables with GROUP BY
+keys	9	3	reached: keys: join of 3 tables with an aggregate
+keys	11	3	reached: keys: join of 3 tables with rows
+keys	30	10	reached: keys: join of 3 tables without a row
+keys	30	10	reached: keys: join of 3 tables: earlier rows without a match
+keys	10	3	reached: keys: left join in delivered order
+keys	10	3	reached: keys: left join in sorted order
+keys	4	1	reached: keys: left join in sorted order with LIMIT
+keys	12	4	reached: keys: left join that looks up by 1 of 2 columns of the key
+keys	12	4	reached: keys: left join that looks up by 1 of 2 columns of the key and a range
+keys	4	1	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
+keys	3	1	reached: keys: left join that looks up by 2 of 3 columns of the key
+keys	3	1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
+keys	16	5	reached: keys: left join that looks up by a key of one column
+keys	15	5	reached: keys: left join that looks up by every column of the key
+keys	9	3	reached: keys: left join with GROUP BY
+keys	16	5	reached: keys: left join with an aggregate
+keys	13	4	reached: keys: left join with rows
+keys	4	1	reached: keys: left join without a row
+keys	8	2	reached: keys: left join: several matches of one row by 1 of 2 columns of the key
+keys	34	11	reached: keys: left row without a match
+keys	19	6	reached: keys: refused by the rules: join without a lookup
+keys	9	3	reached: keys: refused: add the rest of the key to the ORDER BY
+keys	8	2	reached: keys: refused: create an index
+keys	9	3	reached: keys: refused: leave ASC out of a PRIMARY KEY
+keys	7	2	reached: keys: refused: leave DESC out of a PRIMARY KEY
+keys	18	6	reached: keys: refused: name a column of a PRIMARY KEY once
+keys	6	2	reached: keys: refused: order by the whole key
+keys	12	4	reached: keys: refused: write ON CONFLICT in the INSERT
+keys	16	5	reached: keys: refused: write one PRIMARY KEY
+keys	10	3	reached: keys: refused: write the tables in the other order
+keys	36	12	reached: keys: select by 1 of 2 columns of the key
+keys	14	4	reached: keys: select by 1 of 2 columns of the key and a range
+keys	27	9	reached: keys: select by 1 of 3 columns of the key
+keys	5	1	reached: keys: select by 1 of 3 columns of the key and a range
+keys	3	1	reached: keys: select by 2 of 3 columns of the key
+keys	7	2	reached: keys: select by a range of the first column of the key
+keys	7	2	reached: keys: select by an index
+keys	20	6	reached: keys: select by every column of the key
+keys	36	12	reached: keys: select by every row
+keys	3	1	reached: keys: select by no row
+keys	16	5	reached: keys: select in delivered order
+keys	15	5	reached: keys: select in delivered order backward
+keys	5	1	reached: keys: select in delivered order backward with LIMIT
+keys	7	2	reached: keys: select in sorted order
+keys	18	6	reached: keys: select that fails: s4ql: division by zero
+keys	4	1	reached: keys: select that is empty before it reads
+keys	28	9	reached: keys: select with GROUP BY
+keys	36	12	reached: keys: select with an aggregate
+keys	23	7	reached: keys: select with rows
+keys	9	3	reached: keys: select with rows before its error
+keys	15	5	reached: keys: select without a row
+keys	159	53	reached: listed: SQLite's error when it prepares the text
+keys	98	32	reached: listed: in a read-only transaction
+keys	177	59	reached: listed: in a write transaction
+keys	734	244	reached: literal empty text
+keys	8788	2929	reached: literal integer
+keys	1378	459	reached: literal null
+keys	3701	1233	reached: literal text
+keys	9	3	reached: rows: do nothing with RETURNING: fails
+keys	3	1	reached: rows: do nothing with RETURNING: ok
+keys	25	8	reached: rows: do nothing: fails
+keys	20	6	reached: rows: do nothing: ok
+keys	4	1	reached: rows: do update whose row meets an earlier one
+keys	7	2	reached: rows: do update with RETURNING: fails
+keys	5	1	reached: rows: do update with RETURNING: ok
+keys	32	10	reached: rows: do update: fails
+keys	60	20	reached: rows: do update: ok
+keys	8	2	reached: rows: fails on a later row: NOT NULL constraint failed
+keys	12	4	reached: rows: fails on a later row: UNIQUE constraint failed
+keys	9	3	reached: rows: fails on the first row: NOT NULL constraint failed
+keys	6	2	reached: rows: insert with RETURNING: fails
+keys	6	2	reached: rows: insert with RETURNING: ok
+keys	20	6	reached: rows: insert: NOT NULL constraint failed
+keys	20	6	reached: rows: insert: UNIQUE constraint failed
+keys	10	3	reached: rows: insert: attempt to write a readonly database
+keys	30	10	reached: rows: insert: fails
+keys	21	7	reached: rows: insert: no such table
+keys	120	40	reached: rows: insert: ok
+keys	42	14	reached: rows: through exec: fails
+keys	47	15	reached: rows: through exec: ok
+keys	5	1	reached: rows: through prepare outside, exec in the transaction: fails
+keys	19	6	reached: rows: through prepare, exec several times: fails
+keys	25	8	reached: rows: through prepare, exec several times: ok
+keys	21	7	reached: rows: through prepare, exec: fails
+keys	20	6	reached: rows: through prepare, exec: ok
+keys	3	1	reached: rows: through prepare, query: fails
+keys	4	1	reached: rows: through prepare, query: ok
+keys	3	1	reached: rows: through query row: fails
+keys	3	1	reached: rows: through query row: ok
+keys	4	1	reached: rows: through query, rows left open: fails
+keys	12	4	reached: rows: through query: fails
+keys	5	1	reached: rows: through query: ok
+keys	4	1	reached: several statements: 5 statements failed
+keys	35	11	reached: several statements: 5 statements ok
+keys	37	12	reached: several statements: createindex that ran
+keys	117	39	reached: several statements: createtable that ran
+keys	4	1	reached: several statements: failed
+keys	4	1	reached: several statements: failed after a statement ran: attempt to write a readonly database
+keys	910	303	reached: several statements: insert that ran
+keys	35	11	reached: several statements: ok
+keys	39	13	reached: several statements: statements that depend on each other first
+keys	366	122	reached: table read back after an update or a delete
+keys	16	5	reached: update with RETURNING * ok
+keys	14	4	reached: update with RETURNING that gives no row
+keys	4	1	reached: update with RETURNING that gives several rows
+keys	8	2	reached: update with RETURNING through prepare, query ok
+keys	16	5	reached: update with RETURNING through query ok
+keys	6	2	reached: update with RETURNING through query row ok
+keys	6	2	reached: update with RETURNING through query, rows left open ok
+keys	31	10	reached: update with WHERE attempt to write a readonly database
+keys	114	38	reached: update with WHERE ok, no row found
+keys	69	23	reached: update with WHERE ok, rows changed
+keys	20	6	reached: update without WHERE ok, rows changed
+keys	488	162	reached: upsert do nothing on a conflict ok
+keys	2284	761	reached: upsert do nothing without a conflict ok
+keys	4	1	reached: upsert do update on a conflict in a write transaction ok
+keys	13	4	reached: upsert do update on a conflict ok
+keys	4	1	reached: upsert do update with WHERE on a conflict ok
+keys	17	5	reached: upsert do update with WHERE without a conflict ok
+keys	20	6	reached: upsert do update without a conflict ok
+keys	268	89	reached: upsert in a read-only transaction attempt to write a readonly database
+keys	791	263	reached: upsert prepared and run again ok
+keys	26	8	reached: upsert that SQLite does not prepare ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+keys	14	4	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+keys	7	2	reached: upsert with RETURNING on a conflict ok
+keys	16	5	reached: upsert with RETURNING that gives a row
+keys	8	2	reached: value on the left of = attempt to write a readonly database
+keys	79	26	reached: value on the left of = finds no row
+keys	33	11	reached: value on the left of = finds rows
+keys	129	43	read-only transaction begin ok
+keys	35	11	read-only transaction commit ok on a pinned connection
+keys	51	17	read-only transaction commit ok through the pool
+keys	24	8	read-only transaction rollback ok on a pinned connection
+keys	19	6	read-only transaction rollback ok through the pool
+keys	60	20	read-only transaction: call prepare outside, exec in the transaction
+keys	24	8	read-only transaction: call prepare outside, query in the transaction
+keys	3	1	read-only transaction: call prepare, exec several times with arguments
+keys	16	5	read-only transaction: createtable attempt to write a readonly database
+keys	324	108	read-only transaction: insert attempt to write a readonly database
+keys	71	23	read-only transaction: insert no such table
+keys	27	9	read-only transaction: insert with a parameter attempt to write a readonly database
+keys	7	2	read-only transaction: insert with a parameter while rows are open
+keys	4	1	read-only transaction: reached: several statements: failed
+keys	29	9	read-only transaction: rows left open
+keys	36	12	read-only transaction: select ok with rows
+keys	27	9	select no rows
+keys	150	50	select no such table
+keys	571	190	select ok
+keys	361	120	select ok with rows
+keys	302	100	write transaction begin ok
+keys	32	10	write transaction commit ok after a create table
+keys	11	3	write transaction commit ok after a drop table
+keys	69	23	write transaction commit ok after a failed call
+keys	16	5	write transaction commit ok after a statement with RETURNING
+keys	113	37	write transaction commit ok after an insert
+keys	99	33	write transaction commit ok on a pinned connection
+keys	117	39	write transaction commit ok through the pool
+keys	15	5	write transaction commit ok while rows are open
+keys	11	3	write transaction rollback ok after a create table
+keys	3	1	write transaction rollback ok after a drop table
+keys	30	10	write transaction rollback ok after a failed call
+keys	5	1	write transaction rollback ok after a statement with RETURNING
+keys	50	16	write transaction rollback ok after an insert
+keys	46	15	write transaction rollback ok on a pinned connection
+keys	40	13	write transaction rollback ok through the pool
+keys	5	1	write transaction rollback ok while rows are open
+keys	56	18	write transaction: call exec with arguments
+keys	17	5	write transaction: call prepare outside, exec in the transaction with arguments
+keys	12	4	write transaction: call prepare outside, query in the transaction with arguments
+keys	13	4	write transaction: call prepare, exec several times with arguments
+keys	31	10	write transaction: call prepare, exec with arguments
+keys	12	4	write transaction: call prepare, query with arguments
+keys	22	7	write transaction: call query beside the transaction
+keys	17	5	write transaction: call query row with arguments
+keys	10	3	write transaction: call query with arguments
+keys	178	59	write transaction: call query, rows left open
+keys	63	21	write transaction: createtable ok
+keys	21	7	write transaction: droptable ok
+keys	112	37	write transaction: insert no such table
+keys	955	318	write transaction: insert ok
+keys	43	14	write transaction: insert with a parameter ok
+keys	6	2	write transaction: reached: several statements: ok
+keys	72	24	write transaction: rows left open
+keys	6	2	write transaction: rows of RETURNING left open
+keys	36	12	write transaction: select ok with rows after a write of the transaction
+keys	17	5	write transaction: select while rows are open
