@@ -540,7 +540,7 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	var def Default
 	switch x := d.X.(type) {
 	case *ast.Subquery:
-		r.subquery(x)
+		r.subquery(x, "expression deeper than SQLite's limit")
 		def.NotConstant = true
 	case *ast.Exists:
 		r.existsSubquery(x, "expression deeper than SQLite's limit")
@@ -1344,9 +1344,13 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	r.accept(core)
 	start := r.take(core.Select).Offset
-	if !r.inner.Present() {
-		r.qualified = core.From != nil
+	if r.inner.Present() {
+		// A name of the subquery can have that of its table before it, or that of a table of the statement.
+		qualified, hasQualifier := r.qualified, r.hasQualifier
+		r.hasQualifier = false
+		defer func() { r.qualified, r.hasQualifier = qualified, hasQualifier }()
 	}
+	r.qualified = core.From != nil || r.inner.Present()
 	var columns []Name
 	var results []ResultColumn
 	height := 1
@@ -1356,7 +1360,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	if r.inner.Present() {
 		// A subquery of several columns has a refusal of its own.
 		if exists || len(core.Columns) == 1 {
-			r.rejectJoinIn(core)
+			r.rejectJoinIn(core, exists)
 		}
 		// An inner SELECT has its own aggregate scope, but shares the statement's
 		// counts of parameters and aggregate calls.
@@ -1488,8 +1492,8 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		if !r.inBody {
 			s.Subqueries = r.subqueries
 		}
-		s.Qualified = r.hasQualifier
 	}
+	s.Qualified = r.hasQualifier
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	return s, height
 }
@@ -1659,7 +1663,7 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 		if u, ok := e.(*ast.Unary); ok && u.Op.Kind == token.Not {
 			switch {
 			case isExists(withoutParentheses(u.X)):
-				r.reject("NOT operator; select EXISTS (...) in a statement of its own first")
+				r.reject("NOT EXISTS in HAVING; " + groupsInFrom + "NOT EXISTS (...)")
 			case isCondition(u.X) && r.negatesKey(u.X):
 				// The opposite of a key is no key.
 				r.reject(notRefusal(u.X) + "; add the opposite of a key to GROUP BY")
@@ -1667,7 +1671,10 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 			r.reject(notRefusal(u.X))
 		}
 		if _, ok := e.(*ast.Exists); ok {
-			r.reject("HAVING other than a condition")
+			r.reject("EXISTS in HAVING; " + groupsInFrom + "EXISTS (...)")
+		}
+		if b, ok := e.(*ast.Binary); ok && comparisons[b.Op.Kind] != 0 && (isSubquery(b.X) || isSubquery(b.Y)) {
+			r.reject("subquery in HAVING; " + groupsInFrom + "x.v = (SELECT ...)")
 		}
 		c, height, ok := r.conditionValue(e)
 		if !ok {
@@ -1680,6 +1687,15 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 		return height
 	})
 	return conditions, height
+}
+
+// groupsInFrom is what to write in place of a subquery in HAVING.
+const groupsInFrom = "write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE "
+
+// isSubquery reports whether e is a scalar subquery, in parentheses of its own alone.
+func isSubquery(e ast.Expr) bool {
+	_, ok := e.(*ast.Subquery)
+	return ok
 }
 
 // checkGroupColumns checks references outside calls against GROUP BY and
@@ -1804,7 +1820,7 @@ func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int)
 		r.reject("subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments")
 	}
 	if r.inner.Present() {
-		r.reject("subquery in a subquery")
+		r.reject(nestedSubquery)
 	}
 	r.accept(e)
 	start := r.take(e.Exists).Offset
@@ -1823,25 +1839,30 @@ func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int)
 	return len(r.subqueries), Span{Start: start, End: e.RParen.End()}, height + 1
 }
 
-// subquery sq, the value of a comparison: SELECT and its clauses in parentheses, as
-// [recognizer.selectOf] reads them, in the WHERE of a statement and not in that of a subquery. It
+// nestedSubquery refuses a subquery of a subquery, with what to write instead.
+const nestedSubquery = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column of the SELECT around it, write that SELECT as x IN (SELECT ...) with a join of the two tables"
+
+// subquery sq, the value of a comparison, of a result column, or of an assignment: SELECT and its clauses
+// in parentheses, as [recognizer.selectOf] reads them, in a statement and not in a subquery. It
 // adds the select to the subqueries of the statement, and gives the term that names it, and its
-// height as SQLite counts it, one more than that of its select.
-func (r *recognizer) subquery(sq *ast.Subquery) (Term, int) {
+// height as SQLite counts it, one more than that of its select. deep names what is deeper than SQLite's
+// limit there.
+func (r *recognizer) subquery(sq *ast.Subquery, deep string) (Term, int) {
 	if r.inBody {
 		r.reject("subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments")
 	}
 	if r.inner.Present() {
-		r.reject("subquery in a subquery")
+		r.reject(nestedSubquery)
 	}
 	r.accept(sq)
 	start := r.take(sq.LParen).Offset
-	r.inner = sq.RParen
+	inResult := r.inResult
+	r.inner, r.inResult = sq.RParen, false
 	s, height := r.selectOf(sq.Select)
-	r.inner = ast.Token{}
+	r.inner, r.inResult = ast.Token{}, inResult
 	if height+1 > maxDepth && r.isNext(sq.RParen) {
 		// SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses.
-		r.reject("WHERE deeper than SQLite's limit")
+		r.reject(deep)
 	}
 	r.take(sq.RParen)
 	r.subqueries = append(r.subqueries, *s)
@@ -2038,7 +2059,10 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 		case *ast.ColumnRef:
 			r.reject("parentheses in ORDER BY; leave them out")
 		case *ast.Subquery, *ast.Exists:
-			r.reject("subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement")
+			if r.inner.Present() {
+				r.reject(nestedSubquery)
+			}
+			r.reject("subquery in ORDER BY; leave out the term, or, if the subquery names a column of the statement, select it with an alias, and order by the alias")
 		}
 		if advice == listedAdvice && namesAlias(s.Results, o.X) {
 			advice = "add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias"
@@ -2175,6 +2199,7 @@ func (r *recognizer) update(c *ast.Update) *Update {
 	s := &Update{Table: r.tableName(c.Table.Name)}
 	r.take(c.Set)
 	s.Set = r.assignments(c.Assignments, c.Commas, nil)
+	s.Subqueries = r.subqueries
 	if c.From != nil && len(c.From.Items) > 1 && r.isNext(c.From.From) {
 		r.reject("join in UPDATE")
 	}
@@ -2386,7 +2411,7 @@ func notRefusal(x ast.Expr) string {
 			return name + "; write the opposite of each condition, with OR for AND and AND for OR"
 		}
 	case *ast.Exists:
-		return name + "; write (SELECT count(*) FROM ... WHERE ...) = 0"
+		return name + "; select EXISTS (...), which is 0 where NOT EXISTS is 1, and test the value in the application"
 	case *ast.Unary:
 		switch {
 		case x.Op.Kind == token.Not && isCondition(x.X):
@@ -2457,6 +2482,9 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		return Condition{Operator: OpExists, Value: Term{Subquery: k, Span: span}}, height
 	case *ast.Unary:
 		if e.Op.Kind == token.Not {
+			if isExists(withoutParentheses(e.X)) && !r.doUpdate {
+				return r.notExists(e)
+			}
 			r.reject(notRefusal(e.X))
 		}
 	case *ast.ColumnRef:
@@ -2487,6 +2515,28 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		r.reject("WHERE deeper than SQLite's limit")
 	}
 	return conditionOf(op, left, right), height
+}
+
+// notExists u, NOT of an EXISTS that can stand in parentheses: the condition of the EXISTS with its Not
+// set, and its height as SQLite counts it, where NOT is an operator one deeper than its operand.
+func (r *recognizer) notExists(u *ast.Unary) (Condition, int) {
+	r.accept(u)
+	r.take(u.Op)
+	var c Condition
+	var height int
+	var read func(e ast.Expr)
+	read = func(e ast.Expr) {
+		if p, ok := e.(*ast.Paren); ok {
+			r.grouped(p, func() { read(p.X) })
+			return
+		}
+		c, height = r.condition(e)
+	}
+	read(u.X)
+	if c.Not = true; height+1 > maxDepth {
+		r.reject("WHERE deeper than SQLite's limit")
+	}
+	return c, height + 1
 }
 
 // conditionOf the operands left and right of a comparison by op, in the order of the text: it tests the
@@ -2752,7 +2802,7 @@ func (r *recognizer) operand(e ast.Expr) comparand {
 			// SQLite takes a subquery there, which can name the columns of both rows.
 			r.reject("subquery")
 		}
-		t, height := r.subquery(x)
+		t, height := r.subquery(x, "WHERE deeper than SQLite's limit")
 		return comparand{term: t, height: height}
 	case *ast.Unary:
 		if _, ok := x.X.(*ast.Subquery); ok && x.Op.Kind == token.Minus {
@@ -2806,6 +2856,16 @@ func (r *recognizer) setValue(e ast.Expr) Term {
 		return r.term(e)
 	}
 	switch e := e.(type) {
+	case *ast.Subquery:
+		if !r.inValues && !r.doUpdate {
+			const deep = "expression deeper than SQLite's limit"
+			t, height := r.subquery(e, deep)
+			if height+r.heights[t.Subquery-1] > maxDepth {
+				// SQLite counts both together when it resolves the names, as for a condition.
+				panic(stop{&NotSupportedError{What: deep, Offset: t.Span.Start}})
+			}
+			return t
+		}
 	case *ast.InSelect:
 		r.reject(r.setInValue())
 	case *ast.InList, *ast.InTable:
@@ -2968,6 +3028,9 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 	case *ast.Subquery:
 		if r.choosing > 0 {
 			r.noSubquery()
+		}
+		if advice := r.computedSubquery(); advice != "" {
+			r.reject(advice)
 		}
 	case *ast.Like:
 		// So is LIKE.
@@ -3599,7 +3662,25 @@ func (r *recognizer) noSubquery() {
 	case r.inReturning:
 		r.reject(subqueryInReturning)
 	}
+	if advice := r.computedSubquery(); advice != "" {
+		r.reject(advice)
+	}
 	r.reject("subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN")
+}
+
+// computedSubquery refuses a subquery whose value the statement computes with, with what to write instead, or
+// is "" where nothing that is said here holds.
+func (r *recognizer) computedSubquery() string {
+	if r.inSubquery() || r.inHaving || r.inReturning {
+		return ""
+	}
+	switch r.tree.Cmd.(type) {
+	case *ast.SelectCmd:
+		return "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x"
+	case *ast.Update, *ast.Delete:
+		return "subquery in an expression; compute the value in the list of the subquery, as in (SELECT coalesce(max(c), 0) + 1 FROM ...), where max(c) is the c of its only row"
+	}
+	return ""
 }
 
 // noSet refuses IN of a subquery or of a table where [recognizer.noSubquery] refuses a subquery. as is how
@@ -4139,7 +4220,7 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 		return before
 	}
 	ref, ok := rc.Expr.(*ast.ColumnRef)
-	if !ok || ref.Table.Present() {
+	if !ok {
 		if r.at() == rc.Bounds().Start {
 			if rc.Expr != nil && isDateOrTime(rc.Expr) {
 				r.timeResult(rc.Expr)
@@ -4154,7 +4235,7 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 	}
 	r.accept(rc)
 	r.accept(ref)
-	return append(before, r.name(ref.Column))
+	return append(before, r.reference(ref))
 }
 
 // selectList of a select, including an aggregate scalar subquery or EXISTS: one or more result
@@ -4354,7 +4435,16 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 				r.reject(subqueryInReturning)
 			}
 		}
-		if x, h, ok := r.conditionValue(rc.Expr); ok {
+		if sq, ok := rc.Expr.(*ast.Subquery); ok && !r.inReturning && !r.inner.Present() {
+			const deep = "expression deeper than SQLite's limit"
+			var t Term
+			t, height = r.subquery(sq, deep)
+			if height+r.heights[t.Subquery-1] > maxDepth {
+				// SQLite counts both together when it resolves the names, as for EXISTS.
+				panic(stop{&NotSupportedError{What: deep, Offset: t.Span.Start}})
+			}
+			res.Value = Term{Expression: Expression{Kind: ExprSubquery, Subquery: t.Subquery, Span: t.Span}, Span: t.Span}
+		} else if x, h, ok := r.conditionValue(rc.Expr); ok {
 			res.Value, height = Term{Expression: x, Span: spanOf(rc.Expr)}, h
 		} else if plainValue(rc.Expr) {
 			// SQLite reads a sign as an operator of its own, one deeper than its literal.

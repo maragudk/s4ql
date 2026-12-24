@@ -616,8 +616,9 @@ type Term struct {
 	Parameter int
 	// Subquery is the number of the scalar subquery that gives the value, from 1, in the Subqueries
 	// of the statement, or 0 if the value is a literal or a parameter. Only the value of a condition
-	// of the WHERE of a [Select], an [Update], or a [Delete] is one, never the value of a condition
-	// of a subquery itself. The value of a condition of [OpExists] names its subquery so too.
+	// of the WHERE of a [Select], an [Update], or a [Delete], and the value of an assignment of an
+	// [Update], is one, never the value of a condition of a subquery itself. The value of a condition of
+	// [OpExists] names its subquery so too. A result column has an [ExprSubquery].
 	Subquery int
 	// Expression that gives the value, or the zero Expression for a plain value; see
 	// [Expression.Present]. With one, Value is nil, Parameter 0, and Subquery 0. It is an operator or
@@ -631,15 +632,15 @@ type Term struct {
 }
 
 // parametersOf the term t of a statement whose subqueries are subqueries: 1 for a parameter, those of
-// its select for a subquery, those of its expression, those of the select of an [ExprExists], and 0
-// for a literal and for the zero Term.
+// its select for a subquery, those of its expression, those of the select of an [ExprExists] and of an
+// [ExprSubquery], and 0 for a literal and for the zero Term.
 func parametersOf(t Term, subqueries []Select) int {
 	switch {
 	case t.Parameter > 0:
 		return 1
 	case t.Subquery > 0:
 		return subqueries[t.Subquery-1].Parameters()
-	case t.Expression.Kind == ExprExists:
+	case t.Expression.Kind == ExprExists, t.Expression.Kind == ExprSubquery:
 		return subqueries[t.Expression.Subquery-1].Parameters()
 	}
 	return t.Expression.parameters()
@@ -707,8 +708,8 @@ type Expression struct {
 	// operand with the right one, of [ExprIsNull], [OpIsNull] or [OpIsNotNull], of [ExprIn],
 	// [OpIn] or [OpNotIn], and of [ExprLike], [OpLike] or [OpNotLike]. 0 for every other kind.
 	Operator Operator
-	// Subquery of [ExprExists], and of [ExprIn] of a subquery in a [Select.Having]: the number, from 1, of
-	// its select in the Subqueries of the statement. 0 for every other kind.
+	// Subquery of [ExprExists], of [ExprSubquery], and of [ExprIn] of a subquery in a [Select.Having]: the
+	// number, from 1, of its select in the Subqueries of the statement. 0 for every other kind.
 	Subquery int
 	// Operands of an operator or a call, in the order of the text: one for [ExprNegate] and
 	// [ExprIsNull], two, the left and the right, for [ExprAdd], [ExprSubtract], [ExprMultiply],
@@ -721,7 +722,7 @@ type Expression struct {
 	// and [FuncIf], a condition and its value for each WHEN, and then the value of ELSE if their number
 	// is odd; for [ExprMatch], the operand of CASE before these, with a value to compare it with in place
 	// of each condition. Nil for a literal, a parameter, a column, excluded.c, [ExprExists],
-	// [AggCountStar], and a call of a function of [Function.Current].
+	// [ExprSubquery], [AggCountStar], and a call of a function of [Function.Current].
 	Operands []Expression
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
 	// around the node itself and with those around its operands. That of a literal holds its sign.
@@ -792,11 +793,15 @@ const (
 	// first matches the pattern, 0 where it does not, and NULL where an operand is NULL; NOT LIKE gives 0
 	// for 1, 1 for 0, and NULL for NULL.
 	ExprLike
+	// ExprSubquery is a scalar subquery, its Subquery, as the whole Value of a [ResultColumn]: the value of
+	// its one column, or NULL where it gives no row.
+	ExprSubquery
 )
 
 // String of the kind: the operator as SQL writes it, such as + or - for both a negation and a
 // subtraction, or "value", "parameter", "column", "call", "excluded", "comparison", "IS NULL",
-// "EXISTS", "IN", "LIKE", "aggregate", "OR", "AND", or "CASE" for both forms of it, or "" for no kind.
+// "EXISTS", "IN", "LIKE", "aggregate", "OR", "AND", "CASE" for both forms of it, or "subquery", or "" for no
+// kind.
 func (k ExpressionKind) String() string {
 	switch k {
 	case ExprCase, ExprMatch:
@@ -817,6 +822,8 @@ func (k ExpressionKind) String() string {
 		return "IS NULL"
 	case ExprExists:
 		return "EXISTS"
+	case ExprSubquery:
+		return "subquery"
 	case ExprExcluded:
 		return "excluded"
 	case ExprConcat:
@@ -1261,16 +1268,15 @@ type Select struct {
 	// [Select.Limited].
 	Limit Term
 	// Subqueries holds the subqueries of the statement, in the order of the text, or nil if it has
-	// none: those of EXISTS in the select list, which an [ExprExists] names by its Subquery, and then
-	// the scalar subqueries and those of EXISTS of the WHERE clause, which the values of its conditions
+	// none: those of the select list, which an [ExprExists] or an [ExprSubquery] names by its Subquery, and
+	// then the scalar subqueries and those of EXISTS of the WHERE clause, which the values of its conditions
 	// name by their [Term.Subquery].
 	//
 	// The value of a condition whose Term.Subquery is k is the value that the k-th subquery gives:
 	// the value of its one column in the first row that it gives, or NULL if it gives no row. If it gives
-	// more than one row, the engine fails with engine.ErrSubqueryRows. SQLite
-	// computes it once, from the rows as they are before the statement changes any, also when the
-	// subquery reads the table that an update or a delete changes. A condition of [OpExists] holds
-	// where its subquery gives a row.
+	// more than one row, the engine fails with engine.ErrSubqueryRows. A condition of [OpExists] holds
+	// where its subquery gives a row. A subquery that names a column of the statement has a value for
+	// each row of it.
 	//
 	// A subquery is a Select of one table, with the WHERE, ORDER BY, and LIMIT of a select. A scalar
 	// subquery has one result column: an aggregate expression, the name of a column, or *,
@@ -1283,7 +1289,7 @@ type Select struct {
 	//
 	// Whether a name of a subquery is one of its own table, or one of the table of the statement,
 	// which SQLite takes it for when its own table does not have it, depends on the tables, so it is
-	// not decided here.
+	// not decided here. [Select.WithArguments] writes a parameter for each of the latter.
 	Subqueries []Select
 	// withError is what [Select.WithError] gives.
 	withError *sqlerr.Error
@@ -1323,8 +1329,8 @@ type ResultColumn struct {
 	// Value of a result column that is neither * nor a column alone: a literal, a parameter, or an
 	// expression, as the value of an assignment is, or a comparison, a test for NULL, IN or NOT IN of a
 	// list, LIKE or NOT LIKE, or EXISTS, as an [Expression] of [ExprCompare], [ExprIsNull], [ExprIn],
-	// [ExprLike], or [ExprExists];
-	// never a scalar subquery; or the zero Term. SQLite gives it no declared type.
+	// [ExprLike], or [ExprExists]; or a scalar subquery alone, as an [ExprSubquery]; or the zero Term.
+	// SQLite gives it no declared type, but to a scalar subquery that of its column.
 	Value Term
 	// Alias after AS, bare or in double quotes, and never empty, which SQLite names the result column
 	// by; or the zero Name. Two result columns may have one alias, and an alias may be the name of a
@@ -1421,6 +1427,9 @@ type Condition struct {
 	// Operator of the condition, as it compares Column with Value. When ValueFirst is set, the text
 	// writes [Operator.Swapped] of it.
 	Operator Operator
+	// Not reports whether the condition of [OpExists] is NOT EXISTS, which holds where the subquery gives
+	// no row. It is false for every other operator.
+	Not bool
 	// Value that the column is compared with, a literal or a parameter, as a value of an insert is,
 	// or a scalar subquery, or an expression, with a column or without one, on either side
 	// of the column. For [OpIn] and [OpNotIn] of a subquery it names the subquery. For [OpIsNull],
@@ -1548,8 +1557,8 @@ type Update struct {
 	// updates, with the values of the row after the update, or the zero Returning if the statement has
 	// none.
 	Returning Returning
-	// Subqueries holds the subqueries of the WHERE clause, scalar or of EXISTS, as for a [Select], or
-	// nil if it has none. Their parameters come after those of the assignments.
+	// Subqueries holds the scalar subqueries that are the whole value of an assignment, and then the
+	// subqueries of the WHERE clause, as for a [Select], or nil if it has none.
 	Subqueries []Select
 }
 
@@ -1558,7 +1567,8 @@ type Assignment struct {
 	// Column that gets the value.
 	Column Name
 	// Value of the column, a literal or a parameter, as a value of an insert is, or an
-	// expression, which may be a column alone and may name the columns of the row before the update.
+	// expression, which may be a column alone and may name the columns of the row before the update, or,
+	// in an [Update], a scalar subquery.
 	Value Term
 }
 
@@ -1830,7 +1840,7 @@ func (s *Select) Parameters() int {
 func (s *Update) Parameters() int {
 	n := 0
 	for _, a := range s.Set {
-		n += parametersOf(a.Value, nil)
+		n += parametersOf(a.Value, s.Subqueries)
 	}
 	return n + conditionParameters(s.Where, s.Subqueries) + s.Returning.parameters()
 }

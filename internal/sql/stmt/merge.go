@@ -48,12 +48,12 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 		case r.Column != (Name{}):
 			from := body.Results[m.columns[asciiLower(r.Column.Value)]]
 			c.Column, c.Value = from.Column, from.Value
-			if e := &c.Value.Expression; e.Kind == ExprExists {
+			if e := &c.Value.Expression; e.Kind == ExprExists || e.Kind == ExprSubquery {
 				e.Subquery = m.subquery(body, e.Subquery)
 			} else if e.Present() {
 				e.Group = m.groups[asciiLower(r.Column.Value)]
 			}
-		case r.Value.Expression.Kind == ExprExists:
+		case r.Value.Expression.Kind == ExprExists, r.Value.Expression.Kind == ExprSubquery:
 			c.Value.Expression.Subquery = m.subquery(s, r.Value.Expression.Subquery)
 		default:
 			c.Value.Expression = m.expression(r.Value.Expression, false)
