@@ -395,11 +395,13 @@ Four faults put into a build of the generated checks by an overlay were all foun
 
 SQLite moves a condition on the terms of PARTITION BY into a body with a window function, and no other. So it can leave out rows that s4ql numbers, and an error in one of them comes only from s4ql.
 
-For `select distinct g from p order by row_number() over (...)`, SQLite numbers the rows, drops the duplicates in the order of the window, and sorts what is left. Without PARTITION BY, `group by g order by min(rn)` around the numbered rows gives the same.
+For `select distinct g from p order by row_number() over (...)`, SQLite numbers the rows, drops the duplicates in the order of the window, and sorts what is left. Without PARTITION BY and with one window, `group by g order by min(rn)` around the numbered rows gives the same. The general form keeps of each set of duplicates the first row in the order of the first window: `row_number() over (partition by g order by ...) as first` beside the number, and `where first = 1` around it. The `order by` ends with the terms of that window.
 
 ### What was tricky
 
-The messages, more than the engine. Each names a rewrite, each rewrite has to run and give SQLite's rows, and small clauses of the original decide whether it does: a LIMIT of 0, an OFFSET, DISTINCT, an aggregate that is the only one of its select, a column named `n`. Three rounds of review found faults in them, and the second and third found most of theirs in the texts of the round before.
+The messages, more than the engine. Each names a rewrite, each rewrite has to run and give SQLite's rows, and small clauses of the original decide whether it does: a LIMIT of 0, an OFFSET, DISTINCT, an aggregate that is the only one of its select, a column named `n`. Five rounds of review found faults in them, and each after the first found most of its faults in the texts of the round before. What ended it was to promise less. For `distinct` I looked for one rewrite that is exact for every form, and measured it over 10,032 statements before I wrote its message. My first form of it ended the `order by` with the primary key, which gives another row under a `limit` where the numbers tie: it has to end with the terms of the first window. For an `exists` with an `offset`, a `having`, or a compound, the message now says to decide in the application, and to write the keys of the rows in an `in`.
+
+In the fifth round the two reviewers gave opposite answers of SQLite for `exists (select distinct count(*) over () from c limit 1 offset 1)`. One had run SQLite 3.55.0, and not the pinned 3.54.1, which leaves the `distinct` out.
 
 ### What warrants review
 

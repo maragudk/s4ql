@@ -2394,23 +2394,12 @@ func limitsToNone(l *ast.Limit) bool {
 	return !ok || n < 1 || l.Y != nil
 }
 
-// runFirst says how to run the subquery of an EXISTS before the statement, where it is a compound, or can give
-// one row at most, whose window function its aggregates refuse. What follows it is the condition to write.
-func runFirst(compound, one bool) string {
-	switch {
-	case compound:
-		return "run each SELECT of the subquery first as a statement of its own in the same transaction, combine their rows in the application as the compound does, with any LIMIT and OFFSET, and "
-	case one:
-		return "run the subquery first as a SELECT of its own in the same transaction, without a window function, LIMIT, and OFFSET, and "
-	}
-	return "run the subquery first as a SELECT of its own in the same transaction, without LIMIT and OFFSET, and "
-}
+// decideFirst says how to test the subquery of an EXISTS before the statement, where no condition of one
+// statement that is supported does. What follows it is the condition to write, and then [ifItGives].
+const decideFirst = "read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; "
 
-// ifRowLeft says what to bind to the parameter of the condition after [runFirst].
-const ifRowLeft = ", with 1 for the parameter if these leave a row of it, and 0 if not; where the subquery has a column of the statement around it, do so" + forEachRow
-
-// forEachRow says how to test a subquery that reads a column of the statement around it.
-const forEachRow = " for each row of that, with its value bound, and test it in the application, before any LIMIT"
+// ifItGives says what to bind to the parameter of the condition after [decideFirst].
+const ifItGives = ", with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN"
 
 // notRefusal names NOT of the condition or the value x, and what to write in its place: a condition
 // that is true, false, and NULL where NOT of x is.
@@ -2437,9 +2426,8 @@ func notRefusal(x ast.Expr) string {
 	case *ast.Exists:
 		core, ok := x.Select.First.(*ast.SimpleSelect)
 		one := ok && oneRow(core)
-		compound := len(x.Select.Compounds) > 0
-		if ok && (compound || limitsToNone(core.Limit) || one && core.Having != nil) {
-			return name + "; " + runFirst(compound, one) + "write ? = 0" + ifRowLeft
+		if ok && (len(x.Select.Compounds) > 0 || limitsToNone(core.Limit) || one && core.Having != nil) {
+			return name + "; " + decideFirst + "write ? = 0" + ifItGives
 		}
 		if one {
 			return name + "; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row"

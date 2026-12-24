@@ -372,16 +372,15 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 		r.reject(windowInReturning)
 	case r.inner.Present() && exists:
 		const list = "window function in the list of EXISTS; "
-		const one = list + "write 1 in place of it, since the list is not computed"
 		switch {
 		case r.compound || limitsToNone(core.Limit) || oneRow(core) && core.Having != nil:
-			r.reject(list + runFirst(r.compound, oneRow(core)) + "write ? = 1" + ifRowLeft)
+			r.reject(list + decideFirst + "write ? = 1" + ifItGives)
 		case oneRow(core):
 			r.reject(list + "write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row")
 		case core.GroupBy != nil:
-			r.reject(one + "; where the subquery has a column of the statement around it, run it" + forEachRow)
+			r.reject(list + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN")
 		}
-		r.reject(one + ", and in a WHERE, where the subquery has a column of the statement around it, write IN without the LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)")
+		r.reject(list + "write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it, write IN without the LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)")
 	case r.inSubquery():
 		r.noWindowInSubquery(false)
 	case core.From == nil:
@@ -407,11 +406,12 @@ func (r *recognizer) noWindowInSubquery(read bool) {
 }
 
 // distinctByWindow refuses a window function in the ORDER BY of a select with DISTINCT. SQLite computes the
-// windows, keeps of each set of duplicates the first row in the order of the first window with one, and then
-// sorts by what that row has.
+// windows, keeps of each set of duplicates the first row in the order of the first window that has one, and
+// then sorts by what that row has. Where no window has an order, its plan decides which row it keeps.
 const distinctByWindow = "window function in the ORDER BY of SELECT DISTINCT; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, " +
-	"with an alias for each value of the list, the primary key, each value that the ORDER BY reads, and row_number() OVER (PARTITION BY the list ORDER BY the terms of the first window that has some, those of its PARTITION BY before the others, then the primary key) AS first, " +
-	"and in a SELECT around it write WHERE first = 1, and the ORDER BY with an alias for each expression and the primary key at its end, and any LIMIT; " +
+	"with an alias for each value of the list and each value that the ORDER BY reads, and row_number() OVER (PARTITION BY the list ORDER BY t) AS first, " +
+	"where t is the terms of the first window that has some, those of its PARTITION BY before the others, and then the primary key, " +
+	"and in a SELECT around it write WHERE first = 1, and the ORDER BY with an alias for each expression, then t, and any LIMIT; " +
 	"with GROUP BY, read all this from the groups in a subquery in FROM, where its terms stand for the primary key"
 
 // distinctWindow names the DISTINCT of the select core beside the result column x, a call over a window,
@@ -424,7 +424,9 @@ func distinctWindow(core *ast.SimpleSelect, x ast.Expr) string {
 	}
 	numbers := asciiLower(dequote(c.Name)) == "row_number"
 	switch {
-	case core.GroupBy != nil && numbers:
+	case !oneRow(core) && core.OrderBy != nil && slices.ContainsFunc(core.OrderBy.Terms, func(t *ast.OrderingTerm) bool { return windowIn(t.X) != nil }) && (!numbers || c.Over.Window.Partition.Present()):
+		return distinctByWindow + "; compute a window function of the list in a subquery inside it, whose window is then the first"
+	case core.GroupBy != nil && numbers && c.Over.Window.Partition.Present():
 		return "DISTINCT with row_number and GROUP BY; put the groups in a subquery in FROM, number them in a SELECT around it, which is in a subquery in FROM too, and write DISTINCT, ORDER BY, and LIMIT in a SELECT around that, whose ORDER BY has its whole list if it has a LIMIT"
 	case core.GroupBy != nil:
 		return ""
