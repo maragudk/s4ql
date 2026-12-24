@@ -136,7 +136,7 @@ func (i *insert) checkValueType(n, position int) error {
 		return internalError("an expression of VALUES that is not bound")
 	}
 	if c := i.values[n][k].class; !comparable(columnClass(i.table.GetColumns()[position].GetType()), c) {
-		return fmt.Errorf("%w: %v for %v", stmt.ErrNotSupported, expressionName(c), columnName(i.table, position))
+		return unmet(fmt.Sprintf("%v for %v", expressionName(c), columnName(i.table, position)), c, c)
 	}
 	return nil
 }

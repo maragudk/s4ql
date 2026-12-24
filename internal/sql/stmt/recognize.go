@@ -677,7 +677,7 @@ func (r *recognizer) insteadInValues(what string, offset int) string {
 			break
 		}
 		if held-at > 1 {
-			return "; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value"
+			return "; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value"
 		}
 		return "; leave them out, which gives the same value"
 	case "+ sign":
@@ -3081,10 +3081,13 @@ func (r *recognizer) chosen(e ast.Expr, deep string, p place) (Expression, int) 
 }
 
 // noSubquery refuses a subquery in a CASE or in a function that gives one of its arguments. A DEFAULT, in
-// which SQLite refuses it too, takes neither an argument nor a join in its place.
+// which SQLite refuses it too, takes neither an argument nor a join in its place, and VALUES takes no join.
 func (r *recognizer) noSubquery() {
-	if r.inDefault {
+	switch {
+	case r.inDefault:
 		r.reject("subquery in a DEFAULT")
+	case r.inValues:
+		r.reject("subquery in CASE or a function; run it on its own, in the same transaction, and pass its value as a ?")
 	}
 	r.reject("subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN")
 }
@@ -3138,13 +3141,16 @@ func (r *recognizer) when(e ast.Expr, deep string) (Expression, int) {
 		}
 	}
 	if or {
-		r.reject("OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN")
+		r.reject(orInWhen)
 	}
 	if len(conditions) == 1 {
 		return x, height
 	}
 	return Expression{Kind: ExprAnd, Operands: conditions, Span: spanOf(whole)}, height
 }
+
+// orInWhen refuses an OR in a condition that [recognizer.when] reads.
+const orInWhen = "OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN"
 
 // whenTest is one condition e of those that [recognizer.when] reads.
 func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
@@ -3156,6 +3162,11 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 	case *ast.Like, *ast.NullTest:
 		return r.expression(e, deep, anywhere)
 	case *ast.Paren:
+		if r.inValues && isBinary(withoutParentheses(x), token.Or) {
+			// Beside an AND, the condition without them is another one, so [recognizer.insteadInValues]
+			// cannot say to leave them out.
+			r.reject(orInWhen)
+		}
 		r.reject("parentheses")
 	case *ast.Unary:
 		if x.Op.Kind == token.Not {

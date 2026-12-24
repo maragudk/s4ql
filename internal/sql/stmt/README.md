@@ -1468,7 +1468,7 @@ A refusal of a value in VALUES whose name does not say what to write instead get
 | `; write ? for each place that it stands in, and pass the values in the order of the text` | `numbered parameter` and `named parameter`. |
 | `; insert the rows in several statements, in one transaction` | `parameter beyond SQLite's limit`. |
 | `; leave them out, which gives the same value` | `parentheses`, but for `-(-1)`, where two signs would start a comment or be refused, `-(-- a comment`, where the comment would take the sign, and `-(9223372036854775808)`, where the literal would be another, also with spaces and comments between the tokens. |
-| `; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value` | `parentheses` whose first token is a parenthesis, as in `((1 + 1))`, `((4))`, and `randomblob(((1 + 2) * 3))`. |
+| `; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value` | `parentheses` whose first token is a parenthesis, as in `((1 + 1))`, `((4))`, and `randomblob(((1 + 2) * 3))`. |
 | `; leave it out, which gives the same value` | `+ sign`. |
 | `; write 1 or 0` | `TRUE or FALSE`. |
 | `; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?` | `subquery`. |
@@ -1717,9 +1717,10 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `DISTINCT in a call; leave out DISTINCT` | DISTINCT in `min`, `max`, or a function that is no aggregate, where it changes nothing. |
 | `ALL in a call; leave out ALL` | ALL in any call, where it changes nothing. |
 | `subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN` | A scalar subquery, EXISTS, NOT EXISTS, or IN of a select or a table is in a CASE or in an argument of `coalesce`, `ifnull`, `nullif`, `iif`, or `if`, as in `coalesce(v, (select k from u))`. The offset is that of its first token, or of the side that IN tests. |
+| `subquery in CASE or a function; run it on its own, in the same transaction, and pass its value as a ?` | The same in VALUES, as in `insert into t values (coalesce((select 1), 2))`. |
 | `subquery in a DEFAULT` | A subquery is in a CASE or in an argument of such a function in a DEFAULT, as in `default (coalesce((select 1), 1))`. SQLite gives `default value of column [v] is not constant`. The offset is as above. |
 | `condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END` | A comparison, a test for NULL, IN, or another condition stands after THEN or ELSE, as an argument whose value a function may give or compare, as in `coalesce(v = 1, 0)`, or as the operand of CASE or after WHEN beside one, as in `case v when v = 1 then 1 end`, where SQLite compares `v` with 1, 0, or NULL. The offset is that of the condition. |
-| `OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN` | The condition of a CASE without an operand, or of `iif` or `if`, has OR. The offset is that of the OR, after the names of what stands before it. |
+| `OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN` | The condition of a CASE without an operand, or of `iif` or `if`, has OR. The offset is that of the OR, after the names of what stands before it. In VALUES, an OR in parentheses gets this too, at the offset of the parenthesis, since the condition without them may be another. |
 | `NOT in a condition of CASE or iif; write the opposite condition, such as <> for =` | Such a condition begins with NOT, and not with NOT EXISTS. The offset is that of the NOT. |
 | `BETWEEN in a condition of CASE or iif; write >= and <= with AND` | Such a condition is BETWEEN. The offset is that of its first token. |
 | `NOT BETWEEN in a condition of CASE or iif; write a WHEN with < and a WHEN with >, with the same THEN` | Such a condition is NOT BETWEEN. The offset is that of its first token. |

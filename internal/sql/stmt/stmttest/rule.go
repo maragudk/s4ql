@@ -255,8 +255,8 @@ func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 			}
 			if e := row[i].Expression; e.Present() {
 				class, _ := expressionClass(e, nil, args)
-				if c := columns[position]; !meets(class, ColumnClass(c.Type)) || isArithmetic(e) && !numeric(ColumnClass(c.Type)) {
-					return fmt.Sprintf("s4ql: not supported: an expression of type %v for %v", class, columnNamed(table, c))
+				if c := columns[position]; !meets(class, ColumnClass(c.Type)) || arithmeticOf(e, class) && !numeric(ColumnClass(c.Type)) {
+					return fmt.Sprintf("s4ql: not supported: an expression of type %v for %v%v", class, columnNamed(table, c), oneType(class))
 				}
 				continue
 			}

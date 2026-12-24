@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -467,6 +468,258 @@ func TestEngine_valuesExpressions(t *testing.T) {
 	})
 }
 
+// choiceDraw draws values of VALUES that choose, and collects their arguments in the order of the text.
+type choiceDraw struct {
+	*rand.Rand
+	args []any
+	// mixed reports whether some values are of another type than the one asked for.
+	mixed bool
+}
+
+func (g *choiceDraw) pick(s ...string) string { return s[g.IntN(len(s))] }
+
+// value of the type class, "integer", "real", or "text", with at most depth choices or operators in one
+// another.
+func (g *choiceDraw) value(class string, depth int) string {
+	v := g.operand(class, depth)
+	if strings.HasPrefix(v, "(") {
+		return v[1 : len(v)-1]
+	}
+	return v
+}
+
+// operand is [choiceDraw.value] as an operator takes it, in parentheses if it is of an operator itself.
+func (g *choiceDraw) operand(class string, depth int) string {
+	if g.IntN(12) == 0 {
+		return "null"
+	}
+	if g.mixed && g.IntN(5) == 0 {
+		class = g.pick("integer", "real", "text")
+	}
+	if depth == 0 {
+		return g.leaf(class)
+	}
+	depth--
+	switch g.IntN(9) {
+	case 0:
+		s := "coalesce(" + g.value(class, depth) + ", " + g.value(class, depth)
+		for g.IntN(3) == 0 {
+			s += ", " + g.leaf(class)
+		}
+		return s + ")"
+	case 1:
+		return g.pick("ifnull", "nullif") + "(" + g.value(class, depth) + ", " + g.value(class, depth) + ")"
+	case 2:
+		return g.pick("iif", "if") + "(" + g.condition(depth) + ", " + g.value(class, depth) + ", " + g.value(class, depth) + ")"
+	case 3, 4:
+		return "case when " + g.condition(depth) + " then " + g.value(class, depth) + " when " + g.condition(depth) + " then " + g.value(class, depth) + " end"
+	case 5:
+		of := g.pick("integer", "real", "text")
+		return "case " + g.value(of, depth) + " when " + g.value(of, depth) + " then " + g.value(class, depth) + " else " + g.value(class, depth) + " end"
+	case 6:
+		switch class {
+		case "integer":
+			if g.IntN(2) == 0 {
+				s := "(" + g.operand(class, depth) + " / ?)"
+				g.args = append(g.args, int64(g.IntN(3)))
+				return s
+			}
+			return "(" + g.operand(class, depth) + g.pick(" + ", " - ", " * ", " / ") + g.operand(class, depth) + ")"
+		case "real":
+			return "(" + g.operand(class, depth) + g.pick(" + ", " * ", " / ") + g.operand(class, depth) + ")"
+		}
+		return "(" + g.operand(class, depth) + " || " + g.operand(class, depth) + ")"
+	}
+	return g.leaf(class)
+}
+
+func (g *choiceDraw) leaf(class string) string {
+	argument := map[string][]any{"integer": {int64(g.IntN(4)), int64(-1), nil}, "real": {0.5, 1.0, nil}, "text": {"a", "zz", nil}}[class]
+	if g.IntN(3) == 0 {
+		g.args = append(g.args, argument[g.IntN(3)])
+		return "?"
+	}
+	switch class {
+	case "integer":
+		return g.pick("0", "1", "2", "-1", "7", "9223372036854775807")
+	case "real":
+		return g.pick("0.0", "0.5", "-1.5", "2.0")
+	}
+	return g.pick("'a'", "'A'", "''", "'b'", "lower('B')", "current_date")
+}
+
+func (g *choiceDraw) condition(depth int) string {
+	class := g.pick("integer", "integer", "real", "text")
+	switch g.IntN(6) {
+	case 0:
+		return g.value(class, depth) + g.pick(" in (", " not in (") + g.leaf(class) + ", " + g.leaf(class) + ")"
+	case 1:
+		return g.value(class, depth) + g.pick(" = ", " < ") + g.value(class, depth) + " and " + g.value(class, 0) + g.pick(" <> ", " >= ") + g.value(class, 0)
+	}
+	return g.value(class, depth) + g.pick(" = ", " <> ", " < ", " <= ", " > ", " >= ") + g.value(class, depth)
+}
+
+// choiceSetUp has a column of three types, and defaults that choose.
+var choiceSetUp = []string{
+	"create table t (k int primary key, n int default (case when 1 = 2 then 4 else coalesce(null, 7) end), r real default (iif(1 = 1, 0.5, 1.5)), " +
+		"s text default (nullif('a', 'b')), m int not null default (ifnull(null, 5))) strict, without rowid",
+	"insert into t (k) values (1), (2)",
+}
+
+// insert into the table of [choiceSetUp] whose rows hold values that choose, and maybe an ON CONFLICT and
+// a RETURNING.
+func (g *choiceDraw) insert() (src string, query bool) {
+	g.args, g.mixed = nil, g.IntN(6) == 0
+	columns, classes := []string{"k"}, []string{"integer"}
+	for _, c := range [][2]string{{"n", "integer"}, {"r", "real"}, {"s", "text"}, {"m", "integer"}} {
+		if g.IntN(3) > 0 {
+			columns, classes = append(columns, c[0]), append(classes, c[1])
+		}
+	}
+	var rows []string
+	for range 1 + g.IntN(3) {
+		row := []string{g.pick("", "coalesce(null, ", "iif(1 = 2, 0, ")}
+		key := fmt.Sprint(g.IntN(60))
+		if row[0] != "" {
+			key += ")"
+		}
+		row[0] += key
+		for i, class := range classes[1:] {
+			v := g.value(class, 1+g.IntN(2))
+			if columns[i+1] == "m" && g.IntN(4) > 0 {
+				v = "coalesce(" + v + ", 1)"
+			}
+			row = append(row, v)
+		}
+		rows = append(rows, "("+strings.Join(row, ", ")+")")
+	}
+	src = "insert into t (" + strings.Join(columns, ", ") + ") values " + strings.Join(rows, ", ")
+	switch g.IntN(4) {
+	case 0:
+		src += " on conflict (k) do nothing"
+	case 1, 2:
+		src += " on conflict (k) do update set " + g.pick("n = coalesce(excluded.n, n)", "n = case when excluded.m > m then excluded.n else -1 end, m = excluded.m", "s = ifnull(excluded.s, 'none'), r = nullif(excluded.r, r)")
+	}
+	if g.IntN(3) == 0 {
+		return src + " returning *", true
+	}
+	return src, false
+}
+
+// checkValuesChoice runs the insert src with args on both, compares s4ql with [stmttest.ValuesPlan] and with
+// SQLite's run of the text, and gives what the insert did, or what is wrong.
+func checkValuesChoice(d *duo, src string, args []any, query bool) (kind, failure string) {
+	d.t.Helper()
+	exec := func() answer {
+		if query {
+			return d.i.queryValues(src, values(args))
+		}
+		return d.i.execValues(src, values(args))
+	}
+	fail := func(format string, a ...any) (string, string) {
+		return "", fmt.Sprintf("%v with %#v: %v", src, args, fmt.Sprintf(format, a...))
+	}
+	s, err := stmt.Check(src)
+	if err != nil {
+		if got := exec(); got.err != "not supported" {
+			return fail("%v is given, and the statement pass refuses it: %v", got, err)
+		}
+		return "refused by its text", ""
+	}
+	plan, err := valuesPlan(d.t, d.o, src, s.(*stmt.Insert), args, 0)
+	if err != nil {
+		return fail("the model of the values: %v", err)
+	}
+	before, _ := d.o.changes(d.t)
+	got := exec()
+	if len(plan.Refusals) > 0 && got.err == "not supported" {
+		// Of a condition with a choice in it, s4ql names the inner fault and the rule the outer one.
+		return "refused by its types", ""
+	}
+	if failure := plan.Judge(valuesAnswer(got, query, nil, nil)); failure != "" {
+		return fail("%v", failure)
+	}
+	if len(plan.Failures) > 0 {
+		if d.i.changes != before {
+			return fail("the count of changes is %v after the error, and %v before", d.i.changes, before)
+		}
+		return "evaluation error", ""
+	}
+	want := d.o.run(d.t, src, oracleArgs(args)...)
+	if !query {
+		want.columns, want.rows = "", nil
+	}
+	if got.backward != nil && *got.backward {
+		slices.Reverse(got.rows)
+	}
+	if changes, _ := d.o.changes(d.t); got.String() != want.String() || changes != d.i.changes {
+		return fail("the engine gives %v and %v changes, and SQLite %v and %v", got, d.i.changes, want, changes)
+	}
+	if got.err != "" {
+		return "constraint", ""
+	}
+	return "ok", ""
+}
+
+// TestEngine_valuesChoices checks CASE and the functions that give one of their arguments in VALUES.
+func TestEngine_valuesChoices(t *testing.T) {
+	t.Run("should store what each form gives as SQLite does, with one row and several, and replay", func(t *testing.T) {
+		i, o := newInstance(t, forward()), newOracle(t)
+		checkRowsSteps(t, i, o, computedSetUp, []rowsStep{
+			{"insert into t (k, n, s) values (?, coalesce(?, 0), case when ? > 0 then 'a' else 'b' end) returning k, n, s", []any{int64(3), nil, int64(1)}, `3,0,"a"; 1`},
+			{"insert into t (k, n, r, s) values (4, nullif(5, ?), ifnull(null, 0.5), iif(? = 'x', 'y', 'z')), (coalesce(null, 5), case ? when 1 then 10 when 2 then 20 end, null, if(1 = 2, 'n')) returning k, n, r, s",
+				[]any{int64(5), "x", int64(2)}, `4,null,real 0.5,"y" 5,20,null,null; 2`},
+			{"insert into t (k, n) values (5, coalesce(?, 7)) on conflict (k) do update set n = coalesce(n, 0) + excluded.n returning n", []any{nil}, "27; 1"},
+			// NULL of a choice is no default.
+			{"insert into t (k, m) values (6, case when 1 = 2 then 3 end)", nil, "19/1299: NOT NULL constraint failed: t.m; 0"},
+			// An operand that is not taken is not computed.
+			{"insert into t (k, n) values (6, coalesce(1, 1 / ?)), (7, iif(1 = 1, 2, 9223372036854775807 + 1)) returning n", []any{int64(0)}, "1 2; 2"},
+		})
+		want := i.state()
+		i.restart(true, forward())
+		is.Equal(t, want, i.state())
+	})
+
+	t.Run("should fail with an evaluation error in an operand that is taken, and keep no row", func(t *testing.T) {
+		d := newDuo(t, 0, computedSetUp...)
+		before := d.i.state()
+		a := d.i.execValues("insert into t (k, n) values (3, 1), (4, coalesce(null, 1 / ?))", values([]any{int64(0)}))
+		is.Equal(t, evaluationError, a.err)
+		is.Equal(t, before, d.i.state())
+	})
+
+	t.Run("should do as its rule and SQLite do for drawn inserts, in and outside a transaction, and replay", func(t *testing.T) {
+		kinds := map[string]int{}
+		for seed := range uint64(12) {
+			g := &choiceDraw{Rand: rand.New(rand.NewPCG(seed, 0))}
+			d := newDuo(t, 0, choiceSetUp...)
+			for range 6 {
+				tx := g.IntN(2) == 0
+				if tx {
+					is.NotError(t, d.i.c.Begin(t.Context()))
+					is.Equal(t, "", d.o.run(t, "begin").err)
+				}
+				for range 6 {
+					src, query := g.insert()
+					kind, failure := checkValuesChoice(d, src, g.args, query)
+					is.Equal(t, "", failure, fmt.Sprintf("seed %v", seed))
+					kinds[kind]++
+				}
+				if tx {
+					is.NotError(t, d.i.c.Commit(t.Context()))
+					is.Equal(t, "", d.o.run(t, "commit").err)
+				}
+				d.same()
+			}
+			d.i.restart(true, engine.Options{})
+			d.same()
+		}
+		for kind, least := range map[string]int{"ok": 100, "constraint": 20, "evaluation error": 10, "refused by its text": 10, "refused by its types": 10} {
+			is.True(t, kinds[kind] >= least, fmt.Sprintf("%v: %v", kind, kinds))
+		}
+	})
+}
+
 // TestValuesAdvice follows what each refusal of a value of VALUES says to write instead, and requires
 // that s4ql then leaves the rows that the refused text leaves in SQLite.
 func TestValuesAdvice(t *testing.T) {
@@ -501,12 +754,18 @@ func TestValuesAdvice(t *testing.T) {
 		{"(3, -(-- a\n4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(-4)}},
 		{"(3, - (-4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(4)}},
 		{"(3, - /* a */ ( /* b */ -4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(4)}},
-		{"(3, 2 * ((1 + 1)), 'x')", nil, "parentheses; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 2 * (1 + 1), 'x')", nil},
-		{"(3, 1, lower((('A' || 'b'))))", nil, "parentheses; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, lower('A' || 'b'))", nil},
-		{"(3, 1, hex(randomblob(((1 + 2)) * 3)))", nil, "parentheses; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, hex(randomblob((1 + 2) * 3)))", nil},
-		{"(3, 1, hex(randomblob(((1 + 2) * 3))))", nil, "parentheses; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, hex(randomblob((1 + 2) * 3)))", nil},
+		{"(3, 2 * ((1 + 1)), 'x')", nil, "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 2 * (1 + 1), 'x')", nil},
+		{"(3, 1, lower((('A' || 'b'))))", nil, "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, lower('A' || 'b'))", nil},
+		{"(3, 1, hex(randomblob(((1 + 2)) * 3)))", nil, "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, hex(randomblob((1 + 2) * 3)))", nil},
+		{"(3, 1, hex(randomblob(((1 + 2) * 3))))", nil, "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, hex(randomblob((1 + 2) * 3)))", nil},
 		{"(3, -- -\n(4), 'x')", nil, "parentheses; leave them out, which gives the same value", "", "(3, 4, 'x')", nil},
-		{"(3, ((4)), 'x')", nil, "parentheses; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 4, 'x')", nil},
+		{"(3, ((4)), 'x')", nil, "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 4, 'x')", nil},
+		{"(3, coalesce((4), 0), 'x')", nil, "parentheses; leave them out, which gives the same value", "", "(3, coalesce(4, 0), 'x')", nil},
+		// Without its parentheses the OR would take the AND beside it.
+		{"(3, case when 1 = 2 and (1 = 2 or 1 = 1) then 4 else 5 end, 'x')", nil, "OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN", "", "(3, case when 1 = 2 and 1 = 2 then 4 when 1 = 2 and 1 = 1 then 4 else 5 end, 'x')", nil},
+		{"(3, case when ((1 = 1) or 1 = 2) then 4 else 5 end, 'x')", nil, "OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN", "", "(3, case when 1 = 1 then 4 when 1 = 2 then 4 else 5 end, 'x')", nil},
+		{"(3, coalesce(null, 4, 0.5), 'x')", nil, "an expression of type integer or real for the column t.n of type INT; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real", "", "(3, coalesce(null, 4, 0), 'x')", nil},
+		{"(3, coalesce((select max(n) from t), 0), 'x')", nil, "subquery in CASE or a function; run it on its own, in the same transaction, and pass its value as a ?", "select max(n) from t", "(3, coalesce(?, 0), 'x')", nil},
 		{"(3, +4, 'x')", nil, "+ sign; leave it out, which gives the same value", "", "(3, 4, 'x')", nil},
 		{"(3, true, 'x')", nil, "TRUE or FALSE; write 1 or 0", "", "(3, 1, 'x')", nil},
 		{"(?1, ?1, 'x')", []any{int64(3)}, "numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text", "", "(?, ?, 'x')", []any{int64(3), int64(3)}},

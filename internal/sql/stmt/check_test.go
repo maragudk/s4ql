@@ -2009,6 +2009,8 @@ var checkCases = []checkCase{
 	{name: "a text of a CASE in max in arithmetic", src: "select max(case when v = 1 then 'a' end) + 1 from t", err: "s4ql: not supported: text in arithmetic (at offset 7)"},
 	{name: "a CASE in VALUES", src: "insert into t values (case when 1 = 1 then 1 end)",
 		want: insertOf(49, nil, ex(ecase(stmt.ExprCase, 22, 48, ecmp(stmt.OpEqual, 32, 37, ev(stmt.Integer(1), 32, 33), ev(stmt.Integer(1), 36, 37)), ev(stmt.Integer(1), 43, 44)), 22, 48))},
+	{name: "a subquery in a coalesce in VALUES", src: "insert into t values (coalesce((select 1), 2))", err: "s4ql: not supported: subquery in CASE or a function; run it on its own, in the same transaction, and pass its value as a ? (at offset 31)"},
+	{name: "OR in parentheses in a CASE in VALUES", src: "insert into t values (case when 1 = 2 and (1 = 2 or 1 = 1) then 1 end)", err: "s4ql: not supported: OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN (at offset 42)"},
 	{name: "a coalesce in VALUES", src: "insert into t values (coalesce(1, 2))",
 		want: insertOf(37, nil, ex(echoose(stmt.FuncCoalesce, 22, 36, ev(stmt.Integer(1), 31, 32), ev(stmt.Integer(2), 34, 35)), 22, 36))},
 	{name: "a CASE in RETURNING", src: "delete from t returning case when v = 1 then 1 end", err: "s4ql: not supported: result column other than a column or * (at offset 24)"},
