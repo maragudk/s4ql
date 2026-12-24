@@ -187,7 +187,12 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 	names := 0
 	namesOf(in.query, func(n stmt.Name, listed bool) {
 		_, local := of[n.Fold()]
-		if local || ambiguousColumn(of, n) || !listed && aliases[n.Fold()] {
+		if local || ambiguousColumn(of, n) {
+			return
+		}
+		if !listed && aliases[n.Fold()] {
+			// A join has no such name, or another.
+			in.set.joins = false
 			return
 		}
 		if ambiguousColumn(outer, n) {
@@ -210,7 +215,7 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 		// one type, as IN does.
 		left, isLeft := outer[in.set.left.Fold()]
 		right, isRight := of[in.set.right.Fold()]
-		n, pinned := in.pairs(of, outer, aliases, s.outer)
+		n, pinned := in.pairs(of, outer, s.outer)
 		in.set.joins = in.set.joins && n == names && isLeft && isRight && (pinned || !in.set.not) &&
 			columnClass(s.outer.GetColumns()[left].GetType()) == columnClass(in.s.table.GetColumns()[right].GetType())
 		return s.correlatedSet(in.set, *correlated)
@@ -362,10 +367,9 @@ func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
 }
 
 // pairs counts the conditions of the subquery that compare a column of its table, whose columns are of, with
-// one of the same type of the statement's table t, whose columns are outer. A name in aliases is a result
-// column of the subquery. pinned is whether one of them is an equality, by which a join looks a row up, or
-// is refused with the index to create.
-func (in *inner) pairs(of, outer map[string]int, aliases map[string]bool, t *s4qlpb.CreateTable) (n int, pinned bool) {
+// one of the same type of the statement's table t, whose columns are outer. pinned is whether one of
+// them is an equality, by which a join looks a row up, or is refused with the index to create.
+func (in *inner) pairs(of, outer map[string]int, t *s4qlpb.CreateTable) (n int, pinned bool) {
 	if in.filter == nil {
 		return 0, false
 	}
@@ -381,7 +385,7 @@ func (in *inner) pairs(of, outer map[string]int, aliases map[string]bool, t *s4q
 		inside, inOwn := of[own.Fold()]
 		_, both := of[other.Fold()]
 		outside, inOuter := outer[other.Fold()]
-		if !inOwn || both || !inOuter || aliases[other.Fold()] || columnClass(in.s.table.GetColumns()[inside].GetType()) != columnClass(t.GetColumns()[outside].GetType()) {
+		if !inOwn || both || !inOuter || columnClass(in.s.table.GetColumns()[inside].GetType()) != columnClass(t.GetColumns()[outside].GetType()) {
 			continue
 		}
 		n++

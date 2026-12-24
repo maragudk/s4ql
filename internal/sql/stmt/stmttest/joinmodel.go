@@ -1388,7 +1388,7 @@ func JoinRefusal(message string) bool {
 // the engine names, and the event with the model, and counts with count what the join reached, unless
 // count is nil. It gives what differs, or "".
 func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, error) {
-	if want := m.Refusal(); want != "" || got.Refused != "" {
+	if want := m.setRefusal(m.Refusal(), got.Refused); want != "" || got.Refused != "" {
 		switch {
 		case want == "" || !strings.HasPrefix(asciiFold(got.Refused), asciiFold(want)):
 			return fmt.Sprintf("the engine refuses the join with %q, and the rules with %q", got.Refused, want), nil

@@ -81,6 +81,22 @@ func TestJoinModel_Refusal_sets(t *testing.T) {
 	}
 }
 
+func TestJoinModel_Judge_setRefusals(t *testing.T) {
+	const src = "select k from a where k in (select k from b limit 1) and k in (select x.k from a x join b y on y.h = x.k)"
+	for _, refused := range []string{"LIMIT without ORDER BY; add", "join without a lookup on b; create"} {
+		t.Run("should take the refusal of either subquery: "+refused, func(t *testing.T) {
+			got, err := planSets(t, src).Judge(stmttest.JoinOutcome{Refused: refused}, nil)
+			is.NotError(t, err)
+			is.Equal(t, "", got)
+		})
+	}
+	t.Run("should take no other refusal", func(t *testing.T) {
+		got, err := planSets(t, src).Judge(stmttest.JoinOutcome{Refused: "join without a lookup on a; "}, nil)
+		is.NotError(t, err)
+		is.True(t, got != "")
+	})
+}
+
 func TestJoinModel_Judge_sets(t *testing.T) {
 	const src = "select k from a where g in (select g from b)"
 	event := func(more ...string) map[string]string {

@@ -119,6 +119,20 @@ func (m *JoinModel) plans() error {
 	return nil
 }
 
+// setRefusal gives the refusal of a subquery of IN that got is, where the subqueries have several, and else
+// refusal. Which of them comes first is not a rule.
+func (m *JoinModel) setRefusal(refusal, got string) string {
+	if len(m.refusals) < 2 || m.wide {
+		return refusal
+	}
+	for _, r := range m.refusals {
+		if strings.HasPrefix(asciiFold(got), asciiFold(r)) {
+			return r
+		}
+	}
+	return refusal
+}
+
 // setWidth gives the number of columns of the subquery q of IN, of a table of outer columns and, for a join,
 // one of inner columns.
 func setWidth(q *stmt.Select, outer, inner int) int {

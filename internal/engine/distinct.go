@@ -236,8 +236,7 @@ func (d *distinct) outside(o *Order, position int) error {
 }
 
 // advice for an ORDER BY o with a term on the column at position, outside the select list: the groups of
-// the list, by the least value of the term in each, or the greatest where SQLite's scan by the primary key
-// reads that first. Under a LIMIT they need every key in their ORDER BY.
+// the list, by the least value of the term in each. Under a LIMIT they need every key in their ORDER BY.
 func (d *distinct) advice(o *Order, position int) string {
 	name := d.name(position)
 	what := "ORDER BY " + name + " outside the list of SELECT DISTINCT; "
@@ -260,7 +259,8 @@ func (d *distinct) advice(o *Order, position int) string {
 		}
 	}
 	switch {
-	case d.set && (d.ungrouped || d.repeats(of) || outside > 1 || !d.leadsKey(position)):
+	case d.set:
+		// The value of the row that SQLite visits first decides, which the groups do not have.
 		return what + "read the values in a statement of its own, and write them in the list"
 	case d.scalar && outside > 1:
 		return what + "read the value in a statement of its own, and bind it"
@@ -280,7 +280,7 @@ func (d *distinct) advice(o *Order, position int) string {
 	}
 	ordered := map[int]bool{}
 	var by []string
-	for i, c := range o.Columns {
+	for _, c := range o.Columns {
 		at := slices.IndexFunc(d.keys, func(k distinctKey) bool { return d.names(c, k, of) })
 		var text string
 		if at >= 0 && ordered[at] {
@@ -291,11 +291,7 @@ func (d *distinct) advice(o *Order, position int) string {
 			ordered[at] = true
 			text = term(d.keys[at])
 		} else {
-			extremum := "min"
-			if i == 0 && c.Descending && d.leadsKey(of[c.Column.Fold()]) {
-				extremum = "max"
-			}
-			text = extremum + "(" + d.name(of[c.Column.Fold()]) + ")"
+			text = "min(" + d.name(of[c.Column.Fold()]) + ")"
 		}
 		if c.Descending {
 			text += " desc"
@@ -308,12 +304,6 @@ func (d *distinct) advice(o *Order, position int) string {
 		}
 	}
 	return what + "write GROUP BY in place of DISTINCT and ORDER BY " + strings.Join(by, ", ")
-}
-
-// leadsKey reports whether the column at position is the first of the primary key.
-func (d *distinct) leadsKey(position int) bool {
-	key := d.table.GetPrimaryKey()
-	return len(key) > 0 && int(key[0]) == position
 }
 
 // repeats reports whether two items are one expression of the table whose columns are of. GROUP BY takes
