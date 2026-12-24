@@ -40,6 +40,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 )
@@ -127,8 +128,8 @@ type Statement interface {
 	setSpan(Span)
 }
 
-// CreateTable of one table, with one or more columns, of which exactly one is its primary key. The
-// table is STRICT and WITHOUT ROWID. A column that is not the primary key takes NULL unless it is
+// CreateTable of one table, with one or more columns, of which one or more are its primary key. The
+// table is STRICT and WITHOUT ROWID. A column outside the primary key takes NULL unless it is
 // declared NOT NULL. A column may have a DEFAULT.
 type CreateTable struct {
 	Span Span
@@ -144,6 +145,11 @@ type CreateTable struct {
 	// once it has found that no table of the name exists, with the error of
 	// [CreateTable.ColumnsError].
 	Columns []Column
+	// PrimaryKey holds the columns of the table constraint PRIMARY KEY (columns), in its order, which
+	// is that of the key, or nil where a column says PRIMARY KEY itself. No two have one name, as
+	// [Name.Fold] compares names, and there are at most [MaxKeyColumns]. SQLite refuses a column that
+	// the table does not have after the errors of the columns, also in [CreateTable.ColumnsError].
+	PrimaryKey []Name
 	// SQL is the text that SQLite keeps for the table in sqlite_schema: "CREATE TABLE ", and the
 	// text from the name of the table up to the semicolon of the statement, or to the end of the
 	// text if it has none, with its spaces and comments. It never holds IF NOT EXISTS, which comes
@@ -157,11 +163,12 @@ type Column struct {
 	// Type of the column as it is declared: INT and INTEGER are two types here, as SQLite records
 	// them, though they behave the same.
 	Type Type
-	// PrimaryKey reports whether the column is the primary key of its table.
+	// PrimaryKey reports whether the column is the primary key of its table or one of its columns, by
+	// the constraint of the column or by [CreateTable.PrimaryKey].
 	PrimaryKey bool
-	// NotNull reports whether the column is declared NOT NULL. A column that is not the primary key
-	// and is not declared NOT NULL takes NULL. The primary key may be declared NOT NULL too, which
-	// changes nothing: the primary key of a WITHOUT ROWID table never takes NULL.
+	// NotNull reports whether the column is declared NOT NULL. A column outside the primary key
+	// that is not declared NOT NULL takes NULL. A column of the primary key may be declared NOT NULL
+	// too, which changes nothing: the primary key of a WITHOUT ROWID table never takes NULL.
 	NotNull bool
 	// Default of the column, which an INSERT whose list of columns leaves the column out stores, or
 	// the zero Default if the column says no DEFAULT.
@@ -349,14 +356,34 @@ func (e Expression) nodes() int {
 // its default.
 const maxColumns = 2000
 
-// Key of the table: the index in Columns of its primary key.
-func (s *CreateTable) Key() int {
-	for i, c := range s.Columns {
-		if c.PrimaryKey {
-			return i
+// MaxKeyColumns is the most columns that a PRIMARY KEY names. SQLite takes more, but refuses a
+// condition that is nested deeper than its limit, as one that finds a row by a term for each column
+// of a longer key would be.
+const MaxKeyColumns = 250
+
+// Key of the table: the indexes in Columns of the columns of its primary key, in the order of the
+// key. It leaves a column out that PRIMARY KEY names and the table does not have, for which
+// [CreateTable.ColumnsError] gives SQLite's error.
+func (s *CreateTable) Key() []int {
+	if s.PrimaryKey == nil {
+		i := slices.IndexFunc(s.Columns, func(c Column) bool { return c.PrimaryKey })
+		if i < 0 {
+			panic("stmt: a table without a primary key")
+		}
+		return []int{i}
+	}
+	var key []int
+	for _, n := range s.PrimaryKey {
+		if i := s.column(n); i >= 0 {
+			key = append(key, i)
 		}
 	}
-	panic("stmt: a table without a primary key")
+	return key
+}
+
+// column of the name, as [Name.Fold] compares names: its index in Columns, or -1.
+func (s *CreateTable) column(n Name) int {
+	return slices.IndexFunc(s.Columns, func(c Column) bool { return c.Name.Fold() == n.Fold() })
 }
 
 // ColumnsError of the statement: the error that SQLite gives for its columns once it has found that
@@ -366,8 +393,9 @@ func (s *CreateTable) Key() int {
 // of the later column. A column that it has added and whose default is not constant, as
 // [Default.NotConstant] says, it refuses with `default value of column [v1] is not constant`, before
 // it reads the next column. Each prints the value of the name, and has the offset -1, as SQLite gives
-// for all three. When a table of the name exists, SQLite gives `table t1 already exists` instead,
-// with the name as written.
+// for all three. After the columns it refuses the first column of [CreateTable.PrimaryKey] that the
+// table does not have, with `no such column: v1`, at the name. When a table of the name exists, SQLite
+// gives `table t1 already exists` instead, with the name as written.
 func (s *CreateTable) ColumnsError() *sqlerr.Error {
 	seen := map[string]bool{}
 	for i, c := range s.Columns {
@@ -384,6 +412,16 @@ func (s *CreateTable) ColumnsError() *sqlerr.Error {
 			return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
 		}
 		seen[c.Name.Fold()] = true
+	}
+	for _, n := range s.PrimaryKey {
+		if s.column(n) >= 0 {
+			continue
+		}
+		message := "no such column: " + n.Value
+		if strings.HasPrefix(n.Raw, `"`) {
+			message = `no such column: "` + n.Value + `" - should this be a string literal in single-quotes?`
+		}
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: n.Offset}
 	}
 	return nil
 }

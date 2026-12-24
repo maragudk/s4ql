@@ -190,7 +190,8 @@ func (r *recognizer) statement() Statement {
 
 // createTable: CREATE TABLE, an optional IF NOT EXISTS, name (columns) and the options STRICT and
 // WITHOUT ROWID, in either order, separated by a comma. The columns are one or more, separated by
-// commas, and exactly one is the primary key.
+// commas, and either exactly one says PRIMARY KEY, or none does and the table constraint PRIMARY KEY
+// (columns) comes after them.
 func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 	r.accept(c)
 	r.take(c.Create)
@@ -212,10 +213,34 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 		key = key || column.PrimaryKey
 		s.Columns = append(s.Columns, column)
 	}
-	// A table constraint follows a comma after the last column. Both rejects are for the token at
-	// the end of the columns: one that the recognizer did not take before it is named by the take of
-	// the parenthesis.
-	if len(c.Constraints) > 0 && r.isNext(c.Commas[len(c.Columns)-1]) {
+	// A table constraint follows a comma after the last column. This reject and that of a table
+	// without a key are for the token at the end of the columns: one that the recognizer did not take
+	// before it is named by the take of the parenthesis.
+	commas := c.Commas[len(c.Columns)-1:]
+	for i, k := range c.Constraints {
+		comma := len(commas) > 0 && r.isNext(commas[0])
+		if pk, ok := k.(*ast.TablePrimaryKey); ok {
+			if comma {
+				r.take(commas[0])
+				commas = commas[1:]
+			}
+			s.PrimaryKey = r.tablePrimaryKey(pk, key)
+			key = true
+			for _, n := range s.PrimaryKey {
+				if i := s.column(n); i >= 0 {
+					s.Columns[i].PrimaryKey = true
+				}
+			}
+			continue
+		}
+		if !comma && r.at() != k.Bounds().Start {
+			break
+		}
+		if _, ok := k.(*ast.ConstraintName); ok && i+1 < len(c.Constraints) {
+			if _, ok := c.Constraints[i+1].(*ast.TablePrimaryKey); ok {
+				r.reject("CONSTRAINT name of a PRIMARY KEY; leave it out, since a name changes nothing")
+			}
+		}
 		r.reject("table constraint")
 	}
 	if !key && r.isNext(c.RParen) {
@@ -232,6 +257,80 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 	}
 	s.SQL = "CREATE TABLE " + r.src[table.Offset:end]
 	return s
+}
+
+// secondPrimaryKey is the name of a reject for a table with more than one PRIMARY KEY, for which SQLite
+// gives `table "t" has more than one primary key` while it parses.
+const secondPrimaryKey = "second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b)"
+
+// tablePrimaryKey: PRIMARY KEY (columns) as a constraint of a table, of which key reports whether an
+// earlier column or constraint is its primary key.
+func (r *recognizer) tablePrimaryKey(k *ast.TablePrimaryKey, key bool) []Name {
+	if key && r.isNext(k.Primary) {
+		r.reject(secondPrimaryKey)
+	}
+	r.accept(k)
+	r.take(k.Primary)
+	r.take(k.Key)
+	r.take(k.LParen)
+	names := r.keyColumns(k.Columns, k.Commas, "a PRIMARY KEY", MaxKeyColumns)
+	r.take(k.RParen)
+	if k.Conflict != nil && r.isNext(k.Conflict.On) {
+		r.reject("ON CONFLICT in a PRIMARY KEY; leave it out, and write ON CONFLICT with the columns of the key in the INSERT")
+	}
+	return names
+}
+
+// keyColumns of a constraint of a table that makes the columns of a list unique together, which what
+// names with its article: one or more bare names, or names in double quotes, of which no two are of one
+// column, and at most limit. SQLite reads a string in single quotes there as a name too, and leaves a
+// column out that the list has already; the pass supports neither.
+func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token, what string, limit int) []Name {
+	var names []Name
+	seen := map[string]bool{}
+	for i, o := range terms {
+		if i > 0 {
+			r.take(commas[i-1])
+		}
+		if i == limit {
+			r.reject(fmt.Sprintf("more than %v columns in %v", limit, what))
+		}
+		r.accept(o)
+		x, ok := o.X.(*ast.ColumnRef)
+		if !ok {
+			switch x := o.X.(type) {
+			case *ast.Literal:
+				if x.Value.Kind == token.String {
+					r.reject("single-quoted name")
+				}
+			case *ast.Collate:
+				r.reject("COLLATE")
+			case *ast.Paren:
+				r.reject("parentheses")
+			}
+			// SQLite gives `expressions prohibited in PRIMARY KEY and UNIQUE constraints`.
+			r.reject("expression in " + what)
+		}
+		switch {
+		case x.Table.Present():
+			// SQLite gives `the "." operator prohibited in index expressions`.
+			r.reject("column with the name of a table")
+		case isTrueOrFalse(x):
+			r.reject("TRUE or FALSE")
+		case r.isNext(x.Column) && quotingName(x.Column) == "" && seen[asciiLower(dequote(x.Column))]:
+			r.reject("column named twice in " + what + "; name it once")
+		}
+		r.accept(x)
+		n := r.name(x.Column)
+		if r.isNext(o.Order) {
+			if o.Order.Kind == token.Desc {
+				r.reject("DESC in " + what + "; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions")
+			}
+			r.reject("ASC in " + what + "; leave it out, since it changes nothing")
+		}
+		names, seen[n.Fold()] = append(names, n), true
+	}
+	return names
 }
 
 // columnTypes are the types of a column, by their bare word in lower case.
@@ -264,8 +363,7 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
 		switch k := k.(type) {
 		case *ast.PrimaryKeyConstraint:
 			if (key || c.PrimaryKey) && r.isNext(k.Primary) {
-				// SQLite gives `table "t" has more than one primary key` while it parses.
-				r.reject("second PRIMARY KEY")
+				r.reject(secondPrimaryKey)
 			}
 			r.accept(k)
 			r.take(k.Primary)

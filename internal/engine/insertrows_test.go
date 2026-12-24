@@ -698,7 +698,7 @@ func (p *pair) walkRows(s *stmt.Insert, src string, columns []stmttest.TableColu
 	t.Helper()
 	rows, err := stmttest.InsertRows(s, src, args)
 	is.NotError(t, err)
-	w, err := stmttest.WalkInsert(rows, keyName(columns), func(src string, args []any) ([]string, int64, string) {
+	w, err := stmttest.WalkInsert(rows, stmttest.KeyNames(columns), func(src string, args []any) ([]string, int64, string) {
 		a := o.run(t, src, args...)
 		changes, _ := o.changes(t)
 		return a.rows, changes, a.err

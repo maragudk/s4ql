@@ -1159,11 +1159,11 @@ internal/engine/engine.go Conn.write remove statement: r.rows = n => #3
 	In the planted bug rowsOfFailed, only the attribute statement.rows of the event of the statement whose commit failed changes; the bug, the rows and the success of a commit that failed, stays, and TestSimulation_plantedBugs finds it by a write that is not in the log, which reads no event.
 internal/engine/engine.go Conn.write element: , SetsChanges: setsChanges(p) => #2
 	In the planted bug rowsOfFailed, the result of the statement whose commit failed then sets no count of changes, so the simulation compares no count for it (run.statement reads one only where SetsChanges is set); the bug, the rows and the success of a commit that failed, stays, and TestSimulation_plantedBugs finds it by its own violation, a write that is not in the log.
-internal/engine/returning.go buildReturning remove statement: ret.positions = append(ret.positions, key) =>
+internal/engine/returning.go buildReturning remove statement: ret.positions = append(ret.positions, key...) =>
 	The planted bug starKeyFirst then gives * without the column of the key, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows, as it finds starKeyFirst.
-internal/engine/returning.go buildReturning condition: i != key => true
+internal/engine/returning.go buildReturning condition: !slices.Contains(key, i) => true
 	The planted bug starKeyFirst then gives * with the key first and again in its place, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
-internal/engine/returning.go buildReturning condition: i != key => false
+internal/engine/returning.go buildReturning condition: !slices.Contains(key, i) => false
 	The planted bug starKeyFirst then gives * as the key alone, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
 internal/engine/returning.go buildReturning operator: i != key => i == key
 	The planted bug starKeyFirst then gives * as the key twice, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.

@@ -37,10 +37,10 @@ func modelled(s stmt.Statement) bool {
 }
 
 // modelled reports whether [pair.joinOutcome] judges s: it is [modelled], or, in the profile of
-// count(distinct x), has one of its own.
+// count(distinct x), has one of its own, or, in that of keys of several columns, is a select of a table.
 func (p *pair) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return modelled(s) || ok && p.countDistinct && stmttest.CountsDistinct(sel)
+	return modelled(s) || ok && (p.countDistinct && stmttest.CountsDistinct(sel) || p.keys && sel.HasTable())
 }
 
 // judgeAdvice of the outcome got of the generated join or SELECT DISTINCT that runs, as [stmttest.Call.JudgeAdvice] says.
@@ -60,7 +60,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached("countdistinct: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true) + kind) }
-	case p.advice == stmttest.Conditional.AdviceKind():
+	case p.keys, p.advice == stmttest.Conditional.AdviceKind():
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case !p.ors:
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false), kind)) }
@@ -76,8 +76,10 @@ func (p *pair) joinReached(src string) func(string) {
 	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct)
 	if (sel == nil || !sel.Distinct) && (p.ors || s != nil && stmttest.HasOr(s)) {
 		what = "or: "
-	} else if p.countDistinct && (sel == nil || !sel.Distinct) {
+	} else if (p.countDistinct || p.keys && sel != nil && stmttest.CountsDistinct(sel)) && (sel == nil || !sel.Distinct) {
 		what = "countdistinct: "
+	} else if p.keys && (sel == nil || !sel.Distinct) {
+		what = p.advice
 	}
 	return func(kind string) { p.y.reached(what + kind) }
 }
@@ -269,7 +271,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			inner = new(side(s.Join.Table))
 		}
 		d, err := stmttest.PlanDistinct(s, args, side(s.Table), inner, nil, p.joinQuery(o))
-		if err != nil && p.distinct {
+		if err != nil && (p.distinct || p.keys) {
 			return fmt.Sprintf("the model of DISTINCT does not hold it: %v", err)
 		}
 		if err == nil && r.affected != "" {
@@ -289,7 +291,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			return p.distinctOutcome(src, c, args, raw, r, o)
 		}
 		m, early = d, d.Early()
-	} else if p.countDistinct && stmttest.CountsDistinct(s) {
+	} else if (p.countDistinct || p.keys) && stmttest.CountsDistinct(s) {
 		var inner *stmttest.JoinTable
 		if joined(s) {
 			inner = new(side(s.Join.Table))
@@ -318,6 +320,9 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			return fmt.Sprintf("the model of joins does not hold it: %v", err)
 		}
 		m, early = j, j.Failed != ""
+	}
+	if p.keys && r.event == nil {
+		return "the statement has no event"
 	}
 	reached := p.joinReached(src)
 	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow}

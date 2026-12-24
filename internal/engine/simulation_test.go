@@ -4330,8 +4330,8 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 
 // modelled reports whether s is a join of a profile whose joins have a model, a select with an OR of the
 // profile of OR, a SELECT DISTINCT of the profile of DISTINCT, a count(distinct x) of its own or a SELECT
-// DISTINCT beside those, or a join or a select with a condition between values of that of the time, which
-// [run.model] judges.
+// DISTINCT beside those, a join or a select with a condition between values of that of the time, or a select
+// of a table of that of keys of several columns, which [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	switch r.q.Profile() {
@@ -4346,6 +4346,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return countsDistinct(s) || distincts(s)
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
+	case stmttest.Keys:
+		return ok && sel.HasTable()
 	}
 	return false
 }
@@ -4457,6 +4459,14 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"join", "joins", "time: "}
 	case stmttest.Or:
 		return modelNames{"join", "joins", "or: "}
+	case stmttest.Keys:
+		switch {
+		case distincts(s):
+			return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
+		case countsDistinct(s):
+			return modelNames{"count(distinct x)", "count(distinct x)s", "countdistinct: "}
+		}
+		return modelNames{"select", "selects", "keys: "}
 	}
 	return modelNames{"join", "joins", "joins: "}
 }
@@ -4489,7 +4499,7 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	switch {
 	case s.Distinct:
 		judge = judgeDistinct
-	case r.q.Profile() == stmttest.CountDistinct:
+	case r.q.Profile() == stmttest.CountDistinct, countsDistinct(s):
 		judge = judgeCountDistinct
 	case r.q.Profile() == stmttest.Or && !stmttest.HasOr(s):
 		prefix = "joins: "
@@ -4878,6 +4888,7 @@ func coreState(ctx context.Context, d *core.DB) (string, error) {
 			}
 			columns = append(columns, columnText(c.GetName(), declType(c.GetType()), c.GetNullable(), dflt))
 		}
+		columns = append(columns, keyText(keyNames(ct))...)
 		var rows []string
 		for row, err := range r.Scan(ctx, ct.GetTable()) {
 			if err != nil {
@@ -5453,11 +5464,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.Keys, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.Keys, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 

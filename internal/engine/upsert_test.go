@@ -126,7 +126,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	if s.More != nil {
 		return p.rowsQuirk(src, s, columns, args, ee)
 	}
-	key := keyName(columns)
+	key := stmttest.KeyNames(columns)
 	probe := p.upsertProbe
 	// The probes write, which sets SQLite's count of changes, so the count is set back once they have
 	// run.
@@ -166,16 +166,6 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 		}
 	}
 	return false
-}
-
-// keyName of the table of the columns: the name of its primary key.
-func keyName(columns []stmttest.TableColumn) string {
-	for _, c := range columns {
-		if c.PrimaryKey {
-			return c.Name
-		}
-	}
-	return ""
 }
 
 // upsertProbe runs the statement q with the arguments args on SQLite in a savepoint that it rolls
@@ -243,7 +233,7 @@ func (p *pair) reachUpsert(c stmttest.Call, s *stmt.Insert, got answer) {
 	conflict := false
 	if !p.readOnly {
 		before, _ := o.changes(t)
-		q, qArgs := stmttest.UpsertConflictQuery(s, c.Src, keyName(columns), args)
+		q, qArgs := stmttest.UpsertConflictQuery(s, c.Src, stmttest.KeyNames(columns), args)
 		a, inserted := p.upsertProbe(q, qArgs)
 		o.setChanges(t, before)
 		switch {

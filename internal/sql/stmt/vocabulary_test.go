@@ -25,6 +25,8 @@ var allowed = map[string]bool{
 	"ColumnDef": true, "ColumnDef.Name": true, "ColumnDef.Type": true, "ColumnDef.Constraints": true,
 	"TypeName": true, "TypeName.Names": true,
 	"PrimaryKeyConstraint": true, "PrimaryKeyConstraint.Primary": true, "PrimaryKeyConstraint.Key": true,
+	"CreateTable.Constraints": true, "TablePrimaryKey": true, "TablePrimaryKey.Primary": true, "TablePrimaryKey.Key": true,
+	"TablePrimaryKey.LParen": true, "TablePrimaryKey.Columns": true, "TablePrimaryKey.Commas": true, "TablePrimaryKey.RParen": true,
 	"NullConstraint": true, "NullConstraint.Not": true, "NullConstraint.Null": true,
 	"DefaultConstraint": true, "DefaultConstraint.Default": true, "DefaultConstraint.Sign": true, "DefaultConstraint.X": true,
 	"DefaultConstraint.LParen": true, "DefaultConstraint.RParen": true,

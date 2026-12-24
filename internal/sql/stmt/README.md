@@ -15,7 +15,7 @@ A supported statement is one of eight types. The engine is built on them and nev
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
-| `CreateTable` | `IfNotExists`, `Table`, `Columns []stmt.Column`, `SQL` | Create a table with one or more columns, in the order of the text. Exactly one column is its primary key. A column can have a DEFAULT. The table is STRICT and WITHOUT ROWID. `IfNotExists` reports whether the statement says IF NOT EXISTS. With it, SQLite does nothing and gives no error when a table of the name exists, whatever its columns are, also for a statement with a `ColumnsError()`. When an index has the name, SQLite gives `there is already an index named t1` with the clause as without it. `SQL` is the text that SQLite keeps for the table in `sqlite_schema`: `CREATE TABLE `, and the text from the name of the table to the semicolon, or to the end of the text, with its spaces and comments; the tests compare it with SQLite's. It never holds IF NOT EXISTS, which comes before the name. It holds each DEFAULT as the statement writes it. |
+| `CreateTable` | `IfNotExists`, `Table`, `Columns []stmt.Column`, `PrimaryKey []stmt.Name`, `SQL` | Create a table with one or more columns, in the order of the text. One or more columns are its primary key: one that says PRIMARY KEY, or those of the table constraint, whose names `PrimaryKey` holds in the order of the key. A column can have a DEFAULT. The table is STRICT and WITHOUT ROWID. `IfNotExists` reports whether the statement says IF NOT EXISTS. With it, SQLite does nothing and gives no error when a table of the name exists, whatever its columns are, also for a statement with a `ColumnsError()`. When an index has the name, SQLite gives `there is already an index named t1` with the clause as without it. `SQL` is the text that SQLite keeps for the table in `sqlite_schema`: `CREATE TABLE `, and the text from the name of the table to the semicolon, or to the end of the text, with its spaces and comments; the tests compare it with SQLite's. It never holds IF NOT EXISTS, which comes before the name. It holds each DEFAULT as the statement writes it. |
 | `Insert` | `Table`, `Columns []stmt.Name`, `Values []stmt.Term`, `Conflict stmt.Conflict`, `Returning stmt.Returning` | Insert one row. `Columns` is the list of columns of the statement, in the order of the text, and nil when the statement has no list: the values are then for the columns of the table, in the order of the table. `Values` holds the values of the row, in the order of the text. `Conflict` is the ON CONFLICT clause, an upsert, which says what the statement does in place of the insert when the row has the key of a row of the table; see `stmt.Conflict` below and [Upserts](#upserts). It is the zero `Conflict` for a statement without ON CONFLICT. `Returning` is the RETURNING clause, with which the statement gives the row that it inserts, with its values as the table stores them, or the row that its DO UPDATE changes, with the values after the change. It is the zero `Returning` for a statement without RETURNING. |
 | `Select` | `Table`, `Alias`, `Join stmt.Join`, `Qualified`, `Columns []stmt.Name`, `Results []stmt.ResultColumn`, `Where []stmt.Condition`, `GroupBy []stmt.Expression`, `GroupExtremum stmt.Expression`, `Having []stmt.Expression`, `OrderBy []stmt.OrderColumn`, `Limit stmt.Term`, `Subqueries []stmt.Select` | Read the rows of one table or a [join](#select) that meet every condition of its WHERE clause, or every row if it has none, in the order of its ORDER BY clause, and at most as many as its LIMIT clause says. `Table` is the zero `Name` for a select without FROM, which gives one row and has no WHERE, ORDER BY, or LIMIT, and no subqueries except those of EXISTS in its select list; `HasTable()` reports which. `Columns` holds the names of a select list of columns alone without aliases, in the order of the text, each as often as the list names it, and is nil for `*` alone, which is every column in the order of the table. Any other select list — with a literal, a parameter, an expression, an alias, or `*` beside another result column — is in `Results`, and `Columns` is then nil too; see `stmt.ResultColumn` below. `Where` holds the conditions of the WHERE clause, in the order of the text, all joined by AND; an OR is one of them. It is nil for a statement without WHERE. A [grouped select](#aggregates) uses `Results` even for columns alone. `GroupBy` lists the grouping expressions and `Having` the conditions on each group. `OrderBy` holds the terms of the ORDER BY clause, in the order of the text, one or more. A name may be the alias of a result column, as `OrderColumn.Result` says. A column need not be one that the select list names. It is nil for a statement without ORDER BY. `Limit` is the count of the LIMIT clause, the most rows that the select gives: a literal `stmt.Integer` from 0 to the largest integer of 64 bits, or a parameter. It is the zero `Term` for a statement without LIMIT. `Subqueries` holds the subqueries of the statement, in the order of the text: those of EXISTS in the select list first, which `ExprExists.Subquery` names, then the scalar subqueries and those of EXISTS in ON and WHERE, which `Term.Subquery` names. It is nil for a statement without a subquery. |
 | `Update` | `Table`, `Set []stmt.Assignment`, `Where []stmt.Condition`, `Returning stmt.Returning`, `Subqueries []stmt.Select` | Change the rows of one table that meet every condition of its WHERE clause, or every row if it has none: each gets the values of the assignments. `Set` holds the assignments of the SET clause, in the order of the text, one or more. No two of them have one column, as `Name.Fold` compares names. The value of an assignment can be an expression of arithmetic or of text, which can name the columns of the row before the update. `Where` is as for `Select`. `Returning` is the RETURNING clause, with which the statement gives each row that it updates, with the values of the row after the update. It is the zero `Returning` for a statement without RETURNING. `Subqueries` holds the scalar subqueries and those of EXISTS in the WHERE clause, as for `Select`. |
@@ -40,8 +40,8 @@ A `stmt.Column` is a column as CREATE TABLE declares it. It has five fields:
 
 - `Name` is the name of the column.
 - `Type` is the type of the column.
-- `PrimaryKey` reports whether the column is the primary key of its table.
-- `NotNull` reports whether the column says NOT NULL. A column that is not the primary key and does not say it takes NULL. The primary key can say it too, and SQLite records the same table with it and without it: the primary key of a WITHOUT ROWID table never takes NULL.
+- `PrimaryKey` reports whether the column is the primary key of its table or one of its columns.
+- `NotNull` reports whether the column says NOT NULL. A column outside the primary key that does not say it takes NULL. The primary key can say it too, and SQLite records the same table with it and without it: the primary key of a WITHOUT ROWID table never takes NULL.
 - `Default` is the DEFAULT of the column, a `stmt.Default`, which is slice 11 and the piece of work default expressions. It is the zero `Default` for a column that says no DEFAULT.
 
 A `stmt.Default` is the literal after DEFAULT, or what the parentheses after it hold. It has five fields. At most one of `Value`, `Expression`, and `NotConstant` is set, and none for a column without a DEFAULT; `Default.Present()` reports whether one is.
@@ -56,7 +56,7 @@ A `stmt.Default` is the literal after DEFAULT, or what the parentheses after it 
 
 The offset of the keyword DEFAULT is not kept. For a literal it is the last token before the span that is not a space or a comment, and for a DEFAULT in parentheses the opening parenthesis stands between the two.
 
-`CreateTable.Key()` gives the index in `Columns` of the primary key. `CreateTable.ColumnsError()` gives the error that SQLite gives for the columns of the statement, or nil; [CREATE TABLE](#create-table) says when it is not nil.
+`CreateTable.Key()` gives the indexes in `Columns` of the columns of the primary key, in the order of the key. `CreateTable.ColumnsError()` gives the error that SQLite gives for the columns of the statement, or nil; [CREATE TABLE](#create-table) says when it is not nil.
 
 A `stmt.Term` is one value of the row of an insert, the value of an assignment of an update or DO UPDATE, the value of a condition of a select, an update, a delete, or DO UPDATE, the value of a `ResultColumn` of a select, or the count of the LIMIT of a select. It has five fields:
 
@@ -224,8 +224,8 @@ The roadmap's restrictions and these slices define the forms. Where the roadmap 
 ### CREATE TABLE
 
 ```
-CREATE TABLE [IF NOT EXISTS] table ( column-def [, column-def]... ) STRICT , WITHOUT ROWID
-CREATE TABLE [IF NOT EXISTS] table ( column-def [, column-def]... ) WITHOUT ROWID , STRICT
+CREATE TABLE [IF NOT EXISTS] table ( column-def [, column-def]... [, PRIMARY KEY ( column [, column]... )] ) STRICT , WITHOUT ROWID
+CREATE TABLE [IF NOT EXISTS] table ( column-def [, column-def]... [, PRIMARY KEY ( column [, column]... )] ) WITHOUT ROWID , STRICT
 ```
 
 A `column-def` is one of these:
@@ -242,25 +242,27 @@ Each of the five can also say `DEFAULT literal`, which is slice 11, or `DEFAULT 
 
 - `type` is one bare word, `int`, `integer`, `real`, `text`, or `blob`, in any case of its letters.
 - `int` and `integer` are two types. In a STRICT, WITHOUT ROWID table, `integer primary key` is not an alias of the rowid, since there is none, and it behaves as `int primary key` does. But SQLite records the type as `INTEGER`, not `INT`, so it is not the same table, and `Column.Type` keeps the two apart.
-- Exactly one column says PRIMARY KEY. It can be at any position.
+- Exactly one column says PRIMARY KEY, at any position, or none does and the table constraint PRIMARY KEY comes after the columns.
+- The columns of the table constraint are one or more bare names or names in double quotes, each once and at most 250, in any order. That order is the order of the key, and `CreateTable.PrimaryKey` holds the names in it. `primary key (a)` declares the same table as `a int primary key` does. A column of the key never takes NULL, whether it says NOT NULL or not.
 - Every other column says NOT NULL or does not. A column that does not say it takes NULL, which is slice 6: `pragma_table_xinfo` gives `notnull` 0 for it, and `Column.NotNull` is false.
 - The primary key can say NOT NULL too, before or after PRIMARY KEY. SQLite records the same table with it and without it: `pragma_table_xinfo` gives `notnull` 1 for the primary key of a WITHOUT ROWID table either way, and the primary key never takes NULL. `Column.NotNull` keeps what the statement says.
 - Both orders of the options are supported. SQLite records the same table for both: `pragma_table_list` gives `wr` 1 and `strict` 1, and `pragma_table_xinfo` the same columns, for `strict, without rowid` and for `without rowid, strict`. The tests compare the schema that each statement makes with that of the plain form, as SQLite's PRAGMAs record it: the tables and their options, columns, and indexes. The text that `sqlite_schema` keeps is not compared, since SQLite keeps it as written.
 - The roadmap's restrictions say that all tables are STRICT and WITHOUT ROWID, and [research/sql-front-end.md](../../../docs/research/sql-front-end.md) §3.3 lists a table without the options as rejected. The statement must therefore say both: without them, SQLite makes a table that is not STRICT or has a rowid, and the roadmap's principle is to reject, never to reinterpret.
 
-Three faults of the columns are supported by the pass, and SQLite's error for them is left to the engine:
+Four faults of the columns are supported by the pass, and SQLite's error for them is left to the engine:
 
 - A column that has the name of an earlier column, as `Name.Fold` compares names.
 - More than 2,000 columns, which is SQLite's limit, `SQLITE_MAX_COLUMN`.
 - A DEFAULT in parentheses that is not constant, as `Default.NotConstant` says: one with a column, a parameter, a subquery, or EXISTS.
+- A column of the table constraint PRIMARY KEY that the table does not have. SQLite gives `no such column: zz` for the first, once it has added every column, with the offset of the name, and for a name in double quotes `no such column: "zz" - should this be a string literal in single-quotes?`.
 
-SQLite raises the first two errors in `sqlite3AddColumn`, and the third when it reads the default of a column that it has added, all while it parses. But `sqlite3StartTable` has looked for the table before that. On a database that has a table of the name, SQLite gives `table t already exists`, and never meets the fault of the columns. So SQLite's answer depends on the database, and the spec accepts a difference from SQLite only for a syntax error. The pass therefore supports the statement, and `CreateTable.ColumnsError()` gives the error that SQLite gives on a database without the table, with the result code 1 and the extended result code 1:
+SQLite raises the first two errors in `sqlite3AddColumn`, the third when it reads the default of a column that it has added, and the fourth when it makes the key, all while it parses. But `sqlite3StartTable` has looked for the table before that. On a database that has a table of the name, SQLite gives `table t already exists`, and never meets the fault of the columns. So SQLite's answer depends on the database, and the spec accepts a difference from SQLite only for a syntax error. The pass therefore supports the statement, and `CreateTable.ColumnsError()` gives the error that SQLite gives on a database without the table, with the result code 1 and the extended result code 1:
 
 - `duplicate column name: v1`, for the first column whose name an earlier column has. The name in the message is the value of the name of the later column.
 - `too many columns on t1`, for the 2,001st column, also when it has the name of an earlier column. The name in the message is the value of the name of the table.
 - `default value of column [v1] is not constant`, for a column whose default is not constant. The name in the message is the value of the name of the column. SQLite gives it before it reads the next column, so `(k int primary key, v int default (k), K int)` gives it, and `(k int primary key, K int default (k))` gives `duplicate column name: K`.
 
-SQLite adds the columns in order, so the first fault in the order of the text decides the error. The engine gives the error after its check of the table. A statement that is not supported for another reason stays not supported, also when SQLite would first give the error of a column named twice: `create table t (a int primary key, a int primary key) strict, without rowid` is `second PRIMARY KEY`, where SQLite gives `duplicate column name: a`, as an unknown type is not supported where SQLite gives `unknown datatype`. The offset of each of the three errors is -1, as SQLite gives it, since none names a token of the text. The tests check `ColumnsError()` against SQLite on a database with the table and on a database without it, the offset too.
+SQLite adds the columns in order, so the first fault in the order of the text decides the error. The engine gives the error after its check of the table. A statement that is not supported for another reason stays not supported, also when SQLite would first give the error of a column named twice: `create table t (a int primary key, a int primary key) strict, without rowid` is `second PRIMARY KEY; ...`, where SQLite gives `duplicate column name: a`, as an unknown type is not supported where SQLite gives `unknown datatype`. The offset of each of the first three errors is -1, as SQLite gives it, since none names a token of the text. The tests check `ColumnsError()` against SQLite on a database with the table and on a database without it, the offset too.
 
 IF NOT EXISTS, which is slice 10, comes between TABLE and the name of the table, and `CreateTable.IfNotExists` is true for it:
 
@@ -358,11 +360,12 @@ Not supported, with what SQLite does where it bears on the decision:
   - `ANY`, which the roadmap's restrictions rule out.
   - Every other type name, such as `varchar` or `double`. SQLite itself refuses an unknown type in a STRICT table, with `unknown datatype for t.v: "foo"`. It does so in `sqlite3EndTable`, after it has parsed the statement, so the oracle says that the text parses. The error is not a syntax error, so by the pass's rule the answer is "not supported", as for `int(10)`. This is not a gap.
 - No type.
-- A second PRIMARY KEY, on another column or twice on one column, as `second PRIMARY KEY`. SQLite gives `table "t" has more than one primary key` while it parses.
+- A second PRIMARY KEY, on another column, twice on one column, or as a table constraint beside one of a column, as `second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b)`. SQLite gives `table "t" has more than one primary key` while it parses.
 - No PRIMARY KEY, as `table without PRIMARY KEY`, at the `)` after the columns. This holds whatever the columns say, also when they take NULL. SQLite gives `PRIMARY KEY missing on table t` after it has parsed the statement. The error is not a syntax error, so by the pass's rule the answer is "not supported", as for an unknown type.
 - The column constraint NULL without NOT before it, as in `v2 text null`, as `NULL constraint`, at the NULL. SQLite reads it as no constraint, so the column takes NULL with it as without it. The roadmap's slice 6 lists only a column without NOT NULL, so the pass rejects the constraint. This holds also before or after NOT NULL, with ON CONFLICT, and on the primary key.
 - NOT NULL twice, NOT NULL with ON CONFLICT, and every other column constraint, each with the name of its node, such as `NULL or NOT NULL constraint` and `UNIQUE`. Also `CONSTRAINT name`, ASC or DESC, ON CONFLICT, and AUTOINCREMENT.
-- A table constraint, such as `primary key (a, b)` or `unique (b)`, as `table constraint`, at the comma after the last column.
+- In the table constraint PRIMARY KEY: ASC and DESC, a column named twice, which SQLite leaves out the second time, ON CONFLICT, and a name before it, `constraint pk`. Each message says what to write. Also COLLATE, AUTOINCREMENT, a string or parentheses around a name, and an expression, which SQLite refuses.
+- Any other table constraint, such as `unique (b)`, as `table constraint`, at the comma before it, or at its first token where it has none.
 - `STRICT` or `WITHOUT ROWID` alone, none, either twice, a third option, an empty first option (`) , strict, without rowid`), and `"strict"` or `without "rowid"`, which SQLite rejects with `unknown table option`.
 - TEMP, a schema name, and `AS SELECT`.
 
@@ -1385,11 +1388,12 @@ The table after ON of a CREATE INDEX follows the rules of a table name: `create 
 
 The parser accepts every statement whose only fault is an error that one of SQLite's grammar actions raises, such as `unknown table option`. Its README lists them.
 
-Three can occur for a statement that the pass supports, a CREATE TABLE:
+Four can occur for a statement that the pass supports, a CREATE TABLE:
 
 - `duplicate column name: %s` needs a column with the name of an earlier column.
 - `too many columns on %s` needs more than 2,000 columns.
 - `default value of column [%s] is not constant` needs a DEFAULT in parentheses with a column, a parameter, a subquery, or EXISTS, which the piece of work default expressions brought.
+- `no such column: %s` needs a table constraint PRIMARY KEY of a column that the table does not have.
 
 SQLite gives `table %s already exists` in place of each when a table of the name exists, so the pass supports the statement and gives the error through `CreateTable.ColumnsError()`; see [CREATE TABLE](#create-table).
 
@@ -1476,11 +1480,18 @@ A test checks that every name the pass gives in any test is in these tables.
 | `bare name IF after IF NOT EXISTS` | CREATE TABLE IF NOT EXISTS or CREATE INDEX IF NOT EXISTS names the table or the index `if`, bare, in any case of its letters. SQLite keeps the text from the name on, `CREATE TABLE if (...`, which it cannot parse again: it gives `malformed database schema (if) - near "(": syntax error`, or near `"on"` for an index, and creates nothing. The offset is that of the name. |
 | `comment /*; at the end of CREATE INDEX` | CREATE INDEX without a semicolon token ends in the three-byte comment `/*;`. SQLite drops one final `;` byte from the kept text, turning `/*;` into an unclosed `/*` that it cannot parse again: it gives `malformed database schema (i) - near "/": syntax error` (code 11) and creates nothing. The offset is the start of that comment. |
 | `reserved index name` | An index name starts with `sqlite_` or `s4ql_`. SQLite gives `object name reserved for internal use` for `sqlite_` in CREATE INDEX, and `index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped` for the index of a primary key in DROP INDEX. |
-| `table constraint` | CREATE TABLE has a table constraint. |
+| `table constraint` | CREATE TABLE has a table constraint other than PRIMARY KEY. |
+| `CONSTRAINT name of a PRIMARY KEY; leave it out, since a name changes nothing` | A table constraint PRIMARY KEY has a name. The offset is that of the comma before CONSTRAINT. |
+| `ASC in a PRIMARY KEY; leave it out, since it changes nothing` | A column of a table constraint PRIMARY KEY says ASC. |
+| `DESC in a PRIMARY KEY; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions` | A column of a table constraint PRIMARY KEY says DESC. SQLite takes it, and stores the rows in that order. |
+| `column named twice in a PRIMARY KEY; name it once` | A table constraint PRIMARY KEY names a column twice, as Name.Fold compares names. SQLite leaves the second out. |
+| `expression in a PRIMARY KEY` | A table constraint PRIMARY KEY has a literal other than a string, or an expression. SQLite gives `expressions prohibited in PRIMARY KEY and UNIQUE constraints`. |
+| `more than 250 columns in a PRIMARY KEY` | A table constraint PRIMARY KEY names more columns than `stmt.MaxKeyColumns`, for which SQLite's limit on the depth of an expression decides. The offset is that of the 251st. |
+| `ON CONFLICT in a PRIMARY KEY; leave it out, and write ON CONFLICT with the columns of the key in the INSERT` | A table constraint PRIMARY KEY says what an insert does with a key that exists. |
 | `column without a type` | The column has no type. |
 | `column type other than INT, INTEGER, REAL, TEXT, or BLOB` | The column's type is not one of the bare words `int`, `integer`, `real`, `text`, and `blob`. |
 | `NULL constraint` | A column says NULL, without NOT before it. SQLite reads it as no constraint. |
-| `second PRIMARY KEY` | A column says PRIMARY KEY after an earlier one did, or says it twice. SQLite gives `table "t" has more than one primary key`. |
+| `second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b)` | A column says PRIMARY KEY after an earlier one did, or says it twice, or a table constraint says it after a column or another one did. SQLite gives `table "t" has more than one primary key`. |
 | `second DEFAULT` | A column says DEFAULT after an earlier DEFAULT of the column. SQLite keeps the last one. The offset is that of the later DEFAULT. |
 | `DEFAULT of another type than its column` | The literal of a DEFAULT is not of the type of its column, and not NULL: an integer for a column that is not INT or INTEGER, a real for one that is not REAL, a string for one that is not TEXT, or a blob for one that is not BLOB. SQLite takes the declaration, and converts the value or refuses it when an insert stores it; by the exact types of an insert, s4ql could never store it. The offset is that of the literal, its sign included, or, for a DEFAULT in parentheses, that of the opening parenthesis, also where the parentheses hold a literal alone. For a DEFAULT in parentheses, it is also an expression whose type, as its text shows it, is not that of its column: integers for a column that is not INT or INTEGER, arithmetic with a real for one that is not REAL, and `\|\|`, `lower`, or `hex` for one that is not TEXT, as in `v real default (1 + 1)`. |
 | `DEFAULT of more than 10,000 literals, operators, and calls` | The expression of a DEFAULT has more than 10,000 nodes, so that the work of computing a default is bounded. SQLite takes it. The offset is that of the opening parenthesis. |
@@ -1488,7 +1499,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `comparison in a DEFAULT` | The expression of a DEFAULT has a comparison, as in `default (1 = 1)`. SQLite takes it, and stores its 1 or 0. IS is `IS` there, and NOT is `NOT operator`. The offset is that of the comparison. |
 | `AND in a DEFAULT` | The expression of a DEFAULT has AND, as in `default (1 and 1)`. The offset is that of its left operand. |
 | `OR in a DEFAULT; write the value that it gives, 0, 1, or NULL` | The expression of a DEFAULT has OR, as in `default (1 or 1)`. The offset is that of its left operand. |
-| `table without PRIMARY KEY` | No column says PRIMARY KEY. SQLite gives `PRIMARY KEY missing on table t` after it has parsed the statement. |
+| `table without PRIMARY KEY` | No column and no table constraint says PRIMARY KEY. SQLite gives `PRIMARY KEY missing on table t` after it has parsed the statement. |
 | `table option` | An option is not STRICT or WITHOUT ROWID, or comes again, or is a third. |
 | `table without STRICT and WITHOUT ROWID` | CREATE TABLE has no options. |
 | `table without STRICT` | CREATE TABLE has WITHOUT ROWID only. |
@@ -1716,7 +1727,7 @@ These are the tokens of a node that the recognizer accepted, in a field that no 
 | `empty table option` | `CreateTable.OptionCommas`, for a comma before the first option |
 | `CREATE TABLE AS` | `CreateTable.As` |
 | `ASC or DESC` | `PrimaryKeyConstraint.Order` |
-| `AUTOINCREMENT` | `PrimaryKeyConstraint.Autoincrement` |
+| `AUTOINCREMENT` | `PrimaryKeyConstraint.Autoincrement`, `TablePrimaryKey.Autoincrement` |
 | `name after DEFAULT` | `DefaultConstraint.Name`, for a name after DEFAULT, bare or in quotes, which SQLite reads as a string |
 | `UNIQUE INDEX` | `CreateIndex.Unique` |
 | `NULLS FIRST or NULLS LAST` | `OrderingTerm.Nulls`, in a column of CREATE INDEX or of ORDER BY |

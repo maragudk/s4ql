@@ -20,7 +20,7 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
-// memory is a [database] in memory, with tables of one column in their primary key, of any type, for
+// memory is a [database] in memory, for
 // the fuzz test, which runs many more statements with it than it could on the storage core. It scans
 // by an index as [memTx.scan] says. A write
 // transaction changes a copy of the tables, which its commit puts in place. A real that is -0.0 is
@@ -31,11 +31,26 @@ type memory struct {
 
 type memTable struct {
 	ct *s4qlpb.CreateTable
-	// rows by the key of their primary-key value, as [memKey] gives it.
+	// rows by the key of the values of their primary key, as [memKeyOf] gives it.
 	rows map[string][]*s4qlpb.Value
 	// indexes of the table, in the order in which they were created. A memory holds the definition
 	// of an index and nothing else: a scan by one sorts the rows of the table.
 	indexes []*s4qlpb.CreateIndex
+}
+
+// memKeyOf the values of a primary key: each value has its length before it, so that no two keys have one text.
+func memKeyOf(key []*s4qlpb.Value) string {
+	var b strings.Builder
+	for _, v := range key {
+		k := memKey(v)
+		fmt.Fprintf(&b, "%v:%v", len(k), k)
+	}
+	return b.String()
+}
+
+// compareKeys compares two primary keys, value by value.
+func compareKeys(a, b []*s4qlpb.Value) int {
+	return slices.CompareFunc(a, b, compareValues)
 }
 
 // memKey of a value of a primary key: values that SQLite takes for one key, such as 0.0 and -0.0,
@@ -100,9 +115,9 @@ func compareBy(by []core.KeyColumn, a, b []*s4qlpb.Value) int {
 
 // sorted rows of the table, in the order of their keys.
 func (t *memTable) sorted() [][]*s4qlpb.Value {
-	k := t.ct.GetPrimaryKey()[0]
+	key := primaryKey(t.ct)
 	rows := slices.Collect(maps.Values(t.rows))
-	slices.SortFunc(rows, func(a, b []*s4qlpb.Value) int { return compareValues(a[k], b[k]) })
+	slices.SortFunc(rows, func(a, b []*s4qlpb.Value) int { return compareKeys(valuesAt(a, key), valuesAt(b, key)) })
 	return rows
 }
 
@@ -270,7 +285,7 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.S
 				return
 			}
 		}
-		primary := int(t.ct.GetPrimaryKey()[0])
+		primary := primaryKey(t.ct)
 		slices.SortFunc(within, func(a, b []*s4qlpb.Value) int {
 			for _, o := range scan.Order {
 				c := compareNullable(a[o.Position], b[o.Position])
@@ -281,7 +296,7 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.S
 					return c
 				}
 			}
-			c := compareValues(a[primary], b[primary])
+			c := compareKeys(valuesAt(a, primary), valuesAt(b, primary))
 			if scan.Backward {
 				c = -c
 			}
@@ -297,7 +312,7 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.S
 }
 
 func (x *memTx) get(_ context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	row := x.tables[fold(name)].rows[memKey(key[0])]
+	row := x.tables[fold(name)].rows[memKeyOf(key)]
 	if row != nil {
 		x.read++
 	}
@@ -347,14 +362,14 @@ func (x *memTx) upsert(_ context.Context, name string, row []*s4qlpb.Value) erro
 		}
 		stored[i] = v
 	}
-	t.rows[memKey(stored[t.ct.GetPrimaryKey()[0]])] = stored
+	t.rows[memKeyOf(valuesAt(stored, primaryKey(t.ct)))] = stored
 	return nil
 }
 
 // insertNew does not measure the record of the row, as a memory holds rows of any length.
 func (x *memTx) insertNew(ctx context.Context, name string, row []*s4qlpb.Value) (bool, error) {
 	t := x.tables[fold(name)]
-	if _, ok := t.rows[memKey(row[t.ct.GetPrimaryKey()[0]])]; ok {
+	if _, ok := t.rows[memKeyOf(valuesAt(row, primaryKey(t.ct)))]; ok {
 		return false, nil
 	}
 	return true, x.upsert(ctx, name, row)
@@ -362,7 +377,7 @@ func (x *memTx) insertNew(ctx context.Context, name string, row []*s4qlpb.Value)
 
 func (x *memTx) delete(_ context.Context, name string, key []*s4qlpb.Value) (bool, error) {
 	t := x.tables[fold(name)]
-	k := memKey(key[0])
+	k := memKeyOf(key)
 	_, ok := t.rows[k]
 	delete(t.rows, k)
 	return ok, nil
@@ -372,28 +387,30 @@ func (x *memTx) delete(_ context.Context, name string, key []*s4qlpb.Value) (boo
 // time it looks, or, for a set in the order of the columns by, the keys in that order, as
 // [compareBy] orders them.
 func (x *memTx) keys(_ context.Context, name string, by []core.KeyColumn, f func(keySet) error) error {
-	k := &memKeys{keys: map[string]*s4qlpb.Value{}, by: by, rows: map[string][]*s4qlpb.Value{}}
+	k := &memKeys{keys: map[string][]*s4qlpb.Value{}, by: by, rows: map[string][]*s4qlpb.Value{}}
 	if by != nil {
-		k.at = slices.IndexFunc(by, func(c core.KeyColumn) bool { return c.Position == int(x.tables[fold(name)].ct.GetPrimaryKey()[0]) })
+		for _, position := range primaryKey(x.tables[fold(name)].ct) {
+			k.at = append(k.at, slices.IndexFunc(by, func(c core.KeyColumn) bool { return c.Position == position }))
+		}
 	}
 	return f(k)
 }
 
 type memKeys struct {
-	keys map[string]*s4qlpb.Value
+	keys map[string][]*s4qlpb.Value
 	// by is the order of the set, and nil for the order of the key; rows holds the values of the
-	// columns of by of each key, and at is the place of the key in them.
+	// columns of by of each key, and at the places of the columns of the key in them.
 	by   []core.KeyColumn
 	rows map[string][]*s4qlpb.Value
-	at   int
+	at   []int
 }
 
 func (k *memKeys) add(_ context.Context, key []*s4qlpb.Value) error {
 	if k.by != nil {
-		k.rows[memKey(key[k.at])] = key
+		k.rows[memKeyOf(valuesAt(key, k.at))] = key
 		return nil
 	}
-	k.keys[memKey(key[0])] = key[0]
+	k.keys[memKeyOf(key)] = key
 	return nil
 }
 
@@ -403,22 +420,22 @@ func (k *memKeys) all(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 			rows := slices.Collect(maps.Values(k.rows))
 			slices.SortFunc(rows, func(a, b []*s4qlpb.Value) int { return compareBy(k.by, a, b) })
 			for _, r := range rows {
-				if !yield([]*s4qlpb.Value{r[k.at]}, nil) {
+				if !yield(valuesAt(r, k.at), nil) {
 					return
 				}
 			}
 		}
 	}
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		var last *s4qlpb.Value
+		var last []*s4qlpb.Value
 		for {
-			var next *s4qlpb.Value
+			var next []*s4qlpb.Value
 			for _, key := range k.keys {
-				if (last == nil || compareValues(key, last) > 0) && (next == nil || compareValues(key, next) < 0) {
+				if (last == nil || compareKeys(key, last) > 0) && (next == nil || compareKeys(key, next) < 0) {
 					next = key
 				}
 			}
-			if next == nil || !yield([]*s4qlpb.Value{next}, nil) {
+			if next == nil || !yield(next, nil) {
 				return
 			}
 			last = next
@@ -467,6 +484,13 @@ func (m *memory) state(text func(*s4qlpb.Value) string) string {
 				column += " DEFAULT " + DefaultText(c, text)
 			}
 			columns = append(columns, column)
+		}
+		if key := primaryKey(t.ct); len(key) > 1 {
+			names := make([]string, len(key))
+			for i, k := range key {
+				names[i] = t.ct.GetColumns()[k].GetName()
+			}
+			columns = append(columns, "KEY "+strings.Join(names, " "))
 		}
 		var rows []string
 		for _, row := range t.sorted() {

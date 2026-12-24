@@ -886,17 +886,17 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 	if !ok {
 		return internalError("the checks outside of a sink of type %T", s)
 	}
-	name, key := i.table.GetTable(), i.key
+	name := i.table.GetTable()
 	for n, row := range i.src.data {
 		if row, err = i.complete(n, row); err != nil {
 			return err
 		}
-		existing, err := rt.get(ctx, name, []*s4qlpb.Value{row[key]})
+		existing, err := rt.get(ctx, name, valuesAt(row, i.key))
 		if err != nil {
 			return err
 		}
 		if existing != nil {
-			return uniqueFailed(name, i.table.GetColumns()[key].GetName())
+			return uniqueFailed(i.table, i.key)
 		}
 	}
 	return nil

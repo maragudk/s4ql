@@ -204,6 +204,9 @@ type Profile struct {
 	// Conditional makes every call one of [conditionalSequence]: a statement with CASE or a function that
 	// gives one of its arguments, or a write to its tables. The area of these is off without it.
 	Conditional bool
+	// KeyColumns makes every call one of [keySequence]: a statement on a table whose primary key holds
+	// several columns.
+	KeyColumns bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -211,6 +214,13 @@ type Profile struct {
 // takes a slot of its own, and the seeds of the others keep their profiles. A seed of a slot that
 // no profile has is of [Mixed], until a profile takes the slot.
 const Slots = 32
+
+// The seeds from laterSeeds up, laterCount of them, are those of the slots from Slots to twice that, so
+// that a profile in one of these leaves the seeds of the others where they are.
+const (
+	laterSeeds = 1 << 62
+	laterCount = 1 << 40
+)
 
 // The profiles. See [Profiles].
 var (
@@ -407,16 +417,26 @@ var (
 	// upsert, and a default; with operators that fail in a branch that is taken for some rows; and the
 	// forms that s4ql refuses with advice, each followed by the statement that the advice leads to.
 	Conditional = &Profile{Name: "conditional", Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, Conditional: true}
+	// Keys writes every statement on two tables with a primary key of several columns, and on their joins
+	// with each other and with a table whose key is one column: inserts of one row and several, upserts on
+	// the key in any order of its columns and on other columns, updates of a part of the key, deletes, and
+	// queries by every column of the key, by a leading part of it, and by such a part and a range, in every
+	// order; with NULL for a column of the key; and the forms that s4ql refuses with advice, each followed by
+	// the statement that the advice leads to.
+	Keys = &Profile{Name: "keys", Weights: weights(1, 7, 14, 0, 5, 2, 0, 0), Transactions: 4, Parameters: 1, KeyColumns: true}
 )
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
-func (p *Profile) DrawsJoins() bool { return p.Joins || p.Ors || p.Conditional }
+func (p *Profile) DrawsJoins() bool { return p.Joins || p.Ors || p.Conditional || p.KeyColumns }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
 // [Call.JudgeAdvice] counts them.
 func (p *Profile) AdviceKind() string {
-	if p.Conditional {
+	switch {
+	case p.Conditional:
 		return "case: "
+	case p.KeyColumns:
+		return "keys: "
 	}
 	return "joins: "
 }
@@ -424,12 +444,12 @@ func (p *Profile) AdviceKind() string {
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
-// Profiles, each at the slot of its place in the list, but for [Conditional] at slot 26 and [CountDistinct]
-// at slot 27: slot 25 is reserved, for a profile that comes before them. Another is added at the end. While a
-// slot below that of a profile is free, it sets its slot, as these two do. None is taken out or moved, since
+// Profiles, each at the slot of its place in the list, but for [Conditional] at slot 26, [CountDistinct]
+// at slot 27, and [Keys] at slot 33: slots 25 and 28 to 32 are reserved, for profiles that come before them. Another is added at the end. While a
+// slot below that of a profile is free, it sets its slot, as these three do. None is taken out or moved, since
 // the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Conditional, CountDistinct}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Conditional, CountDistinct, Keys}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -438,6 +458,7 @@ var Profiles = func() []*Profile {
 	}
 	Conditional.slot = 26
 	CountDistinct.slot = 27
+	Keys.slot = 33
 	return ps
 }()
 
@@ -448,11 +469,15 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 		KindUpdate: update, KindDelete: del, KindCreateIndex: createIndex, KindDropIndex: dropIndex}
 }
 
-// ProfileOf the seed: the profile at the slot of the seed modulo [Slots], and [Mixed] for a slot
-// that no profile has yet.
+// ProfileOf the seed: the profile at the slot of the seed, which is the seed modulo [Slots], and Slots
+// more for a seed of the later slots, and [Mixed] for a slot that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
+	slot := seed % Slots
+	if seed >= laterSeeds && seed < laterSeeds+laterCount {
+		slot += Slots
+	}
 	for _, p := range Profiles {
-		if p.slot == seed%Slots {
+		if p.slot == slot {
 			return p
 		}
 	}
@@ -462,6 +487,9 @@ func ProfileOf(seed uint64) *Profile {
 // Seed number k, from 0, of the profile: the seeds of a profile are those of its slot, so a test
 // that runs the first seeds of each profile runs the same seeds of each when a profile is added.
 func (p *Profile) Seed(k uint64) uint64 {
+	if p.slot >= Slots {
+		return laterSeeds + k*Slots + p.slot - Slots
+	}
 	return k*Slots + p.slot
 }
 
@@ -537,6 +565,8 @@ const (
 	areaOrs = "ors"
 	// areaConditional draws the calls of [conditionalSequence].
 	areaConditional = "conditional"
+	// areaKeys draws the tables and the calls of [keySequence].
+	areaKeys = "keys"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -599,6 +629,8 @@ func (p *Profile) on(area string) bool {
 		return p.Ors
 	case areaConditional:
 		return p.Conditional
+	case areaKeys:
+		return p.KeyColumns
 	}
 	return true
 }

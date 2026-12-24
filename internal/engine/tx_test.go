@@ -522,7 +522,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Time:
 			// Include each form in each place in both kinds of transactions.
 			times = 4
-		case stmttest.Conditional:
+		case stmttest.Conditional, stmttest.Keys:
 			// Include an upsert that chooses, and each advice that is followed.
 			times = 6
 		}
@@ -563,6 +563,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
 	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
+	p.keys = q.Profile() == stmttest.Keys
 	defer p.other.close()
 	var log []string
 	fail := func(format string, args ...any) {

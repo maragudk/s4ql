@@ -557,7 +557,11 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 			w.write += " and RETURNING"
 		}
 	}
-	key := table.Columns[slices.IndexFunc(table.Columns, func(c TableColumn) bool { return c.PrimaryKey })].Name
+	names := KeyNames(table.Columns)
+	if len(names) != 1 {
+		return nil, errors.New("a write to a table whose primary key does not have one column")
+	}
+	key := names[0]
 	sel.Columns = []stmt.Name{{Raw: Quote(key), Value: key}}
 	var err error
 	if w.model, err = PlanJoin(sel, args, table, JoinTable{}, forced, query); err != nil {

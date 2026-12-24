@@ -308,11 +308,16 @@ func notNullFailed(table, column string) error {
 		Message: "NOT NULL constraint failed: " + table + "." + column, Offset: -1}
 }
 
-// uniqueFailed is `UNIQUE constraint failed: %s.%s`, for a primary key of one column, with the names
-// as the table stores them.
-func uniqueFailed(table, column string) error {
+// uniqueFailed is `UNIQUE constraint failed: %s.%s, %s.%s`, for the primary key of the table t, which
+// is the columns at the positions key, in the order of the key and with the names as the table stores
+// them.
+func uniqueFailed(t *s4qlpb.CreateTable, key []int) error {
+	names := make([]string, len(key))
+	for i, position := range key {
+		names[i] = t.GetTable() + "." + t.GetColumns()[position].GetName()
+	}
 	return &sqlerr.Error{Code: sqlerr.CodeConstraint, ExtendedCode: sqlerr.CodeConstraintPrimaryKey,
-		Message: "UNIQUE constraint failed: " + table + "." + column, Offset: -1}
+		Message: "UNIQUE constraint failed: " + strings.Join(names, ", "), Offset: -1}
 }
 
 // tooBig is `string or blob too big`, which SQLite gives for a text or a blob, and a row, that is

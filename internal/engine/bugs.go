@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"fmt"
 	"iter"
 	"slices"
 	"strings"
@@ -650,7 +651,7 @@ func (i *insert) met(row []*s4qlpb.Value) bool {
 	if !i.planted.rowsBlind && !i.planted.rowsReturnedOnce {
 		return false
 	}
-	key := row[i.key].String()
+	key := fmt.Sprint(valuesAt(row, i.key))
 	if i.keys[key] {
 		return true
 	}
@@ -936,29 +937,29 @@ func zeroOf(t s4qlpb.Type) *s4qlpb.Value {
 }
 
 // changedOneByOne calls change with the primary key of each row that the filter f gives, whose key is
-// the column at the position key, one row at a time, and computes the subqueries of f again after
+// the columns at the positions key, one row at a time, and computes the subqueries of f again after
 // each change, as [filter.again] does, so that the next row is the first that f gives then of those
 // that it did not change: the planted bug ownChanges, in place of [changeRows].
-func changedOneByOne(ctx context.Context, key int, f *filter, updatesKey bool, change func(key []*s4qlpb.Value) error) (int64, error) {
+func changedOneByOne(ctx context.Context, key []int, f *filter, updatesKey bool, change func(key []*s4qlpb.Value) error) (int64, error) {
 	// Cap iterations only when the UPDATE modifies the primary key (e.g. k = k + 1), which could
 	// otherwise generate new keys and loop forever when re-scanning under this planted bug.
 	const maxKeySteps = 256
-	var done []*s4qlpb.Value
+	var done [][]*s4qlpb.Value
 	for !updatesKey || len(done) < maxKeySteps {
-		var next *s4qlpb.Value
+		var next []*s4qlpb.Value
 		for row, err := range f.rows(ctx) {
 			if err != nil {
 				return int64(len(done)), err
 			}
-			if !slices.ContainsFunc(done, func(v *s4qlpb.Value) bool { n, _ := compare(v, row[key]); return n == 0 }) {
-				next = row[key]
+			if !slices.ContainsFunc(done, func(v []*s4qlpb.Value) bool { return slices.EqualFunc(v, valuesAt(row, key), equalValues) }) {
+				next = valuesAt(row, key)
 				break
 			}
 		}
 		if next == nil {
 			return int64(len(done)), nil
 		}
-		if err := change([]*s4qlpb.Value{next}); err != nil {
+		if err := change(next); err != nil {
 			return int64(len(done)), err
 		}
 		done = append(done, next)
@@ -967,6 +968,12 @@ func changedOneByOne(ctx context.Context, key int, f *filter, updatesKey bool, c
 		}
 	}
 	return int64(len(done)), nil
+}
+
+// equalValues reports whether a and b, which are not NULL, are equal.
+func equalValues(a, b *s4qlpb.Value) bool {
+	n, _ := compare(a, b)
+	return n == 0
 }
 
 // reversedOperands of the expression e of a default: e with the two operands of each operation of

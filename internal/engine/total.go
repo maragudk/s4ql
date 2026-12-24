@@ -39,20 +39,31 @@ func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
 	if holdsPrimaryKey(t, by) {
 		return nil
 	}
-	var key []string
+	// key holds the columns of the key, and missing those that the order does not hold.
+	var key, missing []string
 	for _, position := range t.GetPrimaryKey() {
-		key = append(key, strings.ReplaceAll(t.GetColumns()[position].GetName(), "\x00", "."))
+		name := t.GetColumns()[position].GetName()
+		if table, column, ok := strings.Cut(name, "\x00"); ok {
+			name = identifier(table) + "." + identifier(column)
+		} else {
+			name = identifier(name)
+		}
+		key = append(key, name)
+		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(position) }) {
+			missing = append(missing, name)
+		}
 	}
 	named := strings.Join(key, ", ")
 	if len(key) > 1 && strings.ContainsRune(t.GetColumns()[0].GetName(), 0) {
 		return &stmt.NotSupportedError{Offset: l.Offset, What: fmt.Sprintf("LIMIT on a join without ORDER BY on both primary keys; include %v", named)}
 	}
-	if len(key) > 1 {
-		named = "(" + named + ")"
-	}
 	if by == nil {
 		return &stmt.NotSupportedError{Offset: l.Offset,
 			What: fmt.Sprintf("LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v", t.GetTable(), named)}
+	}
+	if len(missing) < len(key) {
+		return &stmt.NotSupportedError{Offset: l.Offset,
+			What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v", strings.Join(missing, ", "), named, t.GetTable())}
 	}
 	return &stmt.NotSupportedError{Offset: l.Offset,
 		What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v", t.GetTable(), named)}

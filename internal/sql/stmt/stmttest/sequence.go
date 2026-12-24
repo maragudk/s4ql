@@ -179,6 +179,8 @@ type Sequence struct {
 	ors *orSequence
 	// conditional draws the calls of [Profile.Conditional], or is nil.
 	conditional *conditionalSequence
+	// keys draws the calls of [Profile.KeyColumns], or is nil.
+	keys *keySequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -237,6 +239,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.conditional != nil {
 		names = append(names, "goods_g", "parts_g")
+	}
+	if q.keys != nil {
+		names = append(names, q.keys.indexes...)
 	}
 	if q.countDistinct != nil {
 		names = append(names, q.countDistinct.indexes...)
@@ -478,6 +483,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaConditional) {
 		q.conditional = newConditionalSequence(q.entity(areaConditional, "tables"))
+	}
+	if p.on(areaKeys) {
+		q.keys = newKeySequence(q.entity(areaKeys, "tables"))
 	}
 	return q, nil
 }
@@ -2577,6 +2585,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.conditional != nil {
 		return len(q.conditional.queue)
 	}
+	if q.keys != nil {
+		return len(q.keys.queue)
+	}
 	if q.countDistinct != nil {
 		return len(q.countDistinct.queue)
 	}
@@ -2793,6 +2804,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.conditional != nil {
 		return q.conditional.next(q.stream(areaConditional))
+	}
+	if q.keys != nil {
+		return q.keys.next(q.stream(areaKeys))
 	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]

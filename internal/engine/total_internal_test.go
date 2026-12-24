@@ -65,9 +65,11 @@ func TestTotalOrder(t *testing.T) {
 			{name: "every other column", ct: table("u", 2), by: by(0, ^1, 3),
 				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of u to the ORDER BY, such as its primary key c (at offset 42)"},
 			{name: "some columns of a composite key", ct: table("t", 1, 3), by: by(1, 2),
-				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key (b, d) (at offset 42)"},
+				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add d to the ORDER BY, so that it holds the primary key b, d of t (at offset 42)"},
+			{name: "no column of a composite key", ct: table("t", 1, 3), by: by(2, 0),
+				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key b, d (at offset 42)"},
 			{name: "no ORDER BY of a composite key", ct: table("t", 1, 3), by: nil,
-				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key (b, d) (at offset 42)"},
+				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key b, d (at offset 42)"},
 		} {
 			err := totalOrder(test.ct, test.by, limit)
 			is.Error(t, stmt.ErrNotSupported, err, test.name)

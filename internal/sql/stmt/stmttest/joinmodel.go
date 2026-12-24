@@ -23,7 +23,7 @@ const (
 
 var joinErrorPattern = regexp.MustCompile("(" + JoinDivision + "|" + JoinOverflow + `) in \S+ \(at offset \d+\)`)
 
-// JoinTable is one side of a join: its columns, of which one is the primary key, and its indexes, in
+// JoinTable is one side of a join: its columns, of which one or more are the primary key, and its indexes, in
 // the order in which they were created.
 type JoinTable struct {
 	Columns []TableColumn
@@ -331,9 +331,8 @@ func (m *JoinModel) column(side, position int) string {
 	return [2]string{"a", "b"}[side] + "." + Quote(m.tables[side].Columns[position].Name)
 }
 
-func (m *JoinModel) key(side int) int {
-	return slices.IndexFunc(m.tables[side].Columns, func(c TableColumn) bool { return c.PrimaryKey })
-}
+// key gives the position of the first column of the primary key of the table side, which is NULL for no row of it.
+func (m *JoinModel) key(side int) int { return KeyOf(m.tables[side].Columns)[0] }
 
 // conditions of WHERE and of ON, each with the tables that it names.
 func (m *JoinModel) conditions() error {
@@ -513,17 +512,25 @@ func (m *JoinModel) order() error {
 	if len(m.q.OrderBy) > 0 {
 		m.Order = "sorted"
 	}
-	named := [2]bool{}
+	named := [2]map[int]bool{{}, {}}
 	for _, o := range m.q.OrderBy {
 		side, position, ok, err := m.orderColumn(o)
 		if err != nil {
 			return err
 		}
-		if ok && position == m.key(side) {
-			named[side] = true
+		if ok {
+			named[side][position] = true
 		}
 	}
-	m.Keyed = m.limit < 0 || named[0] && (named[1] || m.one)
+	m.Keyed = true
+	for side, t := range m.tables {
+		if m.limit < 0 || side == 1 && m.one {
+			break
+		}
+		for _, position := range KeyOf(t.Columns) {
+			m.Keyed = m.Keyed && named[side][position]
+		}
+	}
 	return nil
 }
 
@@ -998,26 +1005,36 @@ func parseLiteral(text string) (any, error) {
 }
 
 // delivers reports whether the two loops give the rows in the order of ORDER BY: by the primary key
-// of the outer table, or by it and then that of the inner table.
+// of the outer table, or by it and then that of the inner table, each with its columns in one direction.
 func (m *JoinModel) delivers() bool {
 	if m.one {
 		return m.Outer.Delivered
 	}
-	if m.Outer.Index != "" || len(m.q.OrderBy) > 2 {
+	if m.Outer.Index != "" {
+		return false
+	}
+	keys := [2][]int{KeyOf(m.tables[0].Columns), KeyOf(m.tables[1].Columns)}
+	first := len(keys[0])
+	if n := len(m.q.OrderBy); n != first && n != first+len(keys[1]) {
 		return false
 	}
 	for i, o := range m.q.OrderBy {
+		at, place := 0, i
+		if i >= first {
+			at, place = 1, i-first
+		}
 		side, position, ok, err := m.orderColumn(o)
-		if err != nil || !ok || side != i || position != m.key(i) {
+		// The terms of one key go one way.
+		if err != nil || !ok || side != at || position != keys[at][place] || o.Descending != m.q.OrderBy[i-place].Descending {
 			return false
 		}
 	}
-	if len(m.q.OrderBy) == 1 {
+	if len(m.q.OrderBy) == first || m.Inner.Get || m.Inner.Index == "" {
 		return true
 	}
 	key, _ := AccessKey(m.tables[1].Columns, m.tables[1].Indexes, m.Inner)
 	rest := key[min(len(m.Inner.Pins), len(key)):]
-	return m.Inner.Get || len(rest) == 1 && rest[0].Position == m.key(1) && !rest[0].Descending
+	return slices.EqualFunc(rest, keys[1], func(k IndexKeyColumn, position int) bool { return k.Position == position && !k.Descending })
 }
 
 // directions of the two loops, where the engine drew those of drawn.
@@ -1028,8 +1045,9 @@ func (m *JoinModel) directions(drawn [2]bool) [2]bool {
 	case m.Order == "delivered" && m.one:
 		drawn[0] = m.Outer.Backward
 	case m.Order == "delivered":
-		for i, o := range m.q.OrderBy {
-			drawn[i] = o.Descending
+		drawn[0] = m.q.OrderBy[0].Descending
+		if first := len(KeyOf(m.tables[0].Columns)); len(m.q.OrderBy) > first {
+			drawn[1] = m.q.OrderBy[first].Descending
 		}
 	}
 	return drawn
@@ -1042,7 +1060,7 @@ func (m *JoinModel) draws() (outer, inner bool) {
 	case m.aggregated():
 		return m.omits(), false
 	case m.Order == "delivered":
-		return false, len(m.q.OrderBy) == 1 && !m.one
+		return false, !m.one && len(m.q.OrderBy) == len(KeyOf(m.tables[0].Columns))
 	}
 	return true, !m.one
 }
@@ -1400,6 +1418,9 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	}
 	if m.ors() {
 		return "", m.orKinds(want, drawn, count)
+	}
+	if m.keyed() {
+		return "", m.keyKinds(want, count)
 	}
 	return "", m.kinds(want, drawn, got.Event != nil, count)
 }
