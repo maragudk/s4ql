@@ -92,6 +92,7 @@ func (m *JoinModel) plans() error {
 			m.refusals = []string{refusedCorrelated}
 			return nil
 		}
+		q = Named(q, ColumnsOf(tables)...)
 		if q.Limit.Span == (stmt.Span{}) {
 			// The order decides nothing.
 			ordered := *q

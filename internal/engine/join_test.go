@@ -1482,8 +1482,10 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	if len(s.Joins) > 1 {
 		names = "chain: names: "
 	}
-	// The model has s4ql's refusal of an ON that names a later table, which SQLite refuses too under a left join.
-	if se := o.prepare(t, c.Src); se != nil && !strings.HasSuffix(se.Message, "ON clause references tables to its right") {
+	// The model has s4ql's refusal of an ON that names a later table, which SQLite refuses too under a left join,
+	// and the error of a subquery of IN with several columns.
+	if se := o.prepare(t, c.Src); se != nil && !strings.HasSuffix(se.Message, "ON clause references tables to its right") &&
+		(!stmttest.HasSet(s) || !strings.HasPrefix(se.Message, "sub-select returns ")) {
 		if got.err != text.err {
 			return fail("the engine gives %v, and SQLite %v", got, text)
 		}
