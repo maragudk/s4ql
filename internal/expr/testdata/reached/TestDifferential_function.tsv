@@ -1,0 +1,1242 @@
+# What each seed of TestDifferential_function of the evaluator reaches.
+# A row is a run, what the run reached when this file was written, the least number that is
+# required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
+# those of testdata/reached/TestDifferential_function.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
+# Do not edit a number by hand.
+seed 1	283	94	abs of integer
+seed 1	246	82	abs of null
+seed 1	266	88	abs of real
+seed 1	497	165	case: blob
+seed 1	15	5	case: division by zero
+seed 1	3	1	case: element of IN longer than the record limit
+seed 1	663	221	case: integer
+seed 1	13	4	case: integer overflow
+seed 1	2221	740	case: null
+seed 1	522	174	case: real
+seed 1	12	4	case: real -0.0
+seed 1	115	38	case: real 0.0
+seed 1	8	2	case: real result that is not finite
+seed 1	596	198	case: text
+seed 1	33	11	case: text or blob longer than the length limit
+seed 1	101	33	case: text that is not valid UTF-8 or has the character NUL
+seed 1	153	51	case: types refused
+seed 1	105	35	cast as BLOB of blob
+seed 1	102	34	cast as BLOB of integer
+seed 1	205	68	cast as BLOB of null
+seed 1	98	32	cast as BLOB of real
+seed 1	100	33	cast as BLOB of text
+seed 1	64	21	cast as INTEGER of blob
+seed 1	74	24	cast as INTEGER of integer
+seed 1	120	40	cast as INTEGER of null
+seed 1	73	24	cast as INTEGER of real
+seed 1	75	25	cast as INTEGER of text
+seed 1	57	19	cast as REAL of blob
+seed 1	64	21	cast as REAL of integer
+seed 1	139	46	cast as REAL of null
+seed 1	66	22	cast as REAL of real
+seed 1	68	22	cast as REAL of text
+seed 1	3	1	cast as REAL of text: real result that is not finite
+seed 1	35	11	cast as TEXT of blob
+seed 1	12	4	cast as TEXT of blob: text that is not valid UTF-8 or has the character NUL
+seed 1	48	16	cast as TEXT of integer
+seed 1	88	29	cast as TEXT of null
+seed 1	58	19	cast as TEXT of real
+seed 1	50	16	cast as TEXT of text
+seed 1	43	14	char
+seed 1	89	29	char: text that is not valid UTF-8 or has the character NUL
+seed 1	170	56	instr of blob, blob
+seed 1	60	20	instr of blob, null
+seed 1	83	27	instr of null, blob
+seed 1	88	29	instr of null, null
+seed 1	72	24	instr of null, text
+seed 1	64	21	instr of text, null
+seed 1	206	68	instr of text, text
+seed 1	61	20	length of blob
+seed 1	56	18	length of null
+seed 1	73	24	length of text
+seed 1	24	8	ltrim of null
+seed 1	5	1	ltrim of null, null
+seed 1	17	5	ltrim of null, text
+seed 1	70	23	ltrim of text
+seed 1	15	5	ltrim of text, null
+seed 1	34	11	ltrim of text, text
+seed 1	5	1	ltrim of text, text: changed
+seed 1	4	1	ltrim of text, text: text or blob longer than the length limit
+seed 1	12	4	ltrim of text: changed
+seed 1	37	12	max of blob
+seed 1	69	23	max of integer
+seed 1	37	12	max of real
+seed 1	62	20	max of text
+seed 1	353	117	max with null
+seed 1	40	13	min of blob
+seed 1	51	17	min of integer
+seed 1	44	14	min of real
+seed 1	54	18	min of text
+seed 1	353	117	min with null
+seed 1	74	24	octet_length of blob
+seed 1	60	20	octet_length of null
+seed 1	71	23	octet_length of text
+seed 1	26	8	replace of null, null, null
+seed 1	30	10	replace of null, null, text
+seed 1	39	13	replace of null, text, null
+seed 1	62	20	replace of null, text, text
+seed 1	27	9	replace of text, null, null
+seed 1	53	17	replace of text, null, text
+seed 1	58	19	replace of text, text, null
+seed 1	197	65	replace of text, text, text
+seed 1	16	5	replace of text, text, text: changed
+seed 1	4	1	replace of text, text, text: text or blob longer than the length limit
+seed 1	146	48	round of integer
+seed 1	108	36	round of integer, integer
+seed 1	36	12	round of integer, null
+seed 1	132	44	round of null
+seed 1	85	28	round of null, integer
+seed 1	40	13	round of null, null
+seed 1	138	46	round of real
+seed 1	94	31	round of real, integer
+seed 1	45	15	round of real, null
+seed 1	35	11	rtrim of null
+seed 1	4	1	rtrim of null, null
+seed 1	10	3	rtrim of null, text
+seed 1	47	15	rtrim of text
+seed 1	17	5	rtrim of text, null
+seed 1	42	14	rtrim of text, text
+seed 1	7	2	rtrim of text, text: changed
+seed 1	120	40	substr of blob, integer
+seed 1	89	29	substr of blob, integer, integer
+seed 1	37	12	substr of blob, integer, null
+seed 1	78	26	substr of blob, null
+seed 1	36	12	substr of blob, null, integer
+seed 1	23	7	substr of blob, null, null
+seed 1	89	29	substr of null, integer
+seed 1	63	21	substr of null, integer, integer
+seed 1	25	8	substr of null, integer, null
+seed 1	35	11	substr of null, null
+seed 1	27	9	substr of null, null, integer
+seed 1	13	4	substr of null, null, null
+seed 1	26	8	substr of text, integer
+seed 1	30	10	substr of text, integer, integer
+seed 1	14	4	substr of text, integer, null
+seed 1	17	5	substr of text, null
+seed 1	7	2	substr of text, null, integer
+seed 1	5	1	substr of text, null, null
+seed 1	152	50	substring of blob, integer
+seed 1	100	33	substring of blob, integer, integer
+seed 1	35	11	substring of blob, integer, null
+seed 1	79	26	substring of blob, null
+seed 1	32	10	substring of blob, null, integer
+seed 1	21	7	substring of blob, null, null
+seed 1	78	26	substring of null, integer
+seed 1	57	19	substring of null, integer, integer
+seed 1	27	9	substring of null, integer, null
+seed 1	33	11	substring of null, null
+seed 1	31	10	substring of null, null, integer
+seed 1	10	3	substring of null, null, null
+seed 1	43	14	substring of text, integer
+seed 1	28	9	substring of text, integer, integer
+seed 1	9	3	substring of text, integer, null
+seed 1	9	3	substring of text, null
+seed 1	8	2	substring of text, null, integer
+seed 1	8	2	substring of text, null, null
+seed 1	33	11	trim of null
+seed 1	8	2	trim of null, null
+seed 1	20	6	trim of null, text
+seed 1	71	23	trim of text
+seed 1	19	6	trim of text, null
+seed 1	49	16	trim of text, text
+seed 1	10	3	trim of text, text: changed
+seed 1	8	2	trim of text, text: text or blob longer than the length limit
+seed 1	4	1	trim of text: changed
+seed 1	25	8	typeof of blob
+seed 1	33	11	typeof of integer
+seed 1	44	14	typeof of null
+seed 1	29	9	typeof of real
+seed 1	30	10	typeof of text
+seed 1	92	30	unicode of null
+seed 1	262	87	unicode of text
+seed 1	92	30	upper of null
+seed 1	204	68	upper of text
+seed 1	12	4	||: text longer than the length limit
+seed 2	264	88	abs of integer
+seed 2	242	80	abs of null
+seed 2	282	94	abs of real
+seed 2	482	160	case: blob
+seed 2	13	4	case: division by zero
+seed 2	648	216	case: integer
+seed 2	11	3	case: integer overflow
+seed 2	2276	758	case: null
+seed 2	517	172	case: real
+seed 2	15	5	case: real -0.0
+seed 2	124	41	case: real 0.0
+seed 2	5	1	case: real result that is not finite
+seed 2	556	185	case: text
+seed 2	42	14	case: text or blob longer than the length limit
+seed 2	83	27	case: text that is not valid UTF-8 or has the character NUL
+seed 2	153	51	case: types refused
+seed 2	131	43	cast as BLOB of blob
+seed 2	102	34	cast as BLOB of integer
+seed 2	194	64	cast as BLOB of null
+seed 2	86	28	cast as BLOB of real
+seed 2	96	32	cast as BLOB of text
+seed 2	70	23	cast as INTEGER of blob
+seed 2	56	18	cast as INTEGER of integer
+seed 2	128	42	cast as INTEGER of null
+seed 2	72	24	cast as INTEGER of real
+seed 2	66	22	cast as INTEGER of text
+seed 2	72	24	cast as REAL of blob
+seed 2	74	24	cast as REAL of integer
+seed 2	140	46	cast as REAL of null
+seed 2	53	17	cast as REAL of real
+seed 2	68	22	cast as REAL of text
+seed 2	32	10	cast as TEXT of blob
+seed 2	6	2	cast as TEXT of blob: text that is not valid UTF-8 or has the character NUL
+seed 2	54	18	cast as TEXT of integer
+seed 2	78	26	cast as TEXT of null
+seed 2	35	11	cast as TEXT of real
+seed 2	53	17	cast as TEXT of text
+seed 2	37	12	char
+seed 2	77	25	char: text that is not valid UTF-8 or has the character NUL
+seed 2	178	59	instr of blob, blob
+seed 2	77	25	instr of blob, null
+seed 2	85	28	instr of null, blob
+seed 2	90	30	instr of null, null
+seed 2	76	25	instr of null, text
+seed 2	83	27	instr of text, null
+seed 2	168	56	instr of text, text
+seed 2	5	1	instr of text, text: after the first
+seed 2	72	24	length of blob
+seed 2	57	19	length of null
+seed 2	69	23	length of text
+seed 2	23	7	ltrim of null
+seed 2	11	3	ltrim of null, null
+seed 2	15	5	ltrim of null, text
+seed 2	63	21	ltrim of text
+seed 2	19	6	ltrim of text, null
+seed 2	43	14	ltrim of text, text
+seed 2	8	2	ltrim of text, text: changed
+seed 2	10	3	ltrim of text, text: text or blob longer than the length limit
+seed 2	7	2	ltrim of text: changed
+seed 2	48	16	max of blob
+seed 2	71	23	max of integer
+seed 2	43	14	max of real
+seed 2	61	20	max of text
+seed 2	379	126	max with null
+seed 2	57	19	min of blob
+seed 2	79	26	min of integer
+seed 2	31	10	min of real
+seed 2	65	21	min of text
+seed 2	361	120	min with null
+seed 2	44	14	octet_length of blob
+seed 2	69	23	octet_length of null
+seed 2	59	19	octet_length of text
+seed 2	13	4	replace of null, null, null
+seed 2	40	13	replace of null, null, text
+seed 2	28	9	replace of null, text, null
+seed 2	69	23	replace of null, text, text
+seed 2	30	10	replace of text, null, null
+seed 2	71	23	replace of text, null, text
+seed 2	81	27	replace of text, text, null
+seed 2	186	62	replace of text, text, text
+seed 2	11	3	replace of text, text, text: changed
+seed 2	132	44	round of integer
+seed 2	85	28	round of integer, integer
+seed 2	39	13	round of integer, null
+seed 2	153	51	round of null
+seed 2	89	29	round of null, integer
+seed 2	44	14	round of null, null
+seed 2	136	45	round of real
+seed 2	109	36	round of real, integer
+seed 2	47	15	round of real, null
+seed 2	27	9	rtrim of null
+seed 2	10	3	rtrim of null, null
+seed 2	15	5	rtrim of null, text
+seed 2	77	25	rtrim of text
+seed 2	15	5	rtrim of text, null
+seed 2	39	13	rtrim of text, text
+seed 2	8	2	rtrim of text, text: changed
+seed 2	9	3	rtrim of text, text: text or blob longer than the length limit
+seed 2	121	40	substr of blob, integer
+seed 2	111	37	substr of blob, integer, integer
+seed 2	55	18	substr of blob, integer, null
+seed 2	56	18	substr of blob, null
+seed 2	53	17	substr of blob, null, integer
+seed 2	24	8	substr of blob, null, null
+seed 2	85	28	substr of null, integer
+seed 2	53	17	substr of null, integer, integer
+seed 2	32	10	substr of null, integer, null
+seed 2	44	14	substr of null, null
+seed 2	33	11	substr of null, null, integer
+seed 2	20	6	substr of null, null, null
+seed 2	41	13	substr of text, integer
+seed 2	25	8	substr of text, integer, integer
+seed 2	8	2	substr of text, integer, null
+seed 2	11	3	substr of text, null
+seed 2	9	3	substr of text, null, integer
+seed 2	10	3	substr of text, null, null
+seed 2	149	49	substring of blob, integer
+seed 2	99	33	substring of blob, integer, integer
+seed 2	47	15	substring of blob, integer, null
+seed 2	68	22	substring of blob, null
+seed 2	50	16	substring of blob, null, integer
+seed 2	24	8	substring of blob, null, null
+seed 2	76	25	substring of null, integer
+seed 2	49	16	substring of null, integer, integer
+seed 2	25	8	substring of null, integer, null
+seed 2	44	14	substring of null, null
+seed 2	19	6	substring of null, null, integer
+seed 2	16	5	substring of null, null, null
+seed 2	37	12	substring of text, integer
+seed 2	29	9	substring of text, integer, integer
+seed 2	12	4	substring of text, integer, null
+seed 2	27	9	substring of text, null
+seed 2	9	3	substring of text, null, integer
+seed 2	19	6	trim of null
+seed 2	14	4	trim of null, null
+seed 2	17	5	trim of null, text
+seed 2	68	22	trim of text
+seed 2	18	6	trim of text, null
+seed 2	45	15	trim of text, text
+seed 2	12	4	trim of text, text: changed
+seed 2	4	1	trim of text, text: text or blob longer than the length limit
+seed 2	11	3	trim of text: changed
+seed 2	22	7	typeof of blob
+seed 2	18	6	typeof of integer
+seed 2	44	14	typeof of null
+seed 2	33	11	typeof of real
+seed 2	25	8	typeof of text
+seed 2	112	37	unicode of null
+seed 2	280	93	unicode of text
+seed 2	102	34	upper of null
+seed 2	175	58	upper of text
+seed 2	7	2	||: text longer than the length limit
+seed 3	235	78	abs of integer
+seed 3	261	87	abs of null
+seed 3	291	97	abs of real
+seed 3	480	160	case: blob
+seed 3	17	5	case: division by zero
+seed 3	7	2	case: element of IN longer than the record limit
+seed 3	596	198	case: integer
+seed 3	14	4	case: integer overflow
+seed 3	2246	748	case: null
+seed 3	576	192	case: real
+seed 3	11	3	case: real -0.0
+seed 3	130	43	case: real 0.0
+seed 3	5	1	case: real result that is not finite
+seed 3	582	194	case: text
+seed 3	33	11	case: text or blob longer than the length limit
+seed 3	87	29	case: text that is not valid UTF-8 or has the character NUL
+seed 3	156	52	case: types refused
+seed 3	100	33	cast as BLOB of blob
+seed 3	96	32	cast as BLOB of integer
+seed 3	218	72	cast as BLOB of null
+seed 3	106	35	cast as BLOB of real
+seed 3	115	38	cast as BLOB of text
+seed 3	62	20	cast as INTEGER of blob
+seed 3	50	16	cast as INTEGER of integer
+seed 3	126	42	cast as INTEGER of null
+seed 3	62	20	cast as INTEGER of real
+seed 3	63	21	cast as INTEGER of text
+seed 3	63	21	cast as REAL of blob
+seed 3	74	24	cast as REAL of integer
+seed 3	136	45	cast as REAL of null
+seed 3	72	24	cast as REAL of real
+seed 3	69	23	cast as REAL of text
+seed 3	3	1	cast as REAL of text: real result that is not finite
+seed 3	33	11	cast as TEXT of blob
+seed 3	15	5	cast as TEXT of blob: text that is not valid UTF-8 or has the character NUL
+seed 3	41	13	cast as TEXT of integer
+seed 3	81	27	cast as TEXT of null
+seed 3	46	15	cast as TEXT of real
+seed 3	51	17	cast as TEXT of text
+seed 3	51	17	char
+seed 3	72	24	char: text that is not valid UTF-8 or has the character NUL
+seed 3	163	54	instr of blob, blob
+seed 3	3	1	instr of blob, blob: after the first
+seed 3	81	27	instr of blob, null
+seed 3	82	27	instr of null, blob
+seed 3	83	27	instr of null, null
+seed 3	70	23	instr of null, text
+seed 3	65	21	instr of text, null
+seed 3	192	64	instr of text, text
+seed 3	61	20	length of blob
+seed 3	46	15	length of null
+seed 3	68	22	length of text
+seed 3	17	5	ltrim of null
+seed 3	9	3	ltrim of null, null
+seed 3	13	4	ltrim of null, text
+seed 3	71	23	ltrim of text
+seed 3	19	6	ltrim of text, null
+seed 3	40	13	ltrim of text, text
+seed 3	13	4	ltrim of text, text: changed
+seed 3	4	1	ltrim of text, text: text or blob longer than the length limit
+seed 3	5	1	ltrim of text: changed
+seed 3	46	15	max of blob
+seed 3	55	18	max of integer
+seed 3	40	13	max of real
+seed 3	67	22	max of text
+seed 3	350	116	max with null
+seed 3	45	15	min of blob
+seed 3	50	16	min of integer
+seed 3	32	10	min of real
+seed 3	59	19	min of text
+seed 3	380	126	min with null
+seed 3	78	26	octet_length of blob
+seed 3	76	25	octet_length of null
+seed 3	57	19	octet_length of text
+seed 3	21	7	replace of null, null, null
+seed 3	36	12	replace of null, null, text
+seed 3	24	8	replace of null, text, null
+seed 3	58	19	replace of null, text, text
+seed 3	40	13	replace of text, null, null
+seed 3	81	27	replace of text, null, text
+seed 3	76	25	replace of text, text, null
+seed 3	199	66	replace of text, text, text
+seed 3	9	3	replace of text, text, text: changed
+seed 3	6	2	replace of text, text, text: text or blob longer than the length limit
+seed 3	172	57	round of integer
+seed 3	107	35	round of integer, integer
+seed 3	52	17	round of integer, null
+seed 3	122	40	round of null
+seed 3	75	25	round of null, integer
+seed 3	50	16	round of null, null
+seed 3	165	55	round of real
+seed 3	87	29	round of real, integer
+seed 3	39	13	round of real, null
+seed 3	26	8	rtrim of null
+seed 3	9	3	rtrim of null, null
+seed 3	25	8	rtrim of null, text
+seed 3	56	18	rtrim of text
+seed 3	17	5	rtrim of text, null
+seed 3	47	15	rtrim of text, text
+seed 3	6	2	rtrim of text, text: changed
+seed 3	4	1	rtrim of text, text: text or blob longer than the length limit
+seed 3	163	54	substr of blob, integer
+seed 3	96	32	substr of blob, integer, integer
+seed 3	44	14	substr of blob, integer, null
+seed 3	71	23	substr of blob, null
+seed 3	49	16	substr of blob, null, integer
+seed 3	22	7	substr of blob, null, null
+seed 3	92	30	substr of null, integer
+seed 3	35	11	substr of null, integer, integer
+seed 3	25	8	substr of null, integer, null
+seed 3	34	11	substr of null, null
+seed 3	17	5	substr of null, null, integer
+seed 3	13	4	substr of null, null, null
+seed 3	39	13	substr of text, integer
+seed 3	29	9	substr of text, integer, integer
+seed 3	10	3	substr of text, integer, null
+seed 3	22	7	substr of text, null
+seed 3	5	1	substr of text, null, integer
+seed 3	10	3	substr of text, null, null
+seed 3	144	48	substring of blob, integer
+seed 3	87	29	substring of blob, integer, integer
+seed 3	42	14	substring of blob, integer, null
+seed 3	69	23	substring of blob, null
+seed 3	48	16	substring of blob, null, integer
+seed 3	19	6	substring of blob, null, null
+seed 3	77	25	substring of null, integer
+seed 3	50	16	substring of null, integer, integer
+seed 3	17	5	substring of null, integer, null
+seed 3	41	13	substring of null, null
+seed 3	25	8	substring of null, null, integer
+seed 3	15	5	substring of null, null, null
+seed 3	33	11	substring of text, integer
+seed 3	22	7	substring of text, integer, integer
+seed 3	16	5	substring of text, integer, null
+seed 3	14	4	substring of text, null
+seed 3	6	2	substring of text, null, integer
+seed 3	8	2	substring of text, null, null
+seed 3	12	4	trim of null
+seed 3	5	1	trim of null, null
+seed 3	15	5	trim of null, text
+seed 3	58	19	trim of text
+seed 3	18	6	trim of text, null
+seed 3	34	11	trim of text, text
+seed 3	7	2	trim of text, text: changed
+seed 3	3	1	trim of text, text: text or blob longer than the length limit
+seed 3	7	2	trim of text: changed
+seed 3	28	9	typeof of blob
+seed 3	32	10	typeof of integer
+seed 3	34	11	typeof of null
+seed 3	19	6	typeof of real
+seed 3	35	11	typeof of text
+seed 3	133	44	unicode of null
+seed 3	270	90	unicode of text
+seed 3	91	30	upper of null
+seed 3	196	65	upper of text
+seed 3	9	3	||: text longer than the length limit
+seed 4	228	76	abs of integer
+seed 4	249	83	abs of null
+seed 4	336	112	abs of real
+seed 4	506	168	case: blob
+seed 4	24	8	case: division by zero
+seed 4	9	3	case: element of IN longer than the record limit
+seed 4	602	200	case: integer
+seed 4	17	5	case: integer overflow
+seed 4	2212	737	case: null
+seed 4	541	180	case: real
+seed 4	17	5	case: real -0.0
+seed 4	108	36	case: real 0.0
+seed 4	7	2	case: real result that is not finite
+seed 4	589	196	case: text
+seed 4	42	14	case: text or blob longer than the length limit
+seed 4	96	32	case: text that is not valid UTF-8 or has the character NUL
+seed 4	169	56	case: types refused
+seed 4	85	28	cast as BLOB of blob
+seed 4	105	35	cast as BLOB of integer
+seed 4	214	71	cast as BLOB of null
+seed 4	115	38	cast as BLOB of real
+seed 4	118	39	cast as BLOB of text
+seed 4	60	20	cast as INTEGER of blob
+seed 4	70	23	cast as INTEGER of integer
+seed 4	124	41	cast as INTEGER of null
+seed 4	72	24	cast as INTEGER of real
+seed 4	57	19	cast as INTEGER of text
+seed 4	69	23	cast as REAL of blob
+seed 4	58	19	cast as REAL of integer
+seed 4	133	44	cast as REAL of null
+seed 4	70	23	cast as REAL of real
+seed 4	66	22	cast as REAL of text
+seed 4	5	1	cast as REAL of text: real result that is not finite
+seed 4	33	11	cast as TEXT of blob
+seed 4	13	4	cast as TEXT of blob: text that is not valid UTF-8 or has the character NUL
+seed 4	56	18	cast as TEXT of integer
+seed 4	84	28	cast as TEXT of null
+seed 4	49	16	cast as TEXT of real
+seed 4	49	16	cast as TEXT of text
+seed 4	56	18	char
+seed 4	83	27	char: text that is not valid UTF-8 or has the character NUL
+seed 4	156	52	instr of blob, blob
+seed 4	64	21	instr of blob, null
+seed 4	58	19	instr of null, blob
+seed 4	97	32	instr of null, null
+seed 4	72	24	instr of null, text
+seed 4	70	23	instr of text, null
+seed 4	172	57	instr of text, text
+seed 4	59	19	length of blob
+seed 4	55	18	length of null
+seed 4	62	20	length of text
+seed 4	25	8	ltrim of null
+seed 4	5	1	ltrim of null, null
+seed 4	18	6	ltrim of null, text
+seed 4	64	21	ltrim of text
+seed 4	12	4	ltrim of text, null
+seed 4	37	12	ltrim of text, text
+seed 4	5	1	ltrim of text, text: text or blob longer than the length limit
+seed 4	8	2	ltrim of text: changed
+seed 4	38	12	max of blob
+seed 4	55	18	max of integer
+seed 4	50	16	max of real
+seed 4	61	20	max of text
+seed 4	367	122	max with null
+seed 4	49	16	min of blob
+seed 4	62	20	min of integer
+seed 4	50	16	min of real
+seed 4	64	21	min of text
+seed 4	351	117	min with null
+seed 4	62	20	octet_length of blob
+seed 4	61	20	octet_length of null
+seed 4	75	25	octet_length of text
+seed 4	23	7	replace of null, null, null
+seed 4	27	9	replace of null, null, text
+seed 4	37	12	replace of null, text, null
+seed 4	84	28	replace of null, text, text
+seed 4	29	9	replace of text, null, null
+seed 4	86	28	replace of text, null, text
+seed 4	64	21	replace of text, text, null
+seed 4	199	66	replace of text, text, text
+seed 4	14	4	replace of text, text, text: changed
+seed 4	3	1	replace of text, text, text: text or blob longer than the length limit
+seed 4	135	45	round of integer
+seed 4	97	32	round of integer, integer
+seed 4	45	15	round of integer, null
+seed 4	112	37	round of null
+seed 4	70	23	round of null, integer
+seed 4	36	12	round of null, null
+seed 4	137	45	round of real
+seed 4	110	36	round of real, integer
+seed 4	41	13	round of real, null
+seed 4	27	9	rtrim of null
+seed 4	6	2	rtrim of null, null
+seed 4	13	4	rtrim of null, text
+seed 4	60	20	rtrim of text
+seed 4	20	6	rtrim of text, null
+seed 4	42	14	rtrim of text, text
+seed 4	7	2	rtrim of text, text: changed
+seed 4	7	2	rtrim of text, text: text or blob longer than the length limit
+seed 4	129	43	substr of blob, integer
+seed 4	87	29	substr of blob, integer, integer
+seed 4	40	13	substr of blob, integer, null
+seed 4	64	21	substr of blob, null
+seed 4	45	15	substr of blob, null, integer
+seed 4	18	6	substr of blob, null, null
+seed 4	89	29	substr of null, integer
+seed 4	43	14	substr of null, integer, integer
+seed 4	30	10	substr of null, integer, null
+seed 4	53	17	substr of null, null
+seed 4	27	9	substr of null, null, integer
+seed 4	19	6	substr of null, null, null
+seed 4	28	9	substr of text, integer
+seed 4	22	7	substr of text, integer, integer
+seed 4	10	3	substr of text, integer, null
+seed 4	18	6	substr of text, null
+seed 4	8	2	substr of text, null, integer
+seed 4	5	1	substr of text, null, null
+seed 4	127	42	substring of blob, integer
+seed 4	99	33	substring of blob, integer, integer
+seed 4	49	16	substring of blob, integer, null
+seed 4	76	25	substring of blob, null
+seed 4	26	8	substring of blob, null, integer
+seed 4	15	5	substring of blob, null, null
+seed 4	84	28	substring of null, integer
+seed 4	57	19	substring of null, integer, integer
+seed 4	27	9	substring of null, integer, null
+seed 4	37	12	substring of null, null
+seed 4	24	8	substring of null, null, integer
+seed 4	19	6	substring of null, null, null
+seed 4	29	9	substring of text, integer
+seed 4	33	11	substring of text, integer, integer
+seed 4	13	4	substring of text, integer, null
+seed 4	13	4	substring of text, null
+seed 4	15	5	substring of text, null, integer
+seed 4	10	3	substring of text, null, null
+seed 4	26	8	trim of null
+seed 4	13	4	trim of null, null
+seed 4	23	7	trim of null, text
+seed 4	51	17	trim of text
+seed 4	17	5	trim of text, null
+seed 4	40	13	trim of text, text
+seed 4	11	3	trim of text, text: changed
+seed 4	8	2	trim of text, text: text or blob longer than the length limit
+seed 4	7	2	trim of text: changed
+seed 4	16	5	typeof of blob
+seed 4	28	9	typeof of integer
+seed 4	59	19	typeof of null
+seed 4	29	9	typeof of real
+seed 4	28	9	typeof of text
+seed 4	106	35	unicode of null
+seed 4	260	86	unicode of text
+seed 4	93	31	upper of null
+seed 4	204	68	upper of text
+seed 4	3	1	||: at the limit
+seed 4	8	2	||: text longer than the length limit
+seed 5	251	83	abs of integer
+seed 5	263	87	abs of null
+seed 5	281	93	abs of real
+seed 5	544	181	case: blob
+seed 5	10	3	case: division by zero
+seed 5	6	2	case: element of IN longer than the record limit
+seed 5	622	207	case: integer
+seed 5	8	2	case: integer overflow
+seed 5	2255	751	case: null
+seed 5	517	172	case: real
+seed 5	15	5	case: real -0.0
+seed 5	120	40	case: real 0.0
+seed 5	11	3	case: real result that is not finite
+seed 5	539	179	case: text
+seed 5	39	13	case: text or blob longer than the length limit
+seed 5	93	31	case: text that is not valid UTF-8 or has the character NUL
+seed 5	162	54	case: types refused
+seed 5	108	36	cast as BLOB of blob
+seed 5	119	39	cast as BLOB of integer
+seed 5	206	68	cast as BLOB of null
+seed 5	106	35	cast as BLOB of real
+seed 5	122	40	cast as BLOB of text
+seed 5	65	21	cast as INTEGER of blob
+seed 5	57	19	cast as INTEGER of integer
+seed 5	128	42	cast as INTEGER of null
+seed 5	62	20	cast as INTEGER of real
+seed 5	68	22	cast as INTEGER of text
+seed 5	77	25	cast as REAL of blob
+seed 5	67	22	cast as REAL of integer
+seed 5	138	46	cast as REAL of null
+seed 5	69	23	cast as REAL of real
+seed 5	68	22	cast as REAL of text
+seed 5	31	10	cast as TEXT of blob
+seed 5	14	4	cast as TEXT of blob: text that is not valid UTF-8 or has the character NUL
+seed 5	37	12	cast as TEXT of integer
+seed 5	91	30	cast as TEXT of null
+seed 5	61	20	cast as TEXT of real
+seed 5	36	12	cast as TEXT of text
+seed 5	48	16	char
+seed 5	79	26	char: text that is not valid UTF-8 or has the character NUL
+seed 5	172	57	instr of blob, blob
+seed 5	7	2	instr of blob, blob: after the first
+seed 5	80	26	instr of blob, null
+seed 5	78	26	instr of null, blob
+seed 5	75	25	instr of null, null
+seed 5	83	27	instr of null, text
+seed 5	72	24	instr of text, null
+seed 5	164	54	instr of text, text
+seed 5	54	18	length of blob
+seed 5	72	24	length of null
+seed 5	51	17	length of text
+seed 5	29	9	ltrim of null
+seed 5	13	4	ltrim of null, null
+seed 5	15	5	ltrim of null, text
+seed 5	59	19	ltrim of text
+seed 5	10	3	ltrim of text, null
+seed 5	37	12	ltrim of text, text
+seed 5	6	2	ltrim of text, text: changed
+seed 5	5	1	ltrim of text, text: text or blob longer than the length limit
+seed 5	5	1	ltrim of text: changed
+seed 5	45	15	max of blob
+seed 5	63	21	max of integer
+seed 5	37	12	max of real
+seed 5	48	16	max of text
+seed 5	362	120	max with null
+seed 5	56	18	min of blob
+seed 5	50	16	min of integer
+seed 5	40	13	min of real
+seed 5	51	17	min of text
+seed 5	359	119	min with null
+seed 5	71	23	octet_length of blob
+seed 5	57	19	octet_length of null
+seed 5	74	24	octet_length of text
+seed 5	21	7	replace of null, null, null
+seed 5	26	8	replace of null, null, text
+seed 5	33	11	replace of null, text, null
+seed 5	68	22	replace of null, text, text
+seed 5	34	11	replace of text, null, null
+seed 5	72	24	replace of text, null, text
+seed 5	72	24	replace of text, text, null
+seed 5	198	66	replace of text, text, text
+seed 5	14	4	replace of text, text, text: changed
+seed 5	128	42	round of integer
+seed 5	101	33	round of integer, integer
+seed 5	44	14	round of integer, null
+seed 5	125	41	round of null
+seed 5	96	32	round of null, integer
+seed 5	49	16	round of null, null
+seed 5	155	51	round of real
+seed 5	91	30	round of real, integer
+seed 5	52	17	round of real, null
+seed 5	29	9	rtrim of null
+seed 5	12	4	rtrim of null, null
+seed 5	16	5	rtrim of null, text
+seed 5	55	18	rtrim of text
+seed 5	14	4	rtrim of text, null
+seed 5	39	13	rtrim of text, text
+seed 5	7	2	rtrim of text, text: changed
+seed 5	5	1	rtrim of text, text: text or blob longer than the length limit
+seed 5	3	1	rtrim of text: changed
+seed 5	135	45	substr of blob, integer
+seed 5	95	31	substr of blob, integer, integer
+seed 5	43	14	substr of blob, integer, null
+seed 5	64	21	substr of blob, null
+seed 5	40	13	substr of blob, null, integer
+seed 5	22	7	substr of blob, null, null
+seed 5	90	30	substr of null, integer
+seed 5	58	19	substr of null, integer, integer
+seed 5	19	6	substr of null, integer, null
+seed 5	38	12	substr of null, null
+seed 5	36	12	substr of null, null, integer
+seed 5	13	4	substr of null, null, null
+seed 5	26	8	substr of text, integer
+seed 5	25	8	substr of text, integer, integer
+seed 5	11	3	substr of text, integer, null
+seed 5	19	6	substr of text, null
+seed 5	10	3	substr of text, null, integer
+seed 5	5	1	substr of text, null, null
+seed 5	150	50	substring of blob, integer
+seed 5	109	36	substring of blob, integer, integer
+seed 5	56	18	substring of blob, integer, null
+seed 5	60	20	substring of blob, null
+seed 5	42	14	substring of blob, null, integer
+seed 5	22	7	substring of blob, null, null
+seed 5	90	30	substring of null, integer
+seed 5	70	23	substring of null, integer, integer
+seed 5	23	7	substring of null, integer, null
+seed 5	52	17	substring of null, null
+seed 5	38	12	substring of null, null, integer
+seed 5	13	4	substring of null, null, null
+seed 5	28	9	substring of text, integer
+seed 5	33	11	substring of text, integer, integer
+seed 5	9	3	substring of text, integer, null
+seed 5	17	5	substring of text, null
+seed 5	11	3	substring of text, null, integer
+seed 5	6	2	substring of text, null, null
+seed 5	25	8	trim of null
+seed 5	14	4	trim of null, null
+seed 5	15	5	trim of null, text
+seed 5	65	21	trim of text
+seed 5	16	5	trim of text, null
+seed 5	29	9	trim of text, text
+seed 5	7	2	trim of text, text: changed
+seed 5	10	3	trim of text, text: text or blob longer than the length limit
+seed 5	6	2	trim of text: changed
+seed 5	29	9	typeof of blob
+seed 5	33	11	typeof of integer
+seed 5	38	12	typeof of null
+seed 5	22	7	typeof of real
+seed 5	25	8	typeof of text
+seed 5	114	38	unicode of null
+seed 5	292	97	unicode of text
+seed 5	100	33	upper of null
+seed 5	164	54	upper of text
+seed 5	9	3	||: text longer than the length limit
+seed 6	257	85	abs of integer
+seed 6	239	79	abs of null
+seed 6	286	95	abs of real
+seed 6	454	151	case: blob
+seed 6	11	3	case: division by zero
+seed 6	3	1	case: element of IN longer than the record limit
+seed 6	636	212	case: integer
+seed 6	12	4	case: integer overflow
+seed 6	2246	748	case: null
+seed 6	513	171	case: real
+seed 6	17	5	case: real -0.0
+seed 6	130	43	case: real 0.0
+seed 6	11	3	case: real result that is not finite
+seed 6	627	209	case: text
+seed 6	37	12	case: text or blob longer than the length limit
+seed 6	105	35	case: text that is not valid UTF-8 or has the character NUL
+seed 6	144	48	case: types refused
+seed 6	107	35	cast as BLOB of blob
+seed 6	102	34	cast as BLOB of integer
+seed 6	192	64	cast as BLOB of null
+seed 6	113	37	cast as BLOB of real
+seed 6	98	32	cast as BLOB of text
+seed 6	59	19	cast as INTEGER of blob
+seed 6	64	21	cast as INTEGER of integer
+seed 6	126	42	cast as INTEGER of null
+seed 6	67	22	cast as INTEGER of real
+seed 6	62	20	cast as INTEGER of text
+seed 6	90	30	cast as REAL of blob
+seed 6	5	1	cast as REAL of blob: real result that is not finite
+seed 6	70	23	cast as REAL of integer
+seed 6	144	48	cast as REAL of null
+seed 6	74	24	cast as REAL of real
+seed 6	62	20	cast as REAL of text
+seed 6	3	1	cast as REAL of text: real result that is not finite
+seed 6	41	13	cast as TEXT of blob
+seed 6	15	5	cast as TEXT of blob: text that is not valid UTF-8 or has the character NUL
+seed 6	56	18	cast as TEXT of integer
+seed 6	99	33	cast as TEXT of null
+seed 6	60	20	cast as TEXT of real
+seed 6	49	16	cast as TEXT of text
+seed 6	51	17	char
+seed 6	90	30	char: text that is not valid UTF-8 or has the character NUL
+seed 6	198	66	instr of blob, blob
+seed 6	96	32	instr of blob, null
+seed 6	70	23	instr of null, blob
+seed 6	67	22	instr of null, null
+seed 6	68	22	instr of null, text
+seed 6	84	28	instr of text, null
+seed 6	177	59	instr of text, text
+seed 6	78	26	length of blob
+seed 6	63	21	length of null
+seed 6	51	17	length of text
+seed 6	19	6	ltrim of null
+seed 6	5	1	ltrim of null, null
+seed 6	24	8	ltrim of null, text
+seed 6	85	28	ltrim of text
+seed 6	11	3	ltrim of text, null
+seed 6	38	12	ltrim of text, text
+seed 6	8	2	ltrim of text, text: changed
+seed 6	7	2	ltrim of text, text: text or blob longer than the length limit
+seed 6	8	2	ltrim of text: changed
+seed 6	44	14	max of blob
+seed 6	69	23	max of integer
+seed 6	30	10	max of real
+seed 6	70	23	max of text
+seed 6	367	122	max with null
+seed 6	47	15	min of blob
+seed 6	58	19	min of integer
+seed 6	51	17	min of real
+seed 6	54	18	min of text
+seed 6	361	120	min with null
+seed 6	76	25	octet_length of blob
+seed 6	55	18	octet_length of null
+seed 6	59	19	octet_length of text
+seed 6	22	7	replace of null, null, null
+seed 6	30	10	replace of null, null, text
+seed 6	35	11	replace of null, text, null
+seed 6	73	24	replace of null, text, text
+seed 6	38	12	replace of text, null, null
+seed 6	67	22	replace of text, null, text
+seed 6	73	24	replace of text, text, null
+seed 6	201	67	replace of text, text, text
+seed 6	14	4	replace of text, text, text: changed
+seed 6	129	43	round of integer
+seed 6	109	36	round of integer, integer
+seed 6	31	10	round of integer, null
+seed 6	137	45	round of null
+seed 6	87	29	round of null, integer
+seed 6	42	14	round of null, null
+seed 6	153	51	round of real
+seed 6	103	34	round of real, integer
+seed 6	52	17	round of real, null
+seed 6	25	8	rtrim of null
+seed 6	4	1	rtrim of null, null
+seed 6	21	7	rtrim of null, text
+seed 6	69	23	rtrim of text
+seed 6	22	7	rtrim of text, null
+seed 6	38	12	rtrim of text, text
+seed 6	8	2	rtrim of text, text: changed
+seed 6	7	2	rtrim of text, text: text or blob longer than the length limit
+seed 6	4	1	rtrim of text: changed
+seed 6	154	51	substr of blob, integer
+seed 6	79	26	substr of blob, integer, integer
+seed 6	43	14	substr of blob, integer, null
+seed 6	71	23	substr of blob, null
+seed 6	45	15	substr of blob, null, integer
+seed 6	14	4	substr of blob, null, null
+seed 6	94	31	substr of null, integer
+seed 6	73	24	substr of null, integer, integer
+seed 6	29	9	substr of null, integer, null
+seed 6	41	13	substr of null, null
+seed 6	32	10	substr of null, null, integer
+seed 6	21	7	substr of null, null, null
+seed 6	33	11	substr of text, integer
+seed 6	24	8	substr of text, integer, integer
+seed 6	6	2	substr of text, integer, null
+seed 6	16	5	substr of text, null
+seed 6	9	3	substr of text, null, null
+seed 6	135	45	substring of blob, integer
+seed 6	105	35	substring of blob, integer, integer
+seed 6	45	15	substring of blob, integer, null
+seed 6	60	20	substring of blob, null
+seed 6	38	12	substring of blob, null, integer
+seed 6	29	9	substring of blob, null, null
+seed 6	90	30	substring of null, integer
+seed 6	45	15	substring of null, integer, integer
+seed 6	24	8	substring of null, integer, null
+seed 6	33	11	substring of null, null
+seed 6	25	8	substring of null, null, integer
+seed 6	17	5	substring of null, null, null
+seed 6	45	15	substring of text, integer
+seed 6	18	6	substring of text, integer, integer
+seed 6	11	3	substring of text, integer, null
+seed 6	11	3	substring of text, null
+seed 6	10	3	substring of text, null, integer
+seed 6	6	2	substring of text, null, null
+seed 6	28	9	trim of null
+seed 6	10	3	trim of null, null
+seed 6	17	5	trim of null, text
+seed 6	57	19	trim of text
+seed 6	19	6	trim of text, null
+seed 6	37	12	trim of text, text
+seed 6	5	1	trim of text, text: changed
+seed 6	6	2	trim of text: changed
+seed 6	31	10	typeof of blob
+seed 6	25	8	typeof of integer
+seed 6	37	12	typeof of null
+seed 6	18	6	typeof of real
+seed 6	21	7	typeof of text
+seed 6	122	40	unicode of null
+seed 6	300	100	unicode of text
+seed 6	71	23	upper of null
+seed 6	196	65	upper of text
+seed 6	4	1	upper of text: text or blob longer than the length limit
+seed 6	5	1	||: at the limit
+seed 6	10	3	||: text longer than the length limit
+seed 7	249	83	abs of integer
+seed 7	4	1	abs of integer: absolute value of the smallest integer
+seed 7	233	77	abs of null
+seed 7	298	99	abs of real
+seed 7	4	1	case: absolute value of the smallest integer
+seed 7	486	162	case: blob
+seed 7	12	4	case: division by zero
+seed 7	9	3	case: element of IN longer than the record limit
+seed 7	647	215	case: integer
+seed 7	16	5	case: integer overflow
+seed 7	2222	740	case: null
+seed 7	516	172	case: real
+seed 7	14	4	case: real -0.0
+seed 7	137	45	case: real 0.0
+seed 7	10	3	case: real result that is not finite
+seed 7	587	195	case: text
+seed 7	36	12	case: text or blob longer than the length limit
+seed 7	109	36	case: text that is not valid UTF-8 or has the character NUL
+seed 7	160	53	case: types refused
+seed 7	101	33	cast as BLOB of blob
+seed 7	98	32	cast as BLOB of integer
+seed 7	191	63	cast as BLOB of null
+seed 7	104	34	cast as BLOB of real
+seed 7	100	33	cast as BLOB of text
+seed 7	60	20	cast as INTEGER of blob
+seed 7	62	20	cast as INTEGER of integer
+seed 7	126	42	cast as INTEGER of null
+seed 7	72	24	cast as INTEGER of real
+seed 7	67	22	cast as INTEGER of text
+seed 7	53	17	cast as REAL of blob
+seed 7	72	24	cast as REAL of integer
+seed 7	125	41	cast as REAL of null
+seed 7	67	22	cast as REAL of real
+seed 7	68	22	cast as REAL of text
+seed 7	32	10	cast as TEXT of blob
+seed 7	11	3	cast as TEXT of blob: text that is not valid UTF-8 or has the character NUL
+seed 7	39	13	cast as TEXT of integer
+seed 7	78	26	cast as TEXT of null
+seed 7	49	16	cast as TEXT of real
+seed 7	48	16	cast as TEXT of text
+seed 7	42	14	char
+seed 7	98	32	char: text that is not valid UTF-8 or has the character NUL
+seed 7	169	56	instr of blob, blob
+seed 7	80	26	instr of blob, null
+seed 7	80	26	instr of null, blob
+seed 7	81	27	instr of null, null
+seed 7	62	20	instr of null, text
+seed 7	58	19	instr of text, null
+seed 7	191	63	instr of text, text
+seed 7	58	19	length of blob
+seed 7	77	25	length of null
+seed 7	82	27	length of text
+seed 7	40	13	ltrim of null
+seed 7	10	3	ltrim of null, null
+seed 7	14	4	ltrim of null, text
+seed 7	61	20	ltrim of text
+seed 7	14	4	ltrim of text, null
+seed 7	37	12	ltrim of text, text
+seed 7	7	2	ltrim of text, text: changed
+seed 7	6	2	ltrim of text, text: text or blob longer than the length limit
+seed 7	6	2	ltrim of text: changed
+seed 7	47	15	max of blob
+seed 7	54	18	max of integer
+seed 7	42	14	max of real
+seed 7	66	22	max of text
+seed 7	337	112	max with null
+seed 7	42	14	min of blob
+seed 7	65	21	min of integer
+seed 7	30	10	min of real
+seed 7	65	21	min of text
+seed 7	356	118	min with null
+seed 7	77	25	octet_length of blob
+seed 7	66	22	octet_length of null
+seed 7	85	28	octet_length of text
+seed 7	24	8	replace of null, null, null
+seed 7	39	13	replace of null, null, text
+seed 7	27	9	replace of null, text, null
+seed 7	64	21	replace of null, text, text
+seed 7	46	15	replace of text, null, null
+seed 7	83	27	replace of text, null, text
+seed 7	82	27	replace of text, text, null
+seed 7	210	70	replace of text, text, text
+seed 7	9	3	replace of text, text, text: changed
+seed 7	123	41	round of integer
+seed 7	98	32	round of integer, integer
+seed 7	39	13	round of integer, null
+seed 7	135	45	round of null
+seed 7	94	31	round of null, integer
+seed 7	47	15	round of null, null
+seed 7	133	44	round of real
+seed 7	91	30	round of real, integer
+seed 7	31	10	round of real, null
+seed 7	33	11	rtrim of null
+seed 7	9	3	rtrim of null, null
+seed 7	20	6	rtrim of null, text
+seed 7	77	25	rtrim of text
+seed 7	16	5	rtrim of text, null
+seed 7	39	13	rtrim of text, text
+seed 7	6	2	rtrim of text, text: text or blob longer than the length limit
+seed 7	145	48	substr of blob, integer
+seed 7	103	34	substr of blob, integer, integer
+seed 7	46	15	substr of blob, integer, null
+seed 7	66	22	substr of blob, null
+seed 7	38	12	substr of blob, null, integer
+seed 7	15	5	substr of blob, null, null
+seed 7	98	32	substr of null, integer
+seed 7	60	20	substr of null, integer, integer
+seed 7	25	8	substr of null, integer, null
+seed 7	37	12	substr of null, null
+seed 7	31	10	substr of null, null, integer
+seed 7	11	3	substr of null, null, null
+seed 7	38	12	substr of text, integer
+seed 7	18	6	substr of text, integer, integer
+seed 7	14	4	substr of text, integer, null
+seed 7	19	6	substr of text, null
+seed 7	8	2	substr of text, null, integer
+seed 7	8	2	substr of text, null, null
+seed 7	128	42	substring of blob, integer
+seed 7	115	38	substring of blob, integer, integer
+seed 7	38	12	substring of blob, integer, null
+seed 7	59	19	substring of blob, null
+seed 7	45	15	substring of blob, null, integer
+seed 7	26	8	substring of blob, null, null
+seed 7	91	30	substring of null, integer
+seed 7	64	21	substring of null, integer, integer
+seed 7	29	9	substring of null, integer, null
+seed 7	37	12	substring of null, null
+seed 7	24	8	substring of null, null, integer
+seed 7	17	5	substring of null, null, null
+seed 7	37	12	substring of text, integer
+seed 7	23	7	substring of text, integer, integer
+seed 7	6	2	substring of text, integer, null
+seed 7	15	5	substring of text, null
+seed 7	6	2	substring of text, null, integer
+seed 7	5	1	substring of text, null, null
+seed 7	40	13	trim of null
+seed 7	13	4	trim of null, null
+seed 7	17	5	trim of null, text
+seed 7	65	21	trim of text
+seed 7	20	6	trim of text, null
+seed 7	46	15	trim of text, text
+seed 7	4	1	trim of text, text: changed
+seed 7	3	1	trim of text, text: text or blob longer than the length limit
+seed 7	6	2	trim of text: changed
+seed 7	19	6	typeof of blob
+seed 7	30	10	typeof of integer
+seed 7	51	17	typeof of null
+seed 7	24	8	typeof of real
+seed 7	33	11	typeof of text
+seed 7	126	42	unicode of null
+seed 7	260	86	unicode of text
+seed 7	98	32	upper of null
+seed 7	216	72	upper of text
+seed 7	12	4	||: text longer than the length limit
+seed 8	228	76	abs of integer
+seed 8	265	88	abs of null
+seed 8	306	102	abs of real
+seed 8	523	174	case: blob
+seed 8	10	3	case: division by zero
+seed 8	654	218	case: integer
+seed 8	13	4	case: integer overflow
+seed 8	2178	726	case: null
+seed 8	533	177	case: real
+seed 8	14	4	case: real -0.0
+seed 8	127	42	case: real 0.0
+seed 8	6	2	case: real result that is not finite
+seed 8	570	190	case: text
+seed 8	35	11	case: text or blob longer than the length limit
+seed 8	98	32	case: text that is not valid UTF-8 or has the character NUL
+seed 8	172	57	case: types refused
+seed 8	118	39	cast as BLOB of blob
+seed 8	104	34	cast as BLOB of integer
+seed 8	166	55	cast as BLOB of null
+seed 8	107	35	cast as BLOB of real
+seed 8	119	39	cast as BLOB of text
+seed 8	58	19	cast as INTEGER of blob
+seed 8	80	26	cast as INTEGER of integer
+seed 8	111	37	cast as INTEGER of null
+seed 8	72	24	cast as INTEGER of real
+seed 8	63	21	cast as INTEGER of text
+seed 8	56	18	cast as REAL of blob
+seed 8	71	23	cast as REAL of integer
+seed 8	141	47	cast as REAL of null
+seed 8	73	24	cast as REAL of real
+seed 8	63	21	cast as REAL of text
+seed 8	32	10	cast as TEXT of blob
+seed 8	10	3	cast as TEXT of blob: text that is not valid UTF-8 or has the character NUL
+seed 8	49	16	cast as TEXT of integer
+seed 8	90	30	cast as TEXT of null
+seed 8	41	13	cast as TEXT of real
+seed 8	41	13	cast as TEXT of text
+seed 8	51	17	char
+seed 8	88	29	char: text that is not valid UTF-8 or has the character NUL
+seed 8	183	61	instr of blob, blob
+seed 8	4	1	instr of blob, blob: after the first
+seed 8	85	28	instr of blob, null
+seed 8	83	27	instr of null, blob
+seed 8	91	30	instr of null, null
+seed 8	75	25	instr of null, text
+seed 8	76	25	instr of text, null
+seed 8	180	60	instr of text, text
+seed 8	63	21	length of blob
+seed 8	52	17	length of null
+seed 8	83	27	length of text
+seed 8	28	9	ltrim of null
+seed 8	6	2	ltrim of null, null
+seed 8	17	5	ltrim of null, text
+seed 8	70	23	ltrim of text
+seed 8	9	3	ltrim of text, null
+seed 8	42	14	ltrim of text, text
+seed 8	7	2	ltrim of text, text: changed
+seed 8	6	2	ltrim of text, text: text or blob longer than the length limit
+seed 8	6	2	ltrim of text: changed
+seed 8	43	14	max of blob
+seed 8	54	18	max of integer
+seed 8	42	14	max of real
+seed 8	60	20	max of text
+seed 8	320	106	max with null
+seed 8	50	16	min of blob
+seed 8	65	21	min of integer
+seed 8	44	14	min of real
+seed 8	67	22	min of text
+seed 8	353	117	min with null
+seed 8	62	20	octet_length of blob
+seed 8	56	18	octet_length of null
+seed 8	64	21	octet_length of text
+seed 8	21	7	replace of null, null, null
+seed 8	39	13	replace of null, null, text
+seed 8	33	11	replace of null, text, null
+seed 8	54	18	replace of null, text, text
+seed 8	23	7	replace of text, null, null
+seed 8	73	24	replace of text, null, text
+seed 8	82	27	replace of text, text, null
+seed 8	184	61	replace of text, text, text
+seed 8	11	3	replace of text, text, text: changed
+seed 8	149	49	round of integer
+seed 8	99	33	round of integer, integer
+seed 8	42	14	round of integer, null
+seed 8	133	44	round of null
+seed 8	82	27	round of null, integer
+seed 8	52	17	round of null, null
+seed 8	152	50	round of real
+seed 8	95	31	round of real, integer
+seed 8	46	15	round of real, null
+seed 8	27	9	rtrim of null
+seed 8	11	3	rtrim of null, null
+seed 8	23	7	rtrim of null, text
+seed 8	60	20	rtrim of text
+seed 8	12	4	rtrim of text, null
+seed 8	46	15	rtrim of text, text
+seed 8	7	2	rtrim of text, text: changed
+seed 8	6	2	rtrim of text, text: text or blob longer than the length limit
+seed 8	3	1	rtrim of text: changed
+seed 8	135	45	substr of blob, integer
+seed 8	86	28	substr of blob, integer, integer
+seed 8	38	12	substr of blob, integer, null
+seed 8	52	17	substr of blob, null
+seed 8	39	13	substr of blob, null, integer
+seed 8	30	10	substr of blob, null, null
+seed 8	86	28	substr of null, integer
+seed 8	54	18	substr of null, integer, integer
+seed 8	27	9	substr of null, integer, null
+seed 8	41	13	substr of null, null
+seed 8	22	7	substr of null, null, integer
+seed 8	12	4	substr of null, null, null
+seed 8	24	8	substr of text, integer
+seed 8	24	8	substr of text, integer, integer
+seed 8	8	2	substr of text, integer, null
+seed 8	19	6	substr of text, null
+seed 8	8	2	substr of text, null, integer
+seed 8	7	2	substr of text, null, null
+seed 8	118	39	substring of blob, integer
+seed 8	117	39	substring of blob, integer, integer
+seed 8	45	15	substring of blob, integer, null
+seed 8	59	19	substring of blob, null
+seed 8	45	15	substring of blob, null, integer
+seed 8	20	6	substring of blob, null, null
+seed 8	81	27	substring of null, integer
+seed 8	57	19	substring of null, integer, integer
+seed 8	26	8	substring of null, integer, null
+seed 8	46	15	substring of null, null
+seed 8	31	10	substring of null, null, integer
+seed 8	15	5	substring of null, null, null
+seed 8	23	7	substring of text, integer
+seed 8	23	7	substring of text, integer, integer
+seed 8	10	3	substring of text, integer, null
+seed 8	14	4	substring of text, null
+seed 8	14	4	substring of text, null, integer
+seed 8	3	1	substring of text, null, null
+seed 8	28	9	trim of null
+seed 8	15	5	trim of null, null
+seed 8	19	6	trim of null, text
+seed 8	52	17	trim of text
+seed 8	13	4	trim of text, null
+seed 8	38	12	trim of text, text
+seed 8	3	1	trim of text, text: changed
+seed 8	6	2	trim of text, text: text or blob longer than the length limit
+seed 8	4	1	trim of text: changed
+seed 8	24	8	typeof of blob
+seed 8	35	11	typeof of integer
+seed 8	60	20	typeof of null
+seed 8	27	9	typeof of real
+seed 8	23	7	typeof of text
+seed 8	103	34	unicode of null
+seed 8	267	89	unicode of text
+seed 8	75	25	upper of null
+seed 8	176	58	upper of text
+seed 8	3	1	||: at the limit
+seed 8	7	2	||: text longer than the length limit

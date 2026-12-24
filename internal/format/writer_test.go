@@ -407,7 +407,7 @@ func TestCommitWriter(t *testing.T) {
 		}, cause: format.ErrNewerVersion, why: "columns[0].default.operation.operator is 20, which this version of s4ql does not know"},
 		{name: "should refuse a default with a function it does not know", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withExpression(everyType(), 3, call(unknownFunction, literal(text("a")))).GetCreateTable())
-		}, cause: format.ErrNewerVersion, why: "columns[3].default.call.function is 15, which this version of s4ql does not know"},
+		}, cause: format.ErrNewerVersion, why: "columns[3].default.call.function is 36, which this version of s4ql does not know"},
 		{name: "should refuse a default with an operand of a type that its operator does not take", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(text("1")))).GetCreateTable())
 		}, cause: format.ErrMalformed, why: "columns[0].default.operation.operands[1] is of type text, which OPERATOR_ADD does not take"},

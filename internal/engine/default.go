@@ -81,6 +81,28 @@ var storedFunctions = map[stmt.Function]s4qlpb.Function{
 	stmt.FuncNullif:     s4qlpb.Function_FUNCTION_NULLIF,
 	stmt.FuncIif:        s4qlpb.Function_FUNCTION_IIF,
 	stmt.FuncIf:         s4qlpb.Function_FUNCTION_IF,
+
+	stmt.FuncLength:      s4qlpb.Function_FUNCTION_LENGTH,
+	stmt.FuncUpper:       s4qlpb.Function_FUNCTION_UPPER,
+	stmt.FuncSubstr:      s4qlpb.Function_FUNCTION_SUBSTR,
+	stmt.FuncSubstring:   s4qlpb.Function_FUNCTION_SUBSTRING,
+	stmt.FuncReplace:     s4qlpb.Function_FUNCTION_REPLACE,
+	stmt.FuncTrim:        s4qlpb.Function_FUNCTION_TRIM,
+	stmt.FuncLtrim:       s4qlpb.Function_FUNCTION_LTRIM,
+	stmt.FuncRtrim:       s4qlpb.Function_FUNCTION_RTRIM,
+	stmt.FuncInstr:       s4qlpb.Function_FUNCTION_INSTR,
+	stmt.FuncAbs:         s4qlpb.Function_FUNCTION_ABS,
+	stmt.FuncRound:       s4qlpb.Function_FUNCTION_ROUND,
+	stmt.FuncUnicode:     s4qlpb.Function_FUNCTION_UNICODE,
+	stmt.FuncChar:        s4qlpb.Function_FUNCTION_CHAR,
+	stmt.FuncTypeof:      s4qlpb.Function_FUNCTION_TYPEOF,
+	stmt.FuncOctetLength: s4qlpb.Function_FUNCTION_OCTET_LENGTH,
+	stmt.FuncCastInteger: s4qlpb.Function_FUNCTION_CAST_INTEGER,
+	stmt.FuncCastReal:    s4qlpb.Function_FUNCTION_CAST_REAL,
+	stmt.FuncCastText:    s4qlpb.Function_FUNCTION_CAST_TEXT,
+	stmt.FuncCastBlob:    s4qlpb.Function_FUNCTION_CAST_BLOB,
+	stmt.FuncMin:         s4qlpb.Function_FUNCTION_MIN,
+	stmt.FuncMax:         s4qlpb.Function_FUNCTION_MAX,
 }
 
 // passOperators and passFunctions are [storedOperators] and [storedFunctions] the other way around.
@@ -111,9 +133,9 @@ func storedDefault(e stmt.Expression) (*s4qlpb.Expression, error) {
 }
 
 // takesNull reports whether an operand of e may be the literal NULL: of a CASE, a function that gives
-// one of its arguments, a comparison, a test for NULL, or IN.
+// one of its arguments, a comparison, a test for NULL, IN, typeof, or a cast.
 func takesNull(e stmt.Expression) bool {
-	return e.Chooses() || e.Kind == stmt.ExprCompare || e.Kind == stmt.ExprIsNull || e.Kind == stmt.ExprIn
+	return e.Chooses() || e.Function == stmt.FuncTypeof || e.Function.Cast() != 0 || e.Kind == stmt.ExprCompare || e.Kind == stmt.ExprIsNull || e.Kind == stmt.ExprIn
 }
 
 // storedNode is [storedDefault] of an expression that may be the literal NULL, if null is set.
@@ -183,6 +205,10 @@ func passNode(e *s4qlpb.Expression) (stmt.Expression, error) {
 		switch {
 		case x.Function.Current():
 			least, most = 0, 0
+		case x.Function.Computes():
+			if least, most = x.Function.Arguments(); most == 0 {
+				most = n
+			}
 		case x.Kind == stmt.ExprNegate, x.Kind == stmt.ExprIsNull, x.Kind == stmt.ExprCall && !x.Chooses():
 			least, most = 1, 1
 		case x.Kind == stmt.ExprMatch:
@@ -314,9 +340,8 @@ func (i *insert) computeFirst() error {
 // finite, a time outside the range of the functions of date and time, or a length of randomblob below
 // 1. Those functions see the time of the statement, the same in every row and in every other
 // expression of the statement, and randomblob draws anew at each computation, for each column and
-// each row. A value has the type of its column, or is NULL where the expression calls strftime, which
-// gives NULL for a format that SQLite gives NULL for, or has a CASE or a function that chooses, and
-// which the NOT NULL of the row then judges; one of another type, and NULL of any other expression, is
+// each row. A value has the type of its column, or is NULL where the expression has a node that
+// gives NULL of itself, as [givesNull] says, which the NOT NULL of the row then judges; one of another type, and NULL of any other expression, is
 // an internal error.
 //
 // It runs after every refusal of the statement and before the NOT NULL of the row, as SQLite computes
@@ -383,9 +408,14 @@ func (i *insert) compute(row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 }
 
 // givesNull reports whether e or an operand below it is one of those that give NULL of themselves: a
-// call of strftime, a CASE, or a function that gives one of its arguments.
+// call of strftime, of unicode, for the empty text, or of substr, for the empty blob, a CASE, a function
+// that gives one of its arguments, or a literal NULL.
 func givesNull(e stmt.Expression) bool {
-	if e.Kind == stmt.ExprCall && e.Function == stmt.FuncStrftime || e.Chooses() {
+	switch e.Function {
+	case stmt.FuncStrftime, stmt.FuncUnicode, stmt.FuncSubstr, stmt.FuncSubstring:
+		return true
+	}
+	if _, null := e.Value.(stmt.Null); null || e.Chooses() {
 		return true
 	}
 	return slices.ContainsFunc(e.Operands, givesNull)

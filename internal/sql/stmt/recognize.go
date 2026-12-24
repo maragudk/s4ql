@@ -342,6 +342,10 @@ var defaultFunctions = map[Function]bool{
 	FuncLower: true, FuncHex: true, FuncStrftime: true, FuncRandomblob: true,
 	FuncDate: true, FuncTime: true, FuncDatetime: true, FuncUnixepoch: true, FuncJulianday: true,
 	FuncCoalesce: true, FuncIfnull: true, FuncNullif: true, FuncIif: true, FuncIf: true,
+	FuncLength: true, FuncUpper: true, FuncSubstr: true, FuncSubstring: true, FuncReplace: true,
+	FuncTrim: true, FuncLtrim: true, FuncRtrim: true, FuncInstr: true, FuncAbs: true, FuncRound: true,
+	FuncUnicode: true, FuncChar: true, FuncTypeof: true, FuncOctetLength: true,
+	FuncCastInteger: true, FuncCastReal: true, FuncCastText: true, FuncCastBlob: true, FuncMin: true, FuncMax: true,
 }
 
 // InDefault reports whether the expression of a DEFAULT may call the function f, as
@@ -433,8 +437,10 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 // does not take, by what the text shows of them, so that a DEFAULT is refused when its table is created:
 // a call of randomblob whose length is arithmetic of a real, or a CASE or a function that may give one,
 // as "real as the length of randomblob", at the length, where SQLite takes the integer part of the real;
-// and a comparison, IN, a CASE with an operand, or nullif of values of several types, at its start,
-// where SQLite compares them.
+// such a real as an integer argument of a function that [Function.Computes], and a text and a blob in one
+// call of instr, which SQLite converts;
+// and a comparison, IN, a CASE with an operand, nullif, min, or max of values of several types, at its
+// start, where SQLite compares them.
 func defaultTypes(e Expression) {
 	for _, o := range e.Operands {
 		defaultTypes(o)
@@ -443,7 +449,16 @@ func defaultTypes(e Expression) {
 	switch {
 	case e.Function == FuncRandomblob && e.Operands[0].types()&hasReal != 0:
 		panic(stop{&NotSupportedError{What: "real as the length of randomblob", Offset: e.Operands[0].Span.Start}})
-	case e.Kind == ExprCompare, e.Kind == ExprIn, e.Function == FuncNullif:
+	case e.Function.Computes():
+		for i, o := range e.Operands {
+			if e.Function.Argument(i) == ArgInteger && o.types()&hasReal != 0 {
+				panic(stop{&NotSupportedError{What: argumentRefusal(e.Function, ArgInteger, "real"), Offset: o.Span.Start}})
+			}
+		}
+		if e.Function == FuncInstr && (e.Operands[0].types()|e.Operands[1].types())&(hasText|hasBlob) == hasText|hasBlob {
+			panic(stop{&NotSupportedError{What: "text and a blob in a call of instr; write CAST(... AS TEXT) for the blob", Offset: e.Span.Start}})
+		}
+	case e.Kind == ExprCompare, e.Kind == ExprIn, e.Function == FuncNullif, e.Function == FuncMin, e.Function == FuncMax:
 		for _, o := range e.Operands {
 			compared |= o.types()
 		}
@@ -1585,6 +1600,10 @@ func (r *recognizer) sameSortLiterals(a, b Expression) bool {
 		}
 		return spelling(a) == spelling(b)
 	}
+	if a.Function.Cast() != 0 && r.tokens[last(a)-1].Text != r.tokens[last(b)-1].Text {
+		// SQLite compares the type of a CAST with the case of its letters.
+		return false
+	}
 	if a.Function == FuncStrftime {
 		// The typed expression omits the optional time argument. SQLite
 		// compares it as a string, including the case of its letters.
@@ -1956,7 +1975,7 @@ func withoutParentheses(e ast.Expr) ast.Expr {
 // value, which takes no parentheses where it stands alone.
 func isCondition(e ast.Expr) bool {
 	switch x := withoutParentheses(e).(type) {
-	case *ast.Literal, *ast.Variable, *ast.ColumnRef, *ast.Subquery, *ast.FuncCall, *ast.Case:
+	case *ast.Literal, *ast.Variable, *ast.ColumnRef, *ast.Subquery, *ast.FuncCall, *ast.Case, *ast.Cast:
 		return false
 	case *ast.Unary:
 		return x.Op.Kind == token.Not
@@ -1998,7 +2017,7 @@ func notRefusal(x ast.Expr) string {
 		case x.Op.Kind == token.Not:
 			return name + "; compare the value with 0, as in v <> 0"
 		}
-	case *ast.ColumnRef, *ast.Variable, *ast.Literal, *ast.Subquery, *ast.FuncCall, *ast.Case:
+	case *ast.ColumnRef, *ast.Variable, *ast.Literal, *ast.Subquery, *ast.FuncCall, *ast.Case, *ast.Cast:
 	default:
 		return name
 	}
@@ -2315,7 +2334,7 @@ func plainValue(e ast.Expr) bool {
 			return true
 		}
 		switch e.X.(type) {
-		case *ast.Variable, *ast.ColumnRef, *ast.Paren, *ast.FuncCall, *ast.Case:
+		case *ast.Variable, *ast.ColumnRef, *ast.Paren, *ast.FuncCall, *ast.Case, *ast.Cast:
 			return false
 		}
 		return true
@@ -2359,13 +2378,43 @@ const (
 	// inLength is the argument of randomblob, its length, which takes arithmetic and no text, blob,
 	// NULL, real, or integer below 1.
 	inLength
+	// inFunction is less than the place of every argument of a function that [Function.Computes], as
+	// [argumentPlace] gives it, which has an [Argument] added to it, and the function above its lowest
+	// byte.
+	inFunction
 )
+
+// argumentPlace of the argument at i, from 0, of the function f, which [Function.Computes].
+func argumentPlace(f Function, i int) place {
+	return inFunction + place(f.Argument(i)) | place(f)<<8
+}
+
+// argument that p is the place of, or 0 for a place that [argumentPlace] does not give.
+func (p place) argument() Argument {
+	if p < 1<<8 {
+		return 0
+	}
+	return Argument(p&0xff - inFunction)
+}
+
+// integer reports whether p takes integers and no reals.
+func (p place) integer() bool {
+	return p == inLength || p.argument() == ArgInteger
+}
+
+// takesBlob reports whether p takes a blob, as a place of any value and of a text or a blob do.
+func (p place) takesBlob() bool {
+	return p == anywhere || p == inHex || p.argument() == ArgTextOrBlob || p.argument() == ArgAny
+}
 
 // refusal of a literal, an operator of arithmetic, a negation, or a call, by what the text shows of
 // its type, what, as an operand at the place p: "number", "real", "NULL", "blob", or "text". It gives
 // the name of the refusal, or "" where p takes it. The length of randomblob takes a number but a
 // real, and arithmetic takes no blob.
 func (p place) refusal(what string) string {
+	if a := p.argument(); a != 0 {
+		return argumentRefusal(Function(p>>8), a, what)
+	}
 	switch {
 	case p == inConcat:
 		return what + " in a concatenation"
@@ -2379,6 +2428,39 @@ func (p place) refusal(what string) string {
 		return "blob in arithmetic"
 	}
 	return ""
+}
+
+// argumentRefusal of a value of the type what, as [place.refusal] has it, as the argument a of f: ""
+// where a takes it, or the name of the refusal with what gives SQLite's answer, which converts the
+// argument as CAST does.
+func argumentRefusal(f Function, a Argument, what string) string {
+	advice := ""
+	switch a {
+	case ArgText, ArgTextOrBlob:
+		if what == "text" || what == "blob" && a == ArgTextOrBlob {
+			return ""
+		}
+		advice = "write CAST(... AS TEXT)"
+	case ArgInteger:
+		if what == "number" {
+			return ""
+		}
+		advice = "write CAST(... AS INTEGER)"
+	case ArgNumber:
+		if what == "number" || what == "real" {
+			return ""
+		}
+		advice = "write CAST(... AS REAL)"
+	case ArgAny:
+		return ""
+	}
+	if what == "NULL" {
+		advice = "write NULL in place of the call"
+		if f == FuncChar {
+			advice = "SQLite reads it as the character NUL, which no text of s4ql has"
+		}
+	}
+	return what + " as an argument; " + advice
 }
 
 // expression e, which starts at the next token, at the place p, and its height as SQLite counts it:
@@ -2427,7 +2509,7 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		case x.Op.Kind == token.Concat && p == inArithmetic:
 			// SQLite reads the text that || gives as a number.
 			r.reject("text in arithmetic")
-		case x.Op.Kind == token.Concat && p == inLength:
+		case x.Op.Kind == token.Concat && (p == inLength || p.argument() != 0 && p.refusal("text") != ""):
 			r.reject(p.refusal("text"))
 		case x.Op.Kind == token.Concat:
 			kind, operands = ExprConcat, inConcat
@@ -2466,6 +2548,8 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		return r.call(x, deep, p)
 	case *ast.Case:
 		return r.caseOf(x, deep, p)
+	case *ast.Cast:
+		return r.cast(x, deep, p)
 	case *ast.ColumnRef:
 		switch {
 		case r.isExcluded(x):
@@ -2514,14 +2598,14 @@ func (r *recognizer) operandLiteral(l *ast.Literal, p place) {
 	switch l.Value.Kind {
 	case token.Float:
 		what = "number"
-		if p == inLength {
-			// SQLite takes the integer part of a real as the length.
+		if p.integer() {
+			// SQLite takes the integer part of a real.
 			what = "real"
 		}
 	case token.Integer, token.QNumber:
 		what = "number"
 	case token.String:
-		if p == inLength {
+		if p == inLength || p.argument() != 0 {
 			// SQLite reads text as a number for the length, and as 0 where it is none.
 			what = "text"
 		}
@@ -2549,7 +2633,7 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 				if what := p.refusal("number"); what != "" {
 					r.reject(what)
 				}
-				if p == inLength && l.Value.Kind == token.Float {
+				if p.integer() && l.Value.Kind == token.Float {
 					r.reject(p.refusal("real"))
 				}
 			}
@@ -2600,6 +2684,22 @@ func (r *recognizer) currentKeyword(l *ast.Literal, p place) Expression {
 // callRefusal of a call of the function f at the place p, by the type of what f gives, or "" where p
 // takes it.
 func (p place) callRefusal(f Function) string {
+	if f.Computes() {
+		switch f.Result() {
+		case TypeInteger:
+			return p.refusal("number")
+		case TypeReal:
+			if p.integer() {
+				return p.refusal("real")
+			}
+			return p.refusal("number")
+		case TypeBlob:
+			return p.refusal("blob")
+		}
+		if f == FuncAbs {
+			return p.refusal("number")
+		}
+	}
 	switch {
 	case f == FuncRandomblob:
 		// SQLite reads a blob as a number in arithmetic and for the length, and as text for || and
@@ -2613,7 +2713,7 @@ func (p place) callRefusal(f Function) string {
 	case p == inArithmetic:
 		// SQLite reads the text that the function gives as a number.
 		return "text in arithmetic"
-	case p == inLength:
+	case p == inLength, p.argument() != 0:
 		return p.refusal("text")
 	}
 	return ""
@@ -2697,8 +2797,7 @@ func hasColumn(e ast.Expr) bool {
 	return found
 }
 
-// inApplication is what to do instead of the call c of a function of date and time that s4ql does not
-// compute.
+// inApplication is what to do instead of the call c of a function that s4ql does not compute.
 func (r *recognizer) inApplication(c *ast.FuncCall) string {
 	switch {
 	case r.inDefault:
@@ -2779,8 +2878,14 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	var f Function
 	var argument place
 	name := asciiLower(dequote(c.Name))
-	if !r.inDefault && isAggregateName(name, len(c.Args)) {
+	if isAggregateName(name, len(c.Args)) {
+		if r.inDefault {
+			r.reject("aggregate in a DEFAULT")
+		}
 		return r.aggregate(c, deep, p)
+	}
+	if f, ok := computing[name]; ok {
+		return r.computed(c, f, deep, p)
 	}
 	switch name {
 	case "lower":
@@ -2801,6 +2906,10 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		return r.choice(c, FuncIif, deep, p)
 	case "if":
 		return r.choice(c, FuncIf, deep, p)
+	case "min":
+		return r.choice(c, FuncMin, deep, p)
+	case "max":
+		return r.choice(c, FuncMax, deep, p)
 	case "date", "time", "datetime", "julianday", "unixepoch":
 		f = timeFunctions[name]
 	case "timediff":
@@ -2811,7 +2920,7 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	case "random":
 		r.reject("random other than randomblob")
 	default:
-		r.reject("function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time")
+		r.reject("function that s4ql does not have; " + r.inApplication(c))
 	}
 	if r.inDefault && !defaultFunctions[f] {
 		r.reject("function that a DEFAULT does not take")
@@ -2875,8 +2984,173 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	return Expression{Kind: ExprCall, Function: f, Operands: []Expression{x}, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
 }
 
+// computing are the functions that [Function.Computes], by their names, but for the casts.
+var computing = func() map[string]Function {
+	names := map[string]Function{}
+	for f := range signatures {
+		if f.Cast() == 0 {
+			names[f.String()] = f
+		}
+	}
+	return names
+}()
+
+// computed is a call c of the function f, which [Function.Computes], at the place p, with as many
+// arguments as [Function.Arguments] says and at most SQLite's 1,000, in parentheses that count to
+// [maxParentheses]. Each stands at the place of its [Argument], as [recognizer.argument] reads it, but
+// for the text of substr where p takes text and no blob, which stands at p. The call is one deeper than
+// its deepest argument. SQLite gives `wrong number of arguments to function length()` for another number
+// once it has found the tables.
+func (r *recognizer) computed(c *ast.FuncCall, f Function, deep string, p place) (Expression, int) {
+	if r.inDefault && !defaultFunctions[f] {
+		r.reject("function that a DEFAULT does not take")
+	}
+	if what := p.callRefusal(f); what != "" {
+		r.reject(what)
+	}
+	r.accept(c)
+	r.take(c.Name)
+	if r.parentheses == maxParentheses {
+		r.reject("parentheses deeper than 100")
+	}
+	r.take(c.LParen)
+	r.parentheses++
+	if c.Distinct.Present() && r.isNext(c.Distinct) {
+		r.reject(distinctInCall(c.Distinct, ""))
+	}
+	if c.Star.Present() {
+		r.unexpected()
+	}
+	least, most := f.Arguments()
+	if most == 0 {
+		most = 1000
+	}
+	if f == FuncChar && len(c.Args) == 0 {
+		r.reject("char without an argument; write ''")
+	}
+	if len(c.Args) < least || len(c.Args) > most {
+		r.reject("wrong number of arguments")
+	}
+	e := Expression{Kind: ExprCall, Function: f}
+	height := 0
+	for i, a := range c.Args {
+		if i > 0 {
+			r.take(c.Commas[i-1])
+		}
+		at := argumentPlace(f, i)
+		if i == 0 && (f == FuncSubstr || f == FuncSubstring) && !p.takesBlob() {
+			at = p
+		}
+		if f == FuncReplace && i == 2 && isNull(a) {
+			r.reject("NULL as an argument of replace; write CASE WHEN pattern = '' THEN text END")
+		}
+		x, h := r.argument(a, deep, at)
+		e.Operands = append(e.Operands, x)
+		height = max(height, h)
+	}
+	r.parentheses--
+	r.take(c.RParen)
+	if height+1 > maxDepth {
+		r.reject(deep)
+	}
+	e.Span = Span{Start: c.Name.Offset, End: c.RParen.End()}
+	return e, height + 1
+}
+
+// argument a of a function that [Function.Computes], or of a CAST, at the place p, and its height: what
+// a CASE takes as a value, as [recognizer.chosen] reads it, but NULL only where p takes it, and no
+// parentheses around it.
+func (r *recognizer) argument(a ast.Expr, deep string, p place) (Expression, int) {
+	if _, ok := a.(*ast.Paren); ok {
+		r.reject("parentheses")
+	}
+	if l, ok := a.(*ast.Literal); ok && l.Value.Kind == token.Null && p.refusal("NULL") != "" {
+		r.reject(p.refusal("NULL"))
+	}
+	r.choosing++
+	defer func() { r.choosing-- }()
+	return r.chosen(a, deep, p)
+}
+
+// cast is CAST(x AS type) at the place p, as [recognizer.computed] reads a call of a function of one
+// argument, with the type by a bare name in any case of its ASCII letters: INTEGER, INT, REAL, TEXT, or
+// BLOB. SQLite takes any type there, also none, and converts to the affinity that its text gives, so
+// another type is not supported, at the type, with the one to write.
+func (r *recognizer) cast(c *ast.Cast, deep string, p place) (Expression, int) {
+	f := castTo(c.Type)
+	if r.inDefault && f != 0 && !defaultFunctions[f] {
+		r.reject("function that a DEFAULT does not take")
+	}
+	if f != 0 && p.callRefusal(f) != "" {
+		r.reject(p.callRefusal(f))
+	}
+	r.accept(c)
+	r.take(c.Cast)
+	if r.parentheses == maxParentheses {
+		r.reject("parentheses deeper than 100")
+	}
+	r.take(c.LParen)
+	r.parentheses++
+	x, height := r.argument(c.X, deep, argumentPlace(FuncCastText, 0))
+	r.take(c.As)
+	if f == 0 {
+		r.reject("type of CAST other than INTEGER, REAL, TEXT, and BLOB; write " + affinityOf(c.Type))
+	}
+	r.accept(c.Type)
+	r.take(c.Type.Names[0])
+	r.parentheses--
+	r.take(c.RParen)
+	if height+1 > maxDepth {
+		r.reject(deep)
+	}
+	return Expression{Kind: ExprCall, Function: f, Operands: []Expression{x}, Span: Span{Start: c.Cast.Offset, End: c.RParen.End()}}, height + 1
+}
+
+// castTo gives the function of a CAST to the type t, or 0 for a type that a CAST does not take.
+func castTo(t *ast.TypeName) Function {
+	if t == nil || len(t.Names) != 1 || t.LParen.Present() {
+		return 0
+	}
+	switch asciiLower(t.Names[0].Text) {
+	case "integer", "int":
+		return FuncCastInteger
+	case "real":
+		return FuncCastReal
+	case "text":
+		return FuncCastText
+	case "blob":
+		return FuncCastBlob
+	}
+	return 0
+}
+
+// affinityOf the type t of a CAST that [castTo] does not take, by what its names have in them, as SQLite
+// finds it: the type that converts as t does, or for one that is a number of either kind both.
+func affinityOf(t *ast.TypeName) string {
+	var names strings.Builder
+	if t != nil {
+		for _, n := range t.Names {
+			names.WriteString(asciiLower(n.Text) + " ")
+		}
+	}
+	has := func(parts ...string) bool {
+		return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(names.String(), p) })
+	}
+	switch {
+	case has("int"):
+		return "INTEGER"
+	case has("char", "clob", "text"):
+		return "TEXT"
+	case has("blob"):
+		return "BLOB"
+	case has("real", "floa", "doub"):
+		return "REAL"
+	}
+	return "INTEGER for a whole number, or REAL"
+}
+
 // choice is a call c of the function f, which gives one of its arguments, at the place p: coalesce, iif,
-// and if, of two arguments or more, and ifnull and nullif of two, in parentheses that count to
+// if, min, and max, of two arguments or more, and ifnull and nullif of two, in parentheses that count to
 // [maxParentheses]. Each argument that the call may give stands at p, as [recognizer.chosen] reads it,
 // each condition of iif is one of a WHERE, as [recognizer.when] reads it, and the second argument of
 // nullif is an operand of a comparison. The call is one deeper than its deepest argument. SQLite gives
@@ -3277,10 +3551,10 @@ func aggregatePlaceRefusal(p place, arg Expression) string {
 		}
 		return ""
 	}
-	if class == "text" && p != inLength {
+	if class == "text" && p != inLength && p.argument() == 0 {
 		return ""
 	}
-	if class == "real" && p != inLength {
+	if class == "real" && !p.integer() {
 		class = "number"
 	}
 	return p.refusal(class)
@@ -3311,6 +3585,22 @@ func staticClass(e Expression) string {
 	case ExprCall:
 		if e.Chooses() {
 			return ""
+		}
+		if e.Function.Computes() {
+			switch e.Function.Result() {
+			case TypeInteger:
+				return "number"
+			case TypeReal:
+				return "real"
+			case TypeText:
+				return "text"
+			case TypeBlob:
+				return "blob"
+			}
+			if e.Function == FuncAbs && staticClass(e.Operands[0]) != "real" {
+				return "number"
+			}
+			return staticClass(e.Operands[0])
 		}
 		switch e.Function {
 		case FuncRandomblob:
@@ -3355,7 +3645,7 @@ func (r *recognizer) parenthesized(p *ast.Paren, deep string, at place) (Express
 		r.reject("parentheses deeper than 100")
 	}
 	switch x := p.X.(type) {
-	case *ast.Literal, *ast.Variable, *ast.ColumnRef, *ast.Subquery, *ast.Paren, *ast.FuncCall, *ast.Case:
+	case *ast.Literal, *ast.Variable, *ast.ColumnRef, *ast.Subquery, *ast.Paren, *ast.FuncCall, *ast.Case, *ast.Cast:
 		r.reject("parentheses")
 	case *ast.Unary:
 		if _, ok := x.X.(*ast.Literal); ok && x.Op.Kind == token.Minus {

@@ -756,6 +756,8 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 	case got.err == tooBig && f != nil && f.Kind == expr.ErrTooLong:
 		p.count(writeOrderTooLong)
 		p.count(writeOrderCame)
+	case got.eval == nil && f != nil && f.Kind == expr.ErrAbsolute && gave(got, f):
+		p.count(writeOrderCame)
 	case got.err == tooBig && walked.LongRecord:
 		p.count(writeOrderLongRecord)
 		return false, true, ""
@@ -883,11 +885,11 @@ func (p *pair) constantOrder(c stmttest.Call, s stmt.Statement, args []any, got 
 }
 
 // gave reports whether the answer got of the engine is the failure f of an expression, as the rules
-// of order find it: `string or blob too big` for a text that is too long, whose message names no
+// of order find it: SQLite's own error where it has one, as [stmttest.Failure.Own] says, whose message names no
 // operator, or the evaluation error of the kind of f at its operator and offset.
 func gave(got answer, f *stmttest.Failure) bool {
-	if f.Kind == expr.ErrTooLong {
-		return got.err == tooBig
+	if own := f.Own(); own != "" {
+		return strings.HasSuffix(got.err, ": "+own)
 	}
 	return got.err == evaluationError && got.eval != nil &&
 		got.eval.Kind == f.Kind && got.eval.Op.String() == f.Op.String() && got.eval.Span.Start == f.Offset

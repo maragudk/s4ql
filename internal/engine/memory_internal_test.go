@@ -609,6 +609,14 @@ func TreeText(e *s4qlpb.Expression, text func(*s4qlpb.Value) string) string {
 		}[e.GetCall().GetFunction()]; ok {
 			return function + "(" + strings.Join(arguments, ", ") + ")"
 		}
+		if f := e.GetCall().GetFunction(); f >= s4qlpb.Function_FUNCTION_LENGTH && f <= s4qlpb.Function_FUNCTION_MAX {
+			// The value of the enumeration has the name of the function, and of the type of a cast.
+			name := strings.TrimPrefix(f.String(), "FUNCTION_")
+			if typ, ok := strings.CutPrefix(name, "CAST_"); ok {
+				return "cast(" + strings.Join(arguments, ", ") + " as " + typ + ")"
+			}
+			return strings.ToLower(name) + "(" + strings.Join(arguments, ", ") + ")"
+		}
 		return fmt.Sprintf("the function %v of %v", e.GetCall().GetFunction(), arguments)
 	}
 	return fmt.Sprintf("a node of the kind %v", e.WhichKind())

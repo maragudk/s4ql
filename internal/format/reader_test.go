@@ -668,7 +668,7 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse a CASE whose value is a condition", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, operation(equal, literal(integer(1)), literal(integer(1))), operation(equal, literal(integer(1)), literal(integer(1)))))),
 			why: "columns[0].default.operation.operands[1] is of type condition, which OPERATOR_CASE does not take there"},
 		{name: "should refuse a CASE whose condition is NULL", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, literal(null()), literal(integer(1))))),
-			why: "columns[0].default.operation.operands[0].literal is NULL, which only a comparison, a test for NULL, and a choice take"},
+			why: "columns[0].default.operation.operands[0].literal is NULL, which only a comparison, a test for NULL, a choice, typeof, and a cast take"},
 		{name: "should refuse a CASE of two operands with an operand", b: changeRecord(withExpression(everyType(), 0, operation(caseOf, literal(integer(1)), literal(integer(1))))),
 			why: "columns[0].default.operation has 2 operands, and OPERATOR_CASE_OF takes 3 or more"},
 		{name: "should refuse a CASE whose operand is compared with another type", b: changeRecord(withExpression(everyType(), 0, operation(caseOf, literal(integer(1)), literal(text("a")), literal(integer(1))))),
@@ -683,6 +683,30 @@ func TestCommitReader(t *testing.T) {
 			why: "columns[0].default.call has 3 arguments, and FUNCTION_IFNULL takes 2"},
 		{name: "should refuse coalesce of a condition", b: changeRecord(withExpression(everyType(), 0, call(coalesce, literal(integer(1)), operation(equal, literal(integer(1)), literal(integer(1)))))),
 			why: "columns[0].default.call.arguments[1] is of type condition, which FUNCTION_COALESCE does not take there"},
+		{name: "should refuse substr of one argument", b: changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function_FUNCTION_SUBSTR, literal(text("a"))))),
+			why: "columns[3].default.call has 1 arguments, and FUNCTION_SUBSTR takes 2 or 3"},
+		{name: "should refuse trim of three arguments", b: changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function_FUNCTION_TRIM, literal(text("a")), literal(text("a")), literal(text("a"))))),
+			why: "columns[3].default.call has 3 arguments, and FUNCTION_TRIM takes 1 or 2"},
+		{name: "should refuse char without an argument", b: changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function_FUNCTION_CHAR))),
+			why: "columns[3].default.call has 0 arguments, and FUNCTION_CHAR takes 1 or more"},
+		{name: "should refuse length of a number", b: changeRecord(withExpression(everyType(), 0, call(s4qlpb.Function_FUNCTION_LENGTH, literal(integer(1))))),
+			why: "columns[0].default.call.arguments[0] is of type integer, which FUNCTION_LENGTH does not take"},
+		{name: "should refuse a real as the last of many arguments of char", b: changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function_FUNCTION_CHAR, literal(integer(65)), literal(integer(66)), literal(realValue(67))))),
+			why: "columns[3].default.call.arguments[2] is of type real, which FUNCTION_CHAR does not take"},
+		{name: "should refuse instr of a text and a blob", b: changeRecord(withExpression(everyType(), 0, call(s4qlpb.Function_FUNCTION_INSTR, literal(text("a")), literal(blob([]byte("a")))))),
+			why: "columns[0].default.call.arguments[1] is of type blob, which FUNCTION_INSTR does not take"},
+		{name: "should refuse NULL as an argument of length", b: changeRecord(withExpression(everyType(), 0, call(s4qlpb.Function_FUNCTION_LENGTH, literal(null())))),
+			why: "columns[0].default.call.arguments[0].literal is NULL, which only a comparison, a test for NULL, a choice, typeof, and a cast take"},
+		{name: "should refuse a condition as an argument of typeof", b: changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function_FUNCTION_TYPEOF, operation(equal, literal(integer(1)), literal(integer(1)))))),
+			why: "columns[3].default.call.arguments[0] is of type condition, which FUNCTION_TYPEOF does not take"},
+		{name: "should refuse the part of a blob as the default of a column of type TEXT", b: changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function_FUNCTION_SUBSTR, literal(blob([]byte("a"))), literal(integer(1))))),
+			why: "columns[3].default is an expression of type blob, which a column of type TYPE_TEXT does not hold"},
+		{name: "should refuse abs of a real as the default of a column of type INT", b: changeRecord(withExpression(everyType(), 0, call(s4qlpb.Function_FUNCTION_ABS, literal(realValue(1.5))))),
+			why: "columns[0].default is an expression of type real, which a column of type TYPE_INT does not hold"},
+		{name: "should refuse max of two types", b: changeRecord(withExpression(everyType(), 2, call(s4qlpb.Function_FUNCTION_MAX, literal(realValue(1.5)), literal(integer(1))))),
+			why: "columns[2].default.call.arguments[1] is of type integer, which FUNCTION_MAX does not take"},
+		{name: "should refuse min of one argument", b: changeRecord(withExpression(everyType(), 0, call(s4qlpb.Function_FUNCTION_MIN, literal(integer(1))))),
+			why: "columns[0].default.call has 1 arguments, and FUNCTION_MIN takes 2 or more"},
 		{name: "should refuse nullif of two types", b: changeRecord(withExpression(everyType(), 0, call(nullif, literal(integer(1)), literal(realValue(1.5))))),
 			why: "columns[0].default.call.arguments[1] is of type real, which FUNCTION_NULLIF does not take there"},
 		{name: "should refuse iif without a condition", b: changeRecord(withExpression(everyType(), 0, call(iif, literal(integer(1)), literal(integer(1)), literal(integer(1))))),
@@ -690,9 +714,9 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse coalesce of an integer and a real as the length of randomblob", b: changeRecord(withExpression(everyType(), 4, call(randomblob, call(coalesce, literal(integer(1)), literal(realValue(1.5)))))),
 			why: "columns[4].default.call.arguments[0] is of type integer or real, which FUNCTION_RANDOMBLOB does not take"},
 		{name: "should refuse NULL as an operand", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(add, literal(null()), literal(integer(1))))),
-			why: "columns[1].default.operation.operands[0].literal is NULL, which only a comparison, a test for NULL, and a choice take"},
+			why: "columns[1].default.operation.operands[0].literal is NULL, which only a comparison, a test for NULL, a choice, typeof, and a cast take"},
 		{name: "should refuse NULL as an argument", b: changeRecord(withExpression(everyType(), 3, call(hexOf, literal(null())))),
-			why: "columns[3].default.call.arguments[0].literal is NULL, which only a comparison, a test for NULL, and a choice take"},
+			why: "columns[3].default.call.arguments[0].literal is NULL, which only a comparison, a test for NULL, a choice, typeof, and a cast take"},
 		{name: "should refuse a literal without a kind as an operand", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(negate, literal(&s4qlpb.Value{})))),
 			why: "columns[1].default.operation.operands[0].literal has no kind"},
 		{name: "should refuse an operand that is a real that is NaN", b: changeRecord(withExpression(everyType(), 2, operation(add, literal(realValue(1)), literal(realValue(math.NaN()))))),
@@ -1293,6 +1317,7 @@ func commitSamples() []commitSample {
 					w.CreateTable(goqiteTable().GetCreateTable()),
 					w.CreateTable(timesTable().GetCreateTable()),
 					w.CreateTable(everyChoice().GetCreateTable()),
+					w.CreateTable(everyFunction().GetCreateTable()),
 					w.UpsertRow("every", []uint32{0, 1, 2, 3, 4}, []*s4qlpb.Value{integer(math.MinInt64), integer(math.MaxInt64), realValue(-math.MaxFloat64), text("é😀"), blob([]byte{})}),
 					w.UpsertRow("every", []uint32{0, 1, 2, 3, 4}, []*s4qlpb.Value{integer(0), integer(-1), realValue(0), text(""), blob([]byte{0})}),
 					w.DeleteRow("every", []*s4qlpb.Value{integer(1)}),
@@ -1317,6 +1342,7 @@ func commitSamples() []commitSample {
 				{change: goqiteTable()},
 				{change: timesTable()},
 				{change: everyChoice()},
+				{change: everyFunction()},
 				{change: upsertRows("every", []uint32{0, 1, 2, 3, 4},
 					[]*s4qlpb.Value{integer(math.MinInt64), integer(math.MaxInt64), realValue(-math.MaxFloat64), text("é😀"), blob([]byte{})},
 					[]*s4qlpb.Value{integer(0), integer(-1), realValue(0), text(""), blob([]byte{0})})},
@@ -1362,6 +1388,23 @@ func everyChoice() *s4qlpb.Change {
 	withExpression(c, 2, operation(caseOf, a, a, literal(realValue(1.5)), literal(text("b")), literal(null())))
 	return withExpression(c, 3, call(iif, operation(greater, one, two), a, operation(greaterOrEqual, one, two), a,
 		call(ifThen, operation(in, one, one, two), a, operation(notIn, one, two), literal(null()))))
+}
+
+// everyFunction is the create table of a table whose defaults hold each function that computes its value from
+// all of its arguments, with each number of arguments that it takes, and min and max.
+func everyFunction() *s4qlpb.Change {
+	one, half, a, b, nothing := literal(integer(1)), literal(realValue(0.5)), literal(text("a")), literal(blob([]byte("a"))), literal(null())
+	c := createTypedTable("functions", []string{"id", "n", "r", "s", "b"},
+		[]s4qlpb.Type{s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB}, []uint32{0})
+	withExpression(c, 0, call(s4qlpb.Function_FUNCTION_UPPER, call(s4qlpb.Function_FUNCTION_SUBSTR,
+		call(s4qlpb.Function_FUNCTION_REPLACE, a, a, call(s4qlpb.Function_FUNCTION_CHAR, one, one, one)), one)))
+	withExpression(c, 1, operation(add, call(s4qlpb.Function_FUNCTION_LENGTH, b), operation(add, call(s4qlpb.Function_FUNCTION_OCTET_LENGTH, a),
+		operation(add, call(s4qlpb.Function_FUNCTION_INSTR, b, b), operation(add, call(s4qlpb.Function_FUNCTION_UNICODE, a),
+			call(s4qlpb.Function_FUNCTION_ABS, call(s4qlpb.Function_FUNCTION_CAST_INTEGER, nothing)))))))
+	withExpression(c, 2, call(s4qlpb.Function_FUNCTION_MIN, call(s4qlpb.Function_FUNCTION_ROUND, half), call(s4qlpb.Function_FUNCTION_ROUND, one, one), call(s4qlpb.Function_FUNCTION_CAST_REAL, a)))
+	withExpression(c, 3, call(s4qlpb.Function_FUNCTION_MAX, call(s4qlpb.Function_FUNCTION_TRIM, a), call(s4qlpb.Function_FUNCTION_LTRIM, a, a), call(s4qlpb.Function_FUNCTION_RTRIM, a, a),
+		call(s4qlpb.Function_FUNCTION_TYPEOF, nothing), call(s4qlpb.Function_FUNCTION_CAST_TEXT, half)))
+	return withExpression(c, 4, call(s4qlpb.Function_FUNCTION_SUBSTRING, call(s4qlpb.Function_FUNCTION_CAST_BLOB, one), one, one))
 }
 
 // goqiteTable is the create table of goqite's table with its defaults, as trees: the id of

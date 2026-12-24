@@ -114,8 +114,9 @@ type Program struct {
 	sort sort
 }
 
-// place of a node: what the node above it takes.
-type place uint8
+// place of a node: what the node above it takes. The places from [placeArgument] on are those of the
+// arguments of the functions that [stmt.Function.Computes], as [argumentPlace] gives them.
+type place uint16
 
 const (
 	// placeRoot is the root, where a column alone takes every type.
@@ -138,10 +139,48 @@ const (
 	// placeCondition is a condition of CASE or iif, or an operand of OR and AND: a comparison, a test for
 	// NULL, IN, or an OR or AND of its own.
 	placeCondition
+	// placeArgument is less than the place of every argument, which has a [stmt.Argument] added to it, and
+	// the function in its upper byte.
+	placeArgument
 )
+
+// argumentPlace of the argument at i of the function f, which [stmt.Function.Computes].
+func argumentPlace(f stmt.Function, i int) place {
+	return placeArgument + place(f.Argument(i)) | place(f)<<8
+}
+
+// argument that p is a place of, or 0 for a place that [argumentPlace] does not give.
+func (p place) argument() stmt.Argument {
+	if p < 1<<8 {
+		return 0
+	}
+	return stmt.Argument(p&0xff - placeArgument)
+}
+
+// takesNull reports whether the literal NULL may stand in the place p, where nothing chooses it.
+func (p place) takesNull() bool {
+	return p == placeCompare || p.argument() == stmt.ArgAny
+}
+
+// advice of a refusal of a value of another type than p takes: the CAST that converts it as SQLite
+// does, or nothing.
+func (p place) advice() string {
+	switch p.argument() {
+	case stmt.ArgText, stmt.ArgTextOrBlob:
+		return "; write CAST(... AS TEXT)"
+	case stmt.ArgInteger:
+		return "; write CAST(... AS INTEGER)"
+	case stmt.ArgNumber:
+		return "; write CAST(... AS REAL)"
+	}
+	return ""
+}
 
 // String of the place, as a refusal or an internal error names it: "in arithmetic".
 func (p place) String() string {
+	if p.argument() != 0 {
+		return "in a call of " + stmt.Function(p>>8).String()
+	}
 	switch p {
 	case placeConcat:
 		return "in a concatenation"
@@ -165,6 +204,16 @@ func (p place) String() string {
 
 // takes reports whether a value of the type t may stand in the place p.
 func (p place) takes(t Type) bool {
+	switch p.argument() {
+	case stmt.ArgText:
+		return t == TypeText
+	case stmt.ArgTextOrBlob:
+		return t == TypeText || t == TypeBlob
+	case stmt.ArgInteger:
+		return t == TypeInteger
+	case stmt.ArgAny:
+		return true
+	}
 	switch p {
 	case placeConcat, placeLower, placeStrftime:
 		return t == TypeText
@@ -222,7 +271,8 @@ type node struct {
 	// left one, and its elements in list. OR and AND have neither.
 	left, right int32
 	// list of the elements of IN, or of the operands of OR and AND, or of all those of CASE or of a
-	// function that gives one of them, as indexes in the nodes, in the order of the text.
+	// function that gives one of them, or of one that [stmt.Function.Computes], as indexes in the nodes,
+	// in the order of the text.
 	list []int32
 	// choices are the operands in list whose value the node may give, as [stmt.Expression.Choices] says.
 	choices []int
@@ -375,7 +425,7 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 		}
 		// An integer literal below 1 as the length of randomblob is computed to [ErrRandomLength], as
 		// any other length below 1 is.
-		if _, null := e.Value.(stmt.Null); null != (p == placeCompare && n.value.Null()) || !p.takes(n.value.Type()) {
+		if _, null := e.Value.(stmt.Null); null != (p.takesNull() && n.value.Null()) || !p.takes(n.value.Type()) {
 			return 0, internalError("a literal of %T %v", e.Value, p)
 		}
 	case stmt.ExprParameter:
@@ -393,7 +443,7 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 		case n.typ == 0:
 			return 0, internalError("a column of type %v", c.Type)
 		case !p.takes(n.typ):
-			what := fmt.Sprintf("column of type %v %v", strings.TrimPrefix(c.Type.String(), "TYPE_"), p)
+			what := fmt.Sprintf("column of type %v %v%v", strings.TrimPrefix(c.Type.String(), "TYPE_"), p, p.advice())
 			return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
 		case c.Position < 0:
 			return 0, internalError("a column at position %v", c.Position)
@@ -411,7 +461,7 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 		case s.Type < TypeInteger || s.Type > TypeNumber:
 			return 0, internalError("an aggregate slot of type %v", int(s.Type))
 		case s.Type != TypeNull && !p.takes(s.Type):
-			what := fmt.Sprintf("aggregate of type %v %v", s.Type, p)
+			what := fmt.Sprintf("aggregate of type %v %v%v", s.Type, p, p.advice())
 			return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
 		case s.Position < 0:
 			return 0, internalError("an aggregate slot at position %v", s.Position)
@@ -424,6 +474,9 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		operands = 2
 	case stmt.ExprCall:
+		if e.Function.Computes() {
+			return x.addComputed(e, p, columns, slot)
+		}
 		operands = 1
 		if e.Function.Current() {
 			operands = 0
@@ -479,9 +532,7 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 		// concatenation or a call but randomblob, nor randomblob where a blob is not taken.
 		blob := e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob
 		text := !blob && (e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall)
-		number := p == placeArithmetic || p == placeLength
-		if text && number || blob && !p.takes(TypeBlob) ||
-			!text && !blob && !number && p != placeRoot && p != placeCondition && p != placeCompare {
+		if text && !p.takes(TypeText) || blob && !p.takes(TypeBlob) || !text && !blob && !p.takes(TypeInteger) {
 			return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
 		}
 	}
@@ -508,6 +559,86 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 	}
 	x.nodes = append(x.nodes, n)
 	return int32(len(x.nodes) - 1), nil
+}
+
+// addComputed adds the call e, in the place p, of a function that [stmt.Function.Computes], and its
+// arguments to x, as [Program.add] does.
+func (x *Program) addComputed(e stmt.Expression, p place, columns map[string]Column, slot func(stmt.Expression) (Slot, error)) (int32, error) {
+	least, most := e.Function.Arguments()
+	if len(e.Operands) < least || most > 0 && len(e.Operands) > most {
+		return 0, internalError("a call of function %v with %v operands", int(e.Function), len(e.Operands))
+	}
+	result := typeOfResult(e.Function)
+	switch {
+	case result != 0 && !p.takes(result) && (result != TypeReal || !p.takes(TypeInteger)):
+		// [Program.typeOf] refuses a real where an integer is taken.
+		return 0, internalError("%v %v", e.Function, p)
+	case result == 0 && e.Function == stmt.FuncAbs && !p.takes(TypeInteger):
+		return 0, internalError("%v %v", e.Function, p)
+	case result == 0 && e.Function != stmt.FuncAbs && !p.takes(TypeText) && !p.takes(TypeBlob):
+		return 0, internalError("%v %v", e.Function, p)
+	}
+	n := node{kind: e.Kind, function: e.Function, place: p, span: e.Span}
+	for i, o := range e.Operands {
+		at := argumentPlace(e.Function, i)
+		if i == 0 && result == 0 && e.Function != stmt.FuncAbs && !p.takes(TypeBlob) {
+			// The part of a text where p takes text only, so that its column or its argument is refused
+			// for p.
+			at = p
+		}
+		j, err := x.add(o, at, columns, slot)
+		if err != nil {
+			return 0, err
+		}
+		n.list = append(n.list, j)
+	}
+	x.nodes = append(x.nodes, n)
+	return int32(len(x.nodes) - 1), nil
+}
+
+// typeOfResult of the function f, which [stmt.Function.Computes], or 0 where its values have the type of
+// its first argument.
+func typeOfResult(f stmt.Function) Type {
+	switch f.Result() {
+	case stmt.TypeInteger:
+		return TypeInteger
+	case stmt.TypeReal:
+		return TypeReal
+	case stmt.TypeText:
+		return TypeText
+	case stmt.TypeBlob:
+		return TypeBlob
+	}
+	return 0
+}
+
+// typeOfComputed is the type of the values of the call n of a function that [stmt.Function.Computes],
+// whose arguments, and all that they hold, have the types in types: [TypeNull] where one that makes it NULL is, or else that of its
+// result. The error is a refusal of a real where the function takes an integer, at the argument, and of a
+// text and a blob in one call of instr, at the call.
+func (x *Program) typeOfComputed(n *node, types []Type) (Type, error) {
+	null := false
+	for i, j := range n.list {
+		t := types[j]
+		if n.function.Argument(i) == stmt.ArgInteger && (t == TypeReal || t == TypeNumber) {
+			// SQLite takes the integer part of the real.
+			p := argumentPlace(n.function, i)
+			return 0, &stmt.NotSupportedError{What: fmt.Sprintf("real %v%v", p, p.advice()), Offset: x.nodes[j].span.Start}
+		}
+		null = null || t == TypeNull && n.function.GivesNull(i)
+	}
+	if n.function == stmt.FuncInstr {
+		if l, r := x.sortOf(n.list[0], types), x.sortOf(n.list[1], types); !l.meets(r) {
+			return 0, &stmt.NotSupportedError{What: "text and a blob in a call of instr; write CAST(... AS TEXT) for the blob", Offset: n.span.Start}
+		}
+	}
+	switch t := typeOfResult(n.function); {
+	case null:
+		return TypeNull, nil
+	case t != 0:
+		return t, nil
+	}
+	return types[n.list[0]], nil
 }
 
 // typeOfCurrent is the type of the function f of [stmt.Function.Current], which is never NULL.
@@ -657,7 +788,7 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, sort, error) {
 				return 0, 0, internalError("argument %v of no kind", n.index+1)
 			}
 			if p := n.place; types[i] != TypeNull && !p.takes(types[i]) {
-				return 0, 0, &stmt.NotSupportedError{What: fmt.Sprintf("argument %v %v, which is %v", n.index+1, p, name), Offset: n.span.Start}
+				return 0, 0, &stmt.NotSupportedError{What: fmt.Sprintf("argument %v %v, which is %v%v", n.index+1, p, name, p.advice()), Offset: n.span.Start}
 			}
 		case stmt.ExprNegate:
 			types[i] = types[n.left]
@@ -669,6 +800,12 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, sort, error) {
 		case stmt.ExprCall:
 			types[i] = TypeText
 			switch {
+			case n.function.Computes():
+				t, err := x.typeOfComputed(&x.nodes[i], types)
+				if err != nil {
+					return 0, 0, err
+				}
+				types[i] = t
 			case n.function.Chooses():
 				t, err := x.typeOfChoice(&x.nodes[i], types)
 				if err != nil {
@@ -753,6 +890,22 @@ func (x *Program) typeOfChoice(n *node, types []Type) (Type, error) {
 			if r := x.sortOf(n.list[i], types); !l.meets(r) {
 				return 0, unmet(l, r, x.nodes[n.list[i]].span.Start)
 			}
+		}
+	case n.function == stmt.FuncMin || n.function == stmt.FuncMax:
+		s, null := sortAny, false
+		for _, j := range n.list {
+			o := x.sortOf(j, types)
+			if o.several() {
+				return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v in a call of %v%v", o, n.function, OneType), Offset: n.span.Start}
+			}
+			if !s.meets(o) {
+				return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v in a call of %v; write every argument with one type, such as 0.0 instead of 0 beside a real", s, o, n.function), Offset: n.span.Start}
+			}
+			s = s.join(o)
+			null = null || types[j] == TypeNull
+		}
+		if null {
+			return TypeNull, nil
 		}
 	}
 	typ := TypeNull
@@ -876,6 +1029,9 @@ func (x *Program) sortOf(i int32, types []Type) sort {
 		}
 		return s
 	}
+	if n := &x.nodes[i]; n.kind == stmt.ExprCall && n.function.Computes() {
+		return x.sortOfComputed(n, types)
+	}
 	switch types[i] {
 	case TypeInteger:
 		return sortInteger
@@ -897,6 +1053,27 @@ func (x *Program) sortOf(i int32, types []Type) sort {
 		return sortText
 	}
 	return sortNumber
+}
+
+// sortOfComputed is the sort of the call n of a function that [stmt.Function.Computes], also where it is
+// NULL for these arguments: that of its result, or for substr and abs that of the first argument, where
+// abs of NULL is arithmetic.
+func (x *Program) sortOfComputed(n *node, types []Type) sort {
+	switch typeOfResult(n.function) {
+	case TypeInteger:
+		return sortInteger
+	case TypeReal:
+		return sortReal
+	case TypeText:
+		return sortText
+	case TypeBlob:
+		return sortBlob
+	}
+	s := x.sortOf(n.list[0], types)
+	if s == sortAny && n.function == stmt.FuncAbs {
+		return sortNumber
+	}
+	return s
 }
 
 // Env of a statement: what its expressions read beyond their rows and its arguments. Either
@@ -1031,7 +1208,7 @@ func (b Bound) Slot(position int) Slot {
 	s := Slot{Position: position, Type: b.typ}
 	if b.x != nil && len(b.x.nodes) > 0 {
 		switch root := &b.x.nodes[len(b.x.nodes)-1]; {
-		case root.choices != nil:
+		case root.choices != nil || root.kind == stmt.ExprCall && root.function.Computes():
 			s.valueSort = b.sort
 		case b.typ != TypeNull:
 		case root.kind == stmt.ExprValue || root.kind == stmt.ExprParameter:
@@ -1126,7 +1303,12 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 	case stmt.ExprCase, stmt.ExprMatch:
 		return b.choice(n, row)
 	case stmt.ExprCall:
+		if n.function.Computes() {
+			return b.computed(n, row)
+		}
 		switch n.function {
+		case stmt.FuncMin, stmt.FuncMax:
+			return b.choice(n, row)
 		case stmt.FuncCoalesce, stmt.FuncIfnull, stmt.FuncNullif, stmt.FuncIif, stmt.FuncIf:
 			return b.choice(n, row)
 		case stmt.FuncHex:
@@ -1205,6 +1387,8 @@ func (b Bound) chosen(n *node, row []*s4qlpb.Value) (Value, error) {
 		return b.coalesce(n, row)
 	case n.function == stmt.FuncNullif:
 		return b.nullif(n, row)
+	case n.function == stmt.FuncMin || n.function == stmt.FuncMax:
+		return b.extreme(n, row)
 	}
 	return b.cases(n, row)
 }

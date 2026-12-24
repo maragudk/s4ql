@@ -572,11 +572,35 @@ type bugs struct {
 	caseNullsEqual bool
 	// caseFirstType gives the integers and reals of one CASE or function in the type of the first of them.
 	caseFirstType bool
+	// lengthBytes makes length count the bytes of a text.
+	lengthBytes bool
+	// substrZero makes substr count its positions from 0.
+	substrZero bool
+	// substrStart makes substr count a negative position from the start.
+	substrStart bool
+	// upperUnicode makes upper change letters beyond ASCII too.
+	upperUnicode bool
+	// trimSpaces makes trim, ltrim, and rtrim take spaces off where they are given other characters.
+	trimSpaces bool
+	// replaceEmpty makes replace find the empty text before every character.
+	replaceEmpty bool
+	// castRounds makes a cast of a text to an integer round the number.
+	castRounds bool
+	// castHex makes a cast of a text to an integer read a number in hexadecimal.
+	castHex bool
+	// instrBytes makes instr count the bytes of a text.
+	instrBytes bool
+	// nullArgument makes a function that is NULL for a NULL, but abs, give a value for it.
+	nullArgument bool
+	// extremeNull makes min and max of several arguments pass over a NULL.
+	extremeNull bool
+	// roundEven makes round take a half to the even integer.
+	roundEven bool
 
 	rowBugs
 }
 
-// fault that is planted in the evaluation of a CASE or a function that gives one of its arguments, or 0.
+// fault that is planted in the evaluation of a CASE, a function, or a CAST, or 0.
 func (b bugs) fault() expr.Fault {
 	switch {
 	case b.choiceEager:
@@ -597,6 +621,30 @@ func (b bugs) fault() expr.Fault {
 		return expr.FaultNullsEqual
 	case b.caseFirstType:
 		return expr.FaultFirstType
+	case b.lengthBytes:
+		return expr.FaultLengthBytes
+	case b.substrZero:
+		return expr.FaultSubstrZero
+	case b.substrStart:
+		return expr.FaultSubstrStart
+	case b.upperUnicode:
+		return expr.FaultUpperUnicode
+	case b.trimSpaces:
+		return expr.FaultTrimSpaces
+	case b.replaceEmpty:
+		return expr.FaultReplaceEmpty
+	case b.castRounds:
+		return expr.FaultCastRounds
+	case b.castHex:
+		return expr.FaultCastHex
+	case b.instrBytes:
+		return expr.FaultInstrBytes
+	case b.nullArgument:
+		return expr.FaultNullArgument
+	case b.extremeNull:
+		return expr.FaultExtremeNull
+	case b.roundEven:
+		return expr.FaultRoundEven
 	}
 	return 0
 }

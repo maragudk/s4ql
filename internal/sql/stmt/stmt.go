@@ -227,10 +227,10 @@ const MaxDefaultDepth = maxDepth
 // [TypeInteger] for a call of unixepoch, and [TypeReal] for one of julianday; and [TypeBlob] for a call
 // of randomblob. Count gives [TypeInteger], avg gives [TypeReal], min and max take their argument's
 // type, and sum takes its argument's numeric type. A CASE or a function that chooses, as
-// [Expression.Chooses] says, has the type that all its choices but NULL have, if it is one. The type is
-// that of the values that are not
-// NULL: strftime gives NULL for some formats,
-// which ||, lower, and strftime pass on. A parameter, a column, a comparison, and an expression with
+// [Expression.Chooses] says, has the type that all its choices but NULL have, if it is one. CAST has
+// the type that it names, and a function of [Function.Computes] that of [Function.Result], or that of
+// its first argument where it has none. The type is that of the values that are not NULL: strftime
+// gives NULL for some formats, which ||, lower, and strftime pass on. A parameter, a column, a comparison, and an expression with
 // one of them where it decides the type have none. [TypeInteger] stands for both INT and INTEGER,
 // which hold the same values.
 func TypeOf(e Expression) Type {
@@ -310,6 +310,19 @@ func (e Expression) types() types {
 			return hasReal
 		case FuncRandomblob:
 			return hasBlob
+		}
+		if e.Function.Computes() {
+			switch e.Function.Result() {
+			case TypeInteger:
+				return hasInteger
+			case TypeReal:
+				return hasReal
+			case TypeText:
+				return hasText
+			case TypeBlob:
+				return hasBlob
+			}
+			return e.Operands[0].types()
 		}
 		if !e.Chooses() {
 			break
@@ -699,7 +712,7 @@ const (
 	ExprConcat
 	// ExprCall is a call of its Function with its arguments: none for a function of [Function.Current],
 	// two or more for one of [Function.Chooses], but for [FuncIfnull] and [FuncNullif], which take two,
-	// and one for every other.
+	// as many as [Function.Arguments] says for one of [Function.Computes], and one for every other.
 	ExprCall
 	// ExprExcluded is excluded.c, the value of the column c of the row that an insert proposes, in
 	// the DO UPDATE of its [Conflict].
@@ -828,6 +841,53 @@ const (
 	// FuncIf is if(c, x, ...), [FuncIif] by another name, which SQLite does not take for the same
 	// expression as iif where it compares a result column with a term of GROUP BY.
 	FuncIf
+	// FuncLength is length(x), the number of the characters of a text, or of the bytes of a blob.
+	FuncLength
+	// FuncUpper is upper(x), x with the ASCII letters in upper case.
+	FuncUpper
+	// FuncSubstr is substr(x, start) or substr(x, start, length), a part of the text or the blob x, whose
+	// characters or bytes count from 1, and from the end for a start below 0.
+	FuncSubstr
+	// FuncSubstring is [FuncSubstr] by another name, which SQLite does not take for the same expression.
+	FuncSubstring
+	// FuncReplace is replace(x, pattern, y), the text x with y for each pattern in it.
+	FuncReplace
+	// FuncTrim is trim(x) or trim(x, set), the text x without the spaces, or without the characters of
+	// set, at both of its ends.
+	FuncTrim
+	// FuncLtrim is [FuncTrim] at the start of the text.
+	FuncLtrim
+	// FuncRtrim is [FuncTrim] at the end of the text.
+	FuncRtrim
+	// FuncInstr is instr(x, y), the place from 1 of the first y in x, or 0, in characters where both are
+	// text and in bytes where both are blobs.
+	FuncInstr
+	// FuncAbs is abs(x), the absolute value of a number.
+	FuncAbs
+	// FuncRound is round(x) or round(x, digits), a real.
+	FuncRound
+	// FuncUnicode is unicode(x), the code point of the first character of a text, or NULL for the empty
+	// text.
+	FuncUnicode
+	// FuncChar is char(x, ...), the text of the characters of the code points.
+	FuncChar
+	// FuncTypeof is typeof(x), the name of the type of x.
+	FuncTypeof
+	// FuncOctetLength is octet_length(x), the number of the bytes of a text or a blob.
+	FuncOctetLength
+	// FuncCastInteger is CAST(x AS INTEGER), which SQL also writes CAST(x AS INT).
+	FuncCastInteger
+	// FuncCastReal is CAST(x AS REAL).
+	FuncCastReal
+	// FuncCastText is CAST(x AS TEXT).
+	FuncCastText
+	// FuncCastBlob is CAST(x AS BLOB).
+	FuncCastBlob
+	// FuncMin is min(x, y, ...), the least of its arguments, two or more, of one type, or NULL where one
+	// is NULL. All are computed. min of one argument is an aggregate, [AggMin].
+	FuncMin
+	// FuncMax is max(x, y, ...), the greatest of them.
+	FuncMax
 )
 
 // Current reports whether f gives the time of the statement and takes no argument: date, time,
@@ -837,12 +897,13 @@ func (f Function) Current() bool {
 }
 
 // Chooses reports whether the function gives one of its arguments, or NULL: [FuncCoalesce],
-// [FuncIfnull], [FuncNullif], [FuncIif], or [FuncIf].
+// [FuncIfnull], [FuncNullif], [FuncIif], [FuncIf], [FuncMin], or [FuncMax].
 func (f Function) Chooses() bool {
-	return f >= FuncCoalesce && f <= FuncIf
+	return f >= FuncCoalesce && f <= FuncIf || f == FuncMin || f == FuncMax
 }
 
-// String of the function: its name as SQL writes it, such as lower, or "" for no function.
+// String of the function: its name as SQL writes it, such as lower, which is cast for every
+// [Function.Cast], or "" for no function.
 func (f Function) String() string {
 	switch f {
 	case FuncLower:
@@ -873,6 +934,42 @@ func (f Function) String() string {
 		return "iif"
 	case FuncIf:
 		return "if"
+	case FuncLength:
+		return "length"
+	case FuncUpper:
+		return "upper"
+	case FuncSubstr:
+		return "substr"
+	case FuncSubstring:
+		return "substring"
+	case FuncReplace:
+		return "replace"
+	case FuncTrim:
+		return "trim"
+	case FuncLtrim:
+		return "ltrim"
+	case FuncRtrim:
+		return "rtrim"
+	case FuncInstr:
+		return "instr"
+	case FuncAbs:
+		return "abs"
+	case FuncRound:
+		return "round"
+	case FuncUnicode:
+		return "unicode"
+	case FuncChar:
+		return "char"
+	case FuncTypeof:
+		return "typeof"
+	case FuncOctetLength:
+		return "octet_length"
+	case FuncCastInteger, FuncCastReal, FuncCastText, FuncCastBlob:
+		return "cast"
+	case FuncMin:
+		return "min"
+	case FuncMax:
+		return "max"
 	}
 	return ""
 }
@@ -945,7 +1042,7 @@ func (e Expression) Choices() []int {
 	switch {
 	case e.Function == FuncNullif:
 		return []int{0}
-	case e.Function == FuncCoalesce || e.Function == FuncIfnull:
+	case e.Function == FuncCoalesce || e.Function == FuncIfnull || e.Function == FuncMin || e.Function == FuncMax:
 		choices := make([]int, n)
 		for i := range choices {
 			choices[i] = i
@@ -965,12 +1062,14 @@ func (e Expression) Choices() []int {
 }
 
 // Always gives how many operands of e, from the first, are computed whenever e is: every one, or for
-// an e that [Expression.Chooses], and for AND, the first alone, and both of nullif. Of CASE v WHEN w,
+// an e that [Expression.Chooses], and for AND, the first alone, and all of nullif, min, and max. Of CASE v WHEN w,
 // v and the first w always are.
 func (e Expression) Always() int {
 	switch {
 	case e.Function == FuncNullif:
 		return 2
+	case e.Function == FuncMin || e.Function == FuncMax:
+		return len(e.Operands)
 	case e.Kind == ExprMatch:
 		return 2
 	case e.Chooses(), e.Kind == ExprAnd:

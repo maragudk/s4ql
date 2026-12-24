@@ -720,7 +720,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			{"create table t (k int primary key, v blob default ('a' || 'b')) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
 			{"create table t (k int primary key, v blob default (hex(x'00'))) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
 			{"create table t (k int primary key, v int default (lower('1'))) strict, without rowid", "DEFAULT of another type than its column (at offset 49)"},
-			{"create table t (k int primary key, v text default (upper('a'))) strict, without rowid", "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time (at offset 51)"},
+			{"create table t (k int primary key, v text default (quote('a'))) strict, without rowid", "function that s4ql does not have; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 51)"},
 			{"create table t (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 73)"},
 			{"create table t (k int primary key, v text default (strftime('%Y', '2026-12-04'))) strict, without rowid", "time value other than 'now'; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 66)"},
 			{"create table t (k int primary key, v blob default (strftime('%Y'))) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
@@ -1606,6 +1606,7 @@ var vectorSections = []vectorSection{
 	{name: "FUNCTION_STRFTIME and FUNCTION_RANDOMBLOB (3 and 4)", vectors: vectorsOfStrftimeAndRandomblob},
 	{name: "FUNCTION_DATE to FUNCTION_JULIANDAY (5 to 9), which read now= as FUNCTION_STRFTIME does", vectors: vectorsOfCurrentTime},
 	{name: "OPERATOR_EQUAL to OPERATOR_CASE_OF (7 to 19) and FUNCTION_COALESCE to FUNCTION_IF (10 to 14)", vectors: vectorsOfChoices},
+	{name: "FUNCTION_LENGTH to FUNCTION_MAX (15 to 35)", vectors: vectorsOfFunctions},
 }
 
 // The trees of the vectors, written from the numbers of the enumerations.
@@ -1670,6 +1671,27 @@ const (
 	vNullif      = 12
 	vIif         = 13
 	vIf          = 14
+	vLength      = 15
+	vUpper       = 16
+	vSubstr      = 17
+	vSubstring   = 18
+	vReplace     = 19
+	vTrim        = 20
+	vLtrim       = 21
+	vRtrim       = 22
+	vInstr       = 23
+	vAbs         = 24
+	vRound       = 25
+	vUnicode     = 26
+	vChar        = 27
+	vTypeof      = 28
+	vOctetLength = 29
+	vCastInteger = 30
+	vCastReal    = 31
+	vCastText    = 32
+	vCastBlob    = 33
+	vMin         = 34
+	vMax         = 35
 	// vDefaultLimit is SQLite's default length limit, which s4ql takes too.
 	vDefaultLimit = 1_000_000_000
 )
@@ -2326,6 +2348,190 @@ func vectorsOfChoices() []vector {
 	return vs
 }
 
+// vectorsOfFunctions of the fifth section: each function of a text, of a blob, and of a number on the
+// edges of each argument, each cast of the edges of each type and of NULL, min and max of every two
+// edges, the functions that write a text at, one below, and one above a lowered length limit, and
+// random trees of these functions with the operators, || and lower.
+func vectorsOfFunctions() []vector {
+	var vs []vector
+	limited := func(limit int, typ string, tree *s4qlpb.Expression) {
+		vs = append(vs, vector{limit: limit, typ: typ, tree: tree})
+	}
+	add := func(typ string, tree *s4qlpb.Expression) { limited(vDefaultLimit, typ, tree) }
+	values := map[string][]any{
+		"integer": {int64(math.MinInt64), int64(math.MinInt64 + 1), int64(-3), int64(-1), int64(0), int64(1), int64(2), int64(5), int64(9007199254740993), int64(math.MaxInt64)},
+		"real": {-1e308, -9223372036854775808.0, -2.5, -0.5, 0.0, math.SmallestNonzeroFloat64, 0.1, 0.5, 1.005, 2.675, 1e15, 1e16, 4503599627370495.5,
+			9223372036854775807.0, 123456789.12345679, 1e308},
+		"text": {"", "a", "ABCxabc", " \t a b  ", "éaéßİ", "日本語😀", "\ufffe\uffff", "12", " -34.9e1x", "+0x1F", "9223372036854775808", "-9223372036854775809",
+			"1e400", ".5", "5.", "1e", "inf", "0.1000000000000000055511151231257827"},
+		"blob": {[]byte{}, []byte("a"), []byte("été"), []byte(" 42 "), []byte{0xff}, []byte("4\x005"), []byte{0xe2, 0x82}, []byte{0, 1, 2, 3, 4}},
+	}
+	names := []string{"integer", "real", "text", "blob"}
+	casts := map[string]int32{"integer": vCastInteger, "real": vCastReal, "text": vCastText, "blob": vCastBlob}
+	null := vLiteral(nil)
+	for _, typ := range names {
+		add(typ, vCall(casts[typ], null))
+		add("text", vCall(vTypeof, vCall(casts[typ], null)))
+		for _, from := range names {
+			for _, v := range values[from] {
+				add(typ, vCall(casts[typ], vLiteral(v)))
+			}
+		}
+		for _, a := range values[typ] {
+			add("text", vCall(vTypeof, vLiteral(a)))
+			for _, b := range append(values[typ], nil) {
+				add(typ, vCall(vMin, vLiteral(a), vLiteral(b)))
+				add(typ, vCall(vMax, vLiteral(a), vLiteral(b)))
+			}
+			add(typ, vCall(vMin, vLiteral(a), vLiteral(values[typ][2]), vLiteral(values[typ][3])))
+			add(typ, vCall(vMax, vLiteral(a), vLiteral(values[typ][2]), vLiteral(values[typ][3])))
+		}
+	}
+	add("text", vCall(vTypeof, null))
+	for _, typ := range []string{"text", "blob"} {
+		for _, a := range values[typ] {
+			add("integer", vCall(vLength, vLiteral(a)))
+			add("integer", vCall(vOctetLength, vLiteral(a)))
+			for _, from := range values["integer"] {
+				add(typ, vCall(vSubstr, vLiteral(a), vLiteral(from)))
+				add(typ, vCall(vSubstring, vLiteral(a), vLiteral(from), vLiteral(int64(2))))
+				add(typ, vCall(vSubstr, vLiteral(a), vLiteral(int64(2)), vLiteral(from)))
+				add(typ, vCall(vSubstr, vLiteral(a), vLiteral(int64(-2)), vLiteral(from)))
+			}
+			for _, b := range values[typ] {
+				add("integer", vCall(vInstr, vLiteral(a), vLiteral(b)))
+			}
+		}
+	}
+	parts := []string{"", "a", "é", " ", "aé", "xb", "\ufffd", "日😀"}
+	for _, a := range values["text"] {
+		add("text", vCall(vUpper, vLiteral(a)))
+		add("integer", vCall(vUnicode, vLiteral(a)))
+		for _, f := range []int32{vTrim, vLtrim, vRtrim} {
+			add("text", vCall(f, vLiteral(a)))
+			for _, set := range parts {
+				add("text", vCall(f, vLiteral(a), vLiteral(set)))
+			}
+		}
+		for _, part := range parts {
+			add("integer", vCall(vInstr, vLiteral(a), vLiteral(part)))
+			add("text", vCall(vReplace, vLiteral(a), vLiteral(part), vLiteral("")))
+			add("text", vCall(vReplace, vLiteral(a), vLiteral(part), vLiteral("<é>")))
+		}
+	}
+	for _, typ := range []string{"integer", "real"} {
+		for _, a := range values[typ] {
+			add(typ, vCall(vAbs, vLiteral(a)))
+			add("real", vCall(vRound, vLiteral(a)))
+			for _, digits := range []int64{math.MinInt64, -1, 0, 1, 2, 14, 15, 16, 17, 30, 31, math.MaxInt64} {
+				add("real", vCall(vRound, vLiteral(a), vLiteral(digits)))
+			}
+		}
+	}
+	for _, c := range []int64{math.MinInt64, -1, 0, 1, 65, 0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xd800, 0xdfff, 0xe000, 0xfffd, 0xfffe, 0xffff, 0x10000, 0x10ffff, 0x110000, math.MaxInt64} {
+		add("text", vCall(vChar, vLiteral(c)))
+		add("text", vCall(vChar, vLiteral(int64(97)), vLiteral(c), vLiteral(int64(98))))
+	}
+
+	// The limit counts the bytes of a result, and those of the text of upper.
+	const limit = 32
+	letters := func(n int) *s4qlpb.Expression { return vLiteral(strings.Repeat("a", n)) }
+	for n := limit - 2; n <= limit+1; n++ {
+		limited(limit, "text", vCall(vUpper, letters(n)))
+		limited(limit, "text", vCall(vTrim, letters(n)))
+		limited(limit, "integer", vCall(vLength, vOperation(vConcatenate, letters(n/2), letters(n-n/2))))
+		limited(limit, "text", vCall(vReplace, vLiteral("bb"), vLiteral("b"), letters(n/2)))
+		limited(limit, "text", vCall(vReplace, letters(n), vLiteral("a"), vLiteral("b")))
+		limited(limit, "text", vCall(vReplace, letters(n-10), vLiteral("a"), vLiteral("")))
+		limited(limit, "blob", vCall(vCastBlob, letters(n)))
+	}
+	for n := range 14 {
+		var points []*s4qlpb.Expression
+		for range n {
+			points = append(points, vLiteral(int64(0x1f600)))
+		}
+		if n > 0 {
+			limited(limit, "text", vCall(vChar, points...))
+		}
+		limited(limit, "text", vCall(vTrim, vLiteral("abc"), letters(n)))
+	}
+
+	// Random trees that the format takes, with one of these functions at the root.
+	r := rand.New(rand.NewPCG(4, 4))
+	var tree func(typ string, depth int) *s4qlpb.Expression
+	computed := func(typ string, depth int) *s4qlpb.Expression {
+		of := func(typ string) *s4qlpb.Expression { return tree(typ, depth-1) }
+		bytes := []string{"text", "text", "blob"}[r.IntN(3)]
+		small := func() *s4qlpb.Expression {
+			if r.IntN(3) == 0 {
+				return of("integer")
+			}
+			return vLiteral(int64(r.IntN(9) - 4))
+		}
+		switch r.IntN(6) {
+		case 0:
+			return vCall(casts[typ], of(names[r.IntN(4)]))
+		case 1:
+			return vCall([]int32{vMin, vMax}[r.IntN(2)], of(typ), of(typ), of(typ))
+		}
+		switch typ {
+		case "integer":
+			switch r.IntN(5) {
+			case 0:
+				return vCall(vLength, of(bytes))
+			case 1:
+				return vCall(vOctetLength, of(bytes))
+			case 2:
+				return vCall(vInstr, of(bytes), of(bytes))
+			case 3:
+				return vCall(vUnicode, of("text"))
+			}
+			return vCall(vAbs, of("integer"))
+		case "real":
+			if r.IntN(3) == 0 {
+				return vCall(vAbs, of("real"))
+			}
+			return vCall(vRound, of([]string{"integer", "real"}[r.IntN(2)]), small())
+		case "blob":
+			return vCall([]int32{vSubstr, vSubstring}[r.IntN(2)], of("blob"), small(), small())
+		}
+		switch r.IntN(7) {
+		case 0:
+			return vCall(vUpper, of("text"))
+		case 1:
+			return vCall(vSubstr, of("text"), small())
+		case 2:
+			return vCall(vSubstring, of("text"), small(), small())
+		case 3:
+			return vCall(vReplace, of("text"), of("text"), of("text"))
+		case 4:
+			return vCall([]int32{vTrim, vLtrim, vRtrim}[r.IntN(3)], of("text"), of("text"))
+		case 5:
+			return vCall(vChar, small(), vLiteral(int64(0x60+r.IntN(200))))
+		}
+		return vCall(vTypeof, of(names[r.IntN(4)]))
+	}
+	tree = func(typ string, depth int) *s4qlpb.Expression {
+		if depth <= 1 || r.IntN(5) == 0 {
+			return vLiteral(values[typ][r.IntN(len(values[typ]))])
+		}
+		switch {
+		case typ == "blob", r.IntN(4) > 0:
+			return computed(typ, depth)
+		case typ == "text" && r.IntN(3) == 0:
+			return vCall(vLower, tree("text", depth-1))
+		case typ == "text":
+			return vOperation(vConcatenate, tree("text", depth-1), tree("text", depth-1))
+		}
+		return vOperation([]int32{vAdd, vSubtract, vMultiply, vDivide}[r.IntN(4)], tree(typ, depth-1), tree(typ, depth-1))
+	}
+	for range 1500 {
+		typ := names[r.IntN(4)]
+		add(typ, computed(typ, 2+r.IntN(3)))
+	}
+	return vs
+}
+
 // vectorReads of the tree: what it reads of the host, as the field of a line of [vectorsFile]
 // writes it, at the instant now, or "" for a tree that reads nothing.
 func vectorReads(tree *s4qlpb.Expression, now int64) string {
@@ -2357,6 +2563,16 @@ func vectorChooses(tree *s4qlpb.Expression) bool {
 	}
 	return slices.ContainsFunc([]int32{vCoalesce, vIfnull, vNullif, vIif, vIf}, func(f int32) bool { return vectorCalls(tree, f) }) ||
 		slices.ContainsFunc(slices.Concat(tree.GetOperation().GetOperands(), tree.GetCall().GetArguments()), vectorChooses)
+}
+
+// vectorComputes reports whether the tree calls a function of [vectorsOfFunctions].
+func vectorComputes(tree *s4qlpb.Expression) bool {
+	for f := int32(vLength); f <= vMax; f++ {
+		if vectorCalls(tree, f) {
+			return true
+		}
+	}
+	return false
 }
 
 // vectorLine of the vector, with what the engine computes for it.
@@ -2434,7 +2650,12 @@ var (
 		vGreater: stmt.OpGreater, vGreaterEq: stmt.OpGreaterOrEqual, vIsNull: stmt.OpIsNull, vIsNotNull: stmt.OpIsNotNull, vIn: stmt.OpIn, vNotIn: stmt.OpNotIn}
 	vectorFunctions = map[s4qlpb.Function]stmt.Function{vLower: stmt.FuncLower, vHex: stmt.FuncHex, vStrftime: stmt.FuncStrftime, vRandomblob: stmt.FuncRandomblob,
 		vDate: stmt.FuncDate, vTime: stmt.FuncTime, vDatetime: stmt.FuncDatetime, vUnixepoch: stmt.FuncUnixepoch, vJulianday: stmt.FuncJulianday,
-		vCoalesce: stmt.FuncCoalesce, vIfnull: stmt.FuncIfnull, vNullif: stmt.FuncNullif, vIif: stmt.FuncIif, vIf: stmt.FuncIf}
+		vCoalesce: stmt.FuncCoalesce, vIfnull: stmt.FuncIfnull, vNullif: stmt.FuncNullif, vIif: stmt.FuncIif, vIf: stmt.FuncIf,
+		vLength: stmt.FuncLength, vUpper: stmt.FuncUpper, vSubstr: stmt.FuncSubstr, vSubstring: stmt.FuncSubstring, vReplace: stmt.FuncReplace,
+		vTrim: stmt.FuncTrim, vLtrim: stmt.FuncLtrim, vRtrim: stmt.FuncRtrim, vInstr: stmt.FuncInstr, vAbs: stmt.FuncAbs, vRound: stmt.FuncRound,
+		vUnicode: stmt.FuncUnicode, vChar: stmt.FuncChar, vTypeof: stmt.FuncTypeof, vOctetLength: stmt.FuncOctetLength,
+		vCastInteger: stmt.FuncCastInteger, vCastReal: stmt.FuncCastReal, vCastText: stmt.FuncCastText, vCastBlob: stmt.FuncCastBlob,
+		vMin: stmt.FuncMin, vMax: stmt.FuncMax}
 )
 
 // vectorExpression of the tree, by [vectorOperators] and [vectorFunctions].
@@ -2521,8 +2742,8 @@ func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(
 		switch f := failure(v.limit); {
 		case a.err != "" || value != result:
 			return fmt.Sprintf("SQLite gives %v%v", a.err, value)
-		case result == "null" && !vectorCalls(v.tree, vStrftime) && !vectorChooses(v.tree):
-			return "a tree without strftime and without a choice gives NULL"
+		case result == "null" && !vectorCalls(v.tree, vStrftime) && !vectorChooses(v.tree) && !vectorComputes(v.tree):
+			return "a tree without strftime, a choice, and a function that gives NULL gives NULL"
 		case result != "null" && !strings.HasPrefix(result, v.typ+" "):
 			return "the value is not of the type of the tree"
 		case f != nil:
@@ -2567,8 +2788,10 @@ func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(
 		return ""
 	}
 	switch {
-	case vectorChooses(v.tree):
-		// An operator that fails may be compared, so SQLite's value of the whole tree is any.
+	case vectorChooses(v.tree), vectorComputes(v.tree):
+		// An operator that fails may be compared or be read by a function, so SQLite's value of the whole
+		// tree is any, and [stmttest.ExpressionText] keeps the smallest integer from abs, which the walk
+		// finds by SQLite's value of its argument.
 		return ""
 	case v.typ == "text" || v.typ == "blob":
 		// The arithmetic of a tree of text or a blob is in the length of a randomblob, which turns the

@@ -1,11 +1,15 @@
 package expr
 
 import (
+	"math"
+	"strconv"
+	"strings"
+
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// Fault is one wrong decision in CASE and the functions that give one of their arguments, which a test
+// Fault is one wrong decision in CASE, the functions, and CAST, which a test
 // plants through [Env] to show that its checks find it. The zero Fault plants nothing.
 type Fault int
 
@@ -32,7 +36,110 @@ const (
 	// FaultFirstType makes a CASE or a function that gives one of integers and reals give each in the
 	// type of the first of them.
 	FaultFirstType
+	// FaultLengthBytes makes length count the bytes of a text.
+	FaultLengthBytes
+	// FaultSubstrZero makes substr count its positions from 0.
+	FaultSubstrZero
+	// FaultSubstrStart makes substr count a negative position from the start.
+	FaultSubstrStart
+	// FaultUpperUnicode makes upper change letters beyond ASCII too.
+	FaultUpperUnicode
+	// FaultTrimSpaces makes trim, ltrim, and rtrim take spaces off where they are given other characters.
+	FaultTrimSpaces
+	// FaultReplaceEmpty makes replace find the empty text before every character.
+	FaultReplaceEmpty
+	// FaultCastRounds makes a cast of a text to an integer round the number in place of cutting its fraction off.
+	FaultCastRounds
+	// FaultCastHex makes a cast of a text to an integer read a number in hexadecimal.
+	FaultCastHex
+	// FaultInstrBytes makes instr count the bytes of a text.
+	FaultInstrBytes
+	// FaultNullArgument makes a function that is NULL for a NULL, but abs, give its value for an empty text or
+	// a 0.
+	FaultNullArgument
+	// FaultExtremeNull makes min and max pass over a NULL.
+	FaultExtremeNull
+	// FaultRoundEven makes round without digits take a half to the even integer.
+	FaultRoundEven
 )
+
+// faultyCall gives the value of the call n of a function that [stmt.Function.Computes] for args with the
+// planted fault of b, if ok, and otherwise n is to be computed as it is without one.
+func (b Bound) faultyCall(n *node, args []Value) (v Value, ok bool) {
+	f, x := n.function, args[0]
+	switch b.fault {
+	case FaultNullArgument:
+		found := false
+		for i := range args {
+			if args[i].kind == kindNull && f.GivesNull(i) && f != stmt.FuncAbs {
+				args[i], found = Value{kind: kindText}, true
+			}
+		}
+		if !found {
+			return Value{}, false
+		}
+		v, err := b.function(n, args)
+		return v, err == nil
+	case FaultReplaceEmpty:
+		if f == stmt.FuncReplace && x.kind == kindText && args[1].kind == kindText && args[1].text == "" && args[2].kind == kindText {
+			return textValue(strings.ReplaceAll(x.text, "", args[2].text)), true
+		}
+	}
+	if x.kind == kindNull {
+		return Value{}, false
+	}
+	text := x.kind == kindText
+	switch b.fault {
+	case FaultLengthBytes:
+		if f == stmt.FuncLength {
+			return integerValue(int64(len(x.text))), true
+		}
+	case FaultSubstrZero, FaultSubstrStart:
+		if f != stmt.FuncSubstr && f != stmt.FuncSubstring || args[1].kind == kindNull || len(args) > 2 && args[2].kind == kindNull {
+			break
+		}
+		from, length := int64(args[1].bits), int64(math.MaxInt64)
+		if len(args) > 2 {
+			length = int64(args[2].bits)
+		}
+		switch {
+		case b.fault == FaultSubstrZero && from >= 0 && from < math.MaxInt64:
+			from++
+		case b.fault == FaultSubstrStart && from < 0 && from > math.MinInt64:
+			from = -from
+		}
+		return substr(x, from, length), true
+	case FaultUpperUnicode:
+		if f == stmt.FuncUpper {
+			return textValue(strings.ToUpper(x.text)), true
+		}
+	case FaultTrimSpaces:
+		if f == stmt.FuncTrim || f == stmt.FuncLtrim || f == stmt.FuncRtrim {
+			return textValue(trim(x.text, " ", f != stmt.FuncRtrim, f != stmt.FuncLtrim)), true
+		}
+	case FaultCastRounds:
+		if f == stmt.FuncCastInteger && text {
+			if r := stmt.RealOf(x.text); math.Abs(r) < 1<<53 {
+				return integerValue(int64(math.Round(r))), true
+			}
+		}
+	case FaultCastHex:
+		if f == stmt.FuncCastInteger && text {
+			if i, err := strconv.ParseInt(strings.TrimSpace(x.text), 0, 64); err == nil {
+				return integerValue(i), true
+			}
+		}
+	case FaultInstrBytes:
+		if f == stmt.FuncInstr && text && args[1].kind == kindText {
+			return integerValue(int64(strings.Index(x.text, args[1].text) + 1)), true
+		}
+	case FaultRoundEven:
+		if f == stmt.FuncRound && len(args) == 1 {
+			return realValue(math.RoundToEven(x.float())), true
+		}
+	}
+	return Value{}, false
+}
 
 // faulty gives the value of the node n, which gives one of its operands, on the row, with the planted
 // fault of b, if ok, and otherwise n is to be computed as it is without one.
