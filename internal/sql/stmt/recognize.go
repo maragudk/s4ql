@@ -53,6 +53,8 @@ type recognizer struct {
 	// EXISTS, whose select list is any that a select takes, and inResult whether it reads a result
 	// column of a select list, where a condition gives a value, as [recognizer.result] says.
 	exists, inResult bool
+	// inReturning reports whether it reads a result column of a RETURNING.
+	inReturning bool
 	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
 	// value of a result column.
 	inGroupBy, inHaving bool
@@ -811,26 +813,62 @@ func (r *recognizer) excludedColumn(x ast.Expr) (Expression, int) {
 	return Expression{Kind: ExprExcluded, Table: table, Column: r.name(ref.Column), Span: spanOf(x)}, 2
 }
 
-// returning: an optional RETURNING and its columns, the last clause of an insert, an update, or a
-// delete, read as a select list is read: * alone, or one or more bare names of columns, separated by
-// commas, which may name a column more than once. SQLite takes any result column there, also an
-// expression, an alias, and a column with the name of its table; the pass supports what it supports
-// in a select list. A clause that the parser read before a token that the recognizer has not taken,
-// such as the FROM of an update, stops at that token.
+// returning: an optional RETURNING and its result columns, the last clause of an insert, an update, or a
+// delete, each read as [recognizer.result] reads one of the select list of a select from one table, but
+// for a subquery, which SQLite computes again for each row, from the table as it is between two of the
+// changes of the statement, and for * with the name of a table, which is an error there. An aggregate
+// is an error there too, but the clause keeps it, since SQLite first looks for a column that the table
+// does not have. A clause that the parser read before a token that the recognizer has not taken, such as
+// the FROM of an update, stops at that token.
 func (r *recognizer) returning(ret *ast.Returning) Returning {
 	if ret == nil {
 		return Returning{}
 	}
 	r.accept(ret)
 	start := r.take(ret.Returning).Offset
+	r.qualified, r.inReturning = true, true
+	var results []ResultColumn
 	var columns []Name
+	plain := true
 	for i, rc := range ret.Columns {
 		if i > 0 {
 			r.take(ret.Commas[i-1])
 		}
-		columns = r.resultColumn(rc, len(ret.Columns), columns)
+		res, _ := r.result(nil, false, rc)
+		results = append(results, res)
+		plain = plain && res.Column != (Name{}) && res.Alias == (Name{})
+		columns = append(columns, res.Column)
 	}
-	return Returning{Span: Span{Start: start, End: r.tokens[r.next-1].End()}, Columns: columns}
+	r.qualified, r.inReturning = false, false
+	s := Returning{Span: Span{Start: start, End: r.tokens[r.next-1].End()}, Qualified: r.hasQualifier}
+	switch {
+	case len(results) == 1 && results[0].Star:
+	case plain:
+		s.Columns = columns
+	default:
+		s.Results = results
+	}
+	return s
+}
+
+// subqueryInReturning refuses a subquery in a RETURNING, with what to write instead. The two agree where
+// the statement changes one row, or where the subquery does not read the table that it changes.
+const subqueryInReturning = "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ?"
+
+// ownColumn is what to write in place of a condition that is an operand in a RETURNING, or "" elsewhere.
+func (r *recognizer) ownColumn() string {
+	if !r.inReturning {
+		return ""
+	}
+	return "; return each condition as a result column of its own, and combine the values in the application"
+}
+
+// give is the verb of a message that says to write a result column of a select list or of a RETURNING.
+func (r *recognizer) give() string {
+	if r.inReturning {
+		return "return"
+	}
+	return "select"
 }
 
 // term e: a parameter, or a literal.
@@ -901,6 +939,10 @@ func (r *recognizer) sign(op ast.Token, x ast.Expr) {
 		r.reject(r.unaryRefusal(x.Op, x.X))
 	case *ast.Variable:
 		r.reject("parameter after a sign")
+	case *ast.Subquery, *ast.Exists:
+		if r.inReturning {
+			r.reject(subqueryInReturning)
+		}
 	}
 	if isNull(x) {
 		r.reject("NULL after a sign")
@@ -1007,7 +1049,17 @@ func (r *recognizer) unaryRefusal(op ast.Token, x ast.Expr) string {
 			negated = withoutParentheses(u.X)
 		}
 		b, _ := negated.(*ast.Binary)
+		subquery := false
+		ast.Walk(inner, func(n ast.Node) bool {
+			switch n.(type) {
+			case *ast.Subquery, *ast.Exists, *ast.InSelect, *ast.InTable:
+				subquery = true
+			}
+			return !subquery
+		})
 		switch {
+		case r.inReturning && subquery:
+			return subqueryInReturning
 		case r.inAgg && !bare, r.inHaving && isCondition(inner), r.inSort && !r.inGroupBy,
 			b != nil && (b.Op.Kind == token.And || b.Op.Kind == token.Or):
 			return name + r.insteadOfValue()
@@ -1045,6 +1097,7 @@ const asCondition = "; write it as a condition of its own, or its opposite where
 // insteadOfValue says what to write in place of the value of a condition that has none.
 func (r *recognizer) insteadOfValue() string {
 	switch {
+	case r.inReturning:
 	case r.inSum:
 		return "; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row"
 	case r.inAgg:
@@ -1056,7 +1109,7 @@ func (r *recognizer) insteadOfValue() string {
 	case r.inSort:
 		return "; select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT"
 	}
-	return "; select each condition as a result column of its own"
+	return "; " + r.give() + " each condition as a result column of its own"
 }
 
 // isExists reports whether e is EXISTS and a subquery.
@@ -2232,6 +2285,9 @@ func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (
 			x = u.X
 		}
 		if _, ok := x.(*ast.Subquery); ok {
+			if r.inReturning {
+				r.reject(subqueryInReturning)
+			}
 			r.reject("subquery in an IN list")
 		}
 		t, height := element(e.List[i])
@@ -2479,16 +2535,23 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		case *ast.Binary:
 			switch {
 			case comparisons[x.Op.Kind] != 0:
-				r.reject("comparison as an operand")
+				r.reject("comparison as an operand" + r.ownColumn())
 			case x.Op.Kind == token.And:
-				r.reject("AND as a value")
+				r.reject("AND as a value" + r.ownColumn())
 			case x.Op.Kind == token.Or:
 				r.reject("OR as a value" + r.insteadOfValue())
 			}
 		case *ast.Is:
-			r.reject("comparison as an operand")
-		case *ast.Exists:
-			r.reject("EXISTS as an operand")
+			r.reject("comparison as an operand" + r.ownColumn())
+		case *ast.InList:
+			r.reject("IN as an operand" + r.ownColumn())
+		case *ast.Exists, *ast.Subquery, *ast.InSelect, *ast.InTable:
+			if r.inReturning {
+				r.reject(subqueryInReturning)
+			}
+			if isExists(e) {
+				r.reject("EXISTS as an operand")
+			}
 		}
 	}
 	switch x := e.(type) {
@@ -2722,26 +2785,18 @@ var timeFunctions = map[string]Function{
 }
 
 // timeResult refuses e, the date or the time of [isDateOrTime] at its first token, as the result column
-// of a RETURNING or of a scalar subquery, with what to write instead: the same value elsewhere where e
-// [isPlainTime], and what the application computes where not.
+// of a scalar subquery, with what to write instead: the same value elsewhere where e [isPlainTime], and
+// what the application computes where not.
 func (r *recognizer) timeResult(e ast.Expr) {
-	what, instead := "date or time in RETURNING; ", "compute the value in the application"
-	if r.inner.Present() {
-		what = "date or time in the select list of a subquery; "
-		instead += ", and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM"
-	}
+	instead := "compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM"
 	switch {
-	case isPlainTime(e) && r.inner.Present():
-		instead = "write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM"
 	case isPlainTime(e):
-		instead = "select it in a statement of its own, or return a column that the statement stores it in"
-	case hasColumn(e) && r.inner.Present():
+		instead = "write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM"
+	case hasColumn(e):
 		// The rows of the subquery may differ in the value, so max() need not be that of the first.
 		instead = "select the column in a statement of its own, compute the value in the application, and pass it as a ? in place of the subquery"
-	case hasColumn(e):
-		instead = "return the column and compute the value in the application"
 	}
-	r.reject(what + instead)
+	r.reject("date or time in the select list of a subquery; " + instead)
 }
 
 // isPlainTime reports whether e, a date or a time of [isDateOrTime], is one that [recognizer.call]
@@ -2789,7 +2844,7 @@ func (r *recognizer) inApplication(c *ast.FuncCall) string {
 		return "leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT"
 	case hasColumn(c) && !r.inValues:
 		// The value differs from row to row, so no parameter can hold it.
-		return "select the column and compute the value in the application"
+		return r.give() + " the column and compute the value in the application"
 	}
 	return "compute the value in the application and pass it as a ?"
 }
@@ -2806,7 +2861,7 @@ func (r *recognizer) timeValue(c *ast.FuncCall, e ast.Expr) {
 		case now && r.inValues:
 			r.reject(what + "; write 'now' in single quotes")
 		case now && !r.inDefault:
-			r.reject(what + "; write 'now' in single quotes, or select the column of that name and compute the value in the application")
+			r.reject(what + "; write 'now' in single quotes, or " + r.give() + " the column of that name and compute the value in the application")
 		}
 		r.reject(what + "; " + r.inApplication(c))
 	}
@@ -3603,7 +3658,7 @@ func isTrueOrFalse(c *ast.ColumnRef) bool {
 	return !c.Table.Present() && (isWord(c.Column, "true") || isWord(c.Column, "false"))
 }
 
-// resultColumn rc of a select list or a RETURNING of n result columns, after the names of the columns
+// resultColumn rc of the select list of a scalar subquery, of n result columns, after the names of the columns
 // before it: a * that is the only result column, or the bare name of a column. It gives the names with
 // that of rc added.
 func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []Name {
@@ -3797,6 +3852,10 @@ func (r *recognizer) result(core *ast.SimpleSelect, exists bool, rc *ast.ResultC
 	if rc.Star.Present() {
 		var table Name
 		if rc.Table.Present() {
+			if r.inReturning {
+				// SQLite gives `RETURNING may not use "TABLE.*" wildcards`.
+				r.reject("* of a table in RETURNING; write *")
+			}
 			if !r.qualified || r.inner.Present() {
 				r.reject("* of a table")
 			}
@@ -3824,6 +3883,12 @@ func (r *recognizer) result(core *ast.SimpleSelect, exists bool, rc *ast.ResultC
 		inResult := r.inResult
 		r.inResult = true
 		r.accept(rc)
+		switch rc.Expr.(type) {
+		case *ast.Exists, *ast.InSelect, *ast.InTable:
+			if r.inReturning {
+				r.reject(subqueryInReturning)
+			}
+		}
 		if c, ok := rc.Expr.(*ast.FuncCall); ok && callsWindow(c) {
 			res.Value = Term{Expression: r.window(core, exists, c), Span: spanOf(rc.Expr)}
 		} else if x, h, ok := r.conditionValue(rc.Expr); ok {
@@ -3854,6 +3919,9 @@ func (r *recognizer) result(core *ast.SimpleSelect, exists bool, rc *ast.ResultC
 	}
 	if rc.Alias.Present() {
 		if !rc.As.Present() && r.isNext(rc.Alias) {
+			if r.inReturning {
+				r.reject("alias without AS in RETURNING; write AS before it")
+			}
 			r.reject("alias without AS")
 		}
 		if r.inner.Present() && !r.scalarAggregate {

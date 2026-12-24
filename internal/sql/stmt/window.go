@@ -95,6 +95,9 @@ func windowOf(e ast.Expr) *ast.FuncCall {
 // besideAggregate refuses a window function in a select with an aggregate and no GROUP BY.
 const besideAggregate = "window function beside an aggregate without GROUP BY; leave it out, since there is one row"
 
+// windowInReturning refuses a window function in a RETURNING, an error in SQLite too.
+const windowInReturning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
+
 // windowForm names the call c over a window with what to write instead, or gives "" for the two forms
 // that are supported.
 func windowForm(c *ast.FuncCall) string {
@@ -146,6 +149,9 @@ func (r *recognizer) noWindow(c *ast.FuncCall) {
 	if what := windowForm(c); what != "" {
 		r.reject(what)
 	}
+	if r.inReturning {
+		r.reject(windowInReturning)
+	}
 	if r.inResult && !r.inSort && !r.inHaving && !r.inAgg {
 		r.reject("window function in an expression; select it as a column of its own, and compute with it in the application")
 	}
@@ -171,9 +177,11 @@ func isWindowCount(results []ResultColumn, k int) bool {
 }
 
 // windowPlace refuses a window function of a form that is supported in the select core, which is next,
-// by the clauses beside it.
+// by the clauses beside it, or in a RETURNING, which has no core.
 func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFunction) {
 	switch {
+	case r.inReturning:
+		r.reject(windowInReturning)
 	case r.inner.Present() && exists:
 		r.reject("window function in the list of EXISTS; write 1 in place of it, since the list is not computed")
 	case r.inner.Present():

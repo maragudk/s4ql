@@ -87,6 +87,7 @@ func TestExpression_Window(t *testing.T) {
 
 func TestExpression_Window_refusals(t *testing.T) {
 	const (
+		returning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
 		other     = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
 		aggregate = "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY"
 		filter    = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
@@ -167,6 +168,9 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select row_number() over (order by count(*) over (), k) from t", outside, 35},
 		{"update t set a = row_number() over (order by k)", outside, 17},
 		{"delete from t where row_number() over (order by k) = 1", outside, 20},
+		{"insert into t values (1, 2, 'c') returning k, count(*) over ()", returning, 46},
+		{"update t set a = 1 returning row_number() over (order by k) as n", returning, 29},
+		{"delete from t returning 1 + count(*) over ()", returning, 28},
 		{"insert into t values (1, row_number() over (order by k))", outside, 25},
 		{"select k from t order by row_number() over (order by k)", "window function in ORDER BY; select it with an alias, and order by the alias", 25},
 		{"select a, count(*) from t group by a order by count(*) over ()", "window function in ORDER BY; select it with an alias, and order by the alias", 46},

@@ -399,6 +399,13 @@ func (p *pair) returningWidth(s stmt.Statement, o runner) int {
 		return len(r.Columns)
 	}
 	_, columns := p.columnsIn(o, table.Value)
+	if r.Results != nil {
+		width := 0
+		for _, c := range r.Results {
+			width += map[bool]int{false: 1, true: max(len(columns), 1)}[c.Star]
+		}
+		return width
+	}
 	return max(len(columns), 1)
 }
 
@@ -1104,7 +1111,8 @@ func (p *pair) reachUpsert(src string, s *stmt.Insert, runs [][]any, got outcome
 // by RETURNING.
 func (p *pair) reachReturning(s stmt.Statement, runs [][]any, got outcome, o runner, kind func(outcome) string, count func(string)) {
 	r := returningOf(s)
-	if !r.Present() {
+	if !r.Present() || r.Results != nil {
+		// [stmttest.ReturningWrite.Kinds] counts one with more than columns.
 		return
 	}
 	statement := map[bool]string{true: "insert", false: "update"}[isInsert(s)]
@@ -1740,6 +1748,8 @@ type pair struct {
 	windows bool
 	// ors reports whether the profile of OR generates the calls.
 	ors bool
+	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
+	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -2207,7 +2217,9 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
-		if orChange(st) {
+		if returnsMore(st) {
+			failure = p.returningOpenWrite(src, st, runs[0], got, o)
+		} else if orChange(st) {
 			var raw []any
 			firstSQL, raw, failure = p.orOpenWrite(src, st, runs[0], got, o)
 			replay = [][]any{raw}
@@ -7962,6 +7974,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
 	p.timed = q.Profile() == stmttest.Time
 	p.ors, p.exprs = q.Profile() == stmttest.Or, q.Profile() == stmttest.ValuesExprs
+	p.returnings = q.Profile() == stmttest.ReturningExprs
 	var log []string
 	fail := func(failure string) {
 		t.Helper()
@@ -8249,8 +8262,8 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Or, stmttest.ValuesExprs:
 		// Include each advice that is followed, and a write that fails.
 		return 200
-	case stmttest.Conditional:
-		// Include each advice that is followed, and an upsert that chooses.
+	case stmttest.Conditional, stmttest.ReturningExprs:
+		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
 	}
 	return 13

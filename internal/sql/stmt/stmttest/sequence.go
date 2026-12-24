@@ -179,6 +179,8 @@ type Sequence struct {
 	ors *orSequence
 	// conditional draws the calls of [Profile.Conditional], or is nil.
 	conditional *conditionalSequence
+	// returnings draws every call of a sequence of [Profile.ReturningExprs], or is nil.
+	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
 	values *valuesSequence
 	// windows draws every call of a profile of window functions, or is nil.
@@ -478,6 +480,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaTime) {
 		q.times = newTimeSequence(q.entity(areaTime, "tables"))
+	}
+	if p.on(areaReturningExprs) {
+		q.returnings = newReturningSequence(q.entity(areaReturningExprs, "tables"))
 	}
 	if p.on(areaOrs) {
 		q.ors = newOrSequence(q.entity(areaOrs, "tables"))
@@ -2821,6 +2826,9 @@ func (q *Sequence) next() Call {
 	if q.conditional != nil {
 		return q.conditional.next(q.stream(areaConditional))
 	}
+	if q.returnings != nil {
+		return q.returnings.next(q.stream(areaReturningExprs))
+	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]
 		q.aggregateCalls = q.aggregateCalls[1:]
@@ -3698,7 +3706,7 @@ var ArithmeticRefused = []string{
 	"update %[1]v set %[2]v = abs(%[2]v) + 1",                        // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time
 	"select * from %[1]v where %[2]v = (1) + %[2]v",                  // parentheses
 	"select * from %[1]v where %[2]v = " + deepParentheses + "%[2]v", // parentheses deeper than 100
-	"delete from %[1]v returning %[2]v + 1",                          // result column other than a column or *
+	"delete from %[1]v returning %[2]v + 1",                          // runs
 	"select * from %[1]v order by %[2]v * 2",                         // ordering term other than a column
 	"select * from %[1]v where %[2]v + 1 is null",                    // binary operator before IS
 	"select * from %[1]v where 1 + 1 is null",                        // binary operator
