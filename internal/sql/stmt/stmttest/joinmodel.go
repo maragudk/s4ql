@@ -28,6 +28,9 @@ var joinErrorPattern = regexp.MustCompile("(" + JoinDivision + "|" + JoinOverflo
 type JoinTable struct {
 	Columns []TableColumn
 	Indexes []TableIndex
+	// Others gives the table of a name that the subquery of an IN reads, in the database of this one. It
+	// can be nil for a select without such a subquery.
+	Others func(name stmt.Name) JoinTable
 }
 
 // JoinQuery runs a query on SQLite with the arguments of its parameters. It gives each row as its
@@ -84,6 +87,13 @@ type JoinModel struct {
 	ranks bool
 	// reals is set where a value may be a real.
 	reals bool
+	// sets are the subqueries of IN, by their number from 0, or nil for one that is not of IN.
+	sets []*joinSet
+	// planned are the models of those subqueries, and refusals the refusals of them, in the order of the text.
+	planned  []setModel
+	refusals []string
+	// wide is set where one of them has several columns, which is the error in Failed.
+	wide bool
 }
 
 // joinLoop is one join of a [JoinModel]: the reads of its table for each row of the tables before it.
@@ -170,6 +180,12 @@ func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, qu
 		}
 		m.limit = n
 	}
+	if err := m.plans(); err != nil {
+		return nil, err
+	}
+	if m.wide || slices.Contains(m.refusals, refusedCorrelated) {
+		return m, nil
+	}
 	if err := m.holds(); err != nil {
 		return nil, err
 	}
@@ -185,7 +201,7 @@ func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, qu
 	if err := m.order(); err != nil {
 		return nil, err
 	}
-	if !m.Lookup || !m.Keyed || m.twice != "" {
+	if m.Refusal() != "" {
 		return m, nil
 	}
 	if err := m.compute(); err != nil || m.Failed != "" {
@@ -266,7 +282,9 @@ func (m *JoinModel) holds() error {
 		failed = errors.Join(failed, expression(o.Expression))
 	}
 	for _, sub := range m.q.Subqueries {
-		failed = errors.Join(failed, holdsSubquery(sub))
+		if !sub.Set {
+			failed = errors.Join(failed, holdsSubquery(sub))
+		}
 	}
 	if !m.ranks && m.one && m.grouped() && m.limit >= 0 && slices.ContainsFunc(m.q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) &&
 		slices.ContainsFunc(m.q.Results, func(r stmt.ResultColumn) bool {
@@ -738,7 +756,14 @@ func (m *JoinModel) compute() error {
 		}
 		return nil
 	})
+	m.sets = make([]*joinSet, len(m.q.Subqueries))
 	for i, sub := range m.q.Subqueries {
+		if sub.Set {
+			if err := m.set(i, later, values); err != nil || m.Failed != "" {
+				return err
+			}
+			continue
+		}
 		if m.limit == 0 {
 			// The engine computes none.
 			values[i] = new("null")
@@ -784,7 +809,7 @@ func (m *JoinModel) compute() error {
 	}
 	if m.grouped() && m.limit != 0 {
 		for _, h := range m.q.Having {
-			if h.HasColumn() || h.HasAggregate() {
+			if h.HasColumn() || h.HasAggregate() || h.HasSet() {
 				continue
 			}
 			// A constant condition of HAVING that is not true discards every group before the loops.
@@ -929,6 +954,9 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 	case stmt.ExprIsNull:
 		return "(" + m.expression(e.Operands[0]) + " " + e.Operator.String() + ")"
 	case stmt.ExprIn:
+		if e.Subquery > 0 {
+			return m.inSet(e)
+		}
 		var list []string
 		for _, o := range e.Operands[1:] {
 			list = append(list, m.expression(o))
@@ -1018,6 +1046,8 @@ func (m *JoinModel) write(c *joinCondition) error {
 	switch {
 	case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull:
 		c.text = left + " " + c.Operator.String()
+	case c.value != nil && isIn(c.Condition):
+		c.text = left + " " + c.Operator.String() + " " + *c.value
 	case isIn(c.Condition):
 		var list []string
 		for i, t := range c.List {
@@ -1398,7 +1428,7 @@ func (m *JoinModel) Query(drawn []bool) (string, []any, error) {
 	var after []string
 	var having []string
 	for _, h := range m.q.Having {
-		if m.grouped() && h.HasColumn() && !h.HasAggregate() && !h.Random() {
+		if m.grouped() && h.HasColumn() && !h.HasAggregate() && !h.HasSet() && !h.Random() {
 			// A condition on the terms of the groups alone is tested for each pair that passes the others,
 			// before its terms are computed. SQLite would test it in an earlier loop if it named the tables of that alone.
 			text := m.expression(h)
@@ -1531,6 +1561,7 @@ const (
 	refusedLimit      = "LIMIT on a join without ORDER BY on both primary keys; include "
 	refusedLimits     = "LIMIT on a join without ORDER BY on all primary keys; include "
 	refusedLookup     = "join without a lookup on "
+	refusedCorrelated = "correlated subquery in "
 	refusedLater      = "ON that names "
 	refusedLeftLater  = "ON of a left join that names "
 )
@@ -1543,6 +1574,11 @@ func (m *JoinModel) Refusal() string {
 	switch {
 	case m.twice != "":
 		return m.twice
+	case m.wide:
+		// SQLite's error of the columns of a subquery of IN comes before every refusal.
+		return ""
+	case m.refusals != nil:
+		return m.refusals[0]
 	case !m.Keyed && m.aggregated():
 		return refusedGroupLimit
 	case !m.Keyed && m.one && m.q.OrderBy == nil:
@@ -1573,9 +1609,9 @@ func JoinRefusal(message string) bool {
 // the engine names, and the event with the model, and counts with count what the join reached, unless
 // count is nil. It gives what differs, or "".
 func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, error) {
-	if want := m.Refusal(); want != "" || got.Refused != "" {
+	if want := m.setRefusal(m.Refusal(), got.Refused); want != "" || got.Refused != "" {
 		switch {
-		case want == "" || !strings.HasPrefix(asciiFold(got.Refused), asciiFold(want)):
+		case want == "" || !refusedWith(got.Refused, want):
 			return fmt.Sprintf("the engine refuses the join with %q, and the rules with %q", got.Refused, want), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the join after the rows %v, and the rules before any", got.Rows), nil
@@ -1626,6 +1662,9 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		count("first row of a join")
 		return "", nil
 	}
+	if HasSet(m.q) {
+		return "", m.setKinds(want, count)
+	}
 	if len(m.loops) > 1 && !m.keyed() {
 		return "", m.chainKinds(want, drawn, got.Event != nil, count)
 	}
@@ -1650,7 +1689,7 @@ func (m *JoinModel) groupsBefore(drawn []bool) (JoinOutcome, error) {
 	first, q := *m, *m.q
 	first.limit, first.q, q.Having = -1, &q, nil
 	for _, h := range m.q.Having {
-		if h.HasColumn() && !h.HasAggregate() {
+		if h.HasColumn() && !h.HasAggregate() && !h.HasSet() {
 			// A condition on the terms of GROUP BY alone is one on each row.
 			first.keep = append(first.keep, m.expression(h))
 			continue
@@ -1928,6 +1967,12 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 				delete(want, "statement.spool_rows")
 			}
 		}
+	}
+	if got.Err == "" && !got.First {
+		if HasSet(m.q) && m.one && !m.aggregated() && m.Order != "sorted" {
+			want["statement.spool_rows"] = ""
+		}
+		m.setEvent(want)
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
 		if !sameWords(got.Event[k], want[k]) {

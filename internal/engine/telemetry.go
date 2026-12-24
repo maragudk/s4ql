@@ -128,8 +128,8 @@ const (
 	// another counts too. An OR serves no access, so beside [attrAccess] and [attrRowsRead] it tells a
 	// statement that reads its whole table for want of a condition outside its ORs.
 	attrOrs = "statement.ors"
-	// attrSubqueries is the number of subqueries of a select, an update, or a delete, scalar or of
-	// EXISTS, which a statement without one does not have.
+	// attrSubqueries is the number of subqueries of a select, an update, or a delete, scalar, of
+	// EXISTS, or of IN, which a statement without one does not have.
 	attrSubqueries = "statement.subqueries"
 	// attrSubqueriesFound is the number of the subqueries of the statement that found a row, of
 	// those that it computed: 0 for a subquery whose value is NULL, or of EXISTS 0, because it found
@@ -145,17 +145,25 @@ const (
 	// the words of [attrAccess], in the order of the text, joined by commas: none also for a subquery
 	// of LIMIT 0, which reads nothing, and skipped for one in an OR that no row reached, which the
 	// statement did not compute. One in an OR that fails the statement has its access too, or none if it
-	// failed before it read.
+	// failed before it read. The subquery of IN can join tables, whose accesses a + joins,
+	// in the order of the text.
 	attrSubqueriesAccess = "statement.subqueries.access"
 	// attrSubqueriesIndex is the name of the index that each subquery of the statement read by,
 	// in the order of the text, joined by commas, empty for one that read by no index. A statement
-	// whose subqueries read by none has none.
+	// whose subqueries read by none has none. A + joins the indexes of the tables of a join, each empty for
+	// a table that is read by no index.
 	attrSubqueriesIndex = "statement.subqueries.index"
 	// attrSubqueriesOrder is how the rows of each subquery of the statement came in the order of
 	// its ORDER BY, in the words of [attrOrder], in the order of the text, joined by commas, empty for
 	// one without ORDER BY, for one of EXISTS, whose ORDER BY is not built, and for one of LIMIT 0,
 	// which reads nothing. A statement whose subqueries have no order has none.
 	attrSubqueriesOrder = "statement.subqueries.order"
+	// attrInValues is the number of distinct values that the subqueries of IN and NOT IN of the statement
+	// gave, together, without NULL, which it keeps until it ends. A statement that computed none has
+	// neither it nor attrInNull.
+	attrInValues = "statement.in.values"
+	// attrInNull is whether one of those subqueries gave a NULL: a NOT IN of it is true for no row.
+	attrInNull = "statement.in.null"
 	// attrNothing is whether a statement of IF NOT EXISTS or IF EXISTS did nothing because its object
 	// was there, or not there, as SQLite does nothing then: true, or false for one that went on to do
 	// what the plain statement does, also if it then failed, as in a read-only transaction. A
@@ -278,6 +286,8 @@ type report struct {
 	ofBodies []slog.Attr
 
 	spool core.SpoolUsage
+	// sets of the subqueries of IN that the statement holds open.
+	sets  []*valueSet
 	e     *Engine
 	start time.Duration
 	// moment of the statement, which the report carries, since every path of a statement has the
@@ -395,7 +405,7 @@ func orsIn(having []stmt.Expression) int {
 func orsOfSubqueries(subqueries []stmt.Select) int {
 	n := 0
 	for _, s := range subqueries {
-		n += orsOf(s.Where) + orsIn(s.Having)
+		n += orsOf(s.Where) + orsOf(s.On()) + orsIn(s.Having)
 	}
 	return n
 }
@@ -587,17 +597,19 @@ func (j *nestedLoop) attrs() []slog.Attr {
 
 // subqueryAttrs of what the subqueries of the statement read: [attrSubqueriesFound],
 // [attrSubqueriesRowsRead], [attrSubqueriesAccess], and [attrSubqueriesIndex] and
-// [attrSubqueriesOrder] where a subquery has an index or an order.
+// [attrSubqueriesOrder] where a subquery has an index or an order, and [attrInValues] and [attrInNull]
+// where one is of IN.
 func (r *report) subqueryAttrs() []slog.Attr {
 	var found int
-	var rows int64
+	var rows, values int64
 	var access, index, order []string
-	indexed, ordered := false, false
+	indexed, ordered, set, null := false, false, false, false
 	for _, sub := range r.read {
 		if sub.found {
 			found++
 		}
 		rows += sub.rows
+		set, null, values = set || sub.set, null || sub.null, values+sub.values
 		access, index, order = append(access, sub.access), append(index, sub.index), append(order, sub.order)
 		indexed, ordered = indexed || sub.index != "", ordered || sub.order != ""
 	}
@@ -607,6 +619,9 @@ func (r *report) subqueryAttrs() []slog.Attr {
 	}
 	if ordered {
 		attrs = append(attrs, slog.String(attrSubqueriesOrder, strings.Join(order, ",")))
+	}
+	if set {
+		attrs = append(attrs, slog.Int64(attrInValues, values), slog.Bool(attrInNull, null))
 	}
 	return attrs
 }
@@ -649,6 +664,11 @@ func (r *report) end(ctx context.Context, err error) {
 		return
 	}
 	r.ended, r.ofBodies = true, r.readsBodies()
+	for _, s := range r.sets {
+		// The statement has its outcome, which a failure to remove its values does not change.
+		_ = s.close(ctx)
+	}
+	r.sets = nil
 	ctx = r.trace(ctx)
 	if r.span == nil {
 		// The engine has no tracer: the event alone, with nothing built for a span.

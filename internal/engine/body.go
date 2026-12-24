@@ -320,6 +320,7 @@ func (l *level) reached(at stage, t *s4qlpb.CreateTable, list *resultList) bool 
 func (b build) check(ctx context.Context, l *level, at stage) error {
 	l.stage = at
 	b.level, b.subs = l, newSubqueries(l.query.Subqueries)
+	b.env.Set = b.boundSet
 	_, err := b.node(ctx, l.query.Root)
 	l.stage = stageAll
 	switch err {
@@ -467,6 +468,7 @@ func (b build) stream(ctx context.Context, segments []*level) (source, error) {
 		}
 	}
 	b.level, b.subs = l, newSubqueries(l.query.Subqueries)
+	b.env.Set = b.boundSet
 	src, err := b.node(ctx, l.query.Root)
 	if err != nil || l.hidden == 0 {
 		return src, err
@@ -480,7 +482,7 @@ func (r reading) ofBody() reading {
 	if r.body != nil {
 		in = *r.body
 	}
-	in.usage, in.outside, in.aggSubOutside = r.usage, r.outside, r.aggSubOutside
+	in.usage, in.sets, in.outside, in.aggSubOutside = r.usage, r.sets, r.outside, r.aggSubOutside
 	if r.bugs.bodyUncharged {
 		in.usage = &core.SpoolUsage{}
 	}

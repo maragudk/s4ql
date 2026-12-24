@@ -513,7 +513,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Aggregates:
 			// Include ungrouped maxima which ignore NULL inputs.
 			times = 23
-		case stmttest.Joins, stmttest.Joins3, stmttest.Or:
+		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.InSubquery:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
 		case stmttest.Distinct, stmttest.CountDistinct:
@@ -567,9 +567,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	r := q.Stream("transactions")
 	p := newPair(t, i, y)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
-	p.distinct, p.countDistinct, p.bodies = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.CTE
-	p.keys = q.Profile() == stmttest.Keys
+	p.of(q.Profile())
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	p.exprs = q.Profile() == stmttest.ValuesExprs
 	defer p.other.close()

@@ -15,11 +15,11 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// joined reports whether s is a select from two tables or more, or one with an OR, which [pair.joinOutcome]
+// joined reports whether s is a select from two tables or more, or one with an OR or with IN of a subquery, which [pair.joinOutcome]
 // judges.
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Joins != nil || stmttest.HasOr(sel))
+	return ok && (sel.Joins != nil || stmttest.FormOf(sel) != "")
 }
 
 // ordersStar reports whether s is a select of one table with a * and an ORDER BY that the profile of joins
@@ -58,6 +58,9 @@ func (p *pair) judgeAdvice(got outcome) string {
 	} else if p.join.Supported {
 		// An index may serve the join by now.
 		return ""
+	} else if p.sets && strings.HasPrefix(got.err, "1/1: no such table: ") {
+		// The rollback of a transaction took the table, and [pair.compare] compares the error with SQLite's.
+		return ""
 	}
 	reached := p.joinReached(p.join.Src)
 	switch {
@@ -89,12 +92,23 @@ func (p *pair) joinReached(src string) func(string) {
 	if body {
 		return func(kind string) { p.y.reached(what + kind) }
 	}
-	if (sel == nil || !sel.Distinct) && (p.ors || s != nil && stmttest.HasOr(s)) {
-		what = "or: "
-	} else if (p.countDistinct || p.keys && sel != nil && stmttest.CountsDistinct(sel)) && (sel == nil || !sel.Distinct) {
-		what = "countdistinct: "
-	} else if p.keys && (sel == nil || !sel.Distinct) {
-		what = p.advice
+	if sel == nil || !sel.Distinct || p.sets {
+		form := ""
+		if s != nil {
+			form = stmttest.FormOf(s)
+		}
+		switch {
+		case form != "":
+			what = form
+		case p.sets:
+			what = "in: "
+		case p.ors:
+			what = "or: "
+		case p.countDistinct || p.keys && sel != nil && stmttest.CountsDistinct(sel):
+			what = "countdistinct: "
+		case p.keys:
+			what = p.advice
+		}
 	}
 	return func(kind string) { p.y.reached(what + kind) }
 }
@@ -274,7 +288,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	}
 	side := func(n stmt.Name) stmttest.JoinTable {
 		columns, indexes := p.tableOf(n.Value, o)
-		return stmttest.JoinTable{Columns: columns, Indexes: indexes}
+		return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o)}
 	}
 	tables := []stmttest.JoinTable{side(s.Table)}
 	for _, j := range s.Joins {

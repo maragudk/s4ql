@@ -1746,8 +1746,9 @@ type pair struct {
 	timed bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
-	// ors reports whether the profile of OR generates the calls.
-	ors bool
+	// ors reports whether the profile of OR or that of IN of a subquery generates the calls, and sets whether
+	// the latter does.
+	ors, sets bool
 	// keys is set for a sequence of [stmttest.Keys].
 	keys bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
@@ -4514,7 +4515,7 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 		var wide []stmt.Term
 		for _, c := range where {
 			if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists && !subs[q-1].HasAggregate() && len(subs[q-1].GroupBy) == 0 {
-				if _, columns := p.columnsIn(o, subs[q-1].Table.Value); subs[q-1].Columns == nil && len(columns) > 1 {
+				if _, columns := p.columnsIn(o, subs[q-1].Table.Value); subs[q-1].Columns == nil && subs[q-1].Results == nil && len(columns) > 1 {
 					wide = append(wide, c.Value)
 				}
 			}
@@ -6786,6 +6787,7 @@ func TestPair(t *testing.T) {
 				{src: "update t4 set v2 = 'z' where v4 = (select v1 from t1) and (select v3 from t3) > v1", want: "s4ql: not supported: subquery 2, of the column t3.v3 of type REAL, compared with the column t4.v1 of type INT", kind: excusedSubqueryType},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 limit ?)", args: []any{int64(-1)}, want: "s4ql: not supported: argument 1, which is a negative integer, for LIMIT, which takes an integer from 0", kind: excusedSubqueryLimit},
 				{src: "delete from t4 where v1 = ? and v1 = (select v1 from t1 limit ?)", args: []any{int64(1), "1"}, want: "s4ql: not supported: argument 2, which is text, for LIMIT, which takes an integer from 0", kind: excusedSubqueryLimit},
+				{src: "update t4 set v2 = 'z' where v1 = (select * from t5) and v4 in (select -v1 from t3)", want: "1/1: sub-select returns 5 columns - expected 1"},
 				{src: "update t4 set v2 = 'z' where v1 = (select * from t5) and v4 = (select * from t3)", want: "s4ql: not supported: second subquery of * of more than one column (at offset " + at("update t4 set v2 = 'z' where v1 = (select * from t5) and v4 = (select * from t3)", "(select * from t3)") + ")", kind: excusedWideSubqueries},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 where v1 = 'a')", want: "s4ql: not supported: a string literal compared with the column t1.v1 of type INT", kind: excusedType},
 				{src: `select v1 from t4 where v1 = (select v1 from t1 where "nope" = 1)`, want: `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, kind: excusedQuotedSubquery},
@@ -7965,7 +7967,9 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	k := seed / stmttest.Slots
 	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
 	p.timed = q.Profile() == stmttest.Time
-	p.ors, p.exprs = q.Profile() == stmttest.Or, q.Profile() == stmttest.ValuesExprs
+	p.ors = q.Profile() == stmttest.Or || q.Profile() == stmttest.InSubquery
+	p.sets = q.Profile() == stmttest.InSubquery
+	p.exprs = q.Profile() == stmttest.ValuesExprs
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	var log []string
 	fail := func(failure string) {
@@ -8252,7 +8256,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.ValuesExprs:
+	case stmttest.Or, stmttest.InSubquery, stmttest.ValuesExprs:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs:

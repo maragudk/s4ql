@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -780,6 +781,142 @@ func TestBound_Eval_or(t *testing.T) {
 		is.NotError(t, err)
 		r := ints(1, 2)
 		is.Equal(t, 0.0, testing.AllocsPerRun(100, func() { _, _ = b.Eval(r) }))
+	})
+}
+
+// listSet is the values of a subquery of IN, for the tests.
+type listSet struct {
+	typ    expr.Type
+	values []expr.Value
+	null   bool
+	err    error
+	opened *int
+	// arithmetic is set where the values are NULL of arithmetic.
+	arithmetic bool
+}
+
+func (s listSet) Type() expr.Type { return s.typ }
+
+func (s listSet) Arithmetic() bool { return s.arithmetic }
+
+func (s listSet) Open() error {
+	if s.opened != nil {
+		*s.opened++
+	}
+	return s.err
+}
+
+func (s listSet) Find(v expr.Value) (found, null, empty bool, err error) {
+	return slices.Contains(s.values, v), s.null, len(s.values) == 0 && !s.null, nil
+}
+
+// IN and NOT IN of a subquery give what IN of a list of its values gives, which SQLite computes for the
+// oracle, and of no value 0 and 1, also for NULL.
+func TestBound_Eval_inSubquery(t *testing.T) {
+	ints := func(vs ...int64) listSet {
+		s := listSet{typ: expr.TypeInteger}
+		for _, v := range vs {
+			s.values = append(s.values, expr.IntegerValue(v))
+		}
+		return s
+	}
+	withNull := func(s listSet) listSet { s.null = true; return s }
+	allNull := listSet{typ: expr.TypeNull, null: true}
+	one, nullA := row(integer(1), integer(2), float(0), float(0)), row(null(), integer(2), float(0), float(0))
+	of := func(set listSet) func(int) (expr.Set, error) {
+		return func(int) (expr.Set, error) { return set, nil }
+	}
+	bind := func(t *testing.T, src string, set func(int) (expr.Set, error)) (expr.Bound, string, error) {
+		t.Helper()
+		e, full, err := parseHaving(src)
+		is.NotError(t, err)
+		x, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		b, err := x.Bind(nil, maxLength, expr.Env{Set: set})
+		return b, full, err
+	}
+
+	o := newOracle(t)
+	for _, test := range []struct {
+		name, left string
+		set        listSet
+		// list are the values of the set as SQL writes them.
+		list string
+		row  []*s4qlpb.Value
+	}{
+		{"should find a value", "a", ints(5, 1), "5, 1", one},
+		{"should not find a value", "a", ints(5, 6), "5, 6", one},
+		{"should find a value beside a NULL", "a", withNull(ints(1)), "1, null", one},
+		{"should be NULL for a value that is not found beside a NULL", "a", withNull(ints(5)), "5, null", one},
+		{"should be NULL for NULL", "a", ints(5, 1), "5, 1", nullA},
+		{"should be NULL for NULL beside a NULL", "a", withNull(ints(5)), "5, null", nullA},
+		{"should be NULL beside NULL alone", "a", allNull, "null", one},
+		{"should be 0 or 1 of no value", "a", ints(), "", one},
+		{"should be 0 or 1 of no value also for NULL", "a", ints(), "", nullA},
+		{"should compute the left side", "a + b", ints(3), "3", one},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, op := range []string{" in ", " not in "} {
+				b, _, err := bind(t, test.left+op+"(select k from t)", of(test.set))
+				is.NotError(t, err)
+				is.Equal(t, expr.TypeInteger, b.Type())
+				v, err := b.Eval(test.row)
+				is.NotError(t, err)
+				want, err := o.value(test.left+op+"("+test.list+")", test.row, nil, maxLength)
+				is.NotError(t, err)
+				is.Equal(t, want, v, op)
+			}
+		})
+	}
+
+	t.Run("should open the values before it computes the left side, and give their error", func(t *testing.T) {
+		opened, failed := 0, errors.New("the subquery fails")
+		b, _, err := bind(t, "1 / (a - 1) in (select k from t)", of(listSet{typ: expr.TypeInteger, err: failed, opened: &opened}))
+		is.NotError(t, err)
+		_, err = b.Eval(one)
+		is.Error(t, failed, err)
+		b, _, err = bind(t, "1 / (a - 1) in (select k from t)", of(listSet{typ: expr.TypeInteger, opened: &opened}))
+		is.NotError(t, err)
+		_, err = b.Eval(one)
+		is.Error(t, expr.ErrDivisionByZero, err)
+		is.Equal(t, 2, opened)
+	})
+
+	t.Run("should not open the values that an OR does not reach", func(t *testing.T) {
+		opened := 0
+		b, _, err := bind(t, "a = 1 or a in (select k from t)", of(listSet{typ: expr.TypeInteger, opened: &opened}))
+		is.NotError(t, err)
+		v, err := b.Eval(one)
+		is.NotError(t, err)
+		is.Equal(t, expr.IntegerValue(1), v)
+		is.Equal(t, 0, opened)
+	})
+
+	t.Run("should refuse values of another sort at IN, and take those that are all NULL", func(t *testing.T) {
+		_, full, err := bind(t, "a in (select s from t)", of(listSet{typ: expr.TypeText}))
+		var refused *stmt.NotSupportedError
+		is.True(t, errors.As(err, &refused), "a *stmt.NotSupportedError")
+		is.Equal(t, "an integer compared with text"+expr.ConvertSet, refused.What)
+		is.Equal(t, strings.Index(full, "a in"), refused.Offset)
+		_, _, err = bind(t, "a in (select null from t)", of(allNull))
+		is.NotError(t, err)
+		sum := of(listSet{typ: expr.TypeNull, null: true, arithmetic: true})
+		_, _, err = bind(t, "a in (select ? + 1 from t)", sum)
+		is.NotError(t, err)
+		_, _, err = bind(t, "lower('x') in (select ? + 1 from t)", sum)
+		is.True(t, errors.As(err, &refused), "a *stmt.NotSupportedError")
+		is.Equal(t, "text compared with arithmetic of NULL"+expr.ConvertSet, refused.What)
+	})
+
+	t.Run("should give the error of the values that cannot be bound, and an internal one without any", func(t *testing.T) {
+		refused := errors.New("the subquery is refused")
+		_, _, err := bind(t, "a in (select k from t)", func(number int) (expr.Set, error) {
+			is.Equal(t, 1, number)
+			return nil, refused
+		})
+		is.Error(t, refused, err)
+		_, _, err = bind(t, "a in (select k from t)", nil)
+		is.Equal(t, "s4ql: internal error: IN of a subquery without its values", err.Error())
 	})
 }
 

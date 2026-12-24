@@ -27,8 +27,9 @@ type aliasedGroups struct {
 // groupsCheck of a select once its grouping terms are known.
 type groupsCheck struct {
 	// aggregate reports whether the select has an aggregate or GROUP BY, grouped whether it has
-	// GROUP BY, limited whether it has a LIMIT, and scalar whether it is a subquery.
-	aggregate, grouped, limited, scalar bool
+	// GROUP BY, limited whether it has a LIMIT, scalar whether it is a subquery other than of IN, and set
+	// whether it is one of IN.
+	aggregate, grouped, limited, scalar, set bool
 	// order is the offset of ORDER BY.
 	order int
 }
@@ -256,8 +257,10 @@ func (r *recognizer) orderAdvice(exists, limited bool) string {
 	switch {
 	case exists:
 		return "leave out the term, which decides nothing in EXISTS"
-	case r.inner.Present() && !limited:
+	case r.inSubquery() && !limited:
 		return "leave out the term, which decides nothing in a subquery without LIMIT"
+	case r.inBody:
+		return "read the values in a statement of its own, and write them in the list"
 	case r.inner.Present():
 		return "read the value in a statement of its own, and bind it"
 	}
@@ -314,6 +317,8 @@ func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int, having
 		return what + one
 	case r.inner.Present():
 		return what + "read the value in a statement of its own, and bind it"
+	case r.inBody:
+		return what + "read the values in a statement of its own, and write them in the list"
 	}
 	return what + "add count(*) to the select list, " + one
 }
@@ -355,6 +360,9 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 			n, key = res.Column, res.Value.Expression
 		}
 		if key.HasAggregate() {
+			if check.set && !check.limited {
+				panic(stop{&NotSupportedError{What: "ORDER BY an aggregate in a subquery of IN without LIMIT; leave out ORDER BY, which decides nothing there", Offset: check.order}})
+			}
 			if check.scalar && (!check.grouped || !check.limited) {
 				at := c.Name.Offset
 				if c.Expression.Present() {

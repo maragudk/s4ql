@@ -47,8 +47,7 @@ Measured with SQLite 3.54.1, its shell and the oracle of the tests.
 Each with s4ql's `not supported` error, before any value is computed, at the first token of the refused form unless said:
 
 - The empty list, `x in ()` and `x not in ()`: "empty IN list", at the closing parenthesis.
-- `in (select ...)` and `not in (select ...)`: "IN of a subquery". It was "IN".
-- `x in t` and `x in f(...)`, a table or a table-valued function: "IN of a table".
+- `in (select ...)`, `x in t`, and `x in f(...)`: see [step 4](#step-4-x-in-select--and-x-not-in-select-).
 - A subquery as an element, also after a sign: "subquery in an IN list", at the element. SQLite reads a list of one subquery as IN of that subquery.
 - A row value before IN or as an element: "row value", with the comparisons of the columns to write.
 - In a `where`, a literal, a `?`, a subquery, or an expression without a column before IN, as in `? in (k, v)`, was "value before IN". Supported since [comparisons between values](expressions.md#comparisons-between-values).
@@ -58,7 +57,7 @@ Each with s4ql's `not supported` error, before any value is computed, at the fir
 
 ### The tests
 
-- **The statement pass:** `checkCases` in `internal/sql/stmt` has the typed form of each place and each refusal with its offset, and checks each supported text in SQLite, its names, its rows, and its canonical text, by the helpers of `stmt_test.go`, which know IN. `TestCheck` has the depth of each form at its edge against SQLite, and the longest list. The near misses of the generated tests that had `in (1)` are IN of a subquery now, which stays refused.
+- **The statement pass:** `checkCases` in `internal/sql/stmt` has the typed form of each place and each refusal with its offset, and checks each supported text in SQLite, its names, its rows, and its canonical text, by the helpers of `stmt_test.go`, which know IN. `TestCheck` has the depth of each form at its edge against SQLite, and the longest list. The near misses of the generated tests that had `in (1)` are `k in (select k from t)` as a result column now, which stays refused.
 - **The evaluator:** `TestBound_Eval_in` and `TestCheck_in` in `internal/expr` pin each fact against SQLite: every type, `null` as `x`, as an element, and both, duplicates, one element, NOT IN, the errors of `x` and of an element before and after an equal one, the draws of every element at each evaluation, and the refusals of types at the check and at the binding.
 - **The engine:** `TestEngine_in` in `internal/engine/in_test.go` runs each statement on the engine and on SQLite and compares the rows, the errors, the changes, and the tables: every type of `x`, arguments of each kind, `null`, duplicates, one element, elements that are columns, arithmetic, text functions, and `randomblob`, `and` on either side, `order by`, `limit`, and `limit 0`, subqueries, the select list, an `update` that changes the column that IN tests, a `delete`, `do update`, and the longest list. It checks the access and `rows_read` with the key, an index, the second column of a composite index, and no index; the draws of `randomblob`; an element without a column that fails before any row, also on an empty table; an element with a column that fails before and after an equal one, where SQLite gives a row; the refusal of each element of another type with the message of the comparison; the order of the errors of names against SQLite; and the refused forms.
 - **The driver:** `TestIn` in `conn_test.go` runs glue's `where id in (?, ?)` through `database/sql` with arguments of each kind, `null` among them, as a value, prepared and run again with other arguments, in a transaction that rolls back, and an element's evaluation error and the refusals.
@@ -66,9 +65,9 @@ Each with s4ql's `not supported` error, before any value is computed, at the fir
 
 ### Open
 
-- **Lookups by key.** IN of the key, or of the leading column of an index, could read by one lookup for each distinct element where every element is computed once, in the place of a filter on the access of the rest of the `where`. What stands in the way: the rows of a lookup for each element come in the order of the elements, or must be merged into the order of the key, and the rules of order ([the roadmap](../roadmap.md#order-of-rows-and-expressions)) and `totalOrder` under `limit` are written for one range; an `update` that changes its own key must not meet a row twice, which `changeRows` ensures today for one access; and the generated checks model the chosen access by `stmttest.ChosenAccess`, which knows one point or one range, and would need IN as a set of points. Duplicates would need to be looked up once.
-- **The generated checks.** No generated statement of `internal/sql/stmt/stmttest` has IN yet, so the workload, the simulation, the driver's generated test, the planted bugs, and mutation testing do not reach it.
-- **`in (select ...)`,** `not` as an operator, and IN as an operand stay refused.
+- **Lookups by key.** IN of the key, or of the leading column of an index, could read by one lookup for each distinct element where every element is computed once, in the place of a filter on the access of the rest of the `where`. What stands in the way: the rows of a lookup for each element come in the order of the elements, or must be merged into the order of the key, and the rules of order ([the roadmap](../roadmap.md#order-of-rows-and-expressions)) and `totalOrder` under `limit` are written for one range; an `update` that changes its own key must not meet a row twice, which `changeRows` ensures today for one access; and the generated checks model the chosen access by `stmttest.ChosenAccess`, which knows one point or one range, and would need IN as a set of points. Duplicates would need to be looked up once. Build it for a list and [a subquery](#step-4-x-in-select--and-x-not-in-select-) together: the values of a subquery are distinct already, and are as constant while the statement reads.
+- **The generated checks.** The profiles `joins`, `time`, `or`, and `insubquery` write a few fixed forms of IN of a list. No profile varies its elements, and no planted bug is one of it.
+- **`not` as an operator** and IN as an operand stay refused.
 
 ## Step 2: the review
 
@@ -88,3 +87,65 @@ The other places of the tests that gather the expressions of a condition were re
 Open: `newAnyTable` inserts its own key column, `"s4ql key"`, whatever the statement names, so `SELECT 0 FROM t WHERE "s4ql key" = 1` fails `FuzzCheck` with `duplicate column name: S4QL KEY`. It is older than IN, and no nightly has met it.
 
 Open: `stmttest.MissingColumn` (`internal/sql/stmt/stmttest/rule.go`) does not yet model SQLite's single-element constant `IN`/`NOT IN` unary-`+` rewrite stopping a pending missing-column error (such as `where lower(nosuch) in (hex('a')) and nosuch2 is null`). `engine.build.walkConditions` was updated to match SQLite on 2026-12-16 (branch `fuzz-fixes`), while `stmttest/rule.go` was left untouched to avoid colliding with `count-workload`; no generated statement currently writes `IN` in `WHERE`.
+
+## Step 4: `x in (select ...)` and `x not in (select ...)`
+
+Built on 2026-12-24 on the branch `in-subquery`, for a subquery that is not correlated. The rule is in the [roadmap](../roadmap.md#order-of-rows-and-expressions), the code in the [engine's README](../../internal/engine/README.md#in-of-a-subquery), and the checks in the [generator's README](../../internal/sql/stmt/stmttest/README.md#in-of-a-subquery).
+
+```sql
+select name from users where id in (select user_id from orders where total > ?);
+delete from t where k not in (select k from u);
+select a.k from a join b on b.k = a.k and b.g in (select max(g) from c group by h);
+```
+
+### Decisions of IN of a subquery
+
+- **It is a filter and serves no access,** as IN of a list. So the subquery changes neither the order of the rows nor the index that the statement reads by, and an update never meets a row twice through it.
+- **The subquery is read once, before the rows,** in the place in the text that it has among the subqueries of the statement, and in the statement's transaction. A write therefore tests its own table as it was before the write. Inside an `or`, the first row or group that reaches the condition reads it, and it is not read at all if none does.
+- **The distinct values are kept until the statement ends,** in a [set of values](../../internal/core/README.md#a-set-of-values): in Go up to 1 MiB, and in a temporary database after that. They count against `SpoolLimit`. NULL is a flag beside the set and costs nothing.
+- **The body is any select of one column that runs as a statement,** also a join, which a scalar subquery and `exists` refuse. It keeps the refusals of a statement, such as a `limit` without a total order. An `order by` without a `limit` is checked and then dropped.
+- **Types are exact, and the refusal names the rewrite.** A subquery whose column is of another type than `x` is refused with `run the subquery as a statement of its own first, convert its values without rounding to the type of the other side in the application, for the number of a column, but not of an expression, in text to each spelling that the text has, and write them in the list`. SQLite compares the number of a column with a text by the number that the text spells, so the text `01` is `in` a subquery of a column that gives 1: the list needs each spelling. The number of an expression, as in `select k + 0 from u`, equals only the text that SQLite writes for it, and only in a column. SQLite finds no text of an expression equal to a number of one, and no blob equal to either. The converted list gives the rows that the caller means there. Where the subquery gives values, no NULL, and none that converts, `x in (...)` is true for no row, and `x not in (...)` for each row whose `x` is not NULL, so write `x is not null`. A column that is NULL in every row whatever the data, as in `select null from u`, meets every type.
+- **More than one column** gives SQLite's `sub-select returns 2 columns - expected 1`, once every name is found and before the names of `returning`.
+- **Errors come in SQLite's order:** tables, names, misused aggregates and the number of columns, lengths. Then come s4ql's refusals of types, and then evaluation. SQLite walks the names of the subquery before those of `x`.
+- **The event has two attributes for it,** `statement.in.values` and `statement.in.null`. With them an operator sees a `not in` that keeps no row because its subquery gave a NULL, and a set that fills `SpoolLimit`.
+
+### Refusals of IN of a subquery
+
+The join is advised where both sides of the `in` are columns of one type, every other name of the outer table stands in a comparison of two columns of one type that `and` joins, and, for `not in`, one of those is an equality.
+
+`TestEngine_inSubqueryRefusals` follows the advice of each and compares the result with SQLite's answer to the refused statement. `t` and `u` have the key `k`.
+
+| Form | Write instead |
+| --- | --- |
+| `select k from t where a in (select a from u where u.k = t.k)`, correlated | `select distinct t.k from t join u on u.k = t.k and u.a = t.a` |
+| `select k from t where a not in (select a from u where u.k = t.k)`, correlated | `select t.k from t left join u on u.k = t.k and (t.a = u.a or t.a is null or u.a is null) where u.k is null` |
+| The same in an `update` or a `delete` | Select the keys with that join and its `where` first, and write them in the list |
+| The same where that join would be refused or give other rows | Select the rows without the condition, without an `or` around it, and without `distinct`, `limit`, and, unless it is in `having`, groups. Run the subquery for each row, and test the condition in the application. For a condition in the `on` of a left join, the refusal also says when to add the rows with NULL and to test the `where` |
+| A correlated `in` in the `on` of a `left join` of three tables or more | The keys of the rows where the condition is true, in place of the condition in `on`, such as `(a.k = 1 and b.k = 2 or a.k = 3 and b.k is null)`, or `1 = 0`. Select those keys and the columns that the condition names first, without the joins after it and the conditions of the `where` that name its table or a later one, and run the subquery for each row. SQLite's limit of depth allows about 990 rows. The joins after it then see the rows with NULL |
+| `select k from t where a in (select distinct a from u order by k desc limit 1)` | Read the values in a statement of its own, and write them in the list. SQLite orders each value by the row that its scan visits first, so no `group by` gives the same values in every plan |
+| `a in (select a from u union select k from u)`, and `union all` | `a in (select a from u) or a in (select k from u)`; for `not in`, one `not in` for each `select`, joined by `and` |
+| `intersect` and `except` | Run each `select` first, combine the rows in the application, and write the values in the list |
+| `select a in (select a from u) from t`, and in `do update` | Run the subquery first, and write its values in the list |
+| `case when a in (select a from u) then 1 end`, and in `iif`, `coalesce`, `ifnull`, and `nullif` | Run the subquery first, and write its values in the list. Where the `in` is a value there and not a condition, write `case when a in (1, 2) then 1 when a not in (1, 2) then 0 end`. If the subquery is correlated, run it for each row, and compute the `case` in the application. In `values`, the `select` goes in the same transaction |
+| `update t set n = k in (select k from u)` | Select the keys for each value first, then one `update` for each value, in one transaction |
+
+A rewrite of several statements gives the answer of the one only in one transaction, and only without `unixepoch()` and the other functions of the time, which each statement reads for itself. The refusals do not say so.
+
+The [README of the statement pass](../../internal/sql/stmt/README.md#in-of-a-subquery) has the messages, and the refusals of the other forms: a subquery inside the subquery, a row value, `in (values ...)`, `in (select 1)`, `in t`, `in f(...)`, and an `order by` or a `distinct` that decides nothing.
+
+### Known differences of IN of a subquery from SQLite
+
+- **The subquery is read although no row needs it.** With `u.k` of 1, `select k from t where k > 99 and k in (select 6 / (k - 1) from u)` gives the error of the division on a table without such a `k`, as [a scalar subquery](slice-15.md) does. SQLite never runs the subquery there.
+- **Two errors at once are refused.** `where k in (select k, a from u) and a in (select k, a from u)` and `where k in (select sum(k), count(*) from u where sum(k) = 1)` are refused as `competing subquery errors in WHERE` and `competing errors in a subquery of IN`. SQLite gives one of the errors.
+- **A value near the length limit.** `select k from t where 'a' in (select hex(b) from t)`, with a hex text just under the limit, gives `string or blob too big`, and SQLite gives no error. `select k from t where s in (select s || ? from u order by b)` can give that error in SQLite, which sorts by the `order by` that s4ql drops.
+- **SQLite tests a condition with a subquery after its neighbours inside an `or` and in `having`.** In `n = 3 or k in (select k from u) and s || ? = '10'` it computes the text first, so a text over the length limit is an error there also where the subquery keeps the row out. This holds for a scalar subquery and for `exists` too.
+- **A long concatenation in a subquery inside an `or`.** SQLite computes it when the statement starts, and so does the engine. SQLite waits for the row where an index of the subquery's table serves the condition, where the text is the left side of an `in`, and where an equality makes every element of a list of three or more constant, and the engine then gives `string or blob too big` and SQLite the rows. The engine also waits for the longest part of a list of three constants or more, as in `s in ('a', 'b', ? || ? || ?)`, of which SQLite computes all but the last `||` at the start. It waits in the `on` of a left join, in the subquery's own `having`, and with `limit 0`, and there SQLite can be the one that fails. An [`or` without a subquery](or.md#known-differences-from-sqlite) has the same differences.
+- **SQLite can drop a condition with its subquery.** Its `n is null` of a NOT NULL column is false, and the conditions beside that can go before their subqueries are counted. With `n` such a column, `delete from t where (n is null and k in (select k from u) and k not in (select k, a from u)) or k <> 2` runs in SQLite, and s4ql gives `sub-select returns 2 columns - expected 1`. The `select` with that `where` gives the error in both.
+
+Evaluation errors differ as they do everywhere: `a in (select k + 9223372036854775807 from u)` is an overflow, where SQLite computes a real.
+
+### Open after step 4
+
+- **Correlated subqueries.** `in` with a name of the statement around it comes together with a correlated `exists` ([the next forms](next-forms.md)).
+- **The depth of a `having` over a join.** `select x.n from t x join u y on y.k = x.k group by x.n, x.s having x.s is null and ...` with 998 terms runs in s4ql, and SQLite refuses it as too deep. It holds for every condition there, also without a subquery, and is older than this step.
+- **Lookups by the values.** They come together with lookups by the elements of a list; see [Open](#open) of step 1.

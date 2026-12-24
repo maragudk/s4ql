@@ -558,8 +558,10 @@ type reading struct {
 	// text. Without one, a table is read forward.
 	innerBackward []bool
 	usage         *core.SpoolUsage
-	path          path
-	backward      bool
+	// sets are the open sets of the statement, which its report closes, or nil where nothing does.
+	sets     *[]*valueSet
+	path     path
+	backward bool
 	// drawn is whether the engine drew backward, which it does for a query whose path forces no
 	// direction.
 	drawn bool
@@ -590,7 +592,7 @@ func (r reading) inner() reading {
 		return reading{}
 	}
 	in := r.e.reading(false)
-	in.usage = r.usage
+	in.usage, in.sets = r.usage, r.sets
 	in.backward = false
 	return in
 }

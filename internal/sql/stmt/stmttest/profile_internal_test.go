@@ -46,6 +46,8 @@ func TestProfileOf(t *testing.T) {
 			// A seed drawn from all 64 bits has the profile of one of the first slots.
 			is.Equal(t, ProfileOf(slot), ProfileOf(1<<62+1<<50+slot))
 		}
+		// Seeds beyond those of the later slots are of the slots below them, as they were.
+		is.Equal(t, Joins, ProfileOf(2*laterSeeds+Joins.slot))
 	})
 
 	t.Run("should have no weight for a create index or a drop index in a profile without indexes, odds of a transaction in each, and every area on in the mixed profile", func(t *testing.T) {
@@ -174,7 +176,7 @@ func TestNewSequence(t *testing.T) {
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "1cd2f71d26f2d5ea", "order": "d4a45ffb8c202385",
 			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "7a706f84f4ba9e8c", "several": "29506e661de20679", "textfunctions": "231291839bdea779",
-			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "c1db052cddd34358", "aggregates": "7f06b6361fedfb5f", "joins": "348154aa7878f0e6", "distinct": "273bde3e144f3bfa", "time": "3e4425bc78e33c93", "inserts": "37b2a636ae9e964b", "or": "595a64fb54f06c97", "joins3": "924180cad518cefe", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "cte": "e3c91f501ea69a5a", "returningexprs": "1113996fc059ecb2", "valuesexprs": "dd43f61c6c977d2e", "keys": "2f4efdf881fb4bc2",
+			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "c1db052cddd34358", "aggregates": "7f06b6361fedfb5f", "joins": "348154aa7878f0e6", "distinct": "273bde3e144f3bfa", "time": "3e4425bc78e33c93", "inserts": "37b2a636ae9e964b", "or": "595a64fb54f06c97", "joins3": "924180cad518cefe", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "cte": "e3c91f501ea69a5a", "returningexprs": "1113996fc059ecb2", "valuesexprs": "dd43f61c6c977d2e", "insubquery": "19032bb452abe6a7", "keys": "2f4efdf881fb4bc2",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {

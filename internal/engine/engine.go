@@ -100,8 +100,8 @@ type Engine struct {
 	newSpool func(context.Context, []bool, *core.SpoolUsage) (*core.ReadSpool, error)
 	// newBufferedSpool is newSpool with the rows in Go up to a limit of bytes.
 	newBufferedSpool func(ctx context.Context, descending []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error)
-	// newValueSet makes the set of the values that a count(distinct x) has counted, with up to limit
-	// bytes of them in Go.
+	// newValueSet makes the set of the values that a count(distinct x) has counted, or of those of a
+	// subquery of IN, with up to limit bytes of them in Go.
 	newValueSet func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error)
 	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression, and of
 	// newValueSet.
@@ -654,7 +654,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		args = nextArgs(args)
 	}
 	how := e.reading(false)
-	how.usage = &r.spool
+	how.usage, how.sets = &r.spool, &r.sets
 	ctx = r.spool.Context(ctx)
 	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
@@ -981,7 +981,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 		return nil, err
 	}
 	how := c.e.queryReading(q)
-	how.usage = &r.spool
+	how.usage, how.sets = &r.spool, &r.sets
 	ctx = r.spool.Context(ctx)
 	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {

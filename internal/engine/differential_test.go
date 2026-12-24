@@ -1303,9 +1303,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
-	p.distinct, p.countDistinct, p.bodies = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.CTE
-	p.keys = q.Profile() == stmttest.Keys
+	p.of(q.Profile())
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	p.exprs = q.Profile() == stmttest.ValuesExprs
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
@@ -1459,9 +1457,12 @@ type pair struct {
 	lastText string
 	// joins is set for a sequence whose joins [pair.checkJoinModel] judges, as
 	// [stmttest.Profile.DrawsJoins] says, and advice is the start of the kinds of its advice.
-	// ors is set for one of [stmttest.Or], whose statements with an OR [pair.checkOr] judges by the model.
+	// ors is set for one of [stmttest.Or] or [stmttest.InSubquery], whose statements with an OR or with IN of
+	// a subquery [pair.checkOr] judges by the model.
 	joins, ors bool
-	advice     string
+	// sets is set for one of [stmttest.InSubquery].
+	sets   bool
+	advice string
 	// returnings is set for a sequence of [stmttest.ReturningExprs], whose statements
 	// [pair.checkReturning] judges by the model alone.
 	returnings bool
@@ -1617,6 +1618,15 @@ func timeReached(c stmttest.Call, a answer, count func(kind string)) {
 	}
 }
 
+// of sets what the pair judges by a model for the statements of the profile.
+func (p *pair) of(profile *stmttest.Profile) {
+	p.sets = profile == stmttest.InSubquery
+	p.ors = p.sets || profile == stmttest.Or
+	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
+	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
+	p.bodies, p.keys = profile == stmttest.CTE, profile == stmttest.Keys
+}
+
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
 func (p *pair) adviceOf(c stmttest.Call) string {
 	switch {
@@ -1632,6 +1642,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "values: "
 	case !c.At.IsZero():
 		return "time: "
+	case p.sets:
+		return "in: "
 	case p.ors:
 		return "or: "
 	case p.keys:
@@ -1679,10 +1691,10 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && returnsMore(s) {
 		return p.checkReturning(c, s)
 	}
-	if s, err := stmt.Check(src); err == nil && stmttest.HasOr(s) && !distincts(s) {
+	if s, err := stmt.Check(src); err == nil && stmttest.FormOf(s) != "" && !distincts(s) {
 		return p.checkOr(c, s)
 	}
-	if s, err := stmt.Check(src); err == nil && (p.joins && (joins(s) || !p.ors && p.advice != stmttest.Conditional.AdviceKind() && ordersStar(s)) || p.keys && stmttest.Keyed(s)) {
+	if s, err := stmt.Check(src); err == nil && (p.joins && (joins(s) && !distincts(s) || !p.ors && p.advice != stmttest.Conditional.AdviceKind() && ordersStar(s)) || p.keys && stmttest.Keyed(s)) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && (p.countDistinct || p.keys) && countsDistinct(s) {
@@ -1733,7 +1745,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		}
 	}
 	if p.ors && c.Follows != "" && got.err == "" {
-		p.count("or: advice followed: " + c.Follows)
+		p.count(p.adviceOf(c) + "advice followed: " + c.Follows)
 	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
 		return failure
@@ -5104,7 +5116,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.ValuesExprs:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.InSubquery, stmttest.ValuesExprs:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct:
@@ -6092,6 +6104,22 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x left join ts y on x.k > 0 join ts z on z.k = x.k and y.k = x.k",
 		"select x.k from ts x join (ts y join ts z on z.k = y.k) on y.k = x.k",
 		"select a.v1, b.v1, c.v1, d.v1 from t1 a join t1 b on b.v1 = a.v1 left join t1 c on c.v1 = b.v1 + 0 and c.v1 = a.v1 cross join t1 d on d.v1 = c.v1 order by d.v1, a.v1, b.v1, c.v1",
+		// IN of a subquery, which the pair judges as it does an OR.
+		"select * from ts where k in (select v1 from t1)",
+		"select k from ts where k not in (select v1 from t1 where v1 > 1) order by k desc limit 2",
+		"select k from ts where s in (select s from ts where k = ? group by s having count(*) > 0) or k in (select max(v1) from t1)",
+		"select k from ts where k + 1 in (select 6 / v1 from t1) and null not in (select v1 from t1 where 1 = 0)",
+		"select s, count(*) from ts where k in (select distinct v1 from t1) group by s having count(*) not in (select v1 from t1 order by v1 limit 1)",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and y.k in (select v1 from t1) where x.k not in (select b.v1 from t1 a join t1 b on b.v1 = a.v1)",
+		"select distinct s from ts where k in (select k from ts)",
+		"select k from ts where k in (select k, s from ts)",
+		"select k from ts where k in (select v1 from t1 where v1 = ts.k)",
+		"select k from ts where s in (select v1 from t1)",
+		"select k from ts where k in t1",
+		"select k from ts where k in (select v1 from t1 union select 1)",
+		"select k in (select v1 from t1) from ts",
+		"update ts set s = 'z' where k in (select k from ts where s <> 'z') returning *",
+		"delete from ts where k not in (select v1 from t1 order by v1 desc limit 1)",
 		// OR, which the pair judges by the rules of or_test.go.
 		"select * from ts where k = 1 or s = 'a'",
 		"select k from ts where k > 1 and (s = 'a' or s is null and k <> 2 or 6 / (k - 2) < 0) order by k desc limit 2",

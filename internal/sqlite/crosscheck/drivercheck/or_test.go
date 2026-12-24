@@ -11,11 +11,11 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// orChange reports whether s is an update or a delete with an OR, which [pair.orOutcome] judges.
+// orChange reports whether s is an update or a delete with an OR or with IN of a subquery, which [pair.orOutcome] judges.
 func orChange(s stmt.Statement) bool {
 	switch s.(type) {
 	case *stmt.Update, *stmt.Delete:
-		return stmttest.HasOr(s)
+		return stmttest.FormOf(s) != ""
 	}
 	return false
 }
@@ -23,7 +23,15 @@ func orChange(s stmt.Statement) bool {
 // orWrite of the write s of the text src with the arguments args on o, as [stmttest.PlanOrWrite] gives it.
 func (p *pair) orWrite(src string, s stmt.Statement, args []any, o runner) (*stmttest.OrWrite, error) {
 	columns, indexes := p.tableOf(stmttest.OrTable(s).Value, o)
-	return stmttest.PlanOrWrite(src, s, args, stmttest.JoinTable{Columns: columns, Indexes: indexes}, nil, p.joinQuery(o))
+	return stmttest.PlanOrWrite(src, s, args, stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o)}, nil, p.joinQuery(o))
+}
+
+// tablesOf gives the tables that a subquery of IN reads on o, for [stmttest.JoinTable.Others].
+func (p *pair) tablesOf(o runner) func(stmt.Name) stmttest.JoinTable {
+	return func(n stmt.Name) stmttest.JoinTable {
+		columns, indexes := p.tableOf(n.Value, o)
+		return stmttest.JoinTable{Columns: columns, Indexes: indexes}
+	}
 }
 
 // orOutcome judges the run r of the call c of src, the update or the delete s with an OR, with the
@@ -36,7 +44,8 @@ func (p *pair) orOutcome(src string, c call, s stmt.Statement, args, raw []any, 
 	tb.Helper()
 	before, _ := stages(c)
 	first := firstStatement(src)
-	if p.tx != nil && p.tx.readOnly {
+	// The refusal of a subquery of IN comes before the error of a write in a read-only transaction.
+	if p.tx != nil && p.tx.readOnly && (!r.notSupported() || !stmttest.HasSet(s)) {
 		_, err := o.ExecContext(tb.Context(), first, raw...)
 		if err == nil || r.failed != before || r.err != mattnText(tb, err) {
 			return fmt.Sprintf("SQLite gives %v in the read-only transaction", err)
@@ -59,6 +68,13 @@ func (p *pair) orOutcome(src string, c call, s stmt.Statement, args, raw []any, 
 		return failure
 	}
 	w.Kinds(p.joinReached(src))
+	if refused != "" {
+		if r.failed != before {
+			return fmt.Sprintf("a write that is refused so fails at the step %q", before)
+		}
+		p.y.excused(excusedListedRefusal)
+		return ""
+	}
 	if failed != "" {
 		if r.failed != before {
 			return fmt.Sprintf("a write that fails so fails at the step %q", before)

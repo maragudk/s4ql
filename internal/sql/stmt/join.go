@@ -39,8 +39,11 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 		if r.at() != item.Source.Bounds().Start {
 			return
 		}
+		if r.inBody {
+			r.reject(inner + "write its values in the list")
+		}
 		if r.inner.Present() {
-			r.reject(inner)
+			r.reject(inner + "give its value as an argument")
 		}
 		if len(items) > 1 {
 			r.reject(bodyInJoin(sel, i > 0 && leftJoin(item.Join), core.GroupBy != nil || core.Distinct.Kind == token.Distinct || aggregatesIn(core)))
@@ -50,13 +53,13 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 	case *ast.TableSource:
 		c, _ := r.scope.find(source.Name)
 		if c != nil {
-			alone(c.Select, "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument")
+			alone(c.Select, "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and ")
 			body = r.bodies[c]
 		}
 		r.accept(source)
 		table = r.tableName(source.Name)
 	case *ast.SubquerySource:
-		alone(source.Select, "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and give its value as an argument")
+		alone(source.Select, "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and ")
 		r.accept(source)
 		r.take(source.LParen)
 		body = &Body{}

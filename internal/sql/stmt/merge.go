@@ -81,7 +81,7 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 
 	out.Having = nil
 	for _, e := range s.Having {
-		out.Having = append(out.Having, m.expression(e, false))
+		out.Having = append(out.Having, m.sets(s, m.expression(e, false)))
 	}
 	aggregated := s.GroupBy != nil || s.HasAggregate()
 	out.OrderBy = nil
@@ -167,6 +167,19 @@ type merge struct {
 func (m *merge) subquery(s *Select, k int) int {
 	m.subqueries = append(m.subqueries, s.Subqueries[k-1])
 	return len(m.subqueries)
+}
+
+// sets gives the condition e of the HAVING of the select s with the numbers of the subqueries of IN in the
+// merged select.
+func (m *merge) sets(s *Select, e Expression) Expression {
+	if e.Kind == ExprIn && e.Subquery > 0 {
+		e.Subquery = m.subquery(s, e.Subquery)
+	}
+	e.Operands = slices.Clone(e.Operands)
+	for i, o := range e.Operands {
+		e.Operands[i] = m.sets(s, o)
+	}
+	return e
 }
 
 // expression e of the select with the values of the body in place of its columns. key reports whether
@@ -259,6 +272,10 @@ func (m *merge) condition(c Condition) Condition {
 		return conditionOf(c.Operator, tested, comparand{})
 	case OpIn, OpNotIn:
 		out := conditionOf(c.Operator, tested, comparand{})
+		if c.Value.Subquery > 0 {
+			out.Value = c.Value
+			return out
+		}
 		for _, t := range c.List {
 			t.Expression = m.expression(t.Expression, true)
 			out.List = append(out.List, t)

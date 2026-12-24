@@ -183,6 +183,8 @@ type Sequence struct {
 	conditional *conditionalSequence
 	// keys draws the calls of [Profile.KeyColumns], or is nil.
 	keys *keySequence
+	// sets draws every call of [InSubquery], on the tables of joins, or is nil.
+	sets *setSequence
 	// returnings draws every call of a sequence of [Profile.ReturningExprs], or is nil.
 	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
@@ -504,6 +506,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaKeys) {
 		q.keys = newKeySequence(q.entity(areaKeys, "tables"))
+	}
+	if p.on(areaSets) {
+		q.sets = newSetSequence(q.entity(areaSets, "tables"))
+		q.joins = q.sets.tables
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
@@ -2816,6 +2822,9 @@ func returns(s stmt.Statement) bool {
 func (q *Sequence) next() Call {
 	if q.ors != nil {
 		return q.ors.next(q.stream(areaOrs))
+	}
+	if q.sets != nil {
+		return q.sets.next(q.stream(areaSets))
 	}
 	if q.values != nil {
 		return q.values.next(q.stream(areaValuesExprs))
