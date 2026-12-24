@@ -193,11 +193,13 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 
 // textsAtStart of the conditions, whose plans are fcs, and of those of their sides: the expressions
 // that SQLite computes when a statement starts, whatever a row reaches and also where the table has no
-// row, but for two known differences, a CASE and a long list. Those are the sides of a comparison and the elements of IN that have a concatenation, of
-// literals and arguments alone, also in a CAST or arithmetic, which are no calls in SQLite. SQLite
-// computes these where a row reaches them:
+// row, but for two known differences, a CASE and a long list. Those are the sides of a comparison and of
+// LIKE, its escape character, and the elements of IN that have a concatenation, of literals and arguments
+// alone, also in a CAST or arithmetic, which are no calls in SQLite. SQLite computes these where a row
+// reaches them:
 //
 //   - an expression with another call;
+//   - the parts of a LIKE without a column, which is a call itself;
 //   - the operand before IN, unless the list has one constant alone, since SQLite reads that as =;
 //   - an expression in ON of a left join, but for one in a subquery there, unless WHERE rejects the row
 //     of NULLs.
@@ -216,7 +218,12 @@ func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 		for j, side := range fc.Sides {
 			texts = append(texts, textsAtStart(side, c.sides[j])...)
 		}
-		if len(fc.List) == 0 || len(fc.List) == 1 && !perRow(fc.List[0]) {
+		if fc.Operator == stmt.OpLike || fc.Operator == stmt.OpNotLike {
+			if fc.Tested != nil && !slices.ContainsFunc(fc.List, perRow) {
+				continue
+			}
+			add(fc.Tested, c.testedConstant)
+		} else if len(fc.List) == 0 || len(fc.List) == 1 && !perRow(fc.List[0]) {
 			add(fc.Tested, c.testedConstant)
 		}
 		add(fc.Value, c.constant)

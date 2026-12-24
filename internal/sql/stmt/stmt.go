@@ -1191,9 +1191,10 @@ func (e Expression) PerRow() bool {
 	return e.HasColumn() || e.Random()
 }
 
-// Calls reports whether a node of e calls a function, or is a date or a time by its name.
+// Calls reports whether a node of e calls a function, or is a date or a time by its name. A CAST is no
+// call.
 func (e Expression) Calls() bool {
-	return e.Kind == ExprCall || slices.ContainsFunc(e.Operands, Expression.Calls)
+	return e.Kind == ExprCall && e.Function.Cast() == 0 || slices.ContainsFunc(e.Operands, Expression.Calls)
 }
 
 // HasAggregate reports whether a node of e is an aggregate, [ExprAggregate].

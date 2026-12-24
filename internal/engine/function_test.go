@@ -384,3 +384,56 @@ func TestEngine_functionAdvice(t *testing.T) {
 	}
 	d.same()
 }
+
+// TestEngine_castAtStart runs statements with a text over the length limit in a CAST, or beside LIKE, in RETURNING
+// and in an OR: SQLite computes some of them before any row and the others where a row reaches them, and so does
+// s4ql, also where no row does.
+func TestEngine_castAtStart(t *testing.T) {
+	setup := []string{
+		"create table t (k int primary key, s text) strict, without rowid",
+		"insert into t values (1, 'a'), (2, null)",
+	}
+	const long = "? || ?"
+	half := strings.Repeat("a", 600)
+	for _, src := range []string{
+		"delete from t where k = 99 returning cast(" + long + " as text)",
+		"delete from t where k = 99 returning cast(" + long + " as blob) as b",
+		"update t set s = 'b' where k = 99 returning cast(cast(" + long + " as blob) as text)",
+		"update t set s = 'b' where k = 99 returning s || cast(" + long + " as text)",
+		"update t set s = 'b' where k = 99 returning cast(s || (" + long + ") as text)",
+		"insert into t values (1, 'b') on conflict (k) do nothing returning cast(" + long + " as int)",
+		"insert into t values (1, 'b') on conflict (k) do nothing returning cast(" + long + " as int) + 1",
+		"delete from t where k = 99 returning length(" + long + ")",
+		"delete from t where k = 99 returning cast(length(" + long + ") as real)",
+		"delete from t where k = 99 returning length(cast(" + long + " as text))",
+		"delete from t where k = 99 returning s in ('x', 'y', cast(" + long + " as text))",
+		"delete from t where k = 99 returning s in ('x', 'y', cast((" + long + ") || 'x' as text))",
+		"delete from t where k = 99 returning s in ('x', cast(" + long + " as text))",
+		"delete from t where k = 99 returning s like cast(" + long + " as text)",
+
+		"update t set s = 'b' where k > 0 or s like " + long,
+		"update t set s = 'b' where k > 0 or s like cast(" + long + " as text)",
+		"update t set s = 'b' where k > 0 or " + long + " like s",
+		"update t set s = 'b' where k > 0 or cast(" + long + " as text) not like s",
+		"update t set s = 'b' where k > 0 or s like 'a' escape " + long,
+		"update t set s = 'b' where k > 0 or 'a' like s escape " + long,
+		"update t set s = 'b' where k > 0 or " + long + " like 'a' escape s",
+		"update t set s = 'b' where k > 0 or 'a' like " + long,
+		"update t set s = 'b' where k > 0 or 'a' like cast(" + long + " as text)",
+		"update t set s = 'b' where k > 0 or " + long + " like 'a'",
+		"update t set s = 'b' where k > 0 or cast(" + long + " as text) not like 'a'",
+		"update t set s = 'b' where k > 0 or 'a' like 'b' escape " + long,
+		"update t set s = 'b' where k > 0 or upper(s) like " + long,
+		"select k from t where k > 0 or 'a' like " + long + " order by k",
+		"select k from t where k > 0 or " + long + " like s order by k",
+	} {
+		t.Run(src, func(t *testing.T) {
+			d := newDuo(t, 1000, setup...)
+			args := []any{half, half}
+			want := d.o.run(t, src, oracleArgs(args)...)
+			got := d.i.queryValues(src, values(args))
+			is.Equal(t, want.String(), got.String())
+			d.ordered("select * from t order by k")
+		})
+	}
+}
