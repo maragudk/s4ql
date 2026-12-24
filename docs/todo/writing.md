@@ -59,6 +59,47 @@ The first three need a value or a record near the length limit, 1,000,000,000 by
 - Mutation testing of the new code, in the workflow in CI.
 - `insert ... select`, if it proves needed.
 
+## Expressions in returning, 2026-12-23
+
+`insert into t (n) values (?) returning id, n + 1 as next` runs, and `returning` of an `insert`, an `update`, and a `delete` takes every expression that the select list of a one-table `select` takes. The rule, which says when a value is computed and which error comes first, is in [the roadmap](../roadmap.md#order-of-rows-and-expressions). How the engine does it, and how it is checked, is in [the engine's README](../../internal/engine/README.md#returning). The commit format, the manifest, and the cache did not change.
+
+### Decisions
+
+- **A subquery stays refused.** SQLite runs it for each row, between two changes of the statement, so its value depends on the order in which the rows change. This was decided before the step.
+- **The parts that are computed before the first row are SQLite's,** and not those of `where` and `set`, where a constant with a call is computed before any row too. `delete from t where k = 99 returning lower(? || ?)` finds no row and gives no error, as in SQLite.
+- **No new attribute in the telemetry.** The text of the statement and `statement.rows` say what `returning` did, and `statement.insert.failed_row` now also names the row whose `returning` failed.
+- **Faults of other systems are planted as bugs.** SQLite gave a row of `returning` after a failed constraint in 2021 (its fix is a818ba2ed635b91e), PostgreSQL gave stale old values in `update ... returning` (bug #19536), and Spring Data R2DBC gave a row though the `where` of the upsert did not hold (#868). The [engine's README](../../internal/engine/README.md#how-it-is-tested) lists the thirteen bugs.
+
+### Refusals that name a rewrite
+
+The messages are in [the README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks). The tests and the generated checks follow the advice.
+
+| The form | What the message says to write |
+| --- | --- |
+| `returning (select count(*) from u)`, `exists (...)`, `k in (select ...)` | A `select` of its own after the statement, in the same transaction, and a column of the changed row as a `?`. |
+| `returning t.*` | `*`. SQLite refuses it too. |
+| `returning n + 1 next` | `as` before the alias. |
+| `returning lower(n = 1)`, `n in (1) + 1`, `n > 1 and n < 5` | Each condition as a result column of its own, combined in the application. |
+| `returning n = 1 or n = 2`, `not n` | Each condition as a result column of its own. |
+| `returning date(created)`, `unixepoch('now', created)` | The column, with the value computed in the application. |
+
+The other forms that a select list refuses are refused here with the same messages. `returning excluded.n` gives SQLite's `no such column: excluded.n`.
+
+### Known differences from SQLite
+
+The first four need a value or a record near the length limit.
+
+- **`string or blob too big` in a transaction.** Where `s || s` of a later row is too long, `update t set n = 1 returning s || s` and `delete from t returning s || s` fail in both. SQLite keeps the rows changed before the one that failed, and s4ql changes nothing. [text-functions.md](text-functions.md) has the cause.
+- **A row of `returning` that is too long** is given in s4ql and refused in SQLite, as for [inserts of several rows](#known-differences-from-sqlite). With two texts of 600 bytes under a limit of 1,000, `returning s, s` is one.
+- **`in` computes every element.** `returning b in (b, randomblob(?))` with a length above the limit gives 1 in SQLite, which stops at the first equal element, and `string or blob too big` in s4ql, as in [a select](in-list.md). So does a text or a blob in the list that is within two bytes of the limit.
+- **A literal longer than the limit** fails the statement in s4ql wherever it stands. In SQLite, one inside a constant with a call or a comparison with a column fails it only once a row is written, so `delete from t where k = 99 returning lower('...')` gives no row there.
+- **A subquery run as the message says can give another value** than SQLite's own, where the statement changes several rows of the table that it reads. With two rows, `delete from t returning k, (select count(*) from t)` gives 1 and then 0 in SQLite. The `select` after the statement gives 0.
+- **s4ql's own errors and refusals** are those of a select list: `returning s + 1` for a text `s` is refused, and a division by zero, an integer overflow, a real that is not finite, and a length of `randomblob` below 1 fail the statement, where SQLite gives NULL, a real, an infinity, and one byte.
+
+### Open
+
+- Mutation testing of the new code, in the workflow in CI.
+
 ## Expressions in values, 2026-12-23
 
 `insert into t (id, created, name) values (?, unixepoch(), lower(?))` runs, with one row or several, with and without `on conflict`, and with `returning`. The rule is in [the roadmap](../roadmap.md#order-of-rows-and-expressions). How the engine does it is in `internal/engine/values.go`, and how it is checked in [the engine's README](../../internal/engine/README.md#expressions-in-values). The commit format, the manifest, and the cache did not change.

@@ -572,7 +572,7 @@ func TestSequence_arithmetic(t *testing.T) {
 				if !c.Supported && p == Arithmetic {
 					counts["a text that the pass refuses"]++
 					_, err := stmt.Check(c.Src)
-					is.True(t, errors.Is(err, stmt.ErrNotSupported), c.Src)
+					is.Equal(t, !returnsValue(c.Src), errors.Is(err, stmt.ErrNotSupported), c.Src)
 				}
 			}
 			for i := range 300 {
@@ -649,7 +649,13 @@ func TestSequence_arithmetic(t *testing.T) {
 		for _, form := range ArithmeticRefused {
 			src := fmt.Sprintf(form, "t", "a")
 			_, err := stmt.Check(src)
-			is.True(t, errors.Is(err, stmt.ErrNotSupported), src)
+			is.Equal(t, !returnsValue(src), errors.Is(err, stmt.ErrNotSupported), src)
 		}
 	})
+}
+
+// returnsValue reports whether src, one of the texts that a sequence does not mark as [Call.Supported],
+// has a value in RETURNING, which the pass supports.
+func returnsValue(src string) bool {
+	return strings.Contains(src, " returning ")
 }

@@ -389,10 +389,10 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			item := resultItem{position: -1, key: -1}
 			switch v := c.Value.(type) {
 			case *Arithmetic:
-				if b.agg == nil && v.Expression.HasAggregate() {
+				if b.agg == nil && !b.returning && v.Expression.HasAggregate() {
 					return nil, internalError("an aggregate result column without an aggregate node")
 				}
-				n := &resolver{lookup: lookupColumn, allowAgg: b.agg != nil}
+				n := &resolver{lookup: lookupColumn, allowAgg: b.agg != nil || b.returning}
 				if err := n.all(v.Expression); err != nil {
 					return nil, err
 				}
@@ -1007,31 +1007,8 @@ func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 			}
 			out := make([]*s4qlpb.Value, len(p.list.items))
 			for i, it := range p.list.items {
-				switch {
-				case it.key >= 0:
-					out[i] = row[it.key]
-				case it.position >= 0:
-					out[i] = row[it.position]
-				case it.bound != nil:
-					evalRow := row
-					if p.list.bugs.aggExprFromFirst && len(p.list.group) == 0 && it.arithmetic.Expression.HasAggregate() && len(p.list.aggTerms) > 0 && len(row) == 2*len(p.list.aggTerms) {
-						// The planted bug: compute expressions over aggregate results from the first row's results.
-						evalRow = row[len(p.list.aggTerms):]
-					}
-					v, err := it.bound.Eval(evalRow)
-					if err != nil {
-						yield(nil, fromExpr(err))
-						return
-					}
-					out[i] = v.Proto()
-					if p.list.bugs.nullComparesZero && out[i].HasNull() && it.arithmetic.Expression.Kind == stmt.ExprCompare {
-						// The planted bug: NULL of a comparison as false.
-						out[i] = truth(false)
-					}
-				case it.value != nil:
-					out[i] = it.value
-				default:
-					yield(nil, internalError("a result column without a value"))
+				if out[i], err = p.list.valueOf(it, row); err != nil {
+					yield(nil, err)
 					return
 				}
 			}
@@ -1047,6 +1024,34 @@ func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 			}
 		}
 	}
+}
+
+// valueOf the item it of the list for the row, which it computes unless a sort has.
+func (r *resultList) valueOf(it resultItem, row []*s4qlpb.Value) (*s4qlpb.Value, error) {
+	switch {
+	case it.key >= 0:
+		return row[it.key], nil
+	case it.position >= 0:
+		return row[it.position], nil
+	case it.bound != nil:
+		if r.bugs.aggExprFromFirst && len(r.group) == 0 && it.arithmetic.Expression.HasAggregate() && len(r.aggTerms) > 0 && len(row) == 2*len(r.aggTerms) {
+			// The planted bug: compute expressions over aggregate results from the first row's results.
+			row = row[len(r.aggTerms):]
+		}
+		v, err := it.bound.Eval(row)
+		if err != nil {
+			return nil, fromExpr(err)
+		}
+		out := v.Proto()
+		if r.bugs.nullComparesZero && out.HasNull() && it.arithmetic.Expression.Kind == stmt.ExprCompare {
+			// The planted bug: NULL of a comparison as false.
+			out = truth(false)
+		}
+		return out, nil
+	case it.value != nil:
+		return it.value, nil
+	}
+	return nil, internalError("a result column without a value")
 }
 
 // sortKey of a [spooledRows]: the column of the row at position, or the expression of item, whose value

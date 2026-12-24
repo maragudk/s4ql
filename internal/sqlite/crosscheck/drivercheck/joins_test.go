@@ -64,6 +64,8 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached(prefixOf(true, false) + kind) }
 	case p.advice == stmttest.Conditional.AdviceKind():
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
+	case p.returnings:
+		reached = p.returningReached
 	case !p.ors:
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false, p.body), kind)) }
 	}

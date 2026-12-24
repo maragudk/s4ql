@@ -1284,6 +1284,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
 	p.distinct, p.countDistinct, p.bodies = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.CTE
+	p.returnings = q.Profile() == stmttest.ReturningExprs
 	p.exprs = q.Profile() == stmttest.ValuesExprs
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
@@ -1439,6 +1440,9 @@ type pair struct {
 	// ors is set for one of [stmttest.Or], whose statements with an OR [pair.checkOr] judges by the model.
 	joins, ors bool
 	advice     string
+	// returnings is set for a sequence of [stmttest.ReturningExprs], whose statements
+	// [pair.checkReturning] judges by the model alone.
+	returnings bool
 	// distinct is set for a sequence of [stmttest.Distinct], as joins is, for [pair.checkDistinctModel].
 	distinct bool
 	// countDistinct is set for a sequence of [stmttest.CountDistinct], for [pair.checkCountDistinctModel].
@@ -1595,6 +1599,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "countdistinct: "
 	case p.bodies:
 		return "cte: "
+	case p.returnings:
+		return "returning: "
 	case p.exprs:
 		return "values: "
 	case !c.At.IsZero():
@@ -1640,6 +1646,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return p.checkBodyModel(c, s.(*stmt.Select))
 		}
 		return p.checkBody(c, s.(*stmt.Select))
+	}
+	if s, err := stmt.Check(src); err == nil && returnsMore(s) {
+		return p.checkReturning(c, s)
 	}
 	if s, err := stmt.Check(src); err == nil && stmttest.HasOr(s) && !distincts(s) {
 		return p.checkOr(c, s)
@@ -5034,8 +5043,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.CTE:
 		// Include each form of a body under each form of select.
 		n *= 3
-	case stmttest.Time:
-		// Include each form in each place.
+	case stmttest.Time, stmttest.ReturningExprs:
+		// Include each form in each place, or each error of each statement.
 		n *= 2
 	case stmttest.Conditional:
 		// Include each form in each place, and each advice that is followed.
@@ -5381,6 +5390,8 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		// of randomblob are the same in every draw and the clock stands. Only the count of the draws
 		// tells it, which the statements of an engine of the simulation share.
 		{"rowsDefaultOnce", stmttest.Inserts, 1, []string{"it draws random bytes "}, 0},
+		// As rowsDefaultOnce. The simulation finds it only where the rows ask for other numbers of bytes.
+		{"returningDrawsOnce", stmttest.ReturningExprs, 10, []string{"it draws random bytes ", "the engine gives the rows\n", "the engine gives the error "}, 0},
 	} {
 		t.Run(b.name, func(t *testing.T) {
 			// own is the number of the sequences that find the bug by its own failure.
@@ -6156,6 +6167,23 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 	} {
 		// The models of joins and of DISTINCT judge rows, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct"))
+	}
+	// Expressions in RETURNING, which the pair judges by [pair.checkReturning].
+	for i, src := range []string{
+		"insert into ts (k, s) values (7, 'A'), (8, null) returning k + 1 as n, lower(s) || '!', s is null, *",
+		"insert into ts (k, s) values (1, 'b'), (9, 'c') on conflict (k) do update set s = s || excluded.s returning s || k, ts.s",
+		"insert into ts (k, s) values (1, 'b'), (9, 'c') on conflict (k) do nothing returning hex(s), k in (1, ?)",
+		"insert into d1 (k) values (77) returning k * 2, r / 2.0, hex(randomblob(k)), current_timestamp = datetime()",
+		"update ts set k = k + 10, s = 'x' where k > 0 returning k - 10, -k, s = 'x', ?",
+		"update ts set s = 'x' where k = (select max(k) from ts) or s is null returning 6 / (k - 2)",
+		"update t1 set v1 = v1 + 1 returning 9223372036854775806 + v1, 1 / (1 - 1)",
+		"delete from ts where exists (select * from t1) returning s || s, k not in (k, null)",
+		"delete from ts returning randomblob(k - 2)",
+		"delete from ts returning k, max(k) + 1, nosuch",
+		"delete from ts returning ts.*, (select max(k) from ts)",
+		`delete from "foo BAR" returning "bar""X" + 1 as "a b", "bar""X" || 'x'`,
+	} {
+		add(src, i%4 == 3)
 	}
 	// Defaults that are expressions: a create table with one, with one that is not constant, and with
 	// one that s4ql refuses, and inserts and upserts that leave out, give, and give NULL to the columns

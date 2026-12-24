@@ -210,6 +210,10 @@ type Profile struct {
 	// Conditional makes every call one of [conditionalSequence]: a statement with CASE or a function that
 	// gives one of its arguments, or a write to its tables. The area of these is off without it.
 	Conditional bool
+	// ReturningExprs makes every call one of [returningSequence]: a write whose RETURNING computes a
+	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
+	// RETURNING is off without it.
+	ReturningExprs bool
 	// ValuesExprs makes every call one of [valuesSequence]: an insert with expressions in VALUES, or a
 	// statement on its tables. The area of VALUES is off without it.
 	ValuesExprs bool
@@ -429,6 +433,12 @@ var (
 	// those of a table; and the forms that s4ql refuses with advice, each followed by the statement that
 	// the advice leads to.
 	CTE = &Profile{Name: "cte", slot: 28, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, CTE: true}
+	// ReturningExprs computes values in RETURNING of an insert of one row and of several, with and without
+	// ON CONFLICT, of an update, and of a delete, over the row as it is written or was: arithmetic, text,
+	// conditions, the time of the statement, and random bytes, beside columns and *, with aliases and with
+	// parameters; values that fail for some rows, for all, or before the first; and the forms that s4ql
+	// refuses with advice, each followed by the statements that the advice leads to.
+	ReturningExprs = &Profile{Name: "returningexprs", slot: 30, Weights: weights(1, 13, 1, 0, 8, 5, 0, 0), Transactions: 4, Parameters: 1, ReturningExprs: true}
 	// ValuesExprs writes inserts of one to four rows with expressions of every kind in VALUES, also of the
 	// key and with NULL, with a default beside them that reads the time or draws bytes, with both actions
 	// of ON CONFLICT, and with RETURNING; expressions that fail, of the first row and of a later one;
@@ -456,11 +466,11 @@ func (p *Profile) AdviceKind() string {
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 30 and 31 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slot 31 is reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -574,6 +584,8 @@ const (
 	areaConditional = "conditional"
 	// areaCTE draws the calls of [cteSequence].
 	areaCTE = "cte"
+	// areaReturningExprs draws the tables and the calls of [returningSequence].
+	areaReturningExprs = "returningexprs"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
 	areaValuesExprs = "valuesexprs"
 	// areaOthers draws the texts of [Others].
@@ -642,6 +654,8 @@ func (p *Profile) on(area string) bool {
 		return p.Chains
 	case areaConditional:
 		return p.Conditional
+	case areaReturningExprs:
+		return p.ReturningExprs
 	case areaValuesExprs:
 		return p.ValuesExprs
 	}
