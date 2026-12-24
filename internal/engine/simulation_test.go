@@ -6049,7 +6049,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// it, the check sees the rows of the commit alone, and those that it lacks only in what comes later.
 	setDrift := slices.Concat(setFinds("with rows too many", "without some rows", "with other rows", "with other rows before its error", "with another error"), changed,
 		[]string{" for its key after the statements of the commit", " for it after the statements of the commit", unmatched, writeFails, writeSucceeds,
-			`the event of the join has statement.in.values "`, `the event of the join has statement.in.null "`})
+			`the event of the join has statement.in.values "`, `the event of the join has statement.in.null "`,
+			`the event of the DISTINCT has statement.in.values "`, `the event of the DISTINCT has statement.in.null "`})
+
+	// setAccess are the accesses of a statement with IN of a subquery whose left side is a value: whether the
+	// condition holds decides whether the statement reads its table at all.
+	setAccess := []string{`the event of the join has statement.access "`, `the event of the DISTINCT has statement.access "`, "the write reads its rows by the access "}
 
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
@@ -6785,17 +6790,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of IN of a subquery, on the profile that has one in most statements.
 		{"inNullForgotten", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with rows too many"), setDrift)},
 		{"inNullFound", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with rows too many"), setDrift)},
-		// A condition between values that is not true leaves the statement without an access.
-		{"inEmptyNull", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(append(setFinds("without some rows"), `the event of the join has statement.access "none"`, "the write reads its rows by the access none"), setDrift)},
-		{"inOwnChanges", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(changed, setDrift)},
+		{"inEmptyNull", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setAccess, setDrift)},
+		{"inOwnChanges", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(changed, setDrift, []string{"the replay of the log holds"})},
 		{"inUncharged", defaultWorkload, "default", stmttest.InSubquery, []string{spool, spooled}},
 		{"inDuplicates", defaultWorkload, "default", stmttest.InSubquery, setFinds("with rows too many", "with other rows", "with other rows before its error")},
-		{"inValueOrder", defaultWorkload, "default", stmttest.InSubquery, setFinds("with its rows in another order", "with other rows", "with other rows before its error", "with another error")},
-		{"inFirstColumn", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with another error"), "the engine does not give the error of SQLite, 1/1: sub-select returns ")},
-		{"inKept", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setDrift)},
-		{"inLimitDropped", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setDrift)},
+		{"inValueOrder", defaultWorkload, "default", stmttest.InSubquery, setFinds("with its rows in another order", "with other rows", "with rows too many", "with other rows before its error", "with another error")},
+		{"inFirstColumn", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with another error"), "the engine does not give the error of SQLite, 1/1: sub-select returns ", `the engine refuses the join with "join without a lookup on `, `the engine refuses the join with "left join without a lookup on `)},
+		{"inKept", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setAccess, setDrift)},
+		{"inLimitDropped", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setAccess, setDrift)},
 		{"inErrorLost", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with another error"), setDrift)},
-		{"inHavingEarly", defaultWorkload, "default", stmttest.InSubquery, append([]string{"select of one table with aggregates with another error: the engine gives"}, setFinds("with another error")...)},
+		{"inHavingEarly", defaultWorkload, "default", stmttest.InSubquery, append([]string{"select of one table with aggregates with another error: the engine gives"}, setFinds("with another error", "with other rows before its error")...)},
 		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
 		// changes nothing but an error, which comes where none is due, or before another.
 		{"choiceEager", defaultWorkload, "default", stmttest.Conditional, append([]string{"by the rules of order"}, append(joinFinds(both, "with another error", "with other rows before its error"),
