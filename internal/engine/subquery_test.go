@@ -1816,7 +1816,12 @@ func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []
 		if sub.Columns != nil {
 			position = stmttest.ColumnOf(inner, sub.Columns[0])
 		}
-		in, out := inner[position], columns[stmttest.ColumnOf(columns, c.Column)]
+		at := stmttest.ColumnOf(columns, c.Column)
+		if position < 0 {
+			// A column of the statement.
+			innerName, inner, position = name, columns, stmttest.ColumnOf(columns, sub.Columns[0])
+		}
+		in, out := inner[position], columns[at]
 		if storageClass(in.Type) != storageClass(out.Type) {
 			return fmt.Sprintf("s4ql: not supported: subquery %v, of the column %v.%v of type %v, compared with the column %v.%v of type %v", q, innerName, in.Name, in.Type, name, out.Name, out.Type)
 		}

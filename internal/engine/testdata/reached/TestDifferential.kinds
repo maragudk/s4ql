@@ -2541,7 +2541,7 @@
 1	reached: correlated: EXISTS in an OR of ON of a left join
 1	reached: correlated: EXISTS in an OR of ON of an inner join
 17	reached: correlated: EXISTS in an OR of WHERE
-6	reached: correlated: IN in ON of a left join
+5	reached: correlated: IN in ON of a left join
 3	reached: correlated: IN in ON of an inner join
 44	reached: correlated: IN in WHERE
 1	reached: correlated: IN in an OR of ON of a left join
@@ -2555,10 +2555,10 @@
 16	reached: correlated: NOT EXISTS in an OR of WHERE
 7	reached: correlated: NOT IN in ON of a left join
 6	reached: correlated: NOT IN in ON of an inner join
-35	reached: correlated: NOT IN in WHERE
+36	reached: correlated: NOT IN in WHERE
 1	reached: correlated: NOT IN in an OR of ON of a left join
 2	reached: correlated: NOT IN in an OR of ON of an inner join
-19	reached: correlated: NOT IN in an OR of WHERE
+18	reached: correlated: NOT IN in an OR of WHERE
 13	reached: correlated: a subquery of an inner join
 6	reached: correlated: advice followed: compute in the subquery of SET
 5	reached: correlated: advice followed: compute with the alias of a subquery in FROM
@@ -2574,7 +2574,6 @@
 6	reached: correlated: advice followed: write the first row for DISTINCT of a column of the statement
 3	reached: correlated: advice followed: write the groups as a subquery in FROM
 5	reached: correlated: advice followed: write the inner of two levels as IN with a join
-1	reached: correlated: beside an error: 1/1: integer overflow
 5	reached: correlated: beside an error: s4ql: division by zero
 6	reached: correlated: beside an error: s4ql: integer overflow
 2	reached: correlated: beside an error: s4ql: subquery used as a value gave more than one row
@@ -2582,8 +2581,6 @@
 10	reached: correlated: delete with a correlated subquery and RETURNING
 46	reached: correlated: delete with a correlated subquery that changes no row
 1	reached: correlated: delete with a correlated subquery that fails
-1	reached: correlated: error before any row: s4ql: division by zero
-1	reached: correlated: error before any row: s4ql: subquery used as a value gave more than one row
 4	reached: correlated: in beside or
 13	reached: correlated: in in a select of one table
 37	reached: correlated: order by the value of a correlated subquery
@@ -2613,32 +2610,31 @@
 5	reached: correlated: rows before an error
 14	reached: correlated: scalar subquery in ON of a left join
 10	reached: correlated: scalar subquery in ON of an inner join
-85	reached: correlated: scalar subquery in WHERE
+86	reached: correlated: scalar subquery in WHERE
 2	reached: correlated: scalar subquery in an OR of ON of a left join
 5	reached: correlated: scalar subquery in an OR of ON of an inner join
 25	reached: correlated: scalar subquery in an OR of WHERE
 228	reached: correlated: scalar subquery in the select list
-24	reached: correlated: select of a join of three tables
+25	reached: correlated: select of a join of three tables
 70	reached: correlated: select of a left join
-50	reached: correlated: select of an inner join
+49	reached: correlated: select of an inner join
 388	reached: correlated: select of one table
-453	reached: correlated: subquery for a NULL of the statement
-1	reached: correlated: subquery of NULL alone
+467	reached: correlated: subquery for a NULL of the statement
 18	reached: correlated: subquery of a join
-518	reached: correlated: subquery of the table of the statement
+517	reached: correlated: subquery of the table of the statement
 413	reached: correlated: subquery plain
-797	reached: correlated: subquery that differs from row to row
-190	reached: correlated: subquery that gives a NULL
+798	reached: correlated: subquery that differs from row to row
+188	reached: correlated: subquery that gives a NULL
 9	reached: correlated: subquery that names columns of two tables
-189	reached: correlated: subquery that names two columns
+196	reached: correlated: subquery that names two columns
 23	reached: correlated: subquery with DISTINCT
 43	reached: correlated: subquery with GROUP BY
 230	reached: correlated: subquery with ORDER BY and LIMIT
 1	reached: correlated: subquery with a NULL
 9	reached: correlated: subquery with a value twice
-299	reached: correlated: subquery with an aggregate
+300	reached: correlated: subquery with an aggregate
 1	reached: correlated: subquery without a row
-607	reached: correlated: subquery without a row for a row
+612	reached: correlated: subquery without a row for a row
 15	reached: correlated: under LIMIT 0
 80	reached: correlated: update with a correlated subquery
 26	reached: correlated: update with a correlated subquery and RETURNING

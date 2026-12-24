@@ -391,9 +391,6 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			continue
 		case c.Value == nil:
-			if b.agg != nil && b.agg.GroupBy == nil && !b.agg.InvalidHaving {
-				return nil, internalError("a column in an aggregate projection")
-			}
 			position, ok := b.subs.lookup(of, outer, c.Column)
 			if !ok && c.FromStar {
 				// SQLite writes the columns of a star of a join with the name of the schema.
@@ -401,6 +398,9 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			if !ok {
 				return nil, missingScopedColumn(of, outer, c.Column)
+			}
+			if position >= 0 && b.agg != nil && b.agg.GroupBy == nil && !b.agg.InvalidHaving {
+				return nil, internalError("a column in an aggregate projection")
 			}
 			var column Column
 			if position >= 0 {

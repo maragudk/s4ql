@@ -53,7 +53,8 @@ delete from users where k not in (select orders.user from orders where orders.da
 | `select k as z from t where exists (select 1 from u where u.t = z)`, an alias | `select k as z from t where exists (select 1 from u where u.t = t.k)` |
 | `(select u.k from u where u.t = t.n order by t.s, u.k limit 1)`, a column of the statement in `order by` | `(select u.k from u where u.t = t.n order by u.k limit 1)` |
 | `(select max(u.k) from u where u.t = t.n group by t.a)`, one in `group by` | `(select max(u.k) from u where u.t = t.n having count(*) > 0)` |
-| `(select t.s from u where u.t = t.n group by t.s)`, one in `group by` without an aggregate | `(select t.s from u where u.t = t.n order by u.k limit 1)` |
+| `(select t.s from u where u.t = t.n group by t.s)`, one in `group by` without an aggregate | `(select case when count(*) > 0 then t.s end from u where u.t = t.n)` |
+| `(select u.t as z from u group by u.t having z > 1 order by u.t limit 1)`, an alias in `having` | `(select u.t from u group by u.t having u.t > 1 order by u.t limit 1)` |
 | `(select coalesce(max(u.a), n) from u where u.t = t.n)`, one without its table beside an aggregate | `(select coalesce(max(u.a), t.n) from u where u.t = t.n)` |
 | `(select distinct t.s from u where u.t = t.n)`, one under `distinct` | `(select t.s from u where u.t = t.n order by u.k limit 1)` |
 | `update t set a = (select max(o.a) from t as o where o.k < t.k)`, the table of the update | Select the keys and the values first, and then write `update t set a = case k when 1 then null when 2 then 10 end where k in (1, 2)` |

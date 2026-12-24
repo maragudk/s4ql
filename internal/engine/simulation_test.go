@@ -3451,6 +3451,16 @@ func (r *run) verify(ctx context.Context) {
 				r.event(names.many + " of their own compared with SQLite")
 				continue
 			}
+			if r.stray(o, a, s) {
+				// It changed nothing in the engine, and SQLite stays at the state of the log.
+				is.Equal(r.t, "", o.run(r.t, "savepoint s4ql_seen").err)
+				if failure := r.strayed(o, a, s, a.src, oracleValues(a.args), false); failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				is.Equal(r.t, "", o.run(r.t, "rollback to s4ql_seen").err)
+				is.Equal(r.t, "", o.run(r.t, "release s4ql_seen").err)
+				continue
+			}
 			if returnsMore(s) {
 				// It changed nothing in the engine, and SQLite stays at the state of the log.
 				is.Equal(r.t, "", o.run(r.t, "savepoint s4ql_seen").err)
@@ -3559,6 +3569,12 @@ func (r *run) verify(ctx context.Context) {
 				r.event(names.many + " of their own refused or failed, checked by the rules")
 				continue
 			}
+			if s, _ := stmt.Check(a.src); r.stray(o, a, s) {
+				if failure := r.strayed(o, a, s, a.src, oracleValues(a.args), false); failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				continue
+			}
 			if s, _ := stmt.Check(a.src); returnsMore(s) {
 				if failure := r.returningWrite(o, a, s, a.src, oracleValues(a.args), false, "of its own that fails"); failure != "" {
 					r.violate(ctx, "the write %v, %q, at commit %v: %v", a.id, a.src, k, failure)
@@ -3622,6 +3638,17 @@ func (r *run) verify(ctx context.Context) {
 			for _, note := range log[k].notes {
 				of, given := r.noteOf(note)
 				o.at(of)
+				if s, _ := stmt.Check(note); r.stray(o, of, s) {
+					own := of
+					if of != nil && of.tx != nil {
+						// [run.verifyTxs] checks the answer of a statement of a transaction.
+						own = nil
+					}
+					if failure := r.strayed(o, own, s, note, oracleValues(given), false); failure != "" {
+						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
+					}
+					continue
+				}
 				if s, _ := stmt.Check(note); r.judged(s) || returnsMore(s) {
 					own := of
 					if of != nil && of.tx != nil {
@@ -3859,6 +3886,9 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				if s, _ := stmt.Check(note); returnsMore(s) {
 					_ = r.returningWrite(o, nil, s, src, args, false, "of the log before a transaction")
 					continue
+				} else if r.stray(o, nil, s) {
+					_ = r.strayed(o, nil, s, src, args, false)
+					continue
 				} else if r.judged(s) {
 					// [run.verify] checks the write on the same state.
 					_ = r.judgedWrite(o, nil, s, src, args, false, "of the log before a transaction")
@@ -3887,6 +3917,15 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 					r.violate(ctx, "the %v %v of the transaction %v (%v), which began at commit %v: %v", names.one, a.id, tx.id, kind, at, failure)
 				}
 				r.event(names.many + " in a " + kind + " transaction compared with SQLite")
+				continue
+			}
+			if r.stray(o, a, s) {
+				if a.position == "" || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
+					continue
+				}
+				if failure := r.strayed(o, a, s, a.src, oracleValues(a.args), tx.readOnly); failure != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+				}
 				continue
 			}
 			if returnsMore(s) {
@@ -4716,6 +4755,64 @@ func (r *run) forcedIndex(o *oracle, a *attempt, s stmt.Statement) *stmttest.Acc
 		return nil
 	}
 	return forced
+}
+
+// stray reports whether the statement s, of the attempt a or of the log, is one that [lateral] reports on the
+// tables of o, and of a profile whose judges know no correlated subquery, so that [run.strayed] judges it: but for
+// one that the engine refuses and SQLite does not prepare.
+func (r *run) stray(o *oracle, a *attempt, s stmt.Statement) bool {
+	if r.q.Profile() == stmttest.CorrelatedSubqueries || r.modelled(s) || r.judged(s) || returnsMore(s) || !lateral(r.t, o, s) {
+		return false
+	}
+	return a == nil || a.answer.err != "not supported" || o.prepare(r.t, a.src) == nil
+}
+
+// strayed runs the statement s of the text src, as [run.stray] says, with the arguments args on the database of o,
+// the state that it saw, in a read-only transaction if readOnly, and checks what the engine gave for its attempt a:
+// by [judgeJoin] or [judgeOrWrite] where the model of joins holds it, and else by [judgeValues] and
+// [pair.unmodelled]. An attempt that is nil, or whose outcome is unknown, is one of the log, which succeeded. It
+// gives what is wrong, or "".
+func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool) string {
+	r.t.Helper()
+	sel, isSelect := s.(*stmt.Select)
+	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.typeRefused || a.answer.err == evaluationError)
+	if known && a.answer.err == "not supported" {
+		changes, _ := o.changes(r.t)
+		_, failure := judgeValues(r.t, &instance{changes: changes}, o, a.call, s, a.answer, r.computed(a), false)
+		return failure
+	}
+	if err := o.prepare(r.t, src); !known || err != nil || readOnly && !isSelect {
+		want := o.run(r.t, src, args...)
+		if known && a.answer.err != want.err || !known && want.err != "" {
+			return fmt.Sprintf("the engine does not give the answer of SQLite, %v", want)
+		}
+		return ""
+	}
+	r.mu.Lock()
+	call, got, event := a.call, a.answer, a.event
+	r.mu.Unlock()
+	call.Query = a.query && !a.partial
+	if !isSelect {
+		if w, err := orWriteOf(r.t, o, src, args, s, r.forcedIndex(o, a, s)); err == nil {
+			if failure := judgeOrWrite(w, got, event); failure != "" {
+				return failure
+			}
+		}
+		_, failure := judgeValues(r.t, &instance{changes: a.changes}, o, call, s, got, r.computed(a), false)
+		return failure
+	}
+	if a.partial {
+		return ""
+	}
+	if call.Query && holdsLateral(r.t, o, call, sel) {
+		return judgeJoin(r.t, o, call, sel, got, event, r.forced(a), nil)
+	}
+	changes, _ := o.changes(r.t)
+	p := &pair{t: r.t, i: &instance{changes: changes}, o: o}
+	if _, failure := judgeValues(r.t, p.i, o, call, s, got, r.computed(a), false); failure != "" {
+		return failure
+	}
+	return p.unmodelled(call, got, stmttest.TotalJoinOrder(sel, o.joinTables(r.t, sel)))
 }
 
 // modelNames are what the run calls a statement that [run.model] judges, and what it counts the kinds of

@@ -257,6 +257,8 @@ func TestEngine_correlated(t *testing.T) {
 			"update t set a = (select max(u.a) from u where max(u.a) > 1)",
 			"update t set a = (select count(*) from u where u.t = t.n and count(*) > 1)",
 			"update t set a = (select max(u.a) from u where max(t.a) > 1) returning nope",
+			"select k from t where k in (select t.nope, count(*) from u)",
+			"select k from t where k in (select t.k, count(*) from u)",
 		} {
 			d.draws(false, src)
 		}
@@ -275,6 +277,10 @@ func TestEngine_correlated(t *testing.T) {
 			"delete from t where k in (select max(t.k) from u) returning k",
 			"update t set a = 1 where k in (select count(distinct t.k) from u)",
 			"update t set a = (select max(t.k) from u)",
+			"select k from t where k in (select count(*) from u group by max(t.k))",
+			"delete from t where k in (select max(t.k) from u) returning nope",
+			"select k, (select max(u.k) from u where max(t.k) > 0) from t where max(k) > 1",
+			"select k, (select max(t.k) from u) from t where max(k) > 1",
 		} {
 			d.refused("aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there", "t.k", src)
 		}
@@ -307,6 +313,12 @@ func TestEngine_correlated(t *testing.T) {
 			drawn, _ := i.random.drawn()
 			is.Equal(t, n, drawn-after, src)
 		}
+	})
+
+	t.Run("should refuse two subqueries of SET that both fail in SQLite, which changes the columns in the order of the table", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		d.refused("second subquery of * of more than one column", "(select * from t", "update t set n = (select * from u), a = (select * from t as o)")
+		d.refused("competing subquery errors", "(select max", "update t set n = (select * from u), a = (select max(u.k) from u where max(u.k) > 1)")
 	})
 
 	t.Run("should refuse a correlated subquery in a SELECT DISTINCT that orders by its alias", func(t *testing.T) {
@@ -456,7 +468,7 @@ func TestEngine_correlatedRefusals(t *testing.T) {
 		const (
 			from    = "; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE "
 			nested  = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column of the SELECT around it, write that SELECT as x IN (SELECT ...) with a join of the two tables"
-			joined  = "join in a subquery that names a table outside it; for a condition c = x of the subquery, whose x is outside it, write x IN (SELECT c ...) in place of EXISTS, without that condition and any LIMIT, and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS"
+			joined  = "join in a subquery that names a table outside it; for a condition c = x of the subquery, whose x is outside it, write x IN (SELECT c ...) in place of EXISTS, without that condition and any LIMIT above zero, and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS"
 			compute = "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x"
 		)
 		for _, c := range []struct{ src, what, at, rewrite string }{
@@ -479,14 +491,18 @@ func TestEngine_correlatedRefusals(t *testing.T) {
 				"select x.n, x.c, (select max(u.k) from u where u.t = x.n) from (select n, count(*) as c from t group by n) as x"},
 			{"select distinct n, (select max(u.k) from u where u.t = t.n) from t", "correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT as a subquery in FROM, with an alias for the subquery, as in SELECT DISTINCT * FROM (SELECT ..., (SELECT ...) AS v FROM ...) AS x", "(select max",
 				"select distinct * from (select n, (select max(u.k) from u where u.t = t.n) as v from t) as x"},
-			{"select k from t where s like (select u.s from u where u.k = t.k)", "subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE", "(select u.s", "select k from (select k, s, (select u.s from u where u.k = t.k) as p from t) as x where x.s like x.p"},
-			{"select k from t where s not like (select u.s from u where u.k = t.k)", "subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE", "(select u.s", "select k from (select k, s, (select u.s from u where u.k = t.k) as p from t) as x where x.s not like x.p"},
+			{"select k from t where s like (select u.s from u where u.k = t.k)", "subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, and compare with its alias, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE", "(select u.s", "select k from (select k, s, (select u.s from u where u.k = t.k) as p from t) as x where x.s like x.p"},
+			{"select k from t where s not like (select u.s from u where u.k = t.k)", "subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, and compare with its alias, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE", "(select u.s", "select k from (select k, s, (select u.s from u where u.k = t.k) as p from t) as x where x.s not like x.p"},
 			{"select k from t where n in (3, (select u.t from u where u.k = t.k))", "subquery in an IN list; in a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a <> (SELECT ...) AND a NOT IN (...)", "(select u.t", "select k from t where n = (select u.t from u where u.k = t.k) or n in (3)"},
 			{"select k from t where n not in (3, (select u.t from u where u.k = t.k))", "subquery in an IN list; in a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a <> (SELECT ...) AND a NOT IN (...)", "(select u.t", "select k from t where n <> (select u.t from u where u.k = t.k) and n not in (3)"},
 			{"select k as z from t where exists (select 1 from u where u.t = z)", "alias of the select list in a subquery; write the column or the expression that it names in its place", "z)", "select k as z from t where exists (select 1 from u where u.t = t.k)"},
 			{"select k, (select u.k from u where u.t = t.n order by t.s, u.k limit 1) from t", "column outside a subquery in its ORDER BY; leave it out, as it orders nothing", "t.s, ", "select k, (select u.k from u where u.t = t.n order by u.k limit 1) from t"},
-			{"select k, (select max(u.k) from u where u.t = t.n group by t.a) from t", "column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and otherwise ORDER BY with the primary key of the table of the subquery and LIMIT 1", "t.a)", "select k, (select max(u.k) from u where u.t = t.n having count(*) > 0) from t"},
-			{"select k, (select t.s from u where u.t = t.n group by t.s) from t", "column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and otherwise ORDER BY with the primary key of the table of the subquery and LIMIT 1", "t.s)", "select k, (select t.s from u where u.t = t.n order by u.k limit 1) from t"},
+			{"select k, (select max(u.k) from u where u.t = t.n group by t.a) from t", "column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and for a scalar subquery of a value x without one, select CASE WHEN count(*) > 0 THEN x END, with its HAVING as the condition", "t.a)", "select k, (select max(u.k) from u where u.t = t.n having count(*) > 0) from t"},
+			{"select k, (select t.s from u where u.t = t.n group by t.s) from t", "column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and for a scalar subquery of a value x without one, select CASE WHEN count(*) > 0 THEN x END, with its HAVING as the condition", "t.s)", "select k, (select case when count(*) > 0 then t.s end from u where u.t = t.n) from t"},
+			{"select k, (select t.s from u where u.t = t.n group by t.s having count(*) > 1) from t", "column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and for a scalar subquery of a value x without one, select CASE WHEN count(*) > 0 THEN x END, with its HAVING as the condition", "t.s having", "select k, (select case when count(*) > 1 then t.s end from u where u.t = t.n) from t"},
+			{"select k, s like (select u.s from u where u.k = t.k) from t", "subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, and compare with its alias, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE", "(select u.s", "select k, s like p from (select k, s, (select u.s from u where u.k = t.k) as p from t) as x"},
+			{"select k, (select u.t as z from u group by u.t having z > 1 order by u.t limit 1) from t", "column outside GROUP BY; write the expression that the alias names in its place", "z > 1", "select k, (select u.t from u group by u.t having u.t > 1 order by u.t limit 1) from t"},
+			{"select k, (select u.t as z from u where t.k > 0 group by z having z > 1 order by z limit 1) from t", "alias in an expression of GROUP BY; write the expression that it names in its place", "z having", "select k, (select u.t from u where t.k > 0 group by u.t having u.t > 1 order by u.t limit 1) from t"},
 			{"select k, (select coalesce(max(u.a), n) from u where u.t = t.n) from t", "column beside an aggregate; write a column that is outside the subquery with its table before it, as in t.c", "n)", "select k, (select coalesce(max(u.a), t.n) from u where u.t = t.n) from t"},
 			{"select k, (select distinct t.s from u where u.t = t.n) from t", "DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1", "distinct", "select k, (select t.s from u where u.t = t.n order by u.k limit 1) from t"},
 		} {

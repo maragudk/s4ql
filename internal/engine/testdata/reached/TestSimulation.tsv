@@ -85,6 +85,7 @@ default	29	9	aggregates: sum subquery in SELECT
 default	21	7	aggregates: sum subquery in UPDATE
 default	25	8	aggregates: sum with NULL left out
 default	67	22	aggregates: value beside aggregate
+default	10	3	budget: a text of each run of a subquery
 default	28	9	budget: alias sort in Go
 default	28	9	budget: alias sort in a database
 default	28	9	budget: alias sort moved
@@ -131,9 +132,15 @@ default	5	1	budget: sorter alone
 default	5	1	budget: sorter and spool
 default	10	3	budget: spool of a body and winners around it
 default	10	3	budget: spools of a body and around it
+default	10	3	budget: spools of a run of a subquery and of the statement
 default	14	4	budget: texts of a DISTINCT
+default	10	3	budget: the sort of each run of a subquery
+default	10	3	budget: the texts of a count(distinct x) in a subquery
+default	10	3	budget: the texts of each run of a subquery
+default	10	3	budget: the texts of the statement around a subquery
 default	12	4	budget: two copies of the texts of a count(distinct x)
 default	12	4	budget: two copies of the texts of a count(distinct x) in groups
+default	10	3	budget: two copies of the texts of a run of a subquery
 default	28	9	budget: two read spools
 default	10	3	budget: two spools of a grouped chain of joins
 default	10	3	budget: two spools of a grouped chain of left joins
@@ -233,6 +240,86 @@ default	1100	366	commits of an insert that computed a default expression
 default	1966	655	commits of more than one statement
 default	3607	1202	commits with a parameter
 default	23637	7879	committed writes
+default	11	3	correlated: EXISTS in WHERE
+default	24	8	correlated: EXISTS in an OR of WHERE
+default	7	2	correlated: IN in ON of a left join
+default	3	1	correlated: IN in ON of an inner join
+default	56	18	correlated: IN in WHERE
+default	20	6	correlated: IN in an OR of WHERE
+default	15	5	correlated: NOT EXISTS in WHERE
+default	18	6	correlated: NOT EXISTS in an OR of WHERE
+default	6	2	correlated: NOT IN in ON of a left join
+default	8	2	correlated: NOT IN in ON of an inner join
+default	43	14	correlated: NOT IN in WHERE
+default	22	7	correlated: NOT IN in an OR of WHERE
+default	11	3	correlated: a subquery of an inner join
+default	8	2	correlated: advice followed: compute in the subquery of SET
+default	7	2	correlated: advice followed: compute with the alias of a subquery in FROM
+default	6	2	correlated: advice followed: write DISTINCT over a subquery in FROM
+default	6	2	correlated: advice followed: write EXISTS in HAVING as WHERE over a subquery in FROM
+default	4	1	correlated: advice followed: write HAVING as WHERE over a subquery in FROM
+default	7	2	correlated: advice followed: write the groups as a subquery in FROM
+default	7	2	correlated: advice followed: write the inner of two levels as IN with a join
+default	3	1	correlated: beside an error: s4ql: division by zero
+default	239	79	correlated: delete with a correlated subquery
+default	89	29	correlated: delete with a correlated subquery and RETURNING
+default	156	52	correlated: delete with a correlated subquery that changes no row
+default	11	3	correlated: in in a select of one table
+default	8	2	correlated: order by the value of a correlated subquery
+default	7	2	correlated: refused by the rules: correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM
+default	11	3	correlated: refused by the rules: join without a lookup
+default	8	2	correlated: refused by the rules: left join without a lookup
+default	15	5	correlated: refused: compute in the subquery of SET
+default	13	4	correlated: refused: compute with the alias of a subquery in FROM
+default	18	6	correlated: refused: select the subquery with an alias and order by it
+default	15	5	correlated: refused: select the values first and write CASE
+default	10	3	correlated: refused: write DISTINCT over a subquery in FROM
+default	16	5	correlated: refused: write EXISTS in HAVING as WHERE over a subquery in FROM
+default	7	2	correlated: refused: write HAVING as WHERE over a subquery in FROM
+default	5	1	correlated: refused: write IN for EXISTS of a join
+default	9	3	correlated: refused: write NOT IN for NOT EXISTS of a join
+default	6	2	correlated: refused: write the expression of the alias
+default	14	4	correlated: refused: write the inner of two levels as IN with a join
+default	4	1	correlated: row that IN beside a NULL leaves out
+default	61	20	correlated: row that a correlated subquery leaves out
+default	7	2	correlated: scalar subquery in ON of a left join
+default	3	1	correlated: scalar subquery in ON of an inner join
+default	21	7	correlated: scalar subquery in WHERE
+default	24	8	correlated: scalar subquery in an OR of WHERE
+default	77	25	correlated: scalar subquery in the select list
+default	201	67	correlated: select beyond the model
+default	16	5	correlated: select of a join of three tables
+default	32	10	correlated: select of a left join
+default	19	6	correlated: select of an inner join
+default	190	63	correlated: select of one table
+default	554	184	correlated: subquery for a NULL of the statement
+default	26	8	correlated: subquery of a join
+default	819	273	correlated: subquery of the table of the statement
+default	698	232	correlated: subquery plain
+default	1097	365	correlated: subquery that differs from row to row
+default	258	86	correlated: subquery that gives a NULL
+default	3	1	correlated: subquery that names columns of two tables
+default	313	104	correlated: subquery that names two columns
+default	53	17	correlated: subquery with DISTINCT
+default	64	21	correlated: subquery with GROUP BY
+default	297	99	correlated: subquery with ORDER BY and LIMIT
+default	4	1	correlated: subquery with a value twice
+default	499	166	correlated: subquery with an aggregate
+default	5	1	correlated: subquery without a row
+default	934	311	correlated: subquery without a row for a row
+default	5	1	correlated: under LIMIT 0
+default	468	156	correlated: update with a correlated subquery
+default	122	40	correlated: update with a correlated subquery and RETURNING
+default	325	108	correlated: update with a correlated subquery in SET
+default	139	46	correlated: update with a correlated subquery that changes no row
+default	284	94	correlated: update with a correlated subquery that computes a value
+default	4	1	correlated: update with a correlated subquery that fails
+default	15	5	correlated: update with a correlated subquery that the rules refuse
+default	196	65	correlated: write in a write transaction
+default	84	28	correlated: write of its own that changes nothing
+default	11	3	correlated: write of its own that fails
+default	145	48	correlated: write of the log
+default	587	195	correlated: write of the log before a transaction
 default	449	149	count(*) selects by full table scan
 default	16	5	count(*) selects by index equality
 default	24	8	count(*) selects by index range
@@ -405,6 +492,7 @@ default	25	8	deletes with arithmetic that changed rows in a transaction
 default	17	5	deletes with arithmetic that changed rows of their own
 default	157	52	deletes with arithmetic that succeeded in a transaction
 default	90	30	deletes with arithmetic that succeeded of their own
+default	11	3	deletes with subqueries and RETURNING that gave rows
 default	7	2	deletes with subqueries that changed rows in a transaction
 default	11	3	deletes with subqueries that changed rows of their own
 default	4	1	deletes with subqueries that failed with ErrSubqueryRows
@@ -597,7 +685,6 @@ default	16	5	in: IN in HAVING in an OR
 default	14	4	in: IN in ON of a left join
 default	18	6	in: IN in ON of an inner join
 default	242	80	in: IN in WHERE
-default	5	1	in: IN in an OR of ON of a left join
 default	117	39	in: IN in an OR of WHERE
 default	10	3	in: IN of a value that is NULL
 default	23	7	in: IN of a value that is false
@@ -624,7 +711,6 @@ default	134	44	in: a subquery with ORDER BY and LIMIT
 default	338	112	in: a subquery with an aggregate
 default	23	7	in: advice followed: leave out an ORDER BY that decides nothing
 default	10	3	in: advice followed: name the column of the table
-default	11	3	in: advice followed: write a left join for a correlated NOT IN
 default	7	2	in: advice followed: write one IN for each SELECT
 default	12	4	in: advice followed: write one NOT IN for each SELECT
 default	14	4	in: advice followed: write the value in the list
@@ -658,14 +744,11 @@ default	11	3	in: or beside the access full_scan
 default	11	3	in: or in ON of a left join
 default	11	3	in: or in a select of a left join
 default	11	3	in: or over both tables
-default	6	2	in: or read forward
-default	23	7	in: refused by the rules: correlated subquery in 
+default	3	1	in: or read backward
 default	11	3	in: refused by the rules: join without a lookup
 default	14	4	in: refused by the rules: left join without a lookup
-default	8	2	in: refused: join the table of a correlated IN
 default	37	12	in: refused: leave out an ORDER BY that decides nothing
 default	28	9	in: refused: name the column of the table
-default	15	5	in: refused: write a left join for a correlated NOT IN
 default	21	7	in: refused: write one IN for each SELECT
 default	29	9	in: refused: write one NOT IN for each SELECT
 default	28	9	in: refused: write the value in the list
@@ -705,9 +788,9 @@ default	55	18	inserts that compute a default judged by the rules
 default	12	4	inserts with an evaluation error of a default: s4ql: division by zero
 default	59	19	inserts with an evaluation error of a default: s4ql: integer overflow
 default	8	2	inserts with an evaluation error of a default: s4ql: length of randomblob that is NULL or below 1
-default	796	=	integrity checks after a crash
-default	796	=	integrity checks after the replay
-default	1592	=	integrity checks at the end
+default	836	=	integrity checks after a crash
+default	836	=	integrity checks after the replay
+default	1672	=	integrity checks at the end
 default	1151	383	joins in a read-only transaction compared with SQLite
 default	3566	1188	joins in a write transaction compared with SQLite
 default	3011	1003	joins of their own compared with SQLite
@@ -1073,7 +1156,6 @@ default	73	24	names: ORDER BY an alias before a column
 default	4	1	names: error: a position out of range in GROUP BY
 default	27	9	names: error: a position out of range in ORDER BY
 default	9167	3055	not run
-default	7	2	or: advice followed: count the rows of NOT EXISTS
 default	7	2	or: advice followed: write OR as a condition of its own
 default	11	3	or: advice followed: write the opposite operator
 default	608	202	or: and in an or
@@ -1109,7 +1191,6 @@ default	43	14	or: or read forward
 default	21	7	or: or with a LIMIT that ends it
 default	50	16	or: refused by the rules: join without a lookup
 default	54	18	or: refused by the rules: left join without a lookup
-default	18	6	or: refused: count the rows of NOT EXISTS
 default	23	7	or: refused: write OR as a condition of its own
 default	13	4	or: refused: write one join for each side of the OR
 default	18	6	or: refused: write the opposite of each condition
@@ -1365,7 +1446,6 @@ default	180	60	statements with RETURNING of their own whose rows are compared wi
 default	486	162	statements with RETURNING that gave rows in a transaction
 default	188	62	statements with RETURNING that gave rows in a transaction that was rolled back
 default	3427	1142	statements with RETURNING with SQLite's error
-default	32	10	statements with a correlated subquery, refused
 default	25	8	statements with a subquery of another type than its column, refused
 default	3124	1041	statements with a value on the left
 default	451	150	statements with a value on the left read by a key or an index
@@ -2374,7 +2454,6 @@ default/subquery	11	3	drop index: 1/1: no such index: …
 default/subquery	27	9	failed: no lease
 default/subquery	9	3	failed: timeout
 default/subquery	7	2	fault: broken read
-default/subquery	4	1	fault: conflict
 default/subquery	3	1	fault: cut-off
 default/subquery	12	4	fault: lost request
 default/subquery	18	6	fault: lost response
@@ -2397,7 +2476,6 @@ default/subquery	50	16	selects with LIMIT that succeeded
 default/subquery	32	10	selects with ORDER BY with SQLite's error
 default/subquery	48	16	selects with WHERE in a transaction compared with SQLite
 default/subquery	5	1	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-default/subquery	6	2	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 default/subquery	8	2	selects with WHERE in a transaction that give rows, compared with SQLite
 default/subquery	22	7	selects with WHERE of their own compared with SQLite
 default/subquery	4	1	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
@@ -2413,7 +2491,6 @@ default/subquery	39	13	selects with subqueries with SQLite's error
 default/subquery	115	38	skipped
 default/subquery	469	156	statements in a transaction
 default/subquery	200	66	statements on an engine that forces an index path
-default/subquery	7	2	statements read by the index that their engine forces
 default/subquery	308	102	statements with RETURNING
 default/subquery	42	14	statements with RETURNING in a transaction whose rows are compared with SQLite
 default/subquery	15	5	statements with RETURNING of their own that gave rows
@@ -2421,7 +2498,6 @@ default/subquery	15	5	statements with RETURNING of their own whose rows are comp
 default/subquery	16	5	statements with RETURNING that gave rows in a transaction
 default/subquery	6	2	statements with RETURNING that gave rows in a transaction that was rolled back
 default/subquery	111	37	statements with RETURNING with SQLite's error
-default/subquery	7	2	statements with a correlated subquery, refused
 default/subquery	18	6	statements with a subquery of another type than its column, refused
 default/subquery	139	46	statements with a value on the left
 default/subquery	8	2	statements with a value on the left read by a key or an index
@@ -2433,6 +2509,7 @@ default/subquery	98	32	statements with subqueries in a transaction whose values 
 default/subquery	41	13	statements with subqueries of the log whose values are checked against SQLite's
 default/subquery	72	24	statements with subqueries of their own whose values are checked against SQLite's
 default/subquery	13	4	statements with subqueries that failed: no lease
+default/subquery	3	1	statements with subqueries that failed: timeout
 default/subquery	4	1	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default/subquery	15	5	statements with two subqueries or more that succeeded
 default/subquery	7	2	subqueries in a transaction: subquery that gave ErrSubqueryRows
@@ -2446,17 +2523,16 @@ default/subquery	26	8	subqueries of their own: subquery whose value was that of 
 default/subquery	314	104	succeeded
 default/subquery	86	28	transactions committed
 default/subquery	31	10	transactions rolled back
-default/subquery	3	1	transactions unknown
 default/subquery	337	112	updates and deletes
 default/subquery	55	18	updates and deletes in a transaction whose count of changes is compared with SQLite
 default/subquery	10	3	updates and deletes of their own whose count of changes is compared with SQLite
 default/subquery	64	21	updates and deletes that change no row, compared with SQLite
 default/subquery	19	6	updates and deletes that succeeded and changed rows
 default/subquery	117	39	updates and deletes with SQLite's error
-default/subquery	4	1	updates read by an index
 default/subquery	9	3	updates with subqueries and RETURNING that gave rows
 default/subquery	7	2	updates with subqueries that changed rows in a transaction
 default/subquery	9	3	updates with subqueries that changed rows of their own
+default/subquery	3	1	updates with subqueries that failed with ErrSubqueryRows
 default/subquery	83	27	updates with subqueries that succeeded
 default/subquery	38	12	updates with subqueries that succeeded in a transaction
 default/subquery	45	15	updates with subqueries that succeeded of their own
@@ -2909,7 +2985,6 @@ default/selectlist	5	1	replays of a log with an index
 default/selectlist	119	39	rows of several columns
 default/selectlist	6	2	selects read by an index
 default/selectlist	12	4	selects refused for a LIMIT whose ORDER BY can tie
-default/selectlist	3	1	selects with LIMIT and without ORDER BY with SQLite's error
 default/selectlist	52	17	selects with LIMIT that succeeded
 default/selectlist	16	5	selects with ORDER BY that gave rows
 default/selectlist	101	33	selects with ORDER BY with SQLite's error
@@ -4308,6 +4383,7 @@ default/or	15	5	deletes with subqueries that succeeded of their own
 default/or	18	6	deletes with subqueries with SQLite's error
 default/or	62	20	drop index: ok
 default/or	164	54	failed: no lease
+default/or	3	1	failed: stopped
 default/or	65	21	failed: timeout
 default/or	41	13	fault: broken read
 default/or	18	6	fault: conflict
@@ -4333,8 +4409,8 @@ default/or	21	7	joins: inner join: lookup by the primary key
 default/or	4	1	joins: loops backward and backward
 default/or	7	2	joins: loops backward and forward
 default/or	4	1	joins: loops forward and backward
+default/or	3	1	joins: loops forward and forward
 default/or	603	201	not run
-default/or	7	2	or: advice followed: count the rows of NOT EXISTS
 default/or	7	2	or: advice followed: write OR as a condition of its own
 default/or	11	3	or: advice followed: write the opposite operator
 default/or	608	202	or: and in an or
@@ -4370,7 +4446,6 @@ default/or	43	14	or: or read forward
 default/or	21	7	or: or with a LIMIT that ends it
 default/or	50	16	or: refused by the rules: join without a lookup
 default/or	54	18	or: refused by the rules: left join without a lookup
-default/or	18	6	or: refused: count the rows of NOT EXISTS
 default/or	23	7	or: refused: write OR as a condition of its own
 default/or	13	4	or: refused: write one join for each side of the OR
 default/or	18	6	or: refused: write the opposite of each condition
@@ -6015,6 +6090,7 @@ default/insubquery	22	7	crash, then a copy of the cache
 default/insubquery	18	6	crash, then an empty cache
 default/insubquery	13	4	crash, then an empty cache, of a log with an index
 default/insubquery	47	15	create index: 1/1: no such table: …
+default/insubquery	3	1	create index: 8/8: attempt to write a readonly database
 default/insubquery	337	112	create index: ok
 default/insubquery	6	2	deletes read by an index
 default/insubquery	11	3	deletes with arithmetic that succeeded in a transaction
@@ -6051,7 +6127,6 @@ default/insubquery	16	5	in: IN in HAVING in an OR
 default/insubquery	14	4	in: IN in ON of a left join
 default/insubquery	18	6	in: IN in ON of an inner join
 default/insubquery	242	80	in: IN in WHERE
-default/insubquery	5	1	in: IN in an OR of ON of a left join
 default/insubquery	117	39	in: IN in an OR of WHERE
 default/insubquery	10	3	in: IN of a value that is NULL
 default/insubquery	23	7	in: IN of a value that is false
@@ -6078,7 +6153,6 @@ default/insubquery	134	44	in: a subquery with ORDER BY and LIMIT
 default/insubquery	338	112	in: a subquery with an aggregate
 default/insubquery	23	7	in: advice followed: leave out an ORDER BY that decides nothing
 default/insubquery	10	3	in: advice followed: name the column of the table
-default/insubquery	11	3	in: advice followed: write a left join for a correlated NOT IN
 default/insubquery	7	2	in: advice followed: write one IN for each SELECT
 default/insubquery	12	4	in: advice followed: write one NOT IN for each SELECT
 default/insubquery	14	4	in: advice followed: write the value in the list
@@ -6112,14 +6186,11 @@ default/insubquery	11	3	in: or beside the access full_scan
 default/insubquery	11	3	in: or in ON of a left join
 default/insubquery	11	3	in: or in a select of a left join
 default/insubquery	11	3	in: or over both tables
-default/insubquery	6	2	in: or read forward
-default/insubquery	23	7	in: refused by the rules: correlated subquery in 
+default/insubquery	3	1	in: or read backward
 default/insubquery	11	3	in: refused by the rules: join without a lookup
 default/insubquery	14	4	in: refused by the rules: left join without a lookup
-default/insubquery	8	2	in: refused: join the table of a correlated IN
 default/insubquery	37	12	in: refused: leave out an ORDER BY that decides nothing
 default/insubquery	28	9	in: refused: name the column of the table
-default/insubquery	15	5	in: refused: write a left join for a correlated NOT IN
 default/insubquery	21	7	in: refused: write one IN for each SELECT
 default/insubquery	29	9	in: refused: write one NOT IN for each SELECT
 default/insubquery	28	9	in: refused: write the value in the list
@@ -6194,17 +6265,15 @@ default/insubquery	182	60	statements with RETURNING
 default/insubquery	10	3	statements with RETURNING of their own that gave rows
 default/insubquery	4	1	statements with RETURNING of their own through Query that failed in their write transaction
 default/insubquery	10	3	statements with RETURNING that gave rows in a transaction
-default/insubquery	3	1	statements with RETURNING that gave rows in a transaction that was rolled back
 default/insubquery	65	21	statements with RETURNING with SQLite's error
-default/insubquery	23	7	statements with a correlated subquery, refused
 default/insubquery	12	4	statements with a value on the left
 default/insubquery	3	1	statements with a value on the left read by a key or an index
 default/insubquery	3	1	statements with a value on the left with SQLite's error
 default/insubquery	695	231	statements with arithmetic
-default/insubquery	15	5	statements with arithmetic refused for its types in a transaction
-default/insubquery	13	4	statements with arithmetic refused for its types of their own
+default/insubquery	4	1	statements with arithmetic refused for its types in a transaction
 default/insubquery	23	7	statements with arithmetic that failed: s4ql: division by zero in a transaction
 default/insubquery	12	4	statements with arithmetic that failed: s4ql: division by zero of their own
+default/insubquery	3	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
 default/insubquery	4	1	statements with arithmetic that failed: s4ql: integer overflow of their own
 default/insubquery	210	70	statements with arithmetic with SQLite's error
 default/insubquery	1521	507	statements with subqueries
@@ -6480,6 +6549,233 @@ default/keys	477	159	upserts with DO NOTHING that succeeded and changed no row
 default/keys	54	18	upserts with DO UPDATE that succeeded and changed a row
 default/keys	794	264	upserts with SQLite's error
 default/keys	19	6	writes with arithmetic in the log
+default/correlated	590	196	NULL values in the log
+default/correlated	1140	380	SQLite's error
+default/correlated	10	3	budget: a text of each run of a subquery
+default/correlated	10	3	budget: spools of a run of a subquery and of the statement
+default/correlated	10	3	budget: the sort of each run of a subquery
+default/correlated	10	3	budget: the texts of a count(distinct x) in a subquery
+default/correlated	10	3	budget: the texts of each run of a subquery
+default/correlated	10	3	budget: the texts of the statement around a subquery
+default/correlated	10	3	budget: two copies of the texts of a run of a subquery
+default/correlated	10	3	budget: write after refusal
+default/correlated	45	15	close and open
+default/correlated	625	208	commits
+default/correlated	93	31	commits of more than one statement
+default/correlated	132	44	commits with a parameter
+default/correlated	1646	548	committed writes
+default/correlated	11	3	correlated: EXISTS in WHERE
+default/correlated	24	8	correlated: EXISTS in an OR of WHERE
+default/correlated	7	2	correlated: IN in ON of a left join
+default/correlated	3	1	correlated: IN in ON of an inner join
+default/correlated	56	18	correlated: IN in WHERE
+default/correlated	20	6	correlated: IN in an OR of WHERE
+default/correlated	15	5	correlated: NOT EXISTS in WHERE
+default/correlated	18	6	correlated: NOT EXISTS in an OR of WHERE
+default/correlated	6	2	correlated: NOT IN in ON of a left join
+default/correlated	8	2	correlated: NOT IN in ON of an inner join
+default/correlated	43	14	correlated: NOT IN in WHERE
+default/correlated	22	7	correlated: NOT IN in an OR of WHERE
+default/correlated	11	3	correlated: a subquery of an inner join
+default/correlated	8	2	correlated: advice followed: compute in the subquery of SET
+default/correlated	7	2	correlated: advice followed: compute with the alias of a subquery in FROM
+default/correlated	6	2	correlated: advice followed: write DISTINCT over a subquery in FROM
+default/correlated	6	2	correlated: advice followed: write EXISTS in HAVING as WHERE over a subquery in FROM
+default/correlated	4	1	correlated: advice followed: write HAVING as WHERE over a subquery in FROM
+default/correlated	7	2	correlated: advice followed: write the groups as a subquery in FROM
+default/correlated	7	2	correlated: advice followed: write the inner of two levels as IN with a join
+default/correlated	3	1	correlated: beside an error: s4ql: division by zero
+default/correlated	239	79	correlated: delete with a correlated subquery
+default/correlated	89	29	correlated: delete with a correlated subquery and RETURNING
+default/correlated	156	52	correlated: delete with a correlated subquery that changes no row
+default/correlated	11	3	correlated: in in a select of one table
+default/correlated	8	2	correlated: order by the value of a correlated subquery
+default/correlated	7	2	correlated: refused by the rules: correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM
+default/correlated	11	3	correlated: refused by the rules: join without a lookup
+default/correlated	8	2	correlated: refused by the rules: left join without a lookup
+default/correlated	15	5	correlated: refused: compute in the subquery of SET
+default/correlated	13	4	correlated: refused: compute with the alias of a subquery in FROM
+default/correlated	18	6	correlated: refused: select the subquery with an alias and order by it
+default/correlated	15	5	correlated: refused: select the values first and write CASE
+default/correlated	10	3	correlated: refused: write DISTINCT over a subquery in FROM
+default/correlated	16	5	correlated: refused: write EXISTS in HAVING as WHERE over a subquery in FROM
+default/correlated	7	2	correlated: refused: write HAVING as WHERE over a subquery in FROM
+default/correlated	5	1	correlated: refused: write IN for EXISTS of a join
+default/correlated	9	3	correlated: refused: write NOT IN for NOT EXISTS of a join
+default/correlated	6	2	correlated: refused: write the expression of the alias
+default/correlated	14	4	correlated: refused: write the inner of two levels as IN with a join
+default/correlated	4	1	correlated: row that IN beside a NULL leaves out
+default/correlated	61	20	correlated: row that a correlated subquery leaves out
+default/correlated	7	2	correlated: scalar subquery in ON of a left join
+default/correlated	3	1	correlated: scalar subquery in ON of an inner join
+default/correlated	21	7	correlated: scalar subquery in WHERE
+default/correlated	24	8	correlated: scalar subquery in an OR of WHERE
+default/correlated	77	25	correlated: scalar subquery in the select list
+default/correlated	201	67	correlated: select beyond the model
+default/correlated	16	5	correlated: select of a join of three tables
+default/correlated	32	10	correlated: select of a left join
+default/correlated	19	6	correlated: select of an inner join
+default/correlated	190	63	correlated: select of one table
+default/correlated	554	184	correlated: subquery for a NULL of the statement
+default/correlated	26	8	correlated: subquery of a join
+default/correlated	819	273	correlated: subquery of the table of the statement
+default/correlated	698	232	correlated: subquery plain
+default/correlated	1097	365	correlated: subquery that differs from row to row
+default/correlated	258	86	correlated: subquery that gives a NULL
+default/correlated	3	1	correlated: subquery that names columns of two tables
+default/correlated	313	104	correlated: subquery that names two columns
+default/correlated	53	17	correlated: subquery with DISTINCT
+default/correlated	64	21	correlated: subquery with GROUP BY
+default/correlated	297	99	correlated: subquery with ORDER BY and LIMIT
+default/correlated	4	1	correlated: subquery with a value twice
+default/correlated	499	166	correlated: subquery with an aggregate
+default/correlated	5	1	correlated: subquery without a row
+default/correlated	934	311	correlated: subquery without a row for a row
+default/correlated	5	1	correlated: under LIMIT 0
+default/correlated	468	156	correlated: update with a correlated subquery
+default/correlated	122	40	correlated: update with a correlated subquery and RETURNING
+default/correlated	325	108	correlated: update with a correlated subquery in SET
+default/correlated	139	46	correlated: update with a correlated subquery that changes no row
+default/correlated	284	94	correlated: update with a correlated subquery that computes a value
+default/correlated	4	1	correlated: update with a correlated subquery that fails
+default/correlated	15	5	correlated: update with a correlated subquery that the rules refuse
+default/correlated	196	65	correlated: write in a write transaction
+default/correlated	84	28	correlated: write of its own that changes nothing
+default/correlated	11	3	correlated: write of its own that fails
+default/correlated	145	48	correlated: write of the log
+default/correlated	587	195	correlated: write of the log before a transaction
+default/correlated	23	7	crash, then a copy of the cache
+default/correlated	17	5	crash, then an empty cache
+default/correlated	11	3	crash, then an empty cache, of a log with an index
+default/correlated	50	16	create index: 1/1: no such table: …
+default/correlated	13	4	create index: 8/8: attempt to write a readonly database
+default/correlated	296	98	create index: ok
+default/correlated	17	5	deletes read by an index
+default/correlated	36	12	deletes with arithmetic that changed rows in a transaction
+default/correlated	19	6	deletes with arithmetic that changed rows of their own
+default/correlated	77	25	deletes with arithmetic that succeeded in a transaction
+default/correlated	60	20	deletes with arithmetic that succeeded of their own
+default/correlated	9	3	deletes with subqueries and RETURNING that gave rows
+default/correlated	18	6	deletes with subqueries that changed rows in a transaction
+default/correlated	7	2	deletes with subqueries that changed rows of their own
+default/correlated	65	21	deletes with subqueries that succeeded
+default/correlated	37	12	deletes with subqueries that succeeded in a transaction
+default/correlated	28	9	deletes with subqueries that succeeded of their own
+default/correlated	32	10	deletes with subqueries with SQLite's error
+default/correlated	31	10	drop index: ok
+default/correlated	155	51	failed: no lease
+default/correlated	58	19	failed: timeout
+default/correlated	55	18	fault: broken read
+default/correlated	18	6	fault: conflict
+default/correlated	21	7	fault: cut-off
+default/correlated	102	34	fault: lost request
+default/correlated	76	25	fault: lost response
+default/correlated	74	24	fault: no answer
+default/correlated	8	2	fault: outage
+default/correlated	172	57	fault: slow way
+default/correlated	7	2	fault: write applied after a crash
+default/correlated	21	7	fault: write applied after its caller gave up
+default/correlated	43	14	fault: write stuck in the network
+default/correlated	30	10	indexes dropped while the rows of a query that read by them were open
+default/correlated	40	=	integrity checks after a crash
+default/correlated	40	=	integrity checks after the replay
+default/correlated	80	=	integrity checks at the end
+default/correlated	6	2	joins: refused by the rules: join without a lookup
+default/correlated	12	4	joins: refused by the rules: left join without a lookup
+default/correlated	719	239	not run
+default/correlated	72	24	pending
+default/correlated	296	98	query not read to its end
+default/correlated	132	44	read-only transactions
+default/correlated	95	31	refused for the type
+default/correlated	39	13	replays of a log with an index
+default/correlated	884	294	rows of several columns
+default/correlated	111	37	selects read by an index
+default/correlated	186	62	selects with LIMIT that succeeded
+default/correlated	198	66	selects with ORDER BY that gave rows
+default/correlated	254	84	selects with ORDER BY with SQLite's error
+default/correlated	576	192	selects with arithmetic that succeeded in a transaction
+default/correlated	366	122	selects with arithmetic that succeeded of their own
+default/correlated	3	1	selects with subqueries that failed with ErrSubqueryRows
+default/correlated	156	52	selects with subqueries that gave rows
+default/correlated	376	125	selects with subqueries that succeeded
+default/correlated	228	76	selects with subqueries that succeeded in a transaction
+default/correlated	148	49	selects with subqueries that succeeded of their own
+default/correlated	167	55	selects with subqueries with SQLite's error
+default/correlated	201	67	skipped
+default/correlated	3057	1019	statements in a transaction
+default/correlated	293	97	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/correlated	239	79	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/correlated	70	23	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/correlated	610	203	statements on an engine that forces an index path
+default/correlated	51	17	statements read by the index that their engine forces
+default/correlated	157	52	statements that do nothing in a transaction, compared with SQLite
+default/correlated	136	45	statements that do nothing, compared with SQLite
+default/correlated	189	63	statements with RETURNING
+default/correlated	10	3	statements with RETURNING of their own that gave rows
+default/correlated	21	7	statements with RETURNING that gave rows in a transaction
+default/correlated	9	3	statements with RETURNING that gave rows in a transaction that was rolled back
+default/correlated	71	23	statements with RETURNING with SQLite's error
+default/correlated	16	5	statements with a value on the left
+default/correlated	5	1	statements with a value on the left read by a key or an index
+default/correlated	3	1	statements with a value on the left that found rows
+default/correlated	7	2	statements with a value on the left with SQLite's error
+default/correlated	2344	781	statements with arithmetic
+default/correlated	53	17	statements with arithmetic refused for its types in a transaction
+default/correlated	39	13	statements with arithmetic refused for its types of their own
+default/correlated	5	1	statements with arithmetic that failed: s4ql: division by zero in a transaction
+default/correlated	3	1	statements with arithmetic that failed: s4ql: division by zero of their own
+default/correlated	660	220	statements with arithmetic with SQLite's error
+default/correlated	823	274	statements with subqueries
+default/correlated	26	8	statements with subqueries that failed: no lease
+default/correlated	5	1	statements with subqueries that failed: timeout
+default/correlated	498	166	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default/correlated	90	30	statements with two subqueries or more that succeeded
+default/correlated	3346	1115	succeeded
+default/correlated	54	18	texts of several statements in a transaction
+default/correlated	52	17	texts of several statements of their own
+default/correlated	12	4	texts of several statements that failed after a statement succeeded in a transaction
+default/correlated	35	11	texts of several statements that failed after a statement succeeded of their own
+default/correlated	12	4	texts of several statements that failed after a statement succeeded, as SQLite's error
+default/correlated	17	5	texts of several statements that failed after a statement succeeded, as failed
+default/correlated	18	6	texts of several statements that failed after a statement succeeded, as unknown
+default/correlated	3	1	texts of several statements that failed at their first statement in a transaction
+default/correlated	5	1	texts of several statements that failed at their first statement of their own
+default/correlated	39	13	texts of several statements that ran to their end in a transaction
+default/correlated	10	3	texts of several statements that ran to their end of their own
+default/correlated	36	12	texts of several statements with a commit of each of two statements or more
+default/correlated	3	1	texts of several statements with one commit
+default/correlated	363	121	transactions committed
+default/correlated	10	3	transactions not committed
+default/correlated	122	40	transactions rolled back
+default/correlated	8	2	transactions unknown
+default/correlated	39	13	unknown
+default/correlated	1037	345	updates and deletes
+default/correlated	148	49	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/correlated	61	20	updates and deletes of their own whose count of changes is compared with SQLite
+default/correlated	37	12	updates and deletes that change no row, compared with SQLite
+default/correlated	315	105	updates and deletes that succeeded and changed rows
+default/correlated	298	99	updates and deletes with SQLite's error
+default/correlated	33	11	updates read by an index
+default/correlated	134	44	updates with arithmetic that changed rows in a transaction
+default/correlated	69	23	updates with arithmetic that changed rows of their own
+default/correlated	189	63	updates with arithmetic that succeeded in a transaction
+default/correlated	115	38	updates with arithmetic that succeeded of their own
+default/correlated	9	3	updates with subqueries and RETURNING that gave rows
+default/correlated	20	6	updates with subqueries that changed rows in a transaction
+default/correlated	11	3	updates with subqueries that changed rows of their own
+default/correlated	57	19	updates with subqueries that succeeded
+default/correlated	35	11	updates with subqueries that succeeded in a transaction
+default/correlated	22	7	updates with subqueries that succeeded of their own
+default/correlated	47	15	updates with subqueries with SQLite's error
+default/correlated	2149	716	upserts
+default/correlated	721	240	upserts in a transaction whose count of changes is compared with SQLite
+default/correlated	226	75	upserts of their own in the log, checked by the rules
+default/correlated	221	73	upserts of their own whose count of changes is compared with SQLite
+default/correlated	226	75	upserts that change no row, compared with SQLite
+default/correlated	670	223	upserts with DO NOTHING that succeeded and changed a row
+default/correlated	498	166	upserts with DO NOTHING that succeeded and changed no row
+default/correlated	305	101	upserts with SQLite's error
+default/correlated	95	31	writes with arithmetic in the log
 idle	10	3	NULL values in the log
 idle	1803	601	SQLite's error
 idle	95	31	close and open
@@ -6994,6 +7290,7 @@ hammer	101	33	aggregates: sum subquery in SELECT
 hammer	49	16	aggregates: sum subquery in UPDATE
 hammer	58	19	aggregates: sum with NULL left out
 hammer	325	108	aggregates: value beside aggregate
+hammer	11	3	budget: a text of each run of a subquery
 hammer	49	16	budget: alias sort in Go
 hammer	49	16	budget: alias sort in a database
 hammer	49	16	budget: alias sort moved
@@ -7040,9 +7337,15 @@ hammer	11	3	budget: sorter alone
 hammer	11	3	budget: sorter and spool
 hammer	12	4	budget: spool of a body and winners around it
 hammer	12	4	budget: spools of a body and around it
+hammer	11	3	budget: spools of a run of a subquery and of the statement
 hammer	12	4	budget: texts of a DISTINCT
+hammer	11	3	budget: the sort of each run of a subquery
+hammer	11	3	budget: the texts of a count(distinct x) in a subquery
+hammer	11	3	budget: the texts of each run of a subquery
+hammer	11	3	budget: the texts of the statement around a subquery
 hammer	7	2	budget: two copies of the texts of a count(distinct x)
 hammer	7	2	budget: two copies of the texts of a count(distinct x) in groups
+hammer	11	3	budget: two copies of the texts of a run of a subquery
 hammer	49	16	budget: two read spools
 hammer	6	2	budget: two spools of a grouped chain of joins
 hammer	6	2	budget: two spools of a grouped chain of left joins
@@ -7142,6 +7445,92 @@ hammer	1759	586	commits of an insert that computed a default expression
 hammer	3549	1183	commits of more than one statement
 hammer	7793	2597	commits with a parameter
 hammer	40211	13403	committed writes
+hammer	43	14	correlated: EXISTS in WHERE
+hammer	34	11	correlated: EXISTS in an OR of WHERE
+hammer	19	6	correlated: IN in ON of a left join
+hammer	13	4	correlated: IN in ON of an inner join
+hammer	152	50	correlated: IN in WHERE
+hammer	42	14	correlated: IN in an OR of WHERE
+hammer	34	11	correlated: NOT EXISTS in WHERE
+hammer	45	15	correlated: NOT EXISTS in an OR of WHERE
+hammer	22	7	correlated: NOT IN in ON of a left join
+hammer	10	3	correlated: NOT IN in ON of an inner join
+hammer	152	50	correlated: NOT IN in WHERE
+hammer	64	21	correlated: NOT IN in an OR of WHERE
+hammer	46	15	correlated: a subquery of an inner join
+hammer	14	4	correlated: advice followed: compute in the subquery of SET
+hammer	13	4	correlated: advice followed: compute with the alias of a subquery in FROM
+hammer	17	5	correlated: advice followed: write DISTINCT over a subquery in FROM
+hammer	15	5	correlated: advice followed: write EXISTS in HAVING as WHERE over a subquery in FROM
+hammer	9	3	correlated: advice followed: write HAVING as WHERE over a subquery in FROM
+hammer	16	5	correlated: advice followed: write IN for EXISTS of a join
+hammer	19	6	correlated: advice followed: write NOT IN for NOT EXISTS of a join
+hammer	20	6	correlated: advice followed: write the groups as a subquery in FROM
+hammer	11	3	correlated: advice followed: write the inner of two levels as IN with a join
+hammer	6	2	correlated: beside an error: s4ql: division by zero
+hammer	782	260	correlated: delete with a correlated subquery
+hammer	257	85	correlated: delete with a correlated subquery and RETURNING
+hammer	453	151	correlated: delete with a correlated subquery that changes no row
+hammer	19	6	correlated: in beside or
+hammer	46	15	correlated: in in a select of one table
+hammer	14	4	correlated: order by the value of a correlated subquery
+hammer	16	5	correlated: refused by the rules: correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM
+hammer	26	8	correlated: refused by the rules: join without a lookup
+hammer	20	6	correlated: refused by the rules: left join without a lookup
+hammer	32	10	correlated: refused: compute in the subquery of SET
+hammer	32	10	correlated: refused: compute with the alias of a subquery in FROM
+hammer	25	8	correlated: refused: select the subquery with an alias and order by it
+hammer	18	6	correlated: refused: select the values first and write CASE
+hammer	23	7	correlated: refused: write DISTINCT over a subquery in FROM
+hammer	36	12	correlated: refused: write EXISTS in HAVING as WHERE over a subquery in FROM
+hammer	16	5	correlated: refused: write HAVING as WHERE over a subquery in FROM
+hammer	31	10	correlated: refused: write IN for EXISTS of a join
+hammer	40	13	correlated: refused: write NOT IN for NOT EXISTS of a join
+hammer	24	8	correlated: refused: write the expression of the alias
+hammer	26	8	correlated: refused: write the inner of two levels as IN with a join
+hammer	8	2	correlated: row that IN beside a NULL leaves out
+hammer	8	2	correlated: row that IN beside no value leaves out
+hammer	137	45	correlated: row that a correlated subquery leaves out
+hammer	13	4	correlated: scalar subquery in ON of a left join
+hammer	8	2	correlated: scalar subquery in ON of an inner join
+hammer	66	22	correlated: scalar subquery in WHERE
+hammer	9	3	correlated: scalar subquery in an OR of ON of a left join
+hammer	10	3	correlated: scalar subquery in an OR of ON of an inner join
+hammer	69	23	correlated: scalar subquery in an OR of WHERE
+hammer	200	66	correlated: scalar subquery in the select list
+hammer	505	168	correlated: select beyond the model
+hammer	46	15	correlated: select of a join of three tables
+hammer	79	26	correlated: select of a left join
+hammer	60	20	correlated: select of an inner join
+hammer	493	164	correlated: select of one table
+hammer	1844	614	correlated: subquery for a NULL of the statement
+hammer	140	46	correlated: subquery of a join
+hammer	2504	834	correlated: subquery of the table of the statement
+hammer	2247	749	correlated: subquery plain
+hammer	3044	1014	correlated: subquery that differs from row to row
+hammer	978	326	correlated: subquery that gives a NULL
+hammer	14	4	correlated: subquery that names columns of two tables
+hammer	1075	358	correlated: subquery that names two columns
+hammer	125	41	correlated: subquery with DISTINCT
+hammer	195	65	correlated: subquery with GROUP BY
+hammer	937	312	correlated: subquery with ORDER BY and LIMIT
+hammer	13	4	correlated: subquery with a value twice
+hammer	1829	609	correlated: subquery with an aggregate
+hammer	22	7	correlated: subquery without a row
+hammer	2941	980	correlated: subquery without a row for a row
+hammer	17	5	correlated: under LIMIT 0
+hammer	1399	466	correlated: update with a correlated subquery
+hammer	537	179	correlated: update with a correlated subquery and RETURNING
+hammer	1202	400	correlated: update with a correlated subquery in SET
+hammer	535	178	correlated: update with a correlated subquery that changes no row
+hammer	1008	336	correlated: update with a correlated subquery that computes a value
+hammer	8	2	correlated: update with a correlated subquery that fails
+hammer	18	6	correlated: update with a correlated subquery that the rules refuse
+hammer	377	125	correlated: write in a write transaction
+hammer	168	56	correlated: write of its own that changes nothing
+hammer	14	4	correlated: write of its own that fails
+hammer	270	90	correlated: write of the log
+hammer	2364	788	correlated: write of the log before a transaction
 hammer	1315	438	count(*) selects by full table scan
 hammer	64	21	count(*) selects by index equality
 hammer	75	25	count(*) selects by index range
@@ -7544,7 +7933,6 @@ hammer	430	143	in: a subquery with ORDER BY and LIMIT
 hammer	1037	345	in: a subquery with an aggregate
 hammer	33	11	in: advice followed: leave out an ORDER BY that decides nothing
 hammer	27	9	in: advice followed: name the column of the table
-hammer	33	11	in: advice followed: write a left join for a correlated NOT IN
 hammer	33	11	in: advice followed: write one IN for each SELECT
 hammer	26	8	in: advice followed: write one NOT IN for each SELECT
 hammer	31	10	in: advice followed: write the value in the list
@@ -7580,13 +7968,10 @@ hammer	33	11	in: or in a select of a left join
 hammer	33	11	in: or over both tables
 hammer	10	3	in: or read backward
 hammer	14	4	in: or read forward
-hammer	76	25	in: refused by the rules: correlated subquery in 
 hammer	52	17	in: refused by the rules: join without a lookup
 hammer	49	16	in: refused by the rules: left join without a lookup
-hammer	31	10	in: refused: join the table of a correlated IN
 hammer	56	18	in: refused: leave out an ORDER BY that decides nothing
 hammer	56	18	in: refused: name the column of the table
-hammer	45	15	in: refused: write a left join for a correlated NOT IN
 hammer	65	21	in: refused: write one IN for each SELECT
 hammer	51	17	in: refused: write one NOT IN for each SELECT
 hammer	50	16	in: refused: write the value in the list
@@ -7627,8 +8012,8 @@ hammer	59	19	inserts that compute a default judged by the rules
 hammer	25	8	inserts with an evaluation error of a default: s4ql: division by zero
 hammer	110	36	inserts with an evaluation error of a default: s4ql: integer overflow
 hammer	4	1	inserts with an evaluation error of a default: s4ql: real result that is not finite
-hammer	943	=	integrity checks after the replay
-hammer	943	=	integrity checks at the end
+hammer	983	=	integrity checks after the replay
+hammer	983	=	integrity checks at the end
 hammer	3126	1042	joins in a read-only transaction compared with SQLite
 hammer	7208	2402	joins in a write transaction compared with SQLite
 hammer	7865	2621	joins of their own compared with SQLite
@@ -8030,7 +8415,6 @@ hammer	16	5	names: error: a position out of range in GROUP BY
 hammer	36	12	names: error: a position out of range in ORDER BY
 hammer	7	2	names: error: an aggregate in GROUP BY
 hammer	24976	8325	not run
-hammer	17	5	or: advice followed: count the rows of NOT EXISTS
 hammer	22	7	or: advice followed: write OR as a condition of its own
 hammer	20	6	or: advice followed: write the opposite operator
 hammer	1390	463	or: and in an or
@@ -8066,7 +8450,6 @@ hammer	96	32	or: or read forward
 hammer	36	12	or: or with a LIMIT that ends it
 hammer	123	41	or: refused by the rules: join without a lookup
 hammer	102	34	or: refused by the rules: left join without a lookup
-hammer	42	14	or: refused: count the rows of NOT EXISTS
 hammer	38	12	or: refused: write OR as a condition of its own
 hammer	32	10	or: refused: write one join for each side of the OR
 hammer	45	15	or: refused: write the opposite of each condition
@@ -8317,7 +8700,6 @@ hammer	357	119	statements with RETURNING of their own whose rows are compared wi
 hammer	1040	346	statements with RETURNING that gave rows in a transaction
 hammer	339	113	statements with RETURNING that gave rows in a transaction that was rolled back
 hammer	7868	2622	statements with RETURNING with SQLite's error
-hammer	111	37	statements with a correlated subquery, refused
 hammer	68	22	statements with a subquery of another type than its column, refused
 hammer	11563	3854	statements with a value on the left
 hammer	1865	621	statements with a value on the left read by a key or an index
@@ -8646,6 +9028,7 @@ hammer/mixed	3	1	rows: insert in a write transaction: has no column named
 hammer/mixed	3	1	rows: insert in a write transaction: no such table
 hammer/mixed	5	1	selects read by an index
 hammer/mixed	18	6	selects refused for a LIMIT whose ORDER BY can tie
+hammer/mixed	4	1	selects with LIMIT and without ORDER BY with SQLite's error
 hammer/mixed	90	30	selects with LIMIT that succeeded
 hammer/mixed	21	7	selects with ORDER BY that gave rows
 hammer/mixed	170	56	selects with ORDER BY with SQLite's error
@@ -9273,9 +9656,9 @@ hammer/subquery	84	28	create index: 1/1: no such table: …
 hammer/subquery	19	6	create index: 1/1: there is already a table named …
 hammer/subquery	12	4	create index: 8/8: attempt to write a readonly database
 hammer/subquery	54	18	create index: ok
-hammer/subquery	3	1	deletes read by an index
 hammer/subquery	7	2	deletes with subqueries and RETURNING that gave rows
 hammer/subquery	14	4	deletes with subqueries that changed rows in a transaction
+hammer/subquery	3	1	deletes with subqueries that changed rows of their own
 hammer/subquery	13	4	deletes with subqueries that failed with ErrSubqueryRows
 hammer/subquery	207	69	deletes with subqueries that succeeded
 hammer/subquery	133	44	deletes with subqueries that succeeded in a transaction
@@ -9333,7 +9716,6 @@ hammer/subquery	47	15	statements with RETURNING of their own whose rows are comp
 hammer/subquery	76	25	statements with RETURNING that gave rows in a transaction
 hammer/subquery	29	9	statements with RETURNING that gave rows in a transaction that was rolled back
 hammer/subquery	727	242	statements with RETURNING with SQLite's error
-hammer/subquery	30	10	statements with a correlated subquery, refused
 hammer/subquery	52	17	statements with a subquery of another type than its column, refused
 hammer/subquery	760	253	statements with a value on the left
 hammer/subquery	46	15	statements with a value on the left read by a key or an index
@@ -9815,6 +10197,7 @@ hammer/selectlist	84	28	create index: 1/1: no such table: …
 hammer/selectlist	25	8	create index: 1/1: there is already a table named …
 hammer/selectlist	18	6	create index: 8/8: attempt to write a readonly database
 hammer/selectlist	68	22	create index: ok
+hammer/selectlist	4	1	deletes read by an index
 hammer/selectlist	3	1	deletes with arithmetic that succeeded in a transaction
 hammer/selectlist	3	1	deletes with subqueries that changed rows of their own
 hammer/selectlist	22	7	deletes with subqueries that succeeded
@@ -9913,7 +10296,6 @@ hammer/selectlist	4	1	statements with subqueries that failed: no lease
 hammer/selectlist	9	3	statements with subqueries that failed: timeout
 hammer/selectlist	6	2	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer/selectlist	17	5	statements with two subqueries or more that succeeded
-hammer/selectlist	4	1	subqueries in a transaction: subquery that gave ErrSubqueryRows
 hammer/selectlist	37	12	subqueries in a transaction: subquery whose value was NULL
 hammer/selectlist	38	12	subqueries in a transaction: subquery whose value was that of its one row
 hammer/selectlist	8	2	subqueries of the log: subquery whose value was NULL
@@ -9940,7 +10322,6 @@ hammer/selectlist	11	3	updates with subqueries that succeeded of their own
 hammer/selectlist	10	3	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer/selectlist	11	3	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer/selectlist	42	14	updates with subqueries with SQLite's error
-hammer/selectlist	3	1	writes with arithmetic in the log
 hammer/computed	34	11	NULL values in the log
 hammer/computed	1121	373	SQLite's error
 hammer/computed	278	92	commits
@@ -11321,6 +11702,7 @@ hammer/or	18	6	drop index: 1/1: no such index: …
 hammer/or	81	27	drop index: ok
 hammer/or	196	65	failed: no lease
 hammer/or	441	147	failed: timeout
+hammer/or	3	1	fault: broken read
 hammer/or	32	10	fault: conflict
 hammer/or	11	3	fault: cut-off
 hammer/or	31	10	fault: lost request
@@ -11341,10 +11723,8 @@ hammer/or	45	15	joins: inner join
 hammer/or	45	15	joins: inner join: lookup by the primary key
 hammer/or	3	1	joins: loops backward and backward
 hammer/or	9	3	joins: loops backward and forward
-hammer/or	4	1	joins: loops forward and backward
 hammer/or	11	3	joins: loops forward and forward
 hammer/or	2076	692	not run
-hammer/or	17	5	or: advice followed: count the rows of NOT EXISTS
 hammer/or	22	7	or: advice followed: write OR as a condition of its own
 hammer/or	20	6	or: advice followed: write the opposite operator
 hammer/or	1390	463	or: and in an or
@@ -11380,7 +11760,6 @@ hammer/or	96	32	or: or read forward
 hammer/or	36	12	or: or with a LIMIT that ends it
 hammer/or	123	41	or: refused by the rules: join without a lookup
 hammer/or	102	34	or: refused by the rules: left join without a lookup
-hammer/or	42	14	or: refused: count the rows of NOT EXISTS
 hammer/or	38	12	or: refused: write OR as a condition of its own
 hammer/or	32	10	or: refused: write one join for each side of the OR
 hammer/or	45	15	or: refused: write the opposite of each condition
@@ -11483,6 +11862,7 @@ hammer/or	51	17	updates with arithmetic that succeeded of their own
 hammer/or	10	3	updates with subqueries and RETURNING that gave rows
 hammer/or	17	5	updates with subqueries that changed rows in a transaction
 hammer/or	11	3	updates with subqueries that changed rows of their own
+hammer/or	4	1	updates with subqueries that failed with ErrSubqueryRows
 hammer/or	70	23	updates with subqueries that succeeded
 hammer/or	38	12	updates with subqueries that succeeded in a transaction
 hammer/or	32	10	updates with subqueries that succeeded of their own
@@ -13039,7 +13419,6 @@ hammer/insubquery	90	30	distinct: DISTINCT over a table
 hammer/insubquery	15	5	distinct: DISTINCT over a table: duplicates dropped
 hammer/insubquery	22	7	distinct: DISTINCT over an inner join
 hammer/insubquery	6	2	distinct: LIMIT 0
-hammer/insubquery	4	1	distinct: delivered order
 hammer/insubquery	6	2	distinct: duplicate apart from its first row
 hammer/insubquery	10	3	distinct: duplicate next to its first row
 hammer/insubquery	5	1	distinct: duplicate with a NULL
@@ -13054,7 +13433,6 @@ hammer/insubquery	7	2	fault: cut-off
 hammer/insubquery	40	13	fault: lost request
 hammer/insubquery	40	13	fault: lost response
 hammer/insubquery	30	10	fault: no answer
-hammer/insubquery	3	1	fault: outage
 hammer/insubquery	66	22	fault: slow way
 hammer/insubquery	18	6	fault: write applied after its caller gave up
 hammer/insubquery	53	17	fault: write stuck in the network
@@ -13092,7 +13470,6 @@ hammer/insubquery	430	143	in: a subquery with ORDER BY and LIMIT
 hammer/insubquery	1037	345	in: a subquery with an aggregate
 hammer/insubquery	33	11	in: advice followed: leave out an ORDER BY that decides nothing
 hammer/insubquery	27	9	in: advice followed: name the column of the table
-hammer/insubquery	33	11	in: advice followed: write a left join for a correlated NOT IN
 hammer/insubquery	33	11	in: advice followed: write one IN for each SELECT
 hammer/insubquery	26	8	in: advice followed: write one NOT IN for each SELECT
 hammer/insubquery	31	10	in: advice followed: write the value in the list
@@ -13128,13 +13505,10 @@ hammer/insubquery	33	11	in: or in a select of a left join
 hammer/insubquery	33	11	in: or over both tables
 hammer/insubquery	10	3	in: or read backward
 hammer/insubquery	14	4	in: or read forward
-hammer/insubquery	76	25	in: refused by the rules: correlated subquery in 
 hammer/insubquery	52	17	in: refused by the rules: join without a lookup
 hammer/insubquery	49	16	in: refused by the rules: left join without a lookup
-hammer/insubquery	31	10	in: refused: join the table of a correlated IN
 hammer/insubquery	56	18	in: refused: leave out an ORDER BY that decides nothing
 hammer/insubquery	56	18	in: refused: name the column of the table
-hammer/insubquery	45	15	in: refused: write a left join for a correlated NOT IN
 hammer/insubquery	65	21	in: refused: write one IN for each SELECT
 hammer/insubquery	51	17	in: refused: write one NOT IN for each SELECT
 hammer/insubquery	50	16	in: refused: write the value in the list
@@ -13193,7 +13567,6 @@ hammer/insubquery	463	154	selects with subqueries that gave rows
 hammer/insubquery	1581	527	selects with subqueries that succeeded
 hammer/insubquery	909	303	selects with subqueries that succeeded in a transaction
 hammer/insubquery	672	224	selects with subqueries that succeeded of their own
-hammer/insubquery	5	1	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer/insubquery	3	1	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer/insubquery	868	289	selects with subqueries with SQLite's error
 hammer/insubquery	706	235	skipped
@@ -13205,15 +13578,16 @@ hammer/insubquery	424	141	statements that do nothing in a transaction, compared 
 hammer/insubquery	392	130	statements that do nothing, compared with SQLite
 hammer/insubquery	437	145	statements with RETURNING
 hammer/insubquery	32	10	statements with RETURNING of their own that gave rows
+hammer/insubquery	3	1	statements with RETURNING of their own through Query that failed in their write transaction
+hammer/insubquery	4	1	statements with RETURNING of their own through Query whose outcome is unknown
 hammer/insubquery	21	7	statements with RETURNING that gave rows in a transaction
 hammer/insubquery	12	4	statements with RETURNING that gave rows in a transaction that was rolled back
 hammer/insubquery	162	54	statements with RETURNING with SQLite's error
-hammer/insubquery	76	25	statements with a correlated subquery, refused
 hammer/insubquery	15	5	statements with a value on the left
 hammer/insubquery	7	2	statements with a value on the left with SQLite's error
 hammer/insubquery	1618	539	statements with arithmetic
-hammer/insubquery	55	18	statements with arithmetic refused for its types in a transaction
-hammer/insubquery	39	13	statements with arithmetic refused for its types of their own
+hammer/insubquery	8	2	statements with arithmetic refused for its types in a transaction
+hammer/insubquery	10	3	statements with arithmetic refused for its types of their own
 hammer/insubquery	39	13	statements with arithmetic that failed: s4ql: division by zero in a transaction
 hammer/insubquery	33	11	statements with arithmetic that failed: s4ql: division by zero of their own
 hammer/insubquery	10	3	statements with arithmetic that failed: s4ql: integer overflow in a transaction
@@ -13527,6 +13901,231 @@ hammer/keys	117	39	upserts with DO UPDATE that succeeded and changed a row
 hammer/keys	5	1	upserts with DO UPDATE that succeeded and changed no row
 hammer/keys	1281	427	upserts with SQLite's error
 hammer/keys	47	15	writes with arithmetic in the log
+hammer/correlated	781	260	NULL values in the log
+hammer/correlated	2576	858	SQLite's error
+hammer/correlated	11	3	budget: a text of each run of a subquery
+hammer/correlated	11	3	budget: spools of a run of a subquery and of the statement
+hammer/correlated	11	3	budget: the sort of each run of a subquery
+hammer/correlated	11	3	budget: the texts of a count(distinct x) in a subquery
+hammer/correlated	11	3	budget: the texts of each run of a subquery
+hammer/correlated	11	3	budget: the texts of the statement around a subquery
+hammer/correlated	11	3	budget: two copies of the texts of a run of a subquery
+hammer/correlated	11	3	budget: write after refusal
+hammer/correlated	658	219	commits
+hammer/correlated	125	41	commits of more than one statement
+hammer/correlated	202	67	commits with a parameter
+hammer/correlated	2498	832	committed writes
+hammer/correlated	43	14	correlated: EXISTS in WHERE
+hammer/correlated	34	11	correlated: EXISTS in an OR of WHERE
+hammer/correlated	19	6	correlated: IN in ON of a left join
+hammer/correlated	13	4	correlated: IN in ON of an inner join
+hammer/correlated	152	50	correlated: IN in WHERE
+hammer/correlated	42	14	correlated: IN in an OR of WHERE
+hammer/correlated	34	11	correlated: NOT EXISTS in WHERE
+hammer/correlated	45	15	correlated: NOT EXISTS in an OR of WHERE
+hammer/correlated	22	7	correlated: NOT IN in ON of a left join
+hammer/correlated	10	3	correlated: NOT IN in ON of an inner join
+hammer/correlated	152	50	correlated: NOT IN in WHERE
+hammer/correlated	64	21	correlated: NOT IN in an OR of WHERE
+hammer/correlated	46	15	correlated: a subquery of an inner join
+hammer/correlated	14	4	correlated: advice followed: compute in the subquery of SET
+hammer/correlated	13	4	correlated: advice followed: compute with the alias of a subquery in FROM
+hammer/correlated	17	5	correlated: advice followed: write DISTINCT over a subquery in FROM
+hammer/correlated	15	5	correlated: advice followed: write EXISTS in HAVING as WHERE over a subquery in FROM
+hammer/correlated	9	3	correlated: advice followed: write HAVING as WHERE over a subquery in FROM
+hammer/correlated	16	5	correlated: advice followed: write IN for EXISTS of a join
+hammer/correlated	19	6	correlated: advice followed: write NOT IN for NOT EXISTS of a join
+hammer/correlated	20	6	correlated: advice followed: write the groups as a subquery in FROM
+hammer/correlated	11	3	correlated: advice followed: write the inner of two levels as IN with a join
+hammer/correlated	6	2	correlated: beside an error: s4ql: division by zero
+hammer/correlated	782	260	correlated: delete with a correlated subquery
+hammer/correlated	257	85	correlated: delete with a correlated subquery and RETURNING
+hammer/correlated	453	151	correlated: delete with a correlated subquery that changes no row
+hammer/correlated	19	6	correlated: in beside or
+hammer/correlated	46	15	correlated: in in a select of one table
+hammer/correlated	14	4	correlated: order by the value of a correlated subquery
+hammer/correlated	16	5	correlated: refused by the rules: correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM
+hammer/correlated	26	8	correlated: refused by the rules: join without a lookup
+hammer/correlated	20	6	correlated: refused by the rules: left join without a lookup
+hammer/correlated	32	10	correlated: refused: compute in the subquery of SET
+hammer/correlated	32	10	correlated: refused: compute with the alias of a subquery in FROM
+hammer/correlated	25	8	correlated: refused: select the subquery with an alias and order by it
+hammer/correlated	18	6	correlated: refused: select the values first and write CASE
+hammer/correlated	23	7	correlated: refused: write DISTINCT over a subquery in FROM
+hammer/correlated	36	12	correlated: refused: write EXISTS in HAVING as WHERE over a subquery in FROM
+hammer/correlated	16	5	correlated: refused: write HAVING as WHERE over a subquery in FROM
+hammer/correlated	31	10	correlated: refused: write IN for EXISTS of a join
+hammer/correlated	40	13	correlated: refused: write NOT IN for NOT EXISTS of a join
+hammer/correlated	24	8	correlated: refused: write the expression of the alias
+hammer/correlated	26	8	correlated: refused: write the inner of two levels as IN with a join
+hammer/correlated	8	2	correlated: row that IN beside a NULL leaves out
+hammer/correlated	8	2	correlated: row that IN beside no value leaves out
+hammer/correlated	137	45	correlated: row that a correlated subquery leaves out
+hammer/correlated	13	4	correlated: scalar subquery in ON of a left join
+hammer/correlated	8	2	correlated: scalar subquery in ON of an inner join
+hammer/correlated	66	22	correlated: scalar subquery in WHERE
+hammer/correlated	9	3	correlated: scalar subquery in an OR of ON of a left join
+hammer/correlated	10	3	correlated: scalar subquery in an OR of ON of an inner join
+hammer/correlated	69	23	correlated: scalar subquery in an OR of WHERE
+hammer/correlated	200	66	correlated: scalar subquery in the select list
+hammer/correlated	505	168	correlated: select beyond the model
+hammer/correlated	46	15	correlated: select of a join of three tables
+hammer/correlated	79	26	correlated: select of a left join
+hammer/correlated	60	20	correlated: select of an inner join
+hammer/correlated	493	164	correlated: select of one table
+hammer/correlated	1844	614	correlated: subquery for a NULL of the statement
+hammer/correlated	140	46	correlated: subquery of a join
+hammer/correlated	2504	834	correlated: subquery of the table of the statement
+hammer/correlated	2247	749	correlated: subquery plain
+hammer/correlated	3044	1014	correlated: subquery that differs from row to row
+hammer/correlated	978	326	correlated: subquery that gives a NULL
+hammer/correlated	14	4	correlated: subquery that names columns of two tables
+hammer/correlated	1075	358	correlated: subquery that names two columns
+hammer/correlated	125	41	correlated: subquery with DISTINCT
+hammer/correlated	195	65	correlated: subquery with GROUP BY
+hammer/correlated	937	312	correlated: subquery with ORDER BY and LIMIT
+hammer/correlated	13	4	correlated: subquery with a value twice
+hammer/correlated	1829	609	correlated: subquery with an aggregate
+hammer/correlated	22	7	correlated: subquery without a row
+hammer/correlated	2941	980	correlated: subquery without a row for a row
+hammer/correlated	17	5	correlated: under LIMIT 0
+hammer/correlated	1399	466	correlated: update with a correlated subquery
+hammer/correlated	537	179	correlated: update with a correlated subquery and RETURNING
+hammer/correlated	1202	400	correlated: update with a correlated subquery in SET
+hammer/correlated	535	178	correlated: update with a correlated subquery that changes no row
+hammer/correlated	1008	336	correlated: update with a correlated subquery that computes a value
+hammer/correlated	8	2	correlated: update with a correlated subquery that fails
+hammer/correlated	18	6	correlated: update with a correlated subquery that the rules refuse
+hammer/correlated	377	125	correlated: write in a write transaction
+hammer/correlated	168	56	correlated: write of its own that changes nothing
+hammer/correlated	14	4	correlated: write of its own that fails
+hammer/correlated	270	90	correlated: write of the log
+hammer/correlated	2364	788	correlated: write of the log before a transaction
+hammer/correlated	76	25	create index: 1/1: no such table: …
+hammer/correlated	23	7	create index: 8/8: attempt to write a readonly database
+hammer/correlated	626	208	create index: ok
+hammer/correlated	34	11	deletes read by an index
+hammer/correlated	56	18	deletes with arithmetic that changed rows in a transaction
+hammer/correlated	37	12	deletes with arithmetic that changed rows of their own
+hammer/correlated	145	48	deletes with arithmetic that succeeded in a transaction
+hammer/correlated	97	32	deletes with arithmetic that succeeded of their own
+hammer/correlated	13	4	deletes with subqueries and RETURNING that gave rows
+hammer/correlated	29	9	deletes with subqueries that changed rows in a transaction
+hammer/correlated	18	6	deletes with subqueries that changed rows of their own
+hammer/correlated	101	33	deletes with subqueries that succeeded
+hammer/correlated	62	20	deletes with subqueries that succeeded in a transaction
+hammer/correlated	39	13	deletes with subqueries that succeeded of their own
+hammer/correlated	65	21	deletes with subqueries with SQLite's error
+hammer/correlated	5	1	drop index: 1/1: no such index: …
+hammer/correlated	54	18	drop index: ok
+hammer/correlated	197	65	failed: no lease
+hammer/correlated	415	138	failed: timeout
+hammer/correlated	15	5	fault: conflict
+hammer/correlated	8	2	fault: cut-off
+hammer/correlated	25	8	fault: lost request
+hammer/correlated	29	9	fault: lost response
+hammer/correlated	27	9	fault: no answer
+hammer/correlated	3	1	fault: outage
+hammer/correlated	65	21	fault: slow way
+hammer/correlated	10	3	fault: write applied after its caller gave up
+hammer/correlated	23	7	fault: write stuck in the network
+hammer/correlated	54	18	indexes dropped while the rows of a query that read by them were open
+hammer/correlated	40	=	integrity checks after the replay
+hammer/correlated	40	=	integrity checks at the end
+hammer/correlated	13	4	joins: refused by the rules: join without a lookup
+hammer/correlated	20	6	joins: refused by the rules: left join without a lookup
+hammer/correlated	2397	799	not run
+hammer/correlated	718	239	query not read to its end
+hammer/correlated	318	106	read-only transactions
+hammer/correlated	242	80	refused for the type
+hammer/correlated	39	13	replays of a log with an index
+hammer/correlated	1118	372	rows of several columns
+hammer/correlated	284	94	selects read by an index
+hammer/correlated	503	167	selects with LIMIT that succeeded
+hammer/correlated	405	135	selects with ORDER BY that gave rows
+hammer/correlated	691	230	selects with ORDER BY with SQLite's error
+hammer/correlated	1332	444	selects with arithmetic that succeeded in a transaction
+hammer/correlated	1064	354	selects with arithmetic that succeeded of their own
+hammer/correlated	396	132	selects with subqueries that gave rows
+hammer/correlated	950	316	selects with subqueries that succeeded
+hammer/correlated	534	178	selects with subqueries that succeeded in a transaction
+hammer/correlated	416	138	selects with subqueries that succeeded of their own
+hammer/correlated	476	158	selects with subqueries with SQLite's error
+hammer/correlated	493	164	skipped
+hammer/correlated	6808	2269	statements in a transaction
+hammer/correlated	841	280	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/correlated	281	93	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/correlated	110	36	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/correlated	502	167	statements that do nothing in a transaction, compared with SQLite
+hammer/correlated	339	113	statements that do nothing, compared with SQLite
+hammer/correlated	441	147	statements with RETURNING
+hammer/correlated	29	9	statements with RETURNING of their own that gave rows
+hammer/correlated	3	1	statements with RETURNING of their own through Query that failed in their write transaction
+hammer/correlated	30	10	statements with RETURNING that gave rows in a transaction
+hammer/correlated	8	2	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer/correlated	163	54	statements with RETURNING with SQLite's error
+hammer/correlated	51	17	statements with a value on the left
+hammer/correlated	16	5	statements with a value on the left read by a key or an index
+hammer/correlated	4	1	statements with a value on the left that found rows
+hammer/correlated	10	3	statements with a value on the left with SQLite's error
+hammer/correlated	5605	1868	statements with arithmetic
+hammer/correlated	128	42	statements with arithmetic refused for its types in a transaction
+hammer/correlated	107	35	statements with arithmetic refused for its types of their own
+hammer/correlated	14	4	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer/correlated	6	2	statements with arithmetic that failed: s4ql: division by zero of their own
+hammer/correlated	5	1	statements with arithmetic that failed: s4ql: integer overflow of their own
+hammer/correlated	1671	557	statements with arithmetic with SQLite's error
+hammer/correlated	2029	676	statements with subqueries
+hammer/correlated	30	10	statements with subqueries that failed: no lease
+hammer/correlated	66	22	statements with subqueries that failed: timeout
+hammer/correlated	1166	388	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer/correlated	207	69	statements with two subqueries or more that succeeded
+hammer/correlated	6608	2202	succeeded
+hammer/correlated	148	49	texts of several statements in a transaction
+hammer/correlated	114	38	texts of several statements of their own
+hammer/correlated	45	15	texts of several statements that failed after a statement succeeded in a transaction
+hammer/correlated	99	33	texts of several statements that failed after a statement succeeded of their own
+hammer/correlated	45	15	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/correlated	86	28	texts of several statements that failed after a statement succeeded, as failed
+hammer/correlated	13	4	texts of several statements that failed after a statement succeeded, as unknown
+hammer/correlated	10	3	texts of several statements that failed at their first statement in a transaction
+hammer/correlated	6	2	texts of several statements that failed at their first statement of their own
+hammer/correlated	93	31	texts of several statements that ran to their end in a transaction
+hammer/correlated	9	3	texts of several statements that ran to their end of their own
+hammer/correlated	39	13	texts of several statements with a commit of each of two statements or more
+hammer/correlated	26	8	texts of several statements with one commit
+hammer/correlated	690	230	transactions committed
+hammer/correlated	6	2	transactions not committed
+hammer/correlated	267	89	transactions rolled back
+hammer/correlated	14	4	transactions unknown
+hammer/correlated	34	11	unknown
+hammer/correlated	2241	747	updates and deletes
+hammer/correlated	264	88	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/correlated	45	15	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/correlated	96	32	updates and deletes that change no row, compared with SQLite
+hammer/correlated	495	165	updates and deletes that succeeded and changed rows
+hammer/correlated	693	231	updates and deletes with SQLite's error
+hammer/correlated	40	13	updates read by an index
+hammer/correlated	236	78	updates with arithmetic that changed rows in a transaction
+hammer/correlated	86	28	updates with arithmetic that changed rows of their own
+hammer/correlated	356	118	updates with arithmetic that succeeded in a transaction
+hammer/correlated	191	63	updates with arithmetic that succeeded of their own
+hammer/correlated	11	3	updates with subqueries and RETURNING that gave rows
+hammer/correlated	23	7	updates with subqueries that changed rows in a transaction
+hammer/correlated	16	5	updates with subqueries that changed rows of their own
+hammer/correlated	117	39	updates with subqueries that succeeded
+hammer/correlated	62	20	updates with subqueries that succeeded in a transaction
+hammer/correlated	55	18	updates with subqueries that succeeded of their own
+hammer/correlated	114	38	updates with subqueries with SQLite's error
+hammer/correlated	4403	1467	upserts
+hammer/correlated	1367	455	upserts in a transaction whose count of changes is compared with SQLite
+hammer/correlated	147	49	upserts of their own in the log, checked by the rules
+hammer/correlated	142	47	upserts of their own whose count of changes is compared with SQLite
+hammer/correlated	261	87	upserts that change no row, compared with SQLite
+hammer/correlated	852	284	upserts with DO NOTHING that succeeded and changed a row
+hammer/correlated	918	306	upserts with DO NOTHING that succeeded and changed no row
+hammer/correlated	536	178	upserts with SQLite's error
+hammer/correlated	131	43	writes with arithmetic in the log
 turns	895	298	NULL values in the log
 turns	317	105	SQLite's error
 turns	1328	442	commits

@@ -637,7 +637,7 @@ func (s *subqueries) mayMisuseAggregate() bool {
 //
 // In a select, an aggregate of columns of the statement alone in the WHERE of a subquery of the select list is one
 // of the statement, and no misuse: [outerAggregate] refuses it. changes is set for an update or a delete, where
-// SQLite takes it for a misuse too.
+// SQLite takes it for a misuse too, and [subqueries.widths] looks at the wide ones.
 func (s *subqueries) aggregateMisuse(f *Filter, changes bool) error {
 	if s == nil {
 		return nil
@@ -679,7 +679,11 @@ func (s *subqueries) aggregateMisuse(f *Filter, changes bool) error {
 		hasMisuse := err != nil || later
 		isWide := in.set == nil && in.width > 1
 		if err != nil && later || hasMisuse && (seenMisuse || wide) || isWide && seenMisuse {
-			return &stmt.NotSupportedError{What: "competing subquery errors in WHERE", Offset: sub.Offset}
+			what := "competing subquery errors in WHERE"
+			if in.value != nil {
+				what = "competing subquery errors"
+			}
+			return &stmt.NotSupportedError{What: what, Offset: sub.Offset}
 		}
 		if err != nil {
 			misuse = err
@@ -690,7 +694,7 @@ func (s *subqueries) aggregateMisuse(f *Filter, changes bool) error {
 			listed = in.width
 		}
 	}
-	if misuse == nil && listed > 0 {
+	if misuse == nil && listed > 0 && !changes {
 		return subSelectColumns(listed)
 	}
 	return misuse
@@ -698,6 +702,9 @@ func (s *subqueries) aggregateMisuse(f *Filter, changes bool) error {
 
 // outerInFilter gives the columns of the aggregate in the WHERE of the subquery if none is of the subquery, or nil.
 func (in *inner) outerInFilter() (names []outsideName) {
+	if in.filter == nil {
+		return nil
+	}
 	of, local := columnPositions(in.s.table), false
 	e, _ := aggregateOf(in.filter)
 	var walk func(stmt.Expression)

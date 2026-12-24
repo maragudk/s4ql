@@ -1797,7 +1797,7 @@ type update struct {
 	// follows in its run where it is the order of the key or the update draws, and otherwise in a
 	// replay.
 	changes changeOrder
-	// draws reports whether the update calls randomblob in SET or in its WHERE, whose values are new
+	// draws reports whether the update calls randomblob in SET, in its WHERE, or in a correlated subquery, whose values are new
 	// at each call: it reads its rows once, in SQLite's order, and never again, since another read
 	// would draw other values.
 	draws bool
@@ -2561,6 +2561,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Limit) (source, error) {
 	var conditions []condition
 	if f != nil {
+		b.aggRefusal = b.subs.listedAggregate()
 		var err error
 		if _, conditions, err = b.conditions(ctx, f, s); err != nil {
 			return nil, err

@@ -1840,38 +1840,37 @@
 7	budget: the texts of each run of a subquery
 7	budget: the texts of the statement around a subquery
 7	budget: two copies of the texts of a run of a subquery
-3	correlated: EXISTS in ON of a left join
-17	correlated: EXISTS in WHERE
-18	correlated: EXISTS in an OR of WHERE
-9	correlated: IN in ON of a left join
+18	correlated: EXISTS in WHERE
+19	correlated: EXISTS in an OR of WHERE
+8	correlated: IN in ON of a left join
 5	correlated: IN in ON of an inner join
-71	correlated: IN in WHERE
-22	correlated: IN in an OR of WHERE
-3	correlated: NOT EXISTS in ON of a left join
-14	correlated: NOT EXISTS in WHERE
-19	correlated: NOT EXISTS in an OR of WHERE
+69	correlated: IN in WHERE
+20	correlated: IN in an OR of WHERE
+16	correlated: NOT EXISTS in WHERE
+21	correlated: NOT EXISTS in an OR of WHERE
 9	correlated: NOT IN in ON of a left join
 6	correlated: NOT IN in ON of an inner join
-66	correlated: NOT IN in WHERE
-26	correlated: NOT IN in an OR of WHERE
-18	correlated: a subquery of an inner join
+65	correlated: NOT IN in WHERE
+28	correlated: NOT IN in an OR of WHERE
+19	correlated: a subquery of an inner join
 7	correlated: advice followed: compute in the subquery of SET
 6	correlated: advice followed: compute with the alias of a subquery in FROM
 7	correlated: advice followed: write DISTINCT over a subquery in FROM
 7	correlated: advice followed: write EXISTS in HAVING as WHERE over a subquery in FROM
 4	correlated: advice followed: write HAVING as WHERE over a subquery in FROM
-5	correlated: advice followed: write IN for EXISTS of a join
-6	correlated: advice followed: write NOT IN for NOT EXISTS of a join
+6	correlated: advice followed: write IN for EXISTS of a join
+7	correlated: advice followed: write NOT IN for NOT EXISTS of a join
 9	correlated: advice followed: write the groups as a subquery in FROM
 6	correlated: advice followed: write the inner of two levels as IN with a join
-341	correlated: delete with a correlated subquery
-120	correlated: delete with a correlated subquery and RETURNING
-213	correlated: delete with a correlated subquery that changes no row
-6	correlated: in beside or
-18	correlated: in in a select of one table
-6	correlated: order by the value of a correlated subquery
+3	correlated: beside an error: s4ql: division by zero
+340	correlated: delete with a correlated subquery
+115	correlated: delete with a correlated subquery and RETURNING
+203	correlated: delete with a correlated subquery that changes no row
+7	correlated: in beside or
+19	correlated: in in a select of one table
+7	correlated: order by the value of a correlated subquery
 7	correlated: refused by the rules: correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM
-13	correlated: refused by the rules: join without a lookup
+12	correlated: refused by the rules: join without a lookup
 9	correlated: refused by the rules: left join without a lookup
 15	correlated: refused: compute in the subquery of SET
 15	correlated: refused: compute with the alias of a subquery in FROM
@@ -1882,48 +1881,48 @@
 7	correlated: refused: write HAVING as WHERE over a subquery in FROM
 12	correlated: refused: write IN for EXISTS of a join
 16	correlated: refused: write NOT IN for NOT EXISTS of a join
-9	correlated: refused: write the expression of the alias
-14	correlated: refused: write the inner of two levels as IN with a join
+10	correlated: refused: write the expression of the alias
+13	correlated: refused: write the inner of two levels as IN with a join
+4	correlated: row that IN beside a NULL leaves out
 3	correlated: row that IN beside no value leaves out
-4	correlated: row that IN beside values leaves out
-4	correlated: row that IN beside values lets through
-68	correlated: row that a correlated subquery leaves out
+66	correlated: row that a correlated subquery leaves out
 6	correlated: scalar subquery in ON of a left join
 3	correlated: scalar subquery in ON of an inner join
-28	correlated: scalar subquery in WHERE
+29	correlated: scalar subquery in WHERE
+3	correlated: scalar subquery in an OR of ON of a left join
 3	correlated: scalar subquery in an OR of ON of an inner join
-27	correlated: scalar subquery in an OR of WHERE
-89	correlated: scalar subquery in the select list
-240	correlated: select beyond the model
-21	correlated: select of a join of three tables
+31	correlated: scalar subquery in an OR of WHERE
+92	correlated: scalar subquery in the select list
+235	correlated: select beyond the model
+20	correlated: select of a join of three tables
 37	correlated: select of a left join
-24	correlated: select of an inner join
-226	correlated: select of one table
-730	correlated: subquery for a NULL of the statement
-54	correlated: subquery of a join
-1110	correlated: subquery of the table of the statement
-1032	correlated: subquery plain
-1387	correlated: subquery that differs from row to row
-394	correlated: subquery that gives a NULL
+26	correlated: select of an inner join
+227	correlated: select of one table
+799	correlated: subquery for a NULL of the statement
+55	correlated: subquery of a join
+1107	correlated: subquery of the table of the statement
+981	correlated: subquery plain
+1380	correlated: subquery that differs from row to row
+412	correlated: subquery that gives a NULL
 5	correlated: subquery that names columns of two tables
-441	correlated: subquery that names two columns
-60	correlated: subquery with DISTINCT
-83	correlated: subquery with GROUP BY
-397	correlated: subquery with ORDER BY and LIMIT
-7	correlated: subquery with a value twice
-692	correlated: subquery with an aggregate
-6	correlated: subquery without a row
-1306	correlated: subquery without a row for a row
-8	correlated: under LIMIT 0
-569	correlated: update with a correlated subquery
-211	correlated: update with a correlated subquery and RETURNING
-478	correlated: update with a correlated subquery in SET
-235	correlated: update with a correlated subquery that changes no row
-394	correlated: update with a correlated subquery that computes a value
+462	correlated: subquery that names two columns
+59	correlated: subquery with DISTINCT
+86	correlated: subquery with GROUP BY
+411	correlated: subquery with ORDER BY and LIMIT
+5	correlated: subquery with a value twice
+776	correlated: subquery with an aggregate
+9	correlated: subquery without a row
+1291	correlated: subquery without a row for a row
+7	correlated: under LIMIT 0
+622	correlated: update with a correlated subquery
+219	correlated: update with a correlated subquery and RETURNING
+509	correlated: update with a correlated subquery in SET
+224	correlated: update with a correlated subquery that changes no row
+430	correlated: update with a correlated subquery that computes a value
 4	correlated: update with a correlated subquery that fails
 11	correlated: update with a correlated subquery that the rules refuse
-183	correlated: write in a write transaction
-88	correlated: write of its own that changes nothing
-7	correlated: write of its own that fails
-141	correlated: write of the log
-954	correlated: write of the log before a transaction
+191	correlated: write in a write transaction
+84	correlated: write of its own that changes nothing
+8	correlated: write of its own that fails
+138	correlated: write of the log
+983	correlated: write of the log before a transaction

@@ -106,7 +106,27 @@ func outerAggregate(names []outsideName) *stmt.NotSupportedError {
 // outerAggregates reports whether a subquery has an aggregate that [outerAggregate] refuses. SQLite takes it for
 // one of the statement, whose misuse it gives in an order of its own.
 func (s *subqueries) outerAggregates() bool {
-	return slices.ContainsFunc(s.all(), func(in *inner) bool { return in.lateral != nil && in.list != nil && in.list.scope.outerAgg })
+	return slices.ContainsFunc(s.all(), func(in *inner) bool {
+		return in.lateral != nil && in.agg != nil && in.outerAggregate(columnPositions(in.s.table))
+	})
+}
+
+// listedAggregate refuses an aggregate of the columns of the statement alone in a subquery of its select list, or
+// gives nil. SQLite takes the statement for one of an aggregate then, whose errors have another text.
+func (s *subqueries) listedAggregate() error {
+	for _, in := range s.all() {
+		if in.lateral == nil || in.agg == nil || in.value == nil {
+			continue
+		}
+		names := in.outerInFilter()
+		if names == nil && in.outerAggregate(columnPositions(in.s.table)) {
+			names, _ = s.outside(in, columnPositions(in.s.table))
+		}
+		if names != nil {
+			return outerAggregate(names)
+		}
+	}
+	return nil
 }
 
 // outerAggregate reports whether the subquery, whose table has the columns of, has an aggregate of columns of the
@@ -125,7 +145,7 @@ func (in *inner) outerAggregate(of map[string]int) bool {
 			scope.include(aliasScope(a.Expression, of, nil))
 		}
 	}
-	for _, e := range in.agg.Having {
+	for _, e := range slices.Concat(in.agg.GroupBy, in.agg.Having) {
 		scope.include(aliasScope(e, of, aliases))
 	}
 	if in.order != nil {
@@ -192,8 +212,8 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	}
 	if in.agg != nil {
 		for _, e := range in.agg.GroupBy {
-			if _, local := of[e.Column.Fold()]; e.Kind == stmt.ExprColumn && !local {
-				l.refuse("column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and otherwise ORDER BY with the primary key of the table of the subquery and LIMIT 1", e.Column.Offset)
+			if _, local := of[e.Column.Fold()]; e.Kind == stmt.ExprColumn && !local && !own[e.Column.Fold()] {
+				l.refuse("column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and for a scalar subquery of a value x without one, select CASE WHEN count(*) > 0 THEN x END, with its HAVING as the condition", e.Column.Offset)
 			}
 		}
 		if in.outerAggregate(of) {
