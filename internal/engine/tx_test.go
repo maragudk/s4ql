@@ -516,7 +516,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Joins, stmttest.Joins3, stmttest.Or:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
-		case stmttest.Distinct, stmttest.CountDistinct:
+		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 			// Include each error.
 			times = 4
 		case stmttest.ValuesExprs:
@@ -566,7 +566,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
 	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
-	p.exprs = q.Profile() == stmttest.ValuesExprs
+	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows
 	defer p.other.close()
 	var log []string
 	fail := func(format string, args ...any) {

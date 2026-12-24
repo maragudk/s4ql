@@ -87,17 +87,22 @@ func countDistincts(q *stmt.Select) []stmt.Expression {
 
 // PlanCountDistinct models the select q of the tables, in the order of the text, as [PlanJoin] models a join. An error is a statement that it does not model, or one of query.
 func PlanCountDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*CountDistinctModel, error) {
+	if !CountsDistinct(q) {
+		return nil, errors.New("a select without count(distinct x)")
+	}
+	return planCounts(q, args, tables, forced, query)
+}
+
+// planCounts is [PlanCountDistinct] for a select with any aggregates or GROUP BY.
+func planCounts(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*CountDistinctModel, error) {
 	plain := *q
 	plain.Results, plain.Columns, plain.GroupBy, plain.Having, plain.OrderBy, plain.Limit = nil, nil, nil, nil, nil, stmt.Term{}
 	joined := len(tables) > 1
 	d := &CountDistinctModel{q: q, args: args, joined: joined, limit: -1}
 	m := newJoinModel(&plain, tables)
 	d.visits, m.args, m.query, m.forced = m, args, query, forced != nil && forced.Full
-	switch {
-	case slices.ContainsFunc(tables, func(t JoinTable) bool { return t.Columns == nil }):
+	if slices.ContainsFunc(tables, func(t JoinTable) bool { return t.Columns == nil }) {
 		return nil, errors.New("a table that SQLite does not have")
-	case !CountsDistinct(q):
-		return nil, errors.New("a select without count(distinct x)")
 	}
 	if q.Limited() {
 		n, ok := BoundValue(q.Limit, args).(int64)

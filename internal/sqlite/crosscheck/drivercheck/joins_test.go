@@ -37,10 +37,10 @@ func modelled(s stmt.Statement) bool {
 }
 
 // modelled reports whether [pair.joinOutcome] judges s: it is [modelled], or, in the profile of
-// count(distinct x), has one of its own.
+// count(distinct x) or of window functions, has one of its own.
 func (p *pair) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return modelled(s) || ok && p.countDistinct && stmttest.CountsDistinct(sel)
+	return modelled(s) || ok && (p.countDistinct && stmttest.CountsDistinct(sel) || p.windows && stmttest.HasWindow(sel))
 }
 
 // judgeAdvice of the outcome got of the generated join or SELECT DISTINCT that runs, as [stmttest.Call.JudgeAdvice] says.
@@ -51,6 +51,9 @@ func (p *pair) judgeAdvice(got outcome) string {
 	} else if p.join.Supported {
 		// An index may serve the join by now.
 		return ""
+	} else if strings.Contains(got.err, "no such table: ") {
+		// A rollback took the table back, and the names are resolved before a rule of the engine refuses.
+		return ""
 	}
 	reached := p.joinReached(p.join.Src)
 	switch {
@@ -58,6 +61,8 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = p.timeReached
 	case p.countDistinct:
 		reached = func(kind string) { p.y.reached("countdistinct: " + kind) }
+	case p.windows:
+		reached = func(kind string) { p.y.reached("windows: " + kind) }
 	case p.exprs:
 		reached = func(kind string) { p.y.reached("values: " + kind) }
 	case p.distinct:
@@ -80,6 +85,8 @@ func (p *pair) joinReached(src string) func(string) {
 		what = "or: "
 	} else if p.countDistinct && (sel == nil || !sel.Distinct) {
 		what = "countdistinct: "
+	} else if p.windows && (sel == nil || !sel.Distinct) {
+		what = "windows: "
 	}
 	return func(kind string) { p.y.reached(what + kind) }
 }
@@ -247,7 +254,8 @@ func prefixOf(distinct bool) string {
 // joinOutcome judges the run r of the call c of src, the join or the SELECT DISTINCT s, with the arguments
 // args as SQLite binds them, and raw as the call gave them, on o, by [stmttest.JoinModel] or
 // [stmttest.DistinctModel], with its columns as SQLite has them. A QueryRow reads up to the first row. It gives what is wrong, or "".
-// It judges a select with a count(distinct x) of the profile of those by [stmttest.CountDistinctModel].
+// It judges a select with a count(distinct x) of the profile of those by [stmttest.CountDistinctModel], and
+// one with a window function of the profile of those by [stmttest.WindowModel].
 func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -288,10 +296,20 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			return p.distinctOutcome(src, c, args, raw, r, o)
 		}
 		m, early = d, d.Early()
-	} else if p.countDistinct && stmttest.CountsDistinct(s) {
-		d, err := stmttest.PlanCountDistinct(s, args, tables, nil, p.joinQuery(o))
+	} else if p.countDistinct && stmttest.CountsDistinct(s) || p.windows && stmttest.HasWindow(s) {
+		var d interface {
+			Judge(got stmttest.JoinOutcome, count func(kind string)) (string, error)
+			Failure(backward bool) (string, error)
+			Early() bool
+		}
+		var err error
+		if p.windows {
+			d, err = stmttest.PlanWindow(s, args, tables, nil, p.joinQuery(o))
+		} else {
+			d, err = stmttest.PlanCountDistinct(s, args, tables, nil, p.joinQuery(o))
+		}
 		if err != nil {
-			return fmt.Sprintf("the model of count(distinct x) does not hold it: %v", err)
+			return fmt.Sprintf("its model does not hold it: %v", err)
 		}
 		if r.affected != "" {
 			// Exec gives no rows for the model to judge.

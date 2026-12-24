@@ -21,11 +21,12 @@ func TestProfileOf(t *testing.T) {
 		for _, p := range Profiles {
 			is.True(t, !names[p.Name], p.Name)
 			names[p.Name] = true
-			slot := p.Seed(0)
-			is.True(t, slot < Slots && !taken[slot], p.Name)
+			first := p.Seed(0)
+			slot := first>>32*Slots + first%Slots
+			is.True(t, !taken[slot], p.Name)
 			taken[slot] = true
 			for k := range uint64(5) {
-				is.Equal(t, slot+k*Slots, p.Seed(k))
+				is.Equal(t, first+k*Slots, p.Seed(k))
 				is.Equal(t, p, ProfileOf(p.Seed(k)))
 			}
 		}
@@ -34,11 +35,19 @@ func TestProfileOf(t *testing.T) {
 		is.Equal(t, 26, Conditional.Seed(0))
 		is.Equal(t, 27, CountDistinct.Seed(0))
 		is.Equal(t, 29, ValuesExprs.Seed(0))
+		is.Equal(t, 1<<32+3, Windows.Seed(0))
 		for slot := range uint64(Slots) {
 			if !taken[slot] {
 				is.Equal(t, Mixed, ProfileOf(slot+7*Slots))
 			}
 		}
+	})
+
+	t.Run("should give a seed from 1<<32 on the profile of its low half where no profile has its slot", func(t *testing.T) {
+		is.Equal(t, Indexes, ProfileOf(1<<32+4))
+		is.Equal(t, Changes, ProfileOf(2<<32+3))
+		is.Equal(t, Mixed, ProfileOf(1<<32+28))
+		is.Equal(t, ProfileOf(math.MaxUint32), ProfileOf(math.MaxUint64))
 	})
 
 	t.Run("should have no weight for a create index or a drop index in a profile without indexes, odds of a transaction in each, and every area on in the mixed profile", func(t *testing.T) {

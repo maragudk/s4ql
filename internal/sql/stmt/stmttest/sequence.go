@@ -181,6 +181,8 @@ type Sequence struct {
 	conditional *conditionalSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
 	values *valuesSequence
+	// windows draws every call of a profile of window functions, or is nil.
+	windows *windowSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -242,6 +244,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.countDistinct != nil {
 		names = append(names, q.countDistinct.indexes...)
+	}
+	if q.windows != nil {
+		names = append(names, q.windows.indexes...)
 	}
 	return names
 }
@@ -486,6 +491,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
+	}
+	if p.on(areaWindows) {
+		q.windows = newWindowSequence(q.entity(areaWindows, "tables"))
 	}
 	return q, nil
 }
@@ -2588,6 +2596,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.countDistinct != nil {
 		return len(q.countDistinct.queue)
 	}
+	if q.windows != nil {
+		return len(q.windows.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2789,6 +2800,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.values != nil {
 		return q.values.next(q.stream(areaValuesExprs))
+	}
+	if q.windows != nil {
+		return q.windows.next(q.stream(areaWindows))
 	}
 	if q.joins != nil && q.joins.chained {
 		return q.joins.next(q.stream(areaChains))

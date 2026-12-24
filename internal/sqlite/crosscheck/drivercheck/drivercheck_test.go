@@ -149,7 +149,7 @@ type outcome struct {
 	// gives them, that came before its error, which the text of the outcome does not hold.
 	before []string
 	// event holds the attributes of s4ql's event of the last run of a statement with GROUP BY, a
-	// join, or an OR, as [eventContext] says, or is nil.
+	// join, an OR, or a window function, as [eventContext] says, or is nil.
 	event map[string]string
 }
 
@@ -1736,6 +1736,8 @@ type pair struct {
 	timed bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
+	// windows is set for a sequence of [stmttest.Windows].
+	windows bool
 	// ors reports whether the profile of OR generates the calls.
 	ors bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -7968,7 +7970,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// One call in begins outside a transaction is a begin: one in ten for the odds of most profiles,
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
-	p.countDistinct = q.Profile() == stmttest.CountDistinct
+	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8238,7 +8240,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Joins, stmttest.Joins3:
 		// Include each error of a join, and each advice that is followed.
 		return 200
-	case stmttest.Distinct, stmttest.CountDistinct:
+	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
 		return 100
 	case stmttest.Time:

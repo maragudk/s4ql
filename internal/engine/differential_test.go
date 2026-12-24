@@ -1284,7 +1284,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
 	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
-	p.exprs = q.Profile() == stmttest.ValuesExprs
+	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1445,6 +1445,8 @@ type pair struct {
 	countDistinct bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
+	// windows is set for a sequence of [stmttest.Windows], for [pair.checkWindowModel].
+	windows bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1591,6 +1593,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "distinct: "
 	case p.countDistinct:
 		return "countdistinct: "
+	case p.windows:
+		return "windows: "
 	case p.exprs:
 		return "values: "
 	case !c.At.IsZero():
@@ -1639,6 +1643,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	}
 	if s, err := stmt.Check(src); err == nil && p.countDistinct && countsDistinct(s) {
 		return p.checkCountDistinctModel(c, s.(*stmt.Select))
+	}
+	if s, err := stmt.Check(src); err == nil && p.windows && hasWindow(s) {
+		return p.checkWindowModel(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && distincts(s) {
 		if p.distinct {
@@ -5018,7 +5025,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.ValuesExprs:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
-	case stmttest.Distinct, stmttest.CountDistinct:
+	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
 		n *= 2
 	case stmttest.Time:
