@@ -58,6 +58,11 @@ func (c distinctColumn) varies() bool { return c.side >= 0 || c.expression.PerRo
 // PlanDistinct models the SELECT DISTINCT q of the table outer, joined with inner unless it is nil, as
 // [PlanJoin] models a join. An error is a statement that it does not model, or one of query.
 func PlanDistinct(q *stmt.Select, args []any, outer JoinTable, inner *JoinTable, forced *Access, query JoinQuery) (*DistinctModel, error) {
+	if inner == nil {
+		q = Named(q, outer.Columns, nil)
+	} else {
+		q = Named(q, outer.Columns, inner.Columns)
+	}
 	plain := *q
 	plain.Distinct, plain.OrderBy, plain.Limit = false, nil, stmt.Term{}
 	joined := inner != nil
@@ -151,7 +156,10 @@ func (d *DistinctModel) result() error {
 			return err
 		}
 	}
+	// starts are the places in d.columns of the result columns.
+	var starts []int
 	for _, r := range d.q.Results {
+		starts = append(starts, len(d.columns))
 		switch {
 		case r.Star:
 			star(r.StarTable)
@@ -174,6 +182,9 @@ func (d *DistinctModel) result() error {
 	}
 	for _, o := range d.q.OrderBy {
 		at := o.Result - 1
+		if at >= 0 && starts != nil {
+			at = starts[at]
+		}
 		if at < 0 && !o.Expression.Present() {
 			side, position, err := m.resolve(o.Name)
 			if err != nil {

@@ -264,6 +264,12 @@ func TestGroupByName(t *testing.T) {
 			"select k from a where k = (select sum(g) from b group by 1) order by no", "select k from a where k = (select sum(g) as n from b group by n) order by no",
 			"select k from a where k = (select sum(g) + sum(h) from b group by 1) order by no",
 			"select k from a where k = (select * from one order by m, 1 limit 1) and no = 1", "select k from a where k = (select distinct * from one order by m, 1 limit 1) order by no",
+			"select 1 as n from a where k = (select sum(n) from b group by 1) order by no", "select 1 as n from a where k = (select sum(n) as q from b group by q) order by no",
+			"select g as n from a where k = (select sum(n) from b group by 1) order by no", "select 1 as n from a where k = (select sum(n + g) from b group by 1) order by no",
+			"select k from a where k = (select sum(h) as n from b group by n + 1) order by no", "delete from a where k = (select sum(h) as n from b group by n + 1) and no = 1",
+			"select count(*) as n from a where k = (select max(h) from b group by n + 1) and no = 1", "select count(*) as n from a where k = (select max(h) from b group by h, n) and no = 1",
+			"select g as n, count(*) from a group by sum(n)", "select k from a where k = (select x as n from b group by max(n)) and no = 1",
+			"select k from a where k = (select x as n from b group by n, max(n)) order by no",
 			"select k from a where g = (select max(h) as z from b group by z)", "select k from a where g = (select max(h) from b group by 1)",
 		)
 	})
@@ -295,7 +301,8 @@ func TestNameRefusals(t *testing.T) {
 				"select g, 1 from a where k = 1", ""},
 			{"select g, min(v) from a where k = 1 group by 1 + 0", "value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application", "1 + 0",
 				"select g, v from a where k = 1", ""},
-			{"select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n, n", "column named twice in GROUP BY; leave out the later one", "n", "select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n", ""},
+			{"select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n, n order by n", "column named twice in GROUP BY; leave out the later one", "n order", "select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n order by n", ""},
+			{"select count(*) from a where k = 1 group by 1 + 0 having g > 1", "value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application", "1 + 0", "select 1 from a where k = 1", ""},
 			{"select 1, count(*) from a group by 1 order by 1 limit 2", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1 order",
 				"select 1, count(*) from a having count(*) > 0", ""},
 			{"select k from a where k = (select count(*) from b group by 1 + 0 order by count(*) limit 1)", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1 + 0",
@@ -328,7 +335,7 @@ func TestNameRefusals(t *testing.T) {
 			{"select k from a order by (k) desc", "parentheses in ORDER BY; leave them out", "(k)", "select k from a order by k desc", ""},
 			{"select k from a where exists (select h from b order by h + 1) order by k", "expression in ORDER BY; leave out the term, which decides nothing in EXISTS", "h + 1",
 				"select k from a where exists (select h from b) order by k", ""},
-			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, or order the rows in the application if the subquery reads a column of the statement", "(select", "select k from a order by k", ""},
+			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement", "(select", "select k from a order by k", ""},
 		} {
 			got := d.i.query(test.src)
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", test.what, strings.LastIndex(test.src, test.at)), got.message, test.src)

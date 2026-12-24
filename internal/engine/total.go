@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -109,7 +110,11 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		return nil
 	}
 	of := columnPositions(t)
-	var aggregateAlias, outerAggregateAlias bool
+	var outerAggregateAlias bool
+	aliases := maps.Clone(list.aliases)
+	if aliases == nil {
+		aliases = map[string]resultAlias{}
+	}
 	for i, e := range a.GroupBy {
 		if err := misplacedGroup(e, i, len(list.results)); err != nil {
 			return err
@@ -125,14 +130,18 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 				if !allowAgg && alias.agg {
 					return misuseAliasedAggregate(alias.name)
 				}
-				aggregateAlias = aggregateAlias || alias.agg
 				if a.Refused == nil {
 					list.refuseAlias(n, "GROUP BY")
 				}
 				return nil
 			}
 			if alias, found := b.subs.lookupOuter(outer, n); found {
-				outerAggregateAlias = outerAggregateAlias || alias.agg
+				// Part of a larger term, SQLite lets it pass here.
+				outerAggregateAlias = outerAggregateAlias || alias.agg && e.Kind == stmt.ExprColumn
+				if alias.name != "" && alias.expressionScope == (expressionScope{}) {
+					// A value has no column of the outer query, so that an aggregate of it is of this one.
+					aliases[n.Fold()] = alias
+				}
 				return nil
 			}
 			return missingScopedColumn(of, outer, n)
@@ -141,7 +150,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 			return err
 		}
 	}
-	if err := failedGroups(a.GroupBy, of, len(list.results)); err != nil {
+	if err := failedGroups(a.GroupBy, of, aliases, len(list.results)); err != nil {
 		return err
 	}
 	if a.Refused != nil {
@@ -209,9 +218,6 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	// grouping term, before returning to the outer name walk.
 	if outerAggregateAlias {
 		return aggregateInGroupBy()
-	}
-	if aggregateAlias {
-		return b.refusedNames()
 	}
 	return nil
 }

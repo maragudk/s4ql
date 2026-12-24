@@ -223,9 +223,10 @@ func misplacedGroup(e stmt.Expression, i, width int) error {
 }
 
 // failedGroups gives SQLite's error for the grouping terms keys that comes after every name of them: for more
-// terms than [maxResultColumns], for the first position after the end of the list of width result
-// columns, or else for an aggregate of the select, whose table has the columns of.
-func failedGroups(keys []stmt.Expression, of map[string]int, width int) error {
+// terms than [maxResultColumns], for the first position after the end of the list of
+// width result columns, or else for an aggregate of the select, whose table has the columns of, and which
+// sees the aliases.
+func failedGroups(keys []stmt.Expression, of map[string]int, aliases map[string]resultAlias, width int) error {
 	if len(keys) > maxResultColumns {
 		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many terms in GROUP BY clause", Offset: -1}
 	}
@@ -234,7 +235,12 @@ func failedGroups(keys []stmt.Expression, of map[string]int, width int) error {
 			return outOfRange(i, "GROUP", width, -1)
 		}
 	}
-	if slices.ContainsFunc(keys, func(e stmt.Expression) bool { return aliasScope(e, of, nil).agg }) {
+	// An aggregate that an alias inside a larger term stands for is none here.
+	var aggregates func(e stmt.Expression) bool
+	aggregates = func(e stmt.Expression) bool {
+		return e.Kind == stmt.ExprAggregate && aliasScope(e, of, aliases).agg || slices.ContainsFunc(e.Operands, aggregates)
+	}
+	if slices.ContainsFunc(keys, aggregates) {
 		return aggregateInGroupBy()
 	}
 	return nil

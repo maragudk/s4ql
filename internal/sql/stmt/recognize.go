@@ -1120,7 +1120,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	var aliases map[int]int
 	if grouped {
 		var depth int
-		aliases, depth = r.groupBy(core.GroupBy, s, results)
+		aliases, depth = r.groupBy(core.GroupBy, s, results, core.Having != nil)
 		height = max(height, depth)
 	}
 	if h := core.Having; h != nil && !exists && (!r.inner.Present() || aggregate) && results != nil {
@@ -1168,8 +1168,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 // groupBy takes deterministic expressions over the input columns, and the position or the alias of a
 // result column of results, whose value a position then is, as the grouping terms of s. It gives the number
 // of the result column of each term that is an alias, by the index of the term, as [aliasedTerms] does,
-// which is checked once the table is known, and the depth of the terms.
-func (r *recognizer) groupBy(g *ast.GroupBy, s *Select, results []ResultColumn) (map[int]int, int) {
+// which is checked once the table is known, and the depth of the terms. having is whether the select has
+// a HAVING.
+func (r *recognizer) groupBy(g *ast.GroupBy, s *Select, results []ResultColumn, having bool) (map[int]int, int) {
 	r.accept(g)
 	r.take(g.Group)
 	r.take(g.By)
@@ -1193,7 +1194,7 @@ func (r *recognizer) groupBy(g *ast.GroupBy, s *Select, results []ResultColumn) 
 			r.reject("position in GROUP BY other than a decimal number; write the number alone")
 		}
 		if isConstant(x) {
-			r.reject(r.groupValueRefusal(results, len(g.Exprs)))
+			r.reject(r.groupValueRefusal(results, len(g.Exprs), having))
 		}
 		e, h := r.sortExpression(x)
 		keys = append(keys, e)
@@ -1202,7 +1203,7 @@ func (r *recognizer) groupBy(g *ast.GroupBy, s *Select, results []ResultColumn) 
 	}
 	aliases := aliasedTerms(g, keys, results)
 	if len(aliases) == 0 && !failsGroups(keys) {
-		r.checkGroupTerms(keys, results, offsets)
+		r.checkGroupTerms(keys, results, offsets, having)
 	}
 	s.GroupBy, s.GroupOffsets, s.GroupResults = keys, offsets, positions
 	return aliases, depth
@@ -1222,6 +1223,19 @@ func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
 		return e, h
 	}
 	return r.expression(x, "expression deeper than SQLite's limit", anywhere)
+}
+
+// writtenAs gives e with each column that one of e and other names with its table, and the other
+// without it, as other writes it. The name without a table is no other column's, since SQLite finds one alone.
+func writtenAs(e, other Expression) Expression {
+	if a, b := e.Column, other.Column; (a.Qualifier == "") != (b.Qualifier == "") && asciiLower(a.Value) == asciiLower(b.Value) {
+		e.Column = b
+	}
+	e.Operands = slices.Clone(e.Operands)
+	for i := range min(len(e.Operands), len(other.Operands)) {
+		e.Operands[i] = writtenAs(e.Operands[i], other.Operands[i])
+	}
+	return e
 }
 
 func (r *recognizer) matchGroup(keys []Expression, e Expression) int {
@@ -1337,7 +1351,7 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 		if e.Kind == ExprAggregate {
 			// SQLite analyzes the select list, ORDER BY, then HAVING.
 			// Only a new min or max can change which row it retains.
-			if len(s.GroupBy) > 0 && (e.Aggregate == AggMin || e.Aggregate == AggMax) && r.matchGroup(extrema, *e) == 0 {
+			if len(s.GroupBy) > 0 && (e.Aggregate == AggMin || e.Aggregate == AggMax) && !slices.ContainsFunc(extrema, func(x Expression) bool { return r.matchGroup([]Expression{x}, writtenAs(*e, x)) > 0 }) {
 				extrema = append(extrema, *e)
 				s.GroupExtremum = *e
 			}
@@ -1661,7 +1675,7 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 		case *ast.ColumnRef:
 			r.reject("parentheses in ORDER BY; leave them out")
 		case *ast.Subquery, *ast.Exists:
-			r.reject("subquery in ORDER BY; leave out the term, or order the rows in the application if the subquery reads a column of the statement")
+			r.reject("subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement")
 		}
 		if advice == listedAdvice && namesAlias(s.Results, o.X) {
 			advice = "add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias"

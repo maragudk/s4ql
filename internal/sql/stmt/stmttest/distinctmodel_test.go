@@ -46,6 +46,7 @@ func TestDistinctModel_Outcome(t *testing.T) {
 		{name: "should stop a delivered order at the LIMIT", src: "select distinct g from a order by g limit 2", rows: "null 1", compared: 3, kept: 2},
 		{name: "should sort what no key delivers", src: "select distinct h from a", rows: "-1 0 1 2 3", compared: 6, kept: 5},
 		{name: "should turn the columns that tie alone", src: "select distinct g, h > 0 as n from a order by n", drawn: true, rows: "7,0 null,0 7,1 1,1 null,1", compared: 6, kept: 5},
+		{name: "should order by an alias after a *", src: "select distinct b.*, 0 - a.h as n from a join b on b.k = a.g order by n, 1", rows: "1,1,0,-3 1,1,0,-1", compared: 2, kept: 2},
 		{name: "should compare every row before the LIMIT of a sort", src: "select distinct h from a order by h desc limit 2", rows: "3 2", compared: 6, kept: 5},
 		{name: "should take the zeros of both signs as equal", src: "select distinct h * 0.0 from a", rows: "0", compared: 6, kept: 1},
 		{name: "should give the rows before an error of a delivered order", src: "select distinct k, 6 / h from a", rows: "1,6", err: stmttest.JoinDivision, compared: 1, kept: 1},

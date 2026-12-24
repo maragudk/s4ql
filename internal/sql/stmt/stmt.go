@@ -292,7 +292,7 @@ func (e Expression) nodes() int {
 	return n
 }
 
-// maxColumns of a table in SQLite, SQLITE_MAX_COLUMN, which the binding in internal/sqlite keeps at
+// maxColumns of a table, and most terms of GROUP BY, in SQLite, SQLITE_MAX_COLUMN, which the binding in internal/sqlite keeps at
 // its default.
 const maxColumns = 2000
 

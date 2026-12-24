@@ -111,7 +111,7 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 			want.columns, want.rows = "", nil
 		}
 		switch {
-		case a.err == evaluationError && a.eval != nil && a.eval.Span.Start < q.GroupBy[0].Span.Start && a.eval.Span.Start > q.Table.Offset:
+		case a.err == evaluationError && a.eval != nil && a.eval.Span.Start < q.GroupOffsets[0] && a.eval.Span.Start > q.Table.Offset:
 			return p.justifyListed(&stmt.Select{Table: q.Table, Where: q.Where}, args, a.eval)
 		case a.err == evaluationError || a.err == tooBig || a.err == "1/1: integer overflow":
 			// The rows that reach the groups decide these errors, which the plan does not know here.
@@ -121,7 +121,7 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 			return "grouped query reported no access"
 		}
 		ordered := map[int]bool{}
-		for _, o := range q.OrderBy {
+		for _, o := range p.o.named(t, q).OrderBy {
 			ordered[o.Group] = o.Group > 0
 		}
 		delete(ordered, 0)

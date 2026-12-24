@@ -5971,6 +5971,9 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x join ts y on nope is null and y.k = x.k where s is null and (gone is null and k = 1)",
 		"select k from ts where k = (select max(k) as s from ts group by s order by 1 desc limit 1)",
 		"select x.s as n, count(*) from ts x join ts y on y.k = x.k group by n, 1 order by n",
+		"select k * 0.0, k * 0.0 as n, max(k), count(*) as c from ts group by 1 order by c, n",
+		"select exists (select * from ts order by k, 1) as e, max(k) from ts group by (k + 1), 9, e",
+		"select k from ts where k = (select max(k) as n from ts group by n, max(n)) and gone = 1",
 	} {
 		// The models of joins and of DISTINCT judge rows, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct"))

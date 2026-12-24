@@ -3126,6 +3126,9 @@ func TestEngine_groupExpressionExtremum(t *testing.T) {
 		"select v*0.0,v*0.0,max(k) from t group by 1 order by max(k), 2",
 		"select v*0.0,max(k) from t group by v*0.0 order by max(k),v*0.0",
 		"select (v*0.0)*2,max(null) from t group by v*0.0",
+		"select v*0.0,v*0.0,min(k),max(k),min(t.k) from t group by v*0.0",
+		"select v*0.0,v*0.0,min(t.k),max(k) from t group by 1 having min(k)>0",
+		"select x.v*0.0,x.v*0.0,min(y.v),max(x.k),min(y.v),count(*) from t x join t y on y.k=x.k group by x.v*0.0",
 	} {
 		d.run(q).ok()
 	}

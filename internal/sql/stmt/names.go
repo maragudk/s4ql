@@ -92,7 +92,7 @@ func (s *Select) ResolveGroups(columns func(Name) int) (resolved *Select, err er
 	}
 	c.GroupBy = keys
 	if !ambiguous && !failsGroups(keys) {
-		a.r.checkGroupTerms(keys, c.Results, c.GroupOffsets)
+		a.r.checkGroupTerms(keys, c.Results, c.GroupOffsets, c.Having != nil)
 		a.r.checkGroups(&c, a.groupsCheck)
 	}
 	return &c, nil
@@ -274,16 +274,16 @@ func groupPosition(p, at int, results []ResultColumn) Expression {
 }
 
 // checkGroupTerms refuses the first of the grouping terms keys, at the offsets, that [recognizer.checkGroupTerm]
-// refuses.
-func (r *recognizer) checkGroupTerms(keys []Expression, results []ResultColumn, offsets []int) {
+// refuses, where having is whether the select has a HAVING.
+func (r *recognizer) checkGroupTerms(keys []Expression, results []ResultColumn, offsets []int, having bool) {
 	for i, e := range keys {
-		r.checkGroupTerm(e, keys[:i], results, len(keys), offsets[i])
+		r.checkGroupTerm(e, keys[:i], results, len(keys), offsets[i], having)
 	}
 }
 
 // checkGroupTerm refuses the grouping term e, at the offset at, after the terms keys and out of terms, with the
 // select list results.
-func (r *recognizer) checkGroupTerm(e Expression, keys []Expression, results []ResultColumn, terms, at int) {
+func (r *recognizer) checkGroupTerm(e Expression, keys []Expression, results []ResultColumn, terms, at int, having bool) {
 	refuse := func(what string) {
 		panic(stop{&NotSupportedError{What: what, Offset: at}})
 	}
@@ -291,7 +291,7 @@ func (r *recognizer) checkGroupTerm(e Expression, keys []Expression, results []R
 	case e.Random():
 		refuse("randomblob in GROUP BY; group the rows in the application")
 	case !e.HasColumn():
-		refuse(r.groupValueRefusal(results, terms))
+		refuse(r.groupValueRefusal(results, terms, having))
 	case r.matchGroup(keys, e) > 0:
 		refuse("column named twice in GROUP BY; leave out the later one")
 	}
@@ -299,7 +299,7 @@ func (r *recognizer) checkGroupTerm(e Expression, keys []Expression, results []R
 
 // groupValueRefusal of a grouping term that is one value for every row, out of terms. Alone it makes one group
 // of all rows, and none of no rows, unlike an aggregate without GROUP BY.
-func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int) string {
+func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int, having bool) string {
 	const (
 		what = "value in GROUP BY; "
 		one  = "leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING"
@@ -307,8 +307,8 @@ func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int) string
 	switch {
 	case terms > 1:
 		return what + "leave out the term, which groups nothing"
-	case slices.ContainsFunc(results, func(rc ResultColumn) bool { _, refusal := forbiddenBesideAggregate(rc, 0); return refusal != "" }):
-		// A min or a max of any clause decides which row SQLite takes the column from.
+	case having, slices.ContainsFunc(results, func(rc ResultColumn) bool { _, refusal := forbiddenBesideAggregate(rc, 0); return refusal != "" }):
+		// A min or a max of any clause decides which row SQLite takes a column from, also one of HAVING.
 		return what + "read the rows of the group in a statement of their own, and compute it in the application"
 	case hasAggregate(results):
 		return what + one
@@ -321,7 +321,7 @@ func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int) string
 // failsGroups reports whether SQLite gives an error for the grouping terms keys whatever the table holds: for
 // too many of them, a position that no result column has, or an aggregate.
 func failsGroups(keys []Expression) bool {
-	return len(keys) > 2000 || slices.ContainsFunc(keys, func(e Expression) bool { return e.Kind == ExprValue || e.HasAggregate() })
+	return len(keys) > maxColumns || slices.ContainsFunc(keys, func(e Expression) bool { return e.Kind == ExprValue || e.HasAggregate() })
 }
 
 // checkGroups matches the ORDER BY and the select list of s with its grouping terms, and refuses what

@@ -1416,7 +1416,7 @@ func (p *pair) modelled(c stmttest.Call, s *stmt.Select) bool {
 	if want := p.o.run(p.t, c.Src, args...); want.err != "" && p.last.err == want.err {
 		return false
 	}
-	_, err := stmttest.PlanJoin(s, args, p.o.joinTable(p.t, s.Table), p.o.joinTable(p.t, s.Join.Table), nil, p.o.joinRows(p.t))
+	_, err := stmttest.PlanJoin(p.o.named(p.t, s), args, p.o.joinTable(p.t, s.Table), p.o.joinTable(p.t, s.Join.Table), nil, p.o.joinRows(p.t))
 	return err == nil
 }
 

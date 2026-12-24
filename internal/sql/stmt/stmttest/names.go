@@ -10,8 +10,8 @@ import (
 )
 
 // What a name or a position in ORDER BY and GROUP BY stands for depends on the tables of a select where
-// the select list has a * or GROUP BY names an alias. The functions here say it by SQLite's rules, and take
-// from package stmt the result columns of the positions before a * alone.
+// the select list has a * or GROUP BY names an alias. The functions here say it by SQLite's rules. What the
+// text alone tells, a name or a position in ORDER BY before or without a *, is as package stmt says.
 
 // resultName is a column of the rows of a select: its name, folded, if it has an alias or a * gives it,
 // and either the column of the * or the number, from 1, of its result column.
@@ -120,9 +120,9 @@ func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
 			default:
 				value = stmt.Expression{Kind: stmt.ExprColumn, Column: o.Name}
 			}
-			value = located(q, value, outer, inner)
 			named.OrderBy[i].Group = 1 + slices.IndexFunc(named.GroupBy, func(e stmt.Expression) bool {
-				return value.Equal(located(q, e, outer, inner))
+				// s4ql compares the names inside an expression as they are written.
+				return value.Equal(e) || value.Kind == stmt.ExprColumn && located(q, value, outer, inner).Equal(located(q, e, outer, inner))
 			})
 		}
 	}
@@ -317,7 +317,7 @@ func aliasedGroupRefusal(q *stmt.Select, name stmt.Name) []string {
 		return nil
 	case len(q.GroupBy) > 1:
 		what += "leave out the term, which groups nothing"
-	case slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool {
+	case q.Having != nil, slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool {
 		return r.Star || r.Column.Raw != "" || single(r.Value.Expression)
 	}):
 		what += "read the rows of the group in a statement of their own, and compute it in the application"
