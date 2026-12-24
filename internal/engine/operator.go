@@ -2414,6 +2414,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan).table, list)
 				b.order.distinct.limited = l != nil
 				b.order.distinct.unkeyed = b.level != nil && b.level.unkeyed != nil
+				b.order.distinct.union = b.level.compound()
 				b.order.distinct.scalar, b.order.distinct.set = b.first != nil, b.first != nil
 			}
 			b.subs.outerAliases(list.aliases)
@@ -2644,7 +2645,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
-	if s.streams && !b.order.grouped {
+	if b.level.compound() {
+		if err := b.level.oneTypeOfArms(d, o); err != nil {
+			return nil, err
+		}
+	} else if s.streams && !b.order.grouped {
 		if err := oneType(s.table, b.list, d, o); err != nil {
 			return nil, err
 		}

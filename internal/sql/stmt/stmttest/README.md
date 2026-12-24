@@ -15,7 +15,7 @@ A sequence is a function of its seed alone. `NewSequence(seed)` takes nothing el
 
 The seed names the profile of the sequence. A `Profile` gives a weight to each kind of statement, and odds to each area of the generator. An area whose odds are 0 is off.
 
-- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slots 34 to 37 are reserved.
+- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slots 34 to 39 are reserved.
 - **`ProfileOf(seed)` gives the profile at the slot `seed % Slots`.** `Slots` is 32. A slot that no profile has gives `Mixed`.
 - **`Profile.Seed(k)` gives seed number `k` of a profile, from 0.** It is `k*Slots` plus the slot of the profile. A slot from 32 to 63 has no such seed. Its seeds are the same numbers from 2^62 on, less 32: `k*Slots + slot - Slots + 1<<62`. So the seeds of the slots below 32 stay what they are, and none of their counts moves.
 
@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, and `keys` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, and `keys` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, and `keys` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, and `like` write an OR, only `like` writes a LIKE, only `cte` generates a CTE or a subquery in FROM, only `valuesexprs` writes an expression in VALUES that runs, and only `insubquery` writes IN of a subquery that runs.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, and `union` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, and `union` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, and `keys` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, and `union` write an OR, only `like` and `union` write a LIKE, only `cte` and `union` generate a CTE or a subquery in FROM, only `union` generates a compound that runs, only `valuesexprs` writes an expression in VALUES that runs, and only `insubquery` writes IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -61,9 +61,10 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 29 | `valuesexprs` | [Expressions in VALUES](#expressions-in-values), of one row and of several, on two tables of its own with indexes and with defaults that are expressions: arithmetic, text, the current time, and `randomblob`, with parameters, NULL, and errors in every place, with RETURNING and both actions of ON CONFLICT, in and out of transactions. Also names that SQLite does not find, and the forms that s4ql refuses with advice, most of them followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `valuesexprs` |
 | 32 | `insubquery` | [IN of a subquery](#in-of-a-subquery), IN and NOT IN, in WHERE, ON, and HAVING, alone and inside an OR, on the tables of `joins`: selects of one table, groups, joins, updates, and deletes. Its subqueries give no value, NULL alone, NULL beside values, and values that repeat, and some fail. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `sets` |
 | 33 | `keys` | [Primary keys of several columns](#keys-of-several-columns), of two and three columns in another order than those of the table, on two tables of its own beside one with a key of one column. Inserts, upserts, updates of the key, and deletes by it, and queries and joins by the whole key, a part of it, and a range after such a part. Also nine refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `keys` |
-
-No profile has the slots 34 to 37, which are kept for branches to come.
 | 31 | `like` | [LIKE](#like) and NOT LIKE, with ESCAPE and without, in WHERE, ON, HAVING, GROUP BY, the select list, and subqueries, on two tables of its own: selects of one table, groups, joins, updates, and deletes. The operands are columns of every type, literals, arguments, and computed texts. The texts differ in the case of ASCII and of other letters and hold wildcards, and an escape fails before and after a condition that guards it. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `likes` |
+| 40 | `union` | [UNION ALL and UNION](#compounds) between two to four selects of two tables of its own, with NULL and with rows that repeat within an arm and across arms. An arm is plain or has DISTINCT, GROUP BY, or an aggregate, and reads a table, a join, a body, or nothing. The compound is the statement, a CTE, or a subquery in FROM under a select of any form, with and without ORDER BY and LIMIT. Also errors of an arm behind the rows of another, the errors that SQLite gives for the columns and the ORDER BY, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `union` |
+
+No profile has the slots 34 to 39, which are kept for branches to come.
 
 ### The fields of a profile
 
@@ -114,6 +115,7 @@ No profile has the slots 34 to 37, which are kept for branches to come.
 | `CountDistinct` | With `true`, every call of the sequence comes from `countDistinctSequence`, as [count(distinct x)](#countdistinct-x) says, and the sequence draws from the area `countdistinct` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the same reason as in `joins`. |
 | `Time` | With `true`, every call of the sequence comes from `timeSequence`, as [The current time](#the-current-time) says, and the sequence draws from the area `time` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `CTE` | With `true`, every call of the sequence comes from `cteSequence`, as [A CTE or a subquery in FROM](#a-cte-or-a-subquery-in-from) says, and the sequence draws from the area `cte` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
+| `Union` | With `true`, every call of the sequence comes from `unionSequence`, as [Compounds](#compounds) says, and the sequence draws from the area `union` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Rows` | One insert in `Rows` has several rows, as [Inserts of several rows](#inserts-of-several-rows) says, and one call in `16*Rows` is a text of `InsertRefused`, which the statement pass refuses. The area `rows` is off with 0, as it is in every profile but `inserts`, `mixed` among them. |
 | `Ors` | With `true`, every call of the sequence comes from `orSequence`, as [OR](#or) says, and the sequence draws from the area `ors` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 | `ReturningExprs` | With `true`, every call of the sequence comes from `returningSequence`, as [Expressions in RETURNING](#expressions-in-returning) says, and the sequence draws from the area `returningexprs` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
@@ -355,7 +357,7 @@ A sequence of `cte` does not go through the `Generator` either. `cteSequence` in
 - **Levels.** Each select of a chain (`cteDraw.level`) is plain in 9 draws of 16, has GROUP BY in four, DISTINCT in two, and an aggregate alone in one. It has conditions, expressions, and values of its own, some of which fail. A LIMIT comes only with a total order. A select around a body with a LIMIT has no ORDER BY of its own in half of the draws, so that the order of the body shows.
 - **Forms of other profiles.** One condition in five is an OR of two or three sides (`cteLevel.condition`), one expression in four is a CASE, `coalesce`, `nullif`, or `iif` (`cteLevel.choice`), and half of the `count` of a column has DISTINCT.
 - **A division behind a condition.** One body in three that has the column `h` leaves out the rows where it is 0, and most selects around it then divide by it, so that the order of the two conditions shows.
-- **Refusals.** `cteSequence.refused` has twelve kinds, with `Refusal` and `Advice`: a LIMIT under an order that can tie, with the key shown, not shown, and of groups; an ORDER BY without LIMIT in a body; RECURSIVE; a hint of MATERIALIZED; a body in an inner join, in a left join, and with groups in a join; a CTE that nothing reads; a compound; and a CTE in a subquery. The call that the advice leads to comes next, with `Follows`, but for the compound.
+- **Refusals.** `cteSequence.refused` has twelve kinds, with `Refusal` and `Advice`: a LIMIT under an order that can tie, with the key shown, not shown, and of groups; an ORDER BY without LIMIT in a body; RECURSIVE; a hint of MATERIALIZED; a body in an inner join, in a left join, and with groups in a join; a CTE that nothing reads; a compound as the value of a scalar subquery; and a CTE in a subquery. The call that the advice leads to comes next, with `Follows`, but for the compound.
 
 To add a shape, draw it in `cteDraw.level`, and make the model below hold it: in this profile, each check fails on a statement that `PlanBody` does not model.
 
@@ -370,6 +372,38 @@ To add a shape, draw it in `cteDraw.level`, and make the model below hold it: in
 - **It does not hold** a blob in the rows of a body, EXISTS in a select list, two columns of one name, and the engine's limit of 1,000 terms for a merged expression.
 
 `judgeBody` in `internal/engine/body_test.go` calls the model for the three tests of the engine, and also compares the rows with those that SQLite gives for the text, as a multiset. The driver check calls it in `pair.joinOutcome`. To change a rule, change the model and add a case to `bodymodel_test.go`. `BodyModel.kinds` counts what a statement reached.
+
+### Compounds
+
+A sequence of `union` does not go through the `Generator` either. `unionSequence` in `unions.go` writes each call as text.
+
+- **Tables.** `notes` and `tags`, each with the integers `k`, its primary key, `g`, and `h`, which takes no NULL, and the text `s`. The setup inserts 4 to 7 notes and 3 to 6 tags. The columns hold few values and NULL, so that a row is there twice in one arm and in two. An `h` is 0 one time in nine, so that a division by it fails now and then. Each table has an index on `g`, and two times in three `notes` has one on `h`.
+- **Calls.** After the setup, one call in 24 is the setup again in one text, two are writes, two are refusals, one is a compound that SQLite refuses (`unionSequence.failed`), and two have a last arm that can divide by zero, behind the rows of the others (`unionSequence.divided`). The rest are compounds of `unionDraw.statement`.
+- **Arms.** A compound has two arms in four draws of seven, three in two, and four in one. Half of them have UNION ALL alone. The rest have UNION, a third of these mixed with UNION ALL. Of 20 arms, eight are plain, two have DISTINCT, three GROUP BY, and one is an aggregate. Three read a join of two or three tables, one a body, one no table, and one a compound of its own.
+- **Columns.** The arms have one to three columns of integers, texts, or reals, the same types in each arm. A real is an integer times a real. Joins and DISTINCT have none, since their models hold none.
+- **Bodies.** One statement in four has a CTE that several arms can read. Half of the compounds are a body, under a select with conditions, ORDER BY and LIMIT, DISTINCT, GROUP BY and HAVING, an aggregate, or an expression. The others are the statement, with an ORDER BY by position or by name in some, and a LIMIT in some of these.
+- **Refusals.** `unionSequence.refused` has twelve kinds, with `Refusal` and `Advice`, and the call that the advice leads to comes next, with `Follows`:
+  - INTERSECT and EXCEPT, each with its rewrite by groups and with that by IN or NOT IN.
+  - A LIMIT without an ORDER BY, and one under an ORDER BY that can tie.
+  - Several types in a column under UNION, under ORDER BY, and in a body.
+  - An ORDER BY without LIMIT in a body, a compound in EXISTS, and VALUES as an arm.
+
+  The engine gives the refusals of LIMIT and of types, since they need the tables. The statement pass takes those texts, so their calls are `Supported`.
+
+`TestSequence_unions` checks that the sequences hold compounds as a statement, as a CTE, and as a subquery, 500 times each at least, and that every kind of refusal and its rewrite comes. To add a form of arm, draw it in `unionDraw`, and make the model below hold it: in this profile, each check fails on a statement that `PlanCompound` does not model.
+
+### The model of a compound
+
+`CompoundModel` in `compoundmodel.go` is the oracle of UNION ALL and UNION, for the same four checks as the [model of a body](#the-model-of-a-body). SQLite never sees the compound, so it can move no condition into an arm and no error out of one.
+
+- **Each arm runs alone in SQLite,** as `BodyModel` writes a select, once for each set of directions that the engine can draw for it. An arm that several places read runs once (`CompoundModel.made`).
+- **The model puts the rows together in Go:** arm after arm up to the first error, each row once for a UNION, and up to the LIMIT. SQLite sorts the rows for an ORDER BY, and reads them as literals (`CompoundModel.sort`).
+- **A select around the compound** reads literal rows, as one around a streamed body does.
+- **The result is a set of outcomes,** one for each choice of directions that gives another, 400 at most. The engine's answer must be one of them. The event names no direction of an arm, so the model does not ask for one.
+- **`CompoundModel.Judge` compares the refusal, the error, the rows in their order, the rows before an error, and the event:** the arms, their tables, the rows that each gave, and the rows that a UNION compared. It names a difference as `a compound select with rows too many`, and the symptoms of the planted bugs are these names.
+- **It does not hold** the access of the arms, which the tests of `compound_test.go` in `internal/engine` pin.
+
+`judgeCompound` in `internal/engine/compound_test.go` calls the model for the three tests of the engine, and also compares the rows with those that SQLite gives for the text. The driver check calls it in `pair.joinOutcome`. To change a rule, change the model and add a case to `compoundmodel_test.go`. `CompoundModel.kinds` counts what a statement reached.
 
 ### OR
 
@@ -546,7 +580,7 @@ The same four tests use it. `HasLike`, `HasFilter`, and `FilterWord` are the hel
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, and `Keys` set their own, 28, 29, 30, 31, 32, and 33, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. `Slots` is more than the number of profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
+A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, and `Union` set their own, 28, 29, 30, 31, 32, 33, and 40, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 
@@ -604,6 +638,7 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `countdistinct` | Every call of a profile of [count(distinct x)](#countdistinct-x): the rows and the indexes of its two tables, and each select, write, and refusal. |
 | `time` | Every call of a profile of [the current time](#the-current-time): its time, the defaults and the indexes of its two tables, and each statement and refusal. |
 | `cte` | Every call of a profile of [a CTE or a subquery in FROM](#a-cte-or-a-subquery-in-from): the rows and the indexes of its two tables, and each select, write, and refusal. |
+| `union` | Every call of the profile of [compounds](#compounds): the rows and the indexes of its two tables, and each select, write, and refusal. |
 | `rows` | Whether an insert has several rows, and the rows after the first with their faults. Also the texts of `InsertRefused`. |
 | `ors` | Every call of the profile of [OR](#or), its two tables and the writes to them included. |
 | `returningexprs` | Every call of the profile of [expressions in RETURNING](#expressions-in-returning): its time, its two tables, and each statement and refusal. |
@@ -809,8 +844,8 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `keys` has slot 33. `insubquery` has slot 32, the first of the later seeds. Slots 34 to 37 are reserved. No seed of another profile changes.
-   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `cte`, `valuesexprs`, `returningexprs`, `insubquery`, `like`, and `keys` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
+   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `keys` has slot 33. `insubquery` has slot 32, the first of the later seeds, and `union` has slot 40. Slots 34 to 39 are reserved. No seed of another profile changes.
+   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `cte`, `valuesexprs`, `returningexprs`, `insubquery`, `like`, `keys`, and `union` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.

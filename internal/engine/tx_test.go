@@ -519,7 +519,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Distinct, stmttest.CountDistinct:
 			// Include each error.
 			times = 4
-		case stmttest.CTE:
+		case stmttest.CTE, stmttest.Union:
 			// Include each form of a body, and each error over one.
 			times = 8
 		case stmttest.ValuesExprs:

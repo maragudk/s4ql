@@ -91,6 +91,7 @@ var allowed = map[string]bool{
 	"CTE": true, "CTE.Name": true, "CTE.Columns": true, "CTE.As": true, "CTE.LParen": true, "CTE.Select": true, "CTE.RParen": true,
 	"ColumnNames": true, "ColumnNames.LParen": true, "ColumnNames.Columns": true, "ColumnNames.Commas": true, "ColumnNames.RParen": true,
 	"ColumnName": true, "ColumnName.Name": true,
+	"Select.Compounds": true, "Compound": true, "Compound.Op": true, "Compound.All": true, "Compound.Core": true,
 	"SubquerySource": true, "SubquerySource.LParen": true, "SubquerySource.Select": true, "SubquerySource.RParen": true,
 
 	"Paren": true, "Paren.LParen": true, "Paren.X": true, "Paren.RParen": true,

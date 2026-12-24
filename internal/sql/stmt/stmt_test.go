@@ -582,6 +582,21 @@ func canonical(s stmt.Statement) string {
 	case *stmt.Insert:
 		return insertText(s, canonicalExpression)
 	case *stmt.Select:
+		if s.Compound {
+			// An arm has no WITH of its own, so one that reads a common table expression is in parentheses.
+			arm := func(s *stmt.Select) string {
+				text := canonical(s)
+				if strings.HasPrefix(text, "with ") {
+					text = "select * from (" + text + ")"
+				}
+				return text
+			}
+			text := arm(s.Body.Select)
+			for _, a := range s.Body.Arms {
+				text += " " + strings.ToLower(a.Operator()) + " " + arm(a.Select)
+			}
+			return text + canonicalOrder(s)
+		}
 		list := "*"
 		if s.Columns != nil {
 			list = quoteNames(s.Columns)

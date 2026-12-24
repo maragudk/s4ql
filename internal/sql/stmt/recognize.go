@@ -72,8 +72,10 @@ type reading struct {
 	// qualified reports whether the select has a FROM, so that a name can have that of a table before
 	// it, and hasQualifier whether one has.
 	qualified, hasQualifier bool
-	// bodyEnd is the closing parenthesis of the body, or the absent token in the statement itself.
+	// bodyEnd is the closing parenthesis of the body, or the absent token in the statement itself. In an
+	// arm of a compound it is the token after the arm, and arm reports whether the select is one.
 	bodyEnd ast.Token
+	arm     bool
 	// subqueries of the statement that the recognizer has read so far, of EXISTS in its select list
 	// and of its WHERE, in the order of the text, and the height of the select of each, as
 	// [recognizer.selectOf] gives it.
@@ -1292,6 +1294,9 @@ func unaryName(op ast.Token) string {
 // [recognizer.withoutFrom] reads it.
 func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 	r.accept(c)
+	if s := r.failedCompound(c.Select); s != nil {
+		return s
+	}
 	r.resolveBodies(c.Select)
 	s := r.statementSelect(c.Select)
 	if r.withError != nil {
@@ -1303,12 +1308,9 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 		}
 		return s
 	}
-	n := 0
-	for b := s.Body; b != nil; b = b.Select.Body {
+	if s.bodiesDeep() > 100 {
 		// SQLite fails for about 1,000 of them.
-		if n++; n > 100 {
-			panic(stop{&NotSupportedError{What: "more than 100 CTEs and subqueries in FROM, each read by the next", Offset: r.tokens[0].Offset}})
-		}
+		panic(stop{&NotSupportedError{What: "more than 100 CTEs and subqueries in FROM, each read by the next", Offset: r.tokens[0].Offset}})
 	}
 	s.Unread = r.unreadParameters
 	return s
@@ -1326,8 +1328,11 @@ func (r *recognizer) statementSelect(sel *ast.Select) *Select {
 	if v, ok := sel.First.(*ast.Values); ok && r.isNext(v.Values) {
 		r.reject("VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row")
 	}
+	defer func() { r.scope = outer }()
+	if len(sel.Compounds) > 0 {
+		return r.compound(sel)
+	}
 	s, _ := r.selectOf(sel)
-	r.scope = outer
 	return s
 }
 
@@ -1813,6 +1818,7 @@ func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int)
 	r.inner, r.exists, r.inResult = e.RParen, true, false
 	s, height := r.selectOf(e.Select)
 	r.inner, r.inResult = ast.Token{}, inResult
+	r.rejectCompound(e.Select, true)
 	if height+1 > maxDepth && r.isNext(e.RParen) {
 		// SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses.
 		r.reject(deep)
@@ -1839,6 +1845,7 @@ func (r *recognizer) subquery(sq *ast.Subquery) (Term, int) {
 	r.inner = sq.RParen
 	s, height := r.selectOf(sq.Select)
 	r.inner = ast.Token{}
+	r.rejectCompound(sq.Select, false)
 	if height+1 > maxDepth && r.isNext(sq.RParen) {
 		// SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses.
 		r.reject("WHERE deeper than SQLite's limit")
@@ -3361,6 +3368,9 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	case "strftime":
 		f, argument = FuncStrftime, inLower
 	case "randomblob":
+		if r.arm {
+			r.reject("randomblob in a compound SELECT; call it in a SELECT that reads the rows, as in SELECT a, randomblob(16) FROM (SELECT a FROM ... UNION ALL SELECT a FROM ...)")
+		}
 		if r.bodyEnd.Present() {
 			r.reject("randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows")
 		}

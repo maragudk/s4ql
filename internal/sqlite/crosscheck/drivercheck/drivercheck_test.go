@@ -1741,8 +1741,10 @@ type pair struct {
 	distinct bool
 	// countDistinct is whether the pair runs a sequence of the profile of count(distinct x).
 	countDistinct bool
-	// body is whether it is one of the profile of common table expressions.
+	// body is whether it is one of the profile of common table expressions or of UNION.
 	body bool
+	// union is whether it is one of the profile of UNION, whose selects have a body too.
+	union bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
@@ -8019,10 +8021,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct, p.body, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE, q.Profile().AdviceKind()
+			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
 		}
 		_, failure := p.stepRuns(src, c, supported, runs)
-		p.supports, p.join, p.distinct, p.body = nil, stmttest.Call{}, false, false
+		p.supports, p.join, p.distinct, p.body, p.union = nil, stmttest.Call{}, false, false, false
 		if failure != "" {
 			fail(failure)
 		}
@@ -8271,7 +8273,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Keys:
 		// Include each advice that is followed.
 		return 150
-	case stmttest.CTE:
+	case stmttest.CTE, stmttest.Union:
 		// Include each error, and each advice that is followed.
 		return 150
 	}

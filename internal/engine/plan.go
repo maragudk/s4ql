@@ -915,22 +915,38 @@ func Format(p Plan) string {
 		b.WriteString("query\n")
 		formatNode(&b, p.Root, 1)
 		formatSubqueries(&b, p.Subqueries)
-		for in := p.Body; in != nil; in = in.Query.Body {
-			b.WriteString(ifClause(in.Merged, "merged ") + ifClause(!in.Merged, "streamed ") + "body")
-			if in.Name.Raw != "" {
-				fmt.Fprint(&b, " ", in.Name.Raw)
-			}
-			if in.Columns != nil {
-				fmt.Fprint(&b, " (", names(in.Columns), ")")
-			}
-			b.WriteString("\n")
-			formatNode(&b, in.Query.Root, 1)
-			formatSubqueries(&b, in.Query.Subqueries)
-		}
+		formatBody(&b, p.Body, "")
 	default:
 		panic(fmt.Sprintf("engine: a plan of type %T", p))
 	}
 	return b.String()
+}
+
+// formatBody writes the body in and those inside it, each arm of a compound with a number after that of the
+// compound that it is in, which is arms.
+func formatBody(b *strings.Builder, in *Body, arms string) {
+	for ; in != nil; in = in.Query.Body {
+		if in.Arms != nil {
+			for i, a := range slices.Concat([]Arm{{Query: in.Query}}, in.Arms) {
+				number := arms + fmt.Sprint(i+1)
+				fmt.Fprint(b, ifClause(i > 0, strings.ToLower(a.Operator)+" "), "arm ", number, "\n")
+				formatNode(b, a.Query.Root, 1)
+				formatSubqueries(b, a.Query.Subqueries)
+				formatBody(b, a.Query.Body, number+".")
+			}
+			return
+		}
+		b.WriteString(ifClause(in.Merged, "merged ") + ifClause(!in.Merged, "streamed ") + "body")
+		if in.Name.Raw != "" {
+			fmt.Fprint(b, " ", in.Name.Raw)
+		}
+		if in.Columns != nil {
+			fmt.Fprint(b, " (", names(in.Columns), ")")
+		}
+		b.WriteString("\n")
+		formatNode(b, in.Query.Root, 1)
+		formatSubqueries(b, in.Query.Subqueries)
+	}
 }
 
 func formatNode(b *strings.Builder, n Node, depth int) {

@@ -1,6 +1,7 @@
 package stmt
 
 import (
+	"fmt"
 	"slices"
 
 	"maragu.dev/s4ql/internal/sql/ast"
@@ -11,7 +12,7 @@ import (
 // Body is the select whose rows the FROM of a [Select] reads in place of those of a table: that of a
 // common table expression of a WITH clause, which [Select.Table] names, or a subquery in FROM, whose
 // [Select.Table] is the zero Name. Both read the same. The select of a body can have a body of its
-// own.
+// own. Two selects of a compound can read one common table expression, and then share its Body.
 type Body struct {
 	// Name of a common table expression, as its WITH writes it, or the zero Name.
 	Name Name
@@ -22,6 +23,9 @@ type Body struct {
 	// Select of the body, whose Subqueries are its own, and whose parameters have their numbers in the
 	// statement.
 	Select *Select
+	// Arms are the other selects of a compound, whose rows come after those of Select, in their order.
+	// Only the body of a select that is a [Select.Compound] has them.
+	Arms []Arm
 }
 
 // withError gives the error that SQLite has for the names of the common table expressions of a
@@ -96,43 +100,59 @@ func unquote(t ast.Token) string {
 
 // resolveBodies of the statement sel before the recognizer reads it: which common table expressions
 // its FROM reads, directly or through others, each with the [Body] that the recognizer fills, and
-// the error of their names.
+// the error of their names. It follows the selects of a compound from the last to the first, as SQLite
+// does.
 func (r *recognizer) resolveBodies(sel *ast.Select) {
 	r.bodies = map[*ast.CTE]*Body{}
 	r.withError = duplicateName(sel)
 	reading := map[*ast.CTE]bool{}
-	for s := (*scope)(nil); sel != nil; {
+	n := 0
+	var follow func(s *scope, sel *ast.Select)
+	follow = func(s *scope, sel *ast.Select) {
 		s = s.inner(sel)
-		core, ok := sel.First.(*ast.SimpleSelect)
-		if !ok || core.From == nil {
-			return
-		}
-		switch source := core.From.Items[0].Source.(type) {
-		case *ast.SubquerySource:
-			sel = source.Select
-		case *ast.TableSource:
-			c, outer := s.find(source.Name)
-			if c == nil {
-				return
+		for i := len(sel.Compounds); i >= 0; i-- {
+			if n++; n > maxSelects {
+				panic(stop{&NotSupportedError{What: fmt.Sprintf("more than %v SELECTs, each CTE counted once for every SELECT that reads it", maxSelects), Offset: r.tokens[0].Offset}})
 			}
-			if reading[c] {
-				if r.withError == nil {
-					r.withError = withError("circular reference: " + unquote(c.Name))
+			core, ok := coreAt(sel, i).(*ast.SimpleSelect)
+			if !ok || core.From == nil {
+				continue
+			}
+			switch source := core.From.Items[0].Source.(type) {
+			case *ast.SubquerySource:
+				follow(s, source.Select)
+			case *ast.TableSource:
+				c, outer := s.find(source.Name)
+				if c == nil {
+					continue
 				}
-				return
+				if reading[c] {
+					if r.withError == nil {
+						r.withError = withError("circular reference: " + unquote(c.Name))
+					}
+					return
+				}
+				if r.bodies[c] == nil {
+					r.bodies[c] = &Body{}
+				}
+				reading[c] = true
+				follow(outer, c.Select)
+				reading[c] = false
 			}
-			reading[c] = true
-			r.bodies[c] = &Body{}
-			s, sel = outer, c.Select
-		default:
-			return
 		}
 	}
+	follow(nil, sel)
 }
 
 // duplicateName of two common table expressions of one WITH in sel, as SQLite reports it while it
 // parses: for the one that it reads first to its end.
 func duplicateName(sel *ast.Select) *sqlerr.Error {
+	err, _ := duplicateNameAt(sel)
+	return err
+}
+
+// duplicateNameAt is [duplicateName] with the offset at which SQLite finds it.
+func duplicateNameAt(sel *ast.Select) (*sqlerr.Error, int) {
 	var first *ast.CTE
 	ast.Walk(sel, func(n ast.Node) bool {
 		if w, ok := n.(*ast.With); ok {
@@ -147,9 +167,9 @@ func duplicateName(sel *ast.Select) *sqlerr.Error {
 		return true
 	})
 	if first == nil {
-		return nil
+		return nil, 0
 	}
-	return withError("duplicate WITH table name: " + unquote(first.Name))
+	return withError("duplicate WITH table name: " + unquote(first.Name)), first.RParen.Offset
 }
 
 // with: WITH and its common table expressions, each a name, an optional list of names, AS, and the
@@ -228,14 +248,11 @@ func (r *recognizer) body(sel *ast.Select, end ast.Token, name string, body *Bod
 	if v, ok := sel.First.(*ast.Values); ok && sel.With == nil && r.isNext(v.Values) {
 		r.reject("VALUES in a CTE or a subquery in FROM; write SELECT with the values of one row, without FROM")
 	}
-	s := r.statementSelect(sel)
-	if len(sel.Compounds) > 0 && r.isNext(sel.Compounds[0].Op) {
-		if name != "" && names(sel, nil, name) {
-			r.reject("CTE that reads itself; read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next")
-		}
-		r.reject("compound SELECT in a CTE or a subquery in FROM; run each SELECT in a statement of its own, and put the rows together in the application")
+	if len(sel.Compounds) > 0 && name != "" && names(sel, nil, name) {
+		panic(stop{&NotSupportedError{Offset: sel.Compounds[0].Op.Offset,
+			What: "CTE that reads itself; read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"}})
 	}
-	body.Select = s
+	body.Select = r.statementSelect(sel)
 	r.reading = outer
 }
 

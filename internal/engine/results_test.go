@@ -539,7 +539,6 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("GROUP BY clause", "group", "select 1 group by 1 order by 1")
 		w.refused("WINDOW clause", "window", "select 1 window w as () order by 1 limit 1")
 		w.refused("ORDER BY without FROM", "order", "select 1 order by 1 limit 1")
-		w.refused("compound SELECT", "union", "select 1 union select 2")
 		w.refused("SELECT without FROM", ")", "select * from t where k = (select k)")
 		w.refused("result column other than a column or *", "1)", "select * from t where k = (select 1)")
 		w.refused("TRUE or FALSE", "true", "select true")

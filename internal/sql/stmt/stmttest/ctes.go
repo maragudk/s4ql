@@ -723,7 +723,7 @@ func (s *cteSequence) refused(r Rand) Call {
 	case 9:
 		return refuse("leave out the CTE that nothing reads", "with x as (select k from owners order by k) select k, "+a+" from items"+where, "part of a CTE that nothing reads; leave out the CTE", "select k, "+a+" from items"+where)
 	case 10:
-		return refuse("run the parts of a compound alone", "select k from (select k from items"+where+" union all select k from owners) as x", "run each SELECT in a statement of its own", "")
+		return refuse("run the parts of a compound alone", "select k from owners where k = (select max(k) from items"+where+" union all select k from owners)", "compound SELECT as a value; run it in a statement of its own first", "")
 	}
 	return refuse("run the subquery alone", "with x as (select k, h from items"+where+") select k from owners where k = (select max(h) from x)", "CTE in a subquery; run the subquery in a statement of its own",
 		"with x as (select k, h from items"+where+") select max(h) from x")

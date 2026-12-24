@@ -6,7 +6,7 @@
 2. `like` and `not like`, with `escape`. 14. Branch `like`.
 3. Correlated subqueries: `exists`, `not exists`, `in`, `not in`, and a scalar in the select list or in `set`. About 12.
 4. Text functions and `cast`: `length` first, then `substr`, `replace`, `trim`, `instr`, and `upper`. About 12.
-5. `union` and `union all`, after [CTEs](cte.md). 11.
+5. `union` and `union all`, after [CTEs](cte.md). 11. Built on 2026-12-24 ([union.md](union.md)).
 6. Window functions, only `row_number` and `count(*) over ()`. 9.
 
 **Stay refused,** each with a message that names the rewrite: `offset` (13; the lead noted that page numbers have no clean rewrite), the JSON functions (11), named parameters, `between`, `not`, `collate nocase`, and the rest of what the research's table marks "refuse with rewrite".

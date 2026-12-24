@@ -175,6 +175,8 @@ type Sequence struct {
 	countDistinct *countDistinctSequence
 	// cte draws every call of a profile of common table expressions, or is nil.
 	cte *cteSequence
+	// union draws every call of a profile of compounds, or is nil.
+	union *unionSequence
 	// times draws every call of a sequence of [Profile.Time], or is nil.
 	times *timeSequence
 	// ors draws every call of a profile of conditions with OR, on the tables of joins, or is nil.
@@ -258,6 +260,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.cte != nil {
 		names = append(names, q.cte.indexes...)
+	}
+	if q.union != nil {
+		names = append(names, q.union.indexes...)
 	}
 	return names
 }
@@ -489,6 +494,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaCTE) {
 		q.cte = newCTESequence(q.entity(areaCTE, "tables"))
+	}
+	if p.on(areaUnion) {
+		q.union = newUnionSequence(q.entity(areaUnion, "tables"))
 	}
 	if p.on(areaTime) {
 		q.times = newTimeSequence(q.entity(areaTime, "tables"))
@@ -2630,6 +2638,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.cte != nil {
 		return len(q.cte.queue)
 	}
+	if q.union != nil {
+		return len(q.union.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2851,6 +2862,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.cte != nil {
 		return q.cte.next(q.stream(areaCTE))
+	}
+	if q.union != nil {
+		return q.union.next(q.stream(areaUnion))
 	}
 	if q.times != nil {
 		return q.times.next(q.stream(areaTime))

@@ -1473,8 +1473,9 @@ type pair struct {
 	countDistinct bool
 	// keys is set for a sequence of [stmttest.Keys], each select of which a model judges.
 	keys bool
-	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel].
-	bodies bool
+	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
+	// for one of [stmttest.Union].
+	bodies, unions bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
 }
@@ -1624,7 +1625,8 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.sets, p.filters = profile == stmttest.InSubquery, filtersOf(profile)
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
-	p.bodies, p.keys = profile == stmttest.CTE, profile == stmttest.Keys
+	p.bodies, p.keys = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Keys
+	p.unions = profile == stmttest.Union
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1634,6 +1636,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "distinct: "
 	case p.countDistinct:
 		return "countdistinct: "
+	case p.unions:
+		return "union: "
 	case p.bodies:
 		return "cte: "
 	case p.returnings:
@@ -5120,8 +5124,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Distinct, stmttest.CountDistinct:
 		// Include each error, and each advice that is followed.
 		n *= 2
-	case stmttest.CTE:
-		// Include each form of a body under each form of select.
+	case stmttest.CTE, stmttest.Union:
+		// Include each form of a body, and of an arm, under each form of select.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:
 		// Include each form in each place, or each error of each statement.
@@ -6043,7 +6047,7 @@ func FuzzSQL_core(f *testing.F) {
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of upserts, of inserts of several rows, of common table
-// expressions, of expressions in VALUES, of strftime, of the current time, of randomblob, and of a
+// expressions, of compounds, of expressions in VALUES, of strftime, of the current time, of randomblob, and of a
 // primary key of several columns. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
@@ -6279,6 +6283,29 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k from (select k from ts union select v1 from t1)",
 		"select hex(n) from (select randomblob(4) as n from ts) as x",
 		"with x as (select k from ts) delete from ts where k in (select k from x)",
+		// Compounds, which the pair judges by [pair.checkBody] too.
+		"select k, s from ts union all select v1, null from t1",
+		"select k from ts union select v1 from t1 order by 1 desc limit 2",
+		"select k as n, s from ts where k > 1 union all select v1 + 1, lower(?) from t1 order by n, 2 limit 3",
+		"select s from ts union select s from ts where k in (select v1 from t1) union all select null",
+		"select k from ts union all select 6 / (k - 2) from ts",
+		"select k from ts union select 6 / (k - 2) from ts",
+		"select n, count(*) from (select k as n from ts union all select v1 from t1) group by n having count(*) > 0 order by n limit 2",
+		"with x as (select k from ts), y as (select k from x union select k + 1 from x) select k from y where k > ? union all select max(k) from y",
+		"select x.k, y.s from ts x left join ts y on y.k = x.k union select v1, null from t1 order by k, y.s",
+		"select k, s from ts union select k from ts",
+		"select k from ts union select nosuch from t1",
+		"select k from ts union all select v1 from t1 order by 2",
+		"select k from ts union all select r from d1",
+		"select k from ts intersect select v1 from t1",
+		"select k from ts except select v1 from t1",
+		"select k from ts order by k union select v1 from t1",
+		"select k from ts union all values (1)",
+		"select k from ts where k = (select k from ts union select 1)",
+		"select k from ts where exists (select k from ts union all select v1 from t1)",
+		"with recursive x(n) as (select 1 union select n + 1 from x where n < 3) select n from x limit 2",
+		"select 0.0 union select -0.0",
+		"select ?1 union all select ?1",
 		"select a.k from ts a join (select k from ts) b on b.k = a.k",
 		// Names with the table or the alias of a select of one table.
 		"select x.k from ts x where x.k = (select k from ts)",
@@ -6311,8 +6338,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select exists (select * from ts order by k, 1) as e, max(k) from ts group by (k + 1), 9, e",
 		"select k from ts where k = (select max(k) as n from ts group by n, max(n)) and gone = 1",
 	} {
-		// The models of joins and of DISTINCT judge rows, which Query alone gives.
-		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct"))
+		// The models of joins, of DISTINCT, and of compounds judge rows, which Query alone gives.
+		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct") && !strings.Contains(src, " union "))
 	}
 	// Expressions in RETURNING, which the pair judges by [pair.checkReturning].
 	for i, src := range []string{
