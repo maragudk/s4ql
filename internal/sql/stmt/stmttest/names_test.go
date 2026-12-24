@@ -117,6 +117,11 @@ func TestNameKinds(t *testing.T) {
 			"select g + 1 as n, count(*) from a group by n":                             "[GROUP BY an alias]",
 			"select s as g, count(*) from a group by g":                                 "[GROUP BY a column before an alias]",
 			"select k from a where k = 1 order by k":                                    "[]",
+			"select a.g, k + 1 from a group by g, k having a.g > 1 order by a.k":        "[the select list a grouping term in another writing for one table HAVING a grouping term in another writing for one table ORDER BY a grouping term in another writing for one table]",
+			"select g, max(a.g) from a group by g order by g":                           "[]",
+			"select (a.g + 1) * 2 from a group by g + 1":                                "[the select list a grouping term in another writing for one table]",
+			"select x.g, y.g from a x join a y on y.k = x.k group by x.g, y.g":          "[]",
+			"select h, count(*) from a join b on b.k = a.k group by b.h":                "[the select list a grouping term in another writing for a join]",
 		} {
 			q, tables := selectOf(t, src)
 			is.Equal(t, want, fmt.Sprint(stmttest.NameKinds(src, q, tables...)), src)

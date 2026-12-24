@@ -21,10 +21,15 @@ func (p *pair) groupPlan(q *stmt.Select, args []any, path engine.Path) (stmttest
 	table, cols := o.columns(t, q.Table.Value)
 	_, ix := o.tableIndexes(t, table, cols)
 	var forced *stmttest.Access
+	at := slices.IndexFunc(ix, func(i stmttest.TableIndex) bool { return path.Index != "" && fold(i.Name) == fold(path.Index) })
+	if at >= 0 {
+		// The path can name the index in another case than the statement that made it.
+		path.Index = ix[at].Name
+	}
 	switch {
 	case path.Full:
 		forced = &stmttest.Access{Full: true}
-	case path.Primary || path.Index != "" && slices.ContainsFunc(ix, func(i stmttest.TableIndex) bool { return i.Name == path.Index }):
+	case path.Primary || at >= 0:
 		if q.Where == nil {
 			forced = &stmttest.Access{Full: path.Primary, Index: path.Index}
 		} else {

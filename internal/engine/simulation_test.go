@@ -4338,6 +4338,12 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, se)), false, false, false
 	}
 	refusals := slices.Concat(arithmeticRefusals(r.t, o, s, args, readOnly), listedRefusals(r.t, o, s, args))
+	if sel, ok := s.(*stmt.Select); ok && sel.HasTable() {
+		_, columns := o.tableOf(r.t, sel)
+		if rule := stmttest.TwiceRule(columns, sel); rule != "" {
+			refusals = append(refusals, rule)
+		}
+	}
 	if len(refusals) > 0 || a.answer.err == "not supported" {
 		if a.answer.err != "not supported" || !slices.Contains(refusals, a.answer.message) {
 			return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals), false, false, false
@@ -4614,9 +4620,16 @@ func (r *run) returningWrite(o *oracle, a *attempt, s stmt.Statement, src string
 		got, event = a.answer, a.event
 		r.mu.Unlock()
 	}
-	if got.err == "not supported" && r.q.Profile() != stmttest.ReturningExprs {
-		if refusals := returningRefusals(r.t, o, src, s, args, readOnly); !slices.Contains(refusals, got.message) {
+	if got.err == "not supported" {
+		refusals := returningRefusals(r.t, o, src, s, args, readOnly)
+		if r.q.Profile() == stmttest.ReturningExprs {
+			refusals = []string{wholeRealRule(r.t, o, s)}
+		}
+		if !slices.Contains(refusals, got.message) {
 			return fmt.Sprintf("the engine refuses it with %q, and the rules have %q", got.message, refusals)
+		}
+		if failure := judgeAdvice(a.call, got, func(kind string) { r.event("returning: " + kind) }); failure != "" {
+			return failure
 		}
 		r.event("returning: write that the types refuse")
 		return ""
@@ -4632,6 +4645,9 @@ func (r *run) returningWrite(o *oracle, a *attempt, s stmt.Statement, src string
 	if known {
 		if failure := judgeReturning(w, got, event, a.query && !a.partial); failure != "" {
 			return failure
+		}
+		if rule := wholeRealRule(r.t, o, s); rule != "" && got.err == "" {
+			return fmt.Sprintf("the engine runs it, and the rules refuse it with %q", rule)
 		}
 	} else if w.want.err != "" {
 		return fmt.Sprintf("the engine changes the rows, and SQLite gives the error %q", w.want.err)
@@ -4727,6 +4743,8 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	switch {
 	case s.Distinct:
 		judge = judgeDistinct
+	case r.q.Profile() == stmttest.Joins, r.q.Profile() == stmttest.Joins3:
+		// The model of joins holds a count(distinct x) too, as in the differential test.
 	case r.q.Profile() == stmttest.CountDistinct, countsDistinct(s):
 		judge = judgeCountDistinct
 	case filtersOf(r.q.Profile()) != "" && !stmttest.HasFilter(s):
@@ -6719,7 +6737,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"tiesForward", hammerWorkload, "hammer", stmttest.SelectList, sortedFinds},
 		// The select list of every row computed before the LIMIT cuts the rows: 151 seeds, 105 of them by its
 		// own violation, by a failure of a row that the LIMIT leaves out, before the rows that the rules give.
-		{"listBeforeLimit", hammerWorkload, "hammer", stmttest.SelectList, []string{"before its failure, and the rules", "by the rules of order the select fails nowhere"}},
+		{"listBeforeLimit", hammerWorkload, "hammer", stmttest.SelectList, []string{"before its failure, and the rules", "by the rules of order the select fails nowhere", "internal error: the column at"}},
 		// A key error reported after the partial spool drains. Of 93 detections, 65 name this violation.
 		{"keyFailsLate", hammerWorkload, "hammer", stmttest.SelectList, []string{"before a key of the sort fails", "by the rules of order a key of the sort fails first"}},
 		// A comparison with NULL as a result column that gives 0: 271 seeds, 249 of them by its own violation,
@@ -7079,6 +7097,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"nameStarLast", defaultWorkload, "default", stmttest.Joins,
 			// ORDER BY h of "*, g as h" is then by the index of g.
 			append(reordered("in sorted order with its rows in another order: the engine gives"), "the event of the join has statement.index ")},
+		{"nameOneSpelling", defaultWorkload, "default", stmttest.Joins, []string{"s4ql: internal error: a result column outside the group", "s4ql: internal error: a column of type TYPE_UNSPECIFIED"}},
 		// The bugs of an OR, on the profile that has one in most statements.
 		// A bound of the first side can also turn the choice between two indexes.
 		{"orServes", defaultWorkload, "default", stmttest.Or, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, "the write reads its rows by the access ", `the event of the join has statement.direction "`}, orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), changed, []string{unmatched, writeSucceeds})},
@@ -7106,6 +7125,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"returningErrorLate", defaultWorkload, "default", stmttest.ReturningExprs, []string{"its event has the row ", `the engine gives the error "`}},
 		{"returningDivisionNull", defaultWorkload, "default", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error "}},
 		{"returningPartEarly", hammerWorkload, "hammer", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error ", "its event has the row "}},
+		{"returningLikeEarly", defaultWorkload, "default", stmttest.ReturningExprs, []string{`the engine gives the error "1/1: ESCAPE expression must be a single character" `, "its event has the row "}},
+		{"returningWholeReal", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", "the engine runs it, and the rules refuse it with "}},
 		{"returningConstantLate", hammerWorkload, "hammer", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error ", "its event has the row "}},
 		{"returningExecBlind", defaultWorkload, "default", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error "}},
 		{"returningAliasLost", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine names the columns "}},
@@ -7207,10 +7228,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	forms := map[string]string{
 		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
 		"caseLastTrue": anyCase, "caseNullTrue": anyCase, "caseElseZero": anyCase, "caseNullsEqual": `\bcase\b`, "caseFirstType": anyCase + `|coalesce\(|ifnull\(`,
+		"returningWholeReal": `returning .*(` + anyCase + `|coalesce\(|ifnull\(|nullif\()`,
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
-	wider := map[string]uint64{"tiesForward": 200}
+	// nameFromZero is found by its own violation in 64 of 1,000, and in one of the first 100.
+	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
@@ -7254,6 +7277,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"nameTableColumns":        " order by ",
 		"nameStarOne":             "*",
 		"nameStarLast":            "*, ",
+		"nameOneSpelling":         " group by ",
+		"returningLikeEarly":      " escape ",
 		"nameValuePosition":       " 2 as n, v, k, i from batches order by n",
 		"likeCase":                " like ",
 		"likeFoldsAll":            " like ",

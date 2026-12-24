@@ -5030,3 +5030,132 @@ func TestEngine_randomblob(t *testing.T) {
 		is.Equal(t, 4, draws)
 	})
 }
+
+// TestEngine_rewrites follows what the message of a refusal says to write, to SQLite's answer to the statement
+// that it refuses.
+func TestEngine_rewrites(t *testing.T) {
+	const (
+		alone    = "column with the name of a table; write the name of the column alone"
+		out      = "parentheses; leave them out, which gives the same value"
+		onePair  = "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value"
+		signs    = "parentheses; write + for the two signs between two values, and no sign elsewhere"
+		comment  = "parentheses; write the sign and then the value, without a comment between them"
+		operand  = "value of a condition in parentheses; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place"
+		length   = "value of a condition in parentheses; write a length of 1 or more in their place"
+		tested   = "parentheses; select the value in them as a result column, and test it for NULL outside the statement"
+		chosen   = "condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END"
+		inPlace  = "result column other than a column or *; write the value in place of the subquery"
+		maximum  = "result column other than a column or *; write max() of the value, which is the same for every row, without ORDER BY and LIMIT"
+		itsOwn   = "result column other than a column or *; read the value in a statement of its own, and bind it"
+		upserted = "insert into t values (1, 10, 'x', 0.5), (7, 1, 'y', 1.5) on conflict (k) do update "
+		quoted   = "column with the name of a table; write the name of the column alone, in double quotes"
+		eachRow  = "result column other than a column or *; read the rows of the outer table, and then the value for each of them, in statements of one transaction"
+		bound    = "parentheses; pass -9223372036854775808 as a ?"
+		text     = "value of a condition in parentheses; write CASE WHEN it is true THEN '1' WHEN its opposite is true THEN '0' END in their place"
+		apart    = "value of a condition in parentheses; select each condition as a result column of its own"
+		counted  = "value of a condition in parentheses; in a statement of its own, count the rows with the condition in WHERE"
+		eitherOf = "OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN"
+	)
+	for _, step := range []huntStep{
+		{refused: quoted, src: "update w set s = w.current_date", rewrite: "update w set s = \"current_date\""},
+		{refused: quoted, src: "update w set s = 'x' where w.true = 5", rewrite: "update w set s = 'x' where \"true\" = 5"},
+		{refused: alone, src: "update w set s = w.\"current_date\"", rewrite: "update w set s = \"current_date\""},
+		// A value of a subquery that can have no row, or that one part of it does not decide.
+		{refused: itsOwn, src: "select k from t where n = (select 5 where 0 = 1)"},
+		{refused: itsOwn, src: "select k from t where n = (select 5 limit 0)"},
+		{refused: itsOwn, src: "select k from t where n = (select 5 from u limit 0)"},
+		{refused: itsOwn, src: "select k from t where n = (select 5 from u limit 1 offset 5)"},
+		{refused: itsOwn, src: "select k from t where n = (select 5 from u limit ?)", args: []any{int64(0)}},
+		{refused: itsOwn, src: "select k from t where n = (select 8 union select 5)"},
+		{refused: maximum, src: "select k from t where n = (select 5 from u limit 2)", rewrite: "select k from t where n = (select max(5) from u)"},
+		{refused: eachRow, src: "select k from t where n < (select v + 1 from u where u.k = t.k)"},
+		// Signs that are not of the whole value in the parentheses, or whose value has no literal.
+		{refused: onePair, src: "select -((-2 + n)) from t", rewrite: "select -(-2 + n) from t"},
+		{refused: onePair, src: "select -((-n * 2)) from t", rewrite: "select -(-n * 2) from t"},
+		{refused: onePair, src: "select -((-9223372036854775808 + k)) from t", rewrite: "select -(-9223372036854775808 + k) from t"},
+		{refused: signs, src: "select 1 - ((-n)) from t", rewrite: "select 1 + n from t"},
+		{refused: bound, src: "select -k - (-9223372036854775808) from t"},
+		// A condition in a WHEN, which is no value.
+		{refused: out, src: "select case when (n = 5 and k = 1) then 1 else 0 end from t", rewrite: "select case when n = 5 and k = 1 then 1 else 0 end from t"},
+		{refused: out, src: "select sum(case when k > 0 and (n = 5 and r > 0.1) then 1 end) from t", rewrite: "select sum(case when k > 0 and n = 5 and r > 0.1 then 1 end) from t"},
+		{refused: out, src: "select iif((n = 5 and k = 1), 'a', 'b') from t", rewrite: "select iif(n = 5 and k = 1, 'a', 'b') from t"},
+		{refused: eitherOf, src: "select iif((n = 5 or k = 2), 'a', 'b') from t", rewrite: "select case when n = 5 then 'a' when k = 2 then 'a' else 'b' end from t"},
+		// A condition beside an operator of text, or as a length.
+		{refused: text, src: "select (n = 5) || 'x' from t", rewrite: "select case when n = 5 then '1' when n <> 5 then '0' end || 'x' from t"},
+		{refused: text, src: "select '1' like (n = 5) from t", rewrite: "select '1' like case when n = 5 then '1' when n <> 5 then '0' end from t"},
+		{refused: length, src: "select randomblob((k > 0)) from t"},
+		// A condition that CASE does not take, or whose two readings are two draws.
+		{refused: apart, src: "select (s like 'a' and k = 1) from t"},
+		{refused: apart, src: "select lower((s like 'a')) from t"},
+		{refused: apart, src: "select (randomblob(1) < x'80') + 1 from t"},
+		{refused: counted, src: "select sum((s like 'a')) from t", rewrite: "select count(*) from t where s like 'a'"},
+		{src: "select s like 'a', exists (select * from u) from t"},
+		// A test for NULL.
+		{refused: out, src: "select k from t where (n) is null", rewrite: "select k from t where n is null"},
+		{refused: tested, src: "select k from t where (n + 1) is not null"},
+		{refused: tested, src: "select k from t where (n = 5) is null"},
+		{refused: tested, src: "select t.k from t join u on (u.k = t.k) is not null"},
+		{src: "select k, n + 1, n = 5 from t"},
+		// A column with the name of its table, where a bare one is the same.
+		{refused: alone, src: upserted + "set n = t.n + excluded.n", rewrite: upserted + "set n = n + excluded.n"},
+		{refused: alone, src: upserted + "set n = excluded.n where T.n < excluded.n returning k, n", rewrite: upserted + "set n = excluded.n where n < excluded.n returning k, n"},
+		{refused: alone, src: "insert into t values (1, 10, 'x', 0.5) on conflict (t.k) do nothing", rewrite: "insert into t values (1, 10, 'x', 0.5) on conflict (k) do nothing"},
+		{refused: alone, src: "update t set n = t.n + 1, s = lower(\"t\".s) where t.k > 1", rewrite: "update t set n = n + 1, s = lower(s) where k > 1"},
+		{refused: alone, src: "delete from t where t.k = 7", rewrite: "delete from t where k = 7"},
+		{refused: alone, src: "select k from t where n = (select max(u.v) from u)", rewrite: "select k from t where n = (select max(v) from u)"},
+		{refused: alone, src: "select k from t where n > (select u.v from u where k = 1)", rewrite: "select k from t where n > (select v from u where k = 1)"},
+		{refused: alone, src: "select k from t where exists (select 1 from u where u.v = 7)", rewrite: "select k from t where exists (select 1 from u where v = 7)"},
+		// A value of a subquery that is no column.
+		{refused: maximum, src: "select k from t where r < (select unixepoch() + 0.5 from u)", rewrite: "select k from t where r < (select max(unixepoch() + 0.5) from u)"},
+		{refused: maximum, src: "select k from t where r < (select 1 + 0.5 from u where v = 100)", rewrite: "select k from t where r < (select max(1 + 0.5) from u where v = 100)"},
+		{refused: maximum, src: "select k from t where n >= (select ? from u limit 1)", args: []any{int64(2)}, rewrite: "select k from t where n >= (select max(?) from u)"},
+		{refused: inPlace, src: "select k from t where r < (select 1 + 0.5)", rewrite: "select k from t where r < 1 + 0.5"},
+		{refused: inPlace, src: "select k from t where n = (select 5)", rewrite: "select k from t where n = 5"},
+		{refused: itsOwn, src: "select k from t where n < (select v + 1 from u where k = 1)"},
+		{refused: itsOwn, src: "select k from t where n < (select u.* from u)"},
+		// Parentheses that hold nothing of their own.
+		{refused: out, src: "select -(k), (k), (n) + 1, (1), (?), ('a') || (s) from t", args: []any{int64(3)}, rewrite: "select -k, k, n + 1, 1, ?, 'a' || s from t"},
+		{refused: out, src: "select k from t where (k) = 1", rewrite: "select k from t where k = 1"},
+		{refused: out, src: "select k from t where n = (5)", rewrite: "select k from t where n = 5"},
+		{refused: out, src: "select k from t where n in ((5), 6)", rewrite: "select k from t where n in (5, 6)"},
+		{refused: out, src: "select k from t where s like ('A')", rewrite: "select k from t where s like 'A'"},
+		{refused: out, src: "select lower((s)), coalesce((n), 0), count((n)) from t group by s, n", rewrite: "select lower(s), coalesce(n, 0), count(n) from t group by s, n"},
+		{refused: out, src: "select (n = 5), (n is null), (n in (5)), (exists (select * from u)) from t", rewrite: "select n = 5, n is null, n in (5), exists (select * from u) from t"},
+		{refused: out, src: "select case (n) when 5 then ('a') else (s) end, case when (n = 5) then 1 end from t", rewrite: "select case n when 5 then 'a' else s end, case when n = 5 then 1 end from t"},
+		{refused: out, src: "select max((n)), count(distinct (s)) from t", rewrite: "select max(n), count(distinct s) from t"},
+		{refused: out, src: "select 2 * (-3), n - (3) from t", rewrite: "select 2 * -3, n - 3 from t"},
+		{refused: out, src: "select k from t order by k limit (1)", rewrite: "select k from t order by k limit 1"},
+		{refused: out, src: "update t set n = (n) returning n", rewrite: "update t set n = n returning n"},
+		{refused: out, src: "update t set n = n returning (n), (n = 5)", rewrite: "update t set n = n returning n, n = 5"},
+		{refused: out, src: "insert into t values (1, 10, 'x', 0.5) on conflict ((k)) do nothing", rewrite: "insert into t values (1, 10, 'x', 0.5) on conflict (k) do nothing"},
+		{refused: out, src: "select k from t where n > (select (v) from u where k = 1)", rewrite: "select k from t where n > (select v from u where k = 1)"},
+		{refused: onePair, src: "select ((n + 1)) * 2 from t", rewrite: "select (n + 1) * 2 from t"},
+		{refused: onePair, src: "select ((n)) from t", rewrite: "select n from t"},
+		{refused: signs, src: "select n - (-3), 2 * -(-3) from t", rewrite: "select n + 3, 2 * 3 from t"},
+		{refused: signs, src: "select -(-5) from t", rewrite: "select 5 from t"},
+		{refused: comment, src: "select -(/* - */ 5) from t", rewrite: "select -5 from t"},
+		{refused: comment, src: "select -(9223372036854775808) from t", rewrite: "select -9223372036854775808 from t"},
+		// Parentheses that decide which value it is, and need another way to write it.
+		{refused: operand, src: "select (n = 5) + 1 from t", rewrite: "select case when n = 5 then 1 when n <> 5 then 0 end + 1 from t"},
+		{refused: text, src: "select lower((n in (5))) from t", rewrite: "select lower(case when n in (5) then '1' when n not in (5) then '0' end) from t"},
+		{refused: operand, src: "select sum((n = 5)), count((k in (1))) from t", rewrite: "select sum(case when n = 5 then 1 when n <> 5 then 0 end), count(case when k in (1) then 1 when k not in (1) then 0 end) from t"},
+		{refused: operand, src: "select n from t group by n having (n = 5) = 1", rewrite: "select n from t group by n having case when n = 5 then 1 when n <> 5 then 0 end = 1"},
+		{refused: chosen, src: "select coalesce((n = 5), 2) from t", rewrite: "select coalesce(case when n = 5 then 1 when n <> 5 then 0 end, 2) from t"},
+		{refused: chosen, src: "select case when k = 1 then (n = 5) end from t", rewrite: "select case when k = 1 then case when n = 5 then 1 when n <> 5 then 0 end end from t"},
+		{refused: operand, src: "select (n = 5 or k = 2) from t", rewrite: "select case when n = 5 then 1 when k = 2 then 1 when n <> 5 and k <> 2 then 0 end from t"},
+		{refused: operand, src: "select (n = 5 and k = 2) from t", rewrite: "select case when n = 5 and k = 2 then 1 when n <> 5 then 0 when k <> 2 then 0 end from t"},
+		{refused: operand, src: "select max((n = 5 and k = 2)) from t", rewrite: "select max(case when n = 5 and k = 2 then 1 when n <> 5 then 0 when k <> 2 then 0 end) from t"},
+		// CASE names what to write in place of a subquery.
+		{refused: apart, src: "select (exists (select * from u)) + 1 from t"},
+		{refused: "subquery in CASE or a function; run it on its own and pass its value as an argument", src: "select case when exists (select * from u) then 1 end + 1 from t"},
+	} {
+		d := newDuo(t, 0,
+			"create table t (k int primary key, n int, s text, r real) strict, without rowid",
+			"create table u (k int primary key, v int) strict, without rowid",
+			"insert into t values (1, 5, 'a', 0.5), (2, null, 'B', 2.0), (7, 8, null, null)",
+			"insert into u values (1, 7), (2, 8)",
+			"create table w (k int primary key, s text, \"current_date\" text, \"true\" int) strict, without rowid",
+			"insert into w values (1, 'a', 'today', 5), (2, 'b', 'never', 0)")
+		is.Equal(t, "", d.hunt(step), step.src)
+	}
+}

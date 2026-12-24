@@ -91,6 +91,9 @@ type recognizer struct {
 	inValues bool
 	// keys of the GROUP BY of the select whose HAVING the recognizer reads.
 	keys []Expression
+	// own is the fold of the name of the table in which SQLite looks a column without a table up first, of
+	// the subquery, the update, the delete, or the ON CONFLICT clause that the recognizer reads, or "".
+	own string
 }
 
 // stop is the panic with which the recognizer unwinds when the statement is not supported.
@@ -800,20 +803,9 @@ func (r *recognizer) insteadInValues(what string, offset int) string {
 	case "parameter beyond SQLite's limit":
 		return "; insert the rows in several statements, in one transaction"
 	case "parentheses":
-		at := slices.IndexFunc(r.tokens, func(t ast.Token) bool { return t.Offset == offset })
-		held := at
-		for held < len(r.tokens)-1 && r.tokens[held].Kind == token.LP {
-			held++
+		if instead, literal := r.insteadOfParentheses(offset); !literal {
+			return instead
 		}
-		if first := r.tokens[held]; r.tokens[at-1].Kind == token.Minus && (first.Kind == token.Minus || strings.Contains(r.src[offset:first.Offset], "-") || strings.TrimLeft(first.Text, "0") == "9223372036854775808") {
-			// A second sign is refused or starts a comment, a comment takes the sign before it, and the
-			// smallest integer is a literal of its own.
-			break
-		}
-		if held-at > 1 {
-			return "; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value"
-		}
-		return "; leave them out, which gives the same value"
 	case "+ sign":
 		return "; leave it out, which gives the same value"
 	case "TRUE or FALSE":
@@ -824,6 +816,137 @@ func (r *recognizer) insteadInValues(what string, offset int) string {
 		return "; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?"
 	}
 	return "; compute the value in the application and pass it as a ?"
+}
+
+// insteadOfParentheses says what to write in place of parentheses at the offset that hold nothing of their
+// own, and reports whether a sign before them would read what is inside them in another way without them.
+func (r *recognizer) insteadOfParentheses(offset int) (string, bool) {
+	at := slices.IndexFunc(r.tokens, func(t ast.Token) bool { return t.Offset == offset })
+	held := at
+	for held < len(r.tokens)-1 && r.tokens[held].Kind == token.LP {
+		held++
+	}
+	if first := r.tokens[held]; r.tokens[at-1].Kind == token.Minus {
+		switch {
+		case first.Kind == token.Minus && !r.isOneValue(held+1):
+			if held-at == 1 {
+				return "; compute the value in the application and pass it as a ?", true
+			}
+		case first.Kind == token.Minus && r.tokens[held+1].Text == "9223372036854775808":
+			if r.inDefault {
+				return "; write the value that it gives", true
+			}
+			return "; pass -9223372036854775808 as a ?", true
+		case first.Kind == token.Minus:
+			return "; write + for the two signs between two values, and no sign elsewhere", true
+		case strings.Contains(r.src[offset:first.Offset], "-"), strings.TrimLeft(first.Text, "0") == "9223372036854775808":
+			// A comment takes the sign before it, and the smallest integer is a literal of its own.
+			return "; write the sign and then the value, without a comment between them", true
+		}
+	}
+	if held-at > 1 {
+		return "; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value", false
+	}
+	return leaveOut, false
+}
+
+// isOneValue reports whether the tokens from the number at to the end of the parentheses around them hold no
+// operator but a sign before them.
+func (r *recognizer) isOneValue(at int) bool {
+	depth := 0
+	for _, t := range r.tokens[at:] {
+		switch {
+		case t.Kind == token.LP:
+			depth++
+		case t.Kind == token.RP && depth == 0:
+			return true
+		case t.Kind == token.RP:
+			depth--
+		case depth == 0 && isOperator(t):
+			return false
+		}
+	}
+	return false
+}
+
+const (
+	leaveOut       = "; leave them out, which gives the same value"
+	valueCondition = "value of a condition in parentheses"
+)
+
+// rejectParentheses refuses p, whose parentheses hold nothing of their own, with what to write instead: what
+// they hold, or for a condition that is no whole value without them, its value.
+// [recognizer.insteadInValues] has the advice in VALUES.
+func (r *recognizer) rejectParentheses(p *ast.Paren) {
+	inner := withoutParentheses(p)
+	if !r.inValues && r.isNext(p.LParen) && isCondition(inner) && (r.isOperand(p) || isBinary(inner, token.And) || isBinary(inner, token.Or)) {
+		r.rejectValue(p, false)
+	}
+	r.rejectNeedless(p)
+}
+
+// rejectNeedless refuses p, which without its parentheses is the same.
+func (r *recognizer) rejectNeedless(p *ast.Paren) {
+	instead, sign := r.insteadOfParentheses(p.LParen.Offset)
+	_, nested := p.X.(*ast.Paren)
+	switch {
+	case r.inValues || !r.isNext(p.LParen):
+		instead = ""
+	case !nested && !sign:
+		// The parenthesis of a subquery is none around a value.
+		instead = leaveOut
+	}
+	r.reject("parentheses" + instead)
+}
+
+// rejectValue refuses p, a condition whose value is an operand or the argument of a function, with a CASE
+// that gives that value, as text if text or beside an operator of text. A CASE takes neither a LIKE nor a
+// subquery, and in its two conditions randomblob gives two values.
+func (r *recognizer) rejectValue(p *ast.Paren, text bool) {
+	taken := true
+	ast.Walk(p, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Like, *ast.Exists, *ast.InSelect, *ast.InTable, *ast.Subquery:
+			taken = false
+		case *ast.FuncCall:
+			taken = taken && asciiLower(dequote(n.Name)) != "randomblob"
+		}
+		return taken
+	})
+	if !taken {
+		r.reject(valueCondition + r.insteadOfValue())
+	}
+	before, after := r.around(p)
+	for _, t := range []ast.Token{before, after} {
+		text = text || t.Kind == token.Concat || t.Kind == token.LikeKw || t.Kind == token.Escape
+	}
+	if text {
+		r.reject(valueCondition + "; write CASE WHEN it is true THEN '1' WHEN its opposite is true THEN '0' END in their place")
+	}
+	r.reject(valueCondition + "; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place")
+}
+
+// around gives the tokens before and after p, the next token, or for none after it the zero token.
+func (r *recognizer) around(p *ast.Paren) (before, after ast.Token) {
+	if i := slices.Index(r.tokens, p.RParen) + 1; i < len(r.tokens) {
+		after = r.tokens[i]
+	}
+	return r.tokens[r.next-1], after
+}
+
+// isOperand reports whether the parentheses of p, the next token, stand beside an operator.
+func (r *recognizer) isOperand(p *ast.Paren) bool {
+	before, after := r.around(p)
+	return isOperator(before) || isOperator(after)
+}
+
+// isOperator reports whether t is an operator between values, or a word of one, but for AND and OR.
+func isOperator(t ast.Token) bool {
+	switch t.Kind {
+	case token.Plus, token.Minus, token.Star, token.Slash, token.Concat, token.Is, token.IsNull, token.NotNull, token.In, token.Not, token.LikeKw, token.Escape, token.Between:
+		return true
+	}
+	return comparisons[t.Kind] != 0
 }
 
 // conflict: the ON CONFLICT clauses us of an insert into table, of which one is supported: ON
@@ -841,6 +964,8 @@ func (r *recognizer) conflict(table Name, us []*ast.Upsert) Conflict {
 		r.reject("ON CONFLICT without a target")
 	}
 	r.take(u.LParen)
+	r.own = table.Fold()
+	defer func() { r.own = "" }()
 	c := Conflict{}
 	seen := map[string]bool{}
 	for i, o := range u.Target {
@@ -892,7 +1017,7 @@ func (r *recognizer) targetColumn(o *ast.OrderingTerm, seen map[string]bool) Nam
 	case *ast.ColumnRef:
 		switch {
 		case x.Table.Present():
-			r.reject("column with the name of a table")
+			r.reject("column with the name of a table" + r.withoutTable(x))
 		case isTrueOrFalse(x):
 			// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
 			r.reject("TRUE or FALSE")
@@ -904,7 +1029,7 @@ func (r *recognizer) targetColumn(o *ast.OrderingTerm, seen map[string]bool) Nam
 	case *ast.Collate:
 		r.reject("COLLATE")
 	case *ast.Paren:
-		r.reject("parentheses")
+		r.rejectParentheses(x)
 	default:
 		r.reject("conflict target other than a column")
 	}
@@ -1305,10 +1430,10 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		}
 		// An inner SELECT has its own aggregate scope, but shares the statement's
 		// counts of parameters and aggregate calls.
-		outerWhere, outerSeen := r.inAggWhere, r.whereAggSeen
-		r.inAggWhere, r.whereAggSeen = false, false
+		outerWhere, outerSeen, own := r.inAggWhere, r.whereAggSeen, r.own
+		r.inAggWhere, r.whereAggSeen, r.own = false, false, tableOf(core.From)
 		defer func() {
-			r.inAggWhere, r.whereAggSeen = outerWhere, outerSeen
+			r.inAggWhere, r.whereAggSeen, r.own = outerWhere, outerSeen, own
 			r.scalarAggregate = false
 		}()
 		r.scalarAggregate = !exists && !r.inDefault && len(core.Columns) == 1 && (core.GroupBy != nil || aggregateResult(core.Columns[0].Expr))
@@ -1323,7 +1448,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 				// tables.
 				r.reject("subquery of more than one column")
 			}
-			columns = r.resultColumn(rc, len(core.Columns), columns)
+			columns = r.resultColumn(rc, sel, columns)
 		}
 	} else {
 		columns, results, height = r.selectList(core)
@@ -1495,7 +1620,8 @@ func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
 }
 
 // writtenAs gives e with each column that one of e and other names with its table, and the other
-// without it, as other writes it. The name without a table is no other column's, since SQLite finds one alone.
+// without it, as other writes it. The two are one column where SQLite finds both: a name without a table is
+// that of the only table of the statement that has it. Whether the tables have both is not checked here.
 func writtenAs(e, other Expression) Expression {
 	if a, b := e.Column, other.Column; (a.Qualifier == "") != (b.Qualifier == "") && asciiLower(a.Value) == asciiLower(b.Value) {
 		e.Column = b
@@ -1507,13 +1633,20 @@ func writtenAs(e, other Expression) Expression {
 	return e
 }
 
+// matchGroup gives the number, from 1, of the first of keys that is e for SQLite, which compares what
+// the names stand for, or 0.
 func (r *recognizer) matchGroup(keys []Expression, e Expression) int {
 	for i, key := range keys {
-		if e.Equal(key) && r.sameSortLiterals(e, key) {
+		if r.sameKey(writtenAs(e, key), key) {
 			return i + 1
 		}
 	}
 	return 0
+}
+
+// sameKey reports whether a and b, which write each column in one way, are one expression for SQLite.
+func (r *recognizer) sameKey(a, b Expression) bool {
+	return a.Equal(b) && r.sameSortLiterals(a, b)
 }
 
 // having reads the conditions of e, those of the select list joined by AND and OR. The keys are those of
@@ -1532,7 +1665,27 @@ func (r *recognizer) negatesKey(e ast.Expr) bool {
 		return r.negatesKey(b.X) || r.negatesKey(b.Y)
 	}
 	text := r.tokensOf(spanOf(e))
-	return slices.ContainsFunc(r.keys, func(k Expression) bool { return slices.Equal(text, r.tokensOf(k.Span)) })
+	return slices.ContainsFunc(r.keys, func(k Expression) bool { return sameTokens(text, r.tokensOf(k.Span)) })
+}
+
+// sameTokens reports whether a and b, as [recognizer.tokensOf] gives them, are equal but for a column that
+// one of them names with its table, and the other without, as [writtenAs] reads it.
+func sameTokens(a, b []string) bool {
+	qualified := func(ts []string) bool { return len(ts) > 2 && ts[1] == "." }
+	for len(a) > 0 && len(b) > 0 {
+		if q := qualified(a); q != qualified(b) {
+			if q {
+				a = a[2:]
+			} else {
+				b = b[2:]
+			}
+		}
+		if a[0] != b[0] {
+			return false
+		}
+		a, b = a[1:], b[1:]
+	}
+	return len(a) == len(b)
 }
 
 // tokensOf gives the tokens at s, a name and a keyword in lower case and without quotes.
@@ -1620,7 +1773,7 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 		if e.Kind == ExprAggregate {
 			// SQLite analyzes the select list, ORDER BY, then HAVING.
 			// Only a new min or max can change which row it retains.
-			if len(s.GroupBy) > 0 && (e.Aggregate == AggMin || e.Aggregate == AggMax) && !slices.ContainsFunc(extrema, func(x Expression) bool { return r.matchGroup([]Expression{x}, writtenAs(*e, x)) > 0 }) {
+			if len(s.GroupBy) > 0 && (e.Aggregate == AggMin || e.Aggregate == AggMax) && !slices.ContainsFunc(extrema, func(x Expression) bool { return r.matchGroup([]Expression{x}, *e) > 0 }) {
 				extrema = append(extrema, *e)
 				s.GroupExtremum = *e
 			}
@@ -1646,10 +1799,6 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 		}
 		for i := range e.Operands {
 			walk(&e.Operands[i])
-		}
-		if slices.ContainsFunc(s.GroupBy, func(key Expression) bool { return r.matchGroup([]Expression{key}, writtenAs(*e, key)) > 0 }) {
-			// SQLite takes e for the term, and not its operands for theirs, and the two can differ in the sign of zero.
-			panic(stop{&NotSupportedError{What: "expression of GROUP BY with a column in another spelling; write the column as GROUP BY does", Offset: e.Span.Start}})
 		}
 	}
 	for i := range s.Results {
@@ -1843,12 +1992,7 @@ func (r *recognizer) descending(o *ast.OrderingTerm) bool {
 // repeats, or 0. SQLite resolves an expression to the last matching result.
 func (r *recognizer) resultOf(results []ResultColumn, e Expression) int {
 	for j := len(results) - 1; j >= 0; j-- {
-		other := results[j].Value.Expression
-		if e.HasAggregate() {
-			// SQLite compares the columns, and not whether each is written with its table.
-			e = writtenAs(e, other)
-		}
-		if e.Equal(other) && r.sameSortLiterals(e, other) {
+		if other := results[j].Value.Expression; r.matchGroup([]Expression{other}, e) > 0 {
 			return j + 1
 		}
 	}
@@ -2037,7 +2181,7 @@ func (r *recognizer) limitCount(x ast.Expr) Term {
 			r.reject("TRUE or FALSE")
 		}
 	case *ast.Paren:
-		r.reject("parentheses")
+		r.rejectParentheses(x)
 	}
 	r.reject("LIMIT of an expression")
 	return Term{}
@@ -2096,6 +2240,7 @@ func (r *recognizer) update(c *ast.Update) *Update {
 	r.take(c.Update)
 	r.accept(c.Table)
 	s := &Update{Table: r.tableName(c.Table.Name)}
+	r.own = s.Table.Fold()
 	r.take(c.Set)
 	s.Set = r.assignments(c.Assignments, c.Commas, nil)
 	if c.From != nil && len(c.From.Items) > 1 && r.isNext(c.From.From) {
@@ -2155,6 +2300,7 @@ func (r *recognizer) delete(c *ast.Delete) *Delete {
 	r.take(c.From)
 	r.accept(c.Table)
 	s := &Delete{Table: r.tableName(c.Table.Name)}
+	r.own = s.Table.Fold()
 	if c.Where != nil {
 		s.Where, s.Subqueries = r.statementWhere(c.Where)
 	}
@@ -3319,8 +3465,14 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		}
 		r.reject("wrong number of arguments")
 	}
-	if _, ok := c.Args[0].(*ast.Paren); ok {
-		r.reject("parentheses")
+	if p, ok := c.Args[0].(*ast.Paren); ok {
+		if !r.inValues && isCondition(p) {
+			if f == FuncRandomblob {
+				r.reject(valueCondition + "; write a length of 1 or more in their place")
+			}
+			r.rejectValue(p, true)
+		}
+		r.rejectParentheses(p)
 	}
 	x, height := r.expression(c.Args[0], deep, argument)
 	if len(c.Args) > 1 && f == FuncStrftime {
@@ -3378,8 +3530,14 @@ func (r *recognizer) choice(c *ast.FuncCall, f Function, deep string, p place) (
 		if i > 0 {
 			r.take(c.Commas[i-1])
 		}
-		if _, ok := a.(*ast.Paren); ok {
-			r.reject("parentheses")
+		if p, ok := a.(*ast.Paren); ok {
+			value := f != FuncIif && f != FuncIf || i%2 == 1 || i == len(c.Args)-1
+			switch {
+			case value && isTest(withoutParentheses(p)):
+				r.reject(chosenCondition)
+			case value:
+				r.rejectParentheses(p)
+			}
 		}
 		var x Expression
 		var h int
@@ -3450,6 +3608,8 @@ func (r *recognizer) caseOf(c *ast.Case, deep string, p place) (Expression, int)
 	return e, height + 1
 }
 
+const chosenCondition = "condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END"
+
 // chosen is a value e that a CASE or a function at the place p may give, or that one compares, and its
 // height: the literal NULL, which every place takes there, since the others may be chosen, or an
 // expression at p. A condition and a subquery, which SQLite takes there, are not supported, and the names say what to
@@ -3468,8 +3628,8 @@ func (r *recognizer) chosen(e ast.Expr, deep string, p place) (Expression, int) 
 			r.noSubquery()
 		}
 	}
-	if isTest(e) {
-		r.reject("condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END")
+	if isTest(withoutParentheses(e)) {
+		r.reject(chosenCondition)
 	}
 	return r.expression(e, deep, p)
 }
@@ -3561,12 +3721,12 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 	case *ast.NullTest:
 		return r.expression(e, deep, anywhere)
 	case *ast.Paren:
-		if r.inValues && isBinary(withoutParentheses(x), token.Or) {
-			// Beside an AND, the condition without them is another one, so [recognizer.insteadInValues]
-			// cannot say to leave them out.
+		if isBinary(withoutParentheses(x), token.Or) {
+			// Beside an AND, the condition without them is another one, so the advice cannot be to leave
+			// them out.
 			r.reject(orInWhen)
 		}
-		r.reject("parentheses")
+		r.rejectNeedless(x)
 	case *ast.Unary:
 		if x.Op.Kind == token.Not {
 			if _, ok := x.X.(*ast.Exists); ok {
@@ -3681,8 +3841,12 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	if len(c.Args) == 0 {
 		r.reject("count without *")
 	}
-	if _, ok := c.Args[0].(*ast.Paren); ok {
-		r.reject("parentheses")
+	if p, ok := c.Args[0].(*ast.Paren); ok {
+		if isCondition(p) {
+			r.inAgg, r.inSum = true, lower == "sum" && !r.inHaving && !r.inSort && truth(withoutParentheses(p))
+			r.rejectValue(p, false)
+		}
+		r.rejectParentheses(p)
 	}
 	inAgg, inSum := r.inAgg, r.inSum
 	r.inAgg, r.inSum = true, lower == "sum" && !r.inHaving && !r.inSort && truth(c.Args[0])
@@ -3695,8 +3859,8 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 		}
 		// SQLite looks the names up before it counts the arguments.
 		r.take(c.Commas[i])
-		if _, ok := x.(*ast.Paren); ok {
-			r.reject("parentheses")
+		if p, ok := x.(*ast.Paren); ok {
+			r.rejectParentheses(p)
 		}
 		operand, h := r.expression(x, deep, anywhere)
 		operands, height = append(operands, operand), max(height, h)
@@ -3841,19 +4005,19 @@ func (r *recognizer) parenthesized(p *ast.Paren, deep string, at place) (Express
 	}
 	switch x := p.X.(type) {
 	case *ast.Literal, *ast.Variable, *ast.ColumnRef, *ast.Subquery, *ast.Paren, *ast.FuncCall, *ast.Case:
-		r.reject("parentheses")
+		r.rejectParentheses(p)
 	case *ast.Unary:
 		if _, ok := x.X.(*ast.Literal); ok && x.Op.Kind == token.Minus {
-			r.reject("parentheses")
+			r.rejectParentheses(p)
 		}
 	case *ast.Is, *ast.Exists, *ast.InList, *ast.InSelect, *ast.InTable:
 		if r.inResult {
 			// Parentheses around a condition, which hold nothing of their own either.
-			r.reject("parentheses")
+			r.rejectParentheses(p)
 		}
 	case *ast.Binary:
 		if r.inResult && (comparisons[x.Op.Kind] != 0 || x.Op.Kind == token.And || x.Op.Kind == token.Or) {
-			r.reject("parentheses")
+			r.rejectParentheses(p)
 		}
 	}
 	r.accept(p)
@@ -3964,7 +4128,13 @@ func testedForNull(x ast.Expr) bool {
 // value of the condition, it calls this only for a left side that is no value, with value "".
 func (r *recognizer) conditionColumn(x ast.Expr, value string) Name {
 	ref, ok := x.(*ast.ColumnRef)
+	p, parenthesized := x.(*ast.Paren)
 	switch {
+	case parenthesized && r.isNext(p.LParen):
+		if _, ok := withoutParentheses(p).(*ast.ColumnRef); ok || testedForNull(withoutParentheses(p)) {
+			r.rejectNeedless(p)
+		}
+		r.reject("parentheses; select the value in them as a result column, and test it for NULL outside the statement")
 	case ok && isTrueOrFalse(ref):
 		// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
 		r.reject("TRUE or FALSE")
@@ -3994,12 +4164,12 @@ func isTrueOrFalse(c *ast.ColumnRef) bool {
 	return !c.Table.Present() && (isWord(c.Column, "true") || isWord(c.Column, "false"))
 }
 
-// resultColumn rc of the select list of a scalar subquery, of n result columns, after the names of the columns
-// before it: a * that is the only result column, or the bare name of a column. It gives the names with
-// that of rc added.
-func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []Name {
+// resultColumn rc of the select list of the scalar subquery sel, after the names of the columns before it: a
+// * that is the only result column, or the bare name of a column. It gives the names with that of rc
+// added.
+func (r *recognizer) resultColumn(rc *ast.ResultColumn, sel *ast.Select, before []Name) []Name {
 	if rc.Star.Present() && !rc.Table.Present() {
-		if n > 1 && r.isNext(rc.Star) {
+		if len(sel.First.(*ast.SimpleSelect).Columns) > 1 && r.isNext(rc.Star) {
 			r.reject("* and another result column")
 		}
 		r.take(rc.Star)
@@ -4011,7 +4181,15 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 			if rc.Expr != nil && isDateOrTime(rc.Expr) {
 				r.timeResult(rc.Expr)
 			}
-			r.reject("result column other than a column or *")
+			if p, ok := rc.Expr.(*ast.Paren); ok {
+				if _, ok := withoutParentheses(p).(*ast.ColumnRef); ok {
+					r.rejectParentheses(p)
+				}
+			}
+			if ok && r.withoutTable(ref) != "" {
+				r.reference(ref)
+			}
+			r.reject("result column other than a column or *" + r.insteadOfResult(rc.Expr, sel))
 		}
 		r.unexpected()
 	}
@@ -4022,6 +4200,31 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 	r.accept(rc)
 	r.accept(ref)
 	return append(before, r.name(ref.Column))
+}
+
+// insteadOfResult says what to write in place of e, a result column of the scalar subquery sel that is no
+// column, or nil for a * with a table. A value that is the same for every row stands for the subquery only
+// if that always has a row, and max() of it only if a row of the FROM is one of the subquery.
+func (r *recognizer) insteadOfResult(e ast.Expr, sel *ast.Select) string {
+	core := sel.First.(*ast.SimpleSelect)
+	constant := e != nil && isConstant(e) && !isCondition(e) && sel.Compounds == nil && core.GroupBy == nil && core.Having == nil
+	switch {
+	case r.inDefault:
+		return ""
+	case namesOutside(sel, nil):
+		return "; read the rows of the outer table, and then the value for each of them, in statements of one transaction"
+	case constant && core.From == nil && core.Where == nil && core.Limit == nil:
+		return "; write the value in place of the subquery"
+	case constant && core.From != nil && (core.Limit == nil || takesFirst(core.Limit)):
+		return "; write max() of the value, which is the same for every row, without ORDER BY and LIMIT"
+	}
+	return "; read the value in a statement of its own, and bind it"
+}
+
+// takesFirst reports whether l is a literal of 1 or more, without an OFFSET.
+func takesFirst(l *ast.Limit) bool {
+	x, ok := l.X.(*ast.Literal)
+	return ok && l.Y == nil && x.Value.Kind == token.Integer && strings.Trim(x.Value.Text, "0xX") != ""
 }
 
 // selectList of a select, including an aggregate scalar subquery or EXISTS: one or more result
@@ -4479,7 +4682,7 @@ func (r *recognizer) indexColumn(o *ast.OrderingTerm, seen map[string]bool) Inde
 	case *ast.Collate:
 		r.reject("COLLATE")
 	case *ast.Paren:
-		r.reject("parentheses")
+		r.rejectParentheses(x)
 	default:
 		r.reject("index on an expression")
 	}

@@ -6252,6 +6252,18 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k * 0.0, k * 0.0 as n, max(k), count(*) as c from ts group by 1 order by c, n",
 		"select exists (select * from ts order by k, 1) as e, max(k) from ts group by (k + 1), 9, e",
 		"select k from ts where k = (select max(k) as n from ts group by n, max(n)) and gone = 1",
+		// One column with its table and without, which GROUP BY takes for one term.
+		"select ts.s, s || 'x', count(*) from ts group by s having ts.s > '' order by ts.s",
+		"select x.k, v1 + 1, t1.v1 + 1, max(s) from ts as x join t1 on v1 = x.k group by t1.v1 + 1, k having k > 0 order by x.k",
+		"select ts.k + 1 as n, k from ts group by k, n order by 2, k + 1 desc",
+		"select s, count(*) from ts group by s, ts.s",
+		"select distinct x.k + 1 from ts as x join t1 on v1 = x.k order by k + 1",
+		"select distinct lower(s) from ts order by lower(t1.s) limit 1",
+		// A whole real in RETURNING, and a LIKE without a column.
+		"insert into d1 (k, r) values (5, 3.0) returning coalesce(r, 0.5), r",
+		"update d1 set r = 2.0 returning case when k > 0 then r + 0.0 end, r",
+		"delete from d1 returning iif(k > 0, r, 0.5)",
+		"delete from ts where k = 9 returning 'a' like 'a' escape 'ab'",
 	} {
 		// The models of joins and of DISTINCT judge rows, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct"))

@@ -139,8 +139,7 @@ func Named(q *stmt.Select, tables ...[]TableColumn) *stmt.Select {
 				value = stmt.Expression{Kind: stmt.ExprColumn, Column: o.Name}
 			}
 			named.OrderBy[i].Group = 1 + slices.IndexFunc(named.GroupBy, func(e stmt.Expression) bool {
-				// s4ql compares the names inside an expression as they are written.
-				return value.Equal(e) || value.Kind == stmt.ExprColumn && located(q, value, tables...).Equal(located(q, e, tables...))
+				return located(q, value, tables...).Equal(located(q, e, tables...))
 			})
 		}
 	}
@@ -268,6 +267,45 @@ func NameKinds(src string, q *stmt.Select, tables ...[]TableColumn) []string {
 			case c.name == "ORDER BY" && columns(name) > 0 && !own(given[0]):
 				kinds = append(kinds, c.name+" an alias before a column")
 			}
+		}
+	}
+	return append(kinds, spellingKinds(q, named, tables...)...)
+}
+
+// spellingKinds says in which clauses of the select q, of the tables, a term of GROUP BY stands with another
+// writing of its columns: one with its table that GROUP BY writes without, or the other way around. named is
+// what [Named] gives for q.
+func spellingKinds(q, named *stmt.Select, tables ...[]TableColumn) []string {
+	var other func(e stmt.Expression) bool // Whether e or a part of it is a term of GROUP BY in another writing.
+	other = func(e stmt.Expression) bool {
+		return slices.ContainsFunc(named.GroupBy, func(term stmt.Expression) bool {
+			return !e.Equal(term) && located(q, e, tables...).Equal(located(q, term, tables...))
+		}) || e.Kind != stmt.ExprAggregate && slices.ContainsFunc(e.Operands, other)
+	}
+	var results, order []stmt.Expression
+	for _, r := range q.Results {
+		if !r.Star {
+			results = append(results, resultValue(r))
+		}
+	}
+	for _, o := range q.OrderBy {
+		if o.Expression.Present() {
+			order = append(order, o.Expression)
+		} else if o.Result == 0 && o.Position == 0 {
+			order = append(order, stmt.Expression{Kind: stmt.ExprColumn, Column: o.Name})
+		}
+	}
+	of := " for one table"
+	if len(tables) > 1 {
+		of = " for a join"
+	}
+	var kinds []string
+	for _, c := range []struct {
+		name string
+		es   []stmt.Expression
+	}{{"the select list", results}, {"HAVING", q.Having}, {"ORDER BY", order}} {
+		if slices.ContainsFunc(c.es, other) {
+			kinds = append(kinds, c.name+" a grouping term in another writing"+of)
 		}
 	}
 	return kinds
@@ -413,6 +451,9 @@ func namedGroups(r Rand) []Call {
 	outside := choose(bad, "g, "+bad, bad+", g")
 	add("select g, " + agg + " from batches group by " + outside + " order by " + choose("0", "3", "1, 4", "70000"))
 	add("select g, k from batches order by " + choose("0", "-2", "3", "70000", "k, 3", "3, nope", "nope, 3", "0, nope"))
+	for range 6 {
+		calls = append(calls, spelledBatches(r))
+	}
 	return calls
 }
 

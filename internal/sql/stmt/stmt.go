@@ -1040,6 +1040,18 @@ func (e Expression) Always() int {
 	return len(e.Operands)
 }
 
+// HasSpelledLiteral reports whether e holds a real, a blob, or an integer beyond 32 bits, which GROUP BY and
+// ORDER BY match by its text, so that 1.0 and 1.00 are two.
+func (e Expression) HasSpelledLiteral() bool {
+	switch v := e.Value.(type) {
+	case Real, Blob:
+		return true
+	case Integer:
+		return v < -math.MaxInt32 || v > math.MaxInt32
+	}
+	return slices.ContainsFunc(e.Operands, Expression.HasSpelledLiteral)
+}
+
 // Present reports whether e is an expression, and not the zero Expression.
 func (e Expression) Present() bool {
 	return e.Kind != 0
@@ -1081,9 +1093,10 @@ func (e Expression) PerRow() bool {
 	return e.HasColumn() || e.Random()
 }
 
-// Calls reports whether a node of e calls a function, or is a date or a time by its name.
+// Calls reports whether a node of e calls a function, or is a date or a time by its name, or LIKE or NOT
+// LIKE, which SQLite reads as a call of its function like.
 func (e Expression) Calls() bool {
-	return e.Kind == ExprCall || slices.ContainsFunc(e.Operands, Expression.Calls)
+	return e.Kind == ExprCall || e.Kind == ExprLike || slices.ContainsFunc(e.Operands, Expression.Calls)
 }
 
 // HasAggregate reports whether a node of e is an aggregate, [ExprAggregate].

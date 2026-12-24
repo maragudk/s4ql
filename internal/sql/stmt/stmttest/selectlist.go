@@ -186,9 +186,11 @@ func listRefusals(results []stmt.ResultColumn, columns []TableColumn, args []any
 			refusals = append(refusals, compareRefusals(e, columns, args)...)
 		case stmt.ExprIn:
 			refusals = append(refusals, inRefusals(e, columns, args)...)
-		case stmt.ExprIsNull:
-			_, refused := operandSort(e.Operands[0], columns, args)
-			refusals = append(refusals, refused...)
+		case stmt.ExprIsNull, stmt.ExprLike:
+			for _, o := range e.Operands {
+				_, refused := operandSort(o, columns, args)
+				refusals = append(refusals, refused...)
+			}
 		default:
 			_, refused := expressionClass(e, columns, args)
 			refusals = append(refusals, refused...)

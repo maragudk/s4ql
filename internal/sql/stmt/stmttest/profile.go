@@ -355,9 +355,10 @@ var (
 	// subquery, twice, of an empty table and of none, with a WHERE that no row passes and one that fails
 	// for some rows, with parameters, ORDER BY, and LIMIT. Its values fail for some rows and for all,
 	// with an integer overflow, a division by zero, a real that is not finite, and text at the length
-	// limit and a byte either side, in a result column and in a sort key. Its faults are the refusals
-	// of the types, a name longer than the length limit, a column that the table lacks, an alias in
-	// WHERE, a LIMIT without the key, and the texts of [SelectListRefused].
+	// limit and a byte either side, in a result column and in a sort key; and groups that write one column
+	// with its table and without. Its faults are the refusals of the types, a name longer than the length
+	// limit, a column that the table lacks, an alias in WHERE, a LIMIT without the key, and the texts of
+	// [SelectListRefused].
 	SelectList = &Profile{Name: "selectlist", Faults: []string{areaSelectList}, Aim: 3, Weights: weights(2, 12, 14, 1, 5, 3, 2, 1), Where: 2, Indexes: 1,
 		Columns: 3, Parameters: 3, Transactions: 3, Order: 2, Limit: 2, Keys: 2, Subquery: 4, SelectList: 2}
 	// Computed weighs the values that a statement computes as it runs, of the clock and of random bytes
@@ -376,7 +377,8 @@ var (
 	// aggregates, and values (including EXISTS) beside them; aggregate scalar subqueries in the WHERE
 	// of SELECT, UPDATE, and DELETE; rich values for min and max (NULL, ties, negative numbers,
 	// extreme 64-bit integers, integers beyond 2^53 beside reals, 0.0, empty text and blobs, and text
-	// differing only in case or after a common prefix); over empty and populated tables, without WHERE
+	// differing only in case or after a common prefix); groups whose clauses write one column with its
+	// table and without; over empty and populated tables, without WHERE
 	// and with every generated WHERE form (IN and NOT IN are not generated yet, as
 	// docs/todo/in-list.md records); in and out of transactions; with nested and misused aggregates,
 	// bind-time refusals, and the refused forms of [AggregateRefused].
@@ -386,7 +388,8 @@ var (
 	// Joins writes inner and left joins of two tables of its own, and of each with itself: lookups by
 	// the primary key and by an index, with a value of the outer row, a constant, or a subquery;
 	// conditions in ON and in WHERE on either table, on both, and between values; every ORDER BY that
-	// the loops deliver and others, with and without LIMIT; aggregates and groups; and the forms that
+	// the loops deliver and others, with and without LIMIT; aggregates and groups, also with a column
+	// that one clause writes with its table and another without; and the forms that
 	// s4ql refuses with advice, each followed by the statement that the advice leads to.
 	Joins = &Profile{Name: "joins", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Joins: true}
 	// Distinct writes SELECT DISTINCT of two tables of its own, over one of them and over their joins,
@@ -426,8 +429,8 @@ var (
 	// Joins3 writes chains of joins, of three to five tables of its own: inner and left joins in every
 	// order, each found by a column of any earlier table; conditions on any tables in each ON and in WHERE,
 	// also two on one table in two places, of which one guards an error of the other; orders that the loops
-	// deliver and others; aggregates and groups; and the forms that s4ql refuses with advice, each followed
-	// by the statement that the advice leads to.
+	// deliver and others; aggregates and groups, as in Joins; and the forms that s4ql refuses with advice, each
+	// followed by the statement that the advice leads to.
 	Joins3 = &Profile{Name: "joins3", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Chains: true}
 	// Conditional writes CASE, coalesce, ifnull, nullif, and iif on two tables of its own and on a join of
 	// two others: in the select list, WHERE, ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates, SET, an
@@ -436,8 +439,8 @@ var (
 	Conditional = &Profile{Name: "conditional", Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, Conditional: true}
 	// ReturningExprs computes values in RETURNING of an insert of one row and of several, with and without
 	// ON CONFLICT, of an update, and of a delete, over the row as it is written or was: arithmetic, text,
-	// conditions, the time of the statement, and random bytes, beside columns and *, with aliases and with
-	// parameters; values that fail for some rows, for all, or before the first; and the forms that s4ql
+	// conditions, LIKE, whole numbers of a REAL column in a CASE and in a function, the time of the
+	// statement, and random bytes, beside columns and *, with aliases and with parameters; values that fail for some rows, for all, or before the first; and the forms that s4ql
 	// refuses with advice, each followed by the statements that the advice leads to.
 	ReturningExprs = &Profile{Name: "returningexprs", slot: 30, Weights: weights(1, 13, 1, 0, 8, 5, 0, 0), Transactions: 4, Parameters: 1, ReturningExprs: true}
 	// ValuesExprs writes inserts of one to four rows with expressions of every kind in VALUES, also of the

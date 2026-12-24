@@ -5288,7 +5288,7 @@ func TestSelectList(t *testing.T) {
 			{"select 1 limit ?", "LIMIT without FROM (at offset 9)"},
 			{"select count(*)", "aggregate without FROM (at offset 15)"},
 			{"select 1 n", "alias without AS (at offset 9)"},
-			{"select (1 = 1)", "parentheses (at offset 7)"},
+			{"select (1 = 1)", "parentheses; leave them out, which gives the same value (at offset 7)"},
 			{"select exists (select 1)", "SELECT without FROM (at offset 23)"},
 			{"select * from items where k = (select k)", "SELECT without FROM (at offset 39)"},
 		} {

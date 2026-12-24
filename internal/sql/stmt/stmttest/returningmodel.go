@@ -181,9 +181,63 @@ func ConditionsCompute(s stmt.Statement) bool {
 }
 
 // ReturningRefusals are the messages with which s4ql refuses the RETURNING of s, on a table with the
-// columns, for a type that its place does not take, as [SelectListRefusals] says of a select list.
+// columns, for a type that its place does not take, as [SelectListRefusals] says of a select list, and
+// that of [WholeRealRule].
 func ReturningRefusals(columns []TableColumn, s stmt.Statement, args []any) []string {
-	return listRefusals(ReturningOf(s).Results, columns, args)
+	refusals := listRefusals(ReturningOf(s).Results, columns, args)
+	if rule := WholeRealRule(columns, s); rule != "" {
+		refusals = append(refusals, rule)
+	}
+	return refusals
+}
+
+// givenBy gives the operands of e whose values SQLite gives as that of e: those after THEN and ELSE of a
+// CASE, and the arguments of a function that gives one of them.
+func givenBy(e stmt.Expression) []stmt.Expression {
+	rest := e.Operands
+	switch {
+	case e.Function == stmt.FuncCoalesce, e.Function == stmt.FuncIfnull:
+		return rest
+	case e.Function == stmt.FuncNullif:
+		return rest[:1]
+	case e.Kind == stmt.ExprMatch:
+		rest = rest[1:]
+	case e.Kind == stmt.ExprCase, e.Function == stmt.FuncIif, e.Function == stmt.FuncIf:
+	default:
+		return nil
+	}
+	var values []stmt.Expression
+	for ; len(rest) > 1; rest = rest[2:] {
+		values = append(values, rest[1])
+	}
+	return append(values, rest...)
+}
+
+// WholeRealRule is s4ql's "not supported" for the first REAL column of the columns whose value a CASE or a
+// function gives in the RETURNING of the insert or the update s, or "": SQLite gives a whole number there as
+// an integer. A delete gives the real.
+func WholeRealRule(columns []TableColumn, s stmt.Statement) string {
+	if _, ok := s.(*stmt.Delete); ok {
+		return ""
+	}
+	var given func(e stmt.Expression) *stmt.Expression
+	given = func(e stmt.Expression) *stmt.Expression {
+		if at := ColumnOf(columns, e.Column); e.Kind == stmt.ExprColumn && at >= 0 && strings.EqualFold(columns[at].Type, "real") {
+			return &e
+		}
+		for _, value := range givenBy(e) {
+			if column := given(value); column != nil {
+				return column
+			}
+		}
+		return nil
+	}
+	for _, r := range ReturningOf(s).Results {
+		if column := given(r.Value.Expression); column != nil {
+			return fmt.Sprintf("s4ql: not supported: REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r + 0.0 for a column r, which gives a real (at offset %v)", column.Span.Start)
+		}
+	}
+	return ""
 }
 
 // PlanReturning writes the statement s of the text src, whose RETURNING has [stmt.Returning.Results], with
@@ -361,12 +415,16 @@ func (w *ReturningWrite) conditions(src string, conditions []stmt.Condition, sub
 		switch {
 		case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull:
 			texts = append(texts, left+" "+c.Operator.String())
-		case isIn(c):
+		case isIn(c), c.Operator == stmt.OpLike, c.Operator == stmt.OpNotLike:
 			var list []string
 			for _, t := range c.List {
 				list = append(list, term(t))
 			}
-			texts = append(texts, inList(left, c.Operator, list, slices.ContainsFunc(c.List, func(t stmt.Term) bool { return computed(t.Expression) })))
+			write := inList
+			if c.Operator == stmt.OpLike || c.Operator == stmt.OpNotLike {
+				write = likeText
+			}
+			texts = append(texts, write(left, c.Operator, list, slices.ContainsFunc(c.List, func(t stmt.Term) bool { return computed(t.Expression) })))
 		case c.ValueFirst:
 			texts = append(texts, term(c.Value)+" "+c.Operator.Swapped().String()+" "+left)
 		default:
@@ -445,6 +503,12 @@ func (w *ReturningWrite) expression(e stmt.Expression) string {
 			list = append(list, w.expression(o))
 		}
 		return "(" + inList(w.expression(e.Operands[0]), e.Operator, list, slices.ContainsFunc(e.Operands[1:], computed)) + ")"
+	case stmt.ExprLike:
+		var list []string
+		for _, o := range e.Operands[1:] {
+			list = append(list, w.expression(o))
+		}
+		return likeText(w.expression(e.Operands[0]), e.Operator, list, slices.ContainsFunc(e.Operands[1:], computed))
 	case stmt.ExprNegate:
 		x := w.expression(e.Operands[0])
 		return fmt.Sprintf("(case when typeof(%[1]v) = 'integer' and typeof(-(%[1]v)) = 'real' then %[2]v else -(%[1]v) end)", x, w.raise(JoinOverflow, e))
@@ -528,7 +592,7 @@ func (w *ReturningWrite) Kinds(err string, rows []string, count func(kind string
 			}
 		case stmt.ExprCall:
 			see("call of " + e.Function.String())
-		case stmt.ExprCompare, stmt.ExprIn, stmt.ExprIsNull:
+		case stmt.ExprCompare, stmt.ExprIn, stmt.ExprIsNull, stmt.ExprLike:
 			see("result of " + e.Operator.String())
 		default:
 			see("operator " + e.Kind.String())

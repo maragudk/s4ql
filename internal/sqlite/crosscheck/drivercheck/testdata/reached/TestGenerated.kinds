@@ -1933,3 +1933,24 @@
 16	reached: like: update with like that computes a value
 4	reached: like: update with like that fails
 27	reached: like: write in a read-only transaction
+#
+# One grouping column with its table and without, of the profiles aggregates, selectlist, joins, and
+# joins3, and LIKE and a REAL column in a CASE or a function in RETURNING, of the profile
+# returningexprs, of 2026-12-24: a third of what they reach.
+137	reached: names: the select list a grouping term in another writing for one table
+38	reached: names: HAVING a grouping term in another writing for one table
+80	reached: names: ORDER BY a grouping term in another writing for one table
+42	reached: joins: names: the select list a grouping term in another writing for a join
+11	reached: joins: names: HAVING a grouping term in another writing for a join
+24	reached: joins: names: ORDER BY a grouping term in another writing for a join
+23	reached: joins: chain: names: the select list a grouping term in another writing for a join
+6	reached: joins: chain: names: HAVING a grouping term in another writing for a join
+11	reached: joins: chain: names: ORDER BY a grouping term in another writing for a join
+14	reached: joins: refused: a column of the other table
+42	reached: joins: refused: a term of GROUP BY twice
+11	reached: joins: advice followed: group by the column of each table
+30	reached: returning: result of LIKE
+15	reached: returning: result of NOT LIKE
+12	reached: returning: SQLite's error: ESCAPE expression must be a single character
+14	reached: returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+13	reached: returning: advice followed: write r + 0.0 for a REAL column in a CASE or a function of RETURNING

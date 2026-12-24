@@ -261,7 +261,7 @@ func (r *recognizer) reference(x *ast.ColumnRef) Name {
 	}
 	// No column of VALUES is one of a table, so SQLite gives `no such column` for it with its table too.
 	if !r.qualified && !r.inValues || r.inner.Present() || x.Schema.Present() {
-		r.reject("column with the name of a table")
+		r.reject("column with the name of a table" + r.withoutTable(x))
 	}
 	r.hasQualifier = true
 	t := r.name(x.Table)
@@ -271,6 +271,35 @@ func (r *recognizer) reference(x *ast.ColumnRef) Name {
 	n.Raw = r.src[t.Offset:x.Column.End()]
 	n.Offset = t.Offset
 	return n
+}
+
+// withoutTable says to write the column x, which is not supported with the name of its table, without it,
+// where that is the same column: where the table is that of [recognizer.own].
+func (r *recognizer) withoutTable(x *ast.ColumnRef) string {
+	if r.own == "" || x.Schema.Present() || asciiLower(dequote(x.Table)) != r.own {
+		return ""
+	}
+	switch asciiLower(x.Column.Text) {
+	case "current_date", "current_time", "current_timestamp", "true", "false":
+		// Alone and without quotes, the word is a value.
+		return "; write the name of the column alone, in double quotes"
+	}
+	return "; write the name of the column alone"
+}
+
+// tableOf gives the fold of the name by which columns name the only table of from, or "" for another FROM.
+func tableOf(from *ast.From) string {
+	if from == nil || len(from.Items) != 1 {
+		return ""
+	}
+	source, ok := from.Items[0].Source.(*ast.TableSource)
+	switch alias := from.Items[0].Alias; {
+	case alias.Present():
+		return asciiLower(dequote(alias))
+	case !ok:
+		return ""
+	}
+	return asciiLower(dequote(source.Name.Name))
 }
 
 func referenceHeight(x *ast.ColumnRef) int {

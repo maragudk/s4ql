@@ -96,7 +96,7 @@ func TestJoinRefusals(t *testing.T) {
 		// The table of the innermost subquery is not one of the join.
 		{"select * from a where exists (select b.k from b join c on c.k=b.k where b.k=a.k and b.k=(select k from a))", "join in a subquery" + outside},
 		{"select * from a where exists (select b.k from b join c on c.k=b.k where b.k=(select b.k from a as x where x.k=c.k))", "join in a subquery" + alone},
-		{"select * from a where k=(select b.k, c.k from b join c on c.k=b.k)", "result column other than a column or *"},
+		{"select * from a where k=(select b.k, c.k from b join c on c.k=b.k)", "result column other than a column or *; read the value in a statement of its own, and bind it"},
 		{"select * from a where k=(select k, g from b join c on c.k=b.k)", "subquery of more than one column"},
 		{"create table t (k int primary key, v int default ((select k from b join c on c.k=b.k))) strict, without rowid", "join in DEFAULT"},
 		{"select * from a where k=(select b.k from b join c on b.k=c.k)", "join in a subquery" + alone},
