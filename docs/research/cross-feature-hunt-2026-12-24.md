@@ -37,7 +37,7 @@ No generated check draws it: each profile writes a grouping term with one spelli
 
 ## What was searched
 
-About 450,000 statements at `a1ecb239`, by theme. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
+About 455,000 statements at `a1ecb239`, by theme. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
@@ -49,9 +49,11 @@ About 450,000 statements at `a1ecb239`, by theme. s4ql refused 1 to 6 in a hundr
 | Generated: division and overflow | about 18,400 |
 | Generated: joins of four to eight tables | about 7,600 |
 | Generated: tables of hundreds of rows | about 5,900 |
+| Every pair of 19 conditions on an indexed column, and some triples, over six layouts of indexes, in selects, joins, updates, and deletes | 3,881 |
+| By hand, second round: aliases that are names of other tables and columns, the advice for joins and `not`, sums and extremes of integers beside reals, writes that move keys through each other, subqueries in every place, 30,000 rows, and the queries of a monitoring service with a job queue | 609 |
 | By hand: names and aliases, grouping, types at their ends, time, rewrites of refusals, 5,000 elements in a list, 1,000 conditions, 2,000 columns, the parser, NUL and invalid UTF-8, `randomblob`, truth values, `limit` | about 1,100 |
 
-The harness counts an evaluation error of s4ql apart and does not prove that a row causes it. Of the 109 under division, 28 were read, against SQLite's rows and not against the tables, and none looked wrong.
+Of the 109 evaluation errors under division, 96 divide by zero. SQLite was run again on them with a divisor of zero made to fail, and it failed on 93. The other three are in a part that SQLite skips and s4ql computes by its rules, in a subquery or after a condition that is not true. The 13 overflows were not proved.
 
 What else differed is recorded already: the sign of a zero under `distinct` and `group by`, the order in which a sum overflows, and errors for texts near the length limit.
 

@@ -59,6 +59,10 @@ func hunted(steps ...huntStep) []huntStep {
 	return append(slices.Clone(huntTables), steps...)
 }
 
+// huntTakeJob locks the next job of a queue for 30 seconds.
+const huntTakeJob = "update jobs set received = received + 1, locked = unixepoch() + 30 where id = (select id from jobs where queue = 'mail' and run_after <= unixepoch() " +
+	"and (locked is null or locked < unixepoch()) order by run_after, id limit 1) returning id, received, locked - unixepoch() as left_s"
+
 // huntQuery reports whether src gives rows.
 func huntQuery(src string) bool {
 	return strings.HasPrefix(src, "select") || strings.HasPrefix(src, "with") || strings.Contains(src, " returning ")
@@ -250,6 +254,32 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "select id from p where views = (select distinct views from p order by rate desc limit 1)", refused: "ORDER BY rate outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min(rate) desc, views",
 				rewrite: "select id from p where views = (select views from p group by views order by min(rate) desc, views limit 1)"},
 		)},
+		{name: "tables whose aliases are the names of each other and of columns", steps: []huntStep{
+			{src: "create table t (k int primary key, n int, s text) strict, without rowid"},
+			{src: "create table u (k int primary key, n int, t int, u text) strict, without rowid"},
+			{src: "create index u_n on u (n, k desc)"},
+			{src: "insert into t values (1, 5, 'a'), (2, 0, 'b'), (3, null, 'a'), (4, 5, null)"},
+			{src: "insert into u values (1, 2, 3, 't'), (2, null, 1, 'u'), (3, 1, null, 'n'), (5, 4, 4, null)"},
+			{src: "select t.n, u.n from t as u join u as t on t.k = u.n"},
+			{src: "select t.t, u.u, t.u from u as t join u on u.k = t.t"},
+			{src: "select k.k, n.k from t as k join u as n on n.k = k.k"},
+			{src: "select k.k, k.n as k from t as k order by k, k.k", ordered: true},
+			{src: "select a.n as k, b.k as n from t a join u b on b.k = a.k order by a.k desc, n", ordered: true},
+			{src: "select n as k, count(*) as n from t group by n order by n desc, k", ordered: true},
+			{src: "select distinct n as s, s as n from t order by n, s", ordered: true},
+		}},
+		{name: "a queue that takes its next job by a subquery, and gives it up after a time", steps: []huntStep{
+			{src: "create table jobs (id int primary key, queue text not null, run_after int not null default (unixepoch()), received int not null default 0, locked int) strict, without rowid"},
+			{src: "create index jobs_queue on jobs (queue, run_after, id)"},
+			{src: "insert into jobs (id, queue) values (1, 'mail'), (2, 'mail'), (3, 'check')"},
+			{src: "insert into jobs (id, queue, run_after) values (4, 'mail', 99999999999) on conflict (id) do nothing"},
+			{src: huntTakeJob},
+			{src: huntTakeJob},
+			{src: huntTakeJob},
+			{src: "update jobs set locked = locked - 31 where locked - unixepoch() = 30 returning id, received"},
+			{src: huntTakeJob},
+			{src: "delete from jobs where received > 1 or id = (select max(id) from jobs where queue = 'mail') returning id, received, run_after > unixepoch()"},
+		}},
 		{name: "a whole real of a column through a function in returning", finding: 1, steps: []huntStep{
 			{src: "create table t (k int primary key, r real) strict, without rowid"},
 			{src: "insert into t values (1, 3.0) returning r, r + 0.0, -r"},
