@@ -317,8 +317,12 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	} else {
 		columns := stmttest.ColumnsOf(tables)
 		if p.join.Names && p.join.Src == src && r.failed == "" {
+			names := "joins: names: "
+			if len(s.Joins) > 1 {
+				names = "joins: chain: names: "
+			}
 			for _, kind := range stmttest.NameKinds(src, s, columns...) {
-				p.y.reached("joins: names: " + kind)
+				p.y.reached(names + kind)
 			}
 		}
 		j, err := stmttest.PlanJoin(stmttest.Named(s, columns...), args, tables, nil, p.joinQuery(o))

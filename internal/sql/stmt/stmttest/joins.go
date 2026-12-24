@@ -165,6 +165,8 @@ type joinDraw struct {
 	s    *joinSequence
 	op   string // join, inner join, cross join, or left join
 	a, b joinSide
+	// tables are all those of a join of three tables or more, of which a and b are two, or nil.
+	tables []joinSide
 	// on and where hold conditions, each with the arguments of its parameters.
 	on, where []joinTerm
 	list      string

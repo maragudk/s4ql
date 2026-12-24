@@ -421,12 +421,12 @@ func namedGroups(r Rand) []Call {
 func (d *joinDraw) namedResults() []string {
 	var columns []string
 	for _, item := range strings.Split(d.list, ", ") {
-		for _, side := range []joinSide{d.a, d.b} {
+		for _, side := range d.sides() {
 			if item != "*" && item != side.ref+".*" {
 				continue
 			}
 			names := []string{"k", "g", "h", "s", "t"}
-			if side.table == "posts" {
+			if side.table != "authors" {
 				names = slices.Insert(names, 1, "p")
 			}
 			for _, name := range names {
@@ -448,24 +448,59 @@ func (d *joinDraw) named() Call {
 	d.compose()
 	d.positions()
 	if d.r.IntN(2) == 0 {
-		// Of the two tables, only posts has the column p.
-		for _, side := range []joinSide{d.a, d.b} {
-			if side.table != "posts" || d.a.table == d.b.table {
-				continue
-			}
-			bare := func(text string) string { return strings.ReplaceAll(text, side.column("p"), "p") }
-			for _, terms := range [][]joinTerm{d.on, d.where} {
-				for i := range terms {
-					terms[i].text = bare(terms[i].text)
-				}
-			}
-			d.list, d.tail = bare(d.list), bare(d.tail)
-		}
+		d.bare(d.on, d.where)
 	}
 	if d.r.IntN(4) == 0 {
 		d.misname()
 	}
 	c := d.call()
+	c.Names = true
+	return c
+}
+
+// sides gives the tables of the join.
+func (d *joinDraw) sides() []joinSide {
+	if d.tables != nil {
+		return d.tables
+	}
+	return []joinSide{d.a, d.b}
+}
+
+// bare writes the column p without its table, in the clauses of conditions, the select list, and the tail,
+// if only one table has it: every table but authors does.
+func (d *joinDraw) bare(clauses ...[]joinTerm) {
+	with := slices.DeleteFunc(slices.Clone(d.sides()), func(side joinSide) bool { return side.table == "authors" })
+	if len(with) != 1 {
+		return
+	}
+	bare := func(text string) string { return strings.ReplaceAll(text, with[0].column("p"), "p") }
+	for _, terms := range clauses {
+		for i := range terms {
+			terms[i].text = bare(terms[i].text)
+		}
+	}
+	d.list, d.tail = bare(d.list), bare(d.tail)
+}
+
+// named writes the names and the positions of the join as [joinDraw.named] does. A wrong name can stand in
+// two ONs.
+func (d *chainDraw) named() Call {
+	last := len(d.tables) - 1
+	at := 1 + d.r.IntN(last)
+	j := d.pair(0, at)
+	j.tables, j.on, j.where, j.list, j.tail = d.tables, d.on[at], d.where, d.list, d.tail
+	j.positions()
+	if d.r.IntN(2) == 0 {
+		j.bare(append(slices.Clone(d.on), d.where)...)
+	}
+	if d.r.IntN(3) == 0 {
+		j.misname()
+		if other := 1 + d.r.IntN(last); other != at {
+			d.on[other] = append(slices.Clone(d.on[other]), joinTerm{text: d.pick("lost", "h", "g") + d.pick(" is null", " is null", " = 1")})
+		}
+	}
+	d.on[at], d.where, d.list, d.tail = j.on, j.where, j.list, j.tail
+	c := d.call(false)
 	c.Names = true
 	return c
 }

@@ -1478,6 +1478,10 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	// the model as a multiset, where both give rows, so that the model cannot drift from the text.
 	args := oracleArgs(c.Args)
 	text := o.run(t, c.Src, args...)
+	names := "names: "
+	if len(s.Joins) > 1 {
+		names = "chain: names: "
+	}
 	// The model has s4ql's refusal of an ON that names a later table, which SQLite refuses too under a left join.
 	if se := o.prepare(t, c.Src); se != nil && !strings.HasSuffix(se.Message, "ON clause references tables to its right") {
 		if got.err != text.err {
@@ -1485,7 +1489,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		}
 		if c.Names && count != nil {
 			if kind := stmttest.NameErrorKind(c.Src, se.Message, se.Offset); kind != "" {
-				count("names: " + kind)
+				count(names + kind)
 			}
 		}
 		return ""
@@ -1494,7 +1498,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	columns := stmttest.ColumnsOf(tables)
 	if c.Names && count != nil && got.err == "" {
 		for _, kind := range stmttest.NameKinds(c.Src, s, columns...) {
-			count("names: " + kind)
+			count(names + kind)
 		}
 	}
 	s = stmttest.Named(s, columns...)
