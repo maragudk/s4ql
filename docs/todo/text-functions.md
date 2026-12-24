@@ -1,6 +1,6 @@
 # Text functions
 
-The decisions and notes of the builders of the piece of work "text functions", the first step into text in expressions after [arithmetic](arithmetic.md): the operator `||` and the functions `lower` and `hex`, in `set` and in `where`. The id of goqite's queue, `id text primary key default ('m_' || lower(hex(randomblob(16))))`, is the milestone, not the specification. `randomblob`, `strftime`, and `default` of an expression are later pieces of work.
+The decisions and notes of the builders of the piece of work "text functions", the first step into text in expressions after [arithmetic](arithmetic.md): the operator `||` and the functions `lower` and `hex`, in `set` and in `where`. The id of goqite's queue, `id text primary key default ('m_' || lower(hex(randomblob(16))))`, is the milestone, not the specification. `randomblob`, `strftime`, and `default` of an expression are later pieces of work. `like` and `not like` are the [last section](#like-and-not-like).
 
 ## The statement pass
 
@@ -209,3 +209,60 @@ Built by the builder of branch `exact-constant-text` on 2026-12-01, in test code
   - The kind "text: constant text that serves the pins of an index" is reached too rarely to require.
   - Mutation testing of the new rules.
   - A false failure that no generated run has met: where SQLite fails on a row outside the access of the engine and the engine gives SQLite's rows without the length limit, or changes the rows that SQLite would change, no rule excuses it, since `excusedTextAccess` takes an empty answer only. On a table `q (id text primary key, v text not null)` with an index on `v` and the rows ('', 'x') and ('m_1', 'x'), `select id from q where id <= lower(?) || ? and id || ? >= ? and id <= ''` with `'\U0010ffff'`, `''`, 998 bytes, and `'B'` gives the row `''` in the engine, as SQLite without the limit does, and fails in SQLite, which reads 'm_1'; the delete of the same WHERE changes that row in the engine. A rule for it compares the rows with SQLite's without the limit, and for a write also needs SQLite to make the change, so that the states stay the same.
+
+## `like` and `not like`
+
+`x like p`, `x not like p`, and `x like p escape e`, built on 2026-12-24 as the piece of work after [`or`](or.md). The [roadmap](../roadmap.md#order-of-rows-and-expressions) has the rule: what a `like` computes, when, and in which order. The [engine's README](../../internal/engine/README.md#like) says how it runs, the [evaluator's README](../../internal/expr/README.md#semantics) what a match gives, and the [statement pass](../../internal/sql/stmt/README.md#like) lists the forms, what is refused, and what to write instead. The [research](../research/next-forms-2026-12-23.md) found `like` in 14 of 24 applications. A prefix has a rewrite as a range, and "contains" has none.
+
+### Decided by the builder
+
+Within the lead's brief of 2026-12-23:
+
+- **Where it runs.** As a condition in the `where` of a `select`, an `update`, a `delete`, and a subquery, in the `on` of an inner or left join, in `having`, and in the `where` of `do update`, alone, beside `and`, and in an `or`. As a value, it is a whole result column, also of `returning`, or a key of `group by`, also by its alias or position. It runs in no `set`, `values`, or `default`, in no condition of a `case` or `iif`, and never as an operand.
+- **Operands of every type.** An operand is a column, a literal, a `?`, or an expression of arithmetic or text. A number and a blob are read as text, as SQLite reads them. A comparison refuses two types, and `like` does not: SQLite defines `like` on text alone, so the engine gives SQLite's answer, and converts nothing in storage.
+- **A filter.** A `like` serves no access and no lookup of a join. A statement whose only condition is a `like` reads the whole table.
+- **Case.** The ASCII letters fold, and no others. SQLite's `case_sensitive_like` cannot be set in s4ql, so it is always off. `collate` changes nothing for SQLite's `like`, and is refused beside it.
+- **The order of the values and of the names.** The engine computes `x`, then `p`, then `e`, in the order of the text. SQLite reads the operator as the call `like(p, x, e)`, so both look the names up in that order.
+- **When it is computed.** Outside an `or`, the operands without a column are computed before the rows, as for a comparison. A pattern and an escape character among them are checked there too, for the two errors of `like` itself: `ESCAPE expression must be a single character`, and `LIKE or GLOB pattern too complex` for a pattern of more than 50,000 bytes. So an escape that is wrong for every row is an error on an empty table too, as the roadmap has it for every constant. SQLite gives it where a row reaches the `like`, or before the rows where an equality such as `s = 'x'` puts a value in the place of the column that `like` tests. The builder chose the one rule over the two cases, since then no `like` with a constant wrong escape outside an `or` runs without the error where SQLite gives it. A pattern or an escape character with a column fails at the first row that reaches it.
+- **NULL and the escape character.** An escape character that is NULL gives NULL. One that is not one character is an error, also where another operand is NULL.
+- **The matcher does not recurse,** unlike SQLite's. It goes back only to the last `%`, so its work is at most the length of the pattern times the length of the text.
+- **Telemetry.** `statement.likes` counts the `like`s in the conditions, and nothing else is new. With `statement.rows_read` far above `statement.rows`, it finds the statements that read rows only to test a pattern.
+- **Refusals.** `glob`, `regexp`, and `match`, also after `not`, the functions `like` and `glob`, `collate`, a subquery as an operand, `not x like p`, `x like p is null`, `like` as an operand, and `like` in a condition of a `case` or `iif` are refused, each with its rewrite in the message. The [names of the checks](../../internal/sql/stmt/README.md#names-of-the-checks) have the exact messages, and `TestEngine_likeAdvice` follows each.
+
+### Generated checks and planted bugs
+
+The profile `like` of the generator writes `like` on two tables of its own, `words` and `marks`: in selects of one table, in groups, in joins, in updates and deletes, and in refused forms, whose advice the next call follows. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it, as they run `or`. The [generator's README](../../internal/sql/stmt/stmttest/README.md#like) has the details.
+
+- **Slot 31.** The slots before it are those of the pieces of work built beside this one.
+- **The oracle** is the model of joins, as for `or`, and SQLite computes each `like` itself in the model's query. SQLite computes the pattern before the operand before `like`, so the model writes a `case` over the `typeof` of each computed operand, which makes SQLite compute them in the order of the text. The errors of `like` are SQLite's own.
+- **No pattern is too long.** The profile writes none above the lowered length limit, and hand-written tests cover a pattern of more than 50,000 bytes.
+- **Ten planted bugs** cover the case of ASCII and of other letters, `_` on a character of several bytes, `%` on no character, the escape character and its error, NULL, the two sides swapped, a number as text, and a pattern that matches the start of a text. The [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them, and [its results](../../internal/engine/README.md#results) say how many of 1,000 seeds find each. `likeFoldsAll`, `likeByte`, and `likeNullFalse` run in the hammer environment: under the address sanitizer, whose runs have no crashes, at most one of the first 100 seeds of the default one found each by its own violation, where the test asks for two.
+- **A search outside the tree** compared 100,000 statements with SQLite 3.54.1, with 5,403 errors of `like` among them. No row and no table differed. It did not compare the rows before an error where SQLite sorts and the engine does not. In 1,797 of them an error came on one side alone or for another row, each for one of the differences below.
+
+### Known differences from SQLite
+
+Where nothing fails, the rows are the same. The statements run on these tables:
+
+```sql
+create table t (k int primary key, n int, s text, p text) strict, without rowid;
+create index t_n on t (n);
+insert into t values (1, 1, 'apple', '%e'), (2, 1, 'banana', '%a'), (3, 2, 'cherry', '%y');
+create table u (k int primary key, s text) strict, without rowid;
+insert into u values (1, 'apple'), (2, 'pear');
+```
+
+- **A pattern or an escape character without a column, outside an `or`.** The engine checks it before any row, and SQLite where a row reaches it. In `select k from t where k > 100 and s like 'a' escape 'ab'`, the engine fails, and SQLite gives no row.
+- **An equality that gives every column of a `like` its value.** In a `select`, SQLite puts the value of `s = 'kiwi'` in the place of `s` in the other conditions, and computes a condition that then has no column before any row. The engine reads the pattern and the escape character of a row from the row, and an `or` where a row reaches it. In `select k from t where s = 'kiwi' and s like 'a' escape s`, and in `select k from t where s = 'kiwi' and (s like 'a' escape 'ab' or s = 'lime')`, SQLite fails, and the engine finds no `kiwi` and gives no row.
+- **A condition that an index or the key covers.** SQLite tests it first, whatever the text says. The engine tests the conditions in the order of the text. In `select k from t where s like 'a' escape p and n = 2 and k <> 3`, both read the row of key 3 by the index. The engine fails at the `like`. SQLite tests `k <> 3` on the index and gives no row. Elsewhere the engine can be the one that gives rows.
+- **The outer table of a join.** SQLite may read the second table first, and the engine always reads the first. Then the error of a `like` comes for another row, or not at all. In `select t.k, u.k from t join u on u.k = t.n where t.s like 'a' escape t.p and u.s = 'kiwi'`, the engine fails at the first row of `t`. SQLite scans `u`, finds no `kiwi`, and gives no row.
+- **A `having` condition of grouping terms alone.** SQLite moves it into `where`, before the conditions there. The engine tests it on each row after `where`. In `select n, count(*) from t where s not like '%z' escape p group by n having n not like '%'`, the engine fails at the first row. In SQLite no row passes `n not like '%'`, so none reaches the bad escape, and it gives no group.
+- **Rows before an error.** Where SQLite sorts and the engine does not, SQLite gives fewer rows before the error of a `like`. In `select t.k, u.k from t left join u on u.k = t.k where t.s not like 'a' escape t.k + 8 order by t.k, u.k`, the escape character of the second row is `10`. The engine gives the first pair and then the error. SQLite sorts all pairs first, and gives the error alone.
+- **An `or` between values** with a `like` that fails has the [differences of every `or` there](or.md#known-differences-from-sqlite): it is tested once before the rows, also in the `on` of a left join that no pair reaches.
+- **The name in an error under a nested `or`** differs as [for any condition there](or.md#known-differences-from-sqlite).
+
+### Next and open
+
+- **Open.** A lookup by a prefix. SQLite turns `s like 'ab%'` into a range of an index only where the index is `nocase` or `case_sensitive_like` is on, so never for a plain index. s4ql has no index whose order folds the case of ASCII. A lookup would need a literal or an argument as the pattern, with no wildcard and no escape in its prefix, and a `text` column. It would then read one range for each of the 2^n spellings of a prefix of n letters, or the one range that holds them all, and it needs a rule for the order of the rows. Today a caller who wants the prefix in exactly its case writes the range, `s >= 'ab' and s < 'ac'`, which an index serves.
+- **Open.** `like` in a condition of a `case` or `iif`, as in `sum(case when s like 'a%' then 1 else 0 end)`. It is refused, with a statement for each value as its rewrite. The evaluator computes it already. It needs the order of the names, and cases in the generated checks.
+- **Open.** A match cannot be cancelled within one row. The limits of the pattern and of a text bound its work.
+- **Open.** The profile draws no wrong escape character in a subquery. Hand-written tests and the search hold those statements. `judgeValues`, which judges the statements that no model holds, takes the error of a constant `like` in a subquery of an `or` without showing that a row reaches it. It also refuses a few correct answers where such a statement fails for two causes at once.

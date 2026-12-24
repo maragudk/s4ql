@@ -8199,6 +8199,261 @@ returningexprs	20	6	write transaction: rows left open
 returningexprs	123	41	write transaction: rows of RETURNING left open
 returningexprs	17	5	write transaction: select ok with rows after a write of the transaction
 returningexprs	6	2	write transaction: select while rows are open
+like	560	186	begin ok
+like	6	2	beside a write transaction: select ok with rows
+like	425	141	call begin
+like	28	9	call begin in a transaction
+like	6	2	call begin read-only in a transaction
+like	3065	1021	call exec
+like	564	188	call exec with arguments
+like	1311	437	call prepare, exec
+like	610	203	call prepare, exec several times
+like	112	37	call prepare, exec several times with arguments
+like	238	79	call prepare, exec with arguments
+like	655	218	call prepare, query
+like	214	71	call prepare, query with arguments
+like	1272	424	call query
+like	668	222	call query row
+like	222	74	call query row with arguments
+like	456	152	call query with arguments
+like	25	8	createindex attempt to write a readonly database
+like	89	29	createindex no such table
+like	556	185	createindex ok
+like	438	146	createtable ok
+like	243	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+like	32	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+like	14	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+like	91	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+like	23	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+like	99	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+like	500	166	insert no such table
+like	2948	982	insert ok
+like	40	13	insert with a parameter no such table
+like	264	88	insert with a parameter ok
+like	136	45	other not supported
+like	16	5	reached: < on another column ok
+like	16	5	reached: >= on another column ok
+like	57	19	reached: NULL argument into a column that takes NULL ok
+like	395	131	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+like	4047	1349	reached: NULL literal into a column that takes NULL ok
+like	23	7	reached: SET with argument nil ok, no row found
+like	9	3	reached: WHERE that gives no row of a table with rows
+like	16	5	reached: WHERE that reads a scan of every row ok
+like	16	5	reached: WHERE that tests a column more than once ok
+like	9	3	reached: argument NULL as *[]uint8
+like	5	1	reached: argument NULL as *float64
+like	5	1	reached: argument NULL as *int64
+like	4	1	reached: argument NULL as *sql.NullString
+like	14	4	reached: argument NULL as *string
+like	6	2	reached: argument NULL as sql.NullFloat64
+like	8	2	reached: argument NULL as sql.NullInt64
+like	7	2	reached: argument NULL as sql.NullString
+like	6	2	reached: argument NULL as sql.Null[[]uint8]
+like	309	103	reached: argument []uint8
+like	28	9	reached: argument empty []byte
+like	49	16	reached: argument empty string
+like	330	110	reached: argument float64
+like	7	2	reached: argument float64 -0.0
+like	1011	337	reached: argument int64
+like	7	2	reached: argument nil
+like	554	184	reached: argument string
+like	32	10	reached: comparison with literal text ok
+like	20	6	reached: create index if not exists attempt to write a readonly database
+like	456	152	reached: create index if not exists did its work
+like	70	23	reached: create index if not exists no such table
+like	7	2	reached: create table if not exists attempt to write a readonly database
+like	348	116	reached: create table if not exists did its work
+like	58	19	reached: delete WHERE that reads a get of one key ok, rows changed
+like	10	3	reached: delete with WHERE attempt to write a readonly database
+like	59	19	reached: delete with WHERE ok, no row found
+like	58	19	reached: delete with WHERE ok, rows changed
+like	328	109	reached: insert into INT attempt to write a readonly database
+like	3212	1070	reached: insert into INT ok
+like	328	109	reached: insert without a list attempt to write a readonly database
+like	3212	1070	reached: insert without a list ok
+like	17	5	reached: like: NULL that like leaves out, in ON of a left join
+like	25	8	reached: like: NULL that like leaves out, in ON of an inner join
+like	246	82	reached: like: NULL that like leaves out, in WHERE
+like	7	2	reached: like: NULL that not like leaves out, in ON of a left join
+like	12	4	reached: like: NULL that not like leaves out, in ON of an inner join
+like	103	34	reached: like: NULL that not like leaves out, in WHERE
+like	26	8	reached: like: advice followed: give the value of a subquery as an argument
+like	13	4	reached: like: advice followed: leave COLLATE out
+like	21	7	reached: like: advice followed: write LIKE as a condition of its own
+like	16	5	reached: like: advice followed: write LIKE for GLOB
+like	20	6	reached: like: advice followed: write NOT LIKE
+like	10	3	reached: like: advice followed: write the operator for the function
+like	37	12	reached: like: delete with like
+like	8	2	reached: like: delete with like and RETURNING
+like	218	72	reached: like: delete with like that changes no row
+like	27	9	reached: like: error before any row: 1/1: ESCAPE expression must be a single character
+like	46	15	reached: like: escape as a literal: NULL
+like	7	2	reached: like: escape as a literal: number
+like	560	186	reached: like: escape as a literal: text
+like	75	25	reached: like: escape as an argument: text
+like	197	65	reached: like: escape of a column of text
+like	493	164	reached: like: first row of a join
+like	562	187	reached: like: like below an aggregate or GROUP BY
+like	20	6	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
+like	963	321	reached: like: like beside the access full_scan
+like	580	193	reached: like: like beside the access index
+like	156	52	reached: like: like beside the access none
+like	299	99	reached: like: like beside the access primary_key
+like	7	2	reached: like: like between values that is NULL
+like	119	39	reached: like: like between values that is false
+like	103	34	reached: like: like between values that is true
+like	92	30	reached: like: like in GROUP BY
+like	228	76	reached: like: like in HAVING
+like	158	52	reached: like: like in ON of a left join
+like	150	50	reached: like: like in ON of an inner join
+like	1409	469	reached: like: like in WHERE
+like	285	95	reached: like: like in a select of a left join
+like	248	82	reached: like: like in a select of an inner join
+like	1490	496	reached: like: like in a select of one table
+like	251	83	reached: like: like in a subquery
+like	470	156	reached: like: like in an or
+like	108	36	reached: like: like in delivered order
+like	163	54	reached: like: like in sorted order
+like	330	110	reached: like: like in the select list
+like	51	17	reached: like: like over both tables
+like	108	36	reached: like: like read backward
+like	103	34	reached: like: like read forward
+like	105	35	reached: like: like with a LIMIT that ends it
+like	882	294	reached: like: not like
+like	39	13	reached: like: pattern as a literal: NULL
+like	25	8	reached: like: pattern as a literal: number
+like	1286	428	reached: like: pattern as a literal: text
+like	20	6	reached: like: pattern as an argument: NULL
+like	41	13	reached: like: pattern as an argument: blob
+like	62	20	reached: like: pattern as an argument: number
+like	445	148	reached: like: pattern as an argument: text
+like	28	9	reached: like: pattern of a column of blob
+like	19	6	reached: like: pattern of a column of int
+like	19	6	reached: like: pattern of a column of real
+like	701	233	reached: like: pattern of a column of text
+like	152	50	reached: like: pattern that is computed
+like	9	3	reached: like: refused by the rules: join without a lookup
+like	14	4	reached: like: refused by the rules: left join without a lookup
+like	24	8	reached: like: refused: give the value of a subquery as an argument
+like	15	5	reached: like: refused: leave COLLATE out
+like	20	6	reached: like: refused: write LIKE as a condition of its own
+like	17	5	reached: like: refused: write LIKE for GLOB
+like	24	8	reached: like: refused: write NOT LIKE
+like	16	5	reached: like: refused: write the operator for the function
+like	17	5	reached: like: refused: write the range of a prefix
+like	34	11	reached: like: row that like alone leaves out, in ON of a left join
+like	40	13	reached: like: row that like alone leaves out, in ON of an inner join
+like	414	138	reached: like: row that like alone leaves out, in WHERE
+like	11	3	reached: like: row that like lets through, in ON of a left join
+like	17	5	reached: like: row that like lets through, in ON of an inner join
+like	203	67	reached: like: row that like lets through, in WHERE
+like	8	2	reached: like: row that not like alone leaves out, in ON of a left join
+like	16	5	reached: like: row that not like alone leaves out, in ON of an inner join
+like	135	45	reached: like: row that not like alone leaves out, in WHERE
+like	6	2	reached: like: row that not like lets through, in ON of a left join
+like	14	4	reached: like: row that not like lets through, in ON of an inner join
+like	148	49	reached: like: row that not like lets through, in WHERE
+like	5	1	reached: like: rows before the error of a select with like
+like	41	13	reached: like: tested value as a literal: number
+like	246	82	reached: like: tested value as a literal: text
+like	6	2	reached: like: tested value as an argument: number
+like	66	22	reached: like: tested value as an argument: text
+like	54	18	reached: like: tested value of a column of blob
+like	88	29	reached: like: tested value of a column of int
+like	24	8	reached: like: tested value of a column of real
+like	1943	647	reached: like: tested value of a column of text
+like	363	121	reached: like: tested value that is computed
+like	197	65	reached: like: update with like
+like	67	22	reached: like: update with like and RETURNING
+like	292	97	reached: like: update with like that changes no row
+like	48	16	reached: like: update with like that computes a value
+like	12	4	reached: like: update with like that fails
+like	81	27	reached: like: write in a read-only transaction
+like	376	125	reached: listed: SQLite's error when it prepares the text
+like	112	37	reached: listed: a prepared statement run again
+like	361	120	reached: listed: in a read-only transaction
+like	691	230	reached: listed: in a write transaction
+like	2306	768	reached: literal blob
+like	180	60	reached: literal empty blob
+like	308	102	reached: literal empty text
+like	8438	2812	reached: literal integer
+like	4132	1377	reached: literal null
+like	2507	835	reached: literal real
+like	9829	3276	reached: literal text
+like	16	5	reached: select of names ok
+like	17	5	reached: several statements through prepare, exec not supported
+like	8	2	reached: several statements through prepare, exec several times not supported
+like	17	5	reached: several statements: 5 statements failed
+like	133	44	reached: several statements: 5 statements ok
+like	452	150	reached: several statements: createindex that ran
+like	292	97	reached: several statements: createtable that ran
+like	17	5	reached: several statements: failed
+like	13	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
+like	2252	750	reached: several statements: insert that ran
+like	133	44	reached: several statements: ok
+like	150	50	reached: several statements: statements that depend on each other first
+like	1071	357	reached: table read back after an update or a delete
+like	82	27	reached: update WHERE that reads a get of one key ok, rows changed
+like	17	5	reached: update with WHERE attempt to write a readonly database
+like	68	22	reached: update with WHERE ok, no row found
+like	82	27	reached: update with WHERE ok, rows changed
+like	127	42	reached: upsert do nothing on a conflict ok
+like	2439	813	reached: upsert do nothing without a conflict ok
+like	268	89	reached: upsert in a read-only transaction attempt to write a readonly database
+like	646	215	reached: upsert prepared and run again ok
+like	197	65	read-only transaction begin ok
+like	63	21	read-only transaction commit ok on a pinned connection
+like	77	25	read-only transaction commit ok through the pool
+like	29	9	read-only transaction rollback ok on a pinned connection
+like	28	9	read-only transaction rollback ok through the pool
+like	56	18	read-only transaction: call prepare outside, exec in the transaction
+like	38	12	read-only transaction: call prepare outside, query in the transaction
+like	13	4	read-only transaction: call prepare, exec several times with arguments
+like	8	2	read-only transaction: createtable attempt to write a readonly database
+like	295	98	read-only transaction: insert attempt to write a readonly database
+like	86	28	read-only transaction: insert no such table
+like	33	11	read-only transaction: insert with a parameter attempt to write a readonly database
+like	17	5	read-only transaction: reached: several statements: failed
+like	45	15	read-only transaction: rows left open
+like	72	24	read-only transaction: select ok with rows
+like	163	54	select no rows
+like	207	69	select no such table
+like	1508	502	select ok
+like	693	231	select ok with rows
+like	363	121	write transaction begin ok
+like	27	9	write transaction commit ok after a create table
+like	75	25	write transaction commit ok after a failed call
+like	25	8	write transaction commit ok after a statement with RETURNING
+like	110	36	write transaction commit ok after an insert
+like	111	37	write transaction commit ok on a pinned connection
+like	129	43	write transaction commit ok through the pool
+like	15	5	write transaction commit ok while rows are open
+like	13	4	write transaction rollback ok after a create table
+like	37	12	write transaction rollback ok after a failed call
+like	11	3	write transaction rollback ok after a statement with RETURNING
+like	55	18	write transaction rollback ok after an insert
+like	58	19	write transaction rollback ok on a pinned connection
+like	65	21	write transaction rollback ok through the pool
+like	19	6	write transaction rollback ok while rows are open
+like	86	28	write transaction: call exec with arguments
+like	24	8	write transaction: call prepare outside, exec in the transaction with arguments
+like	24	8	write transaction: call prepare outside, query in the transaction with arguments
+like	28	9	write transaction: call prepare, exec several times with arguments
+like	43	14	write transaction: call prepare, exec with arguments
+like	29	9	write transaction: call prepare, query with arguments
+like	33	11	write transaction: call query beside the transaction
+like	28	9	write transaction: call query row with arguments
+like	27	9	write transaction: call query with arguments
+like	327	109	write transaction: call query, rows left open
+like	13	4	write transaction: createtable ok
+like	158	52	write transaction: insert no such table
+like	629	209	write transaction: insert ok
+like	56	18	write transaction: insert with a parameter ok
+like	37	12	write transaction: reached: several statements: ok
+like	102	34	write transaction: rows left open
+like	9	3	write transaction: rows of RETURNING left open
+like	57	19	write transaction: select ok with rows after a write of the transaction
+like	34	11	write transaction: select while rows are open
 keys	431	143	begin ok
 keys	4	1	beside a write transaction: select ok with rows
 keys	339	113	call begin

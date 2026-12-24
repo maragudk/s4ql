@@ -15,11 +15,11 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// joined reports whether s is a select from two tables or more, or one with an OR, which [pair.joinOutcome]
+// joined reports whether s is a select from two tables or more, or one with an OR or a LIKE, which [pair.joinOutcome]
 // judges.
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Joins != nil || stmttest.HasOr(sel))
+	return ok && (sel.Joins != nil || sel.Table.Raw != "" && stmttest.HasFilter(sel))
 }
 
 // ordersStar reports whether s is a select of one table with a * and an ORDER BY that the profile of joins
@@ -79,25 +79,29 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case p.returnings:
 		reached = p.returningReached
-	case !p.ors:
+	case p.filters == "":
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false), kind)) }
 	}
 	return p.join.JudgeAdvice(refused, reached)
 }
 
-// joinReached counts what the text src reached, of a DISTINCT or of an OR where it has one or stands for one, and
-// else of a count(distinct x) in the profile of those.
+// joinReached counts what the text src reached, of a DISTINCT, an OR, or a LIKE where it has one or stands
+// for one, and else of a count(distinct x) in the profile of those.
 func (p *pair) joinReached(src string) func(string) {
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
 	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct)
-	if (sel == nil || !sel.Distinct) && (p.ors || s != nil && stmttest.HasOr(s)) {
-		what = "or: "
-	} else if (p.countDistinct || p.keys && sel != nil && stmttest.CountsDistinct(sel)) && (sel == nil || !sel.Distinct) {
+	switch {
+	case sel != nil && sel.Distinct:
+	case p.filters != "":
+		what = p.filters + ": "
+	case s != nil && stmttest.HasFilter(s):
+		what = stmttest.FilterWord(s) + ": "
+	case p.countDistinct || p.keys && sel != nil && stmttest.CountsDistinct(sel):
 		what = "countdistinct: "
-	} else if p.windows && (sel == nil || !sel.Distinct) {
+	case p.windows:
 		what = "windows: "
-	} else if p.keys && (sel == nil || !sel.Distinct) {
+	case p.keys:
 		what = p.advice
 	}
 	return func(kind string) { p.y.reached(what + kind) }

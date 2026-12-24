@@ -667,11 +667,11 @@ func Keyed(s stmt.Statement) bool {
 	return ok && sel.HasTable() && !sel.Distinct && !CountsDistinct(sel)
 }
 
-// keyed reports whether the model is of a select of one table without an OR, or of a join in which a
+// keyed reports whether the model is of a select of one table without an OR or a LIKE, or of a join in which a
 // primary key holds several columns.
 func (m *JoinModel) keyed() bool {
 	if m.one {
-		return !m.ors()
+		return !HasFilter(m.q)
 	}
 	return slices.ContainsFunc(m.tables, func(t JoinTable) bool { return len(KeyOf(t.Columns)) > 1 })
 }

@@ -154,6 +154,14 @@ func TestEngine_window(t *testing.T) {
 		)
 	})
 
+	t.Run("should count and number the rows and groups of a LIKE, also in the terms of a window", func(t *testing.T) {
+		ordered(t, windowDuo(t, 0),
+			"select k, count(*) over () as n, row_number() over (order by g like 'a', k) as x from p where g like '%' order by k limit 3",
+			"select k, row_number() over (partition by g like 'a%' order by g not like 'b', k desc) as x from p where n > 0 or g not like 'b' order by k",
+			"select g like 'a' as m, count(*) over () as n from p group by m having count(*) like '_' order by m",
+		)
+	})
+
 	t.Run("should order by the position of a number, and by its alias after a *", func(t *testing.T) {
 		ordered(t, windowDuo(t, 0),
 			"select g, row_number() over (order by n, k) from p order by 2 desc limit 2",

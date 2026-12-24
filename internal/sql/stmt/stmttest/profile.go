@@ -217,6 +217,9 @@ type Profile struct {
 	// ValuesExprs makes every call one of [valuesSequence]: an insert with expressions in VALUES, or a
 	// statement on its tables. The area of VALUES is off without it.
 	ValuesExprs bool
+	// Likes makes every call one of [likeSequence]: a statement with a LIKE, or a write to its tables. The
+	// area of LIKE is off without it.
+	Likes bool
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
@@ -453,6 +456,14 @@ var (
 	// order; with NULL for a column of the key; and the forms that s4ql refuses with advice, each followed by
 	// the statement that the advice leads to.
 	Keys = &Profile{Name: "keys", slot: 33, Weights: weights(1, 7, 14, 0, 5, 2, 0, 0), Transactions: 4, Parameters: 1, KeyColumns: true}
+	// Like writes LIKE and NOT LIKE, with ESCAPE and without, in WHERE of a select, an update, and a delete,
+	// in ON of an inner and of a left join, in HAVING, in GROUP BY, in the select list, and in WHERE of a
+	// subquery, alone, joined by AND, and in an OR, beside conditions that serve each access. The operands
+	// are columns of every type, literals, arguments, and computed texts, and the texts differ in the case
+	// of ASCII and of other letters and hold wildcards; an escape fails, before and after a condition that
+	// guards it; and the forms that s4ql refuses with advice are each followed by the statement that the
+	// advice leads to. Its two tables are its own.
+	Like = &Profile{Name: "like", slot: 31, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Likes: true}
 	// Windows writes count(*) over () and row_number() over (...) on a table of its own and on its joins
 	// with another, each with a key of one column or of two, and count(*) over () on their groups: windows
 	// by columns and expressions, ascending and descending, with NULL and with ties before the key that ends
@@ -468,7 +479,9 @@ var (
 func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
-func (p *Profile) DrawsJoins() bool { return p.OfJoins() || p.Ors || p.Conditional || p.KeyColumns }
+func (p *Profile) DrawsJoins() bool {
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns
+}
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
 // [Call.JudgeAdvice] counts them.
@@ -486,11 +499,11 @@ func (p *Profile) AdviceKind() string {
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 28, 31, 32, and 34 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 28, 32, 34, 36, and 37 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, ValuesExprs, ReturningExprs, Keys, Windows}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, ValuesExprs, ReturningExprs, Like, Keys, Windows}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -615,6 +628,8 @@ const (
 	areaReturningExprs = "returningexprs"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
 	areaValuesExprs = "valuesexprs"
+	// areaLikes draws the tables and the calls of [likeSequence].
+	areaLikes = "likes"
 	// areaWindows draws the tables and the calls of [windowSequence].
 	areaWindows = "windows"
 	// areaOthers draws the texts of [Others].
@@ -687,6 +702,8 @@ func (p *Profile) on(area string) bool {
 		return p.ReturningExprs
 	case areaValuesExprs:
 		return p.ValuesExprs
+	case areaLikes:
+		return p.Likes
 	case areaWindows:
 		return p.Windows
 	}

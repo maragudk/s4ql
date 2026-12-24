@@ -797,7 +797,8 @@ func statementKind(src string) string {
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
 // subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join, a SELECT DISTINCT,
-// or a select with an OR is left to [pair.joinOutcome], and an update or a delete with an OR to [pair.orOutcome].
+// or a select with an OR or a LIKE is left to [pair.joinOutcome], and an update or a delete with one to
+// [pair.filterOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
@@ -811,7 +812,7 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		}
 		return
 	}
-	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || orChange(s) {
+	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || filterChange(s) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -1746,8 +1747,8 @@ type pair struct {
 	exprs bool
 	// windows is set for a sequence of [stmttest.Windows].
 	windows bool
-	// ors reports whether the profile of OR generates the calls.
-	ors bool
+	// filters is the name of the profile of OR or of that of LIKE, if it generates the calls, or "".
+	filters string
 	// keys is set for a sequence of [stmttest.Keys].
 	keys bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
@@ -2221,9 +2222,9 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 		var failure string
 		if returnsMore(st) {
 			failure = p.returningOpenWrite(src, st, runs[0], got, o)
-		} else if orChange(st) {
+		} else if filterChange(st) {
 			var raw []any
-			firstSQL, raw, failure = p.orOpenWrite(src, st, runs[0], got, o)
+			firstSQL, raw, failure = p.filterOpenWrite(src, st, runs[0], got, o)
 			replay = [][]any{raw}
 		} else if stmttest.HasValueExpressions(st) {
 			failure = p.valuesOpen(src, st.(*stmt.Insert), runs[0], o)
@@ -7965,7 +7966,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	k := seed / stmttest.Slots
 	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
 	p.timed = q.Profile() == stmttest.Time
-	p.ors, p.exprs = q.Profile() == stmttest.Or, q.Profile() == stmttest.ValuesExprs
+	if q.Profile() == stmttest.Or || q.Profile() == stmttest.Like {
+		p.filters = q.Profile().Name
+	}
+	p.exprs = q.Profile() == stmttest.ValuesExprs
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	var log []string
 	fail := func(failure string) {
@@ -8252,7 +8256,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.ValuesExprs:
+	case stmttest.Or, stmttest.Like, stmttest.ValuesExprs:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs:

@@ -1303,7 +1303,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
+	p.joins, p.filters, p.advice = q.Profile().DrawsJoins(), filtersOf(q.Profile()), q.Profile().AdviceKind()
 	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
 	p.keys = q.Profile() == stmttest.Keys
 	p.returnings = q.Profile() == stmttest.ReturningExprs
@@ -1459,9 +1459,11 @@ type pair struct {
 	lastText string
 	// joins is set for a sequence whose joins [pair.checkJoinModel] judges, as
 	// [stmttest.Profile.DrawsJoins] says, and advice is the start of the kinds of its advice.
-	// ors is set for one of [stmttest.Or], whose statements with an OR [pair.checkOr] judges by the model.
-	joins, ors bool
-	advice     string
+	joins  bool
+	advice string
+	// filters is what [filtersOf] gives for the profile of the sequence, whose statements with an OR or a
+	// LIKE [pair.checkFilter] judges by the model, or "".
+	filters string
 	// returnings is set for a sequence of [stmttest.ReturningExprs], whose statements
 	// [pair.checkReturning] judges by the model alone.
 	returnings bool
@@ -1632,8 +1634,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "values: "
 	case !c.At.IsZero():
 		return "time: "
-	case p.ors:
-		return "or: "
+	case p.filters != "":
+		return p.filters + ": "
 	case p.keys:
 		return "keys: "
 	}
@@ -1679,10 +1681,10 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		}
 		return p.checkWindow(c, s.(*stmt.Select))
 	}
-	if s, err := stmt.Check(src); err == nil && stmttest.HasOr(s) && !distincts(s) {
-		return p.checkOr(c, s)
+	if s, err := stmt.Check(src); err == nil && stmttest.HasFilter(s) && !distincts(s) {
+		return p.checkFilter(c, s)
 	}
-	if s, err := stmt.Check(src); err == nil && (p.joins && (joins(s) || !p.ors && p.advice != stmttest.Conditional.AdviceKind() && ordersStar(s)) || p.keys && stmttest.Keyed(s)) {
+	if s, err := stmt.Check(src); err == nil && (p.joins && (joins(s) || p.filters == "" && p.advice != stmttest.Conditional.AdviceKind() && ordersStar(s)) || p.keys && stmttest.Keyed(s)) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && (p.countDistinct || p.keys) && countsDistinct(s) {
@@ -1732,8 +1734,8 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return fmt.Sprintf("%q: %v", src, failure)
 		}
 	}
-	if p.ors && c.Follows != "" && got.err == "" {
-		p.count("or: advice followed: " + c.Follows)
+	if p.filters != "" && c.Follows != "" && got.err == "" {
+		p.count(p.filters + ": advice followed: " + c.Follows)
 	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
 		return failure
@@ -5104,7 +5106,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.ValuesExprs:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.ValuesExprs:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
@@ -6120,6 +6122,15 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.v, y.v from m2 as x join m2 as y on y.b = x.b and y.a = x.v",
 		"select a, b, row_number() over (partition by b order by a), count(*) over () from m2 order by a, b",
 		"select a, row_number() over (order by a) from m2",
+		// LIKE, which the pair judges by the same rules.
+		"select * from ts where s like 'A%' and k > 0",
+		`select k from ts where k like ? or s not like '%\_a' escape '\' order by k desc limit 2`,
+		"select k, s like 'æ%' as m from ts where s like s || '%' escape null or 1 like 1.0 order by m, k",
+		"select k from ts where k = 1 and s like 'a' escape 'ab' or s like x'25' escape ''",
+		"select s like '_', count(*) from ts where not s like 'a' group by s like '_' having max(s) not like min(s)",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and y.s like x.s where x.s not like '%b' order by x.k",
+		"update ts set s = 'a%' where s like '%' and exists (select * from t1 where v1 like '1%') returning k",
+		"delete from ts where s not like ? escape ?",
 		"select 0 from t1 a order by a.v1 limit 0",
 		"select a.* from t1 a limit 0",
 		"select count(*) from t1 a group by a.v1",

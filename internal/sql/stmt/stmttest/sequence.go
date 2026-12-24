@@ -185,6 +185,8 @@ type Sequence struct {
 	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
 	values *valuesSequence
+	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
+	likes *likeSequence
 	// windows draws every call of a profile of window functions, or is nil.
 	windows *windowSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
@@ -504,6 +506,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
+	}
+	if p.on(areaLikes) {
+		q.likes = newLikeSequence(q.entity(areaLikes, "tables"))
+		q.joins = q.likes.tables
 	}
 	if p.on(areaWindows) {
 		q.windows = newWindowSequence(q.entity(areaWindows, "tables"))
@@ -2816,6 +2822,9 @@ func returns(s stmt.Statement) bool {
 func (q *Sequence) next() Call {
 	if q.ors != nil {
 		return q.ors.next(q.stream(areaOrs))
+	}
+	if q.likes != nil {
+		return q.likes.next(q.stream(areaLikes))
 	}
 	if q.values != nil {
 		return q.values.next(q.stream(areaValuesExprs))

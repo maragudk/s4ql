@@ -310,6 +310,8 @@ I merged `main` a second time. `order by 2` takes a `row_number()` at that posit
 
 Git merged most of the two features without a conflict, and neither side had tested the other.
 
+A third merge brought `like` (#392), at the slot before `windows`. A `like` in `where`, in the terms of a window, in the key of a group, and beside a window function gives SQLite's answer or a refusal of this branch without a change to the engine.
+
 ### What worked
 
 Forty statements that mix names, positions, and windows, run on both engines and printed side by side before any fix, showed every fault of the merge in one run.

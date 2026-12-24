@@ -765,6 +765,17 @@ func whereText(where []stmt.Condition, subs []stmt.Select, args []any) (string, 
 			conditions = append(conditions, tested+" "+c.Operator.String()+" ("+strings.Join(elements, ", ")+")")
 			continue
 		}
+		if isLike(c.Operator) {
+			bound = append(bound, testedArgs...)
+			text := tested
+			for i, e := range c.List {
+				operand, operandArgs := TermText(e, subs, args)
+				text += []string{" " + c.Operator.String() + " ", " escape "}[i] + operand
+				bound = append(bound, operandArgs...)
+			}
+			conditions = append(conditions, text)
+			continue
+		}
 		value, valueArgs := TermText(c.Value, subs, args)
 		if c.ValueFirst {
 			conditions, bound = append(conditions, value+" "+c.Operator.Swapped().String()+" "+tested), append(append(bound, valueArgs...), testedArgs...)
@@ -868,6 +879,14 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 			elements, bound = append(elements, element), append(bound, elementArgs...)
 		}
 		return "(" + text + " " + e.Operator.String() + " (" + strings.Join(elements, ", ") + "))", bound
+	case stmt.ExprLike:
+		text, bound := ExpressionText(e.Operands[0], args)
+		for i, o := range e.Operands[1:] {
+			operand, operandArgs := ExpressionText(o, args)
+			text += []string{" " + e.Operator.String() + " ", " escape "}[i] + operand
+			bound = append(bound, operandArgs...)
+		}
+		return "(" + text + ")", bound
 	}
 	op := e.Kind.String()
 	if e.Kind == stmt.ExprCompare {

@@ -11,7 +11,8 @@ var (
 	// ErrEvaluation is matched by every [*Error]: an operation of an expression whose operands give
 	// no value in s4ql, where SQLite gives a value that s4ql refuses, a real for an integer overflow,
 	// NULL for a division by zero, an infinity, NULL for a time out of range, or one byte for a length
-	// of randomblob; or where SQLite fails too, for a text or a blob longer than the length limit.
+	// of randomblob; or where SQLite fails too, for a text or a blob longer than the length limit, or for a
+	// pattern or an escape character that LIKE does not take.
 	ErrEvaluation = errors.New("s4ql: evaluation error")
 
 	// ErrOverflow is the kind of an [*Error] of an operation on integers whose result does not fit a
@@ -44,6 +45,15 @@ var (
 	// 1, where SQLite gives a blob of one byte.
 	ErrRandomLength = errors.New("s4ql: length of randomblob that is NULL or below 1")
 
+	// ErrLikePattern is the kind of an [*Error] of a LIKE whose pattern is longer than 50,000 bytes,
+	// where SQLite fails too, with SQLITE_ERROR, `LIKE or GLOB pattern too complex`.
+	ErrLikePattern = errors.New("s4ql: pattern of LIKE longer than 50000 bytes")
+
+	// ErrLikeEscape is the kind of an [*Error] of a LIKE whose escape is the empty text or one of more
+	// than one character, where SQLite fails too, with SQLITE_ERROR, `ESCAPE expression must be a single
+	// character`.
+	ErrLikeEscape = errors.New("s4ql: escape of LIKE that is not one character")
+
 	// ErrInternal is matched by the error of a fault of s4ql: something happened that the evaluator
 	// rules out, such as a value of another type than its column in a row.
 	ErrInternal = errors.New("s4ql: internal error")
@@ -54,7 +64,7 @@ var (
 // from a row or an argument.
 type Error struct {
 	// Kind of the error: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], [ErrTooLong],
-	// [ErrTimeRange], or [ErrRandomLength].
+	// [ErrTimeRange], [ErrRandomLength], [ErrLikePattern], or [ErrLikeEscape].
 	Kind error
 	// Op is the operator that failed, [stmt.ExprCall] for a scalar call,
 	// [stmt.ExprAggregate] for an aggregate, or [stmt.ExprValue] for a literal.

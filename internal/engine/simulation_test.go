@@ -4441,10 +4441,11 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 }
 
 // modelled reports whether s is a join of a profile whose joins have a model, a select of the profile of joins
-// that [ordersStar] knows, a select with an OR of the profile of OR, a SELECT DISTINCT of the profile of
-// DISTINCT, a count(distinct x) of its own or a SELECT DISTINCT beside those, a select with a window
-// function of its own or a SELECT DISTINCT beside those, a join or a select with a condition between values
-// of that of the time, or a select of a table of that of keys of several columns, which [run.model] judges.
+// that [ordersStar] knows, a select with an OR or a LIKE of the profiles of OR and LIKE, a SELECT DISTINCT of
+// the profile of DISTINCT, a count(distinct x) of its own or a SELECT DISTINCT beside those, a select with a
+// window function of its own or a SELECT DISTINCT beside those, a join or a select with a condition between
+// values of that of the time, or a select of a table of that of keys of several columns, which [run.model]
+// judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	switch r.q.Profile() {
@@ -4452,8 +4453,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return ok && (sel.Joins != nil || ordersStar(s))
 	case stmttest.Joins3, stmttest.Conditional:
 		return ok && sel.Joins != nil
-	case stmttest.Or:
-		return ok && (sel.Joins != nil || stmttest.HasOr(sel))
+	case stmttest.Or, stmttest.Like:
+		return ok && (sel.Joins != nil || stmttest.HasFilter(sel))
 	case stmttest.Distinct:
 		return ok && sel.Distinct
 	case stmttest.CountDistinct:
@@ -4470,27 +4471,27 @@ func (r *run) modelled(s stmt.Statement) bool {
 	return false
 }
 
-// orChange reports whether s is an update or a delete with an OR of the profile of OR, which
-// [run.orWrite] judges.
-func (r *run) orChange(s stmt.Statement) bool {
-	return isChange(s) && r.q.Profile() == stmttest.Or && stmttest.HasOr(s)
+// filterChange reports whether s is an update or a delete with an OR or a LIKE of the profile of either, which
+// [run.filterWrite] judges.
+func (r *run) filterChange(s stmt.Statement) bool {
+	return isChange(s) && filtersOf(r.q.Profile()) != "" && stmttest.HasFilter(s)
 }
 
-// judged reports whether [run.judgedWrite] judges the write s: an update or a delete with an OR of the
-// profile of OR, or an insert with expressions in VALUES.
+// judged reports whether [run.judgedWrite] judges the write s: an update or a delete with an OR or a LIKE of the
+// profile of either, or an insert with expressions in VALUES.
 func (r *run) judged(s stmt.Statement) bool {
-	return r.orChange(s) || stmttest.HasValueExpressions(s)
+	return r.filterChange(s) || stmttest.HasValueExpressions(s)
 }
 
-// judgedWrite is [run.orWrite] for the write s of either profile of [run.judged].
+// judgedWrite is [run.filterWrite] for the write s of either profile of [run.judged].
 func (r *run) judgedWrite(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool, where string) string {
 	if insert, ok := s.(*stmt.Insert); ok {
 		return r.insertValues(o, a, insert, src, args, readOnly, where)
 	}
-	return r.orWrite(o, a, s, src, args, readOnly, where)
+	return r.filterWrite(o, a, s, src, args, readOnly, where)
 }
 
-// insertValues is [run.orWrite] for the insert s with expressions in VALUES, as [pair.checkInsertValues]
+// insertValues is [run.filterWrite] for the insert s with expressions in VALUES, as [pair.checkInsertValues]
 // judges one, but for the draws of random bytes, which the statements of an engine share.
 func (r *run) insertValues(o *oracle, a *attempt, s *stmt.Insert, src string, args []any, readOnly bool, where string) string {
 	r.t.Helper()
@@ -4555,13 +4556,14 @@ func (r *run) forced(a *attempt) *stmttest.Access {
 	return nil
 }
 
-// orWrite runs the update or the delete s of the text src, which has an OR, with the arguments args on
+// filterWrite runs the update or the delete s of the text src, which has an OR or a LIKE, with the arguments args on
 // the database of o, the state that it saw, in a read-only transaction if readOnly, and checks what the
-// engine gave for its attempt a, as [pair.checkOrWrite] does: where names the attempt for the events. An
+// engine gave for its attempt a, as [pair.checkFilterWrite] does: where names the attempt for the events. An
 // attempt that is nil, or whose outcome is unknown, is one of the log, which succeeded. A write that
 // failed changes nothing in SQLite either. It gives what is wrong, or "".
-func (r *run) orWrite(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool, where string) string {
+func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool, where string) string {
 	r.t.Helper()
+	prefix := r.modelNames(s).prefix
 	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.typeRefused || a.answer.err == evaluationError)
 	if err := o.prepare(r.t, src); err != nil || readOnly {
 		if want := o.run(r.t, src, args...); !known || a.answer.err != want.err {
@@ -4583,8 +4585,8 @@ func (r *run) orWrite(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	if failure := judgeOrWrite(w, got, event); failure != "" {
 		return failure
 	}
-	w.Kinds(func(kind string) { r.event("or: " + kind) })
-	r.event("or: write " + where)
+	w.Kinds(func(kind string) { r.event(prefix + kind) })
+	r.event(prefix + "write " + where)
 	if got.err != "" {
 		return ""
 	}
@@ -4592,7 +4594,7 @@ func (r *run) orWrite(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	want := o.run(r.t, src, args...)
 	if want.err != "" {
 		is.Equal(r.t, "", o.run(r.t, "rollback to s4ql_or").err)
-		r.event("or: write that SQLite fails in its own order")
+		r.event(prefix + "write that SQLite fails in its own order")
 		want = o.run(r.t, w.Keyed, w.Args...)
 	}
 	is.Equal(r.t, "", o.run(r.t, "release s4ql_or").err)
@@ -4701,8 +4703,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"window function", "window functions", "windows: "}
 	case stmttest.Time:
 		return modelNames{"join", "joins", "time: "}
-	case stmttest.Or:
-		return modelNames{"join", "joins", "or: "}
+	case stmttest.Or, stmttest.Like:
+		return modelNames{"join", "joins", r.q.Profile().Name + ": "}
 	case stmttest.Keys:
 		switch {
 		case distincts(s):
@@ -4751,7 +4753,7 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 		judge = judgeWindow
 	case r.q.Profile() == stmttest.CountDistinct, countsDistinct(s):
 		judge = judgeCountDistinct
-	case r.q.Profile() == stmttest.Or && !stmttest.HasOr(s):
+	case filtersOf(r.q.Profile()) != "" && !stmttest.HasFilter(s):
 		prefix = "joins: "
 	}
 	return judge(r.t, o, call, s, a.answer, event, r.forced(a), func(kind string) { r.event(prefix + kind) })
@@ -5714,11 +5716,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
@@ -6377,6 +6379,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		eventOther    = "the event of the insert has "
 	)
 	stored := []string{" for its key after the statements of the commit", "the replay of the log holds", ` gives columns "`, ", and the rules, in their order, ", " rows in SQLite, and its caller was told ", "the insert is in the log, and by the rules it fails"}
+	// likeFinds are those of a LIKE that is true of other rows, also between values and in a subquery whose
+	// value or whose row a condition needs, which then empties the statement or no longer does. An update
+	// that changes other rows, as many as in SQLite, shows in its commit alone.
+	const otherRow = "for its key after the statements of the commit"
+	likeFinds := slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed,
+		[]string{unmatched, writeFails, writeSucceeds, `the event of the join has statement.access "none"`, `", and the model "none"`, `the write reads its rows by the access none`, `, and the model by none "`, otherRow})
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -7232,6 +7240,22 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"keyDistinctPart", defaultWorkload, "default", stmttest.Keys, distinctFinds(table, []string{"delivered", "sorted"}, "with rows too many", "with other rows", "with other rows before its error")},
 		// The core notices a delete of a row that the replay has dropped, and stops the instance.
 		{"replayFirstColumn", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", ": the log is broken: it deletes a row of the table "}, misread, miswritten)},
+		// The bugs of LIKE, on the profile that has one in most statements.
+		{"likeCase", defaultWorkload, "default", stmttest.Like, likeFinds},
+		// This one, likeByte, and likeNullFalse run in the hammer environment, as turnMixed does. In the
+		// default one, without crashes, as under the address sanitizer, one of the first 100 seeds at most
+		// found each by its own violation. In this one, 126, 54, and 87 of 1000 seeds do.
+		{"likeFoldsAll", hammerWorkload, "hammer", stmttest.Like, likeFinds},
+		// The bug makes a constant escape character of two bytes an error before any row, where another
+		// escape character gives the same error at a row: then only the access of the event differs.
+		{"likeByte", hammerWorkload, "hammer", stmttest.Like, append(slices.Clone(likeFinds), `the event of the join has statement.access "", and the model "`)},
+		{"likePercentOne", defaultWorkload, "default", stmttest.Like, likeFinds},
+		{"likeEscapeIgnored", defaultWorkload, "default", stmttest.Like, likeFinds},
+		{"likeEscapeAny", defaultWorkload, "default", stmttest.Like, append(orFinds("with another error", "with other rows before its error"), writeSucceeds)},
+		{"likeNullFalse", hammerWorkload, "hammer", stmttest.Like, likeFinds},
+		{"likeSwapped", defaultWorkload, "default", stmttest.Like, likeFinds},
+		{"likeNumber", defaultWorkload, "default", stmttest.Like, likeFinds},
+		{"likePrefix", defaultWorkload, "default", stmttest.Like, likeFinds},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional can affect: its
 	// form in the statement, or a table that the profile writes with one.
@@ -7300,6 +7324,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"nameStarOne":             "*",
 		"nameStarLast":            "*, ",
 		"nameValuePosition":       " 2 as n, v, k, i from batches order by n",
+		"likeCase":                " like ",
+		"likeFoldsAll":            " like ",
+		"likeByte":                " like ",
+		"likePercentOne":          " like ",
+		"likeEscapeIgnored":       " like ",
+		"likeEscapeAny":           "ESCAPE expression must be a single character",
+		"likeNullFalse":           " like ",
+		"likeSwapped":             " like ",
+		"likeNumber":              " like ",
+		"likePrefix":              " like ",
 	}
 	number := regexp.MustCompile(`row_number\(\) over \(([^()]|\([^()]*\))*\)`)
 	oneWindow := func(v string) bool {
@@ -7385,6 +7419,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					if strings.Contains(v, " with another error: ") && (only || one) {
 						return false
 					}
+				}
+				if strings.HasPrefix(bug, "like") && strings.Contains(v, otherRow) {
+					// The violation of a commit names no statement.
+					return true
 				}
 				if bug == "groupRankZero" && !strings.Contains(v, " order by count(*)") {
 					return false

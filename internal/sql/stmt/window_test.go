@@ -172,6 +172,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select 1 + count(*) over () from t", operand, 11},
 		{"select coalesce(count(*) over (), 1) from t", operand, 16},
 		{"select row_number() over (order by k) = 1 from t", operand, 7},
+		{"select row_number() over (order by k) like '1' from t", operand, 7},
 		{"select 0 - row_number() over (order by k) as n from t order by n limit 1", operand + ", which also orders and limits the rows if they come in the order of the expression", 11},
 		{"select a, count(*) from t group by a order by row_number() over (order by a)", "row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application", 46},
 		{"select a, count(*) from t group by a order by row_number() over (order by a) limit 2", "row_number with GROUP BY; leave out LIMIT, put the terms of its window in ORDER BY, and number and limit the groups in the application", 46},
