@@ -121,13 +121,17 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 
 // planGroups models the statement over groups.
 func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQuery) error {
+	var zeros error
 	for _, g := range w.q.GroupBy {
 		if g.Kind != stmt.ExprColumn && computesReal(g, tables) {
-			if extremumDecides(w.q, g, newJoinModel(w.q, tables)) {
-				return errors.New("a term of GROUP BY that computes a real")
+			if !extremumDecides(w.q, g, newJoinModel(w.q, tables)) {
+				return ErrZeros
 			}
-			return ErrZeros
+			zeros = errors.New("a term of GROUP BY that computes a real")
 		}
+	}
+	if zeros != nil {
+		return zeros
 	}
 	after, before := *w.q, *w.q
 	after.Results, before.Results, before.OrderBy, before.Limit = nil, nil, nil, stmt.Term{}

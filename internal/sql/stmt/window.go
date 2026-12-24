@@ -77,11 +77,7 @@ func callsWindow(c *ast.FuncCall) bool {
 }
 
 // besideAggregate refuses a window function in a select with an aggregate and no GROUP BY.
-const besideAggregate = "window function beside an aggregate without GROUP BY; leave it out, since there is one row"
-
-// overAggregate refuses a window function other than those of [WindowFunction] over the one row of an
-// aggregate.
-const overAggregate = "window function over an aggregate without GROUP BY; select the aggregate, and a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, and compute the value and apply a LIMIT in the application"
+const besideAggregate = "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application"
 
 // windowInReturning refuses a window function in a RETURNING, an error in SQLite too.
 const windowInReturning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
@@ -97,7 +93,7 @@ func windowForm(c *ast.FuncCall, core *ast.SimpleSelect) string {
 	other := func() string {
 		switch {
 		case oneRow(core) && callsAggregate(c):
-			return overAggregate
+			return "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application"
 		case oneRow(core):
 			return besideAggregate
 		case limited:
@@ -333,7 +329,7 @@ func (r *recognizer) windowTerm(x ast.Expr, at int, only bool) Expression {
 	e, _ := r.sortExpression(x)
 	switch {
 	case e.HasAggregate():
-		panic(stop{&NotSupportedError{What: "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row", Offset: at}})
+		panic(stop{&NotSupportedError{What: "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row, and apply a LIMIT in the application", Offset: at}})
 	case e.Random() && r.core.Limit != nil:
 		panic(stop{&NotSupportedError{What: "randomblob in a window; leave out LIMIT, select the value as a column, and number and limit the rows in the application", Offset: start}})
 	case e.Random():

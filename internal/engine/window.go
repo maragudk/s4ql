@@ -332,8 +332,8 @@ func (b build) windowLength(limited bool) *windowLength {
 			g = b.windowGrowth(it.arithmetic.Expression)
 		}
 		l.growths = append(l.growths, g)
-		l.growth.times += g.times
-		l.growth.more += g.more
+		l.growth.times = min(l.growth.times+g.times, 1<<30)
+		l.growth.more = min(l.growth.more+g.more, 1<<30)
 	}
 	return l
 }
@@ -417,7 +417,7 @@ func fixedLength(e stmt.Expression) bool {
 		// Such a value is never NULL by its random bytes, so they do not choose.
 		choices := e.Choices()
 		for i, o := range e.Operands {
-			if o.Random() && !(slices.Contains(choices, i) && fixedLength(o)) {
+			if o.Random() && (!slices.Contains(choices, i) || !fixedLength(o)) {
 				return false
 			}
 		}
@@ -457,12 +457,12 @@ func (b build) windowGrowth(e stmt.Expression) windowGrowth {
 		g.more += of.more
 	}
 	factor := int64(1)
-	switch {
-	case e.Function == stmt.FuncHex:
+	switch e.Function {
+	case stmt.FuncHex:
 		factor = 2
-	case e.Function == stmt.FuncStrftime:
+	case stmt.FuncStrftime:
 		factor = number
-	case e.Function == stmt.FuncRandomblob:
+	case stmt.FuncRandomblob:
 		n := int64(most)
 		if v := value(e.Operands[0]); v != nil && v.HasInteger() {
 			n = min(max(v.GetInteger(), 0), most)

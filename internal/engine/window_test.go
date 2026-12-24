@@ -638,17 +638,19 @@ func TestEngine_windowAdvice(t *testing.T) {
 			})},
 		{refused: "select k, count(*) over w from p where k = 1 window w as ()", what: "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER", at: "count",
 			rewrite: "select k, count(*) over () from p where k = 1"},
-		{refused: "select max(k), count(*) over (partition by g) from p", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row", at: "count",
+		{refused: "select max(k), count(*) over (partition by g) from p", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application", at: "count",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
-		{refused: "select sum(n) over (order by max(k)) from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, and compute the value and apply a LIMIT in the application", at: "sum",
+		{refused: "select sum(n) over (order by max(k)) from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
 			rewrite: "select n from p order by k desc limit 1"},
-		{refused: "select sum(n) over (order by min(r)) from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, and compute the value and apply a LIMIT in the application", at: "sum",
+		{refused: "select sum(n) over (order by min(r)) from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
 			rewrite: "select n from p where r is not null order by r, k limit 1"},
-		{refused: "select 42, sum(max(k)) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, and compute the value and apply a LIMIT in the application", at: "sum",
+		{refused: "select 42, sum(max(k)) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
 			rewrite: "select 42, max(k) from p"},
-		{refused: "select max(k) from p order by row_number() over (order by k)", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row", at: "row",
+		{refused: "select max(k), count(*) over () from p limit 1", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application", at: "count",
+			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
+		{refused: "select max(k) from p order by row_number() over (order by k)", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application", at: "row",
 			rewrite: "select max(k) from p"},
-		{refused: "select max(k) from p order by sum(max(k)) over ()", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row", at: "sum",
+		{refused: "select max(k) from p order by sum(max(k)) over ()", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application", at: "sum",
 			rewrite: "select max(k) from p"},
 		{refused: "select distinct count(*) over (), max(k) from p limit 0", what: "DISTINCT with a window function beside an aggregate; leave out both, since there is one row, and apply a LIMIT in the application", at: "distinct",
 			rewrite: "select max(k) from p", apply: func([]string) []string { return nil }},
@@ -672,7 +674,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 		{refused: "select distinct count(*) over () from p where k > 99", what: "DISTINCT with count(*) over () alone; select count(*) without OVER, which gives 0 where this gives no row", at: "distinct",
 			rewrite: "select count(*) from p where k > 99", apply: func([]string) []string { return nil }},
 		{refused: "select row_number() over (order by count(*)) from p",
-			what: "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row", at: "row",
+			what: "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row, and apply a LIMIT in the application", at: "row",
 			rewrite: "select 1, count(*) from p", apply: withoutLast},
 		{refused: "select distinct g, count(*) over () from p group by g order by g", what: "DISTINCT with GROUP BY; leave out DISTINCT", at: "distinct",
 			rewrite: "select g, count(*) over () from p group by g order by g"},
@@ -689,7 +691,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 			what: "ORDER BY the alias of count(*) over (); leave it out, since every row has the same count", at: "total,",
 			rewrite: "select k, count(*) over () as total from p order by k"},
 		{refused: "select max(k), count(*) over () from p",
-			what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row", at: "count",
+			what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application", at: "count",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
 		{refused: "select g, row_number() over (order by g desc) from p group by g order by g desc",
 			what: "row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application", at: "row",
@@ -955,6 +957,7 @@ func TestPair_checkWindow(t *testing.T) {
 			"select k as id, r, count(*) over () from w order by id desc",
 			"select k, 1 / (k - 2), count(*) over () from w order by missing",
 			"select r, count(*) over () from w group by r order by r desc",
+			"select (a.k - 2) * 0.0, max(a.k), count(*) over () from u as a join u as b on b.k = a.k group by (a.k - 2) * 0.0",
 			"select x.k, row_number() over (order by x.g) from u as x",
 			"select u.k, row_number() over (order by u.g) from u",
 			"select x.k, row_number() over (order by x.g) from u as \"x y\" join u as x on x.k = \"x y\".g",
@@ -975,6 +978,10 @@ func TestPair_checkWindow(t *testing.T) {
 		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into z values (1, -1), (2, 2), (3, 1)"}))
 		is.Equal(t, "", p.step(stmttest.Call{Src: "select g * 0.0, count(*) over () from z group by g * 0.0", Query: true}))
 		is.Equal(t, 1, y["excused: the sign of a zero in GROUP BY, which follows the access"])
+
+		// The maximum decides the row of a, and not that of b.
+		p = setUp(t, newInstance(t, engine.Options{}), tally{})
+		is.Equal(t, "", p.step(stmttest.Call{Src: "select (a.k - 2) * 0.0, (b.k - 3) * 0.0, max(a.k), count(*) over () from u as a join u as b on b.g = a.k group by (a.k - 2) * 0.0, (b.k - 3) * 0.0", Query: true}))
 
 		var reversed engine.Options
 		reversed.Plant("groupRankReverse")

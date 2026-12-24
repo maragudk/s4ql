@@ -194,7 +194,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 | `row_number()` without `over` or without `order by` in its window, or with an `order by` that can tie | An `order by` that ends with the primary key of each table |
 | A frame, a constant term, and `row_number(*)` | The same without it; for a constant that is the whole `order by`, the primary key |
 | Any other window function than the two beside an aggregate, without `group by` | The same without it, since there is one row |
-| `sum(max(k)) over ()`, and any other window function than the two over an aggregate, without `group by` | The aggregate, and a column of its row with `is not null`, `order by`, and `limit 1`, each in a statement of its own, and the value in the application |
+| `sum(max(k)) over ()`, and any other window function than the two over an aggregate, without `group by` | The aggregate, and for `min` or `max` a column of its row with `is not null`, `order by`, and `limit 1`, each in a statement of its own, and the value in the application |
 | A term with an aggregate, without `group by` | 1, and the aggregate as a column of its own, since there is one row |
 | `nulls last` and `nulls first` in a window | `n is null, n` and `n is not null, n` |
 | A term with `randomblob` | The value as a column, and the number in the application |
@@ -213,7 +213,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 ### Known differences of window functions from SQLite
 
 - **The order without `order by`.** For `select k, row_number() over (order by n, k) from p`, SQLite happens to give the rows in the order of the window. s4ql gives them in the order that it drew. The numbers are the same.
-- **A length that random bytes decide.** A row is refused as over the length limit where a value that the bytes of a `randomblob` choose could be too long. For `nullif(hex(randomblob(k)), '')` with a window function, whose `randomblob` has no literal length, that is every row.
+- **A length that random bytes decide.** A row is refused as over the length limit where the bytes of a `randomblob` choose a value, and everything that it is computed from, its conditions too, could be too long. For `nullif(hex(randomblob(k)), '')` with a window function, whose `randomblob` has no literal length, that is every row. Under a `limit`, so is a row where the length of such a `randomblob` is null or less than 1.
 - **A window function outside the select list.** For `select k from p where row_number() over (order by k) = 1`, SQLite gives `misuse of window function row_number()`, and for `count(*) over ()` in a `returning`, `misuse of window function count()`. s4ql refuses both with what to write instead.
 - **An order that can tie.** For `select row_number() over (order by n) from p`, SQLite numbers the rows with one `n` by its plan. s4ql refuses it.
 - **A row near the length limit.** SQLite's sorters make a record of a row, which holds a long value once or more, by its plan. For `select k, s, row_number() over (order by s, k) from p`, s4ql refuses a row whose longest possible record is over the limit, also where SQLite's plan makes none that long, and also a row beyond the `limit` of the statement. It can do so from an `s` of a third of the limit on. The limit is a billion bytes unless `sqlite3_limit` lowers it.

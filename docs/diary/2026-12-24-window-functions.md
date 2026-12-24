@@ -206,7 +206,7 @@ None beyond the open points of step 2.
 
 ### What I did
 
-Five rounds of review. The first read the whole branch with Claude on Opus and two OpenAI reviewers, the second the whole branch with all three families, and the third the fixes with all three. When the second message came, both rounds with `agy` had already finished with full reviews. The rounds after that had two OpenAI reviewers with different focus and Claude on Opus.
+Eight rounds of review. The first read the whole branch with Claude on Opus and two OpenAI reviewers, the second the whole branch with all three families, and the third the fixes with all three. When the second message came, both rounds with `agy` had already finished with full reviews. The next two rounds had two OpenAI reviewers with different focus and Claude on Opus. In the sixth and seventh `codex` ended both of its reviewers with `This content was flagged for possible cybersecurity risk`, so the eighth had two reviewers of Claude on Opus with different focus.
 
 The fixes are in the check of the length limit (`/internal/engine/window.go`), in the messages of `/internal/sql/stmt/window.go`, and in the oracle: `/internal/sql/stmt/stmttest/windowmodel.go` and `checkWindow` in `/internal/engine/window_test.go`. Beside the tests I ran an own search of generated statements against SQLite, which is not committed.
 
@@ -220,7 +220,8 @@ Following each finding with a statement that shows it. Two reviewers reasoned ab
 
 ### What didn't work
 
-- I removed the bound for a value that random bytes choose, since it refused `coalesce(hex(randomblob(k)), '')` on tiny rows. All three reviewers of the next round then showed that a long value could be given: `select k, s, case when hex(randomblob(1)) = '00' then '' else s end, row_number() over (order by k) from t order by k desc`, where SQLite gives `string or blob too big`. A row with random bytes is now measured again as it is given.
+- I removed the bound for a value that random bytes choose, since it refused `coalesce(hex(randomblob(k)), '')` on tiny rows. All three reviewers of the next round then showed that a long value could be given: `select k, s, case when hex(randomblob(1)) = '00' then '' else s end, row_number() over (order by k) from t order by k desc`, where SQLite gives `string or blob too big`. Measuring the row again as it is given missed groups and the rows that a `limit` drops. A value whose length random bytes can decide now counts as the longest that it can be, by a bound that adds the constants instead of multiplying them.
+- That bound brought a panic, `index out of range [1] with length 1`, for `select g, count(*) over () from p group by g order by max(k) desc`: the sort terms that break ties come into the list after I had read it. My search and a reviewer found it, and no test did, since every grouped test had a total order.
 - The fallback of the oracle excused a different sign of a zero before it compared the order of the rows, so a wrong order passed with it.
 - The model compared the message of a refusal with an unquoted, unqualified name, and called correct refusals of `x.k` and `"a.b"` faults.
 - Several rewrites led to a second refusal, or to another value: `select distinct count(*) over () from p limit 0`, `sum(max(k)) over ()`, and `select distinct count(*) over (), max(k) from p`.

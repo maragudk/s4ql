@@ -95,9 +95,9 @@ func TestExpression_Window_refusals(t *testing.T) {
 		outside   = "window function outside the select list; select it as a column of its own, and filter or compute with it in the application"
 		operand   = "window function in an expression; select it as a column of its own, and compute with it in the application"
 		groups    = "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
-		inWindow  = "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row"
-		beside    = "window function beside an aggregate without GROUP BY; leave it out, since there is one row"
-		over      = "window function over an aggregate without GROUP BY; select the aggregate, and a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, and compute the value and apply a LIMIT in the application"
+		inWindow  = "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row, and apply a LIMIT in the application"
+		beside    = "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application"
+		over      = "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application"
 	)
 	for _, tc := range []struct {
 		sql, what string
