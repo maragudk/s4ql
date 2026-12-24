@@ -1434,7 +1434,7 @@ func (p *pair) modelled(c stmttest.Call, s *stmt.Select) bool {
 	if want := p.o.run(p.t, c.Src, args...); want.err != "" && p.last.err == want.err {
 		return false
 	}
-	_, err := stmttest.PlanJoin(s, args, p.o.joinTables(p.t, s), nil, p.o.joinRows(p.t))
+	_, err := stmttest.PlanJoin(p.o.named(p.t, s), args, p.o.joinTables(p.t, s), nil, p.o.joinRows(p.t))
 	return err == nil
 }
 
@@ -1478,13 +1478,30 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	// the model as a multiset, where both give rows, so that the model cannot drift from the text.
 	args := oracleArgs(c.Args)
 	text := o.run(t, c.Src, args...)
-	if strings.Contains(text.err, "no such ") {
+	names := "names: "
+	if len(s.Joins) > 1 {
+		names = "chain: names: "
+	}
+	// The model has s4ql's refusal of an ON that names a later table, which SQLite refuses too under a left join.
+	if se := o.prepare(t, c.Src); se != nil && !strings.HasSuffix(se.Message, "ON clause references tables to its right") {
 		if got.err != text.err {
 			return fail("the engine gives %v, and SQLite %v", got, text)
+		}
+		if c.Names && count != nil {
+			if kind := stmttest.NameErrorKind(c.Src, se.Message, se.Offset); kind != "" {
+				count(names + kind)
+			}
 		}
 		return ""
 	}
 	tables := o.joinTables(t, s)
+	columns := stmttest.ColumnsOf(tables)
+	if c.Names && count != nil && got.err == "" {
+		for _, kind := range stmttest.NameKinds(c.Src, s, columns...) {
+			count(names + kind)
+		}
+	}
+	s = stmttest.Named(s, columns...)
 	if forced != nil && forced.Index != "" && !slices.ContainsFunc(tables[0].Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
 		// A path by the name of an index that the table does not have leaves the rules in place.
 		forced = nil
@@ -1532,7 +1549,11 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 		prefix, what = "keys: ", "select"
 	}
 	return p.checkModel(c, prefix, what, func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
-		return judgeJoin(p.t, p.o, c, s, got, event, forced, count)
+		failure := judgeJoin(p.t, p.o, c, s, got, event, forced, count)
+		if se := p.o.prepare(p.t, c.Src); failure == "" && se != nil && c.Names && got.offset != se.Offset {
+			return fmt.Sprintf("%q: the engine gives %v at the offset %v, and SQLite at %v", c.Src, got, got.offset, se.Offset)
+		}
+		return failure
 	})
 }
 

@@ -956,6 +956,10 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 			r.end(ctx, err)
 		}
 	}()
+	q, err = q.resolved(ctx, tx, c.e.bugs.nameBugs)
+	if err != nil {
+		return nil, err
+	}
 	how := c.e.queryReading(q)
 	how.usage = &r.spool
 	ctx = r.spool.Context(ctx)

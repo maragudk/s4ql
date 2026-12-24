@@ -1084,6 +1084,52 @@
 12	joins: refused: chain: write the first two tables in the other order
 22	joins: refused: chain: write the tables without parentheses
 
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+45	names: GROUP BY a column before an alias
+43	names: GROUP BY a position
+34	names: GROUP BY a position of an expression
+48	names: GROUP BY an alias
+71	names: ORDER BY a position
+3	names: ORDER BY a position after *
+11	names: ORDER BY a position of a column of *
+36	names: ORDER BY a position of an expression
+4	names: ORDER BY an alias after *
+64	names: ORDER BY an alias before a column
+6	names: error: a position out of range in GROUP BY
+21	names: error: a position out of range in ORDER BY
+4	names: error: an aggregate in GROUP BY
+3	joins: names: GROUP BY a column before an alias
+9	joins: names: GROUP BY a position
+2	joins: names: GROUP BY a position of an expression
+12	joins: names: GROUP BY an alias
+16	joins: names: ORDER BY a column of * before an alias
+80	joins: names: ORDER BY a position
+10	joins: names: ORDER BY a position after *
+67	joins: names: ORDER BY a position of a column of *
+9	joins: names: ORDER BY a position of an expression
+3	joins: names: ORDER BY an alias after *
+13	joins: names: ORDER BY an alias before a column
+6	joins: names: error: a missing name in ON
+27	joins: names: error: a missing name in WHERE
+12	joins: names: error: a missing name in the select list
+5	joins: names: error: an ambiguous name in ON
+25	joins: names: error: an ambiguous name in WHERE
+16	joins: names: error: an ambiguous name in the select list
+13	joins: names: error: a position out of range in ORDER BY
+8	joins: chain: names: GROUP BY a position
+4	joins: chain: names: GROUP BY an alias
+53	joins: chain: names: ORDER BY a position
+6	joins: chain: names: ORDER BY a position after *
+13	joins: chain: names: ORDER BY a position of a column of *
+3	joins: chain: names: ORDER BY an alias before a column
+17	joins: chain: names: error: a missing name in WHERE
+12	joins: chain: names: error: a missing name in the select list
+4	joins: chain: names: error: an ambiguous name in GROUP BY
+12	joins: chain: names: error: an ambiguous name in ON
+19	joins: chain: names: error: an ambiguous name in WHERE
+9	joins: chain: names: error: an ambiguous name in the select list
+
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 213	case: - before a choice
 32	case: a term of GROUP BY in a choice

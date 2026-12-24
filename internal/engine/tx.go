@@ -467,7 +467,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.operandsReversed, planted.excludedNoDefault, planted.randomOnce = c.e.bugs.operandsReversed, c.e.bugs.excludedNoDefault, c.e.bugs.randomOnce
 	planted.timePerRow, planted.timeDefaultFrozen, planted.timePerDefault = c.e.bugs.timePerRow, c.e.bugs.timeDefaultFrozen, c.e.bugs.timePerDefault
 	planted.timeWithDate, planted.timeYearUnsigned = c.e.bugs.timeWithDate, c.e.bugs.timeYearUnsigned
-	planted.rowBugs, planted.valueBugs, planted.returningBugs, planted.columnBugs = c.e.bugs.rowBugs, c.e.bugs.valueBugs, c.e.bugs.returningBugs, c.e.bugs.columnBugs
+	planted.rowBugs, planted.nameBugs, planted.valueBugs, planted.returningBugs, planted.columnBugs = c.e.bugs.rowBugs, c.e.bugs.nameBugs, c.e.bugs.valueBugs, c.e.bugs.returningBugs, c.e.bugs.columnBugs
 	order := c.e.order(p)
 	how := c.e.reading(false)
 	how.usage = &r.spool
@@ -549,10 +549,15 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		r.end(ctx, err)
 		return nil, err
 	}
+	rd := t.reader()
+	q, err := q.resolved(ctx, rd, c.e.bugs.nameBugs)
+	if err != nil {
+		r.end(ctx, err)
+		return nil, err
+	}
 	how := c.e.queryReading(q)
 	how.usage = &r.spool
 	ctx = r.spool.Context(ctx)
-	rd := t.reader()
 	var endTx interface{ end(context.Context) error } = inTx{}
 	if a, _ := q.aggregate(); c.e.bugs.countOutsideTx && a != nil && t.write != nil {
 		// The planted bug: an aggregate query in a write transaction reads committed state on a

@@ -431,8 +431,8 @@ func TestPrepare(t *testing.T) {
 			is.NotError(t, err, src)
 			is.NotError(t, p.Close())
 		}
-		_, err = db.PrepareContext(t.Context(), "select * from t1 order by 1")
-		is.Equal(t, "ordering term other than a column (at offset 26)", notSupported(t, err))
+		_, err = db.PrepareContext(t.Context(), "select * from t1 order by 1 + 1")
+		is.Equal(t, "value in ORDER BY; leave out the term, which orders nothing (at offset 26)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "select * from t1 limit -1")
 		is.Equal(t, "negative LIMIT (at offset 23)", notSupported(t, err))
 		// A statement with RETURNING is prepared, and one with a column of RETURNING that the pass does
