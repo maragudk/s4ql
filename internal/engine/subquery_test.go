@@ -1392,6 +1392,8 @@ func subqueryFound(t testing.TB, o *oracle, src string, q stmt.Select, args []an
 	for _, c := range q.Where {
 		names = append(names, conditionColumns(c)...)
 	}
+	// The positions of ORDER BY are names from here on.
+	q = *stmttest.Named(&q, columns)
 	for _, c := range q.OrderBy {
 		names = append(names, c.Name)
 	}
@@ -1847,7 +1849,7 @@ func correlatedRule(t testing.TB, o *oracle, where []stmt.Condition, subs []stmt
 		for _, c := range subs[q-1].Where {
 			names = append(names, conditionColumns(c)...)
 		}
-		for _, c := range subs[q-1].OrderBy {
+		for _, c := range stmttest.Named(&subs[q-1], inner).OrderBy {
 			names = append(names, c.Name)
 		}
 		for _, n := range names {
