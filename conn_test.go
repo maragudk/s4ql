@@ -150,11 +150,11 @@ func TestExec(t *testing.T) {
 
 		// The text of a parameter of another form than ?, which SQLite's parser accepts.
 		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (?1)", 1)
-		is.Equal(t, "numbered parameter (at offset 28)", notSupported(t, err))
+		is.Equal(t, "numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
 		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (:v)", sql.Named("v", 1))
-		is.Equal(t, "named parameter (at offset 28)", notSupported(t, err))
-		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (-?)", 1)
-		is.Equal(t, "parameter after a sign (at offset 29)", notSupported(t, err))
+		is.Equal(t, "named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
+		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (-(-1))")
+		is.Equal(t, "parentheses; compute the value in the application and pass it as a ? (at offset 29)", notSupported(t, err))
 
 		// Transactions as SQL text, also in a transaction, which stays open.
 		texts := []string{"begin", "begin immediate", "commit", "end", "rollback", "savepoint s1", "release s1"}
@@ -229,7 +229,7 @@ func TestExec(t *testing.T) {
 		_, err := db.PrepareContext(t.Context(), "insert into t1 (v1) values (? ?)")
 		is.Equal(t, `near "?": syntax error`, failed(t, err).Error())
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (?1)")
-		is.Equal(t, "numbered parameter (at offset 28)", notSupported(t, err))
+		is.Equal(t, "numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
 
 		// Nothing was committed after the create table of t1, which still holds no row.
 		is.EqualSlice(t, []int64{}, values(t, db, select1))
@@ -459,7 +459,7 @@ func TestPrepare(t *testing.T) {
 		_, err = db.PrepareContext(t.Context(), "delete from t1 where v1 = (select v1, v1 from t1)")
 		is.Equal(t, "subquery of more than one column (at offset 38)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values ($v)")
-		is.Equal(t, "named parameter (at offset 28)", notSupported(t, err))
+		is.Equal(t, "named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "create table t2 (v2 int(10) primary key) strict, without rowid")
 		is.Equal(t, "column type other than INT, INTEGER, REAL, TEXT, or BLOB (at offset 23)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (1e999)")
@@ -467,7 +467,7 @@ func TestPrepare(t *testing.T) {
 		_, err = db.PrepareContext(t.Context(), "create table t2 (v1 int primary key, v2 text null) strict, without rowid")
 		is.Equal(t, "NULL constraint (at offset 45)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (-null)")
-		is.Equal(t, "NULL after a sign (at offset 29)", notSupported(t, err))
+		is.Equal(t, "NULL after a sign; compute the value in the application and pass it as a ? (at offset 29)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1, V1) values (1, 2)")
 		is.Equal(t, "column named twice (at offset 20)", notSupported(t, err))
 		// An index that s4ql does not support is refused from the text alone, and one that it supports,
@@ -2009,7 +2009,7 @@ func TestDefaults(t *testing.T) {
 			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":                         "comparison in a DEFAULT (at offset 50)",
 			"create table d (k int primary key, v int default current_time) strict, without rowid":                    "DEFAULT of another type than its column (at offset 49)",
 			"create table d (k int primary key, v text default (date('now', '+1 day'))) strict, without rowid":        "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 63)",
-			"insert into d default values": "DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out (at offset 14)",
+			"insert into d default values": "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out (at offset 14)",
 		} {
 			_, err := db.PrepareContext(t.Context(), src)
 			is.Equal(t, want, notSupported(t, err), src)
@@ -4997,6 +4997,57 @@ func TestInsertRows(t *testing.T) {
 	})
 }
 
+func TestValues(t *testing.T) {
+	const table = "create table users (id text primary key, created int not null, email text not null, n int, at text not null default current_timestamp) strict, without rowid"
+
+	t.Run("should compute the values of an insert as SQLite does, through Exec, Query, Prepare, and a transaction, and replay them into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table)
+		o := newOracle(t, table)
+		const src = "insert into users (id, created, email, n) values ('u_' || ?, ? * 1000, lower(?), ? + 1), (lower(hex(?)), 7 / 2, 'x' || 'y', -?) on conflict (id) do update set email = excluded.email || '!', n = excluded.n returning id, created, email, n"
+		p, err := db.PrepareContext(t.Context(), src)
+		is.NotError(t, err)
+		for _, args := range [][]any{
+			{"1", int64(5), "ANN@EXAMPLE.COM", int64(1), []byte{0xab}, int64(2)},
+			{"2", int64(6), "Bob@example.com", nil, []byte{0xab}, int64(math.MaxInt64)},
+		} {
+			want, se := o.rows(t, src, args...)
+			is.True(t, se == nil)
+			got, err := rowsInOrder(t, preparedQuerier{p}, src, args...)
+			is.NotError(t, err)
+			is.EqualSlice(t, slices.Sorted(slices.Values(want)), slices.Sorted(slices.Values(got)))
+		}
+		is.NotError(t, p.Close())
+
+		// The time and the random bytes are the host's, and each of them is of its column's type.
+		res, err := db.ExecContext(t.Context(), "insert into users (id, created, email) values ('m_' || lower(hex(randomblob(16))), unixepoch(), current_timestamp), ('m_' || lower(hex(randomblob(16))), unixepoch(), datetime('now'))")
+		is.Equal(t, int64(2), affected(t, res, err))
+		is.Equal(t, "count(*) INT, count(distinct) INT: 2 1", "count(*) INT, count(distinct) INT: "+orderedText(t, db, "select count(*), max(created) - min(created) + 1 from users where id > 'm_' and id < 'n' and email = at"))
+
+		// A row that fails takes back its statement, and not its transaction.
+		tx := begin(t, db, nil)
+		_, err = tx.ExecContext(t.Context(), "insert into users (id, created, email) values ('t_' || ?, 1 + 1, 'z')", "1")
+		is.NotError(t, err)
+		_, err = tx.ExecContext(t.Context(), "insert into users (id, created, email) values ('t_' || 2, 1, 'z')")
+		is.Error(t, s4ql.ErrNotSupported, err)
+		_, err = tx.ExecContext(t.Context(), "insert into users (id, created, email) values ('t_2', 1, 'z'), ('t_3', 1 / ?, 'z')", 0)
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Equal(t, "s4ql: division by zero in / (at offset 71)", err.Error())
+		_, err = tx.ExecContext(t.Context(), "insert into users (id, created, email) values ('t_2', ? + 1, 'z')", nil)
+		sqliteError(t, 19, 1299, "NOT NULL constraint failed: users.created", err)
+		is.NotError(t, tx.Commit())
+		is.Equal(t, "id TEXT, created INT: t_1 2", rowsText(t, db, "select id, created from users where id > 't' and id < 'u'"))
+
+		_, err = db.ExecContext(t.Context(), "insert into users (id, created, email) values ('a', created + 1, 'z')")
+		sqliteError(t, 1, 1, "no such column: created", err)
+
+		want := rowsText(t, db, "select * from users")
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select * from users"))
+	})
+}
+
 // orderedText of the rows of the query src on db with args, which must succeed: each row as its
 // values, in the order that the query gives them.
 func orderedText(t *testing.T, db querier, src string, args ...any) string {
@@ -5681,7 +5732,7 @@ func TestRandomblob(t *testing.T) {
 			"select randomblob(id) from goqite":              "column of type TEXT as the length of randomblob (at offset 18)",
 			"select random()":                                "random other than randomblob (at offset 7)",
 			"select randomblob(4) || 'x'":                    "blob in a concatenation (at offset 7)",
-			"insert into goqite (id) values (randomblob(4))": "function call (at offset 32)",
+			"insert into goqite (id) values (randomblob(4))": "an expression of type blob for the column goqite.id of type TEXT",
 		} {
 			_, err := db.ExecContext(t.Context(), src)
 			is.Equal(t, want, notSupported(t, err), src)
@@ -5923,7 +5974,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(*) from users order by id", "ORDER BY with an aggregate (at offset 27)"},
 			{"select count(*) from users limit 1", "LIMIT with an aggregate (at offset 27)"},
 			{"select count(*) as n from users where n > 0", "alias in WHERE (at offset 38)"},
-			{"insert into empty values (1, count(*))", "function call (at offset 29)"},
+			{"insert into empty values (1, count(*))", "aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ? (at offset 29)"},
 			{"delete from empty returning count(*)", "result column other than a column or * (at offset 28)"},
 			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time (at offset 50)"},
 		} {

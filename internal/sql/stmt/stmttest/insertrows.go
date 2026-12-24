@@ -72,6 +72,8 @@ type InsertWalk struct {
 	// Changes is the number of rows that it inserts or changes, and Updated how many of them its DO
 	// UPDATE changes, both 0 if it fails.
 	Changes, Updated int64
+	// UpdatedRows are the numbers, from 0, of the rows whose DO UPDATE changes one.
+	UpdatedRows []int
 	// Failed is the number, from 1, of the row that fails, or 0, and Err its error, or "" where
 	// stop gave the row up for an evaluation error.
 	Failed int
@@ -139,10 +141,13 @@ func WalkInsert(rows []InsertRow, key []string, run func(src string, args []any)
 		w.Rows, w.Changes = append(w.Rows, given...), w.Changes+n
 		if conflict {
 			w.Updated += n
+			if n > 0 {
+				w.UpdatedRows = append(w.UpdatedRows, i)
+			}
 		}
 	}
 	if w.Failed > 0 {
-		w.Rows, w.Changes, w.Updated = nil, 0, 0
+		w.Rows, w.Changes, w.Updated, w.UpdatedRows = nil, 0, 0, nil
 	}
 	if err := must("rollback to s4ql_rows"); err != nil {
 		return w, err

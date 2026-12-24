@@ -200,6 +200,8 @@ type randomness struct {
 	counting bool
 	draws    int
 	bytes    int
+	// panics is the number of the draw that panics, or 0.
+	panics int
 }
 
 // count the draws from now on, with bytes of their number: see [randomness].
@@ -215,6 +217,9 @@ func (r *randomness) fill(p []byte) {
 	defer r.mu.Unlock()
 	r.draws++
 	r.bytes += len(p)
+	if r.draws == r.panics {
+		panic("the draw that the test panics at")
+	}
 	if !r.counting {
 		fixedrandom.Fill(p)
 		return
@@ -1301,6 +1306,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
 	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
 	p.keys = q.Profile() == stmttest.Keys
+	p.exprs = q.Profile() == stmttest.ValuesExprs
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1461,6 +1467,8 @@ type pair struct {
 	countDistinct bool
 	// keys is set for a sequence of [stmttest.Keys], each select of which a model judges.
 	keys bool
+	// exprs is set for a sequence of [stmttest.ValuesExprs].
+	exprs bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1562,6 +1570,9 @@ func (p *pair) stepAt(c stmttest.Call) string {
 	if failure != "" {
 		return failure
 	}
+	if p.exprs {
+		return ""
+	}
 	timeReached(c, p.last, func(kind string) { p.count("time: " + kind) })
 	return ""
 }
@@ -1604,6 +1615,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "distinct: "
 	case p.countDistinct:
 		return "countdistinct: "
+	case p.exprs:
+		return "values: "
 	case !c.At.IsZero():
 		return "time: "
 	case p.ors:
@@ -1625,6 +1638,9 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
+	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
+		return p.checkInsertValues(c, s.(*stmt.Insert))
+	}
 	walk := p.walkInsert(c)
 	failure := p.stepAlone(c)
 	if failure == "" && walk != nil {
@@ -4407,7 +4423,9 @@ func (p *pair) checkType(c stmttest.Call, args []any, got answer) (excuse, failu
 // literal inside an expression of SET or WHERE that is longer than the limit fails when the engine
 // binds the expression, which is stricter than SQLite, which computes it where it computes its
 // operator: there `string or blob too big` is taken without SQLite, and any other answer is left to
-// the rules after. It gives [excusedLong] for an insert and [excusedLongChange] for an update or a
+// the rules after. SQLite measures an argument when it binds it, before any literal, and a literal when
+// it runs the statement, so the error of a literal sets the count of changes to 0 unless an argument is
+// too long too, and a read-only transaction gives its own error first. It gives [excusedLong] for an insert and [excusedLongChange] for an update or a
 // delete if the rule decides the call, or "", and what differs from the rule, or "". A select with
 // such a literal in a condition is compared with SQLite, as [pair.longCondition] says.
 func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string) {
@@ -4465,10 +4483,12 @@ func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string)
 	if p.i.limit == 0 || max(n, inner) <= p.i.limit || p.o.prepare(t, c.Src) != nil {
 		return "", ""
 	}
-	if n <= p.i.limit {
-		if got.err == tooBig {
-			return excuse, ""
-		}
+	args := p.argumentTooLong(c.Args)
+	if p.readOnly && !args && got.err != tooBig {
+		// SQLite refuses the write before it measures a literal.
+		return "", ""
+	}
+	if n <= p.i.limit && got.err != tooBig {
 		return "", ""
 	}
 	if _, where := tableWhere(s); subqueried(s) && correlatedRule(t, p.o, where, subqueriesIn(s)) != "" {
@@ -4477,6 +4497,13 @@ func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string)
 	}
 	if got.err != tooBig {
 		return excuse, fmt.Sprintf("%q with a literal of %v bytes: the engine gives %v, and the rule %q", c.Src, n, got, tooBig)
+	}
+	if got.result.SetsChanges == args || got.result.Changes != 0 || p.readOnly && !args {
+		return excuse, fmt.Sprintf("%q with a literal of %v bytes: the engine's result is %+v, and by the rule a literal alone sets the count of changes to 0, and is not measured in a read-only transaction", c.Src, n, got.result)
+	}
+	if !args {
+		p.o.setChanges(t, 0)
+		p.prev = 0
 	}
 	return excuse, ""
 }
@@ -5055,8 +5082,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or:
-		// Include each error of a join, and a lookup by two columns.
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.ValuesExprs:
+		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct:
 		// Include each error, and each advice that is followed.
@@ -5978,8 +6005,9 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, of inserts of several rows, of strftime, of the
-// current time, of randomblob, and of a primary key of several columns. The clock of the instance moves
+// and texts with arithmetic, with text, of upserts, of inserts of several rows, of expressions in
+// VALUES, of strftime, of the current time, of randomblob, and of a primary key of several
+// columns. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6245,6 +6273,22 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"insert into d2 (k, o) values (1, 2), (2, 3)",
 		"insert into d3 (k) values (2), (3), (4) returning *",
 		"insert into d3 (k, n) values (2, 'x'), (1, null), (3, 4)",
+		// Expressions in VALUES, which the pair judges by [stmttest.ValuesPlan].
+		"insert into t1 values (? + 1) returning v1",
+		"insert into t1 values (1 + 1), (2 * 3), (6 / 2), (-(2 * 3))",
+		"insert into t1 values (2), (1 / ?), (3)",
+		"insert into t1 values (v1 + 1)",
+		"insert into t1 values (2), (excluded.v1)",
+		"insert into t1 values (1 + 1), (2, 3)",
+		"insert into t1 values ('a' || 'b')",
+		"insert into t1 values ((select max(v1) from t1))",
+		"insert into ts (k, s) values (5, lower(hex(randomblob(4)))), (6, lower(hex(randomblob(4)))) returning s",
+		"insert into ts (k, s) values (5, current_timestamp), (unixepoch(), datetime('now') || ?)",
+		"insert into ts (k, s) values (? * 1, 'x' || ?), (2 - 1, lower('Y')) on conflict (k) do update set s = excluded.s || s where excluded.k > 0 returning *",
+		"insert into ts (k, s) values (9223372036854775807 + ?, 'a'), (3, null || ?) on conflict (k) do nothing",
+		"insert into d1 (k, s, n) values (2 + 1, strftime('%Q'), ? + 1) returning *",
+		"insert into d2 (k, o) values (1 + 1, 2 * 2)",
+		"insert into d3 (k, b, c) values (4, randomblob(? - 1), strftime('%f')), (5 * 1, x'01', strftime('%f')) returning *",
 		"insert or ignore into t1 values (1), (2)",
 		"insert or replace into t1 values (1), (2)",
 		"insert into t1 select v1 + 5 from t1",

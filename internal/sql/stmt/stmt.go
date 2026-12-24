@@ -490,12 +490,14 @@ type Insert struct {
 	// Columns of the list of columns, in the order of the text, or nil if the statement has none. No
 	// two of them have one name, as [Name.Fold] compares names.
 	Columns []Name
-	// Values of the first row, in the order of the text. Their number may differ from that of the
-	// columns, which SQLite refuses once it has found the table.
+	// Values of the first row, in the order of the text, each a literal, a parameter, or an
+	// expression, which is no aggregate and has no subquery. A column in one is a name that SQLite does
+	// not find, since VALUES reads no table. Their number may differ from that of the columns, which
+	// SQLite refuses once it has found the table.
 	Values []Term
 	// More holds the values of each row after the first, in the order of the text, or nil for an
-	// insert of one row. A row may have another number of values than the first, which SQLite refuses
-	// before it looks the table up.
+	// insert of one row. A row may have another number of values than the first, which SQLite refuses as
+	// [RowsError] and [NamesError] say.
 	More [][]Term
 	// Conflict of the ON CONFLICT clause, after the values, which says what the statement does in
 	// place of the insert of a row that has the key of a row of the table, or the zero Conflict if the
@@ -1567,44 +1569,120 @@ func (s *Insert) Rows() [][]Term {
 	return append([][]Term{s.Values}, s.More...)
 }
 
-// RowsError of the statement: that of the numbers of values of its rows, as [RowsError] gives it.
+// RowsError of the statement: that of the numbers of values of its rows which SQLite gives before it
+// looks for the table, as [RowsError] gives it.
 func (s *Insert) RowsError() *sqlerr.Error {
-	widths := make([]int, 0, 1+len(s.More))
-	for _, row := range s.Rows() {
-		widths = append(widths, len(row))
-	}
-	return RowsError(widths)
+	return RowsError(s.shapes())
 }
 
-// RowsError of an insert whose rows have the numbers of values of widths: the error that SQLite gives
-// for them before it looks for the table, or nil. For an insert of several rows, SQLite refuses a
-// first row of more than 2,000 values with `too many columns in result set`, and then a row of another
-// number of values than the first with `all VALUES must have the same number of terms`, both at the
-// offset -1. For an insert of one row it gives neither.
-func RowsError(widths []int) *sqlerr.Error {
-	message := ""
-	switch {
-	case len(widths) < 2:
-	case widths[0] > maxColumns:
-		message = "too many columns in result set"
-	case slices.ContainsFunc(widths, func(n int) bool { return n != widths[0] }):
-		message = "all VALUES must have the same number of terms"
+// shapes of the rows of the statement.
+func (s *Insert) shapes() []RowShape {
+	shapes := make([]RowShape, 0, 1+len(s.More))
+	for _, row := range s.Rows() {
+		shapes = append(shapes, RowShape{Width: len(row), PerRow: slices.ContainsFunc(row, func(v Term) bool { return v.Expression.PerRow() })})
 	}
-	if message == "" {
-		return nil
+	return shapes
+}
+
+// RowShape is what the order of SQLite's errors for the rows of an insert depends on.
+type RowShape struct {
+	// Width is the number of values of the row.
+	Width int
+	// PerRow reports whether a value of the row is one of [Expression.PerRow], a column among them,
+	// which SQLite does not take for a constant.
+	PerRow bool
+}
+
+// part of the rows of an insert, as SQLite reads them: the rows from first up to end, which are more
+// than one only where SQLite computes them in one coroutine.
+type part struct {
+	first, end int
+}
+
+// partsOf the rows, as SQLite's parser reads the second row and those after it: a row without a value
+// for each row joins those before it that have none either, up to the last that has one, and every
+// other row is a select of its own in a compound of them all.
+func partsOf(rows []RowShape) []part {
+	var parts []part
+	for i, row := range rows {
+		if n := len(parts) - 1; n >= 0 && !row.PerRow && !rows[parts[n].first].PerRow {
+			parts[n].end = i + 1
+			continue
+		}
+		parts = append(parts, part{i, i + 1})
 	}
+	return parts
+}
+
+// tooManyValues and otherWidth are the errors of a row of more than [maxColumns] values and of rows of
+// different numbers of values, both at the offset -1.
+func tooManyValues() *sqlerr.Error { return rowsError("too many columns in result set") }
+func otherWidth() *sqlerr.Error {
+	return rowsError("all VALUES must have the same number of terms")
+}
+
+func rowsError(message string) *sqlerr.Error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
 }
 
-// Parameters of the statement: the number of its values that are a parameter, and of the parameters
-// of the assignments and the conditions of its ON CONFLICT, which come after them in the text.
+// RowsError of an insert of the rows: the error that SQLite gives for them while it parses, before it
+// looks for the table, or nil. SQLite checks the rows without a value for each row there, which it
+// computes in one coroutine, each such part of two rows or more on its own: it refuses a first row of
+// more than 2,000 values with `too many columns in result set`, and then a row of another number of
+// values than the first with `all VALUES must have the same number of terms`. For an insert of one row
+// it gives neither. The other rows come later, in [NamesError].
+func RowsError(rows []RowShape) *sqlerr.Error {
+	for _, p := range partsOf(rows) {
+		if p.end-p.first < 2 {
+			continue
+		}
+		if rows[p.first].Width > maxColumns {
+			return tooManyValues()
+		}
+		for _, row := range rows[p.first:p.end] {
+			if row.Width != rows[p.first].Width {
+				return otherWidth()
+			}
+		}
+	}
+	return nil
+}
+
+// NamesError of an insert of the rows, for which [RowsError] gives nil: the error that SQLite gives
+// for them once it has found the table and the columns of its list, or nil. names gives the error of
+// the names in the values of a row. SQLite reads a compound of rows from its last to its first: first
+// it refuses one of more than 2,000 values, and then, for each row, a name that it does not find and
+// another number of values than the row after it.
+func NamesError(rows []RowShape, names func(row int) error) error {
+	parts := partsOf(rows)
+	if len(parts) > 1 {
+		for _, p := range parts {
+			if rows[p.first].Width > maxColumns {
+				return tooManyValues()
+			}
+		}
+	}
+	for i := len(parts) - 1; i >= 0; i-- {
+		first := parts[i].first
+		if rows[first].PerRow {
+			if err := names(first); err != nil {
+				return err
+			}
+		}
+		if i+1 < len(parts) && rows[first].Width != rows[parts[i+1].first].Width {
+			return otherWidth()
+		}
+	}
+	return nil
+}
+
+// Parameters of the statement: the number of those of its values, and of the parameters of the
+// assignments and the conditions of its ON CONFLICT, which come after them in the text.
 func (s *Insert) Parameters() int {
 	n := 0
 	for _, row := range s.Rows() {
 		for _, v := range row {
-			if v.Parameter > 0 {
-				n++
-			}
+			n += parametersOf(v, nil)
 		}
 	}
 	for _, a := range s.Conflict.Set {

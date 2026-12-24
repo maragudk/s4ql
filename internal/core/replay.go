@@ -62,6 +62,11 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 	r := format.NewCommitReader(counted, name)
 	// ticked is whether tick ended the replay, and not the commit object.
 	var ticked bool
+	next := r.Next
+	if bugs.recompute != nil {
+		// The planted bug.
+		next = recomputed(r, *bugs.recompute)
+	}
 
 	if err := c.c.Exec("begin immediate"); err != nil {
 		return done, err
@@ -110,7 +115,7 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 	}
 
 	for {
-		change, annotation, err := r.Next()
+		change, annotation, err := next()
 		if errors.Is(err, io.EOF) {
 			break
 		}

@@ -116,7 +116,8 @@ func ColumnOf(columns []TableColumn, name stmt.Name) int {
 //
 // Of an insert of several rows, the rule is that of the first row that has a value of another type,
 // also where a row gives NULL to a column that does not take it, since every refusal comes before a
-// row is written.
+// row is written. Of an insert with an expression in VALUES, which computes, it is so for one row too, and
+// the first refusal of an operand of an expression, in the order of the text, comes before the types.
 func TypeRule(table string, columns []TableColumn, insert *stmt.Insert, args []any) string {
 	return typeRule(table, columns, insert, args, true)
 }
@@ -264,6 +265,18 @@ func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 		return ""
 	}
 	values := valuesOf(columns, positions)
+	if HasValueExpressions(insert) {
+		notNullFirst = false
+		for _, row := range insert.Rows() {
+			for _, v := range row {
+				if v.Expression.Present() {
+					if _, refused := expressionClass(v.Expression, nil, args); len(refused) > 0 {
+						return refused[0]
+					}
+				}
+			}
+		}
+	}
 	for position, i := range values {
 		if c := columns[position]; notNullFirst && insert.More == nil && !takesNull(c) && (i < 0 && defaultIsNull(c) || i >= 0 && isNull(insert.Values[i], args)) {
 			return ""
@@ -272,6 +285,13 @@ func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 	for _, row := range insert.Rows() {
 		for position, i := range values {
 			if i < 0 {
+				continue
+			}
+			if e := row[i].Expression; e.Present() {
+				class, _ := expressionClass(e, nil, args)
+				if c := columns[position]; !meets(class, ColumnClass(c.Type)) || arithmeticOf(e, class) && !numeric(ColumnClass(c.Type)) {
+					return fmt.Sprintf("s4ql: not supported: an expression of type %v for %v%v", class, columnNamed(table, c), oneType(class))
+				}
 				continue
 			}
 			kind, what := ValueKind(row[i], args)

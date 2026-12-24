@@ -46,7 +46,7 @@ func (p *pair) checkUpsert(c stmttest.Call, s *stmt.Insert, args []any, got answ
 	}
 	table, columns := o.columns(t, s.Table.Value)
 	refusals := stmttest.UpsertRefusals(table, columns, s, args, p.readOnly)
-	if len(refusals) > 0 && got.err != "not supported" && (got.err != tooBig || !p.leafTooLong(s, args)) {
+	if len(refusals) > 0 && got.err != "not supported" && !p.refusedForLength(s, args, got) {
 		return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it first with one of %q", c.Src, args, got, refusals)
 	}
 	if kind, failure := p.upsertParts(c, s, args, got, len(refusals) > 0); kind != "" {

@@ -598,6 +598,7 @@ type bugs struct {
 
 	rowBugs
 	keyBugs
+	valueBugs
 }
 
 // keyBugs are the planted bugs of a primary key of several columns, which change nothing for one of one
@@ -695,6 +696,100 @@ func (p partKeys) scan(ctx context.Context, name string, s core.IndexScan) iter.
 	return p.reader.scan(ctx, name, s)
 }
 
+// valueBugs are the planted bugs of the expressions of VALUES, which change nothing for an insert of
+// literals and arguments alone.
+type valueBugs struct {
+	// valuesTimePerRow makes the expressions of each row read a time of their own.
+	valuesTimePerRow bool
+	// valuesTimeApart makes the expressions of VALUES read another time than the rest of the statement,
+	// the defaults of the same rows among it.
+	valuesTimeApart bool
+	// valuesRandomOnce gives an expression that calls randomblob in a row after the first the value
+	// that the first row has in its place, if that calls it too.
+	valuesRandomOnce bool
+	// valuesAllFirst computes the expressions of every row before the statement writes the first, so
+	// that an error of a later row comes before that of a constraint of an earlier one.
+	valuesAllFirst bool
+	// valuesUnchecked stores the value of an expression without the check of its type.
+	valuesUnchecked bool
+	// valuesExcludedNull makes excluded.c of a column that an expression gives NULL.
+	valuesExcludedNull bool
+	// valuesArgumentsOfFirst gives an expression in a row after the first the arguments that the first
+	// row has in the same places.
+	valuesArgumentsOfFirst bool
+	// valuesErrorNull gives NULL for an expression whose evaluation fails.
+	valuesErrorNull bool
+	// valuesKeptOnError ends the statement at a row whose expression fails, with success and with the
+	// rows before it.
+	valuesKeptOnError bool
+	// valuesDefaultForNull gives a column whose expression is NULL its default.
+	valuesDefaultForNull bool
+}
+
+// plantEnv changes env, that of the expressions of VALUES, for the planted bugs valuesTimePerRow and
+// valuesTimeApart, of which the first calls it for each row.
+func (b valueBugs) plantEnv(env expr.Env, e *Engine, row bool) expr.Env {
+	if b.valuesTimePerRow && row || b.valuesTimeApart && !row {
+		m := moment{host: e.host}
+		env.Now = m.now
+	}
+	return env
+}
+
+// ofFirst gives the value of the expression at index k of the n-th row for the planted bug
+// valuesRandomOnce: that of the first row in the same place, or nil.
+func (i *insert) ofFirst(n, k int) *s4qlpb.Value {
+	if n == 0 || !i.wrong.valuesRandomOnce || !i.values[n][k].e.Random() || i.first == nil {
+		return nil
+	}
+	position := i.values[n][k].position
+	for _, v := range i.values[0] {
+		if v.position == position && v.e.Random() {
+			return i.first[position]
+		}
+	}
+	return nil
+}
+
+// argumentsOfFirst gives the expression e of the n-th row with the parameters that the first row has,
+// for the planted bug valuesArgumentsOfFirst: each one as many places before its own as a row of the
+// text has parameters.
+func (i *insert) argumentsOfFirst(n int, e stmt.Expression) stmt.Expression {
+	if n == 0 || !i.wrong.valuesArgumentsOfFirst {
+		return e
+	}
+	perRow := 0
+	var count func(e stmt.Expression)
+	count = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprParameter {
+			perRow++
+		}
+		for _, o := range e.Operands {
+			count(o)
+		}
+	}
+	for _, x := range i.exprs[0] {
+		switch x := x.(type) {
+		case *Parameter:
+			perRow++
+		case *Arithmetic:
+			count(x.Expression)
+		}
+	}
+	var of func(e stmt.Expression) stmt.Expression
+	of = func(e stmt.Expression) stmt.Expression {
+		if e.Kind == stmt.ExprParameter && perRow > 0 {
+			e.Parameter = (e.Parameter-1)%perRow + 1
+		}
+		e.Operands = slices.Clone(e.Operands)
+		for k, o := range e.Operands {
+			e.Operands[k] = of(o)
+		}
+		return e
+	}
+	return of(e)
+}
+
 // fault that is planted in the evaluation of a CASE or a function that gives one of its arguments, or 0.
 func (b bugs) fault() expr.Fault {
 	switch {
@@ -759,6 +854,7 @@ func (i *insert) plantRows() {
 	if i.planted.rowsReversed {
 		slices.Reverse(i.src.data)
 		slices.Reverse(i.exprs)
+		slices.Reverse(i.values)
 		i.first = nil
 	}
 }
@@ -1407,6 +1503,11 @@ func (b bugs) timeFormsOf(s stmt.Statement) {
 	case *stmt.Select:
 		query(s)
 	case *stmt.Insert:
+		for _, row := range s.Rows() {
+			for i := range row {
+				of(&row[i].Expression)
+			}
+		}
 		set(s.Conflict.Set)
 		conditions(s.Conflict.Where)
 	case *stmt.Update:
