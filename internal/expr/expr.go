@@ -757,7 +757,7 @@ type Env struct {
 
 // ConvertSet is what the refusal of IN of a subquery ends with where its values are of another type than
 // the side on the left: what to write instead.
-const ConvertSet = "; run the subquery as a statement of its own first, convert its values to the type of the other side in the application, for the number of a column, but not of an expression, in text to each spelling that the text has, and write them in the list"
+const ConvertSet = "; run the subquery as a statement of its own first, convert its values without rounding to the type of the other side in the application, for the number of a column, but not of an expression, in text to each spelling that the text has, and write them in the list"
 
 // Set is the values of a subquery of IN or NOT IN.
 type Set interface {

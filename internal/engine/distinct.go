@@ -290,7 +290,12 @@ func (d *distinct) advice(o *Order, position int) string {
 			ordered[at] = true
 			text = term(d.keys[at])
 		} else {
-			text = "min(" + d.name(of[c.Column.Fold()]) + ")"
+			extremum := "min"
+			if d.set && c.Descending {
+				// A scan by the column reads the greatest value of a group first.
+				extremum = "max"
+			}
+			text = extremum + "(" + d.name(of[c.Column.Fold()]) + ")"
 		}
 		if c.Descending {
 			text += " desc"

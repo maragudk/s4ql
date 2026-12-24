@@ -788,7 +788,8 @@ func (d *DistinctModel) scalars(count func(string)) error {
 		}
 	}
 	for i, s := range d.q.Subqueries {
-		if !s.Distinct {
+		if !s.Distinct || s.Set {
+			// The model of IN of a subquery plans one of its own.
 			continue
 		}
 		if exists[i] {

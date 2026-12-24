@@ -8138,48 +8138,46 @@ insubquery	19	6	reached: delete that changes no row of a table with rows
 insubquery	23	7	reached: delete that changes some rows of a table
 insubquery	19	6	reached: delete with WHERE ok, no row found
 insubquery	23	7	reached: delete with WHERE ok, rows changed
-insubquery	9	3	reached: distinct: DISTINCT in a scalar subquery
 insubquery	103	34	reached: distinct: DISTINCT over a table
-insubquery	20	6	reached: distinct: DISTINCT over a table: duplicates dropped
+insubquery	21	7	reached: distinct: DISTINCT over a table: duplicates dropped
 insubquery	19	6	reached: distinct: DISTINCT over an inner join
-insubquery	3	1	reached: distinct: delivered forward
+insubquery	4	1	reached: distinct: delivered forward
 insubquery	9	3	reached: distinct: delivered order
-insubquery	7	2	reached: distinct: duplicate apart from its first row
+insubquery	8	2	reached: distinct: duplicate apart from its first row
 insubquery	17	5	reached: distinct: duplicate next to its first row
-insubquery	9	3	reached: distinct: scalar subquery with one row by its DISTINCT alone
-insubquery	10	3	reached: distinct: sorted order
+insubquery	11	3	reached: distinct: sorted order
 insubquery	362	120	reached: exact write errors: an update or a delete judged by the rules of order
-insubquery	120	40	reached: in: IN in HAVING
-insubquery	32	10	reached: in: IN in HAVING in an OR
+insubquery	98	32	reached: in: IN in HAVING
+insubquery	34	11	reached: in: IN in HAVING in an OR
 insubquery	69	23	reached: in: IN in ON of a left join
 insubquery	66	22	reached: in: IN in ON of an inner join
-insubquery	642	214	reached: in: IN in WHERE
+insubquery	634	211	reached: in: IN in WHERE
 insubquery	18	6	reached: in: IN in an OR of ON of a left join
 insubquery	26	8	reached: in: IN in an OR of ON of an inner join
-insubquery	285	95	reached: in: IN in an OR of WHERE
-insubquery	35	11	reached: in: IN of a value that is NULL
-insubquery	63	21	reached: in: IN of a value that is false
-insubquery	20	6	reached: in: IN of a value that is true
-insubquery	60	20	reached: in: NOT IN in HAVING
-insubquery	11	3	reached: in: NOT IN in HAVING in an OR
+insubquery	294	98	reached: in: IN in an OR of WHERE
+insubquery	37	12	reached: in: IN of a value that is NULL
+insubquery	65	21	reached: in: IN of a value that is false
+insubquery	17	5	reached: in: IN of a value that is true
+insubquery	45	15	reached: in: NOT IN in HAVING
+insubquery	17	5	reached: in: NOT IN in HAVING in an OR
 insubquery	55	18	reached: in: NOT IN in ON of a left join
-insubquery	38	12	reached: in: NOT IN in ON of an inner join
-insubquery	406	135	reached: in: NOT IN in WHERE
+insubquery	37	12	reached: in: NOT IN in ON of an inner join
+insubquery	411	137	reached: in: NOT IN in WHERE
 insubquery	19	6	reached: in: NOT IN in an OR of ON of a left join
 insubquery	7	2	reached: in: NOT IN in an OR of ON of an inner join
-insubquery	130	43	reached: in: NOT IN in an OR of WHERE
+insubquery	127	42	reached: in: NOT IN in an OR of WHERE
 insubquery	24	8	reached: in: NOT IN of a value that is NULL
-insubquery	19	6	reached: in: NOT IN of a value that is false
-insubquery	34	11	reached: in: NOT IN of a value that is true
-insubquery	13	4	reached: in: NULL that NOT IN beside no value lets through
-insubquery	1744	581	reached: in: a plain subquery
-insubquery	33	11	reached: in: a subquery of a left join
-insubquery	119	39	reached: in: a subquery of an inner join
-insubquery	111	37	reached: in: a subquery with DISTINCT
-insubquery	329	109	reached: in: a subquery with GROUP BY
-insubquery	92	30	reached: in: a subquery with ORDER BY alone
-insubquery	263	87	reached: in: a subquery with ORDER BY and LIMIT
-insubquery	378	126	reached: in: a subquery with an aggregate
+insubquery	17	5	reached: in: NOT IN of a value that is false
+insubquery	37	12	reached: in: NOT IN of a value that is true
+insubquery	12	4	reached: in: NULL that NOT IN beside no value lets through
+insubquery	1736	578	reached: in: a plain subquery
+insubquery	31	10	reached: in: a subquery of a left join
+insubquery	108	36	reached: in: a subquery of an inner join
+insubquery	141	47	reached: in: a subquery with DISTINCT
+insubquery	318	106	reached: in: a subquery with GROUP BY
+insubquery	66	22	reached: in: a subquery with ORDER BY alone
+insubquery	261	87	reached: in: a subquery with ORDER BY and LIMIT
+insubquery	383	127	reached: in: a subquery with an aggregate
 insubquery	24	8	reached: in: advice followed: leave out an ORDER BY that decides nothing
 insubquery	26	8	reached: in: advice followed: name the column of the table
 insubquery	22	7	reached: in: advice followed: write one IN for each SELECT
@@ -8190,21 +8188,21 @@ insubquery	98	32	reached: in: delete with in
 insubquery	37	12	reached: in: delete with in and RETURNING
 insubquery	119	39	reached: in: delete with in that changes no row
 insubquery	9	3	reached: in: delete with in that fails
-insubquery	12	4	reached: in: error before any row: 1/1: sub-select returns 2 columns - expected 1
+insubquery	13	4	reached: in: error before any row: 1/1: sub-select returns 2 columns - expected 1
 insubquery	5	1	reached: in: error before any row: 1/1: sub-select returns 5 columns - expected 1
 insubquery	39	13	reached: in: error before any row: s4ql: division by zero
 insubquery	14	4	reached: in: error before any row: s4ql: integer overflow
+insubquery	28	9	reached: in: in beside an error: 1/1: integer overflow
 insubquery	19	6	reached: in: in beside an error: s4ql: division by zero
-insubquery	3	1	reached: in: in beside an error: s4ql: integer overflow
-insubquery	516	172	reached: in: in beside or
+insubquery	536	178	reached: in: in beside or
 insubquery	248	82	reached: in: in in a select of a left join
 insubquery	191	63	reached: in: in in a select of an inner join
-insubquery	1275	425	reached: in: in in a select of one table
+insubquery	1274	424	reached: in: in in a select of one table
 insubquery	91	30	reached: in: in in delivered order
-insubquery	115	38	reached: in: in in sorted order
+insubquery	117	39	reached: in: in in sorted order
 insubquery	29	9	reached: in: in under LIMIT 0
-insubquery	61	20	reached: in: in with a LIMIT that ends it
-insubquery	383	127	reached: in: in with an aggregate or GROUP BY
+insubquery	59	19	reached: in: in with a LIMIT that ends it
+insubquery	356	118	reached: in: in with an aggregate or GROUP BY
 insubquery	51	17	reached: in: refused by the rules: correlated subquery in 
 insubquery	19	6	reached: in: refused: join the table of a correlated IN
 insubquery	27	9	reached: in: refused: leave out an ORDER BY that decides nothing
@@ -8214,37 +8212,36 @@ insubquery	24	8	reached: in: refused: write one IN for each SELECT
 insubquery	17	5	reached: in: refused: write one NOT IN for each SELECT
 insubquery	20	6	reached: in: refused: write the value in the list
 insubquery	37	12	reached: in: refused: write the values of VALUES in the list
-insubquery	120	40	reached: in: row that IN beside a NULL leaves out
-insubquery	80	26	reached: in: row that IN beside a NULL lets through
-insubquery	45	15	reached: in: row that IN beside no value leaves out
+insubquery	114	38	reached: in: row that IN beside a NULL leaves out
+insubquery	76	25	reached: in: row that IN beside a NULL lets through
+insubquery	47	15	reached: in: row that IN beside no value leaves out
 insubquery	249	83	reached: in: row that IN beside values leaves out
-insubquery	186	62	reached: in: row that IN beside values lets through
-insubquery	71	23	reached: in: row that NOT IN beside a NULL leaves out
-insubquery	39	13	reached: in: row that NOT IN beside no value lets through
-insubquery	118	39	reached: in: row that NOT IN beside values leaves out
-insubquery	141	47	reached: in: row that NOT IN beside values lets through
-insubquery	7	2	reached: in: rows before the error of a select with in
-insubquery	139	46	reached: in: subquery of NULL alone
-insubquery	1690	563	reached: in: subquery of the table of the statement
+insubquery	183	61	reached: in: row that IN beside values lets through
+insubquery	69	23	reached: in: row that NOT IN beside a NULL leaves out
+insubquery	36	12	reached: in: row that NOT IN beside no value lets through
+insubquery	125	41	reached: in: row that NOT IN beside values leaves out
+insubquery	151	50	reached: in: row that NOT IN beside values lets through
+insubquery	8	2	reached: in: rows before the error of a select with in
+insubquery	145	48	reached: in: subquery of NULL alone
+insubquery	1668	556	reached: in: subquery of the table of the statement
 insubquery	9	3	reached: in: subquery that fails in an OR that no row reaches
-insubquery	585	195	reached: in: subquery with a NULL
-insubquery	1112	370	reached: in: subquery with a value twice
-insubquery	422	140	reached: in: subquery without a row
+insubquery	562	187	reached: in: subquery with a NULL
+insubquery	1064	354	reached: in: subquery with a value twice
+insubquery	430	143	reached: in: subquery without a row
 insubquery	194	64	reached: in: update with in
 insubquery	69	23	reached: in: update with in and RETURNING
 insubquery	182	60	reached: in: update with in that changes no row
-insubquery	25	8	reached: in: update with in that computes a value
+insubquery	26	8	reached: in: update with in that computes a value
 insubquery	47	15	reached: in: update with in that fails
-insubquery	30	10	reached: joins: left join
-insubquery	30	10	reached: joins: left join: a NULL that supplies the lookup
-insubquery	30	10	reached: joins: left join: lookup by the primary key
-insubquery	16	5	reached: joins: left row with a match
-insubquery	30	10	reached: joins: left row without a match
-insubquery	8	2	reached: joins: loops backward and backward
-insubquery	6	2	reached: joins: loops backward and forward
-insubquery	9	3	reached: joins: loops forward and backward
-insubquery	7	2	reached: joins: loops forward and forward
-insubquery	30	10	reached: joins: row of NULLs that WHERE keeps
+insubquery	30	10	reached: or: or beside the access full_scan
+insubquery	30	10	reached: or: or in ON of a left join
+insubquery	30	10	reached: or: or in a select of a left join
+insubquery	30	10	reached: or: or over both tables
+insubquery	15	5	reached: or: or read backward
+insubquery	15	5	reached: or: or read forward
+insubquery	28	9	reached: or: row that no side lets through, in ON of a left join
+insubquery	16	5	reached: or: row that the first side lets through
+insubquery	60	20	reached: or: side with IS NULL
 insubquery	436	145	reached: path backward
 insubquery	412	137	reached: path forward
 insubquery	135	45	reached: path of an index of a descending column

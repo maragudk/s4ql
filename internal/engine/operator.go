@@ -2196,6 +2196,9 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if table.Inner == nil && !aggregated && !n.Distinct {
 			b.subs.joining(conditions)
 		}
+		if table.Inner != nil && table.Inner.Left {
+			b.subs.leftJoined(table.Inner.On)
+		}
 		if err := b.subs.tables(ctx, b.r, src.(*scan).table, conditions); err != nil {
 			return nil, err
 		}
