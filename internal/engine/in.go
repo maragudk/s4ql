@@ -348,6 +348,11 @@ func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
 	const equality = "(x = c OR x IS NULL OR c IS NULL) in ON, for x NOT IN (SELECT c ...)"
 	what := "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list"
 	kind := map[bool]string{true: "NOT IN", false: "IN"}[set.not]
+	list := " in the list"
+	if len(s.outer.GetPrimaryKey()) > 1 {
+		// IN takes no row value.
+		list = " in WHERE, as in (a = ? AND b = ?) OR (a = ? AND b = ?), or 1 = 0 without one"
+	}
 	switch {
 	case set.chained:
 		// The joins after it take the row of NULLs that comes where the condition is true for no row.
@@ -362,7 +367,7 @@ func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
 		}
 		what += ", run the subquery as a statement of its own for each of them, with the values of the row as arguments, and "
 		if s.changes {
-			what += "write the primary keys of the rows to change in the list"
+			what += "write the primary keys of the rows to change" + list
 		} else {
 			what += "test the condition in the application"
 		}
@@ -370,9 +375,9 @@ func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
 			what += ", leaving out the rows where it is not true, and add one with NULL for the columns of the joined table for each row of the first table that then has none, and test WHERE last"
 		}
 	case s.changes && set.not:
-		what = "correlated subquery in NOT IN; select the keys of the rows to change first, with a LEFT JOIN of the two tables and " + equality + ", and the primary key of the table of the subquery IS NULL in WHERE, and write them in the list"
+		what = "correlated subquery in NOT IN; select the keys of the rows to change first, with a LEFT JOIN of the two tables and " + equality + ", and the primary key of the table of the subquery IS NULL in WHERE, and write them" + list
 	case s.changes:
-		what = "correlated subquery in IN; select the keys of the rows to change first, with a join of the two tables, and write them in the list"
+		what = "correlated subquery in IN; select the keys of the rows to change first, with a join of the two tables, and write them" + list
 	case set.not:
 		what = "correlated subquery in NOT IN; write a LEFT JOIN of its table with the conditions of the subquery and " + equality + ", and test the primary key of that table for NULL, and with LIMIT end ORDER BY with the primary keys of both tables"
 	}
