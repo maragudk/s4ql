@@ -106,6 +106,9 @@ func (r *recognizer) resolveBodies(sel *ast.Select) {
 	r.bodies = map[*ast.CTE]*Body{}
 	r.withError = duplicateName(sel)
 	reading := map[*ast.CTE]bool{}
+	// Two arms that read one common table expression, whose two arms read another, and so on, double the
+	// selects with each.
+	const maxSelects = 1000
 	n := 0
 	var follow func(s *scope, sel *ast.Select)
 	follow = func(s *scope, sel *ast.Select) {
@@ -257,11 +260,15 @@ func (r *recognizer) body(sel *ast.Select, end ast.Token, name string, body *Bod
 }
 
 // names reports whether a FROM or an IN in the tree has a table of the name, but for the part except, if it is
-// not nil.
+// not nil. Without one, a select whose WITH has the name does not count.
 func names(tree ast.Node, except *ast.CTE, name string) bool {
 	found := false
 	ast.Walk(tree, func(n ast.Node) bool {
 		if c, ok := n.(*ast.CTE); ok && c == except {
+			return false
+		}
+		if s, ok := n.(*ast.Select); ok && except == nil && s.With != nil && slices.ContainsFunc(s.With.CTEs, func(c *ast.CTE) bool { return nameKey(c.Name) == name }) {
+			// The name is that of another common table expression there.
 			return false
 		}
 		var table ast.QualifiedName

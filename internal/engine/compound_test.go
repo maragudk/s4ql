@@ -68,6 +68,24 @@ func TestEngine_compound(t *testing.T) {
 			"select a, a, a, a, a, a, a from p union all select 1, 2, 3, 4, 5, 6, 7 order by 1, 7",
 			"select k as \"true\" from p union all select k from c order by 1",
 			"select k as i, a as k from p union all select k, p from c order by k, i",
+			// A name with its table is one in each arm that reads the table, whether or not the arm writes it so.
+			"select k, a from p union all select k, p from c order by p.a, p.k limit 5",
+			"select k as x from p union all select k from c order by c.k",
+			"select k from p as z union all select k from c as q order by q.k desc",
+			"select k, a from p union all select p.a, p.k from p order by p.k, p.a limit 3",
+			"select k from (select k from p) as x union all select k from c order by x.k",
+			"with x as (select k, a from p) select a, k from x as y union all select k, a from x order by x.k, y.k",
+			"select k, a from p union all select * from (select k, p from c) as q order by q.p, k",
+			"select a, k from p union all select c.k, p.k from p join c on c.p = p.k order by p.k, c.k",
+			"select * from p as z union all select * from p order by z.k, p.s",
+			// Values of several types in a body.
+			"select x from (select a as x from p union all select case when k = 1 then 1 else 2.5 end from p)",
+			"select x from (select case when k = 1 then 1 else 2.5 end as x from p union all select a from p)",
+			"select x from (select case when k = 1 then 1 else 2.0 end as x from p union all select case when k = 2 then 1 else 3.0 end from p)",
+			"select * from (select 'a' as v union all select * from (select 1 union all select 'b'))",
+			"select v from (select s as v from p union all select coalesce(a, s) from p) where v is not null",
+			"select n, m from (select null as n, a as m from p union all select null, k from c) order by m, n",
+			"with x as (with x as (select 1 as a) select a from x union all select 2) select * from x",
 		} {
 			var args []any
 			for range strings.Count(src, "?") {
@@ -271,22 +289,22 @@ func TestEngine_compoundSpool(t *testing.T) {
 func TestEngine_compoundRefusals(t *testing.T) {
 	const (
 		types     = "values of several types in result column %v of a compound SELECT with %v; write them with one type in every SELECT, as in a * 1.0 for the integers beside reals, or give each type a column of its own, with NULL in the SELECTs without it"
-		intersect = "INTERSECT; write SELECT a FROM (SELECT a, 1 AS part FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING count(*) = 2, with each column of the list in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a IN (SELECT a FROM ...)"
-		except    = "EXCEPT; write SELECT a FROM (SELECT a, 1 AS part FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(part) = 1, with each column of the list in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...)"
+		intersect = "INTERSECT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING count(*) = 2, with each column of the list in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a IN (SELECT a FROM ...)"
+		except    = "EXCEPT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(select_no) = 1, with each column of the list in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...)"
 		values    = "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each"
 		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"
 	)
 	for _, tc := range []struct{ name, refused, message, follow string }{
 		{"should say to group for INTERSECT, also with NULL", "select a from p intersect select p from c", intersect,
-			"select a from (select a, 1 as part from p union select p, 2 from c) group by a having count(*) = 2"},
+			"select a from (select a, 1 as select_no from p union select p, 2 from c) group by a having count(*) = 2"},
 		{"should say to group for INTERSECT of several columns", "select a, s from p intersect select p, v from c", intersect,
-			"select a, s from (select a, s, 1 as part from p union select p, v, 2 from c) group by a, s having count(*) = 2"},
+			"select a, s from (select a, s, 1 as select_no from p union select p, v, 2 from c) group by a, s having count(*) = 2"},
 		{"should say to use IN for INTERSECT of a column without NULL", "select k from p intersect select k from c", intersect,
 			"select distinct k from p where k in (select k from c)"},
 		{"should say to group for EXCEPT, also with NULL", "select a from p except select p from c", except,
-			"select a from (select a, 1 as part from p union select p, 2 from c) group by a having max(part) = 1"},
+			"select a from (select a, 1 as select_no from p union select p, 2 from c) group by a having max(select_no) = 1"},
 		{"should say to group for EXCEPT with NULL on the left alone", "select a from p except select k from c", except,
-			"select a from (select a, 1 as part from p union select k, 2 from c) group by a having max(part) = 1"},
+			"select a from (select a, 1 as select_no from p union select k, 2 from c) group by a having max(select_no) = 1"},
 		{"should say to use NOT IN for EXCEPT of a column without NULL", "select k from p except select k from c", except,
 			"select distinct k from p where k not in (select k from c)"},
 		{"should say to write a select for each row of VALUES", "select k, a from p union all values (8, 9), (9, null)", values,
@@ -305,6 +323,14 @@ func TestEngine_compoundRefusals(t *testing.T) {
 		{"should say to write the integers of a body as reals", "select max(r) from (select r from p union all select a from p)",
 			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
 			"select max(r) from (select r from p union all select a * 1.0 from p)"},
+		{"should say to write the integers of an arm of integers and reals as reals", "select v / 2 as v from (select case when k = 1 then 5 else 1.5 end as v from p union all select r from p)",
+			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
+			"select v / 2 as v from (select case when k = 1 then 5.0 else 1.5 end as v from p union all select r from p)"},
+		{"should find the reals of an arm behind one of NULL", "select max(v) from (select null as v union all select case when k = 1 then 5 else 1.5 end from p union all select r from p)",
+			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
+			"select max(v) from (select null as v union all select case when k = 1 then 5.0 else 1.5 end from p union all select r from p)"},
+		{"should say to order by the position of a value", "select 'b' union all select 'a' order by 'b' limit 1", "expression in ORDER BY; write the position of the result column that holds it, as in ORDER BY 2, and add it to the list of each SELECT where none does",
+			"select 'b' union all select 'a' order by 1 limit 1"},
 		{"should say to move the ORDER BY of a body", "with x as (select k from p union all select k from c order by k) select k from x", order,
 			"with x as (select k from p union all select k from c) select k from x order by k"},
 		{"should say to leave out the ORDER BY of a body under an aggregate", "with x as (select k from p union all select k from c order by k) select sum(k) from x", order,
@@ -409,6 +435,8 @@ func TestEngine_compoundAccess(t *testing.T) {
 			map[string]string{"statement.arms": "2", "statement.arms.access": "none,none", "statement.access": "none", "statement.arms.rows": "0,0", "statement.rows_read": "0"}},
 		{"should have the subqueries of every arm in the order of the text", "select k from t where a = (select max(t) from u where k = 1) union all select k from u where t in (select k from t)",
 			map[string]string{"statement.subqueries": "2", "statement.subqueries.access": "primary_key,full_scan", "statement.arms.rows": "2,2"}},
+		{"should have the subqueries of the bodies of an arm, the innermost first", "select k from (select k from t where k > (select min(k) from u) order by k limit 2) as x where exists (select * from u where k = 3) union all select 0",
+			map[string]string{"statement.subqueries": "2", "statement.subqueries.access": "full_scan,primary_key"}},
 		{"should have the bodies of the arms and the one that is the compound", "select max(k) from (select k from (select k, a from t) where a = 1 union all select n from (select count(*) as n from u))",
 			map[string]string{"statement.bodies": "merged,streamed,merged", "statement.arms": "2", "statement.arms.table": "t,u", "statement.arms.access": "index,full_scan", "statement.arms.rows": "2,1", "statement.rows": "1"}},
 		{"should have the table of the join of an arm", "select u.k from u join t on t.k = u.t union all select k from t where k = 1",

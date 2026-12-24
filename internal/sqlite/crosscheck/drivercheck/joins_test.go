@@ -306,7 +306,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			return fmt.Sprintf("the model of compounds does not hold it: %v", err)
 		}
 		if p.union && p.join.Src == src && p.join.Refusal != "" && r.notSupported() {
-			// The types of the arms are the engine's to refuse, and the model has none.
+			// The model has no types, for which s4ql can refuse the arms.
 			if why := p.join.JudgeAdvice(r.err, p.joinReached(src)); why != "" {
 				return why
 			}

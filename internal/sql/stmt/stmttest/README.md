@@ -378,14 +378,14 @@ To add a shape, draw it in `cteDraw.level`, and make the model below hold it: in
 A sequence of `union` does not go through the `Generator` either. `unionSequence` in `unions.go` writes each call as text.
 
 - **Tables.** `notes` and `tags`, each with the integers `k`, its primary key, `g`, and `h`, which takes no NULL, and the text `s`. The setup inserts 4 to 7 notes and 3 to 6 tags. The columns hold few values and NULL, so that a row is there twice in one arm and in two. An `h` is 0 one time in nine, so that a division by it fails now and then. Each table has an index on `g`, and two times in three `notes` has one on `h`.
-- **Calls.** After the setup, one call in 24 is the setup again in one text, two are writes, two are refusals, one is a compound that SQLite refuses (`unionSequence.failed`), and two have a last arm that can divide by zero, behind the rows of the others (`unionSequence.divided`). The rest are compounds of `unionDraw.statement`.
+- **Calls.** After the setup, one call in 25 is the setup again in one text, two are writes, two are refusals, one is a compound that SQLite refuses (`unionSequence.failed`), two have a last arm that can divide by zero, behind the rows of the others (`unionSequence.divided`), and one has integers and reals in one column (`unionSequence.mixed`). The rest are compounds of `unionDraw.statement`.
 - **Arms.** A compound has two arms in four draws of seven, three in two, and four in one. Half of them have UNION ALL alone. The rest have UNION, a third of these mixed with UNION ALL. Of 20 arms, eight are plain, two have DISTINCT, three GROUP BY, and one is an aggregate. Three read a join of two or three tables, one a body, one no table, and one a compound of its own.
 - **Columns.** The arms have one to three columns of integers, texts, or reals, the same types in each arm. A real is an integer times a real. Joins and DISTINCT have none, since their models hold none.
-- **Bodies.** One statement in four has a CTE that several arms can read. Half of the compounds are a body, under a select with conditions, ORDER BY and LIMIT, DISTINCT, GROUP BY and HAVING, an aggregate, or an expression. The others are the statement, with an ORDER BY by position or by name in some, and a LIMIT in some of these.
-- **Refusals.** `unionSequence.refused` has twelve kinds, with `Refusal` and `Advice`, and the call that the advice leads to comes next, with `Follows`:
+- **Bodies.** One statement in four has a CTE that several arms can read. Half of the compounds are a body, under a select with conditions, ORDER BY and LIMIT, DISTINCT, GROUP BY and HAVING, an aggregate, or an expression. The others are the statement, with an ORDER BY in some, and a LIMIT in some of these. A term is a position, the name of a result column, or the column of the first arm that it is, with its table or without, also where an alias hides it.
+- **Refusals.** `unionSequence.refused` has thirteen kinds, with `Refusal` and `Advice`, and the call that the advice leads to comes next, with `Follows`:
   - INTERSECT and EXCEPT, each with its rewrite by groups and with that by IN or NOT IN.
   - A LIMIT without an ORDER BY, and one under an ORDER BY that can tie.
-  - Several types in a column under UNION, under ORDER BY, and in a body.
+  - Several types in a column under UNION, under ORDER BY, and in a body, where they also stand in one arm.
   - An ORDER BY without LIMIT in a body, a compound in EXISTS, and VALUES as an arm.
 
   The engine gives the refusals of LIMIT and of types, since they need the tables. The statement pass takes those texts, so their calls are `Supported`.

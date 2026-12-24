@@ -307,9 +307,9 @@ type level struct {
 	// them, at the offset.
 	next     *level
 	operator string
-	// types of the result columns, and nulls those of from whose values are all NULL.
-	types []columnTypes
-	nulls []bool
+	// types of the result columns, and within those of the columns of from, or nil without a body.
+	types  []columnTypes
+	within []columnTypes
 	// refused is what is not supported in the GROUP BY of the level, or nil.
 	refused *stmt.NotSupportedError
 	// last is whether the rows of the level are those of the statement, and hidden the number of its
@@ -835,10 +835,9 @@ func (l *level) describe(around *level) {
 		// The types and the key are those of all arms.
 		return
 	}
-	around.nulls = make([]bool, len(l.types))
+	around.within = l.types
 	for i, c := range t.GetColumns() {
 		c.SetType(l.types[i].column())
-		around.nulls[i] = l.types[i] == 0
 	}
 	var key []uint32
 	var hidden []keyName
@@ -922,8 +921,8 @@ func (l *level) typesOf(it resultItem, t *s4qlpb.CreateTable) columnTypes {
 	case it.bound != nil:
 		c = expressionClass(it.arithmetic.Expression, it.bound)
 	case it.position >= 0 && it.position < len(t.GetColumns()):
-		if l.nulls != nil && l.nulls[it.position] {
-			return 0
+		if l.within != nil {
+			return l.within[it.position]
 		}
 		c = columnClass(t.GetColumns()[it.position].GetType())
 	}

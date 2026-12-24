@@ -61,7 +61,7 @@ func (s *unionSequence) next(r Rand) Call {
 		s.queue = s.queue[1:]
 		return c
 	}
-	switch r.IntN(24) {
+	switch r.IntN(25) {
 	case 0:
 		batch := Call{Src: strings.Join(s.setup, "; "), Statements: len(s.setup), Each: true}
 		for range s.setup {
@@ -76,6 +76,8 @@ func (s *unionSequence) next(r Rand) Call {
 		return s.failed(r)
 	case 6, 7:
 		return s.divided(r)
+	case 8:
+		return s.mixed(r)
 	}
 	return (&unionDraw{r: r}).statement()
 }
@@ -117,6 +119,8 @@ type unionColumn struct {
 	of   unionType
 	// value is the text of a column of a result, and of the others "".
 	value string
+	// source is the column of a table that a column of a result is, with the name of the table, or "".
+	source string
 }
 
 // unionFrom is what a select reads.
@@ -126,8 +130,6 @@ type unionFrom struct {
 	// joined is whether it is a join, or a body with one.
 	joined bool
 }
-
-var unionColumns = []unionColumn{{"k", unionInteger, ""}, {"g", unionInteger, ""}, {"h", unionInteger, ""}, {"s", unionText, ""}}
 
 // unionDraw is a statement as it is drawn.
 type unionDraw struct {
@@ -156,6 +158,7 @@ func (d *unionDraw) name(prefix string) string {
 
 // table draws a table, or a join of two or of three.
 func (d *unionDraw) table(joined bool) unionFrom {
+	unionColumns := []unionColumn{{name: "k", of: unionInteger}, {name: "g", of: unionInteger}, {name: "h", of: unionInteger}, {name: "s", of: unionText}}
 	if !joined {
 		return unionFrom{joinTerm: joinTerm{text: d.pick("notes", "notes", "tags")}, columns: unionColumns}
 	}
@@ -168,7 +171,7 @@ func (d *unionDraw) table(joined bool) unionFrom {
 	}
 	for _, t := range tables {
 		for _, c := range unionColumns {
-			from.columns = append(from.columns, unionColumn{t + c.name, c.of, ""})
+			from.columns = append(from.columns, unionColumn{name: t + c.name, of: c.of})
 		}
 	}
 	return from
@@ -261,6 +264,7 @@ func (d *unionDraw) arm(types []unionType, named bool) (joinTerm, []unionColumn)
 	r := d.r
 	var out []unionColumn
 	var list, where, group, having []joinTerm
+	table := ""
 	verb := "select "
 	add := func(v joinTerm, of unionType) {
 		name := v.text
@@ -276,7 +280,13 @@ func (d *unionDraw) arm(types []unionType, named bool) (joinTerm, []unionColumn)
 			name = ""
 		}
 		value, _, _ := strings.Cut(v.text, " as ")
-		list, out = append(list, v), append(out, unionColumn{name, of, value})
+		source := ""
+		if plain {
+			if source = value; !strings.Contains(source, ".") {
+				source = table + "." + source
+			}
+		}
+		list, out = append(list, v), append(out, unionColumn{name, of, value, source})
 	}
 	kind := r.IntN(20)
 	if kind == 19 && !d.deep {
@@ -285,6 +295,9 @@ func (d *unionDraw) arm(types []unionType, named bool) (joinTerm, []unionColumn)
 		inner, columns := d.compound(types, true)
 		d.deep = false
 		inner.text = "select * from (" + inner.text + ")"
+		for i := range columns {
+			columns[i].source = ""
+		}
 		return inner, columns
 	}
 	if kind == 18 {
@@ -313,6 +326,9 @@ func (d *unionDraw) arm(types []unionType, named bool) (joinTerm, []unionColumn)
 		from.joinTerm = joinTerm{text: "(" + inner.text + ") as q", args: inner.args}
 	case d.shared != nil && !d.one(4):
 		from = *d.shared
+	}
+	if table = from.text; strings.HasSuffix(table, " as q") {
+		table = "q"
 	}
 	for range r.IntN(3) {
 		where = append(where, d.condition(from))
@@ -356,7 +372,7 @@ func (d *unionDraw) arm(types []unionType, named bool) (joinTerm, []unionColumn)
 			having = append(having, joinTerm{text: d.pick("count(*) > 1", "count(*) = 1", group[0].text+" is not null")})
 		}
 		if group == nil && !slices.ContainsFunc(list, func(v joinTerm) bool { return strings.Contains(v.text, "(") }) {
-			list[0], out[0] = joinTerm{text: "null as z0"}, unionColumn{"z0", types[0], "null"}
+			list[0], out[0] = joinTerm{text: "null as z0"}, unionColumn{name: "z0", of: types[0], value: "null"}
 		}
 	}
 	text := joinTerm{text: verb}
@@ -418,6 +434,12 @@ func (d *unionDraw) ordered(text *joinTerm, columns []unionColumn, limited bool)
 			return c.name == name || strings.TrimPrefix(c.value, "i.") == name || c.value == columns[i].value
 		}) && !d.one(3) {
 			term = name
+		}
+		// So it takes the column of the table, with its table or without.
+		if source := columns[i].source; source != "" && d.one(4) && !slices.ContainsFunc(columns[:i], func(c unionColumn) bool { return c.source == source }) {
+			if term = source; !strings.Contains(columns[i].value, ".") && d.one(2) {
+				term = columns[i].value
+			}
 		}
 		by = append(by, joinTerm{text: term + d.pick("", "", " desc", " desc", " asc")})
 		if !limited && d.one(3) {
@@ -589,6 +611,18 @@ func (s *unionSequence) divided(r Rand) Call {
 	return Call{Src: pick(src, src, "select * from ("+src+")", "with x as ("+src+") select k from x where k > 0"), Query: true, Supported: true}
 }
 
+// mixed draws a compound with integers and reals in one column of a select, or of two.
+func (s *unionSequence) mixed(r Rand) Call {
+	pick := func(options ...string) string { return options[r.IntN(len(options))] }
+	arms := []string{
+		"select k, case when h > 1 then g else 1.5 end as v from notes" + pick("", " where g is not null"),
+		pick("select k, g as v from tags", "select h as k, case when k > 2 then 2.0 else 1 end as v from tags", "select 7 as k, null as v", "select g as k, coalesce(g, 2.5) as v from notes"),
+	}
+	first := r.IntN(2)
+	src := arms[first] + " union all " + arms[1-first]
+	return Call{Src: pick(src, "select * from ("+src+")", "with x as ("+src+") select v, k from x where k > 1", "select count(v), count(*) from ("+src+") as x where k < 7"), Query: true, Supported: true}
+}
+
 // refused draws a statement that s4ql refuses with advice, and puts the one that the advice leads to in
 // the queue.
 func (s *unionSequence) refused(r Rand) Call {
@@ -610,10 +644,10 @@ func (s *unionSequence) refused(r Rand) Call {
 	switch r.IntN(12) {
 	case 0:
 		return refuse("group for INTERSECT", fmt.Sprintf("select %v from notes%v intersect select %[1]v from tags", a, where), "GROUP BY a HAVING count(*) = 2",
-			fmt.Sprintf("select %v from (select %[1]v, 1 as part from notes%v union select %[1]v, 2 from tags) group by %[1]v having count(*) = 2", a, where))
+			fmt.Sprintf("select %v from (select %[1]v, 1 as select_no from notes%v union select %[1]v, 2 from tags) group by %[1]v having count(*) = 2", a, where))
 	case 1:
-		return refuse("group for EXCEPT", fmt.Sprintf("select %v from notes%v except select %[1]v from tags", a, where), "GROUP BY a HAVING max(part) = 1",
-			fmt.Sprintf("select %v from (select %[1]v, 1 as part from notes%v union select %[1]v, 2 from tags) group by %[1]v having max(part) = 1", a, where))
+		return refuse("group for EXCEPT", fmt.Sprintf("select %v from notes%v except select %[1]v from tags", a, where), "GROUP BY a HAVING max(select_no) = 1",
+			fmt.Sprintf("select %v from (select %[1]v, 1 as select_no from notes%v union select %[1]v, 2 from tags) group by %[1]v having max(select_no) = 1", a, where))
 	case 2:
 		return refuse("write IN for INTERSECT", "select h from notes"+where+" intersect select h from tags", "SELECT DISTINCT a FROM ... WHERE a IN (SELECT a FROM ...)",
 			"select distinct h from notes"+strings.Replace(where+" and h in (select h from tags)", " and", map[bool]string{true: " where", false: " and"}[where == ""], 1))
@@ -633,6 +667,11 @@ func (s *unionSequence) refused(r Rand) Call {
 		return late("write one type for ORDER BY", "select k, g from notes"+where+" union all select k, h * 1.0 from tags order by 2, 1", "values of several types in result column 2 of a compound SELECT with ORDER BY",
 			"select k, g * 1.0 from notes"+where+" union all select k, h * 1.0 from tags order by 2, 1")
 	case 8:
+		if r.IntN(2) == 0 {
+			const mixed, reals = "select case when h > 1 then g else 1.5 end as g from notes", "select case when h > 1 then g * 1.0 else 1.5 end as g from notes"
+			return late("write one type in an arm of a body", "select count(*) from ("+mixed+where+" union all select h * 1.0 from tags) as x where g > 1", "write the integers as reals",
+				"select count(*) from ("+reals+where+" union all select h * 1.0 from tags) as x where g > 1.0")
+		}
 		return late("write one type in a body", "select count(*) from (select g from notes"+where+" union all select h * 1.0 from tags) as x where g > 1", "write the integers as reals",
 			"select count(*) from (select g * 1.0 as g from notes"+where+" union all select h * 1.0 from tags) as x where g > 1.0")
 	case 9:

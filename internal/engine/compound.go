@@ -147,13 +147,22 @@ func (l *level) orderCompound() error {
 
 // resultNamed finds the result column of the level that the name n of an ORDER BY is, from 0, or -1.
 func (l *level) resultNamed(n stmt.Name) int {
-	of := columnPositions(l.table)
+	s := l.query.Select
+	table := l.table
+	if source := s.Table.Value; n.Qualifier != "" && (source != "" || s.Alias.Raw != "") {
+		// An arm that writes no qualifier has the names of its columns alone.
+		if s.Alias.Raw != "" {
+			source = s.Alias.Value
+		}
+		table = scopedTable(source, table)
+	}
+	of := columnPositions(table)
 	column, found := of[n.Fold()]
 	if found = found && !ambiguousColumn(of, n); !found {
 		column = -1
 	}
 	i, same := 0, -1
-	for _, c := range listOf(l.query.Select) {
+	for _, c := range listOf(s) {
 		if !c.Star {
 			if n.Qualifier == "" && c.Alias != (stmt.Name{}) && fold(c.Alias.Value) == fold(n.Value) {
 				return i
@@ -213,22 +222,25 @@ func (c columnTypes) column() s4qlpb.Type {
 }
 
 // joinArms gives the compound the types of its columns, those of its arms together, and every column as what tells
-// its rows apart. SQLite turns the integers of a column in a CTE or a subquery in FROM into reals where the first
-// arm with a type has a real there, and in an expression sometimes not, so the two in one column are refused there.
+// its rows apart. SQLite turns the integers of a column in a CTE or a subquery in FROM into reals where the first arm
+// with a column of a table there has a column of reals, but not where a value of the column can be a text. An arm
+// whose values are all reals is refused there beside one that can have an integer.
 func (l *level) joinArms() error {
-	l.nulls = make([]bool, len(l.from.GetColumns()))
+	l.within = make([]columnTypes, len(l.from.GetColumns()))
 	var key []uint32
 	for i, c := range l.from.GetColumns() {
 		var all columnTypes
+		onlyReals := false
 		for n, arm := range l.in {
-			before := all
-			if all |= arm.types[i]; n > 0 && !l.inStatement() && before != 0 && all != before && all&(integers|reals) == integers|reals {
+			all |= arm.types[i]
+			onlyReals = onlyReals || arm.types[i] == reals
+			if n > 0 && !l.inStatement() && onlyReals && all&integers != 0 {
 				return &stmt.NotSupportedError{Offset: l.offsetOf(n),
 					What: fmt.Sprintf("integers and reals in result column %v of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0", i+1)}
 			}
 		}
 		c.SetType(all.column())
-		l.nulls[i] = all == 0
+		l.within[i] = all
 		key = append(key, uint32(i))
 	}
 	l.from.SetPrimaryKey(key)

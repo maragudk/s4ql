@@ -166,7 +166,8 @@ const (
 	// of LIMIT 0, which reads nothing, and skipped for one in an OR that no row reached, which the
 	// statement did not compute. One in an OR that fails the statement has its access too, or none if it
 	// failed before it read. The subquery of IN can join tables, whose accesses a + joins,
-	// in the order of the text.
+	// in the order of the text. One in a common table expression that several arms of a compound read has a
+	// word for each of them, and [attrSubqueries] counts it once.
 	attrSubqueriesAccess = "statement.subqueries.access"
 	// attrSubqueriesIndex is the name of the index that each subquery of the statement read by,
 	// in the order of the text, joined by commas, empty for one that read by no index. A statement
@@ -544,8 +545,9 @@ func (a *armsRead) of(s *scan) bool {
 			}
 			// An arm without FROM reads nothing, and has no access.
 			access := ""
+			var within []subqueryRead
 			for in != nil && in.streams {
-				a.subqueries = append(a.subqueries, in.subqueries...)
+				within = slices.Concat(in.subqueries, within)
 				if access = "none"; in.body.src != nil && in.body.scanned() == nil {
 					access = ""
 				}
@@ -556,8 +558,9 @@ func (a *armsRead) of(s *scan) bool {
 			}
 			a.tables, a.accesses, a.rows = append(a.tables, arm.tables...), append(a.accesses, access), append(a.rows, fmt.Sprint(arm.given))
 			if in != nil {
-				a.subqueries = append(a.subqueries, in.subqueries...)
+				within = slices.Concat(in.subqueries, within)
 			}
+			a.subqueries = append(a.subqueries, within...)
 		}
 		a.subqueries = append(a.subqueries, around...)
 		return true

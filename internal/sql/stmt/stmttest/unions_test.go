@@ -46,8 +46,8 @@ func TestSequence_unions(t *testing.T) {
 		for _, form := range []string{"a statement", "a CTE", "a subquery"} {
 			is.True(t, compounds[form] >= 500, form)
 		}
-		is.Equal(t, 12, len(refused))
-		is.Equal(t, 12, len(followed))
+		is.Equal(t, 13, len(refused))
+		is.Equal(t, 13, len(followed))
 	})
 }
 

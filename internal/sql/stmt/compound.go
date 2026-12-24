@@ -38,13 +38,6 @@ func (a Arm) Operator() string {
 	return "UNION ALL"
 }
 
-// maxSelects of a statement, where each reading of a common table expression counts its selects again:
-// two arms that read one, whose two arms read another, and so on, double them with each.
-const maxSelects = 1000
-
-// maxArms is SQLite's SQLITE_MAX_COMPOUND_SELECT.
-const maxArms = 500
-
 // coreAt gives the i-th core of the select sel, from 0.
 func coreAt(sel *ast.Select, i int) ast.SelectCore {
 	if i == 0 {
@@ -57,6 +50,8 @@ func coreAt(sel *ast.Select, i int) ast.SelectCore {
 // offset at which it has read the select of it, or nil: for an ORDER BY or a LIMIT before an operator, and
 // for more than 500 arms.
 func compoundError(sel *ast.Select) (*sqlerr.Error, int) {
+	// SQLite's SQLITE_MAX_COMPOUND_SELECT.
+	const maxArms = 500
 	var first *sqlerr.Error
 	at := 0
 	ast.Walk(sel, func(n ast.Node) bool {
@@ -189,9 +184,9 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 func setRefusal(c *ast.Compound) string {
 	name, having, in := "INTERSECT", "count(*) = 2", "IN"
 	if c.Op.Kind == token.Except {
-		name, having, in = "EXCEPT", "max(part) = 1", "NOT IN"
+		name, having, in = "EXCEPT", "max(select_no) = 1", "NOT IN"
 	}
-	return fmt.Sprintf("%v; write SELECT a FROM (SELECT a, 1 AS part FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING %v, with each column of the list in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a %v (SELECT a FROM ...)", name, having, in)
+	return fmt.Sprintf("%v; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING %v, with each column of the list in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a %v (SELECT a FROM ...)", name, having, in)
 }
 
 // rejectCompound refuses the operator of the compound sel, a scalar subquery, or one of EXISTS.
@@ -199,10 +194,11 @@ func (r *recognizer) rejectCompound(sel *ast.Select, exists bool) {
 	if len(sel.Compounds) == 0 || !r.isNext(sel.Compounds[0].Op) {
 		return
 	}
+	// An EXISTS takes no select without FROM.
 	union := exists
-	for _, c := range sel.Compounds {
-		core, ok := c.Core.(*ast.SimpleSelect)
-		union = union && c.Op.Kind == token.Union && ok && core.Limit == nil
+	for i := range len(sel.Compounds) + 1 {
+		core, ok := coreAt(sel, i).(*ast.SimpleSelect)
+		union = union && (i == 0 || sel.Compounds[i-1].Op.Kind == token.Union) && ok && core.Limit == nil && core.From != nil
 	}
 	switch {
 	case union && r.inResult:

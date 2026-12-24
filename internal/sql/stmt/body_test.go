@@ -72,6 +72,11 @@ func checkBodies(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Se
 				x.Qualifier = ""
 				columns[x.Fold()] = stmt.Column{Name: x, Type: stmt.TypeInt}
 				return
+			case stmt.OrderColumn:
+				if at := x.Name.Offset; x.Name.Raw != "" && at < len(src) && '0' <= src[at] && src[at] <= '9' {
+					// The position of a column that the select lists, whose name is there too.
+					return
+				}
 			case stmt.Term:
 				if x.Parameter > 0 {
 					parameters = append(parameters, parameter{x.Parameter, x.Span.Start})

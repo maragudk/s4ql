@@ -11,7 +11,7 @@ import (
 
 // CompoundModel is a select with a compound in it, by s4ql's rules: the statement, or a body of it, or of
 // one of its arms. The model runs every arm alone, as [BodyModel] writes it for SQLite, in every direction
-// that the engine can draw for it, and puts the rows of the arms together itself: one arm after the other
+// that s4ql can draw for it, and puts the rows of the arms together itself: one arm after the other
 // up to the first error, each row once for UNION, and in the order of an ORDER BY up to its LIMIT. A select
 // around the compound then reads literal rows, as one around a streamed body does. SQLite never sees the
 // compound, and so can move nothing into an arm or out of one.
@@ -286,7 +286,7 @@ func (m *CompoundModel) compound(s *stmt.Select) (compoundAnswer, error) {
 			terms := slices.Clone(by)
 			for i := range a.names {
 				if s.Distinct && !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == i }) {
-					// What the ORDER BY leaves to the engine.
+					// What the ORDER BY leaves open.
 					terms = append(terms, compoundTerm{i, backward})
 				}
 			}
@@ -327,22 +327,10 @@ func (m *CompoundModel) order(s *stmt.Select, names []string) ([]compoundTerm, e
 	}
 	for _, o := range s.OrderBy {
 		at := o.Position - 1
-		if o.Position == 0 {
-			fold := asciiFold(o.Name.Value)
-			if o.Name.Qualifier == "" {
-				at = slices.IndexFunc(names, func(n string) bool { return asciiFold(n) == fold })
-			}
-			for _, arm := range arms {
-				if at >= 0 {
-					break
-				}
-				a, err := m.of(arm)
-				if err != nil {
-					return nil, err
-				}
-				if o.Name.Qualifier == "" {
-					at = slices.IndexFunc(a.names, func(n string) bool { return asciiFold(n) == fold })
-				}
+		for n := 0; o.Position == 0 && at < 0 && n < len(arms); n++ {
+			var err error
+			if at, err = m.resultNamed(arms[n], o.Name); err != nil {
+				return nil, err
 			}
 		}
 		if at < 0 || at >= len(names) {
@@ -351,6 +339,91 @@ func (m *CompoundModel) order(s *stmt.Select, names []string) ([]compoundTerm, e
 		terms = append(terms, compoundTerm{at, o.Descending})
 	}
 	return terms, nil
+}
+
+// resultNamed gives the position, from 0, of the result column of the arm that the name n of an ORDER BY is, or -1:
+// the first with it as an alias or from a *, for a name without its table, or else the first that is the column
+// of its tables with the name, which no other of them has.
+func (m *CompoundModel) resultNamed(arm *stmt.Select, n stmt.Name) (int, error) {
+	type column struct{ table, name string }
+	var from []column
+	switch {
+	case arm.Body != nil:
+		a, err := m.of(arm.Body.Select)
+		if err != nil {
+			return -1, err
+		}
+		table := arm.Body.Name.Value
+		if arm.Alias.Raw != "" {
+			table = arm.Alias.Value
+		}
+		for i, name := range a.names {
+			if arm.Body.Columns != nil {
+				name = arm.Body.Columns[i].Value
+			}
+			from = append(from, column{asciiFold(table), asciiFold(name)})
+		}
+	case arm.HasTable():
+		add := func(table, alias stmt.Name) {
+			name := table.Value
+			if alias.Raw != "" {
+				name = alias.Value
+			}
+			for _, c := range m.table(table).Columns {
+				from = append(from, column{asciiFold(name), asciiFold(c.Name)})
+			}
+		}
+		add(arm.Table, arm.Alias)
+		for _, j := range arm.Joins {
+			add(j.Table, j.Alias)
+		}
+	}
+	// find the one column of the name, or -1.
+	find := func(n stmt.Name) int {
+		at := -1
+		for i, c := range from {
+			if c.name != asciiFold(n.Value) || n.Qualifier != "" && c.table != asciiFold(n.Qualifier) {
+				continue
+			}
+			if at >= 0 {
+				return -1
+			}
+			at = i
+		}
+		return at
+	}
+	list := slices.Clone(arm.Results)
+	for _, c := range arm.Columns {
+		list = append(list, stmt.ResultColumn{Column: c})
+	}
+	if list == nil {
+		list = []stmt.ResultColumn{{Star: true}}
+	}
+	var names []string
+	var is []int
+	for _, r := range list {
+		switch {
+		case r.Star:
+			for i, c := range from {
+				if r.StarTable.Raw == "" || c.table == asciiFold(r.StarTable.Value) {
+					names, is = append(names, c.name), append(is, i)
+				}
+			}
+		case r.Column.Raw != "":
+			names, is = append(names, asciiFold(r.Alias.Value)), append(is, find(r.Column))
+		default:
+			names, is = append(names, asciiFold(r.Alias.Value)), append(is, -1)
+		}
+	}
+	if n.Qualifier == "" {
+		if at := slices.Index(names, asciiFold(n.Value)); at >= 0 {
+			return at, nil
+		}
+	}
+	if at := find(n); at >= 0 {
+		return slices.Index(is, at), nil
+	}
+	return -1, nil
 }
 
 // sort the rows of so many columns by the terms, where rows that tie keep their order.
@@ -586,6 +659,10 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 	}
 	count("compound with " + order)
 	for _, t := range c.OrderBy {
+		if t.Name.Qualifier != "" {
+			count("ORDER BY of a name with its table")
+			break
+		}
 		if t.Position == 0 && !slices.ContainsFunc(m.made[m.arms[0]].names, func(n string) bool { return asciiFold(n) == asciiFold(t.Name.Value) }) {
 			count("ORDER BY of a name of a later arm")
 			break
@@ -617,6 +694,25 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 	}
 	if c.Distinct {
 		count(m.duplicates(c))
+	}
+	for i := range m.made[c].names {
+		integer, real := false, false
+		for _, row := range m.made[c].outcomes[0].rows {
+			values, err := splitRow(row)
+			if err != nil {
+				return err
+			}
+			switch values[i].(type) {
+			case int64:
+				integer = true
+			case float64:
+				real = true
+			}
+		}
+		if integer && real {
+			count("integers and reals in a column of a compound")
+			break
+		}
 	}
 	switch {
 	case o.none:

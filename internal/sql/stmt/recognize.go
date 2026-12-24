@@ -2038,7 +2038,10 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 	}
 	x, ok := o.X.(*ast.ColumnRef)
 	if !ok {
-		r.refuseConstant(o.X)
+		if !s.Compound || positionInDisguise(o.X) {
+			// A value is a term of a compound where it is a result column of an arm.
+			r.refuseConstant(o.X)
+		}
 		switch withoutParentheses(o.X).(type) {
 		case *ast.Collate:
 			r.reject("COLLATE")

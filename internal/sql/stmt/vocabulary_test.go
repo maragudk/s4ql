@@ -224,6 +224,10 @@ func TestAllowList(t *testing.T) {
 		f := features(tree, types)
 		maps.Copy(seen, f)
 		if s, err := stmt.Check(sql); err == nil && s != nil {
+			if s, ok := s.(*stmt.Select); ok && s.WithError() != nil {
+				// The pass gives SQLite's error, and reads nothing else of the text.
+				continue
+			}
 			for k := range f {
 				if !allowed[k] {
 					t.Errorf("%q is supported, and has %v, which is absent from the allowlist", sql, k)
