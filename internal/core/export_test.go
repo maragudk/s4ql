@@ -41,6 +41,11 @@ var plantable = map[string]func(b *bugs){
 	"forgetDelete":          func(b *bugs) { b.forgetDelete = true },
 	"blobCut":               func(b *bugs) { b.blobCut = true },
 	"nullZero":              func(b *bugs) { b.nullZero = true },
+	"addedAfterRows":        func(b *bugs) { b.addedAfterRows = true },
+	"addedReversed":         func(b *bugs) { b.addedReversed = true },
+	"addedNull":             func(b *bugs) { b.addedNull = true },
+	"addedRecomputed":       func(b *bugs) { b.addedRecomputed = true },
+	"emptiedTakes":          func(b *bugs) { b.emptiedTakes = true },
 	"skipUnreadable":        func(b *bugs) { b.skipUnreadable = true },
 	"resendTake":            func(b *bugs) { b.resendTake = true },
 	"renewWaitsForWriter":   func(b *bugs) { b.renewWaitsForWriter = true },
@@ -180,6 +185,12 @@ func (r *ReadTx) FailRollback() {
 // and calls the rollback once.
 func (o *Options) WrapReplayRollbacks(wrap func(ctx context.Context, d *DB, rollback func() error)) {
 	o.hooks.replayRollback = &wrap
+}
+
+// WrapAlters makes the instance add each column to a table of its cache, for a call and for a replay,
+// through wrap, which calls alter once and returns its error.
+func (o *Options) WrapAlters(wrap func(alter func() error) error) {
+	o.hooks.alter = &wrap
 }
 
 // ID under which the instance holds the lease.

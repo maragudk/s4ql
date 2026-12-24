@@ -631,6 +631,29 @@ func randomIndex(h host.Host, name string, ct *s4qlpb.CreateTable) *s4qlpb.Creat
 	return ci.Build()
 }
 
+// randomColumn to add to a table: of one of three names, each in two spellings that SQLite takes for
+// one, so that a table often has it, and of any type. It takes NULL or not, and has no default, NULL,
+// one of the [edges] of its type, mostly, or one of the [trees] of its type.
+func randomColumn(h host.Host) *s4qlpb.Column {
+	names := []string{"n0", "N0", `add "1`, `ADD "1`, "n2", "N2"}
+	c := column(names[intn(h, len(names))], types[intn(h, len(types))])
+	if intn(h, 3) == 0 {
+		c.ClearNullable()
+	}
+	switch pick := intn(h, 10); {
+	case pick < 2:
+	case pick < 3:
+		c.SetDefault(literal(row(nil)[0]))
+	case pick < 8:
+		pool := edges[c.GetType()]
+		c.SetDefault(literal(pool[intn(h, len(pool))]))
+	default:
+		pool := trees[c.GetType()]
+		c.SetDefault(pool[intn(h, len(pool))])
+	}
+	return c
+}
+
 // randomRow for the table, with small keys, so that callers meet at the same rows, and values of
 // the [edges] of their type in the other columns, or now and then NULL in a column that takes it.
 func randomRow(h host.Host, ct *s4qlpb.CreateTable) []*s4qlpb.Value {
@@ -895,6 +918,15 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			return abandon(err)
 		}
 
+	case pick < 33:
+		// One column, or two, after which the commit object must list both in their order.
+		t := m.now.tables[existing[intn(h, len(existing))]]
+		for range 1 + intn(h, 2) {
+			if err := r.addColumn(ctx, n, tx, m, t, refused, abandon); err != nil {
+				return err
+			}
+		}
+
 	default:
 		t := m.now.tables[existing[intn(h, len(existing))]]
 		// Either spelling of the name finds the table.
@@ -1016,6 +1048,51 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 	return nil
 }
 
+// addColumn adds a random column to the table t, in the core and in the model, for [run.statement],
+// whose refused and abandon it takes. It deletes the rows of the table first half of the time that
+// the table has rows and the column needs a table without, so that the transaction asks for a commit
+// that the log could not hold.
+func (r *run) addColumn(ctx context.Context, n *node, tx *core.Tx, m *mtx, t *mtable, refused func(what string, err error) error, abandon func(err error) error) error {
+	h := n.host
+	name := t.create.GetTable()
+	c := randomColumn(h)
+	if len(t.rows) > 0 && !filled(c) && !t.has(c.GetName()) && intn(h, 2) == 0 {
+		for _, values := range t.sorted() {
+			key := t.key(values)
+			m.remove(name, key)
+			if _, err := tx.Delete(ctx, name, key); err != nil {
+				return refused("delete", err)
+			}
+		}
+	}
+	older := len(t.rows)
+	ch := m.changed[foldName(name)]
+	changed := ch != nil && len(ch.touched) > 0
+	want := m.addColumn(name, c)
+	err := tx.AddColumn(ctx, addColumnOf(strings.ToUpper(name), c))
+	switch {
+	case want == nil && err == nil:
+		var marks string
+		if older > 0 && !isNull(t.sorted()[0][len(t.create.GetColumns())-1]) {
+			marks += " [older rows]"
+		}
+		if changed {
+			marks += " [changed rows]"
+		}
+		r.c.world.Trace(ctx, "added the column %v to %q%v", describeColumn(c), name, marks)
+	case want == nil:
+		return refused("add column", err)
+	case errors.Is(err, want):
+		r.c.world.Trace(ctx, "no column %v of %q: %v", describeColumn(c), name, err)
+	default:
+		if err == nil || !expected(err) {
+			r.o.violate(ctx, r.c.world, "add the column %v to %q: %v, and the model: %v", describeColumn(c), name, err, want)
+		}
+		return abandon(err)
+	}
+	return nil
+}
+
 // swallowed excuses the reads of the database d of n that failed since the disk of n had made the
 // given number of failures, in a call that rolled the transaction of the cache back and stopped
 // nothing, and reports whether it excused any. SQLite's rollback reads again pages that the
@@ -1042,6 +1119,27 @@ func (r *run) swallowed(ctx context.Context, n *node, d *core.DB, faults int) bo
 	n.swallowed.Add(failed)
 	r.c.world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
 	return true
+}
+
+// alter runs the statement of SQLite that adds a column to a table of the cache of n, for a caller
+// or for a replay. SQLite checks the rows of the table then, and that check gives no error for a read
+// that fails, as TestTx_readFails shows, and needs none: so such a read needs no stop.
+func (n *node) alter(alter func() error) error {
+	faults := n.faults()
+	err := alter()
+	now := n.faults()
+	if err != nil || now <= faults || n.armedKind() != "read" {
+		return err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for i := faults + 1; i <= now; i++ {
+		if !n.excused[i] {
+			n.excused[i] = true
+			n.swallowed.Add(1)
+		}
+	}
+	return nil
 }
 
 // replayRollback is the rollback of the transaction of the cache of n by a replay of its database d
@@ -1566,6 +1664,7 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 		})
 	}
 	if w.diskFaults > 0 {
+		n.options.WrapAlters(func(alter func() error) error { return n.alter(alter) })
 		n.spools = failSpools(&n.options)
 	}
 	if _, err := os.Stat(path); w.smallCaches && errors.Is(err, os.ErrNotExist) && intn(c.world, 2) == 0 {

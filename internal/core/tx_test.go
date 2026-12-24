@@ -88,6 +88,8 @@ func changes(name format.Name, data []byte) (format.Name, []string, error) {
 			lines = append(lines, "create index "+describeIndex(change.GetCreateIndex()))
 		case change.HasDropIndex():
 			lines = append(lines, "drop index "+change.GetDropIndex().GetIndex())
+		case change.HasAddColumn():
+			lines = append(lines, "add "+change.GetAddColumn().GetTable()+" "+describeColumn(change.GetAddColumn().GetColumn()))
 		case change.HasUpsertRows():
 			for _, row := range change.GetUpsertRows().GetRows() {
 				lines = append(lines, fmt.Sprint("upsert ", change.GetUpsertRows().GetTable(), " ", change.GetUpsertRows().GetColumns(), " ", text(row.GetValues())))
@@ -2819,6 +2821,43 @@ func TestTx_readFails(t *testing.T) {
 		is.Error(t, core.ErrLocal, err)
 		vfs.Fail(faultvfs.Fault{})
 		_ = tx.Rollback(ctx)
+		_ = d.Close(ctx)
+		is.NotError(t, vfs.Close())
+	})
+
+	// Found by seed 25 of the workload of the planted bug localAsBroken: the check gives a row for the
+	// page that it cannot read, which SQLite's statement does not look for.
+	t.Run("should add a column when only SQLite's check of the older rows cannot read a page, and read the rows with it", func(t *testing.T) {
+		vfs, _, d := setUp(t)
+		ctx := t.Context()
+		var swallowed bool
+		for after := 0; after < 400 && !swallowed; after += 40 {
+			tx, err := d.Begin(ctx)
+			is.NotError(t, err)
+			// SQLite's page cache holds the last rows after this, so that the check reads the first ones.
+			for _, err := range tx.Scan(ctx, "t") {
+				is.NotError(t, err)
+			}
+			once := reads
+			once.After, once.Times = after, 1
+			before := vfs.Failures()
+			vfs.Fail(once)
+			err = tx.AddColumn(ctx, addColumnOf("t", intColumn("w", 7)))
+			failures := vfs.Failures() - before
+			vfs.Fail(faultvfs.Fault{})
+			is.NotError(t, err)
+			swallowed = failures > 0
+			var n int
+			for values, err := range tx.Scan(ctx, "t") {
+				is.NotError(t, err)
+				is.Equal(t, text(row(key(n), n, 7)), text(values))
+				n++
+			}
+			is.Equal(t, rows, n)
+			is.NotError(t, tx.Rollback(ctx))
+		}
+		is.True(t, swallowed, "no read failed in the check")
+		is.NotError(t, d.Err())
 		_ = d.Close(ctx)
 		is.NotError(t, vfs.Close())
 	})
