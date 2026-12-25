@@ -302,6 +302,8 @@ The planted bug `existsAgain`, of the profile `selectlist`, failed at 1,000 seed
 
 One of those seeds, 3222545 in the default workload, fails with `gives not supported ("s4ql: not supported: column named twice in ORDER BY; leave out the later one (at offset 473)"), and the rules []`. It fails in the same way on main.
 
+`TestDifferential` at 400 sequences, for the profiles `subquery`, `selectlist`, `aggregates`, and `insubquery`, found one more gap of this branch. For seed 54675 the engine gives SQLite's `misuse of aliased aggregate n`, and `prepareRefusals` expected the refusal of an outer aggregate before it. The rule now leaves that error to SQLite, with a test. The same runs fail on main for `selectlist` (`the engine chooses a scan of every row, sorted, and the model a scan of every row`) and for `insubquery` (seed 4611686018427409728, where SQLite fails with `string or blob too big` and the engine gives the rows).
+
 `TestSimulation` at 100 seeds of every profile fails for seed 12801490 of the workload `turns` with `the engine says no direction of its rows`. It fails in the same way on main at f231dc9f.
 
 ### What I learned
@@ -318,4 +320,4 @@ The rows of other profiles that moved in `/internal/engine/testdata/reached`. Th
 
 ### Future work
 
-`FuzzSQL` stops at `seleCt Count(0)from t1 hAving Count(0)in(0)` with `the engine gives the rows [], and the rules, in their order, [2]`. SQLite gives no row either, and main fails on the same input, so the rules of the test are wrong and the engine is right. Seed 12801490 of `turns`, and seed 3222545 of the default workload, fail on main too, and are open.
+`FuzzSQL` first stopped at `seleCt Count(0)from t1 hAving Count(0)in(0)` with `the engine gives the rows [], and the rules, in their order, [2]`. SQLite gives no row either, and main fails on the same input, so the rules of the test are wrong and the engine is right. Seed 12801490 of `turns`, and seed 3222545 of the default workload, fail on main too, and are open. So do the two failures of `TestDifferential` at 400 sequences.
