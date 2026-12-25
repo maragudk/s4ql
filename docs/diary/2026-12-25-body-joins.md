@@ -232,7 +232,9 @@ The planted bugs at 1,000 seeds, in the same run, stopped at two seeds that find
 
 JSON (#408) came to `main` with a profile of its own, and the branch was merged a third time, with the seeds of `TestSimulation` counted again. `->` and `->>` run in a body of a join and over its columns with no change to either.
 
-An eleventh review read the merge. The Claude reviewer found that `pair.checkBody` took `malformed JSON` of a body that is held whole for a fault, where it is the recorded difference. codex found four statements in which SQLite gives an error of evaluation and s4ql gives rows that never reach it. I ran all four, and all were true, also without JSON. One broke a rule that is written down: under a constant `having` that is false, a CTE that several places read was not computed. `aggregate.rows` computes it now. The other three are recorded in `/docs/todo/cte.md`, since following SQLite would cost each such statement its lookup, or compute rows that a `limit` leaves out.
+An eleventh review read the merge. The Claude reviewer found that `pair.checkBody` took `malformed JSON` of a body that is held whole for a fault, where it is the recorded difference. codex found four statements in which SQLite gives an error of evaluation and s4ql gives rows that never reach it. I ran all four, and all were true, also without JSON. One broke the rule for a join that reads nothing: under a constant `having` that is false, a CTE that several places read was not computed. `aggregate.rows` computes it now. The other three are recorded in `/docs/todo/cte.md`, since following SQLite would cost each such statement its lookup, or compute rows that a `limit` leaves out.
+
+A twelfth, short review read those two commits. Both reviewers found that I had made `pair.checkBody` too lenient: it took `malformed JSON` for a known difference also where SQLite alone gives it, which would have hidden a fault of `->`. It takes it now only from s4ql alone, and only where the text has a `->`.
 
 ### What warrants review
 

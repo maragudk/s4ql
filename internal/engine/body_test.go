@@ -1119,13 +1119,15 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	p.y.compared()
 	want := p.o.run(t, c.Src, oracleArgs(c.Args)...)
 	p.prev, _ = p.o.changes(t)
-	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" || err == malformedJSON }
+	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
 	switch {
 	case a.err == "not supported" && p.correlated:
 		return judgeLateralAdvice(c, a, func(kind string) { p.count("correlated: " + kind) })
 	case a.err == "not supported":
 		p.y.excused("a refusal of a select over a body outside its profile")
 	case a.err == want.err && a.err != "":
+	case a.err == malformedJSON && want.err == "" && strings.Contains(c.Src, "->"):
+		p.y.excused("malformed JSON in a row or a column of a body that SQLite does not compute")
 	case a.err == evaluationError, evaluated(a.err) && (want.err == "" || evaluated(want.err)):
 		return p.unmodelled(c, a, false)
 	case a.err != "" || want.err != "" && !evaluated(want.err):
@@ -1141,6 +1143,26 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 		}
 	}
 	return ""
+}
+
+func TestPair_checkBody(t *testing.T) {
+	t.Run("should take malformed JSON in a row or a column of a body that SQLite does not compute", func(t *testing.T) {
+		p := newPair(t, newInstance(t, engine.Options{}), tally{})
+		for _, src := range []string{
+			"create table j1 (k int primary key, d text) strict, without rowid", "insert into j1 values (1, '{\"a\":1}'), (6, '{\"a\"')",
+			"create table ts (k int primary key) strict, without rowid", "insert into ts values (1), (2)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
+		}
+		for _, src := range []string{
+			"select t.k from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k",
+			"select t.k, x.v from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k",
+			"select t.k from ts as t join (select k, d -> '$.a' as v from j1 order by k limit 5) as x on x.k = t.k",
+			"select k from (select k, d -> '$.a' as v from j1 order by k limit 5) as x",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}))
+		}
+	})
 }
 
 func TestPair_checkBodyModel(t *testing.T) {

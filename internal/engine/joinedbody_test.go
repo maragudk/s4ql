@@ -377,26 +377,6 @@ func TestEngine_joinedBodyOnce(t *testing.T) {
 	})
 }
 
-func TestPair_checkBodyJoin(t *testing.T) {
-	t.Run("should take malformed JSON in a row or a column of a body that SQLite does not compute", func(t *testing.T) {
-		p := newPair(t, newInstance(t, engine.Options{}), tally{})
-		for _, src := range []string{
-			"create table j1 (k int primary key, d text) strict, without rowid", "insert into j1 values (1, '{\"a\":1}'), (6, '{\"a\"')",
-			"create table ts (k int primary key) strict, without rowid", "insert into ts values (1), (2)",
-		} {
-			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
-		}
-		for _, src := range []string{
-			"select t.k from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k",
-			"select t.k, x.v from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k",
-			"select t.k from ts as t join (select k, d -> '$.a' as v from j1 order by k limit 5) as x on x.k = t.k",
-			"select k from (select k, d -> '$.a' as v from j1 order by k limit 5) as x",
-		} {
-			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}))
-		}
-	})
-}
-
 func TestEngine_joinedBodyAccess(t *testing.T) {
 	t.Run("should read a JSON document in a body and of a column of one, and compute it for the rows of the join alone", func(t *testing.T) {
 		d, _ := joinedEvents(t)
