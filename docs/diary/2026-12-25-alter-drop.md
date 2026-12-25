@@ -170,7 +170,7 @@ Every failure was in the checks, not in the engine:
 
 - `dropIndexStale` was found by violations that its row did not name, first `the log is broken: it drops the column ... which the index ... holds`, and then a refusal: `the engine gives not supported ("s4ql: not supported: ALTER TABLE DROP COLUMN of the column c, which an index holds; first write DROP INDEX Crates_0 (at offset 44)"), and the rules 8/8: attempt to write a readonly database`. An index restored at the wrong column causes both, so both are named now.
 - The first run of the driver's check failed 64 times, all from its own expectations: a pattern that did not allow the name `"f ""g"` in the advice on a foreign key, a missing entry for `cannot drop PRIMARY KEY column` among SQLite's errors at prepare, and the count of changes after a `drop table` of a table that references itself, a difference that is recorded.
-- `dropNotRolledBack` panicked nothing and was found by 0 of 200 seeds, since no generated run rolls back to a savepoint over a drop.
+- `dropNotRolledBack` was found by 0 of 200 seeds, since no generated run rolls back to a savepoint over a drop.
 - `loseDefault` in `/internal/core/bugs.go` panicked on a position below zero.
 
 ### What I learned
@@ -188,3 +188,47 @@ The symptoms of the ten bugs in `/internal/engine/simulation_test.go`, and the k
 ### Future work
 
 Mutation testing of the new code, in the workflow in CI.
+
+## Step 4: The review
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1, and from the lead: "codex usage ran out for a while today and has been refilled. If your codex reviewer failed or returned nothing in a review round, run it again before you report; say in your report which commits both families reviewed."
+**Interpretation:** A panel of one Opus sub-agent and codex, with codex run again where it fails.
+**Inferred intent:** A second family sees what the first cannot.
+
+### What I did
+
+The Opus reviewer read the branch and found one advice that went in a circle. For a column with a unique index that a foreign key references, `alter table p drop a` said `first write DROP INDEX u`, `drop index u` said to write another unique index on the column first, and then `alter table p drop a` named that index. The advice of `drop table` in a cycle could end the same way. Both now start with the key. The refusal of the drop says how to make the tables again, and `freeing` in `/internal/engine/foreignkey.go` gives the statements that break a cycle, from the youngest key on. I wrote the four tests first and saw them fail. The model got the references too, and three comments that the reviewer named were corrected.
+
+Then I extended my search with foreign keys to columns with unique indexes and ran it on the fixed engine: 3,000 sequences and 75,951 drops, without a difference.
+
+### Why
+
+A caller that follows a message word for word must arrive.
+
+### What worked
+
+A reviewer that followed the messages as a caller would, statement by statement.
+
+### What didn't work
+
+The first codex run ended after five minutes with exit code 1 and an empty review: `ERROR: This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request.` It had been reading the C source of SQLite. The second run was told that the C source is not part of the change.
+
+### What I learned
+
+`drop index` of a unique index and `drop column` have refusals that depend on each other. The tests followed each message of one statement only.
+
+### What was tricky
+
+That `freeing` ends. A key is always younger than the column that it references, so each step of the recursion goes to a younger key.
+
+### What warrants review
+
+`freeing` and `breaking` in `/internal/engine/foreignkey.go`.
+
+### Future work
+
+The profile `alterdrop` draws no key to a column with a unique index.
