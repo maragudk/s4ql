@@ -48,5 +48,6 @@ In the first four, s4ql gives an error where SQLite gives another error or succe
 
 ### Open
 
+- **A body that nothing reads is not checked for its depth,** in a `select` as in an `insert`, on `main` too: with 500 `select * from (` inside each other in such a `with x as (...)`, the statement runs, where SQLite's parser gives `Recursion limit`.
 - **Every row is held,** also where SQLite streams them, so a copy costs a spool of its size.
 - Mutation testing of the new code, in the workflow in CI.

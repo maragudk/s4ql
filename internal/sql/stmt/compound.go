@@ -62,7 +62,8 @@ func compoundError(sel ast.Node) (*sqlerr.Error, int) {
 			return true
 		}
 		message := ""
-		if _, values := s.Compounds[len(s.Compounds)-1].Core.(*ast.Values); !values && len(s.Compounds)+1 > maxArms {
+		_, values := s.Compounds[len(s.Compounds)-1].Core.(*ast.Values)
+		if !values && len(s.Compounds)+1 > maxArms {
 			message = "too many terms in compound SELECT"
 		}
 		for i := len(s.Compounds) - 1; i >= 0; i-- {
@@ -74,7 +75,7 @@ func compoundError(sel ast.Node) (*sqlerr.Error, int) {
 			if core.OrderBy == nil {
 				clause = "LIMIT"
 			}
-			if len(s.Compounds)-i+1 <= maxArms {
+			if values || len(s.Compounds)-i+1 <= maxArms {
 				// SQLite counts the arms from the last until it finds one.
 				message = fmt.Sprintf("%v clause should come after %v not before", clause, operatorName(s.Compounds[i]))
 			}
@@ -102,13 +103,16 @@ func failsBefore(sel ast.Node, at int) bool {
 		}
 		sound := true
 		switch n := n.(type) {
-		case *ast.SelectCmd, *ast.Insert, *ast.With, *ast.CTE, *ast.ColumnNames, *ast.Select, *ast.Compound, *ast.ResultColumn,
+		case *ast.SelectCmd, *ast.With, *ast.CTE, *ast.ColumnNames, *ast.Select, *ast.Compound, *ast.ResultColumn,
 			*ast.TargetTable, *ast.IDList, *ast.TableSource, *ast.SubquerySource, *ast.IndexedBy, *ast.JoinOn, *ast.JoinUsing, *ast.FromItem,
 			*ast.Where, *ast.GroupBy, *ast.Having, *ast.OrderBy, *ast.Limit, *ast.Upsert, *ast.Returning, *ast.ValuesRow,
 			*ast.Literal, *ast.ColumnRef, *ast.Paren, *ast.Subquery, *ast.Exists, *ast.Unary, *ast.Binary, *ast.Is, *ast.NullTest, *ast.Like,
 			*ast.Between, *ast.InList, *ast.InSelect, *ast.Collate, *ast.Cast, *ast.TypeName, *ast.Case, *ast.When, *ast.Over:
 		case *ast.SimpleSelect:
 			sound = n.Window == nil
+		case *ast.Insert:
+			// SQLite's parser holds every ON CONFLICT on its stack until the last.
+			sound = len(n.Upserts) <= 10
 		case *ast.Variable:
 			// SQLite takes 32,766 parameters.
 			parameters++
@@ -141,7 +145,7 @@ func failsBefore(sel ast.Node, at int) bool {
 			sound = false
 		}
 		children := ast.Children(n)
-		// SQLite takes expressions of a depth of 1,000, of which NOT IN of one value is three, and lists of 2,000.
+		// SQLite takes expressions of a depth of 1,000, of which NOT IN of one value is up to three, and lists of 2,000.
 		_, arms := n.(*ast.Select)
 		if !sound || depth > 200 || !arms && len(children) > 200 {
 			return true
@@ -184,7 +188,7 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 	// SQLite fails for these two, and [recognizer.failedCompound] and
 	// [recognizer.failedInsert] do not give its error for every statement.
 	if len(sel.Compounds) >= maxArms {
-		r.reject("compound SELECT of more than 500 SELECTs; write parts of it in subqueries in FROM with the same operator between all, as in SELECT * FROM (SELECT ... UNION SELECT ...) UNION SELECT * FROM (SELECT ... UNION SELECT ...), or, with UNION ALL, run it as several statements")
+		r.reject("compound SELECT of more than 500 SELECTs; write parts of it in subqueries in FROM with the same operator between all, as in SELECT * FROM (SELECT ... UNION SELECT ...) UNION SELECT * FROM (SELECT ... UNION SELECT ...), or run a UNION ALL that inserts nothing as several statements")
 	}
 	for i := range sel.Compounds {
 		if core, ok := coreAt(sel, i).(*ast.SimpleSelect); ok && (core.OrderBy != nil || core.Limit != nil) {
@@ -333,10 +337,13 @@ func (r *recognizer) rejectCompound(sel *ast.Select, exists bool) {
 // first. The error of two common table expressions of one name that SQLite reads before stands in its place.
 func (r *recognizer) failedCompound(sel *ast.Select) *Select {
 	err, at := compoundError(sel)
-	if d, end := duplicateNameAt(sel); err != nil && d != nil && end < at {
+	if err == nil {
+		return nil
+	}
+	if d, end := duplicateNameAt(sel); d != nil && end < at {
 		err, at = d, end
 	}
-	if err == nil || r.tokens[0].Offset != sel.Bounds().Start || failsBefore(sel, at) {
+	if r.tokens[0].Offset != sel.Bounds().Start || failsBefore(sel, at) {
 		return nil
 	}
 	span := Span{Start: sel.Bounds().Start, End: sel.Bounds().End}
