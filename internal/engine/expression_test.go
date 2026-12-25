@@ -154,9 +154,8 @@ const (
 // of the engine. A statement that SQLite does not prepare gets SQLite's error, which the caller
 // compares. Otherwise:
 //
-//   - "Not supported" must be a refusal of [arithmeticRefusals], and one of them must come if there are
-//     any: the engine may give any of them, since their order is the engine's own, which its own tests
-//     pin. A refusal comes before anything is computed or read, so where one is due nothing else may
+//   - "Not supported" must be the first refusal of [arithmeticRefusals], and it must come if there is
+//     any. A refusal comes before anything is computed or read, so where one is due nothing else may
 //     come but SQLite's `string or blob too big` of a literal or an argument, which the engine
 //     measures before some of the refusals, as [pair.leafTooLong] says.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
@@ -203,8 +202,8 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 	}
 	switch got.err {
 	case "not supported":
-		if !slices.Contains(refusals, got.message) {
-			return excusedArithmeticType, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and the rules %q", c.Src, args, got.message, refusals)
+		if len(refusals) == 0 || got.message != refusals[0] {
+			return excusedArithmeticType, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and the rules the first of %q", c.Src, args, got.message, refusals)
 		}
 		return excusedArithmeticType, ""
 	case evaluationError:
@@ -229,6 +228,9 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		if why := p.justify(s, args, got.eval); why != "" {
 			return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", c.Src, args, got.message, why)
 		}
+		if sel, ok := s.(*stmt.Select); ok && p.computed == nil && !p.i.e.Forced() && p.modelled(c, sel) {
+			return excuse, p.firstDue(c, sel)
+		}
 		return excuse, ""
 	case "":
 		if decided, _, why := p.writeOrder(c, s, args, got, false); decided {
@@ -246,6 +248,22 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		}
 	}
 	return "", ""
+}
+
+// firstDue runs the call c of the select s, which has an error of an operator and which [stmttest.JoinModel] holds,
+// again, and gives what is wrong with its answer by the model, or "": the error must be the first that the rows of
+// the access have, in the direction of the event.
+func (p *pair) firstDue(c stmttest.Call, s *stmt.Select) string {
+	p.t.Helper()
+	var event map[string]string
+	if p.i.events != nil {
+		p.i.events.keep(true)
+	}
+	got := p.i.queryValues(c.Src, values(c.Args))
+	if p.i.events != nil {
+		event = p.i.events.keep(false)
+	}
+	return judgeJoin(p.t, p.o, c, s, got, event, nil, nil)
 }
 
 // leafTooLong reports whether a literal or an argument of the select, the update, the delete, or the
@@ -311,7 +329,7 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 
 // arithmeticRefusals of the select, the update, or the delete s with arithmetic, which SQLite
 // prepares, with the arguments args as SQLite binds them, on the database of o: every "not supported"
-// that s4ql's rules give for it, whatever their order, as [stmttest.ArithmeticRefusals] gives them.
+// that s4ql's rules give for it, the one that the engine gives first, as [stmttest.ArithmeticRefusals] gives them.
 func arithmeticRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOnly bool) []string {
 	t.Helper()
 	name, columns := o.tableOf(t, s)
@@ -902,8 +920,16 @@ func (p *pair) changedBefore(u *stmt.Update, args []any, ee *expr.Error) bool {
 	if ee == nil || u.Subqueries != nil {
 		return false
 	}
+	// The length limit fails no row here, as the row that failed was the first that did.
+	rows := func(src string, args []any) bool {
+		a := p.o.unlimited(t, src, args...)
+		if a.err != "" {
+			t.Fatalf("%q: SQLite gives %v", src, a.err)
+		}
+		return len(a.rows) > 0
+	}
 	first, firstArgs := stmttest.SelectText(&stmt.Select{Table: u.Table, Where: u.Where}, args, " order by "+p.keyOrder(u.Table)+" limit 1")
-	if !p.rows(first, firstArgs) {
+	if !rows(first, firstArgs) {
 		return false
 	}
 	inSet := false
@@ -919,7 +945,7 @@ func (p *pair) changedBefore(u *stmt.Update, args []any, ee *expr.Error) bool {
 				quirk, bound := stmttest.Quirk(n, kind, args)
 				reached, reachedArgs := stmttest.ComputedWhere(site.Root, n, args)
 				quirk, bound = quirk+reached, append(bound, reachedArgs...)
-				if p.rows("select 1 from ("+first+") where "+quirk, append(slices.Clone(firstArgs), bound...)) {
+				if rows("select 1 from ("+first+") where "+quirk, append(slices.Clone(firstArgs), bound...)) {
 					return false
 				}
 			}

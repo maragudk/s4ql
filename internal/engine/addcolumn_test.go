@@ -828,7 +828,7 @@ func (p *pair) checkAddColumn(c stmttest.Call, s *stmt.AddColumn) string {
 		return fmt.Sprintf("%q: the engine gives the columns %q and the rows %v", c.Src, got.columns, got.rows)
 	}
 	if got.err == "not supported" {
-		p.y.excused("a column that only a table without rows takes, on one that the transaction emptied, checked against s4ql's rule")
+		p.y.excused(excusedEmptied)
 	} else {
 		p.y.compared()
 	}

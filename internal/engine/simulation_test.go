@@ -3471,6 +3471,16 @@ func (r *run) verify(ctx context.Context) {
 			}
 		}
 		if a.state == skipped && (a.answer.err == "not supported" || a.answer.err == evaluationError) {
+			if a.answer.err == "not supported" {
+				// A text of several statements is refused for where it splits, or for one of its statements.
+				parts, why := stmt.Split(a.src)
+				if why == nil && len(parts) == 1 {
+					_, why = stmt.Check(a.src)
+				}
+				if why != nil && why.Error() != a.answer.message {
+					r.violate(ctx, "the engine refuses the statement %v, %q, with %q, and the pass with %v", a.id, a.src, a.answer.message, why)
+				}
+			}
 			if m := syntaxOfNotSupported(r.t, empty, a.src); a.answer.err == "not supported" && m != "" {
 				r.violate(ctx, "the engine does not support the statement %v, %q, and SQLite gives %v", a.id, a.src, m)
 			}
@@ -4931,8 +4941,8 @@ func (r *run) stray(o *oracle, a *attempt, s stmt.Statement) bool {
 
 // strayed runs the statement s of the text src, as [run.stray] says, with the arguments args on the database of o,
 // the state that it saw, in a read-only transaction if readOnly, and checks what the engine gave for its attempt a:
-// by [judgeJoin] or [judgeOrWrite] where the model of joins holds it, and else by [judgeValues] and
-// [pair.unmodelled]. A refusal must come before any row. An attempt that is nil, or whose outcome is unknown, is one
+// by [judgeJoin] or [judgeOrWrite] where the model of joins holds it, and else by [pair.unmodelled] or
+// [settleText]. A refusal must come before any row. An attempt that is nil, or whose outcome is unknown, is one
 // of the log, which succeeded. It gives what is wrong, or "".
 func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool) string {
 	r.t.Helper()
@@ -4942,7 +4952,9 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 		if len(a.answer.before) > 0 {
 			return fmt.Sprintf("the engine refuses it after the rows %q", a.answer.before)
 		}
-		// The profile of correlated subqueries judges which refusal a statement gets, by the model.
+		if failure := judgeText(r.t, o, a.call, s, a.answer); failure != "" {
+			return failure
+		}
 		r.event("correlated subqueries of the generators of other profiles, refused")
 		return ""
 	}
@@ -4967,7 +4979,7 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 				return failure
 			}
 		}
-		_, failure := judgeValues(r.t, &instance{changes: a.changes}, o, call, s, got, r.computed(a), false)
+		failure := settleText(r.t, &instance{changes: a.changes}, o, call, s, got)
 		r.event("correlated subqueries of the generators of other profiles, in a write compared with SQLite")
 		return failure
 	}
@@ -4980,9 +4992,6 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	}
 	changes, _ := o.changes(r.t)
 	p := &pair{t: r.t, i: &instance{changes: changes}, o: o}
-	if _, failure := judgeValues(r.t, p.i, o, call, s, got, r.computed(a), false); failure != "" {
-		return failure
-	}
 	return p.unmodelled(call, got, stmttest.TotalJoinOrder(sel, o.joinTables(r.t, sel)))
 }
 
@@ -5039,7 +5048,7 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 // window function, against SQLite on the database of o, the state that it saw, as [judgeJoin], [judgeDistinct],
 // [judgeCountDistinct], [judgeBody], and [judgeWindow] say, by the path that its engine is forced to. A select of the
 // profile of the time, whose functions and types the model of joins does not hold, is compared with
-// SQLite's answer to its text, as [judgeValues] and [pair.unmodelled] say, and so is one of the profile of
+// SQLite's answer to its text, as [pair.unmodelled] says, and so is one of the profile of
 // correlated subqueries that [holdsLateral] says the model does not hold. It gives what is wrong, or "".
 func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
@@ -5053,9 +5062,6 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 		}
 		changes, _ := o.changes(r.t)
 		p := &pair{t: r.t, i: &instance{changes: changes}, o: o}
-		if _, failure := judgeValues(r.t, p.i, o, a.call, s, a.answer, r.computed(a), false); failure != "" {
-			return failure
-		}
 		if beyond {
 			r.event("correlated: select beyond the model")
 			if a.answer.err == "" && a.call.Follows != "" {

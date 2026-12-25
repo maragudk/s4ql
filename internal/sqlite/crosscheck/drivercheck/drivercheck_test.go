@@ -1555,8 +1555,12 @@ func argumentKind(a any) string {
 	return stmttest.ArgumentKind(a)
 }
 
-// excused counts a text of the kind that the comparison excuses.
+// excused counts a text of the kind that the comparison excuses, which is that of a difference of
+// [stmttest.Differences].
 func (y tally) excused(kind string) {
+	if _, err := stmttest.DifferencesOf(kind); err != nil {
+		panic(err)
+	}
 	if y != nil {
 		y["excused: "+kind]++
 	}
@@ -8392,7 +8396,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Keys, stmttest.Unique:
 		// Include each advice that is followed.
 		return 150
-	case stmttest.CTE, stmttest.Union:
+	case stmttest.CTE, stmttest.Union, stmttest.Crossed:
 		// Include each error, and each advice that is followed.
 		return 150
 	}

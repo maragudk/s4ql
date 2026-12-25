@@ -725,7 +725,10 @@ func TestJudgeValues_like(t *testing.T) {
 			if query && c.err == "" {
 				got = d.i.query(c.src)
 			}
-			_, failure := judgeValues(t, d.i, d.o, stmttest.Call{Src: c.src, Query: query}, s, got, nil, false)
+			if !query && c.accepted && c.err == "" {
+				got = d.i.exec(c.src)
+			}
+			failure := settleText(t, d.i, d.o, stmttest.Call{Src: c.src, Query: query}, s, got)
 			is.Equal(t, c.accepted, failure == "", failure)
 		})
 	}

@@ -687,7 +687,7 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	case failure != "":
 		return fail("%v", failure)
 	case got.err == "" && c.Query:
-		if text := o.run(t, c.Src, args...); text.err != "" || unsigned(text) != unsigned(got) {
+		if text := textAnswer(t, o, c.Src, args, got); text.err != "" || unsigned(text) != unsigned(got) {
 			return fail("the engine gives %v, and SQLite for the text %v", got, text)
 		}
 	}

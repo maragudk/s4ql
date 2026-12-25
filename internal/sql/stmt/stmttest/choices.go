@@ -464,10 +464,15 @@ func (k *choices) refusalsAt(e stmt.Expression, p choicePlace) []string {
 			refusals = refuse("real %v", place)
 		}
 	}
+	var within []string
 	for i, o := range e.Operands {
-		refusals = append(refusals, k.refusalsAt(o, of[i])...)
+		within = append(within, k.refusalsAt(o, of[i])...)
 	}
-	return refusals
+	if e.Kind == stmt.ExprCompare || e.Kind == stmt.ExprIn {
+		// The operands of a comparison have their types before they are compared.
+		return append(within, refusals...)
+	}
+	return append(refusals, within...)
 }
 
 // choiceClass of the expression e, which has a node of [typedBySets], in the

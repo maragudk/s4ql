@@ -42,6 +42,11 @@ func TestHasLike(t *testing.T) {
 	}
 }
 
+// likeColumns gives the columns k and s, for every table.
+func likeColumns(stmt.Name) []stmttest.TableColumn {
+	return []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "s", Type: "TEXT"}}
+}
+
 func TestLikeConstants(t *testing.T) {
 	for _, test := range []struct {
 		src  string
@@ -56,6 +61,13 @@ func TestLikeConstants(t *testing.T) {
 		{"select k from a where exists (select * from b where g like '1')", []string{"null like ?"}},
 		{"select k, exists (select * from b where g like '1') from a", []string{"null like ?"}},
 		{"select k, exists (select * from b where g like '1') from a order by k limit 0", nil},
+		{"select k from a where exists (select * from b where b.k = a.k and s like '1')", nil},
+		{"update a set k = 1 where exists (select * from b where b.k = a.k and s like '1')", nil},
+		{"delete from a where exists (select * from b where b.k = a.k and s like '1')", nil},
+		{"select k from (select k from a) as x where exists (select * from b where b.k = x.k and s like '1')", nil},
+		{"select k from (select k from a) as x where exists (select * from b where b.k = 1 and s like '1')", []string{"null like ?"}},
+		{"select k from (select k from a where s like '1') as x where k = 1", []string{"null like ?"}},
+		{"select k from (select k from a where s like '1' or k = 1) as x where k = 1", nil},
 		{"select k from a where k = 1 or k = (select k from b where g like '1')", nil},
 		{"select k from a where k = 1 or exists (select * from b where g like '1')", nil},
 		{"select k from a where k = (select k from b where g like '1') order by k limit 0", nil},
@@ -70,7 +82,7 @@ func TestLikeConstants(t *testing.T) {
 		t.Run("should give the patterns and escapes that s4ql checks whatever the rows are: "+test.src, func(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err)
-			texts, bound := stmttest.LikeConstants(s, []any{"1"}, false)
+			texts, bound := stmttest.LikeConstants(s, []any{"1"}, false, likeColumns)
 			is.EqualSlice(t, test.want, texts)
 			is.Equal(t, len(texts), len(bound))
 		})
@@ -81,7 +93,7 @@ func TestLikeConstants_later(t *testing.T) {
 	t.Run("should give those of a subquery in an OR alone", func(t *testing.T) {
 		s, err := stmt.Check("select k from a where g like '1' and (k = 1 or h like '2' or exists (select * from b where g like '1' escape 'a')) and k = (select k from b where g like '1')")
 		is.NotError(t, err)
-		texts, bound := stmttest.LikeConstants(s, nil, true)
+		texts, bound := stmttest.LikeConstants(s, nil, true, likeColumns)
 		is.EqualSlice(t, []string{"null like ? escape ?"}, texts)
 		is.EqualSlice(t, []any{"1", "a"}, bound[0])
 	})

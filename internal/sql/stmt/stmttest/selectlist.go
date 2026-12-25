@@ -31,6 +31,11 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 	if len(args) != s.Parameters() {
 		return nil
 	}
+	return selectListRefusals(table, columns, s, args, columnsOf)
+}
+
+// selectListRefusals is [SelectListRefusals] of a statement that can be a part of one with the arguments args.
+func selectListRefusals(table string, columns []TableColumn, s stmt.Statement, args []any, columnsOf func(name string) (string, []TableColumn)) []string {
 	where, subs := whereOf(s)
 	var refusals []string
 	var outerAliases map[string]bool

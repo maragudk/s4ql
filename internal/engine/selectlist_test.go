@@ -71,7 +71,7 @@ func (p *pair) groupTooBig(src string, q *stmt.Select, args []any, a answer) boo
 	t, o := p.t, p.o
 	t.Helper()
 	refused := strings.HasPrefix(a.message, "s4ql: not supported: grouping record over the length limit within SQLite lookaside")
-	if p.i.limit == 0 || computesNone(q, args) || !refused && (a.err != tooBig || o.run(t, src, args...).err != tooBig) {
+	if p.i.limit == 0 || computesNone(q, args) || !refused && (a.err != tooBig || !o.dueOf(t, src, args, tooBig)) {
 		return false
 	}
 	parsed, _, err := parser.Parse(src)

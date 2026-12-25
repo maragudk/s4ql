@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -1265,7 +1264,7 @@ func judgeWindow(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
 	}
 	args := oracleArgs(c.Args)
-	text := o.run(t, c.Src, args...)
+	text := textAnswer(t, o, c.Src, args, got)
 	if strings.Contains(text.err, "no such ") {
 		if got.err != text.err || got.offset != text.offset {
 			return fail("the engine gives %v, and SQLite %v", got, text)
@@ -1290,7 +1289,7 @@ func judgeWindow(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 		return fail("the model of window functions fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && text.err == "1/1: integer overflow" && s.GroupBy != nil && strings.Contains(strings.ToLower(c.Src), "sum("):
+	case got.err == "" && text.err == "1/1: integer overflow" && s.GroupBy != nil && o.sumsAsReals(t, c.Src, args, got):
 		// The running total of a group can overflow in the order in which SQLite reads its rows for the
 		// text, and not in that of the access, for which the model has computed it.
 		if count != nil {
@@ -1334,7 +1333,6 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 	args := oracleArgs(c.Args)
 	kind, failure := checkArguments(c, got)
 	want := p.o.run(t, c.Src, args...)
-	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
 	var zeros stmttest.ZerosError
 	if kind == "" && c.Query && (got.err != "not supported" || stmttest.WindowRefusal(got.message)) && (want.err == "" || got.err != want.err || want.err == "1/1: integer overflow") {
 		m, err := stmttest.PlanWindow(s, args, p.o.joinTables(t, s), nil, p.o.joinRows(t))
@@ -1357,40 +1355,20 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 	}
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)
+	ordered := s.Limited() || stmttest.TotalWindowOrder(s, p.o.joinTables(t, s))
 	rows := func(a answer) []string {
-		if s.Limited() || stmttest.TotalWindowOrder(s, p.o.joinTables(t, s)) {
+		if ordered {
 			return a.rows
 		}
 		return slices.Sorted(slices.Values(a.rows))
 	}
-	unsigned := func(a answer) answer {
-		// The values of a row, whose texts are quoted.
-		value := regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[^,]+`)
-		a.rows = slices.Clone(a.rows)
-		for i, row := range a.rows {
-			row := value.FindAllString(row, -1)
-			for _, at := range zeros.Results {
-				if row[at] == "real -0" {
-					row[at] = "real 0"
-				}
-			}
-			a.rows[i] = strings.Join(row, ",")
-		}
-		return a
+	if failure := p.unmodelled(c, got, false); failure != "" {
+		return failure
 	}
-	switch {
-	case got.err == "not supported":
-		p.y.excused("a refusal of a window function that the model does not hold")
-	case got.err == want.err && got.err != "" && got.offset == want.offset:
-	case (got.err == evaluationError || got.err == "1/1: integer overflow") && (want.err == "" || evaluated(want.err)):
-		return p.unmodelled(c, got, false)
-	case got.err != "" || want.err != "" && (!evaluated(want.err) || conditionsOf(s) < 2):
-		return fmt.Sprintf("%q with %#v: the engine gives %v (%v), and SQLite %v", c.Src, c.Args, got, got.message, want)
-	case want.err != "":
-		p.y.excused("SQLite's error in a select with a window function and several conditions")
-	case zeros.Results != nil && want.String() != got.String() && unsigned(got).String() == unsigned(want).String() && slices.Equal(rows(unsigned(got)), rows(unsigned(want))):
-		p.y.excused("the sign of a zero in GROUP BY, which follows the access")
-	case c.Query && (got.String() != want.String() || !slices.Equal(rows(got), rows(want))):
+	if want = p.o.unlimited(t, c.Src, args...); got.err != "" || want.err != "" || !c.Query {
+		return ""
+	}
+	if !slices.Equal(rows(got), rows(want)) && (zeros.Results == nil || !sameButZeros(zeros.Results, ordered, got.rows, want.rows)) {
 		return fmt.Sprintf("%q with %#v: the engine gives %v %q, and SQLite %v %q", c.Src, c.Args, got, got.rows, want, want.rows)
 	}
 	return ""
@@ -1423,7 +1401,7 @@ func TestPair_checkWindow(t *testing.T) {
 		t.Log(y)
 	})
 
-	t.Run("should compare a statement that the model does not hold with SQLite, and excuse a refusal", func(t *testing.T) {
+	t.Run("should compare a statement that the model does not hold with SQLite", func(t *testing.T) {
 		y := tally{}
 		p := setUp(t, newInstance(t, engine.Options{}), y)
 		for _, src := range []string{
@@ -1455,7 +1433,6 @@ func TestPair_checkWindow(t *testing.T) {
 		} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}), src)
 		}
-		is.Equal(t, 1, y["excused: a refusal of a window function that the model does not hold"])
 		is.Equal(t, 1, y["reached: windows: window function over no row"])
 	})
 
@@ -1466,7 +1443,7 @@ func TestPair_checkWindow(t *testing.T) {
 		is.Equal(t, "", p.step(stmttest.Call{Src: "create index zg on z (g desc)"}))
 		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into z values (1, -1), (2, 2), (3, 1)"}))
 		is.Equal(t, "", p.step(stmttest.Call{Src: "select g * 0.0, count(*) over () from z group by g * 0.0", Query: true}))
-		is.Equal(t, 1, y["excused: the sign of a zero in GROUP BY, which follows the access"])
+		is.Equal(t, 1, y["excused: "+excusedZero])
 
 		// The maximum decides the row of a, and not that of b.
 		const pairs = "select (a.k - 2) * 0.0, (b.k - 3) * 0.0, max(a.k), count(*) over () from q as a join q as b on b.g = a.k group by (a.k - 2) * 0.0, (b.k - 3) * 0.0"
@@ -1483,7 +1460,6 @@ func TestPair_checkWindow(t *testing.T) {
 		}
 		y = tally{}
 		is.Equal(t, "", joined(engine.Options{}, y))
-		is.Equal(t, 0, y["excused: a refusal of a window function that the model does not hold"])
 		s, err := stmt.Check(pairs)
 		is.NotError(t, err)
 		q := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true, Place: 1}, {Name: "g", Type: "INT"}}}
