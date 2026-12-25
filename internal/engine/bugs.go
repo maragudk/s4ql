@@ -653,6 +653,7 @@ type bugs struct {
 	returningBugs
 	valueBugs
 	uniqueBugs
+	foreignKeyBugs
 }
 
 // uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing
@@ -691,6 +692,164 @@ type uniqueBugs struct {
 	// uniqueOrderTotal takes an ORDER BY for total once it holds the columns of a unique index, and leaves
 	// out what comes after them, also for the rows with NULL there.
 	uniqueOrderTotal bool
+}
+
+// foreignKeyBugs are the planted bugs of foreign keys, which change nothing for tables without one.
+type foreignKeyBugs struct {
+	// keyInsertUnchecked lets an insert, also an upsert, leave a row without its parent.
+	keyInsertUnchecked bool
+	// keyChildUnchecked lets an update do so that sets a column of a foreign key of its table.
+	keyChildUnchecked bool
+	// keyParentUnchecked lets an update do so that sets a column that a foreign key references.
+	keyParentUnchecked bool
+	// keyDeleteUnchecked lets a delete do so.
+	keyDeleteUnchecked bool
+	// keyNullRefused refuses a row with NULL in a column of a foreign key.
+	keyNullRefused bool
+	// keyFirstColumn takes a row of the parent for the one that a key of several columns references if it
+	// has the value of the first.
+	keyFirstColumn bool
+	// keyPerRow judges the keys after each row that an insert or an update writes.
+	keyPerRow bool
+	// keyNullsNext makes ON DELETE SET NULL set the column after that of the key.
+	keyNullsNext bool
+	// keyOneLevel runs the actions for the rows that the statement deletes, and not for those that an action
+	// does.
+	keyOneLevel bool
+	// keyFirstChild runs an action for the first child of a row alone.
+	keyFirstChild bool
+	// keyNullDeletes runs ON DELETE SET NULL as CASCADE.
+	keyNullDeletes bool
+	// keyActionsLost leaves every action to the cache, which with the planted bug cacheActs of the core runs
+	// them, so that no commit object has them.
+	keyActionsLost bool
+	// keyActionsCounted counts the rows that an action deleted among the changes of the statement.
+	keyActionsCounted bool
+	// keyTakenFails fails a delete of a row that an action of the statement deleted first.
+	keyTakenFails bool
+}
+
+// keyFaults is the writer of one statement with the planted bugs of a write of [foreignKeyBugs].
+type keyFaults struct {
+	writer
+	bugs foreignKeyBugs
+}
+
+// plantKeys is w for a statement, with the planted bugs of a write if there is one.
+func (b foreignKeyBugs) plantKeys(w writer) writer {
+	if _, lookups := w.(readOnly); lookups || !b.keyPerRow && !b.keyNullRefused {
+		return w
+	}
+	return &keyFaults{writer: w, bugs: b}
+}
+
+func (f *keyFaults) upsert(ctx context.Context, name string, row []*s4qlpb.Value) error {
+	if err := f.writer.upsert(ctx, name, row); err != nil {
+		return err
+	}
+	return f.judge(ctx, name, row)
+}
+
+func (f *keyFaults) insertNew(ctx context.Context, name string, row []*s4qlpb.Value, on core.Conflict) (bool, error) {
+	inserted, err := f.writer.insertNew(ctx, name, row, on)
+	if err != nil || !inserted {
+		return inserted, err
+	}
+	return true, f.judge(ctx, name, row)
+}
+
+// judge the row of the table with the name, which was written.
+func (f *keyFaults) judge(ctx context.Context, name string, row []*s4qlpb.Value) error {
+	if f.bugs.keyPerRow {
+		if broken, err := f.foreignKeysBroken(ctx); err != nil || !broken {
+			return err
+		}
+		return foreignKeyFailed("")
+	}
+	t, err := f.table(ctx, name)
+	if err != nil {
+		return err
+	}
+	for _, k := range t.GetForeignKeys() {
+		if slices.ContainsFunc(k.GetColumns(), func(c uint32) bool { return row[c].HasNull() }) {
+			return foreignKeyFailed("")
+		}
+	}
+	return nil
+}
+
+// passes reports whether a planted bug lets the statement of the sink s leave a row without its parent.
+func (b foreignKeyBugs) passes(ctx context.Context, w writer, s sink) (bool, error) {
+	if b == (foreignKeyBugs{}) {
+		return false, nil
+	}
+	switch s := s.(type) {
+	case *insert, *upsert:
+		if b.keyInsertUnchecked {
+			return true, nil
+		}
+	case *remove:
+		if b.keyDeleteUnchecked {
+			return true, nil
+		}
+	case *update:
+		if b.keyChildUnchecked && slices.ContainsFunc(s.table.GetForeignKeys(), func(k *s4qlpb.ForeignKey) bool {
+			return slices.ContainsFunc(k.GetColumns(), func(c uint32) bool { return slices.Contains(s.positions, int(c)) })
+		}) {
+			return true, nil
+		}
+		references, err := w.references(ctx, s.table.GetTable())
+		if err != nil {
+			return false, err
+		}
+		if b.keyParentUnchecked && slices.ContainsFunc(references, func(r core.Reference) bool {
+			return slices.ContainsFunc(r.Parent, func(c int) bool { return slices.Contains(s.positions, c) })
+		}) {
+			return true, nil
+		}
+	}
+	return b.keyFirstColumn && holdByFirst(ctx, w, s), nil
+}
+
+// holdByFirst reports whether each row of the table of the sink s, and of those that reference it, has a
+// row with the value of the first column of each key.
+func holdByFirst(ctx context.Context, w writer, s sink) bool {
+	var t *s4qlpb.CreateTable
+	switch s := s.(type) {
+	case *insert:
+		t = s.table
+	case *upsert:
+		t = s.table
+	case *update:
+		t = s.table
+	case *remove:
+		t = s.table
+	}
+	children := []string{t.GetTable()}
+	references, _ := w.references(ctx, t.GetTable())
+	for _, r := range references {
+		children = append(children, r.Child)
+	}
+	for _, name := range children {
+		child, _ := w.table(ctx, name)
+		for _, k := range child.GetForeignKeys() {
+			parent, _ := w.table(ctx, k.GetParent())
+			from, to := int(k.GetColumns()[0]), columnPositions(parent)[fold(k.GetParentColumns()[0])]
+			for row := range w.scan(ctx, name, core.IndexScan{}) {
+				if len(row) == 0 || slices.ContainsFunc(k.GetColumns(), func(c uint32) bool { return row[c].HasNull() }) {
+					continue
+				}
+				found := false
+				for other := range w.scan(ctx, k.GetParent(), core.IndexScan{}) {
+					found = found || len(other) > 0 && !other[to].HasNull() && equalValues(other[to], row[from])
+				}
+				if !found {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // totalAfter is the ORDER BY by without the columns after those of a unique index of the indexes, for the

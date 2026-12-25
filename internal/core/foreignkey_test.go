@@ -388,6 +388,14 @@ func TestTx_Upsert_referenced(t *testing.T) {
 		is.NotError(t, d.Close(t.Context()))
 		is.Equal(t, want, read(t, w.serve(t, "b", core.Options{})))
 	})
+
+	t.Run("should write a row whose last column a key references and that keeps its value, and one that changes nothing", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, createWith(withKeys(nullableTable(withUnique(tableOf("t", 1, "k", "v", "u"), 0, []uint32{2}), 1, 2), keyTo(cascade, []uint32{2}, "t", "u"))),
+			upsert("t", 1, 1, 1), upsert("t", 1, 2, 1), upsert("t", 1, 2, 1), broken(false))
+		is.True(t, strings.HasSuffix(read(t, d), ": 1,2,1"), read(t, d))
+	})
 }
 
 func TestReplay_foreignKeys(t *testing.T) {

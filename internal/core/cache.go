@@ -1394,19 +1394,23 @@ func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 		return err
 	}
 	var sets, conditions []string
+	var args []any
 	for position, column := range t.columns {
-		term := fmt.Sprint(quote(column.name), " = ?", position+1)
-		switch {
-		case t.inKey[position]:
+		if slices.Contains(kept, position) {
+			continue
+		}
+		args = append(args, row[position])
+		term := fmt.Sprint(quote(column.name), " = ?", len(args))
+		if t.inKey[position] {
 			conditions = append(conditions, term)
-		case !slices.Contains(kept, position):
+		} else {
 			sets = append(sets, term)
 		}
 	}
 	if len(sets) == 0 {
 		return nil
 	}
-	return c.uniqueError(t, c.exec(fmt.Sprint("update main.", quote(t.name), " set ", strings.Join(sets, ", "), " where ", strings.Join(conditions, " and ")), values(row)...))
+	return c.uniqueError(t, c.exec(fmt.Sprint("update main.", quote(t.name), " set ", strings.Join(sets, ", "), " where ", strings.Join(conditions, " and ")), args...))
 }
 
 // unchangedParents are the columns of the table t outside its primary key that a foreign key references

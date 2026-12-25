@@ -441,6 +441,7 @@ func TestEngine_addColumn(t *testing.T) {
 // and compares the table with what SQLite's own form gives.
 func TestEngine_alterRewrites(t *testing.T) {
 	const rebuild = "; in one transaction, read all rows, drop the table, create it "
+	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way"
 	for _, c := range []struct {
 		name, src, message string
 		// texts are what s4ql runs in one transaction in place of src: one with %v inserts the rows that
@@ -449,23 +450,23 @@ func TestEngine_alterRewrites(t *testing.T) {
 		texts []string
 	}{
 		{"rename the table", "alter table t rename to u",
-			"ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one",
+			"ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one" + children,
 			"select * from t",
 			[]string{"create table u (k int primary key, a int not null default 5, b text) strict, without rowid", "insert into u values (%v)", "drop table t", "create index i on u (a desc, b)"}},
 		{"rename a column", "alter table t rename column a to c",
-			"ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again",
+			"ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again" + children,
 			"select * from t",
 			[]string{"drop table t", "create table t (k int primary key, c int not null default 5, b text) strict, without rowid", "insert into t values (%v)", "create index i on t (c desc, b)"}},
 		{"drop a column", "alter table t drop column b",
-			"ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again",
+			"ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again" + children,
 			"select k, a from t",
 			[]string{"drop table t", "create table t (k int primary key, a int not null default 5) strict, without rowid", "insert into t values (%v)", "create index i on t (a desc)"}},
 		{"set not null", "alter table t alter column b set not null",
-			"ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again",
+			"ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again" + children,
 			"select * from t",
 			[]string{"drop table t", "create table t (k int primary key, a int not null default 5, b text not null) strict, without rowid", "insert into t values (%v)", "create index i on t (a desc, b)"}},
 		{"drop not null", "alter table t alter a drop not null",
-			"ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again",
+			"ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again" + children,
 			"select * from t",
 			[]string{"drop table t", "create table t (k int primary key, a int default 5, b text) strict, without rowid", "insert into t values (%v)", "create index i on t (a desc, b)"}},
 	} {

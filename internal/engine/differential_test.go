@@ -508,7 +508,43 @@ func (o *oracle) state(t testing.TB) string {
 		a := o.run(t, "select * from "+stmttest.Quote(name)+" order by "+strings.Join(key, ", "))
 		fmt.Fprintf(&b, "%v (%v): %v\n", name, strings.Join(cs, ", "), strings.Join(a.rows, " "))
 	}
-	return b.String() + o.indexes(t)
+	b.WriteString(o.indexes(t))
+	for _, name := range names {
+		b.WriteString(o.foreignKeys(t, name))
+	}
+	return b.String()
+}
+
+// foreignKeys of the table in SQLite, as [engine.ForeignKeysText] writes them, with the names of the parent
+// and its columns as the parent has them.
+func (o *oracle) foreignKeys(t testing.TB, table string) string {
+	t.Helper()
+	s, err := o.c.Prepare(`select f.id, f."from", p.name, c.name, f.on_delete from pragma_foreign_key_list(?1) f, sqlite_schema p, pragma_table_info(p.name) c
+		where p.type = 'table' and p.name = f."table" collate nocase and c.name = f."to" collate nocase order by f.id, f.seq`)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, s.Finalize()) }()
+	is.NotError(t, s.BindText(1, table))
+	var lines, from, to []string
+	last, end := int64(-1), ""
+	add := func() {
+		if last >= 0 {
+			lines = append(lines, fmt.Sprintf("%v (%v) references "+end, table, strings.Join(from, ", "), strings.Join(to, ", ")))
+		}
+	}
+	for {
+		ok, err := s.Step()
+		is.NotError(t, err)
+		if !ok || s.ColumnInt64(0) != last {
+			add()
+			from, to = nil, nil
+		}
+		if !ok {
+			slices.Sort(lines)
+			return strings.Join(lines, "")
+		}
+		last, end = s.ColumnInt64(0), strings.ReplaceAll(s.ColumnText(2), "%", "%%")+" (%v) "+s.ColumnText(4)+"\n"
+		from, to = append(from, s.ColumnText(1)), append(to, s.ColumnText(3))
+	}
 }
 
 // keyText of a table in the text of a state: the names of the columns of its primary key, in the order
@@ -1101,7 +1137,11 @@ func (i *instance) state() string {
 	}
 	indexes, err := indexesText(ctx, r, tables)
 	is.NotError(i.t, err)
-	return b.String() + indexes
+	b.WriteString(indexes)
+	for _, ct := range tables {
+		b.WriteString(engine.ForeignKeysText(ct))
+	}
+	return b.String()
 }
 
 // sequence of random statements of slice 1, as [stmttest.Sequence] gives them.
