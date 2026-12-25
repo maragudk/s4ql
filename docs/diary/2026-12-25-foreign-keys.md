@@ -69,3 +69,129 @@ The brief:
 > ## Report
 >
 > `/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-foreign-keys/report.md`, first line `STATUS: done` or `STATUS: question`: any fault found in existing engine code first; what runs now and what is refused, with the messages; the rule as written; known differences from SQLite; the search's counts; kinds and floors; planted bugs with counts; the oracle's checks; what moved in other profiles (nothing, shown how); every command with result and duration; the review by family; open points; commits. Under 900 words. Commit everything.
+
+**Interpretation:** Build foreign keys through every layer, from the statement pass to the driver's checks, and prove by searches that no row can lose its parent, live or after a replay.
+
+**Inferred intent:** Trust in correctness: a declared foreign key must never be a comment, and a commit must hold everything that a delete changes.
+
+### What I did
+
+I read the documents that the brief names and checked the study's claims in `/docs/research/foreign-keys-2026-12-25.md` against the code and the pinned SQLite. I measured the errors, their order, the count of changes under a cascade, and the limit of 1,000 nested actions with the pinned shell.
+
+### Why
+
+The study had read the code and run no prototype in s4ql, and the brief asks to check it first.
+
+### What worked
+
+The study's model of replay held: with the enforcement off and no actions, the order of the changes in a commit does not matter.
+
+### What didn't work
+
+Two claims of the study did not hold. It says that two foreign keys on one column need the same action, but two `set null` with a column in common also depend on the order of the actions. And it relies on SQLite's count of broken keys without a caveat; step 3 found that the count is wrong for some updates.
+
+### What I learned
+
+SQLite acts on the foreign key that a table declares last first, and its documentation does not promise that.
+
+### What was tricky
+
+The order of the errors when a declaration has several faults: the columns, the default, and the arity of a key are judged at different moments of the parse.
+
+### What warrants review
+
+The refusals that keep the result independent of the order of the actions: `foreignKeyActions` in `/internal/sql/stmt/foreignkey.go` and `foreignKeys` in `/internal/engine/foreignkey.go`.
+
+### Future work
+
+None beyond the steps below.
+
+## Step 2: The forms, the format, the cache, and the enforcement
+
+**Author:** foreign keys builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** The brief's build steps 1 to 5.
+
+**Inferred intent:** The same.
+
+### What I did
+
+I added the keys to `CreateTable` and `AddColumn` in `/proto/s4ql/v1/commit.proto`, the table `s4ql_foreign_keys` and layout 7 to the cache, and `Tx.References`, `Tx.NextChild`, and `Tx.ForeignKeysBroken` to `/internal/core/foreignkey.go`. The statement pass reads the forms and refuses the others with a rewrite. The engine asks for broken keys when a statement ends and runs the actions of a delete itself.
+
+### Why
+
+SQLite counts broken keys for a deferred key and changes no row, so every change of a child goes through the core and into the commit.
+
+### What worked
+
+The study's design carried over as it was: keys that are deferred and without an action in the cache, and one look at the count when a statement ends.
+
+### What didn't work
+
+`insert or replace` in the cache deletes the row first, and then counts all its children as broken. The core now updates the row of such a table in place. Doing so with every column bound more arguments than SQLite takes for a wide table, which a test holds now.
+
+### What I learned
+
+SQLite reads the children for an update that sets a parent column, also to the value that it has. Leaving unchanged columns out avoids that.
+
+### What was tricky
+
+An update of a key column takes two passes in SQLite, so the first row that fails is the first by the primary key. The engine's rule for the order of an update needed the same case.
+
+### What warrants review
+
+`conn.update` and `unchangedParents` in `/internal/core/cache.go`, and `actions` in `/internal/engine/foreignkey.go`.
+
+### Future work
+
+Two tables that reference each other cannot be dropped, and s4ql has no statement that would undo one of the keys.
+
+## Step 3: The checks, and SQLite's wrong count
+
+**Author:** foreign keys builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** The brief's build steps 6 to 8: the profile `foreignkeys` in every generated check, planted bugs, the search of replays, and telemetry.
+
+**Inferred intent:** The same.
+
+### What I did
+
+I wrote the profile in slot 41, its rule `KeyRefusal`, fifteen planted bugs, `TestEngine_foreignKeyReplay`, seeds for `FuzzSQL`, the driver's checks, and an uncommitted search against SQLite.
+
+### Why
+
+SQLite's counter would otherwise judge both sides, so a fault in it, or in how the cache declares a key, would agree with itself.
+
+### What worked
+
+Asking `pragma foreign_key_check` after each write. It reads the tables, and it found that the counter is wrong.
+
+### What didn't work
+
+The comparison failed where SQLite is wrong. With `t (k int primary key, a int, b int unique, d int references t (b))` and the rows `(1, 1, 1, 1)` and `(2, 2, 2, 1)`, `update t set b = a` changes nothing, and SQLite gives `FOREIGN KEY constraint failed`. For another table it accepts an update that leaves a row without its parent. In a search of all small tables, 317 refusals and 279 acceptances were wrong, and none of 73,000 cases once the update also set the column of the key to itself. The checks therefore judge such an update in that form.
+
+The planted bugs first stopped with `no planted bug is named`, since a name has to be in the map of `/internal/engine/export_test.go` too.
+
+### What I learned
+
+SQLite looks for the children of the new values while the changed row is still there, finds the row itself, and counts it as mended a second time.
+
+### What was tricky
+
+Which side is right where the two differ. The brief decides it: a statement that leaves a violation fails, and no other. The difference is recorded in `/docs/todo/schema.md`, and the report proposes a sentence for the spec.
+
+### What warrants review
+
+`CountedRight` in `/internal/sql/stmt/stmttest/foreignkeys.go` and `oracle.runKeyed` in `/internal/engine/foreignkey_test.go`, which decide where SQLite is not followed.
+
+### Future work
+
+Mutation testing in the workflow in CI.
