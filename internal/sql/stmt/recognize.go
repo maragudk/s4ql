@@ -36,7 +36,7 @@ type recognizer struct {
 	next int
 	// accepted nodes, which the recognizer has read as part of a supported form, besides the root.
 	// The name of a token that stops it comes from them; see [recognizer.describe].
-	accepted map[ast.Node]bool
+	accepted []ast.Node
 	// parameters that the recognizer has taken so far. SQLite numbers a plain ? one more than the one
 	// before it in the text, and the recognizer takes the tokens in the order of the text, inside a
 	// subquery too.
@@ -138,7 +138,7 @@ type stop struct {
 
 // recognize the statement of tree, which the parser read from src, or say why it is not supported.
 func recognize(src string, tree *ast.Statement) (s Statement, err *NotSupportedError) {
-	r := &recognizer{src: src, tree: tree, tokens: parser.Tokens(src, tree), accepted: map[ast.Node]bool{}}
+	r := &recognizer{src: src, tree: tree, tokens: parser.Tokens(src, tree)}
 	defer func() {
 		if v := recover(); v != nil {
 			st, ok := v.(stop)
@@ -161,7 +161,7 @@ func recognize(src string, tree *ast.Statement) (s Statement, err *NotSupportedE
 
 // accept the node n as part of a supported form.
 func (r *recognizer) accept(n ast.Node) {
-	r.accepted[n] = true
+	r.accepted = append(r.accepted, n)
 }
 
 // isNext reports whether t is the next token of the statement. An absent token never is.
@@ -931,6 +931,9 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 			s.Values = terms
 			continue
 		}
+		if s.More == nil {
+			s.More = make([][]Term, 0, len(values.Rows)-1)
+		}
 		s.More = append(s.More, terms)
 	}
 	if c.Upserts != nil {
@@ -957,7 +960,7 @@ func (r *recognizer) row(row *ast.ValuesRow) []Term {
 		}
 		panic(v)
 	}()
-	var terms []Term
+	terms := make([]Term, 0, len(row.Exprs))
 	for i, e := range row.Exprs {
 		if i > 0 {
 			r.take(row.Commas[i-1])
@@ -3211,8 +3214,7 @@ func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (
 	if len(e.List) == 0 {
 		r.reject("empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1")
 	}
-	var list []Term
-	var heights []int
+	list, heights := make([]Term, 0, len(e.List)), make([]int, 0, len(e.List))
 	for i, x := range e.List {
 		if i > 0 {
 			r.take(e.Commas[i-1])
@@ -3602,16 +3604,7 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 	if r.inResult {
 		// In a result column, a condition that is no operand of anything is a value, which
 		// [recognizer.result] reads; here it is an operand.
-		switch x := e.(type) {
-		case *ast.Binary:
-			switch {
-			case comparisons[x.Op.Kind] != 0:
-				r.reject("comparison as an operand" + r.ownColumn())
-			case x.Op.Kind == token.And:
-				r.reject("AND as a value" + r.ownColumn())
-			case x.Op.Kind == token.Or:
-				r.reject("OR as a value" + r.insteadOfValue())
-			}
+		switch e.(type) {
 		case *ast.Is:
 			r.reject("comparison as an operand" + r.ownColumn())
 		case *ast.InList:
@@ -3656,47 +3649,7 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 	case *ast.Paren:
 		return r.parenthesized(x, deep, p)
 	case *ast.Binary:
-		kind := arithmetic[x.Op.Kind]
-		operands := inArithmetic
-		switch {
-		case kind != 0 && p.refusal("number") != "":
-			r.reject(p.refusal("number"))
-		case x.Op.Kind == token.Concat && p == inArithmetic:
-			// SQLite reads the text that || gives as a number.
-			r.reject("text in arithmetic")
-		case x.Op.Kind == token.Concat && (p == inLength || p.argument() != 0 && p.refusal("text") != ""):
-			r.reject(p.refusal("text"))
-		case x.Op.Kind == token.Concat:
-			kind, operands = ExprConcat, inConcat
-		case r.inDefault && comparisons[x.Op.Kind] != 0:
-			// SQLite takes a condition in a DEFAULT, and stores its 1 or 0.
-			r.reject("comparison in a DEFAULT")
-		case r.inDefault && x.Op.Kind == token.And:
-			r.reject("AND in a DEFAULT")
-		case r.inDefault && x.Op.Kind == token.Or:
-			r.reject("OR in a DEFAULT; write the value that it gives, 0, 1, or NULL")
-		case x.Op.Kind == token.Or && r.perValue != "":
-			r.reject(r.orInValue())
-		case x.Op.Kind == token.Or:
-			r.reject("OR as an operand" + asCondition)
-		case kind == 0:
-			r.unexpected()
-		}
-		r.accept(x)
-		left, hl := r.expression(x.X, deep, operands)
-		if hl+1 > maxDepth {
-			r.reject(deep)
-		}
-		r.take(x.Op)
-		right, hr := r.expression(x.Y, deep, operands)
-		if hr+1 > maxDepth {
-			r.reject(deep)
-		}
-		if kind == ExprDivide && isZero(right) {
-			// SQLite gives NULL for a division by zero, which s4ql refuses.
-			panic(stop{&NotSupportedError{What: "division by zero", Offset: right.Span.Start}})
-		}
-		return Expression{Kind: kind, Operands: []Expression{left, right}, Span: spanOf(e)}, max(hl, hr) + 1
+		return r.operators(x, deep, p)
 	case *ast.Unary:
 		return r.unary(x, deep, p)
 	case *ast.FuncCall:
@@ -3731,6 +3684,87 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 	}
 	r.unexpected()
 	return Expression{}, 0
+}
+
+// operators from b down its left operands, at the place p, as [recognizer.expression] reads each. Operators
+// of one precedence group to the left, so `a + b + c` is `(a + b) + c`, a tree as deep as the text has
+// operators: it is walked in a loop, since a call for each operator would overflow the stack before the
+// height of the expression is known.
+func (r *recognizer) operators(b *ast.Binary, deep string, p place) (Expression, int) {
+	type level struct {
+		b        *ast.Binary
+		kind     ExpressionKind
+		operands place
+	}
+	var levels []level
+	for left := b; left != nil; left, _ = left.X.(*ast.Binary) {
+		b = left
+		kind, operands := r.operator(b, p)
+		levels = append(levels, level{b, kind, operands})
+		p = operands
+	}
+	x, height := r.expression(b.X, deep, p)
+	for i := len(levels) - 1; i >= 0; i-- {
+		l := levels[i]
+		if height+1 > maxDepth {
+			r.reject(deep)
+		}
+		r.take(l.b.Op)
+		right, h := r.expression(l.b.Y, deep, l.operands)
+		if h+1 > maxDepth {
+			r.reject(deep)
+		}
+		if l.kind == ExprDivide && isZero(right) {
+			// SQLite gives NULL for a division by zero, which s4ql refuses.
+			panic(stop{&NotSupportedError{What: "division by zero", Offset: right.Span.Start}})
+		}
+		x = Expression{Kind: l.kind, Operands: []Expression{x, right}, Span: spanOf(l.b)}
+		height = max(height, h) + 1
+	}
+	return x, height
+}
+
+// operator of b at the place p, as an expression, and the place of its operands. One that gives no number
+// and no text, or not what p takes, is not supported.
+func (r *recognizer) operator(b *ast.Binary, p place) (ExpressionKind, place) {
+	if r.inResult {
+		switch {
+		case comparisons[b.Op.Kind] != 0:
+			r.reject("comparison as an operand" + r.ownColumn())
+		case b.Op.Kind == token.And:
+			r.reject("AND as a value" + r.ownColumn())
+		case b.Op.Kind == token.Or:
+			r.reject("OR as a value" + r.insteadOfValue())
+		}
+	}
+	kind := arithmetic[b.Op.Kind]
+	operands := inArithmetic
+	switch {
+	case kind != 0 && p.refusal("number") != "":
+		r.reject(p.refusal("number"))
+	case b.Op.Kind == token.Concat && p == inArithmetic:
+		// SQLite reads the text that || gives as a number.
+		r.reject("text in arithmetic")
+	case b.Op.Kind == token.Concat && (p == inLength || p.argument() != 0 && p.refusal("text") != ""):
+		r.reject(p.refusal("text"))
+	case b.Op.Kind == token.Concat:
+		kind, operands = ExprConcat, inConcat
+	case r.inDefault && comparisons[b.Op.Kind] != 0:
+		// SQLite takes a condition in a DEFAULT, and stores its 1 or 0.
+		r.reject("comparison in a DEFAULT")
+	case r.inDefault && b.Op.Kind == token.And:
+		r.reject("AND in a DEFAULT")
+	case r.inDefault && b.Op.Kind == token.Or:
+		r.reject("OR in a DEFAULT; write the value that it gives, 0, 1, or NULL")
+	case b.Op.Kind == token.Or && r.perValue != "":
+		r.reject(r.orInValue())
+	case b.Op.Kind == token.Or:
+		r.reject("OR as an operand" + asCondition)
+	case kind == 0:
+		r.unexpected()
+	}
+	r.accept(b)
+	return kind, operands
 }
 
 // operandLiteral l at the place p: not supported if p does not take it, by what the text shows of its
@@ -5202,7 +5236,7 @@ func takesFirst(l *ast.Limit) bool {
 // them, and any other list as [Select.Results] holds it, and the height of its deepest result column
 // as SQLite counts it.
 func (r *recognizer) selectList(core *ast.SimpleSelect, exists bool) ([]Name, []ResultColumn, int) {
-	var results []ResultColumn
+	results := make([]ResultColumn, 0, len(core.Columns))
 	height := 1
 	hasAgg := false
 	firstForbidden := ""
@@ -5539,7 +5573,7 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 			ex, height := r.comparisonOperand(e)
 			return Term{Expression: ex, Span: spanOf(e)}, height
 		})
-		operands := []Expression{left}
+		operands := append(make([]Expression, 0, 1+len(list)), left)
 		for _, t := range list {
 			operands = append(operands, t.Expression)
 		}

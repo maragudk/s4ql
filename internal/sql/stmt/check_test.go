@@ -9,6 +9,8 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -5330,6 +5332,62 @@ func TestCheck(t *testing.T) {
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len("and v = 1")), err.Error())
 			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message)
 			verify(t, src)
+		}
+	})
+
+	t.Run("should refuse a chain of operators that is far too long in bounded stack", func(t *testing.T) {
+		// A stack that overflows ends the process, and SQLite gives an error of its own.
+		defer debug.SetMaxStack(debug.SetMaxStack(32 << 20))
+		chain := func(first, more string) string { return first + strings.Repeat(more, 30_000) }
+		plus, concat := chain("1", "+1"), chain("'a'", "||'a'")
+		const expression, where = "s4ql: not supported: expression deeper than SQLite's limit", "s4ql: not supported: WHERE deeper than SQLite's limit"
+		for _, c := range []struct{ src, err string }{
+			{"select " + plus, expression},
+			{"select " + concat, expression},
+			{"select " + plus + " from t", expression},
+			{"select -(" + plus + ") from t", expression},
+			{"select abs(" + plus + ") from t", expression},
+			{"select sum(" + chain("v", "+v") + ") from t", expression},
+			{"select k from t where v = " + plus, where},
+			{"select k from t where v = " + concat, where},
+			{"select k from t where " + chain("v = 1", " and v = 1"), where},
+			{"select k from t where " + chain("v = 1", " or v = 1"), where},
+			{"insert into t values (" + plus + ")", expression},
+			{"insert into t values (" + concat + ")", expression},
+			{"update t set v = " + plus, expression},
+			{"delete from t where v = " + plus, where},
+			{"select row_number() over (order by " + chain("v", "+v") + ") from t", expression},
+		} {
+			_, err := stmt.Check(c.src)
+			is.True(t, err != nil, c.src[:40])
+			is.True(t, strings.HasPrefix(err.Error(), c.err), fmt.Sprintf("%v: %v", c.src[:40], err))
+			judged := oracle.Judge(c.src)
+			is.Equal(t, "Expression tree is too large (maximum depth 1000)", judged.Message, c.src[:40])
+		}
+	})
+
+	t.Run("should allocate for a long statement in proportion to its text, and no more than a statement needs", func(t *testing.T) {
+		// The most bytes that each of the repeated parts may take, which is about a third more than it takes,
+		// and well below what it took with a map of the accepted nodes, a list of all tokens, and slices that grew.
+		const n = 20_000
+		for _, c := range []struct {
+			name, first, more, last string
+			most                    uint64
+		}{
+			{"rows", "insert into t values (1)", ",(1)", "", 1450},
+			{"columns", "select 1", ",1", "", 1850},
+			{"values of an IN", "select k from t where k in (1", ",1", ")", 1300},
+			{"values of an IN in the select list", "select k in (1", ",1", ") from t", 1700},
+		} {
+			src := c.first + strings.Repeat(c.more, n) + c.last
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, err := stmt.Check(src)
+			runtime.ReadMemStats(&after)
+			is.NotError(t, err)
+			each := (after.TotalAlloc - before.TotalAlloc) / n
+			t.Log(c.name, each)
+			is.True(t, each <= c.most, fmt.Sprintf("%v: %v bytes each, more than %v", c.name, each, c.most))
 		}
 	})
 

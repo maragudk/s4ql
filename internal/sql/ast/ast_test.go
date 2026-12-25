@@ -1,6 +1,7 @@
 package ast_test
 
 import (
+	"runtime/debug"
 	"testing"
 
 	"maragu.dev/is"
@@ -34,6 +35,31 @@ func TestWalk(t *testing.T) {
 		})
 		is.EqualSlice(t, []string{"Statement", "SelectCmd", "Select", "SimpleSelect", "ResultColumn", "Binary",
 			"ResultColumn", "ColumnRef", "From", "FromItem", "TableSource"}, kinds)
+	})
+
+	t.Run("should visit a chain of operators in bounded stack, however long it is, and its nodes in the order of the text's tree", func(t *testing.T) {
+		// A stack that overflows ends the process.
+		defer debug.SetMaxStack(debug.SetMaxStack(8 << 20))
+		const n = 300_000
+		leaf := func(i int) ast.Expr { return &ast.Literal{Value: ast.Token{Kind: token.Integer, Offset: i}} }
+		x := leaf(0)
+		for i := range n {
+			x = &ast.Binary{X: x, Op: ast.Token{Kind: token.Plus}, Y: leaf(i + 1)}
+		}
+		var binaries, leaves int
+		ast.Walk(x, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.Binary:
+				is.Equal(t, 0, leaves)
+				binaries++
+			case *ast.Literal:
+				is.Equal(t, leaves, n.Value.Offset)
+				leaves++
+			}
+			return true
+		})
+		is.Equal(t, n, binaries)
+		is.Equal(t, n+1, leaves)
 	})
 
 	t.Run("should give the tokens of the whole tree in order", func(t *testing.T) {
