@@ -48,7 +48,8 @@ var (
 	// ErrNotSupported is matched by the error of SQL that s4ql does not support and that is not a
 	// syntax error in SQLite, also where SQLite would give an error of its own for it, and of a call
 	// of database/sql that s4ql does not support. The message starts with
-	// "s4ql: not supported: " and names what is not supported. The statement was not run.
+	// "s4ql: not supported: " and names what is not supported. The statement was not run, but for the
+	// error of [database/sql.Result.LastInsertId], whose statement has run.
 	ErrNotSupported = errors.New("s4ql: not supported")
 
 	// ErrEvaluation is matched by the error of a statement whose arithmetic has no value that s4ql

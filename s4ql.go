@@ -111,11 +111,17 @@
 //
 // [database/sql.Result.RowsAffected] is SQLite's count of changes on the connection: an insert, an
 // update, and a delete set it, an update and a delete to every row that they find, also one whose
-// values an update does not change, and a statement that sets none, such as CREATE TABLE, gives the
-// count of the statement before it on the same connection. database/sql takes any connection of its
-// pool for a statement, so the count of such a statement means something only on a
-// [database/sql.Conn].
-// [database/sql.Result.LastInsertId] is always 0, because no table has a rowid.
+// values an update does not change. A CREATE TABLE, an ALTER TABLE, a DROP TABLE, a CREATE INDEX, a
+// DROP INDEX, and a query that is run with Exec set none, and give the count of the statement before
+// them on the same connection. database/sql takes any connection of its pool for a statement, so the
+// count of such a statement means something only on a [database/sql.Conn].
+//
+// [database/sql.Result.LastInsertId] is not supported, because no table has a rowid, and fails with
+// an error that matches [ErrNotSupported]. That error says nothing about the statement, which has
+// run. INSERT with RETURNING gives the key of the new row:
+//
+//	var id string
+//	err := db.QueryRowContext(ctx, "insert into t (v) values (?) returning id", v).Scan(&id)
 //
 // One write runs at a time, and a second one waits for the first. Reads run in parallel, each on
 // one consistent state of the database, and the pool of database/sql sets how many run at once:
@@ -320,6 +326,13 @@ type Options struct {
 	// Each encoded row must also fit in a SQLite record. Exceeding either
 	// limit fails the statement with [ErrSpoolLimit].
 	SpoolLimit int64
+
+	// CatchUpSpoolLimit bounds the bytes of the log that an instance keeps in a file in CacheDir
+	// while it brings its cache up to date, when it opens and when it takes the lease from another
+	// instance. What does not fit is downloaded a second time. The file shares the disk with the
+	// cache: an instance that stops because the disk is full while it catches up may get by with a
+	// smaller limit, and a limit of 1 keeps nothing. Zero selects the default of 256 MiB.
+	CatchUpSpoolLimit int64
 
 	// CloseTimeout is how long [database/sql.DB.Close] waits for the instance to close and to
 	// release the lease. The default is 10 seconds.
