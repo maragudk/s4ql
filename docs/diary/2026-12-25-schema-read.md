@@ -53,3 +53,54 @@ A bare `sql` can be a column of another table of the select, and the statement p
 ### Future work
 
 Whether a table has a column cannot be asked. The measured cost of "no pragma" is in `/docs/todo/schema.md`.
+
+## Step 2: Four rounds of review, and what they found
+
+**Author:** schema-read builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same as in step 1.
+
+**Interpretation:** Review the branch with one Claude reviewer on Opus and one OpenAI reviewer through codex, fix what is right with a failing test first, and review the fixes again.
+
+**Inferred intent:** Trust in the answers. A statement that runs gives SQLite's rows, and the advice of a refusal runs and answers the question.
+
+### What I did
+
+Four rounds ran, on e781b20c, 47e66cbd, 9f54e48b, and 4724dc96, each with both reviewers. I wrote a second search, which draws statements full of names that could mean two things: `sql`, `rootpage`, `sqlite_schema`, aliases that hide another table, common table expressions called `sqlite_master`, and compounds.
+
+The search found a fault that `main` has too. `delete from a where k in (select g from a x join b y on x.k = y.k and x.k = a.g)` ran, where SQLite gives `ambiguous column name: g`. A name that two tables of a correlated subquery have was taken for the first of them, if the statement also names that column of its own table. `correlate` in `/internal/engine/correlated.go` now asks for the ambiguity first.
+
+### Why
+
+The first round showed one cause behind most findings. SQLite resolves a name against five columns of `sqlite_master`, and s4ql against three, so any name that could be `sql`, `rootpage`, a rowid, or the second name `sqlite_schema` can mean another thing on the two sides. Fixing the cases one by one gave a new case in the next round.
+
+### What worked
+
+The rule that came out of it: the statement pass refuses each name that SQLite could take for something that only its own `sqlite_master` has. After that, 60,000 statements of the second search gave no difference, twice.
+
+### What didn't work
+
+- In the first round of fixes I took an inner alias as hiding the outer table of the same name. SQLite looks for the column in the inner table and then goes on outward, so `m.sql` can still mean the outer table. The second round found it.
+- The advice of refusals was wrong more often than the answers of statements: a PRAGMA finds its table in any case of the letters, and the select that replaces it did not; a join in place of `pragma_index_list` lost a LEFT JOIN and the condition of its ON; and the message said that the columns of a table cannot be read, where `select * from t where 1 = 0` gives them.
+- A loop over `sqlite_master` in a transaction that had lost its lease went on to its last row, because the list of the objects was read whole before the first row. The test gave `Expected "no valid lease: the transaction was ended because the instance lost its lease" (type *fmt.wrapError), but got "<nil>"`. The scan now asks the transaction before each row.
+- The first recount of the driver's `TestGenerated` moved the rows of fifteen other profiles. The query of the wrapper drew a direction from the same seed as the statements after it. A query whose groups are all in its ORDER BY draws none, and the rows of the others are again those of `main`.
+- Four of the eleven planted bugs failed at 1,000 seeds, because the event of a union showed the wrong rows of an arm before its result did. That symptom is now accepted for them.
+- `go test ./internal/core` without `-timeout` ended with `panic: test timed out after 10m0s` while the load of the machine was at 170.
+
+### What I learned
+
+SQLite reads a string as `sqlite_master` only by ASCII case, and the flag `(?i)` of Go's `regexp` also matches `ſ` for `s`.
+
+### What was tricky
+
+To write an advice that is right for every statement that gets it. Each has a test that runs it and compares it with SQLite's answer to the refused statement, and the messages now say what the advice leaves out.
+
+### What warrants review
+
+`schemaFunction` and `checkSchemaColumns` in `/internal/sql/stmt/schema.go`, and the change in `correlate`.
+
+### Future work
+
+The profile `correlated` does not draw the statement of the fault in `correlate`. Moving that profile was not part of this work.

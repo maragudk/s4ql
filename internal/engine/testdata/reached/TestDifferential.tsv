@@ -11521,236 +11521,248 @@ union	1462	487	reached: upsert do nothing on a conflict ok
 union	1287	429	reached: upsert do nothing without a conflict ok
 union	9	3	select no such column
 schema	6	2	addcolumn duplicate column name
-schema	115	38	addcolumn ok
+schema	117	39	addcolumn ok
 schema	31	10	reached: create index already exists
 schema	141	47	reached: create index if not exists did its work
 schema	9	3	reached: create index if not exists did nothing: an index of the name exists
 schema	5	1	reached: create index if not exists no such table
 schema	15	5	reached: create index if not exists there is already a table named
 schema	12	4	reached: create index no such table
-schema	227	75	reached: create index of 1 columns ok
-schema	170	56	reached: create index of 2 columns ok
+schema	228	76	reached: create index of 1 columns ok
+schema	168	56	reached: create index of 2 columns ok
 schema	322	107	reached: create index of a column of type INT ok
-schema	75	25	reached: create index of a column of type INTEGER ok
-schema	170	56	reached: create index of a column of type TEXT ok
-schema	245	81	reached: create index of a column that takes NULL ok
-schema	155	51	reached: create index of a descending column ok
-schema	397	132	reached: create index ok
+schema	74	24	reached: create index of a column of type INTEGER ok
+schema	168	56	reached: create index of a column of type TEXT ok
+schema	242	80	reached: create index of a column that takes NULL ok
+schema	154	51	reached: create index of a descending column ok
+schema	396	132	reached: create index ok
 schema	272	90	reached: create index that holds the primary key ok
 schema	45	15	reached: create index there is already a table named
-schema	339	113	reached: create table if not exists did its work
-schema	276	92	reached: create table if not exists did nothing: a table of the name exists
-schema	774	258	reached: create table of 3 columns ok
-schema	774	258	reached: create table of mixed types ok
-schema	348	116	reached: create table of which every column outside the key takes NULL ok
+schema	337	112	reached: create table if not exists did its work
+schema	277	92	reached: create table if not exists did nothing: a table of the name exists
+schema	772	257	reached: create table of 3 columns ok
+schema	772	257	reached: create table of mixed types ok
+schema	346	115	reached: create table of which every column outside the key takes NULL ok
 schema	67	22	reached: create table of which no column takes NULL ok
 schema	359	119	reached: create table of which some columns outside the key take NULL ok
-schema	375	125	reached: create table with the key at 0 ok
-schema	294	98	reached: create table with the key at 1 ok
-schema	105	35	reached: create table with the key at 2 ok
-schema	774	258	reached: create table with two columns of a type ok
-schema	31	10	reached: drop index if exists did its work
-schema	33	11	reached: drop index if exists did nothing: no index of the name exists
+schema	374	124	reached: create table with the key at 0 ok
+schema	295	98	reached: create table with the key at 1 ok
+schema	103	34	reached: create table with the key at 2 ok
+schema	772	257	reached: create table with two columns of a type ok
+schema	30	10	reached: drop index if exists did its work
+schema	35	11	reached: drop index if exists did nothing: no index of the name exists
 schema	77	25	reached: drop index no such index
-schema	105	35	reached: drop index ok
+schema	103	34	reached: drop index ok
 schema	89	29	reached: drop table if exists did its work
 schema	4	1	reached: drop table if exists did nothing: no table of the name exists
 schema	126	42	reached: replay of indexes into an empty cache
 schema	123	41	reached: restart with indexes in the cache
 schema	120	40	reached: rows: do nothing: ok
-schema	122	40	reached: schema: DISTINCT over a table
-schema	25	8	reached: schema: DISTINCT over a table: duplicates dropped
-schema	47	15	reached: schema: EXISTS in WHERE
-schema	46	15	reached: schema: IN in WHERE
-schema	58	19	reached: schema: NOT EXISTS in WHERE
-schema	49	16	reached: schema: NOT IN in WHERE
-schema	72	24	reached: schema: UNION ALL as a statement
-schema	65	21	reached: schema: UNION as a statement
-schema	49	16	reached: schema: a merged body under ORDER BY
-schema	100	33	reached: schema: a merged body under no clause
-schema	150	50	reached: schema: a plain subquery
-schema	21	7	reached: schema: advice followed: the columns that are kept
-schema	15	5	reached: schema: advice followed: the columns that are kept, with their table
-schema	21	7	reached: schema: advice followed: the indexes of a table
-schema	18	6	reached: schema: advice followed: the name alone
-schema	15	5	reached: schema: advice followed: the one name of the table
-schema	5	1	reached: schema: advice followed: the table of a column
-schema	23	7	reached: schema: advice followed: the tables
-schema	20	6	reached: schema: advice followed: whether a table exists
-schema	15	5	reached: schema: advice followed: whether an index exists
-schema	274	91	reached: schema: arm with no clause
-schema	1870	623	reached: schema: automatic indexes of a table: 1
-schema	1277	425	reached: schema: automatic indexes of a table: 1, 2
-schema	946	315	reached: schema: automatic indexes of a table: 1, 2, 3
-schema	248	82	reached: schema: automatic indexes of a table: 1, 2, 3, 4
+schema	98	32	reached: schema: DISTINCT over a table
+schema	22	7	reached: schema: DISTINCT over a table: duplicates dropped
+schema	97	32	reached: schema: EXISTS in WHERE
+schema	44	14	reached: schema: IN in WHERE
+schema	110	36	reached: schema: NOT EXISTS in WHERE
+schema	53	17	reached: schema: NOT IN in WHERE
+schema	70	23	reached: schema: UNION ALL as a statement
+schema	58	19	reached: schema: UNION as a statement
+schema	69	23	reached: schema: a merged body under ORDER BY
+schema	285	95	reached: schema: a merged body under no clause
+schema	151	50	reached: schema: a plain subquery
+schema	11	3	reached: schema: advice followed: another alias in a subquery
+schema	16	5	reached: schema: advice followed: the columns that are kept
+schema	21	7	reached: schema: advice followed: the columns that are kept, with their table
+schema	10	3	reached: schema: advice followed: the indexes of a table
+schema	5	1	reached: schema: advice followed: the indexes of each table
+schema	14	4	reached: schema: advice followed: the name alone
+schema	10	3	reached: schema: advice followed: the one name of the table
+schema	13	4	reached: schema: advice followed: the position in a compound
+schema	14	4	reached: schema: advice followed: the table of a column
+schema	5	1	reached: schema: advice followed: the tables
+schema	28	9	reached: schema: advice followed: whether a table exists
+schema	10	3	reached: schema: advice followed: whether an index exists
+schema	256	85	reached: schema: arm with no clause
+schema	1835	611	reached: schema: automatic indexes of a table: 1
+schema	1302	434	reached: schema: automatic indexes of a table: 1, 2
+schema	942	314	reached: schema: automatic indexes of a table: 1, 2, 3
+schema	250	83	reached: schema: automatic indexes of a table: 1, 2, 3, 4
 schema	22	7	reached: schema: automatic indexes of a table: 1, 2, 3, 4, 5
 schema	22	7	reached: schema: automatic indexes of a table: 1, 2, 3, 4, 6
-schema	125	41	reached: schema: automatic indexes of a table: 1, 2, 3, 5
-schema	429	143	reached: schema: automatic indexes of a table: 1, 2, 4
-schema	117	39	reached: schema: automatic indexes of a table: 1, 2, 4, 5
+schema	124	41	reached: schema: automatic indexes of a table: 1, 2, 3, 5
+schema	447	149	reached: schema: automatic indexes of a table: 1, 2, 4
+schema	116	38	reached: schema: automatic indexes of a table: 1, 2, 4, 5
 schema	8	2	reached: schema: automatic indexes of a table: 1, 2, 4, 5, 6
-schema	757	252	reached: schema: automatic indexes of a table: 1, 3
-schema	405	135	reached: schema: automatic indexes of a table: 1, 3, 4
-schema	47	15	reached: schema: automatic indexes of a table: 1, 3, 4, 5
-schema	1053	351	reached: schema: automatic indexes of a table: 2
-schema	365	121	reached: schema: automatic indexes of a table: 2, 3
-schema	240	80	reached: schema: automatic indexes of a table: 2, 3, 4
-schema	74	24	reached: schema: automatic indexes of a table: 2, 3, 4, 5
-schema	149	49	reached: schema: body merged
-schema	137	45	reached: schema: compound of 2 arms
-schema	66	22	reached: schema: compound whose rows can come in several orders
-schema	71	23	reached: schema: compound with ORDER BY
-schema	66	22	reached: schema: compound with no ORDER BY
-schema	25	8	reached: schema: condition over a merged body: index
-schema	30	10	reached: schema: condition over a merged body: primary key
+schema	758	252	reached: schema: automatic indexes of a table: 1, 3
+schema	402	134	reached: schema: automatic indexes of a table: 1, 3, 4
+schema	48	16	reached: schema: automatic indexes of a table: 1, 3, 4, 5
+schema	1069	356	reached: schema: automatic indexes of a table: 2
+schema	361	120	reached: schema: automatic indexes of a table: 2, 3
+schema	227	75	reached: schema: automatic indexes of a table: 2, 3, 4
+schema	73	24	reached: schema: automatic indexes of a table: 2, 3, 4, 5
+schema	354	118	reached: schema: body merged
+schema	128	42	reached: schema: compound of 2 arms
+schema	58	19	reached: schema: compound whose rows can come in several orders
+schema	70	23	reached: schema: compound with ORDER BY
+schema	58	19	reached: schema: compound with no ORDER BY
+schema	38	12	reached: schema: condition over a merged body: index
+schema	104	34	reached: schema: condition over a merged body: primary key
 schema	32	10	reached: schema: delete with in
-schema	23	7	reached: schema: delete with in that changes no row
-schema	85	28	reached: schema: delivered order
-schema	3	1	reached: schema: duplicate apart from its first row
-schema	25	8	reached: schema: duplicate next to its first row
-schema	17	5	reached: schema: duplicates that a UNION drops: across arms
-schema	48	16	reached: schema: duplicates that a UNION drops: none
+schema	22	7	reached: schema: delete with in that changes no row
+schema	84	28	reached: schema: delivered order
+schema	4	1	reached: schema: duplicate apart from its first row
+schema	22	7	reached: schema: duplicate next to its first row
+schema	20	6	reached: schema: duplicates that a UNION drops: across arms
+schema	38	12	reached: schema: duplicates that a UNION drops: none
 schema	136	45	reached: schema: error of a name
 schema	27	9	reached: schema: escape as a literal: text
-schema	12	4	reached: schema: in beside or
-schema	95	31	reached: schema: in in a select of one table
-schema	186	62	reached: schema: inner join
-schema	55	18	reached: schema: inner join of a table with itself
-schema	55	18	reached: schema: inner join: lookup by an index
-schema	131	43	reached: schema: inner join: lookup by the primary key
-schema	33	11	reached: schema: inner join: several matches of one row
-schema	186	62	reached: schema: left join
-schema	72	24	reached: schema: left join of a table with itself
-schema	72	24	reached: schema: left join: lookup by an index
-schema	114	38	reached: schema: left join: lookup by the primary key
-schema	45	15	reached: schema: left join: several matches of one row
-schema	145	48	reached: schema: left row with a match
-schema	126	42	reached: schema: left row without a match
-schema	26	8	reached: schema: like below an aggregate or GROUP BY
-schema	35	11	reached: schema: like beside the access full_scan
-schema	54	18	reached: schema: like beside the access index
-schema	32	10	reached: schema: like beside the access primary_key
+schema	11	3	reached: schema: in beside or
+schema	97	32	reached: schema: in in a select of one table
+schema	195	65	reached: schema: inner join
+schema	52	17	reached: schema: inner join of a table with itself
+schema	52	17	reached: schema: inner join: lookup by an index
+schema	143	47	reached: schema: inner join: lookup by the primary key
+schema	32	10	reached: schema: inner join: several matches of one row
+schema	181	60	reached: schema: left join
+schema	46	15	reached: schema: left join of a table with itself
+schema	46	15	reached: schema: left join: lookup by an index
+schema	135	45	reached: schema: left join: lookup by the primary key
+schema	31	10	reached: schema: left join: several matches of one row
+schema	139	46	reached: schema: left row with a match
+schema	120	40	reached: schema: left row without a match
+schema	31	10	reached: schema: like below an aggregate or GROUP BY
+schema	41	13	reached: schema: like beside the access full_scan
+schema	50	16	reached: schema: like beside the access index
+schema	30	10	reached: schema: like beside the access primary_key
 schema	109	36	reached: schema: like in WHERE
 schema	16	5	reached: schema: like in a select of a left join
-schema	12	4	reached: schema: like in a select of an inner join
-schema	93	31	reached: schema: like in a select of one table
-schema	14	4	reached: schema: like in a subquery
-schema	10	3	reached: schema: like read backward
-schema	15	5	reached: schema: like read forward
+schema	11	3	reached: schema: like in a select of an inner join
+schema	94	31	reached: schema: like in a select of one table
+schema	15	5	reached: schema: like in a subquery
+schema	9	3	reached: schema: like read backward
+schema	14	4	reached: schema: like read forward
 schema	4	1	reached: schema: like with a LIMIT that ends it
-schema	2432	810	reached: schema: listed after a statement that can change it
-schema	127	42	reached: schema: lookup by a constant
-schema	47	15	reached: schema: loops backward and backward
-schema	54	18	reached: schema: loops backward and forward
-schema	41	13	reached: schema: loops forward and backward
-schema	47	15	reached: schema: loops forward and forward
-schema	52	17	reached: schema: not like
-schema	25	8	reached: schema: or below an aggregate or GROUP BY
-schema	21	7	reached: schema: or beside the access full_scan
-schema	45	15	reached: schema: or beside the access index
-schema	27	9	reached: schema: or beside the access primary_key
-schema	98	32	reached: schema: or in WHERE
-schema	14	4	reached: schema: or in a select of a left join
-schema	10	3	reached: schema: or in a select of an inner join
-schema	87	29	reached: schema: or in a select of one table
-schema	18	6	reached: schema: or in a subquery
-schema	4	1	reached: schema: or in delivered order
+schema	2428	809	reached: schema: listed after a statement that can change it
+schema	98	32	reached: schema: lookup by a constant
+schema	45	15	reached: schema: loops backward and backward
+schema	51	17	reached: schema: loops backward and forward
+schema	42	14	reached: schema: loops forward and backward
+schema	48	16	reached: schema: loops forward and forward
+schema	51	17	reached: schema: not like
+schema	26	8	reached: schema: or below an aggregate or GROUP BY
+schema	18	6	reached: schema: or beside the access full_scan
+schema	46	15	reached: schema: or beside the access index
+schema	24	8	reached: schema: or beside the access primary_key
+schema	92	30	reached: schema: or in WHERE
+schema	10	3	reached: schema: or in a select of a left join
+schema	9	3	reached: schema: or in a select of an inner join
+schema	78	26	reached: schema: or in a select of one table
+schema	9	3	reached: schema: or in a subquery
+schema	3	1	reached: schema: or in delivered order
 schema	10	3	reached: schema: or read backward
-schema	6	2	reached: schema: or read forward
-schema	3	1	reached: schema: or with a LIMIT that ends it
+schema	5	1	reached: schema: or read forward
 schema	109	36	reached: schema: pattern as a literal: text
-schema	46	15	reached: schema: read: CTE
-schema	102	34	reached: schema: read: CTE of the name of the table
-schema	23	7	reached: schema: read: CTE of the name of the table, without a row
-schema	77	25	reached: schema: read: CTE, without a row
-schema	53	17	reached: schema: read: DISTINCT
-schema	69	23	reached: schema: read: DISTINCT, without a row
-schema	120	40	reached: schema: read: EXISTS alone
-schema	104	34	reached: schema: read: EXISTS for each row
-schema	44	14	reached: schema: read: GROUP BY
-schema	73	24	reached: schema: read: GROUP BY, without a row
+schema	52	17	reached: schema: read: CTE
+schema	108	36	reached: schema: read: CTE of the name of the table
+schema	17	5	reached: schema: read: CTE of the name of the table, without a row
+schema	54	18	reached: schema: read: CTE, without a row
+schema	42	14	reached: schema: read: DISTINCT
+schema	56	18	reached: schema: read: DISTINCT, without a row
+schema	100	33	reached: schema: read: EXISTS alone
+schema	110	36	reached: schema: read: EXISTS for each row
+schema	79	26	reached: schema: read: EXISTS of a table with the alias of the table
+schema	28	9	reached: schema: read: EXISTS of a table with the alias of the table, without a row
+schema	35	11	reached: schema: read: GROUP BY
+schema	92	30	reached: schema: read: GROUP BY, without a row
 schema	68	22	reached: schema: read: IN of a subquery
-schema	27	9	reached: schema: read: IN of a subquery, without a row
-schema	161	53	reached: schema: read: ORDER BY
-schema	62	20	reached: schema: read: ORDER BY, without a row
-schema	76	25	reached: schema: read: aggregate
-schema	106	35	reached: schema: read: join with another table
-schema	38	12	reached: schema: read: join with another table, without a row
-schema	39	13	reached: schema: read: join with itself
-schema	25	8	reached: schema: read: join with itself, without a row
-schema	99	33	reached: schema: read: left join with another table
-schema	32	10	reached: schema: read: left join with another table, without a row
-schema	61	20	reached: schema: read: left join with itself
-schema	24	8	reached: schema: read: left join with itself, without a row
-schema	149	49	reached: schema: read: scalar subquery
-schema	95	31	reached: schema: read: scalar subquery, without a row
-schema	361	120	reached: schema: read: select
-schema	183	61	reached: schema: read: select, without a row
-schema	62	20	reached: schema: read: subquery in FROM
-schema	87	29	reached: schema: read: subquery in FROM, without a row
-schema	137	45	reached: schema: read: union
+schema	29	9	reached: schema: read: IN of a subquery, without a row
+schema	139	46	reached: schema: read: ORDER BY
+schema	121	40	reached: schema: read: ORDER BY of an alias that is the name of a column that is not kept
+schema	3	1	reached: schema: read: ORDER BY of an alias that is the name of a column that is not kept, without a row
+schema	61	20	reached: schema: read: ORDER BY, without a row
+schema	68	22	reached: schema: read: aggregate
+schema	116	38	reached: schema: read: join with another table
+schema	40	13	reached: schema: read: join with another table, without a row
+schema	42	14	reached: schema: read: join with itself
+schema	17	5	reached: schema: read: join with itself, without a row
+schema	117	39	reached: schema: read: left join with another table
+schema	33	11	reached: schema: read: left join with another table, without a row
+schema	38	12	reached: schema: read: left join with itself
+schema	19	6	reached: schema: read: left join with itself, without a row
+schema	119	39	reached: schema: read: scalar subquery
+schema	68	22	reached: schema: read: scalar subquery, without a row
+schema	309	103	reached: schema: read: select
+schema	164	54	reached: schema: read: select, without a row
+schema	54	18	reached: schema: read: subquery in FROM
+schema	69	23	reached: schema: read: subquery in FROM, without a row
+schema	141	47	reached: schema: read: union
+schema	11	3	reached: schema: refused: another alias in a subquery
 schema	18	6	reached: schema: refused: no number of a row
-schema	17	5	reached: schema: refused: no temporary table
-schema	18	6	reached: schema: refused: no text of a statement
-schema	22	7	reached: schema: refused: the columns that are kept
-schema	16	5	reached: schema: refused: the columns that are kept, with their table
-schema	21	7	reached: schema: refused: the indexes of a table
-schema	18	6	reached: schema: refused: the name alone
-schema	15	5	reached: schema: refused: the one name of the table
-schema	6	2	reached: schema: refused: the table of a column
-schema	23	7	reached: schema: refused: the tables
-schema	20	6	reached: schema: refused: whether a table exists
-schema	16	5	reached: schema: refused: whether an index exists
-schema	25	8	reached: schema: row that IN beside no value leaves out
-schema	21	7	reached: schema: row that IN beside values leaves out
-schema	19	6	reached: schema: row that IN beside values lets through
-schema	33	11	reached: schema: row that NOT IN beside no value lets through
-schema	12	4	reached: schema: row that NOT IN beside values leaves out
-schema	16	5	reached: schema: row that NOT IN beside values lets through
-schema	104	34	reached: schema: row that a correlated subquery leaves out
-schema	18	6	reached: schema: row that a later side alone lets through
-schema	28	9	reached: schema: row that like alone leaves out, in WHERE
-schema	23	7	reached: schema: row that like lets through, in WHERE
-schema	46	15	reached: schema: row that no side lets through, in WHERE
-schema	20	6	reached: schema: row that not like alone leaves out, in WHERE
-schema	20	6	reached: schema: row that not like lets through, in WHERE
-schema	36	12	reached: schema: row that the first side lets through
-schema	108	36	reached: schema: scalar subquery in the select list
-schema	368	122	reached: schema: select beyond the models
-schema	655	218	reached: schema: select by a key of one column
-schema	254	84	reached: schema: select by an index
-schema	7	2	reached: schema: select by an index and a range
-schema	50	16	reached: schema: select in delivered order
-schema	21	7	reached: schema: select in delivered order backward
-schema	5	1	reached: schema: select in delivered order backward with LIMIT
+schema	13	4	reached: schema: refused: no temporary table
+schema	14	4	reached: schema: refused: no text of a statement
+schema	18	6	reached: schema: refused: the columns that are kept
+schema	22	7	reached: schema: refused: the columns that are kept, with their table
+schema	10	3	reached: schema: refused: the indexes of a table
+schema	5	1	reached: schema: refused: the indexes of each table
+schema	14	4	reached: schema: refused: the name alone
+schema	10	3	reached: schema: refused: the one name of the table
+schema	13	4	reached: schema: refused: the position in a compound
+schema	15	5	reached: schema: refused: the table of a column
+schema	5	1	reached: schema: refused: the tables
+schema	30	10	reached: schema: refused: whether a table exists
+schema	12	4	reached: schema: refused: whether an index exists
+schema	26	8	reached: schema: row that IN beside no value leaves out
+schema	18	6	reached: schema: row that IN beside values leaves out
+schema	15	5	reached: schema: row that IN beside values lets through
+schema	25	8	reached: schema: row that NOT IN beside no value lets through
+schema	23	7	reached: schema: row that NOT IN beside values leaves out
+schema	28	9	reached: schema: row that NOT IN beside values lets through
+schema	181	60	reached: schema: row that a correlated subquery leaves out
+schema	16	5	reached: schema: row that a later side alone lets through
+schema	31	10	reached: schema: row that like alone leaves out, in WHERE
+schema	24	8	reached: schema: row that like lets through, in WHERE
+schema	39	13	reached: schema: row that no side lets through, in WHERE
+schema	19	6	reached: schema: row that not like alone leaves out, in WHERE
+schema	23	7	reached: schema: row that not like lets through, in WHERE
+schema	33	11	reached: schema: row that the first side lets through
+schema	96	32	reached: schema: scalar subquery in the select list
+schema	113	37	reached: schema: select beyond the models
+schema	614	204	reached: schema: select by a key of one column
+schema	303	101	reached: schema: select by an index
+schema	5	1	reached: schema: select by an index and a range
+schema	96	32	reached: schema: select in delivered order
+schema	56	18	reached: schema: select in delivered order backward
+schema	4	1	reached: schema: select in delivered order backward with LIMIT
 schema	10	3	reached: schema: select in delivered order with LIMIT
-schema	20	6	reached: schema: select in sorted order
-schema	25	8	reached: schema: select in sorted order with LIMIT
-schema	213	71	reached: schema: select of one table
-schema	76	25	reached: schema: select with GROUP BY
-schema	65	21	reached: schema: select with an aggregate
-schema	371	123	reached: schema: select with rows
-schema	272	90	reached: schema: select without a row
-schema	149	49	reached: schema: selects in a chain: 2
-schema	7	2	reached: schema: sorted order
-schema	47	15	reached: schema: subquery for a NULL of the statement
-schema	108	36	reached: schema: subquery of the table of the statement
-schema	105	35	reached: schema: subquery plain
-schema	211	70	reached: schema: subquery that differs from row to row
-schema	50	16	reached: schema: subquery that names two columns
-schema	8	2	reached: schema: subquery with a value twice
-schema	108	36	reached: schema: subquery with an aggregate
-schema	58	19	reached: schema: subquery without a row
-schema	103	34	reached: schema: subquery without a row for a row
+schema	41	13	reached: schema: select in sorted order
+schema	23	7	reached: schema: select in sorted order with LIMIT
+schema	303	101	reached: schema: select of one table
+schema	78	26	reached: schema: select with GROUP BY
+schema	58	19	reached: schema: select with an aggregate
+schema	326	108	reached: schema: select with rows
+schema	228	76	reached: schema: select without a row
+schema	354	118	reached: schema: selects in a chain: 2
+schema	5	1	reached: schema: sorted order
+schema	44	14	reached: schema: subquery for a NULL of the statement
+schema	96	32	reached: schema: subquery of the table of the statement
+schema	207	69	reached: schema: subquery plain
+schema	248	82	reached: schema: subquery that differs from row to row
+schema	45	15	reached: schema: subquery that names two columns
+schema	9	3	reached: schema: subquery with a value twice
+schema	96	32	reached: schema: subquery with an aggregate
+schema	51	17	reached: schema: subquery without a row
+schema	196	65	reached: schema: subquery without a row for a row
 schema	109	36	reached: schema: tested value of a column of text
-schema	41	13	reached: schema: update with a subquery
-schema	41	13	reached: schema: update with a subquery in SET
-schema	41	13	reached: schema: update with a subquery that computes a value
+schema	39	13	reached: schema: update with a subquery
+schema	39	13	reached: schema: update with a subquery in SET
+schema	39	13	reached: schema: update with a subquery that computes a value
+schema	3	1	reached: schema: update with like
+schema	3	1	reached: schema: update with like in SET
+schema	3	1	reached: schema: update with like that computes a value
 schema	8	2	reached: schema: update with or
 schema	8	2	reached: schema: update with or in SET
 schema	8	2	reached: schema: update with or that computes a value
 schema	7	2	reached: upsert do nothing on a conflict ok
-schema	87	29	reached: upsert do nothing without a conflict ok
+schema	88	29	reached: upsert do nothing without a conflict ok
 schema	33	11	reached: upsert do update on a conflict ok
 schema	25	8	reached: upsert do update without a conflict ok
 schema	33	11	reached: upsert with excluded.c in DO UPDATE ok
