@@ -360,23 +360,24 @@ func TestTx_Children(t *testing.T) {
 	})
 
 	t.Run("should find each child without a look at the others, also where another index has a part of the foreign key", func(t *testing.T) {
-		const byKey = "SEARCH t USING PRIMARY KEY (k=? AND id=?)"
 		for _, test := range []struct {
 			name    string
+			key     []uint32
 			indexes [][]any
 			plan    string
 		}{
 			// Many rows can have the same value in the first column of the primary key, and in those of i.
-			{"no index of the foreign key", [][]any{{2, 3}}, byKey},
-			{"an index of the foreign key", [][]any{{2, 0}}, "SEARCH t USING INDEX i (l=? AND k=?)"},
-			{"an index that goes on with the primary key", [][]any{{2}}, "SEARCH t USING INDEX i (l=? AND k=?)"},
-			{"an index of the foreign key and another that has all columns", [][]any{{0, 3, 2}, {0, 2}}, "SEARCH t USING INDEX j (k=? AND l=?)"},
+			{"no index of the foreign key", []uint32{0, 2}, [][]any{{2, 3}}, "SEARCH t USING PRIMARY KEY (k=? AND id=?)"},
+			{"an index of the foreign key", []uint32{0, 2}, [][]any{{2, 0}}, "SEARCH t USING INDEX i (l=? AND k=?)"},
+			{"an index that goes on with the primary key", []uint32{0, 2}, [][]any{{2}}, "SEARCH t USING INDEX i (l=? AND k=?)"},
+			{"an index of the foreign key and another that has all columns", []uint32{0, 2}, [][]any{{0, 3, 2}, {0, 2}}, "SEARCH t USING INDEX j (k=? AND l=?)"},
+			{"a primary key that begins with the foreign key and an index that has all columns", []uint32{0}, [][]any{{0, 3, 2, 1}}, "SEARCH t USING PRIMARY KEY (k=?)"},
 		} {
 			t.Run(test.name, func(t *testing.T) {
 				w := newWorld(t)
 				d := w.serve(t, "a", core.Options{})
-				transact(t, d, createWith(tableOf("p", 2, "k", "l")),
-					createWith(withKeys(tableOf("c", 2, "k", "id", "l", "v"), keyTo(cascade, []uint32{0, 2}, "p", "k", "l"))))
+				transact(t, d, createWith(tableOf("p", len(test.key), []string{"k", "l"}[:len(test.key)]...)),
+					createWith(withKeys(tableOf("c", 2, "k", "id", "l", "v"), keyTo(cascade, test.key, "p", []string{"k", "l"}[:len(test.key)]...))))
 				for i, columns := range test.indexes {
 					transact(t, d, createIndex([]string{"i", "j"}[i], "c", columns...))
 				}
@@ -384,7 +385,7 @@ func TestTx_Children(t *testing.T) {
 					all, err := tx.References(t.Context(), "p")
 					is.NotError(t, err)
 					var plan []string
-					is.NotError(t, tx.ChildPlan(all[0], test.plan == byKey, &plan))
+					is.NotError(t, tx.ChildPlan(all[0], &plan))
 					is.EqualSlice(t, []string{test.plan}, plan)
 				})
 			})
@@ -413,55 +414,76 @@ func TestTx_Children(t *testing.T) {
 		})
 	})
 
-	t.Run("should stop with the error of a context that has ended, and leave the transaction as it was", func(t *testing.T) {
-		w := newWorld(t)
-		var o core.Options
-		o.ProgressPeriod(1)
-		d := w.serve(t, "a", o)
-		steps := append(family(), upsert("p", 1, 1))
-		for k := range 20 {
-			steps = append(steps, upsert("c", k, nil, nil, nil))
-		}
-		transact(t, d, steps...)
-		write(t, d, func(tx *core.Tx) {
-			all, err := tx.References(t.Context(), "p")
-			is.NotError(t, err)
-			r := all[len(all)-1]
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel()
-			var got []error
-			for next, err := range tx.Children(ctx, r, row(1)) {
-				is.Equal(t, 0, len(next))
-				got = append(got, err)
+	// SQLite looks at the context after a number of steps, which a short read does not reach.
+	for _, period := range []int{0, 1} {
+		t.Run(fmt.Sprint("should stop with the error of a context that has ended, and leave the transaction as it was, with the period ", period), func(t *testing.T) {
+			w := newWorld(t)
+			var o core.Options
+			if period > 0 {
+				o.ProgressPeriod(period)
 			}
-			is.Equal(t, 1, len(got))
-			is.Error(t, context.Canceled, got[0])
-
-			// The context ends before the keys of the children are read.
-			is.Error(t, context.Canceled, tx.Keys(t.Context(), "c", func(k *core.KeySet) error { return k.AddChildren(ctx, r.Columns, row(1)) }))
-
-			// The context ends between two children.
-			upsert("c", 5000, 1, nil, nil)(t, tx)
-			upsert("c", 5001, 1, nil, nil)(t, tx)
-			ctx, cancel = context.WithCancel(t.Context())
-			defer cancel()
-			var rows []string
-			got = nil
-			for next, err := range tx.Children(ctx, r, row(1)) {
-				if err != nil {
-					got = append(got, err)
-					continue
-				}
-				rows = append(rows, text(next))
-				remove("c", true, 5000)(t, tx)
+			d := w.serve(t, "a", o)
+			steps := append(family(), upsert("p", 1, 1))
+			for k := range 20 {
+				steps = append(steps, upsert("c", k, nil, nil, nil))
+			}
+			transact(t, d, steps...)
+			write(t, d, func(tx *core.Tx) {
+				all, err := tx.References(t.Context(), "p")
+				is.NotError(t, err)
+				r := all[len(all)-1]
+				ctx, cancel := context.WithCancel(t.Context())
 				cancel()
-			}
-			is.EqualSlice(t, []string{"5000,1,null,null"}, rows)
-			is.Equal(t, 1, len(got))
-			is.Error(t, context.Canceled, got[0])
-			remove("c", true, 5001)(t, tx)
+				var got []error
+				for next, err := range tx.Children(ctx, r, row(1)) {
+					is.Equal(t, 0, len(next))
+					got = append(got, err)
+				}
+				is.Equal(t, 1, len(got))
+				is.Error(t, context.Canceled, got[0])
+
+				// The context ends before the keys of the children are read.
+				is.Error(t, context.Canceled, tx.Keys(t.Context(), "c", func(k *core.KeySet) error { return k.AddChildren(ctx, r.Columns, row(1)) }))
+
+				// The context ends between two children.
+				upsert("c", 5000, 1, nil, nil)(t, tx)
+				upsert("c", 5001, 1, nil, nil)(t, tx)
+				ctx, cancel = context.WithCancel(t.Context())
+				defer cancel()
+				var rows []string
+				got = nil
+				for next, err := range tx.Children(ctx, r, row(1)) {
+					if err != nil {
+						got = append(got, err)
+						continue
+					}
+					rows = append(rows, text(next))
+					remove("c", true, 5000)(t, tx)
+					cancel()
+				}
+				is.EqualSlice(t, []string{"5000,1,null,null"}, rows)
+				is.Equal(t, 1, len(got))
+				is.Error(t, context.Canceled, got[0])
+
+				// The context ends with the last child.
+				ctx, cancel = context.WithCancel(t.Context())
+				defer cancel()
+				rows, got = nil, nil
+				for next, err := range tx.Children(ctx, r, row(1)) {
+					if err != nil {
+						got = append(got, err)
+						continue
+					}
+					rows = append(rows, text(next))
+					remove("c", true, 5001)(t, tx)
+					cancel()
+				}
+				is.EqualSlice(t, []string{"5001,1,null,null"}, rows)
+				is.Equal(t, 1, len(got))
+				is.Error(t, context.Canceled, got[0])
+			})
 		})
-	})
+	}
 }
 
 func TestTx_ForeignKeysBroken(t *testing.T) {

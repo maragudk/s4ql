@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -365,7 +366,7 @@ func (tx *Tx) References(ctx context.Context, name string) ([]Reference, error) 
 
 // Children of the reference r that have the given values in the child columns, one row after another. The
 // table can change between two rows, since no cursor is open then, but the transaction must not end or
-// be rolled back to a savepoint in between. Each row must be gone, or have the values
+// be rolled back to a savepoint in between, and a savepoint set in between must not outlast the sequence. Each row must be gone, or have the values
 // no more, before the next is asked for, and a row that lost the values earlier is left out. The rows come in
 // the order of an index of the child, or its primary key, that finds them alone, as [table.leadsWith] says,
 // and in the order of the primary key where there is none. The values are one for each column, and one that is NULL
@@ -418,7 +419,7 @@ func (tx *Tx) Children(ctx context.Context, r Reference, of []*s4qlpb.Value) ite
 			})
 		}
 		// The sequence cannot give an error of the drop of the set after its end.
-		if err != nil && more {
+		if err := cmp.Or(err, ctx.Err()); err != nil && more {
 			yield(nil, err)
 		}
 	}
@@ -500,7 +501,8 @@ func (k *KeySet) addChildren(ctx context.Context, positions []int, of []*s4qlpb.
 
 // leadsWith gives the clause of FROM by which SQLite finds the rows with values in the columns at positions,
 // in any order, and reads no other row: that of the primary key of the table or of one of its indexes whose
-// first columns they are, or which is unique and has no other column. It gives "" if there is none.
+// first columns they are, or which is unique and has no other column. The columns of an index go on with
+// those of the primary key that it does not have. It gives "" if there is none.
 func (t *table) leadsWith(positions []int) string {
 	// unique is the number of the first columns of the key that are unique, or 0.
 	leads := func(key []KeyColumn, unique int) bool {

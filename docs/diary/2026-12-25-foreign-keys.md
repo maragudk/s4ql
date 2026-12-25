@@ -195,3 +195,55 @@ Which side is right where the two differ. The brief decides it: a statement that
 ### Future work
 
 Mutation testing in the workflow in CI.
+
+## Step 4: The reviews, and the cost of an action
+
+**Author:** foreign keys builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** The brief's review by one Claude reviewer on Opus and one of codex, a new review of the engine code that changes after it, and the runs on the final code.
+
+**Inferred intent:** The same.
+
+### What I did
+
+The panel read the branch at `e3df3a25`, and then each diff that its findings led to: `21d74b40`, `1adbf489`, `de139020`, and `16da7f43`. I counted the generated checks again with `S4QL_RECOUNT=1`, and compared the files of counts with those of `main` by a script: no row of another profile moved.
+
+### Why
+
+Each round changed how an action finds its rows, in `/internal/core/foreignkey.go`, and the next round found a fault in the change.
+
+### What worked
+
+A probe that measures a `delete` at 2,000, 4,000, and 8,000 referencing rows. It showed the growth of every wrong version. The tests pin the plans of SQLite instead, since a test must not depend on time.
+
+### What didn't work
+
+Finding one referencing row after another took five versions.
+
+- With an index on more columns than the key, `order by` the primary key made SQLite sort all rows for each: 3.7 s for 8,000.
+- Without the order, the same remained for a key of several columns with an index of only some of them. A primary key `(tenant, id)` with a key on `(tenant, thread)` had it too, without any other index: 1.3 s for 4,000 of 8,000 rows.
+- With the primary keys read once into a `KeySet`, SQLite could still choose the primary key over an index of the whole key.
+- `not indexed` does not force the primary key of a table without a rowid.
+- The version that stayed names the index, or the index of the primary key, with `indexed by`, and reads the keys once where there is none.
+
+The first run of codex was refused by its provider: `This content was flagged for possible cybersecurity risk`. A second run with a narrower diff and a plain description went through.
+
+### What I learned
+
+`indexed by` with the name of the index of the primary key forces it in a table without a rowid, which `scanFrom` in `/internal/core/index.go` relied on already.
+
+### What was tricky
+
+The read of the primary keys has to stop with the context. SQLite rolls the whole transaction back when it stops a write, so the read is a statement of its own and each key is added by another.
+
+### What warrants review
+
+`Tx.Children` and `leadsWith` in `/internal/core/foreignkey.go`.
+
+### Future work
+
+The open points in `/docs/todo/schema.md`. A `KeySet` of a primary key of more than 63 columns sorts what is left for each key, which is older than this work.
