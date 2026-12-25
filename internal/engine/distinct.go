@@ -17,7 +17,7 @@ import (
 // where a key in the list makes the rows differ already.
 //
 // Two rows are equal if their columns are, as a GROUP BY compares them: NULL equals NULL, and the two
-// zeros are equal, so the first row that the scan visits decides which zero shows. The select list is
+// zeros are equal, so [distinct.signed] says which zero shows. The select list is
 // computed for every row before the rows are compared, so an expression that fails on a duplicate
 // fails the statement.
 //
@@ -786,6 +786,7 @@ func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, er
 				return
 			}
 			if same {
+				// Equal rows differ in the sign of a zero alone, so the reals make the last row.
 				for i, v := range row {
 					if a.shownLast && v.HasReal() {
 						first[i] = cloneValue(v)

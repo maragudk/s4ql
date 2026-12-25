@@ -239,8 +239,9 @@ func TestReplay(t *testing.T) {
 		l.commit(func(cw *format.CommitWriter) {
 			is.NotError(t, cw.CreateTable(typedTable("r", s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_TEXT)))
 			is.NotError(t, cw.UpsertRow("r", []uint32{0, 1}, row(1.0, strings.Repeat("x", 600))))
+			is.NotError(t, cw.UpsertRow("r", []uint32{0, 1}, row(0.0, "y")))
 		})
-		l.raw(nil, []*s4qlpb.Change{addColumnChange("r", s4qlpb.Column_builder{Name: new("w"), Type: new(s4qlpb.Type_TYPE_TEXT), Default: s4qlpb.Expression_builder{Literal: row(strings.Repeat("d", 500))[0]}.Build()}.Build()), upsertRows("r", []uint32{0}, row(1.0))}, nil)
+		l.raw(nil, []*s4qlpb.Change{addColumnChange("r", s4qlpb.Column_builder{Name: new("w"), Type: new(s4qlpb.Type_TYPE_TEXT), Default: s4qlpb.Expression_builder{Literal: row(strings.Repeat("d", 500))[0]}.Build()}.Build()), upsertRows("r", []uint32{0}, row(0.0), row(1.0))}, nil)
 		l.publish()
 		d := w.serve(t, "a", core.Options{LengthLimit: 1000})
 		r, err := startRead(t, d)
