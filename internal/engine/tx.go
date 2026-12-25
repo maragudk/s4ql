@@ -468,6 +468,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.timePerRow, planted.timeDefaultFrozen, planted.timePerDefault = c.e.bugs.timePerRow, c.e.bugs.timeDefaultFrozen, c.e.bugs.timePerDefault
 	planted.timeWithDate, planted.timeYearUnsigned = c.e.bugs.timeWithDate, c.e.bugs.timeYearUnsigned
 	planted.rowBugs, planted.nameBugs, planted.valueBugs, planted.returningBugs, planted.columnBugs = c.e.bugs.rowBugs, c.e.bugs.nameBugs, c.e.bugs.valueBugs, c.e.bugs.returningBugs, c.e.bugs.columnBugs
+	planted.foreignKeyBugs = c.e.bugs.foreignKeyBugs
 	order := c.e.order(p)
 	how := c.e.reading(false)
 	how.usage, how.sets = &r.spool, &r.sets
@@ -498,7 +499,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		return built(p, err), nil, err
 	}
 	r.reads(w, s)
-	defer func() { r.inserted(s) }()
+	defer func() { r.wrote(s) }()
 	if returns {
 		r.drew(order)
 		if ret := returnsOf(s); ret != nil {
@@ -519,6 +520,9 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		return checked(failed, err), nil, err
 	}
 	n, err := runSink(ctx, r, w, s)
+	if err == nil {
+		err = checkForeignKeys(ctx, w, s, planted.foreignKeyBugs)
+	}
 	if err != nil {
 		return ran(failed, err), nil, err
 	}
