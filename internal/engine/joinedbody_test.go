@@ -630,6 +630,26 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		}
 	})
 
+	t.Run("should not merge a body with a constant where ORDER BY names a result column beside a star", func(t *testing.T) {
+		d, record := joinedEvents(t)
+		for _, src := range []string{
+			"with z as (select * from g where k < 3) select *, coalesce(z.k, 0) as c from (select k, g, 'x' as v from l) as x join l as y on x.k = y.k left join z on z.k = 2 order by c, x.k, y.k, z.k limit 4",
+			"select *, x.k + y.k as c from (select k, 'x' as v from l) as x join l as y on x.k = y.k order by c",
+			"select *, x.k + y.k as c from (select k, 'x' as v from l) as x join l as y on x.k = y.k order by 1",
+			"select *, k + 1 as c from (select k, 'x' as v from l) as x order by c",
+			"select *, k + 1 as c from (select k, 'x' as v from l) as x order by 1",
+		} {
+			d.draws(false, src)
+			event := record(src)
+			is.True(t, strings.HasPrefix(event["statement.bodies"], "streamed"), src)
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			if joinsBodies(s) {
+				is.Equal(t, "", judgeBodyJoin(t, d.o, stmttest.Call{Src: src, Query: true}, s.(*stmt.Select), d.i.query(src), event, nil, nil))
+			}
+		}
+	})
+
 	t.Run("should follow the advice to find the rows of a merged body by a key, which gives other rows", func(t *testing.T) {
 		d := joinedLines(t)
 		d.draws(false, "select g.k, x.k from g join (select k, n from l) as x on x.k = g.k join g as y on y.k = g.k where x.n > y.k")

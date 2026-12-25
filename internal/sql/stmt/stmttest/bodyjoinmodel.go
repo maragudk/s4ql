@@ -134,7 +134,8 @@ func PlanBodyJoin(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable,
 		if it.body == nil {
 			continue
 		}
-		if it.merged != nil && !b.holds(expanded, i) {
+		// The expanded select has no *.
+		if it.merged != nil && (!b.holds(expanded, i) || besideStar(&s) && slices.ContainsFunc(it.columns, func(c bodyColumn) bool { return c.constant })) {
 			it.merged = nil
 		}
 		if it.merged != nil {
@@ -403,6 +404,13 @@ func eachName(s *stmt.Select, f func(stmt.Name) stmt.Name, shift int) {
 
 // computed reports whether the column is no column of the table of a merged body.
 func (c bodyColumn) computed() bool { return c.value.Kind != stmt.ExprColumn }
+
+// besideStar reports whether a term of the ORDER BY of s is a result column, by its name or its number, where the list has
+// a *, so that only the columns of the tables tell which one.
+func besideStar(s *stmt.Select) bool {
+	return (s.Results == nil && s.Columns == nil || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Star })) &&
+		slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool { return o.Position != 0 || o.Result > 0 })
+}
 
 // holds reports whether the join s can hold the merged select of the item i, by the rule of [mergesBody], and
 //

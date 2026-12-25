@@ -226,6 +226,8 @@ Two reviews of the fixes found that my first fix of that advice was itself wrong
 
 Foreign keys (#406) came to `main` in the middle of this, so the branch was merged a second time. GitHub showed "no checks reported" until then, which means a conflict and not a pass. I also ran the new tests 50 times under `-race` while I edited the tests, and the run failed on the half-edited tree. The second time I built the test binary first.
 
+The run at the nightly's sizes in CI found one more, in sequence 35292 of the profile `cte`, which none of my sizes had: the model of a join said that a body with a constant is merged under an `order by` of an alias beside a `*`, and the engine streams it, as it does for a select over one body. The rows were right. `besideStar` in `/internal/sql/stmt/stmttest/bodyjoinmodel.go` has the rule now.
+
 ### What warrants review
 
 `level.correlated` and `Query.resolvedLevel` in `/internal/engine/names.go`, and `nestedLoop.source`, `nestedLoop.pins`, and `nestedLoop.adviceOn` in `/internal/engine/join.go`.
