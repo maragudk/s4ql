@@ -958,7 +958,7 @@ func (c condition) exists() bool {
 // first is NULL, so that an error of the second comes, as an operator of arithmetic computes both its
 // operands; the first error ends it. A side that is NULL makes the comparison neither true nor false,
 // and it gives false. The types of the two sides are one, which the checks of the statement made
-// sure of. One beside a correlated subquery is computed as [condition.beside] says.
+// sure of. A test for NULL has one side. One beside a correlated subquery is computed as [condition.beside] says.
 func (c condition) computed(row []*s4qlpb.Value) (bool, error) {
 	var tested, value scalar
 	var err error
@@ -967,6 +967,13 @@ func (c condition) computed(row []*s4qlpb.Value) (bool, error) {
 			return false, err
 		}
 		return c.compares(tested, value)
+	}
+	if c.test != nil && (c.op == stmt.OpIsNull || c.op == stmt.OpIsNotNull) {
+		v, err := c.test.Eval(row)
+		if err != nil {
+			return false, fromExpr(err)
+		}
+		return v.Null() == (c.op == stmt.OpIsNull), nil
 	}
 	if c.valueFirst {
 		if value, err = c.valueOf(row); err != nil {

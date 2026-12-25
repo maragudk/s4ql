@@ -60,12 +60,16 @@ var (
 	// such as strftime, date, or current_timestamp, at a time of the statement outside the range of
 	// SQLite's date and time functions, where SQLite gives NULL, zeros, or a time past the range, and
 	// by that of randomblob of a length that is NULL or below 1, where SQLite gives one byte, and by
-	// that of a cast to text or a char whose text is not valid UTF-8 or has the character NUL. The error
+	// that of a cast to text or a char whose text is not valid UTF-8 or has the character NUL. It is
+	// matched by the errors of -> and ->> too, where SQLite gives a value: of a document that is JSON5
+	// and no JSON, that has a name twice in one object, or that has an unpaired surrogate or a name with
+	// the character NUL, and of a value of another type than the cast around its ->>. The error
 	// also matches the kind: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], or [ErrSubqueryRows];
-	// those of a function of date and time, of randomblob, and of such a text match no kind, and their
-	// messages are "s4ql: time outside the range of the date and time functions in strftime (at offset
-	// 7)", "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 7)", and, for a
-	// text, one that names cast or char. Its message
+	// those of a function of date and time, of randomblob, of such a text, and of JSON match no kind, and
+	// their messages are "s4ql: time outside the range of the date and time functions in strftime (at
+	// offset 7)", "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 7)", for a
+	// text, one that names cast or char, and for JSON, such as "s4ql: a string at $.a in a CAST to REAL,
+	// which takes a number (at offset 14)". Its message
 	// names the kind and its offset in the text, that of the operator of arithmetic, such as "s4ql:
 	// integer overflow in + (at offset 42)", that of the opening parenthesis of the subquery, or that
 	// of the function, and no value; for the DEFAULT of a column it names the column in place of the

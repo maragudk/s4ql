@@ -2,7 +2,9 @@ package drivercheck_test
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -170,6 +172,94 @@ func mattnError(tb testing.TB, o runner, src string) string {
 	tb.Helper()
 	if _, err := o.ExecContext(tb.Context(), src); err != nil {
 		return mattnText(tb, err)
+	}
+	return ""
+}
+
+// beyondRules reports whether s is an update or a delete of the profile of JSON with a condition between values,
+// an OR, or a LIKE, which no rule of the tests holds with a -> or ->>.
+func (p *pair) beyondRules(s stmt.Statement) bool {
+	if !p.json {
+		return false
+	}
+	var where []stmt.Condition
+	switch s := s.(type) {
+	case *stmt.Update:
+		where = s.Where
+	case *stmt.Delete:
+		where = s.Where
+	default:
+		return false
+	}
+	return filterChange(s) || slices.ContainsFunc(where, stmt.Condition.TestsValue)
+}
+
+// malformedArgument reports whether the outcomes got of s4ql and want of SQLite of the write src of the profile
+// of JSON differ only in runs that fail in s4ql for an argument that is the document of an operator and no JSON, and
+// change nothing in SQLite.
+func (p *pair) malformedArgument(src string, runs [][]any, got, want outcome, o runner) bool {
+	p.tb.Helper()
+	gots, wants := got.runs(), want.runs()
+	if !p.json || len(gots) != len(wants) || len(gots) != len(runs) {
+		return false
+	}
+	for i, r := range gots {
+		w := wants[i]
+		if r.next, w.next = nil, nil; r.full() == w.full() {
+			continue
+		}
+		if r.err != "1/1: malformed JSON" || w.failed != "" || w.affected != "0" || len(w.rows) > 0 {
+			return false
+		}
+		malformed := false
+		for _, at := range regexp.MustCompile(`\? ->`).FindAllStringIndex(src, -1) {
+			bad, _ := p.finds(o)("select 1 where not json_valid(?, 2)", []any{boundArgs(runs[i])[strings.Count(src[:at[0]], "?")]})
+			malformed = malformed || bad
+		}
+		if !malformed {
+			return false
+		}
+	}
+	return true
+}
+
+// compareBeyond is [pair.compare] for a change s of [pair.beyondRules]: SQLite gives the same outcome of each run, but
+// for one with an evaluation error, which changes nothing, does not run in SQLite, is none of a sound call, and is
+// one that [stmttest.RowFailure] takes.
+func (p *pair) compareBeyond(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
+	p.tb.Helper()
+	first := firstStatement(src)
+	if !slices.ContainsFunc(got.runs(), evaluated) {
+		p.y.compared()
+		want := p.poolAffected(s, p.runSQLite(o, c, s, first, runs))
+		if got = p.poolAffected(s, got); got.full() != want.full() && !atPrepare(c, got, want) && !p.malformedArgument(src, runs, got, want, o) {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs, got.full(), want.full())
+		}
+		return ""
+	}
+	for i, r := range got.runs() {
+		if r.call, r.next = "", nil; evaluated(r) {
+			if p.join.Sound && i == 0 {
+				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and no value of the sequence fails it", src, runs[i], r)
+			}
+			if p.tx != nil && p.tx.readOnly {
+				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v in a read-only transaction, which computes nothing for a write", src, runs[i], r)
+			}
+			e, ok := stmttest.EvaluationOf(r.err)
+			is.True(p.tb, ok, r.err)
+			if why := stmttest.RowFailure(s, boundArgs(runs[i]), e, p.finds(o)); why != "" {
+				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, which is %v", src, runs[i], r, why)
+			}
+			p.y.excused(excusedEvaluation)
+			continue
+		}
+		want := run(p.tb, o, callPrepareExec, first, runs[i:i+1], mattnText)
+		if returns(s) {
+			want = execByQuery(p.tb, o, callPrepareExec, first, runs[i:i+1])
+		}
+		if want.call, want.next = "", nil; r.full() != want.full() && !p.malformedArgument(src, runs[i:i+1], r, want, o) {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs[i], r.full(), want.full())
+		}
 	}
 	return ""
 }
