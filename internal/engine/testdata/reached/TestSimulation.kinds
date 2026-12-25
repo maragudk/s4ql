@@ -2602,3 +2602,27 @@
 #   windows: advice followed: number the groups, and compute with the number, around them
 #   windows: error over a merged body: s4ql: integer overflow
 #   windows: window function that fails: 1/1: integer overflow
+# Snapshots, of the profile snapshots: a third of what it reaches.
+212	snapshots: UNIQUE after the key
+93	snapshots: UNIQUE before the key
+31	snapshots: a commit whose snapshot two caches gave
+219	snapshots: a default that is a constant
+169	snapshots: a default that is computed
+146	snapshots: a foreign key after the columns
+154	snapshots: a foreign key on its column
+135	snapshots: a foreign key to its own table
+95	snapshots: a foreign key with cascade
+127	snapshots: a foreign key with no_action
+130	snapshots: a foreign key with set_null
+193	snapshots: a key in another order than its columns
+201	snapshots: a key of several columns
+193	snapshots: a row with NULL
+221	snapshots: a table
+102	snapshots: a table in several parts
+200	snapshots: a table without rows
+69	snapshots: a unique index
+142	snapshots: an added column of a table with rows
+194	snapshots: an index that is not unique
+180	snapshots: an index with DESC
+3	snapshots: crash, then a cache that a snapshot is loaded into
+138	snapshots: indexes in another order than their names
