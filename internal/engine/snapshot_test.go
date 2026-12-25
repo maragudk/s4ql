@@ -358,6 +358,7 @@ func (r *run) checkSnapshots(ctx context.Context, log []logCommit, commits int, 
 	}
 	at := log[commits-1].name
 	var first *takenSnapshot
+	two := false
 	for i, taken := range r.snaps.taken {
 		if taken.at != at {
 			continue
@@ -375,7 +376,8 @@ func (r *run) checkSnapshots(ctx context.Context, log []logCommit, commits int, 
 		if taken.name != first.name {
 			r.violate(ctx, "commit %v: %v and %v wrote other snapshots of it, %v and %v", commits, first.by, taken.by, first.name, taken.name)
 		}
-		if taken.by != first.by && i >= r.snaps.checked {
+		if taken.by != first.by && i >= r.snaps.checked && !two {
+			two = true
 			r.event("snapshots: a commit whose snapshot two caches gave")
 		}
 	}

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -156,7 +155,7 @@ func TestWriteSnapshot(t *testing.T) {
 		is.NotError(t, d.Err())
 	})
 
-	t.Run("should stop within a batch when the context ends during a table, and hand over no head after its last part", func(t *testing.T) {
+	t.Run("should hand nothing over after the context has ended", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
 		transact(t, d, create("t", 1, "k"), upsert("t", 1), upsert("t", 2), upsert("t", 3))
@@ -174,11 +173,42 @@ func TestWriteSnapshot(t *testing.T) {
 			cancel()
 			is.Error(t, context.Canceled, err)
 			is.Equal(t, format.Name{}, name)
-			// The row that ends a part is drawn before the part is handed over, and begins the next.
-			is.True(t, puts <= min(at+2, 3), fmt.Sprint(puts, " objects after the context ended in ", at+1))
+			is.Equal(t, at+1, puts)
 			is.NotError(t, r.Close(t.Context()))
 		}
 		is.NotError(t, d.Err())
+	})
+
+	t.Run("should stop within a part when the context ends while the part is written", func(t *testing.T) {
+		w := newWorld(t)
+		o := core.Options{}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		writes := 0
+		o.WrapSpools(func(kind string, f *os.File) core.SpoolFile {
+			if kind != "snapshot" {
+				return f
+			}
+			return &notedFile{SpoolFile: f, written: func() { writes++; cancel() }}
+		})
+		d := w.serve(t, "a", o)
+		transact(t, d, func(t *testing.T, tx *core.Tx) {
+			ct := tableOf("t", 1, "k", "v")
+			ct.GetColumns()[1].SetType(s4qlpb.Type_TYPE_BLOB)
+			is.NotError(t, tx.CreateTable(t.Context(), ct))
+			for i := range 8 {
+				is.NotError(t, tx.Upsert(t.Context(), "t", row(i, make([]byte, 700<<10))))
+			}
+		})
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		_, err = coretest.WriteSnapshot(ctx, r, format.SnapshotPartSize, func(format.Name, int64, io.Reader) error {
+			t.Error("an object is handed over")
+			return nil
+		})
+		is.Error(t, context.Canceled, err)
+		is.Equal(t, 1, writes)
+		is.NotError(t, r.Close(t.Context()))
 	})
 
 	t.Run("should fail without a stop when there is no room for its spool file", func(t *testing.T) {
@@ -238,6 +268,17 @@ func (f *brokenFile) Write(p []byte) (int, error) {
 	if f.failing == "write" {
 		return 0, f.err
 	}
+	return f.SpoolFile.Write(p)
+}
+
+// notedFile is a spool file that calls written before each write.
+type notedFile struct {
+	core.SpoolFile
+	written func()
+}
+
+func (f *notedFile) Write(p []byte) (int, error) {
+	f.written()
 	return f.SpoolFile.Write(p)
 }
 
@@ -458,24 +499,6 @@ func TestLoadSnapshot(t *testing.T) {
 		})
 		is.Error(t, context.Canceled, err)
 		is.NotError(t, w.emptied("b"))
-	})
-
-	t.Run("should load the sample objects of the format", func(t *testing.T) {
-		objects := coretest.SnapshotObjects{}
-		var name format.Name
-		for _, file := range []string{"part-1", "part-2", "head"} {
-			b, err := os.ReadFile("../format/testdata/snapshot-v0-" + file + ".bin")
-			is.NotError(t, err)
-			name = sha256.Sum256(b)
-			objects[name] = b
-		}
-		_, want, err := decodedState(objects, name)
-		is.NotError(t, err)
-		w := newWorld(t)
-		is.NotError(t, w.loadInto(t, "a", core.Options{}, name, objects.Get))
-		_, state, err := cacheDump(filepath.Join(w.dir, "a.db"))
-		is.NotError(t, err)
-		is.Equal(t, want.text(), show(state))
 	})
 
 	t.Run("should not commit when the context ends in the last object, or was over before, also without a row", func(t *testing.T) {

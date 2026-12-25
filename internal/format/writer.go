@@ -78,7 +78,8 @@ type batch struct {
 	buf []byte
 }
 
-// newBatch of the given field of a [s4qlpb.Change] or a [s4qlpb.SnapshotPart], for m, the message without its rows or keys.
+// newBatch of the given field of a [s4qlpb.Change] or a [s4qlpb.SnapshotPart], for m, the message
+// without its rows or keys.
 func newBatch(field protowire.Number, m proto.Message) (batch, error) {
 	buf, err := marshalOptions.MarshalAppend(make([]byte, headroom, headroom+256), m)
 	if err != nil {

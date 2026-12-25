@@ -1896,8 +1896,8 @@ func (r *commitReport) attrs(outcome string, attempts int, total slog.Attr, err 
 	return append(attrs, slog.String(attrOutcome, outcome), slog.Int(attrAttempts, attempts), total, errAttr(err))
 }
 
-// spoolReader reads the spool file of a commit object for an upload, and keeps the first error of
-// the file, so that a failure of the file is told from a failure of the upload.
+// spoolReader reads the spool file of an object, and keeps the first error of the file, so that a
+// failure of the file is told from a failure of what the bytes go to, such as an upload.
 type spoolReader struct {
 	s   *spool
 	err error

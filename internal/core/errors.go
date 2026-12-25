@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"syscall"
 
 	"maragu.dev/s4ql/internal/sqlite"
 )
@@ -276,6 +277,11 @@ func endedError(ctx context.Context) error {
 		return context.DeadlineExceeded
 	}
 	return err
+}
+
+// isDiskFull reports whether err, of an operation of a file, says that there is no room for it.
+func isDiskFull(err error) bool {
+	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
 }
 
 // isTooBig reports whether err is SQLite's SQLITE_TOOBIG, "string or blob too big".

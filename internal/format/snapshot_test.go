@@ -294,7 +294,7 @@ func TestSnapshotSamples(t *testing.T) {
 	s := exampleSnapshot()
 	s.GetTables()[0].SetRows(4)
 	s.GetTables()[0].SetParts(refs)
-	// The tables that children references are there too, so that a cache takes the sample.
+	// Every foreign key of children finds its table and its unique columns in the sample.
 	s.SetTables([]*s4qlpb.SnapshotTable{snapshotTable(unique(children(), 0, []uint32{1, 0}), nil), s.GetTables()[0], snapshotTable(createTable("n", []string{"id"}, []uint32{0}), nil), snapshotTable(createTable("users", []string{"email"}, []uint32{0}), nil)})
 	var head bytes.Buffer
 	_, err := format.WriteSnapshot(&head, s)

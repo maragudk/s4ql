@@ -8,7 +8,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"syscall"
 
 	"google.golang.org/protobuf/proto"
 
@@ -65,9 +64,8 @@ func LoadSnapshot(ctx context.Context, path string, options Options, name format
 // [ErrInvalid]. A part ends with the batch that takes it to partSize bytes.
 //
 // The bytes depend on the log up to the commit and on partSize alone, and on this version of s4ql: with
-// [format.SnapshotPartSize], every cache at one
-// commit gives the same names, whether an instance has written it, has replayed the log, or has started
-// from a snapshot.
+// [format.SnapshotPartSize], every cache at one commit gives the same names, whether an instance has written
+// it, has replayed the log, or has started from a snapshot.
 //
 // It holds one batch of rows in memory, or one row if that is larger, and the schema. A part is in a spool
 // file, since its name is the checksum of its bytes.
@@ -89,6 +87,10 @@ func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject)
 		cts = cts[:len(cts)-1]
 	}
 	for _, ct := range cts {
+		// A table without rows has no row at which the write looks.
+		if err := ctx.Err(); err != nil {
+			return format.Name{}, err
+		}
 		cis, err := r.Indexes(ctx, ct.GetTable())
 		if err != nil {
 			return format.Name{}, err
@@ -152,8 +154,8 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 	fail := func(err error) error {
 		switch {
 		case errors.Is(err, format.ErrMalformed):
-			return fmt.Errorf("%w: a row of the table %q: %w", ErrInvalid, table, err)
-		case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+			return fmt.Errorf("%w: a part of the table %q: %w", ErrInvalid, table, err)
+		case isDiskFull(err):
 			return fmt.Errorf("no room for the spool file of the snapshot: %w", err)
 		}
 		return d.spoolError(ctx, err)
@@ -169,6 +171,9 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 		}
 		if err := sp.rewind(); err != nil {
 			return fail(err)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		body := &spoolReader{s: sp}
 		if err := put(format.Name(ref.GetName()), sp.size, body); body.err != nil {
@@ -187,14 +192,14 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 		if err != nil {
 			return err
 		}
-		// The scan does not look at the context after its first row.
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		if change != nil {
 			row = change(row)
 		}
 		for taken := false; !taken; {
+			// The scan does not look at the context after its first row, and a part may have been handed over since.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if sp == nil {
 				if sp, err = d.newSpool("snapshot"); err != nil {
 					return fail(err)
