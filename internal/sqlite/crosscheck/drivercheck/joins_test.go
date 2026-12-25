@@ -477,8 +477,8 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 
 // textRows compares the rows of the run r of the call c of the select src, with the arguments args, which a model
 // has taken, with those that SQLite gives for the text on o, so that the model cannot drift from the text. Where
-// SQLite fails, by its own order of evaluation, they are those of the text with NULL for what fails. It gives what
-// differs, or "".
+// SQLite fails, by its own order of evaluation, they are those of the text with NULL for what fails, and nothing is
+// compared where a sum of its own still overflows. It gives what differs, or "".
 func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -487,7 +487,11 @@ func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) str
 		raised, err := stmttest.Raise(firstStatement(src), 0)
 		is.NotError(tb, err, src)
 		soft := raised.Text(stmttest.RaisedForm{Hard: []int{}})
-		want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
+		if want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args)); err != nil && err.Error() == "1/1: integer overflow" && strings.Contains(soft, "sum(") {
+			// SQLite computes a sum of a group or for a row that a later condition leaves out, or in another order.
+			p.joinReached(src)("text with a sum that overflows in SQLite alone")
+			return ""
+		}
 		is.NotError(tb, err, soft)
 	}
 	got := unsignedRows(joinTexts(tb, r.rows))
@@ -651,7 +655,11 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	}
 	want, err := p.joinQuery(o)(firstStatement(src), args)
 	if err != nil {
-		want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
+		if want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args)); err != nil && err.Error() == "1/1: integer overflow" && strings.Contains(soft, "sum(") {
+			// SQLite computes a sum of a group or for a row that a later condition leaves out, or in another order.
+			p.joinReached(src)("text with a sum that overflows in SQLite alone")
+			return ""
+		}
 		is.NotError(tb, err, soft)
 	}
 	return p.rowsOutcome(src, c, args, raw, r, o, "crossed: "+stmttest.CrossedForm(s)+": ran", want)

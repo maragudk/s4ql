@@ -783,13 +783,13 @@ The other profiles draw what their model holds, so where two features meet, few 
 
 - **A write with RETURNING** (`orderedDraw.returning`) has a WHERE with an OR, a LIKE, IN of a subquery, a correlated subquery, an expression, or a plain comparison, which holds for several rows and leaves some. An insert has its keys in no order. `OrderedForm` names the form, and each check requires each with several rows, forward and backward.
 - **A select that fails** (`orderedDraw.failing`) has an operator that fails for a row in the middle, with and without ORDER BY and LIMIT.
-- **A select of groups** (`orderedDraw.groups`) has a division by an aggregate, or a sum with one, that fails for one group of several. Where the groups are streamed, those before it come first; where an ORDER BY of an aggregate sorts them, the error comes alone (`GroupResult.Failures`).
+- **A select of groups** (`orderedDraw.groups`) has a division by an aggregate, or a sum with one, that fails for one group of several. Where the groups are streamed, those before it come first; where an ORDER BY of an aggregate sorts them, the error comes alone, and under a LIMIT only if the group is among the best so far when it arrives (`GroupResult.spoolResults`).
 - **A join or a correlated subquery** (`orderedDraw.typed`) shows REAL and BLOB columns, which `JoinModel` holds.
 - **`Call.Lookup`** names the index that a call needs, since a table that comes back in a transaction can lack it. `Call.Unserved` then takes the refusal that names that index, and no other.
 
 ### The whole message of a refusal
 
-A call that s4ql must refuse has the start of the message in `Call.Refusal`, or a part of its advice in `Call.Advice`. Either would let a wrong rest pass, so each check compares the whole message: `refusalForms` in `refusals.go` has the form of each refusal that a model gives by its start, and `advice.txt` that of each that a sequence draws. A message that has none of the forms fails the check, so a changed text needs its line there. `NameRefusal` gives the one refusal of a name that comes first, among those of all subqueries and of the statement around them, as the engine picks it.
+A call that s4ql must refuse has the start of the message in `Call.Refusal`, or a part of its advice in `Call.Advice`. Either would let a wrong rest pass, so each check compares the whole message: `refusalForms` in `refusals.go` has the form of each refusal that a model gives by its start, and `advice.txt` that of each that a sequence draws. A list of terms in it must parse as that of an ORDER BY. A message that has none of the forms fails the check, so a changed text needs its line there. `NameRefusal` gives the one refusal of a name that comes first, among those of all subqueries and of the statement around them, as the engine picks it.
 
 ### The judge of a text
 

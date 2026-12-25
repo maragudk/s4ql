@@ -121,8 +121,9 @@ type joinLoop struct {
 	guard []*joinCondition
 	// probes are the columns of the tables before it that supply the lookup's values.
 	probes []joinColumn
-	// index is what an index on the table needs to serve the join, as CREATE INDEX writes it, or "".
-	index string
+	// advice is the start of what the refusal of the join without a lookup says to do, or "" if any of the forms
+	// of it can come.
+	advice string
 }
 
 // joinColumn is the column at the position of the table at side in FROM.
@@ -561,9 +562,13 @@ func (m *JoinModel) lookupOf(inner int) error {
 	loop := &m.loops[inner-1]
 	var probes []probe
 	var terms []stmt.Condition
+	// behind is the advice on the first equality behind a left join that would find rows of its table in its ON.
+	behind := ""
 	columns, indexes := m.tables[inner].Columns, m.tables[inner].Indexes
 	for c := range m.each() {
-		if c.match != loop.Left || c.match && c.join != inner || c.last != inner {
+		// moved is set for a condition behind a left join, which finds no rows of its table.
+		moved := loop.Left && !c.match
+		if c.match != loop.Left && !moved || c.match && c.join != inner || c.last != inner {
 			continue
 		}
 		if c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) || m.ofLateral(c.Condition) {
@@ -590,17 +595,27 @@ func (m *JoinModel) lookupOf(inner int) error {
 			continue
 		}
 		column := columns[p.position]
+		if moved {
+			leads := KeyOf(columns)[0] == p.position || slices.ContainsFunc(indexes, func(ix TableIndex) bool { return ix.Columns[0].Position == p.position })
+			if p.op == stmt.OpEqual && leads && behind == "" {
+				behind = map[bool]string{true: "WHERE", false: "the ON of a later join"}[c.join == 0] + " does not find rows of the right table; "
+			}
+			continue
+		}
 		if p.op == stmt.OpIsNull && !takesNull(column) {
 			continue
 		}
-		if loop.index == "" && (p.op == stmt.OpEqual || p.op == stmt.OpIsNull) {
-			loop.index = loop.Table.Value + "(" + column.Name + ")"
+		if loop.advice == "" && (p.op == stmt.OpEqual || p.op == stmt.OpIsNull) {
+			loop.advice = "create an index on " + loop.Table.Value + "(" + column.Name + ")"
 		}
 		term := stmt.Condition{Column: stmt.Name{Raw: Quote(column.Name), Value: column.Name}, Operator: p.op}
 		if p.op != stmt.OpIsNull && p.op != stmt.OpIsNotNull {
 			term.Value = LiteralTerm(placeholder(column))
 		}
 		terms, probes = append(terms, term), append(probes, p)
+	}
+	if behind != "" {
+		loop.advice = behind
 	}
 	var ok bool
 	if loop.access, ok = ChosenAccess(columns, indexes, &stmt.Select{Where: terms}, nil); !ok {
@@ -1751,11 +1766,7 @@ func (m *JoinModel) Refusal() string {
 	}
 	for _, l := range m.loops {
 		if len(l.access.Pins) == 0 {
-			start := map[bool]string{true: "left "}[l.Left] + refusedLookup + l.Table.Value + "; "
-			if l.index != "" {
-				start += "create an index on " + l.index
-			}
-			return start
+			return map[bool]string{true: "left "}[l.Left] + refusedLookup + l.Table.Value + "; " + l.advice
 		}
 	}
 	return ""

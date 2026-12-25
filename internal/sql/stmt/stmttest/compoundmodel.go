@@ -492,7 +492,8 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the compound select after the rows %v", got.Rows), nil
 		}
-		count("refused by the rules: " + strings.TrimSuffix(m.refusals[at], "; "))
+		kind, _, _ := strings.Cut(m.refusals[at], "; ")
+		count("refused by the rules: " + kind)
 		return "", nil
 	}
 	outcomes := a.outcomes
