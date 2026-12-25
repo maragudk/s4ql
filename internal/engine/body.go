@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"iter"
@@ -672,50 +673,64 @@ func (l *level) expanded(bugs nameBugs) *stmt.Select {
 	return &s
 }
 
-// plainBody reports whether the select s, of a body, gives a row for each row that it reads, or is a compound,
-// so that the clauses of a select around it can stand in it.
+// plainBody reports whether the select s, of a body, has a FROM, and no aggregate, GROUP BY, HAVING, DISTINCT,
+// LIMIT, or window function. A UNION ALL is one too.
 func plainBody(s *stmt.Select) bool {
 	return s.HasTable() && !s.HasAggregate() && s.GroupBy == nil && s.Having == nil && !s.Distinct && !s.Limited() && !s.HasWindow()
 }
 
 // oneExtremum gives a refusal where SQLite can take the zeros of a group from another row than s4ql. The group
 // shows them by its keys, those of the aggregate agg, of the row of the last call of min or max that is no
-// earlier one. Where SQLite writes a body into the query, it compares the calls by the texts of the values of
-// the body, of which two can be one, and takes no two copies of a subquery for one. s4ql compares them by the
-// names of the columns. It also gives one where two computed values of the body are one, of which SQLite shows
-// each key by another rule.
+// earlier one, and shows a computed key of the first row in its last place. Where SQLite writes a body into the
+// query, it compares the calls and the keys by the texts of the values of the body, of which two can be one, and
+// takes no two copies of a subquery for one. s4ql compares them by the names of the columns. A window function
+// changes where SQLite computes the keys.
 func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *groupInputs) error {
 	if l == nil || l.query.Body == nil || l.compound() || agg.Extremum == 0 {
 		return nil
 	}
 	of := columnPositions(t)
 	w := newWritten()
+	// signed is the first key that can show two zeros, and computed whether one of them is no column of a table.
 	signed := -1
-	seen := map[string]bool{}
+	var computed, refused bool
+	var texts []string
 	for i, e := range agg.GroupBy {
+		text := w.text(l, e)
+		refused = refused || text == "" && len(agg.GroupBy) > 1 || slices.Contains(texts, text)
+		texts = append(texts, text)
 		if e.Kind == stmt.ExprColumn && t.GetColumns()[of[e.Column.Fold()]].GetType() != s4qlpb.Type_TYPE_REAL ||
 			e.Kind != stmt.ExprColumn && inputs.bound[i].Type() != expr.TypeReal {
 			continue
 		}
-		if e.Kind == stmt.ExprAdd {
+		_, value := w.value(l, e)
+		if value.Kind == stmt.ExprAdd {
 			// The sum of 0.0 and either zero is 0.0.
-			if f, ok := e.Operands[1].Value.(stmt.Real); ok && f == 0 && !math.Signbit(float64(f)) {
+			if f, ok := value.Operands[1].Value.(stmt.Real); ok && f == 0 && !math.Signbit(float64(f)) {
 				continue
 			}
+		}
+		if value.Kind == stmt.ExprValue || value.Kind == stmt.ExprParameter {
+			continue
 		}
 		if signed < 0 {
 			signed = i
 		}
-		if w.computed(l, e) {
-			text := w.text(l, e)
-			if seen[text] || text == "" {
-				return &stmt.NotSupportedError{Offset: agg.GroupOffsets[i],
-					What: "MIN or MAX beside two real keys of GROUP BY with one value of a subquery; group by one of them"}
-			}
-			seen[text] = true
+		if value.Kind != stmt.ExprColumn {
+			computed = true
+			refused = refused || text != "" && w.hasSubquery(l, e)
 		}
 	}
 	if signed < 0 {
+		return nil
+	}
+	refusal := &stmt.NotSupportedError{Offset: agg.GroupOffsets[signed],
+		What: "real key of GROUP BY beside MIN or MAX over a CTE or a subquery in FROM, of which SQLite can show the zero of another row; write + 0.0 after the key in every place, which makes -0.0 a 0.0"}
+	if computed && (refused || l.query.Select.HasWindow()) {
+		return refusal
+	}
+	if body := l.in[0]; body.compound() || !plainBody(body.query.Select) {
+		// SQLite, too, compares the calls by the columns of a body that it keeps apart.
 		return nil
 	}
 	s := l.expanded(nameBugs{})
@@ -738,7 +753,7 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *group
 	}
 	// first is the last call whose value no earlier one has, and taken the one that s4ql takes for the last.
 	var first, taken int
-	texts := make([]string, len(calls))
+	texts = make([]string, len(calls))
 	before := map[string]bool{}
 	var unknown bool
 	for i, c := range calls {
@@ -756,8 +771,7 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *group
 		unknown = unknown || texts[i] != texts[first] && (i <= taken || w.hasSubquery(l, calls[i]))
 	}
 	if unknown {
-		return &stmt.NotSupportedError{Offset: agg.GroupOffsets[signed],
-			What: "real key of GROUP BY beside MIN or MAX of columns of a subquery that can be one value; write + 0.0 after the key in every place, which makes -0.0 a 0.0"}
+		return refusal
 	}
 	return nil
 }
@@ -779,7 +793,8 @@ func (l *level) computedKeys(agg *Aggregate) map[int]bool {
 }
 
 // written looks at expressions with the values of the bodies in place of the columns, where SQLite can write the
-// body into a query that aggregates.
+// body into a query that aggregates. It never does so with a compound, also with one whose arms a level reads
+// after [mergeLevels].
 type written struct {
 	// selects are the expanded selects of the levels, positions those of their columns, and numbers tell the
 	// levels apart.
@@ -803,7 +818,7 @@ func (w *written) position(l *level, n stmt.Name) int {
 
 // value of the expression e of the level l: that of a body where e is a column of it, with the level of the body.
 func (w *written) value(l *level, e stmt.Expression) (*level, stmt.Expression) {
-	for e.Kind == stmt.ExprColumn && l.in != nil && !l.compound() && !l.in[0].compound() && plainBody(l.in[0].query.Select) {
+	for e.Kind == stmt.ExprColumn && len(l.in) == 1 && !l.in[0].compound() && plainBody(l.in[0].query.Select) {
 		at := w.position(l, e.Column)
 		l = l.in[0]
 		if w.selects[l] == nil {
@@ -830,7 +845,7 @@ func (w *written) computed(l *level, e stmt.Expression) bool {
 }
 
 // text is one for two expressions, e of the level l and another, that are the same but for the text of a literal,
-// and for two copies of a subquery. It is empty for an expression of more than 1,000 parts.
+// and for two copies of a subquery. It is empty for an expression of more than 1,000 parts or 64 KiB.
 func (w *written) text(l *level, e stmt.Expression) string {
 	var b strings.Builder
 	left := 1000
@@ -840,6 +855,10 @@ func (w *written) text(l *level, e stmt.Expression) string {
 			return
 		}
 		l, e = w.value(l, e)
+		if n := len(fmt.Sprint(e.Value)); b.Len()+n > 1<<16 {
+			left = -1
+			return
+		}
 		if e.Kind == stmt.ExprColumn {
 			at := w.position(l, e.Column)
 			fmt.Fprintf(&b, "column %v.%v", w.numbers[l], at)
@@ -850,7 +869,7 @@ func (w *written) text(l *level, e stmt.Expression) string {
 			w.position(l, stmt.Name{})
 			of = w.numbers[l]
 		}
-		fmt.Fprintf(&b, "%v %v %v %v %v %v.%v ", e.Kind, int(e.Function), e.Aggregate, e.Operator, e.Parameter, of, e.Subquery)
+		fmt.Fprintf(&b, "%v %v %v %v %v %v.%v ", int(e.Kind), int(e.Function), e.Aggregate, e.Operator, e.Parameter, of, e.Subquery)
 		if f, ok := e.Value.(stmt.Real); ok {
 			fmt.Fprintf(&b, "real %x", math.Float64bits(float64(f)))
 		} else {
@@ -867,7 +886,8 @@ func (w *written) text(l *level, e stmt.Expression) string {
 	if left < 0 {
 		return ""
 	}
-	return b.String()
+	sum := sha256.Sum256([]byte(b.String()))
+	return string(sum[:])
 }
 
 // hasSubquery reports whether a value in the expression e of the level l is a subquery or has one, for an e that
