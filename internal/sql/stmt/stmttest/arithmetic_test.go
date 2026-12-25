@@ -59,8 +59,8 @@ func TestArithmeticRefusals(t *testing.T) {
 		{"select * from t where k + 0 = 1 order by k desc limit ?", []any{"x"}, false, []string{"s4ql: not supported: argument 1, which is text, for LIMIT, which takes an integer from 0"}},
 		// A LIMIT whose ORDER BY can tie, beside the refusal of its argument, which the engine gives first.
 		{"select * from t where k + 0 = 1 limit ?", []any{"x"}, false, []string{"s4ql: not supported: argument 1, which is text, for LIMIT, which takes an integer from 0",
-			"s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 38)"}},
-		{"select * from t where k = (select k from u where k + 1 = 2 order by r limit 1)", nil, false, []string{"s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of u to the ORDER BY, such as its primary key k (at offset 76)"}},
+			"s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the primary key of t: k (at offset 38)"}},
+		{"select * from t where k = (select k from u where k + 1 = 2 order by r limit 1)", nil, false, []string{"s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of u to the ORDER BY: k (at offset 76)"}},
 		{"select * from t where k = (select k from u where x + 1 = 2)", nil, false, []string{"s4ql: not supported: correlated subquery (at offset 49)"}},
 		{"select * from t where k = -s", nil, false, []string{"s4ql: not supported: column of type TEXT in arithmetic (at offset 27)"}},
 		{"select * from t where r = s + 1", nil, false, []string{"s4ql: not supported: column of type TEXT in arithmetic (at offset 26)"}},

@@ -422,7 +422,7 @@ func (d *refusedDraw) selects(s *Refused) {
 	if d.both && d.using && !total && d.r.IntN(2) == 0 {
 		list = append(list, "k")
 	}
-	src := "select " + strings.Join(list, ", ") + from
+	src := "select " + strings.Join(list, d.pick(", ", ", ", ",", " , ")) + from
 	if d.r.IntN(5) > 0 {
 		c := d.condition(2)
 		if where != "" {

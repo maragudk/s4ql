@@ -1633,6 +1633,19 @@ The rule for the name, in this order:
 
 A test checks that every name the pass gives in any test is in these tables.
 
+### What to write instead
+
+The name is followed by what to write instead, in one or both of two parts:
+
+- **Advice in words**, after `; `. It is part of the name where it depends on the statement, as the tables below have it. Otherwise `Refusals`, in `refusals.go`, holds it: the list has an entry for every form that the pass, the engine, or the driver refuses, with the clause, the advice, an example, and what to write for the example. An entry whose form has no rewrite as one statement says so, and what to do in its place. `NotSupported` builds every refusal without an offset, so that it has its advice too.
+- **The statement to write**, as `Rewrite`, after `; write this statement, which gives the same rows`, on a line of its own. `respell` derives it from the text alone, for a statement of up to 20,000 bytes: it writes every form that it has a rule for at once, and not only the one that the name says. The message says before the statement what must hold for it, the order of its arguments where that is another one, and, if the rewrite is refused too, for what. A name can have several rules, and a statement for which a rule could change a value gets no rewrite: an operand that calls `randomblob` and would be computed twice, or a name that could stand for something else after the change.
+
+The refusals of the types and of the plan are the engine's, which knows the tables, so their messages have no statement and name the columns.
+
+`refusaltest.Scan` reads the source for every text that a refusal is built from, and a test fails for one without an entry, for an entry without advice whose messages have none of their own, and for an entry that nothing gives. The engine's `TestEngine_refusals` follows the messages of generated statements, `TestEngine_refusalExamples` those of the examples, and `docs/dialect.md` lists the entries.
+
+`Plain` gives a message without the advice of its entry and without the statement, and `KindOf` the name of its entry. The tests that compare the names use the first, and the event of a statement both.
+
 ### What a refusal in VALUES adds
 
 A refusal of a value in VALUES whose name does not say what to write instead gets one of these after its name. `insert into t values (7 % 4)` gives `binary operator; compute the value in the application and pass it as a ?`. `insteadInValues` picks it.
@@ -1649,7 +1662,7 @@ A refusal of a value in VALUES whose name does not say what to write instead get
 | `; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?` | `subquery`. |
 | `; run it as the result column of a SELECT of its own, in the same transaction, and pass the value as a ?` | `EXISTS`. |
 
-Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name`, `empty name`, `schema name`, and `column with the name of a table`, since SQLite finds no column in VALUES, whatever its name, nor after `infinite real number`, since s4ql stores no infinity, an argument neither.
+It adds nothing to `name in brackets`, `name in backticks`, `single-quoted name`, `empty name`, `schema name`, and `column with the name of a table`, since SQLite finds no column in VALUES, whatever its name, nor to `infinite real number`, since s4ql stores no infinity, an argument neither.
 
 ### Names of the checks
 

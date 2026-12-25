@@ -54,6 +54,48 @@ Since 2026-12-22 the statement pass gives neither `value compared with a value` 
 
 ## Rewrites in the messages
 
-**Agreed** with Markus on 2026-12-22, built only for the forms of `insert`, `values` as a statement, and `with`, whose messages name their rewrites since 2026-12-23 ([writing.md](writing.md#refusals-that-name-a-rewrite)).
+Built on 2026-12-25, as agreed with Markus on 2026-12-22. No refused form runs that did not run before.
 
-- Every refusal that has a rewrite names it, and a test follows each piece of advice. [The study of the refusals](../research/refusals-2026-12-22.md) found that of 444 refused forms, 274 name no rewrite although one exists, and 7 name advice that fails or changes the answer.
+### Decisions
+
+- **One list, `stmt.Refusals`, has an entry for every form that is refused,** by the statement pass, the engine, and the driver: the clause, the advice in words, an example, and what to write for the example. An entry whose form has no rewrite as one statement says "no rewrite as one statement is known to give these rows", and what to do in its place. Tests read the source for every text that builds a refusal and fail for one without an entry or advice, and for an entry that nothing gives.
+- **The message ends with the whole statement to write** where the text alone gives it (`respell`). It writes all the forms that it has rules for at once, so that a statement with several refused forms takes one step and not several.
+- **No statement rather than a doubtful one.** A text over 20,000 bytes, an operand that calls `randomblob` and would be computed twice, a name that could stand for something else after the change, and an insert of several rows with `or replace` get advice in words.
+- **What must hold stands before the statement,** where only the tables or the arguments can say it: the four conditions are the constants `ifNoTrue`, `ifNoFail`, `ifNumber`, and `ifRowOnly`. The order of the arguments is there where it changes.
+- **`<primary key>` is a mark that is no SQL.** `insert or replace` needs the key of the table, which the pass does not know, so the statement cannot run before somebody puts the key in.
+- **"It is refused in turn for"** another form is in the message where the pass knows that the statement does not run either. What the engine refuses, such as a `limit` that can tie or a type, comes when the statement runs.
+- **The advice for a `limit` names the primary key alone.** It said "a unique key, such as its primary key", and the columns of a unique constraint do not count ([limit-order.md](limit-order.md)).
+- **Telemetry:** the event and the span of a refused statement have `statement.refused`, the name of the entry, and `statement.refused.rewrite`, whether the message held a statement.
+- **[docs/dialect.md](../dialect.md)** lists what runs and every entry, for an agent that writes queries. `TestDocument` compares its lists with `stmt.Refusals`, and `TestEngine_dialect` runs its statements.
+
+### What the statements of real applications get
+
+The 657 refused runtime statements of [the study](../research/gaps-2026-12-25.md), measured again with its program. The study's own rewriter made 496 of them run, and 161 were left. Before this step, 299 of the 496 had a message without advice.
+
+| The first message has | Of the 496 | Of the 161 |
+| --- | ---: | ---: |
+| a statement, which runs as it stands | 361 | 17 |
+| a statement, which is refused for another form | 21 | 29 |
+| advice in words alone | 114 | 115 |
+| no advice | 0 | 0 |
+
+- **Of the 361, 97 end in an error of SQLite's,** such as `NOT NULL constraint failed`, because the program passes NULL for each argument. The study counted those as running.
+- **The 114 are forms that the text cannot decide:** about 100 are a `limit` without an `order by`, or under one that can tie, and the rest are `json_each` in an `in` (11), `strftime` compared with an integer (9), and a value in `order by` (4). The study's rewriter runs them all by doing what the words say.
+- **The 144 of the 161 that do not run** say what to do in several statements or in the application. The largest groups are JSON and functions that s4ql does not have (32), `insert ... select` (15), a `with` before a write (14), and scalar subqueries (12).
+- **Every other refusal of the study has advice too:** pragmas, migrations, seeds, introspection, transactions, tables, indexes, views, and triggers.
+
+### Known differences from SQLite
+
+Each is what the message says before the statement, so a reader who checks it gets SQLite's rows:
+
+- **`insert or ignore into t values (1, null)`, where the column is `not null`:** SQLite leaves the row out. The statement with `on conflict do nothing` gives `NOT NULL constraint failed`.
+- **`insert or replace into t (k, u) values (1, 'a')`, where another row has `u = 'a'` under a unique constraint:** SQLite deletes that row too. The upsert gives `UNIQUE constraint failed`.
+- **`insert or replace into t (k, n) values (1, null)`, where `n` is `not null default 0`:** SQLite stores 0. The upsert fails.
+- **`select k from t where ?` with the text `'1'`:** SQLite takes the text for a number. s4ql refuses the text beside the number of `? <> 0`.
+- **`select k from t where a = true`, where the table has a column `true`:** SQLite reads the column. The statement has 1.
+
+### Open
+
+- **Forms that are only another spelling,** counted in the study's 657 statements, in case one of them is to run after all: named parameters 137, `is` with a value 40, `insert or replace` and `replace` 41, names in backticks 36, `true` and `false` 25, `using` 19, `insert or ignore` 10, qualified names in a write 9, `indexed by` 8, an expression in `order by` 6, a unary `+` 5, `collate nocase` 5, numbered parameters 5, `between` 4, `offset` 3, comma joins 3, and parentheses 3.
+- **The rewrite of `offset` reads and numbers every row before the page,** as SQLite reads them. Paging by key, which the advice in words has, does not.
+- **The conditions could be checked by the engine,** which knows the tables and the arguments, and the message could then leave out those that hold and name the primary key. The message would come from the engine and not from the pass.

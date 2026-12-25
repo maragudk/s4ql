@@ -163,14 +163,14 @@ var Refusals = []Refusal{
 	{Name: "column name", Clause: ClauseTables, Advice: "write the bare name of a column"},
 	{Name: "column list", Clause: ClauseWrites, Advice: "write the names of the columns in parentheses, with commas between them"},
 	{Name: "DROP", Clause: ClauseTables, Advice: "write DROP TABLE name or DROP INDEX name"},
-	{Name: "RETURNING clause", Clause: ClauseWrites, Advice: "read the rows with a SELECT in the same transaction"},
+	{Name: "RETURNING clause", Clause: ClauseWrites, Advice: "write RETURNING with columns, *, and expressions of the table"},
 	{Name: "row of VALUES", Clause: ClauseWrites, Advice: "write the values of each row in parentheses, with commas between the rows"},
 	{Name: "assignment", Clause: ClauseWrites, Advice: "write column = value for each column"},
 
 	// Writes.
 	{Name: "INSERT OR IGNORE", Clause: ClauseWrites, Example: "insert or ignore into tags (id, post_id, tag) values (1, 9, 'x')"},
-	{Name: "INSERT OR REPLACE", Clause: ClauseWrites, Example: "insert or replace into tags (id, post_id, tag) values (1, 9, 'x')"},
-	{Name: "REPLACE", Clause: ClauseWrites, Example: "replace into tags (id, post_id, tag) values (1, 9, 'x')"},
+	{Name: "INSERT OR REPLACE", Clause: ClauseWrites, Example: "insert or replace into tags (id, post_id, tag) values (1, 9, 'x')", Write: []string{"insert into tags (id, post_id, tag) values (1, 9, 'x') on conflict (id) do update set post_id = excluded.post_id, tag = excluded.tag"}},
+	{Name: "REPLACE", Clause: ClauseWrites, Example: "replace into tags (id, post_id, tag) values (1, 9, 'x')", Write: []string{"insert into tags (id, post_id, tag) values (1, 9, 'x') on conflict (id) do update set post_id = excluded.post_id, tag = excluded.tag"}},
 	{Name: "INSERT OR …", Clause: ClauseWrites, Example: "insert or abort into tags (id, post_id, tag) values (9, 9, 'x')", Write: []string{"insert into tags (id, post_id, tag) values (9, 9, 'x')"}},
 	{Name: "REPLACE with ON CONFLICT", Clause: ClauseWrites},
 	{Name: "INSERT with SELECT", Clause: ClauseWrites, Example: "insert into tags (id, post_id, tag) select id + 100, id, title from posts where views > 5", Write: []string{"select id + 100 as n, id, title from posts where views > 5", "insert into tags (id, post_id, tag) values (101, 1, 'One'), (103, 3, 'Three')"}},
@@ -304,11 +304,11 @@ var Refusals = []Refusal{
 	{Name: "IS", Clause: ClauseWhere, Advice: "write CASE WHEN a IS NULL THEN 1 ELSE 0 END in its place", Example: "update users set active = email is null where id = 'u1'"},
 	{Name: "subquery in an IN list", Clause: ClauseSubqueries, Advice: runFirst, Example: "select id from users where id in ((select user_id from posts where id = 1), 'u2')", Write: []string{"select user_id from posts where id = 1", "select id from users where id in ('u1', 'u2')"}},
 	{Name: "subquery beside LIKE", Clause: ClauseSubqueries},
-	{Name: "HAVING other than a condition", Clause: ClauseGroup, Advice: "compare the value with 0, as in count(*) <> 0", Example: "select user_id from posts group by user_id having count(*)"},
+	{Name: "HAVING other than a condition", Clause: ClauseGroup, Advice: "compare the value with 0, as in count(*) <> 0, or run an EXISTS in a statement of its own first, in the same transaction, and leave it out or run no statement by its value", Example: "select user_id from posts group by user_id having count(*)"},
 	{Name: "HAVING clause", Clause: ClauseGroup, Advice: "write HAVING after GROUP BY, or test an aggregate of the whole table in the application", Example: "select 1 having 1 = 1"},
 
 	// Subqueries.
-	{Name: "column with the name of a table", Clause: ClauseSubqueries, Advice: "write its name alone", Example: "select main.posts.id from posts"},
+	{Name: "column with the name of a table", Clause: ClauseSubqueries, Advice: "leave the name of the schema out; in a subquery that names a column of the statement around it, leave that condition out and compare with IN, as in id IN (SELECT user_id FROM posts), or run the subquery for each row", Example: "select main.posts.id from posts"},
 	{Name: "correlated subquery", Clause: ClauseSubqueries, Advice: noneKnown + "read the rows of the outer table, and then the subquery for each of them, or for all of them at once with IN, in statements of one transaction", Example: "select id from users where exists (select views from posts where user_id = email)", Write: []string{"select id, email from users", "select user_id from posts where user_id in ('ann@x', 'bob@x')"}},
 	{Name: "correlated subquery in …", Clause: ClauseSubqueries},
 	{Name: "subquery", Clause: ClauseSubqueries, Advice: runFirst + ", or, for a value for each row, read the values with IN or a GROUP BY and put them beside the rows in the application", Example: "select id, (select count(*) from posts) as n from users", Write: []string{"select count(*) from posts", "select id, 4 as n from users"}},
@@ -405,7 +405,7 @@ var Refusals = []Refusal{
 	{Name: "frame bound", Clause: ClauseWindows, Advice: "leave the frame out"},
 
 	// Expressions and functions.
-	{Name: "binary operator", Clause: ClauseExpressions, Advice: "write a - a / b * b for a % b of integers, compute &, |, <<, >>, ->, and ->> in the application, and write CASE WHEN a = b THEN 1 WHEN a <> b THEN 0 END for a comparison in SET and VALUES", Example: "select id from posts where id % 2 = 0", Write: []string{"select id from posts where id - id / 2 * 2 = 0"}},
+	{Name: "binary operator", Clause: ClauseExpressions, Advice: "write CASE WHEN a = b THEN 1 WHEN a <> b THEN 0 END for a comparison as a value, and a - a / b * b for a % b of integers, and compute &, |, <<, >>, ->, and ->> in the application", Example: "select id from posts where id % 2 = 0", Write: []string{"select id from posts where id - id / 2 * 2 = 0"}},
 	{Name: "~ operator", Clause: ClauseExpressions, Advice: "write -v - 1 for ~v", Example: "select ~views as v from posts", Write: []string{"select -views - 1 as v from posts"}},
 	{Name: "+ sign", Clause: ClauseExpressions, Advice: "leave it out; the value is the same", Example: "select id from posts where +views = 10"},
 	{Name: "second sign", Clause: ClauseExpressions, Advice: "leave both out", Example: "select id from posts where views = - -10", Write: []string{"select id from posts where views = 10"}},

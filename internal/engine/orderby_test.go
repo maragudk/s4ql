@@ -448,8 +448,8 @@ func TestEngine_orderBy(t *testing.T) {
 			is.Equal(t, "", o.run(t, src).err, src)
 		}
 		const (
-			unordered = "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset %v)"
-			ties      = "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key k (at offset %v)"
+			unordered = "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the primary key of t: k (at offset %v)"
+			ties      = "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of t to the ORDER BY: k (at offset %v)"
 		)
 		for _, test := range []struct {
 			src  string

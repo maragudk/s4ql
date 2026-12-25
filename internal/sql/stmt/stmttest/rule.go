@@ -2283,12 +2283,12 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 	}
 	named := strings.Join(key, ", ")
 	if q.OrderBy == nil {
-		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the primary key of %v: %v (at offset %v)", name, named, q.Limit.Span.Start)
 	}
 	if len(missing) < len(key) {
 		return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v (at offset %v)", strings.Join(missing, ", "), named, name, q.Limit.Span.Start)
 	}
-	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of %v to the ORDER BY: %v (at offset %v)", name, named, q.Limit.Span.Start)
 }
 
 // nameInAdvice is the name as advice writes it: in double quotes if a statement needs them, and for true

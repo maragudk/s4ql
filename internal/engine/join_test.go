@@ -2140,7 +2140,7 @@ func TestJoinChainRefusals(t *testing.T) {
 		for list, key := range map[string]string{`"a-b"`: `"a-b"`, `"p q".x`: `"p q"."a-b"`} {
 			src := "select " + list + ` from "p q"`
 			got := d.i.query(src + " limit 1")
-			is.True(t, strings.Contains(got.message, "such as its primary key "+key+" (at"), got.message)
+			is.True(t, strings.Contains(got.message, ": "+key+" (at"), got.message)
 			is.Equal(t, "", d.i.query(src+" order by "+key+" limit 1").err)
 		}
 	})

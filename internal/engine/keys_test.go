@@ -677,8 +677,8 @@ func TestEngine_telemetryWithKeyOfSeveralColumns(t *testing.T) {
 func TestEngine_limitWithKeyOfSeveralColumns(t *testing.T) {
 	t.Run("should refuse a LIMIT that a column of the key does not order, and run it with the columns that the message names", func(t *testing.T) {
 		d := newDuo(t, 0, `create table t ("order" int, a int, v int, primary key (a, "order")) strict, without rowid`, "insert into t values (1, 1, 1), (2, 1, 1), (1, 2, 1)")
-		const without = "LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key a, \"order\""
-		const ties = "LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key a, \"order\""
+		const without = "LIMIT without ORDER BY; add an ORDER BY that holds the primary key of t: a, \"order\""
+		const ties = "LIMIT under an ORDER BY that can tie; add the primary key of t to the ORDER BY: a, \"order\""
 		d.refused(without, "2", "select * from t limit 2", `select * from t order by a, "order" limit 2`)
 		const lacks = "LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key a, \"order\" of t"
 		d.refused(ties, "2", "select * from t order by v limit 2", `select * from t order by v, a, "order" limit 2`)

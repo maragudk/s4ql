@@ -2942,8 +2942,8 @@ func TestOrderBy(t *testing.T) {
 		db := w.serve(t, "a")
 		exec(t, db, orderTable...)
 		const (
-			unordered = "LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of o, such as its primary key k (at offset %v)"
-			ties      = "LIMIT under an ORDER BY that can tie; add the columns of a unique key of o to the ORDER BY, such as its primary key k (at offset %v)"
+			unordered = "LIMIT without ORDER BY; add an ORDER BY that holds the primary key of o: k (at offset %v)"
+			ties      = "LIMIT under an ORDER BY that can tie; add the primary key of o to the ORDER BY: k (at offset %v)"
 		)
 		for _, c := range []struct {
 			src  string
