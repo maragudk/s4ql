@@ -320,3 +320,49 @@ Nothing beyond the counts.
 ### Future work
 
 `S4QL_RECOUNT=1 go test -count=1 -run '^TestSimulation$' -timeout 120m ./internal/engine/` on the merged code.
+
+## Step 6: The fourth review and CI
+
+**Author:** unique-order builder
+
+### Prompt Context
+
+**Verbatim prompt:** none; the brief asks for the panel again when engine code changed after it.
+
+**Interpretation:** Claude on Opus and codex read the merged commit 3ccdfda5.
+
+**Inferred intent:** The merge could have broken what the reviews before it had found right.
+
+### What I did
+
+Neither found an accepted order that can tie. The Claude reviewer ran 15,500 statements of its own, 7,773 of them accepted, and dropped each index for each accepted one: no difference from SQLite and no wrong event. Fixed: five passages in the documents that still named the primary key alone, and a comment whose lines had lost their breaks. The README now says that a statement that fails can have `statement.order.unique` too (codex).
+
+Not changed: a comma in the name of an index is ambiguous in the event; `orderNeeds` of the model gives no index for a subquery that orders by the alias of a constant, which would report a right event and hide none; the model of `distinct` leaves the event of a statement with a scalar subquery out; and the advice for a join lists the whole key, also the columns that the order has, as before.
+
+### Why
+
+The passages would have given the next reader the old rule.
+
+### What worked
+
+A search of the reviewer's own, on a copy of the repository, that shares nothing with the models of the branch.
+
+### What didn't work
+
+Nothing failed in this step.
+
+### What I learned
+
+The old rule stood in more places than a search for `LIMIT` finds. "primary key" finds them.
+
+### What was tricky
+
+Nothing.
+
+### What warrants review
+
+The open item in `/docs/todo/subqueries.md`: no profile draws a correlated subquery that needs a unique set.
+
+### Future work
+
+That item.

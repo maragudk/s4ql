@@ -24,15 +24,14 @@ import (
 // columns of the key must follow it. The indexes are those of the transaction of the statement, so the
 // statement is refused once a unique index that it needs is dropped.
 // A condition that pins the key to one row does not make an order total, and neither does LIMIT 0.
-// A term of an ORDER BY is a column or the
-// alias of a result column: the alias of a plain column counts as that column, and the alias of an
-// expression counts as no column, so an expression never makes an order total.
+// A term of an ORDER BY is a column or the alias of a result column: the alias of a plain column counts as
+// that column, and the alias of an expression counts as no column, so an expression never makes an order total.
 //
 // [build.keysOf] finds the keys, and [rowKeys.apart] is the rule, which every order that has to be total asks:
 // that of a LIMIT, of a select, a subquery, or a body, and that of the window of a row_number.
-// [build.total] applies the rule for groups and [build.totalOrder] for ordinary rows. The build checks it once SQLite would have given every
-// error of the statement that comes before its rows, and after s4ql's other refusals of the
-// statement: the types of its values and the argument of its LIMIT; see [build.ordered] and
+// [build.total] applies the rule for groups and [build.totalOrder] for ordinary rows. The build checks it once
+// SQLite would have given every error of the statement that comes before its rows, and after s4ql's other
+// refusals of the statement: the types of its values and the argument of its LIMIT; see [build.ordered] and
 // [build.change]. The subqueries come first, in the order of the text, and then the select.
 
 // rowKeys are what tells the rows of a scan apart: the keys of each of its tables. A row of a join is that of
