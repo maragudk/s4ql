@@ -229,3 +229,49 @@ Only the holder of the lease can write a snapshot, by the rule of every read. Th
 ### Future work
 
 An instance that opens from a snapshot by itself, in place of the test that loads one for it.
+
+## Step 5: The review, and what it found
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief in step 1.
+**Interpretation:** One Claude reviewer on Opus and one codex reviewer over the branch, each fix with a test that fails first, and the panel again on the code that changed.
+**Inferred intent:** A reader who did not write it looks for what the generated checks cannot reach.
+
+### What I did
+
+Ran the panel on `1c99c263`, fixed what it found in `4b98d6f4`, ran it again on that commit, and fixed the rest in `7a1c0d94`. The changes are in `/internal/core/snapshot.go`, `/internal/format/snapshot.go`, and their tests.
+
+### Why
+
+The generated checks run whole writes and loads. They never end a context in the middle of one, and never fill a disk.
+
+### What worked
+
+Both families found the same fault on their own: a write whose context ended within a table went on to the end and returned a name without an error. The Opus reviewer measured it with a table of 20,000 rows, where 1,570 parts were handed over after the cancel. A load could commit after its context had ended in the same way. The second round found that one more part was still handed over after the cancel, which my first test had allowed with a comment that explained it away.
+
+### What didn't work
+
+- A full disk stopped the instance, where the plan gives up the snapshot. I had used `DB.spoolError` for every failure of the file.
+- The test that fails every write and sync of a load took any error of `cacheDump` for a cache that was never made, so it would have accepted a corrupt one. It now makes the empty cache first, and compares the position too.
+- The sample objects in `/internal/format/testdata` had foreign keys to tables that they do not hold, so no cache would have taken them.
+- The simulation counted the snapshots of the last commit twice, so its floors were a little high.
+- In the driver's `TestGenerated`, SQLite counts the rows of a dropped table that references itself: "s4ql gives exec: 3 affected, last insert id 0, and SQLite's count of changes after the text in mattn is 1". `poolAffected` knew this for one statement, and `severalRan` did not for a text of several.
+
+### What I learned
+
+A scan of the core gives its context to SQLite for the first step only. Whatever reads many rows has to look at the context itself.
+
+### What was tricky
+
+A part that is full is handed over while the row after it is already read. The write has to look at the context after that, and not only once for each row.
+
+### What warrants review
+
+`ReadTx.writeSnapshotRows`: where it looks at the context, and `fail`, which decides what stops the instance.
+
+### Future work
+
+The sink gets each part as a reader that gives it once. Step 3 of the plan sends a part again after a failure, and needs one that seeks. A premature end of the spool file is found only by the checksum of the upload, which comes with step 3 too.
