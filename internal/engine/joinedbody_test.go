@@ -68,8 +68,9 @@ func TestEngine_joinedBody(t *testing.T) {
 			"select x.k from p join (select k, p from c order by k desc limit 4) as x on x.p = p.k and x.p = 1",
 			// Two equal rows of a UNION ALL give the rows of the tables after it twice.
 			"with u as (select 1 as a union all select 1), x as (select a, row_number() over (order by a) as rn from u) select x.rn from p join x on x.a = p.k order by p.k, x.a, x.rn desc limit 1",
-			// The first number tells the equal rows apart, so that the second one can tie.
+			// The first number tells the equal rows apart, so an order needs no other.
 			"with u as (select 1 as a union all select 1), x as (select a, row_number() over (order by a) as rn from u), y as (select *, row_number() over (order by a, rn) as r2 from x) select p.k, y.a, y.rn, y.r2 from p join y on y.a = p.k order by p.k, y.a, y.rn limit 1",
+			"with u as (select 1 as a union all select 1), x as (select a, row_number() over (order by a) as rn, row_number() over (order by a desc) as r2 from u) select p.k, x.a, x.rn from p join x on x.a = p.k order by p.k, x.a, x.rn limit 1",
 			"select c.k from p join (select 1 as a union all select 1) as x on x.a = p.k join c on c.p = p.k order by p.k, x.a, c.k limit 3",
 			"select c.k from p join (select a from (select 1 as a union all select 1) as y) as x on x.a = p.k join c on c.p = p.k order by p.k, x.a, c.k limit 3",
 			"select c.k from p join (select 1 as a union all select 1 union select 1) as x on x.a = p.k join c on c.p = p.k order by p.k, x.a, c.k limit 3",
@@ -214,6 +215,18 @@ func TestEngine_joinedBodyOrder(t *testing.T) {
 		d := joinedLines(t)
 		got := orders(d, "with x as (select k, g, n from l order by n desc, k limit 5) select g.k, x.n, g.k > 5 as late from g join x on x.g = g.k order by late")
 		is.EqualSlice(t, []string{"1,6,0 1,4,0 2,9,0 2,7,0 2,5,0", "2,9,0 2,7,0 2,5,0 1,6,0 1,4,0"}, got)
+	})
+
+	t.Run("should sort the rows of a table after the equal rows of a UNION ALL, unless a number tells those apart", func(t *testing.T) {
+		d, run := joinedEvents(t)
+		const u = "with u as (select 1 as a union all select 1), x as (select a, row_number() over (order by a) as rn from u) "
+		for src, order := range map[string]string{
+			"with u as (select 1 as a union all select 1) select l.k from g join u on u.a = g.k join l on l.k = g.k order by g.k, u.a, l.k": "sorted",
+			u + "select l.k from g join x on x.a = g.k and x.rn = 1 join l on l.k = g.k order by g.k, x.a, x.rn, l.k":                       "delivered",
+		} {
+			d.draws(true, src)
+			is.Equal(t, order, run(src)["statement.order"], src)
+		}
 	})
 
 	t.Run("should limit the rows of the body before the join, and those of the join after it", func(t *testing.T) {
@@ -417,7 +430,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		held   = "; a CTE or a subquery in FROM of more than one row needs an equality of one of its columns with a column of the outer table or a constant, and where none holds for every pair, a result column one of the value 1, and x.one = 1 in the ON"
 		ties   = "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY; add "
 		limit  = "LIMIT on a join without ORDER BY on both primary keys; include "
-		byName = ", with the columns by name in place of a * that would show it"
+		byName = ", with every column under its name, such as x.k AS k, in place of a * that would show it"
 	)
 	one1 := strings.ReplaceAll(strings.ReplaceAll(held, "column one of", "column one1 of"), "x.one", "x.one1")
 	starred := strings.ReplaceAll(strings.ReplaceAll(held, "equality of", "equality in ON of"), "outer", "left") + byName
@@ -469,6 +482,9 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		// A star would show the column that the advice adds, by which a row with a match differs from one without.
 		{src: "select distinct x.* from g left join (select distinct s from l) as x on x.s is null and g.k = 1", what: "left join without a lookup on x" + starred, at: "select distinct s",
 			rewrite: "select distinct x.s from g left join (select distinct s, 1 as one from l) as x on x.one = 1 and x.s is null and g.k = 1", apply: whole},
+		// ORDER BY takes the first result column of a name, as those of a star are, and then a column of a table.
+		{src: "select x.*, 0 - x.n as n from g join (select k, n from l order by k limit 2) as x on x.n > g.k order by n, g.k, x.k limit 1", what: "join without a lookup on x" + held + byName, at: "select k, n",
+			rewrite: "select x.k as k, x.n as n, 0 - x.n as n from g join (select k, n, 1 as one from l order by k limit 2) as x on x.one = 1 and x.n > g.k order by n, g.k, x.k limit 1", apply: whole},
 		// A column one of another table would not be one of a kind.
 		{src: "select one, x.n from (select distinct k as one from g) as g join (select distinct n from l) as x on x.n > one", what: "join without a lookup on x" + one1, at: "select dist",
 			rewrite: "select one, x.n from (select distinct k as one from g) as g join (select distinct n, 1 as one1 from l) as x on x.one1 = 1 and x.n > one", apply: whole},

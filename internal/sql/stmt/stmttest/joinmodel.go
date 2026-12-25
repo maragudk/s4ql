@@ -46,7 +46,7 @@ type JoinBody struct {
 	// body with no such column that is not hidden has one row at the most.
 	Key    []int
 	Hidden bool
-	// Alike is whether two of its rows can be equal in every column.
+	// Alike is whether two of its rows can have the same key, where it hides none of it.
 	Alike bool
 	// One is whether it has one row at the most, whatever its Key.
 	One bool

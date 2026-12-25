@@ -698,6 +698,10 @@ func (d *bodyJoinDraw) rows(from *joinTerm, kind int) string {
 	switch {
 	case kind == 5:
 		// What the model of joins does not hold. The keys of some items, or all that is listed, make a total order.
+		if named != nil && !d.one(3) {
+			from.text += " order by " + strings.Join(named, d.pick(", ", " desc, ")) + " limit " + d.pick("2", "3", "4")
+			return "distinct " + strings.Join(named, ", ")
+		}
 		if named != nil && !d.one(4) {
 			from.text += " order by " + strings.Join(named[:1+d.r.IntN(len(named))], ", ")
 			if !d.one(3) {

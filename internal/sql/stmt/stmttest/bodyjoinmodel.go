@@ -546,18 +546,6 @@ func oneRow(s *stmt.Select) bool {
 		!s.Compound && (s.GroupBy == nil && s.HasAggregate() || s.Body == nil && !s.HasTable())
 }
 
-// alikeRows reports whether two rows of the body can be equal in every column: those of a UNION ALL, or of a select over one.
-func alikeRows(b *stmt.Body) bool {
-	if b == nil {
-		return false
-	}
-	if n := len(b.Arms); n > 0 {
-		return !b.Arms[n-1].Union
-	}
-	s := b.Select
-	return !s.Distinct && s.GroupBy == nil && !s.HasAggregate() && slices.ContainsFunc(s.Bodies(), alikeRows)
-}
-
 // written gives the join s over the tables that [JoinModel] reads.
 func (b *BodyJoinModel) written(s *stmt.Select) (*stmt.Select, error) {
 	g := &bodySegment{sel: &stmt.Select{Joins: slices.Clone(s.Joins)}, tables: make([]JoinTable, len(b.items)), staged: -1}

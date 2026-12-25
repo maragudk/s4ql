@@ -210,9 +210,9 @@ type nestedLoop struct {
 	leftJoin bool
 	// one is whether the inner table is a body of at most one row.
 	one bool
-	// alike is whether two rows of that body can be equal in every column.
+	// alike is whether two rows of that body can have the same key, where it has one.
 	alike bool
-	// written are the levels of the statement as the text has them, for the advice on how to write it.
+	// written are the levels of the statement as the text has them, for the advice on how to write the join.
 	written []*level
 	// match holds the conditions of ON of a left join. left holds those of the outer row alone, which only
 	// the first loop has, and right the others.
@@ -712,7 +712,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 		}
 		named := ""
 		if slices.ContainsFunc(j.written, (*level).starsBody) {
-			named = ", with the columns by name in place of a * that would show it"
+			named = ", with every column under its name, such as x.k AS k, in place of a * that would show it"
 		}
 		item, _, _ := strings.Cut(together.GetColumns()[width].GetName(), "\x00")
 		return refuse(fmt.Sprintf("a CTE or a subquery in FROM of more than one row needs an equality%[1]s of one of its columns with a column of %[2]s table or a constant, and where none holds for every pair, a result column %[3]s of the value 1, and %[4]s.%[3]s = 1 in the ON%[5]s", in, outerName, one, identifier(item), named))

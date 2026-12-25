@@ -388,7 +388,7 @@ type bodyRead struct {
 	unkeyed []keyName
 	shown   []uint32
 	deep    bool
-	// alike is whether two rows of from can be equal in every column, as those of a UNION ALL.
+	// alike is whether two rows of from can have the same key, where from has one, as the equal rows of a UNION ALL.
 	alike bool
 	// within are the types of the columns of from, or nil without a body.
 	within []columnTypes
@@ -507,7 +507,7 @@ func (b build) buildLevels(ctx context.Context, root *level) (source, error) {
 		}
 	}
 	bodies := root.bodies()
-	// A merged level has the names of its tables, and no alias of a body and no *.
+	// Advice on how to write the statement needs its names and each *, which the merge below replaces by the columns of the tables.
 	b.written = levels
 	for _, l := range levels {
 		l.inside = len(slices.DeleteFunc(l.bodies(), func(how string) bool { return how == "merged" }))
@@ -1082,10 +1082,11 @@ func (l *level) describe() {
 				key = append(key, uint32(i))
 			}
 		} else if l.alike {
-			// Equal rows get other numbers.
+			// Equal rows get other numbers, of which one is enough.
 			for i, c := range r.results {
 				if v, ok := c.Value.(*Arithmetic); ok && v.Expression.Window.Function == stmt.WindowRowNumber {
 					key, around.alike = append(key, uint32(r.starts[i])), hidden != nil && around.alike
+					break
 				}
 			}
 		}

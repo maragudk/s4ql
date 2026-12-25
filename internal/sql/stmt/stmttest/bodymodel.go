@@ -129,7 +129,11 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	var columns []bodyColumn
 	// key are the columns that tell the rows of the select before apart, unless hidden, or but for equal rows where they are alike.
 	var key []int
-	hidden, alike := false, given != nil && alikeRows(levels[0].Body)
+	hidden, alike := false, false
+	if given != nil {
+		arms := levels[0].Body.Select.Body.Arms
+		alike = !arms[len(arms)-1].Union
+	}
 	for i, s := range levels {
 		var from []bodyColumn
 		switch {
@@ -405,6 +409,7 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 		for i, c := range out {
 			if c.at < 0 && c.value.Window.Function == stmt.WindowRowNumber {
 				shown, alike = append(shown, i), hidden
+				break
 			}
 		}
 	}
