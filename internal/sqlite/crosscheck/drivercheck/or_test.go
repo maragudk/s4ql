@@ -30,7 +30,7 @@ func (p *pair) filterWrite(src string, s stmt.Statement, args []any, o runner) (
 func (p *pair) tablesOf(o runner) func(stmt.Name) stmttest.JoinTable {
 	return func(n stmt.Name) stmttest.JoinTable {
 		columns, indexes := p.tableOf(n.Value, o)
-		return stmttest.JoinTable{Columns: columns, Indexes: indexes}
+		return stmttest.JoinTable{Columns: columns, Indexes: indexes, Reals: p.forward}
 	}
 }
 

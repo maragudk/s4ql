@@ -687,7 +687,14 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	case failure != "":
 		return fail("%v", failure)
 	case got.err == "" && c.Query:
-		if text := o.run(t, c.Src, args...); text.err != "" || unsigned(text) != unsigned(got) {
+		text := o.run(t, c.Src, args...)
+		switch {
+		case text.err == "" && unsigned(text) == unsigned(got):
+		case o.reals && ordersOtherwise(t, o, c.Src, args, s, got, text):
+			if count != nil {
+				count("SQLite's sum in another order of the rows")
+			}
+		default:
 			return fail("the engine gives %v, and SQLite for the text %v", got, text)
 		}
 	}

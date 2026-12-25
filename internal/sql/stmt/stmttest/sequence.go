@@ -203,6 +203,8 @@ type Sequence struct {
 	textFns *textFnsSequence
 	// windows draws every call of a profile of window functions, or is nil.
 	windows *windowSequence
+	// forward draws the calls of [Profile.Forward], or is nil.
+	forward *forwardSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -279,6 +281,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.union != nil {
 		names = append(names, q.union.indexes...)
+	}
+	if q.forward != nil {
+		names = append(names, q.forward.indexes...)
 	}
 	return names
 }
@@ -559,6 +564,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaWindows) {
 		q.windows = newWindowSequence(q.entity(areaWindows, "tables"))
+	}
+	if p.on(areaForward) {
+		q.forward = newForwardSequence(q.entity(areaForward, "tables"))
 	}
 	return q, nil
 }
@@ -2684,6 +2692,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.union != nil {
 		return len(q.union.queue)
 	}
+	if q.forward != nil {
+		return len(q.forward.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2917,6 +2928,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.union != nil {
 		return q.union.next(q.stream(areaUnion))
+	}
+	if q.forward != nil {
+		return q.forward.next(q.stream(areaForward))
 	}
 	if q.times != nil {
 		return q.times.next(q.stream(areaTime))

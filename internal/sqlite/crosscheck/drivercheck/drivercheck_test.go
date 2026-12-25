@@ -1767,6 +1767,8 @@ type pair struct {
 	keys, uniques bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
 	correlated bool
+	// forward is set for a sequence of [stmttest.Forward].
+	forward bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -8085,6 +8087,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.uniques = q.Profile() == stmttest.Unique
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
+	p.forward = q.Profile() == stmttest.Forward
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8392,7 +8395,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Keys, stmttest.Unique:
 		// Include each advice that is followed.
 		return 150
-	case stmttest.CTE, stmttest.Union:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward:
 		// Include each error, and each advice that is followed.
 		return 150
 	}

@@ -202,7 +202,7 @@ func (e *Engine) queryReading(q *Query) reading {
 		base = base.Body.Query
 	}
 	how := e.levelReading(q, base.Joins, base.Body != nil)
-	settles, numbers, limited := q.settles()
+	settles, numbers, limited := q.settles(e.bugs)
 	if limited {
 		how.settle()
 	}
@@ -249,24 +249,32 @@ func (q *Query) repeats() bool {
 //   - numbers: a row_number(), which rows that are equal in every column get in the order in which they come;
 //   - limited: a LIMIT, which leaves out rows before their values are computed, or before they are read, and
 //     with them their errors. Its ORDER BY is total, so that no order is left to draw.
-func (q *Query) settles() (settles, numbers, limited bool) {
+func (q *Query) settles(bugs bugs) (settles, numbers, limited bool) {
 	p, ok := q.Root.(*Project)
 	if !ok {
 		return false, false, false
 	}
 	a, _ := q.aggregate()
+	aggregates := a != nil && !bugs.forwardAggregate && !(bugs.forwardGroup && a.GroupBy != nil)
 	_, limited = p.Source.(*Limit)
-	numbers = slices.ContainsFunc(p.Results, func(c ResultColumn) bool {
+	limited = limited && !bugs.forwardLimit
+	numbers = !bugs.forwardNumber && slices.ContainsFunc(p.Results, func(c ResultColumn) bool {
 		v, ok := c.Value.(*Arithmetic)
 		return ok && v.Expression.Kind == stmt.ExprWindow && v.Expression.Window.Function == stmt.WindowRowNumber
 	})
-	return a != nil || p.Distinct, numbers, limited
+	return aggregates || p.Distinct && !bugs.forwardDistinct, numbers, limited
 }
 
 // settle makes the query and all that it reads run forward, whatever was drawn.
 func (r *reading) settle() {
-	r.backward, r.drawn, r.innerBackward = false, false, nil
-	r.settleBodies()
+	inner := r.innerBackward
+	r.backward, r.drawn, r.innerBackward = r.bugs.forwardBackward, false, nil
+	if r.bugs.forwardInner {
+		r.innerBackward = inner
+	}
+	if !r.bugs.forwardOneLevel {
+		r.settleBodies()
+	}
 }
 
 // settleBodies is [reading.settle] for what the query reads and not for the query.
@@ -275,7 +283,9 @@ func (r *reading) settleBodies() {
 		r.body.settle()
 	}
 	for i := range r.arms {
-		r.arms[i].settle()
+		if !r.bugs.forwardFirstArm {
+			r.arms[i].settle()
+		}
 	}
 }
 

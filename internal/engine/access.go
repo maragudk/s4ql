@@ -595,6 +595,6 @@ func (r reading) inner() reading {
 	}
 	in := r.e.reading(false)
 	in.usage, in.sets = r.usage, r.sets
-	in.backward = false
+	in.backward = r.bugs.forwardSubquery && r.backward
 	return in
 }

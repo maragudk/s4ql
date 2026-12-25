@@ -675,6 +675,7 @@ type bugs struct {
 	keyBugs
 	bodyBugs
 	compoundBugs
+	forwardBugs
 	setBugs
 	lateralBugs
 	returningBugs
@@ -1521,6 +1522,30 @@ type compoundBugs struct {
 	unionOrderFirst bool
 	// unionUncharged charges the spools of the arms to no budget of the statement.
 	unionUncharged bool
+}
+
+// forwardBugs are the planted bugs of what reads its rows forward, whatever is drawn: see [Engine.queryReading].
+type forwardBugs struct {
+	// forwardAggregate reads the body under an aggregate in the direction that the body draws.
+	forwardAggregate bool
+	// forwardGroup is forwardAggregate for an aggregate with GROUP BY alone.
+	forwardGroup bool
+	// forwardDistinct reads the body under a DISTINCT, and the arms of a UNION, in the directions that they draw.
+	forwardDistinct bool
+	// forwardNumber reads the rows of a UNION ALL under a row_number() in the directions that the arms draw.
+	forwardNumber bool
+	// forwardLimit reads the rows of a select with a LIMIT in the direction that it draws.
+	forwardLimit bool
+	// forwardOneLevel reads the body that an aggregate reads forward, and the bodies in that body as they draw.
+	forwardOneLevel bool
+	// forwardFirstArm reads the first arm of a compound forward, and the others as they draw.
+	forwardFirstArm bool
+	// forwardInner reads the later tables of a join in a body as they draw.
+	forwardInner bool
+	// forwardBackward reads backward in place of forward, on every run.
+	forwardBackward bool
+	// forwardSubquery reads the rows of a subquery in the direction of the statement around it.
+	forwardSubquery bool
 }
 
 // plantCompounds moves the LIMIT or the ORDER BY of each compound in and around the level root into its arms, for the

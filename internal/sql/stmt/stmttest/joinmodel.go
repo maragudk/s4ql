@@ -17,12 +17,13 @@ import (
 // The errors of a join that SQLite does not give for the text of the statement. [JoinOutcome.Err] has
 // them with the operator, if any, and the offset, such as "s4ql: integer overflow in + (at offset 17)".
 const (
-	JoinDivision = "s4ql: division by zero"
-	JoinOverflow = "s4ql: integer overflow"
-	JoinTwoRows  = "s4ql: subquery used as a value gave more than one row"
+	JoinDivision  = "s4ql: division by zero"
+	JoinOverflow  = "s4ql: integer overflow"
+	JoinNotFinite = "s4ql: real result that is not finite"
+	JoinTwoRows   = "s4ql: subquery used as a value gave more than one row"
 )
 
-var joinErrorPattern = regexp.MustCompile("(" + JoinDivision + "|" + JoinOverflow + `) in \S+ \(at offset \d+\)`)
+var joinErrorPattern = regexp.MustCompile("(" + JoinDivision + "|" + JoinOverflow + "|" + JoinNotFinite + `) in \S+ \(at offset \d+\)`)
 
 // JoinTable is one table of a join: its columns, of which one or more are the primary key, and its indexes, in
 // the order in which they were created.
@@ -32,6 +33,8 @@ type JoinTable struct {
 	// Others gives the table of a name that the subquery of an IN reads, in the database of this one. It
 	// can be nil for a select without such a subquery.
 	Others func(name stmt.Name) JoinTable
+	// Reals makes the models hold its columns of type REAL, and the sums of them, as those of [Forward] do.
+	Reals bool
 }
 
 // JoinQuery runs a query on SQLite with the arguments of its parameters. It gives each row as its
@@ -90,6 +93,8 @@ type JoinModel struct {
 	ranks bool
 	// reals is set where a value may be a real.
 	reals bool
+	// sums is whether it fails for a sum or an average of reals that is not finite.
+	sums bool
 	// values are the texts of the scalar subqueries, by their number from 0.
 	values []*string
 	// soft is set to write the error of a correlated subquery in the select list as a value.
@@ -161,6 +166,8 @@ func (c *joinCondition) constant() bool { return !slices.Contains(c.named, true)
 // newJoinModel of the select q of the tables, which only names them.
 func newJoinModel(q *stmt.Select, tables []JoinTable) *JoinModel {
 	m := &JoinModel{q: q, tables: tables, limit: -1, Keyed: true, one: len(q.Joins) == 0}
+	m.sums = slices.ContainsFunc(tables, func(t JoinTable) bool { return t.Reals })
+	m.reals = m.sums
 	name := func(table, alias stmt.Name) {
 		if alias.Raw != "" {
 			table = alias
@@ -244,7 +251,7 @@ func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Ac
 func (m *JoinModel) holds() error {
 	for _, t := range m.tables {
 		for _, c := range t.Columns {
-			if !plainType(c.Type) && !m.likes {
+			if !plainType(c.Type) && !m.likes && !(t.Reals && c.Type == "REAL") {
 				return fmt.Errorf("a column of the type %v", c.Type)
 			}
 		}
@@ -1016,6 +1023,38 @@ func joinError(err error) string {
 	return err.Error()
 }
 
+// formed gives the conditions of HAVING of the select q behind one that is true and computes every sum and average of q, in the
+// order of the text, if one that is not finite fails: s4ql forms the aggregates of a group before it tests the group.
+func (m *JoinModel) formed(q *stmt.Select, having []string) []string {
+	if !m.sums {
+		return having
+	}
+	var calls []string
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg {
+			calls = append(calls, "typeof("+m.expression(e)+")")
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range q.Results {
+		walk(r.Value.Expression)
+	}
+	for _, h := range q.Having {
+		walk(h)
+	}
+	for _, o := range q.OrderBy {
+		walk(o.Expression)
+	}
+	if calls == nil {
+		return having
+	}
+	return append([]string{"max('', " + strings.Join(calls, ", ") + ") >= ''"}, having...)
+}
+
 // raise is an expression of SQLite that fails with the error own of the operator of e.
 func raise(own string, e stmt.Expression) string {
 	return fmt.Sprintf("json_extract('{}', '%v in %v (at offset %v)')", own, e.Kind, e.Span.Start)
@@ -1056,7 +1095,14 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 		if e.Aggregate == stmt.AggCountStar {
 			return "count(*)"
 		}
-		return e.Aggregate.Call(m.expression(e.Operands[0]))
+		arg := m.expression(e.Operands[0])
+		call := e.Aggregate.Call(arg)
+		if m.sums && (e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg) {
+			// SQLite gives an infinity, or NULL for the difference of two.
+			return fmt.Sprintf("(case when count(%[1]v) > 0 and (%[2]v is null or %[2]v in (9e999, -9e999)) then %[3]v else %[2]v end)", arg, call,
+				fmt.Sprintf("json_extract('{}', '%v in %v (at offset %v)')", JoinNotFinite, e.Aggregate, e.Span.Start))
+		}
+		return call
 	case stmt.ExprCall:
 		return choiceText(e, m.expression)
 	case stmt.ExprIsNull:
@@ -1588,6 +1634,7 @@ func (m *JoinModel) Query(drawn []bool) (string, []any, error) {
 		}
 		having = append(having, m.expression(h))
 	}
+	having = m.formed(m.q, having)
 	from, args := m.nest(len(m.tables), backward, on, where, after...)
 	src := "select " + list + from
 	down := map[bool]string{true: " desc"}

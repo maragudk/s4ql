@@ -41,6 +41,11 @@ type BodyModel struct {
 	// turns is whether those rows are of a UNION ALL without an ORDER BY, whose order a row_number over them
 	// takes over.
 	turns bool
+	// drawn is whether every select runs in the direction of the event, also where s4ql reads forward: see
+	// [BodyModel.depends].
+	drawn bool
+	// reals is whether a table is one of [JoinTable.Reals].
+	reals bool
 }
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
@@ -155,6 +160,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			g := &bodySegment{sel: &stmt.Select{Table: s.Table, Alias: s.Alias, Joins: slices.Clone(s.Joins)}, tables: make([]JoinTable, 1), staged: -1}
 			if s.HasTable() {
 				g.tables[0] = table(s.Table)
+				b.reals = g.tables[0].Reals
 				if g.tables[0].Columns == nil {
 					return nil, errors.New("a table that SQLite does not have")
 				}
@@ -275,7 +281,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	for _, c := range columns {
 		b.columns = append(b.columns, c.name)
 	}
-	if g := b.segments[0]; g.windowed() && b.refusal == "" {
+	if g := b.segments[0]; g.windowed() && given == nil && b.refusal == "" {
 		if w, err := PlanWindow(g.sel, args, g.tables, forced, query); err == nil && w.refusal != "" {
 			b.refusal, b.refusedAt = w.refusal, -1
 		}
@@ -294,7 +300,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 // stagedSegment reads rows of so many columns from the segment before it.
 func stagedSegment(columns int) *bodySegment {
 	g := &bodySegment{sel: &stmt.Select{}, tables: make([]JoinTable, 1), staged: columns}
-	g.tables[0].Columns = []TableColumn{{Name: "seq", Type: "INT", PrimaryKey: true}}
+	g.tables[0].Columns, g.tables[0].Reals = []TableColumn{{Name: "seq", Type: "INT", PrimaryKey: true}}, true
 	for c := range columns {
 		g.tables[0].Columns = append(g.tables[0].Columns, TableColumn{Name: fmt.Sprint("c", c), Type: "INT", Nullable: true})
 	}
@@ -336,7 +342,7 @@ func (g *bodySegment) settles() bool { return g.grouped() || g.sel.Distinct || g
 // settled reports whether the segment i reads forward, since a LIMIT is its own, or since a segment around
 // it settles.
 func (b *BodyModel) settled(i int) bool {
-	return b.segments[i].sel.Limited() || slices.ContainsFunc(b.segments[i+1:], (*bodySegment).settles)
+	return !b.drawn && (b.segments[i].sel.Limited() || slices.ContainsFunc(b.segments[i+1:], (*bodySegment).settles))
 }
 
 // columnOf the name with the name of a table before it, unless that is "".
@@ -992,6 +998,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 			having = append(having, m.expression(h))
 		}
 	}
+	having = m.formed(m.q, having)
 	calls := g.calls(m)
 	// stop is the error that ends the rows of the scan, and whether it is that of the body.
 	stop, ended := "", false
@@ -1568,6 +1575,50 @@ func (b *BodyModel) Outcome(event map[string]string) (JoinOutcome, []*bodyRows, 
 	return JoinOutcome{Rows: before.rows, Err: before.err}, ran, nil
 }
 
+// Depends is [BodyModel.depends], for a model that holds the statement.
+func (b *BodyModel) Depends() bool {
+	depends, err := b.depends()
+	return err == nil && depends
+}
+
+// depends reports whether the statement would give other rows, or an error or none, if its bodies ran backward: whether
+// its answer shows that s4ql reads them forward.
+func (b *BodyModel) depends() (bool, error) {
+	forward, _, err := b.Outcome(nil)
+	if err != nil {
+		return false, err
+	}
+	turned := *b
+	turned.drawn = true
+	event := map[string]string{"statement.bodies.direction": strings.Repeat("backward,", len(b.segments)), "statement.join.direction": strings.Repeat("backward,", len(b.segments[0].tables))}
+	if b.segments[len(b.segments)-1].sel.Limited() {
+		event["statement.direction"] = "backward"
+	}
+	backward, _, err := turned.Outcome(event)
+	return err == nil && differ(forward, backward), err
+}
+
+// read names what the last select is and what it reads.
+func (b *BodyModel) read() string {
+	last := len(b.segments) - 1
+	what := " of a table"
+	switch {
+	case last > 0:
+		what = " over a body with " + b.segments[last-1].form()
+	case b.segments[0].joined():
+		what = " of a join"
+	}
+	return b.segments[last].form() + what
+}
+
+// differ reports whether one of two outcomes has rows that the other lacks, or an error and the other none.
+func differ(a, b JoinOutcome) bool {
+	if a.Err != "" || b.Err != "" {
+		return (a.Err == "") != (b.Err == "")
+	}
+	return len(without(a.Rows, b.Rows)) > 0 || len(without(b.Rows, a.Rows)) > 0
+}
+
 // Result is the outcome of the statement, as [BodyModel.Outcome] gives it for event, and whether its error
 // comes before a row is read: as soon as the statement runs.
 func (b *BodyModel) Result(event map[string]string) (JoinOutcome, bool, error) {
@@ -1618,7 +1669,14 @@ func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		return "", nil
 	}
 	b.kinds(want, ran, got.Event != nil, count)
-	return "", nil
+	if !b.reals {
+		return "", nil
+	}
+	depends, err := b.depends()
+	if depends {
+		count("answer that another order changes: " + b.read())
+	}
+	return "", err
 }
 
 // form of the select of the segment, as a kind names it.
@@ -1871,7 +1929,7 @@ func (b *BodyModel) kinds(o JoinOutcome, ran []*bodyRows, known bool, count func
 	if known && last > 0 && runs[0] && ran[0].drawn && len(ran[0].rows) > 1 {
 		count("streamed body in a drawn direction")
 	}
-	if a := ran[0].access; a != nil && b.merged[0] && b.segments[0].around > 0 && !b.segments[0].grouped() {
+	if a := ran[0].access; a != nil && b.levels > 1 && b.merged[0] && b.segments[0].around > 0 && !b.segments[0].grouped() {
 		count("condition over a merged body: " + strings.ReplaceAll(a.kind(), "_", " "))
 	}
 	if o.Err == "" {
@@ -1887,7 +1945,9 @@ func (b *BodyModel) kinds(o JoinOutcome, ran []*bodyRows, known bool, count func
 		}
 	case last > 0:
 		count("error over a streamed body: " + failure)
-	default:
+	case b.levels > 1:
 		count("error over a merged body: " + failure)
+	default:
+		count("error without a body: " + failure)
 	}
 }

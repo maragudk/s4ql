@@ -26,6 +26,11 @@ type CompoundModel struct {
 	sel      *stmt.Select
 	arms     []*stmt.Select
 	refusals []string
+	// drawn is whether every select runs in every direction, also where s4ql reads forward: see
+	// [CompoundModel.depends].
+	drawn bool
+	// reals is whether a table is one of [JoinTable.Reals].
+	reals bool
 	// made holds the answers of the selects that are run already: several arms can read one.
 	made map[settledSelect]compoundAnswer
 }
@@ -59,7 +64,9 @@ type compoundRows struct {
 // PlanCompound models the select q, which has a compound in it, with the arguments args, as [PlanBody]
 // models one with a body. An error is a statement that it does not model.
 func PlanCompound(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery) (*CompoundModel, error) {
-	return &CompoundModel{sel: q, args: args, table: table, forced: forced, query: query, arms: Arms(q), made: map[settledSelect]compoundAnswer{}}, nil
+	m := &CompoundModel{sel: q, args: args, table: table, forced: forced, query: query, arms: Arms(q), made: map[settledSelect]compoundAnswer{}}
+	m.reals = slices.ContainsFunc(m.arms, func(s *stmt.Select) bool { return s.HasTable() && table(s.Table).Reals })
+	return m, nil
 }
 
 // Compounds reports whether the select, or a body in it, is a compound.
@@ -112,6 +119,7 @@ func settles(s, c *stmt.Select) bool {
 
 // of gives the answer of the select s, all of which runs forward if settled.
 func (m *CompoundModel) of(s *stmt.Select, settled bool) (compoundAnswer, error) {
+	settled = settled && !m.drawn
 	if a, ok := m.made[settledSelect{s, settled}]; ok {
 		return a, nil
 	}
@@ -184,6 +192,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 	if c := CompoundOf(s); c != nil {
 		b.turns = !c.Distinct && c.OrderBy == nil && !c.Limited()
 	}
+	b.drawn = m.drawn
 	loops := len(b.segments[0].tables) - 1
 	bits := len(b.segments) + loops
 	if settled {
@@ -306,6 +315,7 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 			o.compared = len(o.rows)
 			seen := map[string]bool{}
 			o.rows = slices.DeleteFunc(slices.Clone(o.rows), func(row string) bool {
+				row = withoutZeroSigns(row)
 				had := seen[row]
 				seen[row] = true
 				return had
@@ -313,7 +323,7 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 			slices.Sort(o.rows)
 		}
 		for _, backward := range []bool{false, true} {
-			if backward && (!s.Distinct || settled || s.Limited()) {
+			if backward && (!s.Distinct || settled || s.Limited() && !m.drawn) {
 				break
 			}
 			terms := slices.Clone(by)
@@ -334,6 +344,17 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 		}
 	}
 	return a, nil
+}
+
+// withoutZeroSigns gives the row with 0.0 for -0.0, which are equal, and of which a UNION gives the first.
+func withoutZeroSigns(row string) string {
+	values := strings.Split(row, ",")
+	for i, v := range values {
+		if v == "real -0" {
+			values[i] = "real 0"
+		}
+	}
+	return strings.Join(values, ",")
 }
 
 // compoundTerm is a term of an ORDER BY: the position of a result column, from 0.
@@ -562,7 +583,29 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		count("first row over a compound")
 		return "", nil
 	}
-	return "", m.kinds(*is, a, count)
+	if err := m.kinds(*is, a, count); err != nil || !m.reals {
+		return "", err
+	}
+	depends, err := m.depends(*is)
+	if depends {
+		c, form := CompoundOf(m.sel), "no clause"
+		if m.sel != c {
+			form = (&bodySegment{sel: m.sel, staged: 0}).form()
+		}
+		count("answer that another order changes: " + form + " over a " + map[bool]string{true: "UNION", false: "UNION ALL"}[c.Distinct])
+	}
+	return "", err
+}
+
+// depends reports whether the statement, whose outcome is o, would give other rows, or an error or none, if its arms ran
+// backward, as [BodyModel.depends] does.
+func (m *CompoundModel) depends(o compoundRows) (bool, error) {
+	turned := *m
+	turned.drawn, turned.made = true, map[settledSelect]compoundAnswer{}
+	a, err := turned.of(m.sel, false)
+	return slices.ContainsFunc(a.outcomes, func(p compoundRows) bool {
+		return differ(JoinOutcome{Rows: o.rows, Err: o.err}, JoinOutcome{Rows: p.rows, Err: p.err})
+	}), err
 }
 
 // difference names how got differs from the nearest of the outcomes, which it gives.

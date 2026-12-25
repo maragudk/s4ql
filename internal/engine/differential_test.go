@@ -266,6 +266,8 @@ type oracle struct {
 	// twin, if not nil, runs every statement too, on tables that were created with every column that c
 	// added: see [oracle.follow].
 	twin *oracle
+	// reals makes the models hold the columns of type REAL, as [stmttest.JoinTable.Reals] says.
+	reals bool
 }
 
 // lengthLimit of SQLite, n bytes, 0 for SQLite's default.
@@ -1358,6 +1360,9 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		if failure := p.stepAt(c); failure != "" {
 			return fail("%v", failure)
 		}
+		if failure := p.determined(c); failure != "" {
+			return fail("%v", failure)
+		}
 		if failure := p.reachForms(c); failure != "" {
 			return fail("%v", failure)
 		}
@@ -1370,6 +1375,81 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		return fail("at the end the other engine, which reads the rows the other way, holds\n%v\nand SQLite\n%v", got, want)
 	}
 	return ""
+}
+
+// determined runs the query of the call c, whose answer of the engine is that of the last step, again on the
+// instance, with every direction forward and then with every one backward, as the engine can draw them, and gives
+// what [differentAnswers] says of the three answers, or "". The runs are in the state in which the step left
+// the tables, draw nothing, and count nothing but themselves, for a sequence of [stmttest.Forward].
+func (p *pair) determined(c stmttest.Call) string {
+	p.t.Helper()
+	s, promises := determinedSelect(c)
+	if s == nil || p.last.err == "not supported" || p.i.e.Directed() {
+		return ""
+	}
+	path, computed := p.i.e.ForcedPath(), p.computed
+	defer func() {
+		p.i.e.SetPath(path)
+		p.computed = computed
+	}()
+	answers := []answer{p.last}
+	for _, backward := range []bool{false, true} {
+		if !c.At.IsZero() {
+			p.i.clock.set(c.At)
+			p.i.clock.moveWithin()
+		}
+		again := path
+		again.Forward, again.Backward = !backward, backward
+		p.i.e.SetPath(again)
+		answers = append(answers, p.i.queryValues(c.Src, values(c.Args)))
+	}
+	if failure := differentAnswers(answers, promises); failure != "" {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, failure)
+	}
+	if p.forward {
+		p.count("forward: select run again in each direction")
+	}
+	return ""
+}
+
+// determinedSelect gives the select of the call c if two runs of it in one state must give one answer, up to the
+// order of rows that it leaves open, and nil for any other text: one that calls randomblob, and one that does not run
+// through Query. promises is whether the order of its rows and which error comes first are not open either: under a
+// LIMIT, whose ORDER BY is total, and for the one row of an aggregate.
+func determinedSelect(c stmttest.Call) (s *stmt.Select, promises bool) {
+	parsed, err := stmt.Check(c.Src)
+	s, ok := parsed.(*stmt.Select)
+	if err != nil || !ok || !c.Query || c.Statements > 0 || strings.Contains(strings.ToLower(c.Src), "randomblob") {
+		return nil, false
+	}
+	return s, s.Limited() || s.HasAggregate() && s.GroupBy == nil
+}
+
+// differentAnswers says how the answers of runs of one select in one state differ in more than their draws may
+// decide, or gives "". A draw decides the order of the rows, unless the select promises one, and with it which of
+// several errors comes first and the rows before it. It decides neither whether an error comes nor a row.
+func differentAnswers(answers []answer, promises bool) string {
+	first := answers[0]
+	for _, a := range answers[1:] {
+		same := (a.err == "") == (first.err == "")
+		switch {
+		case same && promises:
+			same = a.err == first.err && a.message == first.message && slices.Equal(a.rows, first.rows)
+		case same && a.err == "":
+			same = slices.Equal(slices.Sorted(slices.Values(a.rows)), slices.Sorted(slices.Values(first.rows)))
+		}
+		if !same {
+			return fmt.Sprintf("the answer depends on the draw of a direction: one run gives %v (%v), and another %v (%v)", first, first.message, a, a.message)
+		}
+	}
+	return ""
+}
+
+// isForward reports whether s is a select of [stmttest.Forward] that [pair.checkBodyModel] judges without a body.
+func isForward(t testing.TB, o *oracle, s stmt.Statement) bool {
+	t.Helper()
+	sel, ok := s.(*stmt.Select)
+	return ok && sel.HasTable() && !lateral(t, o, s)
 }
 
 // reachForms counts what the call c, whose answer of the engine is that of the last step, reaches of CASE
@@ -1512,6 +1592,9 @@ type pair struct {
 	adds bool
 	// windows is set for a sequence of [stmttest.Windows], for [pair.checkWindowModel].
 	windows bool
+	// forward is set for a sequence of [stmttest.Forward], every select of which [pair.checkBodyModel] judges, but for
+	// those with a correlated subquery.
+	forward bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1667,11 +1750,15 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
 	p.keys = profile == stmttest.Keys || p.uniques
 	p.unions = profile == stmttest.Union
+	p.forward = profile == stmttest.Forward
+	p.o.reals = p.forward
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
 func (p *pair) adviceOf(c stmttest.Call) string {
 	switch {
+	case p.forward:
+		return "forward: "
 	case p.correlated:
 		return "correlated: "
 	case p.distinct:
@@ -1759,8 +1846,8 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return p.checkAddColumn(c, add)
 		}
 	}
-	if s, err := stmt.Check(src); err == nil && bodies(s) {
-		if p.bodies || p.windows {
+	if s, err := stmt.Check(src); err == nil && (bodies(s) || p.forward && isForward(t, o, s)) {
+		if p.bodies || p.windows || p.forward {
 			return p.checkBodyModel(c, s.(*stmt.Select))
 		}
 		return p.checkBody(c, s.(*stmt.Select))
@@ -5244,7 +5331,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
 		n *= 2
-	case stmttest.CTE, stmttest.Union:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward:
 		// Include each form of a body, and of an arm, under each form of select.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:

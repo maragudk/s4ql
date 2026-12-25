@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -1029,12 +1030,77 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		// The running total of a sum overflows in one order of the rows and not in another, and the engine
 		// and SQLite may choose two. The model has the rows of the engine's order.
 	case got.err == "" && c.Query && (text.err != "" || unsigned(text) != unsigned(got)):
+		if o.reals && (m.Depends() && strings.Contains(c.Src, "sum(") || ordersOtherwise(t, o, c.Src, args, s, got, text)) {
+			if count != nil {
+				count("SQLite's sum in another order of the rows")
+			}
+			break
+		}
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
 	}
 	if got.err != "not supported" && c.Follows != "" && count != nil {
 		count("advice followed: " + c.Follows)
 	}
 	return ""
+}
+
+var joinPattern = regexp.MustCompile(`(left )?join `)
+
+// ordersOtherwise reports whether SQLite's answer text for the select s with the text src is that of one order
+// of its rows, of which the engine's answer got is another: whether s sums, and SQLite gives got, or a third answer,
+// when it reads the tables by another path than the ones that its planner chose, which are the loops of its joins in
+// the order of the text, the primary key, and each index, in either direction. SQLite gives the rows of a body with a
+// row_number in the order of its window, and s4ql in that of its table, which no path changes. The model has the
+// engine's order.
+func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got, text answer) bool {
+	t.Helper()
+	if !strings.Contains(src, "sum(") && !strings.Contains(src, "avg(") {
+		return false
+	}
+	// at are the ends of the names of the tables with the paths to each, the last first.
+	type named struct {
+		at    int
+		paths []string
+	}
+	var tables []named
+	for _, arm := range stmttest.Arms(s) {
+		for arm.Body != nil {
+			arm = arm.Body.Select
+			if stmttest.HasWindow(arm) {
+				return true
+			}
+		}
+		n := named{at: max(arm.Table.Offset+len(arm.Table.Raw), arm.Alias.Offset+len(arm.Alias.Raw)), paths: []string{"", fmt.Sprintf(" indexed by %q", "sqlite_autoindex_"+arm.Table.Value+"_1")}}
+		for _, ix := range o.joinTable(t, arm.Table).Indexes {
+			n.paths = append(n.paths, fmt.Sprintf(" indexed by %q", ix.Name))
+		}
+		tables = append(tables, n)
+	}
+	slices.SortFunc(tables, func(a, b named) int { return b.at - a.at })
+	defer func() { is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = off").err) }()
+	for _, reverse := range []string{"off", "on"} {
+		is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = "+reverse).err)
+		for path := range 5 {
+			for _, crossed := range []bool{false, true} {
+				varied := src
+				for _, n := range tables {
+					varied = varied[:n.at] + n.paths[path%len(n.paths)] + varied[n.at:]
+				}
+				if crossed {
+					varied = joinPattern.ReplaceAllStringFunc(varied, func(join string) string {
+						if strings.HasPrefix(join, "left ") {
+							return join
+						}
+						return "cross " + join
+					})
+				}
+				if a := o.run(t, varied, args...); (a.err == "" || a.err == "1/1: integer overflow") && unsigned(a) != unsigned(text) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // limitsSums reports whether the select s, or a body in it, has a LIMIT on groups with a sum.

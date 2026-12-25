@@ -246,6 +246,9 @@ type Profile struct {
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
+	// Forward makes every call one of [forwardSequence]: a select whose answer depends on the order of the
+	// rows that it reads, or a write to its tables. The area is off without it.
+	Forward bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one
@@ -549,6 +552,14 @@ var (
 	// GROUP BY, ORDER BY, and LIMIT 1, and with errors; and it writes the forms that s4ql refuses with advice,
 	// each followed by the statement that the advice leads to. Its tables are those of Joins.
 	CorrelatedSubqueries = &Profile{Name: "correlated", slot: 39, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Correlated: true}
+	// Forward writes selects whose answer depends on the order of the rows that they read, of two tables of its
+	// own: aggregates, alone, by group, with HAVING, and with ORDER BY of an aggregate, over bodies that are
+	// streamed, which are a DISTINCT, a UNION, a UNION ALL, groups, a window function, a LIMIT, a join, and
+	// one of these in another; a DISTINCT, a UNION, and a row_number() of values that are 0.0 and -0.0; a
+	// LIMIT that leaves out rows whose values fail; and aggregates over joins and in correlated subqueries.
+	// Its reals add up to another sum in another order, by the last bits or by an infinity, and its integers
+	// overflow in one order alone.
+	Forward = &Profile{Name: "forward", slot: 51, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Forward: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -591,11 +602,11 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slot 38 is reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 38 and 41 to 50 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, Forward}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -738,6 +749,8 @@ const (
 	areaAddColumns = "addcolumn"
 	// areaWindows draws the tables and the calls of [windowSequence].
 	areaWindows = "windows"
+	// areaForward draws the tables and the calls of [forwardSequence].
+	areaForward = "forward"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -826,6 +839,8 @@ func (p *Profile) on(area string) bool {
 		return p.AddColumns
 	case areaWindows:
 		return p.Windows
+	case areaForward:
+		return p.Forward
 	}
 	return true
 }

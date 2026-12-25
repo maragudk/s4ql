@@ -852,6 +852,7 @@ func (p *pair) checkAddColumn(c stmttest.Call, s *stmt.AddColumn) string {
 func (r *run) newOracle() *oracle {
 	r.t.Helper()
 	o := newOracle(r.t)
+	o.reals = r.q.Profile() == stmttest.Forward
 	if r.q.Profile() == stmttest.AddColumns {
 		o.twin = newOracle(r.t)
 	}

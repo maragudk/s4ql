@@ -24,6 +24,15 @@ func (o *Options) Plant(name string) {
 	set(&o.bugs)
 }
 
+// PlantAny plants the bugs with the names in o that [Options.Plant] knows, and leaves out the others.
+func (o *Options) PlantAny(names []string) {
+	for _, name := range names {
+		if set, ok := plantable[name]; ok {
+			set(&o.bugs)
+		}
+	}
+}
+
 // Path that the tests force every statement of an engine to read its rows by, as [path] says. The
 // zero value forces nothing.
 type Path struct {
@@ -756,6 +765,16 @@ var plantable = map[string]func(b *bugs){
 	"unionLimitPerArm":         func(b *bugs) { b.unionLimitPerArm = true },
 	"unionOrderFirst":          func(b *bugs) { b.unionOrderFirst = true },
 	"unionUncharged":           func(b *bugs) { b.unionUncharged = true },
+	"forwardAggregate":         func(b *bugs) { b.forwardAggregate = true },
+	"forwardGroup":             func(b *bugs) { b.forwardGroup = true },
+	"forwardDistinct":          func(b *bugs) { b.forwardDistinct = true },
+	"forwardNumber":            func(b *bugs) { b.forwardNumber = true },
+	"forwardLimit":             func(b *bugs) { b.forwardLimit = true },
+	"forwardOneLevel":          func(b *bugs) { b.forwardOneLevel = true },
+	"forwardFirstArm":          func(b *bugs) { b.forwardFirstArm = true },
+	"forwardInner":             func(b *bugs) { b.forwardInner = true },
+	"forwardBackward":          func(b *bugs) { b.forwardBackward = true },
+	"forwardSubquery":          func(b *bugs) { b.forwardSubquery = true },
 	"bodyWindowMerged":         func(b *bugs) { b.bodyWindowMerged = true },
 	"bodyNumberOnce":           func(b *bugs) { b.bodyNumberOnce = true },
 	"bodyTotalLimited":         func(b *bugs) { b.bodyTotalLimited = true },

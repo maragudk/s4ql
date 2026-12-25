@@ -48,7 +48,7 @@ func modelled(s stmt.Statement) bool {
 // select of a table.
 func (p *pair) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return modelled(s) || ok && (p.countDistinct && stmttest.CountsDistinct(sel) || p.windows && stmttest.HasWindow(sel) || p.keys && sel.HasTable())
+	return modelled(s) || ok && (p.countDistinct && stmttest.CountsDistinct(sel) || p.windows && stmttest.HasWindow(sel) || (p.keys || p.forward) && sel.HasTable())
 }
 
 // judgeAdvice of the outcome got of the generated join, SELECT DISTINCT, or select over a body that runs, as [stmttest.Call.JudgeAdvice] says.
@@ -91,6 +91,9 @@ func (p *pair) judgeAdvice(got outcome) string {
 func (p *pair) joinReached(src string) func(string) {
 	if p.correlated {
 		return func(kind string) { p.y.reached("correlated: " + kind) }
+	}
+	if p.forward {
+		return func(kind string) { p.y.reached("forward: " + kind) }
 	}
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
@@ -323,7 +326,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			p.y.excused(excusedListedRefusal)
 			return ""
 		}
-		if !p.union {
+		if !p.union && !p.forward {
 			return p.unorderedOutcome(src, c, args, raw, r, o, "listed: a compound select outside its profile")
 		}
 		refusals, err := b.Refusals()
@@ -337,13 +340,15 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		case r.affected != "" && (refusals != nil || want.Err != ""):
 			// Exec gives no rows for the model to judge, and none of its errors either.
 			return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails with %q", refusals, want.Err)
+		case r.affected != "" && p.forward:
+			return p.forwardExec(src, c, args, raw, r, o)
 		case r.affected != "":
 			return p.unorderedOutcome(src, c, args, raw, r, o, "union: compound select through Exec")
 		}
 		m, early = b, first
-	} else if s.Body != nil {
+	} else if s.Body != nil || p.forward && !p.lateral(s, o) {
 		b, err := stmttest.PlanBody(s, args, side, nil, p.joinQuery(o))
-		if err != nil && (p.body || p.windows) {
+		if err != nil && (p.body || p.windows || p.forward) {
 			return fmt.Sprintf("the model of bodies does not hold it: %v", err)
 		}
 		if err != nil {
@@ -359,6 +364,9 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			// Exec gives no rows for the model to judge, and none of its errors either.
 			if b.Refusal() != "" || want.Err != "" {
 				return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails with %q", b.Refusal(), want.Err)
+			}
+			if p.forward {
+				return p.forwardExec(src, c, args, raw, r, o)
 			}
 			return p.unorderedOutcome(src, c, args, raw, r, o, map[bool]string{true: "windows: ", false: "cte: "}[p.windows]+"select over a body through Exec")
 		}
@@ -468,6 +476,17 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	return p.listedColumns(src, c, args, raw, r, o)
 }
 
+// forwardExec judges the run r of a select of the profile of what reads forward that ran through Exec, which gives
+// no rows, and that its model has run without an error. SQLite can fail for the text, in its own order of the rows.
+func (p *pair) forwardExec(src string, c call, args, raw []any, r outcome, o runner) string {
+	p.tb.Helper()
+	if why := p.execChanges(r, o); why != "" {
+		return why
+	}
+	p.y.reached("forward: select through Exec")
+	return p.listedColumns(src, c, args, raw, r, o)
+}
+
 // lateral reports whether s, on the tables of o, is a statement that [pair.lateralOutcome] judges, as
 // [stmttest.Lateral] says.
 func (p *pair) lateral(s stmt.Statement, o runner) bool {
@@ -542,7 +561,7 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 // sideOf gives the table of the name n on o, for a model of joins.
 func (p *pair) sideOf(n stmt.Name, o runner) stmttest.JoinTable {
 	columns, indexes := p.tableOf(n.Value, o)
-	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o)}
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o), Reals: p.forward}
 }
 
 // unorderedOutcome judges the run r of a SELECT DISTINCT or a select over a body that no profile wrote for
@@ -557,7 +576,7 @@ func (p *pair) unorderedOutcome(src string, c call, args, raw []any, r outcome, 
 		var texts []string
 		for _, row := range rows {
 			// The rows of a group decide the sign of its zero.
-			texts = append(texts, strings.ReplaceAll(row, "float64:-0", "float64:0"))
+			texts = append(texts, strings.ReplaceAll(row, "real -0", "real 0"))
 		}
 		slices.Sort(texts)
 		return texts
@@ -624,6 +643,9 @@ func joinTexts(tb testing.TB, rows []string) []string {
 				values = append(values, text)
 			case "string":
 				values = append(values, strconv.Quote(text))
+			case "float64":
+				// As the models write it.
+				values = append(values, "real "+text)
 			default:
 				values = append(values, value)
 			}
