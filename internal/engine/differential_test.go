@@ -1375,6 +1375,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows
 	p.addsColumns(q.Profile())
+	p.dropsColumns(q.Profile())
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1560,6 +1561,11 @@ type pair struct {
 	// adds is set for a sequence of [stmttest.AddColumns], whose statements SQLite runs on a twin too, as
 	// [pair.addsColumns] sets it.
 	adds bool
+	// drops is set for a sequence of [stmttest.DropColumns]. freed holds the types of the columns that were
+	// dropped, as [pair.dropReached] says, and dropping that of the column of the statement.
+	drops    bool
+	freed    map[string]string
+	dropping string
 	// windows is set for a sequence of [stmttest.Windows], for [pair.checkWindowModel].
 	windows bool
 }
@@ -1659,6 +1665,9 @@ func (p *pair) stepAt(c stmttest.Call) string {
 		if failure == "" && p.adds {
 			addReached(c, p.last.err, func(kind string) { p.count("addcolumn: " + kind) })
 		}
+		if failure == "" && p.drops && p.last.err == "" {
+			p.dropReached(c, func(kind string) { p.count("alterdrop: " + kind) })
+		}
 		return failure
 	}
 	for _, i := range []*instance{p.i, p.other} {
@@ -1741,6 +1750,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "values: "
 	case p.adds:
 		return "addcolumn: "
+	case p.drops:
+		return "alterdrop: "
 	case !c.At.IsZero():
 		return "time: "
 	case p.filters != "":
@@ -1773,6 +1784,11 @@ func (p *pair) step(c stmttest.Call) string {
 			return p.checkKeyed(c)
 		}
 	}
+	if p.drops && (c.Query || c.Statements == 0) {
+		if s, _ := stmt.Check(c.Src); keyedSchema(s) {
+			return p.checkKeyed(c)
+		}
+	}
 	if p.fuzzed {
 		if failure, held := p.fuzzKeyed(c); held {
 			return failure
@@ -1781,7 +1797,11 @@ func (p *pair) step(c stmttest.Call) string {
 	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
 		return p.checkInsertValues(c, s.(*stmt.Insert))
 	}
-	walk := p.walkInsert(c)
+	var walk *insertWalk
+	if !p.drops {
+		// Rows that reference each other come in one statement, and one of them alone breaks its key.
+		walk = p.walkInsert(c)
+	}
 	failure := p.stepAlone(c)
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
@@ -1821,6 +1841,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil {
 		if add, ok := s.(*stmt.AddColumn); ok {
 			return p.checkAddColumn(c, add)
+		}
+		if drop, ok := s.(*stmt.DropColumn); ok {
+			return p.checkDropColumn(c, drop)
 		}
 	}
 	if s, err := stmt.Check(src); err == nil && bodies(s) {
@@ -3049,7 +3072,8 @@ func scanPlan(t testing.TB, i *instance, table string, a engine.Access) (string,
 // a on the table ct with the indexes cis: a search of the index of a, or of the primary key, with a
 // constraint for each pinned column and for each bound of the next, or a scan of the index or of the
 // table where a pins and bounds nothing, and no sort, since the statement orders by the key that the
-// index holds. An index whose key holds every column of the table covers it.
+// index holds. An index whose key holds every column of the table covers it, but SQLite does not see that of the
+// index of a UNIQUE constraint that has them only with the columns of the primary key behind its own.
 func wantPlan(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) string {
 	key := accessKey(a, ct, cis)
 	var constraints []string
@@ -3065,7 +3089,10 @@ func wantPlan(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex
 	by := "PRIMARY KEY"
 	if a.Index != "" {
 		by = "INDEX " + a.Index
-		if len(key) == len(ct.GetColumns()) {
+		appended := slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
+			return ci.GetIndex() == a.Index && strings.HasPrefix(a.Index, "sqlite_autoindex_") && len(ci.GetColumns()) < len(key)
+		})
+		if len(key) == len(ct.GetColumns()) && !appended {
 			by = "COVERING " + by
 		}
 	}
@@ -5299,8 +5326,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.AddColumns:
-		// Include each form of a column on each table, by each outcome.
+	case stmttest.AddColumns, stmttest.DropColumns:
+		// Include each form of a column on each table, by each outcome, and each refusal.
 		n *= 3
 	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
@@ -6371,6 +6398,11 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"alter table nope add n int not null default (null)",
 		"alter table ts rename to other",
 		"alter table ts drop column s",
+		"alter table ts drop s; -- c",
+		"alter table TS drop \"K\"",
+		"alter table ts drop column nope",
+		"alter table nope drop column s",
+		"alter table ts drop s; alter table ts add s int default 7; insert into ts (k) values (9)",
 		// IN of a subquery, which the pair judges as it does an OR.
 		"select * from ts where k in (select v1 from t1)",
 		"select k from ts where k not in (select v1 from t1 where v1 > 1) order by k desc limit 2",

@@ -4108,7 +4108,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 	case *AddColumn:
 		return buildAddColumn(ctx, w, p, b, limit, env)
 	case *DropColumn:
-		return buildDropColumn(ctx, w, p)
+		return buildDropColumn(ctx, w, p, b)
 	case *CreateTable:
 		existing, err := w.table(ctx, p.Table.Value)
 		if err != nil {

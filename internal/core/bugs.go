@@ -458,7 +458,7 @@ func (c *conn) restoreKept(t *table, col column) error {
 // one before it, if it has one, for the planted bug dropDefaultLost.
 func (c *conn) loseDefault(t *table, position int) {
 	for _, p := range []int{position, position - 1} {
-		if p < len(t.columns) && t.columns[p].dflt != nil {
+		if p >= 0 && p < len(t.columns) && t.columns[p].dflt != nil {
 			if c.lost == nil {
 				c.lost = map[string]string{}
 			}

@@ -65,6 +65,12 @@ func (p *pair) judgeAdvice(got outcome) string {
 	}
 	reached := p.joinReached(p.join.Src)
 	switch {
+	case p.drops:
+		if refused != "" {
+			// A rollback can bring back the index that the advice dropped, and [pair.dropRefusal] judges the refusal.
+			return ""
+		}
+		reached = func(kind string) { p.y.reached("alterdrop: " + kind) }
 	case p.timed:
 		reached = p.timeReached
 	case p.countDistinct:

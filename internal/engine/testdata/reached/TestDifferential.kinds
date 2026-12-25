@@ -2710,7 +2710,6 @@
 5	reached: addcolumn: refused: make the table with NOT NULL
 4	reached: addcolumn: refused: make the table with the new name of the column
 10	reached: addcolumn: refused: make the table without NOT NULL
-9	reached: addcolumn: refused: make the table without the column
 12	reached: addcolumn: refused: put the comment after a semicolon
 14	reached: addcolumn: select that names an added column: no such column
 90	reached: addcolumn: select that names an added column: ok
@@ -3258,3 +3257,38 @@
 6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
 2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 10	reached: foreign keys: upsert of no column of a key that changes rows
+
+# ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
+10	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
+1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
+21	dropcolumn no such column
+73	dropcolumn not supported
+227	dropcolumn ok
+1	reached: addcolumn: dropcolumn that names an added column: no such column
+1	reached: addcolumn: dropcolumn that names an added column: not supported
+4	reached: addcolumn: dropcolumn that names an added column: ok
+38	reached: alterdrop: added again: a column of another type with a default
+26	reached: alterdrop: added again: a column of another type without a default
+20	reached: alterdrop: added again: a column of the same type with a default
+21	reached: alterdrop: added again: a column of the same type without a default
+38	reached: alterdrop: advice followed: drop the indexes that hold the column
+82	reached: alterdrop: dropped: a column in the middle, on a table with rows
+12	reached: alterdrop: dropped: a column in the middle, on a table without rows
+29	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
+6	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
+20	reached: alterdrop: dropped: the first column, on a table with rows
+3	reached: alterdrop: dropped: the first column, on a table without rows
+9	reached: alterdrop: dropped: the first column, with its foreign key, on a table with rows
+1	reached: alterdrop: dropped: the first column, with its foreign key, on a table without rows
+39	reached: alterdrop: dropped: the last column, on a table with rows
+7	reached: alterdrop: dropped: the last column, on a table without rows
+11	reached: alterdrop: dropped: the last column, with its foreign key, on a table with rows
+1	reached: alterdrop: dropped: the last column, with its foreign key, on a table without rows
+2	reached: alterdrop: dropped: the only column besides the key, on a table with rows
+1	reached: alterdrop: dropped: the only column besides the key, with its foreign key, on a table with rows
+12	reached: alterdrop: fails: column of the primary key
+21	reached: alterdrop: fails: no such column
+3	reached: alterdrop: refused: column that a FOREIGN KEY of the table holds
+9	reached: alterdrop: refused: column that a UNIQUE of the table holds
+51	reached: alterdrop: refused: column that one index holds
+9	reached: alterdrop: refused: column that several indexes hold

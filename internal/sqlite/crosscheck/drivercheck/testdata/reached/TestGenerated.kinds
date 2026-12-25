@@ -2681,3 +2681,26 @@
 8	reached: foreign keys: upsert of no column of a key
 5	reached: foreign keys: upsert of no column of a key of several rows
 4	reached: foreign keys: upsert of no column of a key of several rows that fails
+
+# ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
+37	dropcolumn attempt to write a readonly database
+17	dropcolumn cannot drop PRIMARY KEY column
+80	dropcolumn no such column
+140	dropcolumn no such table
+104	dropcolumn not supported
+132	dropcolumn ok
+8	dropcolumn while rows are open
+16	reached: several statements: dropcolumn that ran
+37	read-only transaction: dropcolumn attempt to write a readonly database
+5	read-only transaction: dropcolumn cannot drop PRIMARY KEY column
+17	read-only transaction: dropcolumn no such column
+33	read-only transaction: dropcolumn no such table
+20	read-only transaction: dropcolumn not supported
+1	read-only transaction: dropcolumn while rows are open
+3	write transaction: dropcolumn cannot drop PRIMARY KEY column
+21	write transaction: dropcolumn no such column
+52	write transaction: dropcolumn no such table
+37	write transaction: dropcolumn not supported
+55	write transaction: dropcolumn ok
+7	write transaction: dropcolumn while rows are open
+5	write transaction: reached: several statements: dropcolumn that ran

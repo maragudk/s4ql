@@ -1889,7 +1889,6 @@
 10	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
 3	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: duplicate column name
-1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 12	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
 3	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: attempt to write a readonly database
 6	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
@@ -1985,7 +1984,6 @@
 15	addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 3	addcolumn: column without a default and NOT NULL, on a table with rows: attempt to write a readonly database
 8	addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
-1	addcolumn: column without a default and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 35	addcolumn: column without a default and NOT NULL, on a table without rows: added
 12	addcolumn: column without a default and NOT NULL, on a table without rows: attempt to write a readonly database
 17	addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
@@ -2023,7 +2021,6 @@
 23	addcolumn: refused: make the table with NOT NULL
 22	addcolumn: refused: make the table with the new name of the column
 26	addcolumn: refused: make the table without NOT NULL
-25	addcolumn: refused: make the table without the column
 30	addcolumn: refused: put the comment after a semicolon
 149	addcolumn: select that names an added column: no such column
 63	addcolumn: select that names an added column: no such table
@@ -2599,3 +2596,38 @@
 2	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
 20	foreign keys: upsert of no column of a key that changes rows
 3	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
+
+# ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
+1	addcolumn: dropcolumn that names an added column: attempt to write a readonly database
+7	addcolumn: dropcolumn that names an added column: no such column
+3	addcolumn: dropcolumn that names an added column: no such table
+5	addcolumn: dropcolumn that names an added column: ok
+5	alterdrop: a drop beside rows of its table in a commit
+28	alterdrop: advice followed: drop the indexes that hold the column
+29	alterdrop: dropped: a column in the middle, on a table with rows
+74	alterdrop: dropped: a column in the middle, on a table without rows
+6	alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
+30	alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
+2	alterdrop: dropped: the first column, on a table with rows
+20	alterdrop: dropped: the first column, on a table without rows
+1	alterdrop: dropped: the first column, with its foreign key, on a table with rows
+7	alterdrop: dropped: the first column, with its foreign key, on a table without rows
+19	alterdrop: dropped: the last column, on a table with rows
+43	alterdrop: dropped: the last column, on a table without rows
+4	alterdrop: dropped: the last column, with its foreign key, on a table with rows
+9	alterdrop: dropped: the last column, with its foreign key, on a table without rows
+22	alterdrop: fails: column of the primary key
+156	alterdrop: fails: no such column
+235	alterdrop: fails: no such table
+64	alterdrop: fails: read-only transaction
+8	alterdrop: refused: column that a FOREIGN KEY of the table holds
+28	alterdrop: refused: column that a UNIQUE of the table holds
+104	alterdrop: refused: column that one index holds
+14	alterdrop: refused: column that several indexes hold
+64	alterdrop: the name of a dropped column added again in a later commit
+28	alterdrop: the name of a dropped column added again in its commit
+208	columns dropped in a read-only transaction, judged by the rules
+523	columns dropped in a write transaction, judged by the rules
+68	columns dropped of its own that changes nothing, judged by the rules
+28	columns dropped of its own that fails, judged by the rules
+53	columns dropped of the log, judged by the rules

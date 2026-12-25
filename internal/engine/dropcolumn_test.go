@@ -4,13 +4,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 const (
@@ -384,4 +388,220 @@ func TestEngine_dropColumnRewrites(t *testing.T) {
 			})
 		}
 	})
+}
+
+// dropState of the table of the name in o, for [stmttest.RuleOfDrop], in a read-only transaction if readOnly:
+// its statement and those of its indexes, as SQLite keeps them.
+func (o *oracle) dropState(t testing.TB, table stmt.Name, readOnly bool) stmttest.DropState {
+	t.Helper()
+	st := stmttest.DropState{ReadOnly: readOnly}
+	name, _ := o.columns(t, table.Value)
+	if name == "" {
+		return st
+	}
+	for _, text := range o.rawRows(t, "select sql from sqlite_schema where tbl_name = ? and sql is not null order by type = 'index', rowid", name) {
+		s, err := stmt.Check(text[0].(string))
+		is.NotError(t, err, text[0])
+		switch s := s.(type) {
+		case *stmt.CreateTable:
+			st.Create = s
+		case *stmt.CreateIndex:
+			st.Indexes = append(st.Indexes, s)
+		}
+	}
+	st.Rows = o.hasRows(t, name)
+	return st
+}
+
+// judgeDrop runs s, an ALTER TABLE DROP COLUMN of the text src, on the database of o, in a read-only
+// transaction if readOnly, and compares the engine's answer got and the event of the statement with
+// [stmttest.RuleOfDrop] and with SQLite. An answer that is not known is of a statement of the log, which
+// succeeded. SQLite must fail where s4ql refuses the statement, with the error that the rule gives. It counts
+// with count what the statement reached, and gives the rows that the table holds after it, in the order of its
+// key, or nil, and what is wrong, or "".
+func judgeDrop(t testing.TB, o *oracle, src string, s *stmt.DropColumn, known bool, got answer, event map[string]string, readOnly bool, count func(string)) (rows []string, failure string) {
+	t.Helper()
+	fail := func(format string, args ...any) ([]string, string) {
+		return nil, fmt.Sprintf("%q: %v", src, fmt.Sprintf(format, args...))
+	}
+	st := o.dropState(t, s.Table, readOnly)
+	rule := stmttest.RuleOfDrop(s, st)
+	ruled, held, outcome := answer{}, "", "ok"
+	coded := func(err string) string {
+		// The extended code of each of the errors is its code.
+		code, _, _ := strings.Cut(err, ": ")
+		return code + "/" + err
+	}
+	switch {
+	case rule.Refusal != "":
+		ruled, held, outcome = answer{err: "not supported", message: rule.Refusal}, coded(rule.Held), "not_supported"
+	case rule.Err != "":
+		ruled, outcome = answer{err: coded(rule.Err)}, "sqlite_error"
+	}
+	var before []string
+	order := ""
+	if ruled.err == "" {
+		var left []string
+		_, columns := o.columns(t, s.Table.Value)
+		for i, c := range columns {
+			if i != rule.Position {
+				left = append(left, stmttest.Quote(c.Name))
+			}
+			if c.PrimaryKey {
+				order += ", " + stmttest.Quote(c.Name)
+			}
+		}
+		order = " from " + stmttest.Quote(s.Table.Value) + " order by " + order[2:]
+		read := o.unlimited(t, "select "+strings.Join(left, ", ")+order)
+		is.Equal(t, "", read.err)
+		before = read.rows
+	}
+	want := o.run(t, src)
+	if ruled.err == "" && want.err == tooBig && (!known || got.err == tooBig) {
+		// A row is longer than the limit once it holds the defaults of the columns that were added after it.
+		count("fails: a row that is too big")
+		return nil, ""
+	}
+	switch {
+	case !known && ruled.err != "":
+		return fail("the drop is in the log, and the rules give %v (%v)", ruled.err, ruled.message)
+	case !known:
+	case got.err != ruled.err || !strings.Contains(got.message, ruled.message):
+		return fail("the engine gives %v (%q), and the rules %v (%q)", got, got.message, ruled, ruled.message)
+	case event == nil:
+		return fail("the statement logs no event")
+	case event[engine.AttrKind] != "drop_column" || event[engine.AttrTable] != s.Table.Value || event[engine.AttrOutcome] != outcome:
+		return fail("the event of the statement is %v, and its outcome %v", event, outcome)
+	}
+	switch {
+	case held != "" && want.err != held:
+		return fail("the rules give SQLite the error %v for a column that is held, and SQLite gives %v", held, want)
+	case held == "" && want.err != ruled.err:
+		return fail("the rules give %v, and SQLite %v", ruled, want)
+	}
+	if known && rule.Err != "" {
+		if se := o.prepare(t, src); se != nil && got.offset != se.Offset {
+			return fail("the engine gives %v at the offset %v, and SQLite at %v", got, got.offset, se.Offset)
+		}
+	}
+	rule.Kinds(count)
+	if ruled.err != "" {
+		return nil, ""
+	}
+	if after := o.unlimited(t, "select *"+order); after.err != "" || !slices.Equal(before, after.rows) {
+		return fail("SQLite holds the rows %v, and by the rules it holds %v", after, before)
+	}
+	return append([]string{}, before...), ""
+}
+
+// checkDropColumn runs the call c of s on both instances of the pair and in SQLite, as [judgeDrop] says, and
+// compares the rows of the table in each instance after it with those of the rules.
+func (p *pair) checkDropColumn(c stmttest.Call, s *stmt.DropColumn) string {
+	t := p.t
+	t.Helper()
+	count := func(string) {}
+	if p.drops || p.adds {
+		count = func(kind string) { p.count("alterdrop: " + kind) }
+	}
+	_, columns := p.o.columns(t, s.Table.Value)
+	for _, column := range columns {
+		if (stmt.Name{Value: column.Name}).Fold() == s.Column.Fold() {
+			p.dropping = column.Type
+		}
+	}
+	got, event, instances, failure := p.runOnSchema(c, "drop_column", s.Table.Value)
+	if failure != "" {
+		return failure
+	}
+	if kind, failure := checkArguments(c, got); kind != "" {
+		return failure
+	}
+	rows, failure := judgeDrop(t, p.o, c.Src, s, true, got, event, p.readOnly, count)
+	if failure != "" {
+		return failure
+	}
+	if got.err == "not supported" {
+		p.y.excused("a column that a constraint or an index holds, which SQLite does not drop either, checked against s4ql's rule")
+	} else {
+		p.y.compared()
+	}
+	if c.Follows != "" && got.err == "" {
+		count("advice followed: " + c.Follows)
+	}
+	return p.afterSchema(c, s.Table.Value, got, rows, instances)
+}
+
+// dropsColumns sets the pair up for a sequence of the profile, if it is [stmttest.DropColumns].
+func (p *pair) dropsColumns(profile *stmttest.Profile) {
+	p.drops, p.freed = profile == stmttest.DropColumns, map[string]string{}
+}
+
+// dropReached counts with count what the statement of the call c, which succeeded, reached with the columns
+// that the sequence dropped: freed holds the type of each, by the names of its table and of itself, and those
+// that were added again, with the type before.
+func (p *pair) dropReached(c stmttest.Call, count func(kind string)) {
+	key := func(table, column stmt.Name) string { return table.Fold() + "." + column.Fold() }
+	switch s := stmtOf(c.Src).(type) {
+	case *stmt.DropColumn:
+		p.freed[key(s.Table, s.Column)] = p.dropping
+	case *stmt.AddColumn:
+		if before, ok := p.freed[key(s.Table, s.Column.Name)]; ok {
+			count("added again: a column of " + map[bool]string{true: "the same type", false: "another type"}[strings.EqualFold(before, s.Column.Type.String())] + map[bool]string{true: " with a default", false: " without a default"}[s.Column.Default.Value != nil])
+		}
+	case *stmt.DropTable:
+		for k := range p.freed {
+			if strings.HasPrefix(k, s.Table.Fold()+".") {
+				delete(p.freed, k)
+			}
+		}
+	}
+}
+
+// dropColumn runs s, of the text src, on the database of o, as [judgeDrop] says, and checks the answer of the
+// attempt a, as [run.addColumn] does.
+func (r *run) dropColumn(o *oracle, a *attempt, s *stmt.DropColumn, src string, readOnly bool, where string) string {
+	r.t.Helper()
+	if a == nil || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused {
+		_, failure := judgeDrop(r.t, o, src, s, false, answer{}, nil, readOnly, func(string) {})
+		return failure
+	}
+	r.mu.Lock()
+	event := a.event
+	r.mu.Unlock()
+	_, failure := judgeDrop(r.t, o, src, s, true, a.answer, event, readOnly, func(kind string) { r.event("alterdrop: " + kind) })
+	if failure == "" {
+		r.event("columns dropped " + where + ", judged by the rules")
+		if a.call.Follows != "" && a.state == succeeded {
+			r.event("alterdrop: advice followed: " + a.call.Follows)
+		}
+	}
+	return failure
+}
+
+// withoutColumn gives the table t without the column that dc drops, or nil where the log is wrong: for no table,
+// for a column that it does not have, and for one of its primary key.
+func withoutColumn(t *s4qlpb.CreateTable, dc *s4qlpb.DropColumn) *s4qlpb.CreateTable {
+	at := dc.GetColumn()
+	if t == nil || int(at) >= len(t.GetColumns()) || slices.Contains(t.GetPrimaryKey(), at) {
+		return nil
+	}
+	t = proto.CloneOf(t)
+	t.SetColumns(slices.Delete(t.GetColumns(), int(at), int(at)+1))
+	moved := func(positions []uint32) []uint32 {
+		for i, p := range positions {
+			if p > at {
+				positions[i]--
+			}
+		}
+		return positions
+	}
+	t.SetPrimaryKey(moved(t.GetPrimaryKey()))
+	for _, u := range t.GetUnique() {
+		u.SetColumns(moved(u.GetColumns()))
+	}
+	t.SetForeignKeys(slices.DeleteFunc(t.GetForeignKeys(), func(k *s4qlpb.ForeignKey) bool { return slices.Contains(k.GetColumns(), at) }))
+	for _, k := range t.GetForeignKeys() {
+		k.SetColumns(moved(k.GetColumns()))
+	}
+	return t
 }

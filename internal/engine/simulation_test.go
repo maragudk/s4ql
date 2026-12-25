@@ -608,7 +608,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var ev severalEvent
 	var event map[string]string
 	logged := map[string]string{}
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.DropColumns || p == stmttest.Windows {
 		event = logged
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -646,6 +646,10 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	}
 	if text, ok := ctx.Value(severalKey{}).(*severalText); ok && rec.Message == engine.EventStatement {
 		h.r.mu.Lock()
+		if k := len(text.events); k < len(text.attempts) && h.r.q.Profile() == stmttest.DropColumns {
+			// An ALTER TABLE of a text is judged with its event, as one alone.
+			text.attempts[k].event = event
+		}
 		h.r.logged(text, ev, position, access, index, nothing)
 		h.r.mu.Unlock()
 	}
@@ -3134,6 +3138,10 @@ func commitRows(t testing.TB, o *oracle, c logCommit, defs map[string]*s4qlpb.Cr
 			table := fold(ch.GetAddColumn().GetTable())
 			defs[table] = withColumn(defs[table], ch.GetAddColumn())
 			continue
+		case ch.HasDropColumn():
+			table := fold(ch.GetDropColumn().GetTable())
+			defs[table] = withoutColumn(defs[table], ch.GetDropColumn())
+			continue
 		case ch.HasUpsertRows():
 			table = ch.GetUpsertRows().GetTable()
 			for _, row := range ch.GetUpsertRows().GetRows() {
@@ -3206,6 +3214,8 @@ func withColumn(t *s4qlpb.CreateTable, ac *s4qlpb.AddColumn) *s4qlpb.CreateTable
 // commits of an insert that leaves out a column whose default is an expression, in r.
 func (r *run) verifyRows(ctx context.Context, log []logCommit) {
 	tables := map[string]*s4qlpb.CreateTable{}
+	// dropped holds the commit that dropped a column, by the names of its table and of itself.
+	dropped := map[string]int{}
 	expression := func(c *s4qlpb.Column) bool { return c.HasDefault() && !c.GetDefault().HasLiteral() }
 	for k, c := range log {
 		for _, ch := range c.changes {
@@ -3227,6 +3237,22 @@ func (r *run) verifyRows(ctx context.Context, log []logCommit) {
 					continue
 				}
 				tables[table] = withColumn(tables[table], ch.GetAddColumn())
+				name := table + "." + fold(ch.GetAddColumn().GetColumn().GetName())
+				if at, ok := dropped[name]; ok {
+					r.event("alterdrop: the name of a dropped column added again in " + map[bool]string{true: "its commit", false: "a later commit"}[at == k])
+					delete(dropped, name)
+				}
+			case ch.HasDropColumn():
+				table := fold(ch.GetDropColumn().GetTable())
+				def := tables[table]
+				if tables[table] = withoutColumn(def, ch.GetDropColumn()); tables[table] == nil {
+					r.violate(ctx, "commit %v drops the column %v of the table %q, which the log does not have there or which its key holds", k+1, ch.GetDropColumn().GetColumn(), table)
+					continue
+				}
+				dropped[table+"."+fold(def.GetColumns()[ch.GetDropColumn().GetColumn()].GetName())] = k
+				if slices.ContainsFunc(c.changes, func(o *s4qlpb.Change) bool { return o.HasUpsertRows() && fold(o.GetUpsertRows().GetTable()) == table }) {
+					r.event("alterdrop: a drop beside rows of its table in a commit")
+				}
 			case ch.HasUpsertRows():
 				u := ch.GetUpsertRows()
 				t := tables[fold(u.GetTable())]
@@ -3920,7 +3946,7 @@ func (r *run) verify(ctx context.Context) {
 // state again that another check has built.
 func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, readOnly, counted bool) answer {
 	r.t.Helper()
-	if r.q.Profile() == stmttest.ForeignKeys {
+	if s, _ := stmt.Check(src); r.q.Profile() == stmttest.ForeignKeys || r.keyed(s) {
 		return r.runKeyed(o, src, args, readOnly, counted)
 	}
 	if r.q.Profile() != stmttest.Unique {
@@ -3951,8 +3977,12 @@ func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, r
 }
 
 // keyed reports whether the foreign keys of the moment can refuse the statement s, in the profile of foreign
-// keys: one that creates or drops a table, adds a column, or drops an index.
+// keys: one that creates or drops a table, adds a column, or drops an index. In the profile of the columns
+// that are dropped, [run.addColumn] judges a column without a key.
 func (r *run) keyed(s stmt.Statement) bool {
+	if r.q.Profile() == stmttest.DropColumns {
+		return keyedSchema(s)
+	}
 	switch s.(type) {
 	case *stmt.CreateTable, *stmt.AddColumn, *stmt.DropTable, *stmt.DropIndex:
 		return r.q.Profile() == stmttest.ForeignKeys
@@ -3968,7 +3998,7 @@ func (r *run) keyRefusal(o *oracle, a *attempt, s stmt.Statement) string {
 	if rule == "" || !strings.Contains(a.answer.message, rule) {
 		return fmt.Sprintf("is refused with %q, and the rule of foreign keys gives %q", a.answer.message, rule)
 	}
-	r.event("foreign keys: refused: " + rule)
+	r.event(map[bool]string{true: "alterdrop: ", false: "foreign keys: "}[r.q.Profile() == stmttest.DropColumns] + "refused: " + rule)
 	return ""
 }
 
@@ -3982,7 +4012,7 @@ func (r *run) runKeyed(o *oracle, src string, args []any, readOnly, counted bool
 		return answer{err: "not supported", message: k.rule}
 	}
 	if counted && k.kind != "" {
-		r.event("foreign keys: " + k.kind)
+		r.event(map[bool]string{true: "alterdrop: ", false: "foreign keys: "}[r.q.Profile() == stmttest.DropColumns] + k.kind)
 	}
 	if counted && k.miscount != "" {
 		r.event(k.miscount)
@@ -4743,11 +4773,14 @@ func (r *run) filterChange(s stmt.Statement) bool {
 }
 
 // judged reports whether [run.judgedWrite] judges the write s: an update or a delete with an OR or a LIKE of the
-// profile of either, an insert with expressions in VALUES, or an ALTER TABLE ADD COLUMN.
+// profile of either, an insert with expressions in VALUES, or an ALTER TABLE ADD COLUMN or DROP COLUMN.
 func (r *run) judged(s stmt.Statement) bool {
+	if _, ok := s.(*stmt.DropColumn); ok {
+		return true
+	}
 	if _, ok := s.(*stmt.AddColumn); ok {
-		// Those of the profile of foreign keys are judged by [run.runKeyed].
-		return r.q.Profile() != stmttest.ForeignKeys
+		// [run.runKeyed] judges the others.
+		return !r.keyed(s)
 	}
 	return r.filterChange(s) || stmttest.HasValueExpressions(s)
 }
@@ -4759,6 +4792,9 @@ func (r *run) judgedWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 	}
 	if add, ok := s.(*stmt.AddColumn); ok {
 		return r.addColumn(o, a, add, src, readOnly, where)
+	}
+	if drop, ok := s.(*stmt.DropColumn); ok {
+		return r.dropColumn(o, a, drop, src, readOnly, where)
 	}
 	return r.filterWrite(o, a, s, src, args, readOnly, where)
 }
@@ -5098,6 +5134,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"join", "joins", "values: "}
 	case stmttest.AddColumns:
 		return modelNames{"join", "joins", "addcolumn: "}
+	case stmttest.DropColumns:
+		return modelNames{"join", "joins", "alterdrop: "}
 	}
 	return modelNames{"join", "joins", "joins: "}
 }
@@ -5172,7 +5210,7 @@ func severalRows(s stmt.Statement) bool {
 func (r *run) rows(o *oracle, a *attempt, readOnly bool) string {
 	r.t.Helper()
 	s := stmtOf(a.src)
-	if !severalRows(s) || a.position == "" || r.q.Profile() == stmttest.ForeignKeys {
+	if !severalRows(s) || a.position == "" || r.q.Profile() == stmttest.ForeignKeys || r.q.Profile() == stmttest.DropColumns {
 		// Rows that reference each other come in one statement, and one of them alone breaks its key.
 		return ""
 	}
@@ -5337,6 +5375,8 @@ func tableOf(src string) string {
 	case *stmt.CreateIndex:
 		return s.Table.Fold()
 	case *stmt.AddColumn:
+		return s.Table.Fold()
+	case *stmt.DropColumn:
 		return s.Table.Fold()
 	}
 	panic(fmt.Sprintf("a statement of type %T", s))
@@ -6127,11 +6167,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.DropColumns, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.DropColumns, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 
@@ -6904,6 +6944,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const orphanCommitted = "fails in SQLite: 19/787: FOREIGN KEY constraint failed"
 	orphaned := []string{childAccepted, "a commit with a row whose foreign key has no parent", orphanCommitted}
 	// foundNone is of a delete that finds no row after an earlier one left other rows than SQLite.
+	// droppedRead are the violations of a drop that left the rows or the columns of its table wrong: in the state
+	// of the log, in what a query reads, and in the rows of a later commit.
+	droppedRead := []string{"the replay of the log holds", differs, "it upserts the row ", "broke a foreign key", childRefused, toldOther}
 	const foundNone = " changes no row, is in no commit, and changes "
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
@@ -7950,6 +7993,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"foreignActionsCounted", defaultWorkload, "default", stmttest.ForeignKeys, []string{toldOther}},
 		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
 		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
+		// The bugs of ALTER TABLE DROP COLUMN.
+		{"dropKept", defaultWorkload, "default", stmttest.DropColumns, droppedRead},
+		{"dropForgotten", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: it adds the column ", " columns in their order", " is not in the log"}, droppedRead...)},
+		{"dropNeighbour", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: ", " is of another type than its column, ", " which does not take NULL"}, droppedRead...)},
+		{"dropAfterRows", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: "}, droppedRead...)},
+		{"dropActionsStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", childAccepted, orphanCommitted, "it deletes the key ["}, droppedRead...)},
+		{"dropDefaultLost", defaultWorkload, "default", stmttest.DropColumns, append([]string{"NOT NULL constraint failed: "}, droppedRead...)},
+		{"dropIndexStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds; first write DROP INDEX "}, droppedRead...)},
+		{"dropsReversed", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: ", " which the log does not have there or which its key holds", " which does not take NULL"}, droppedRead...)},
+		{"dropByPlace", defaultWorkload, "default", stmttest.DropColumns, append([]string{"a key, a constraint, or an index holds the column: "}, droppedRead...)},
+		{"dropFirstHeld", defaultWorkload, "default", stmttest.DropColumns, []string{"a key, a constraint, or an index holds the column: ", "the engine gives not supported ("}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
 	// affect: its form in the statement, or a table that the profile writes with one.
@@ -8131,6 +8185,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			if b.profile == stmttest.ForeignKeys {
 				// The tables of the profile. The violation of a commit names no statement.
 				form = regexp.MustCompile(`\b(firms|units|staff|others|extras)\b|^the end of the transaction `)
+			}
+			if b.profile == stmttest.DropColumns {
+				// The tables of the profile, or a log that is wrong.
+				form = regexp.MustCompile(`(?i)\b(hub|parts|crates)\b|the log is broken: |^no instance runs a write |: change\.create_index\.columns\[`)
 			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate, and nor do the statements of two

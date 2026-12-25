@@ -28,7 +28,7 @@ func (d *dropColumn) run(ctx context.Context) (int64, error) {
 // with SQLite's errors in SQLite's order, for a table that does not exist, for a column that the table does
 // not have, and for one of its primary key, and then with [heldColumn]. SQLite writes the rows of the table
 // again when it steps the statement, so its error for a row that is too big comes when the sink runs.
-func buildDropColumn(ctx context.Context, w writer, p *DropColumn) (sink, error) {
+func buildDropColumn(ctx context.Context, w writer, p *DropColumn, b bugs) (sink, error) {
 	t, err := w.table(ctx, p.Table.Value)
 	if err != nil {
 		return nil, err
@@ -47,8 +47,17 @@ func buildDropColumn(ctx context.Context, w writer, p *DropColumn) (sink, error)
 	if err != nil {
 		return nil, err
 	}
+	if b.dropFirstHeld {
+		if held.indexes, err = firstHeld(ctx, w, t, position, held.indexes); err != nil {
+			return nil, err
+		}
+	}
 	if err := heldColumn(t, position, held, p.Column); err != nil {
 		return nil, err
+	}
+	if b.dropByPlace {
+		key := primaryKey(t)
+		position -= len(slices.DeleteFunc(slices.Clone(key), func(k int) bool { return k > position }))
 	}
 	return &dropColumn{w: w, table: t.GetTable(), position: position}, nil
 }

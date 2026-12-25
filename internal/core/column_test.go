@@ -833,6 +833,20 @@ func TestTx_DropColumn(t *testing.T) {
 		is.NotError(t, d.Close(t.Context()))
 	})
 
+	t.Run("should drop the column in a replay, and not in the instance, with the planted fault of a rollback to a savepoint that leaves the drop in the commit", func(t *testing.T) {
+		w := newWorld(t)
+		var options core.Options
+		options.Plant("dropNotRolledBack")
+		d := w.serve(t, "a", options)
+		transact(t, d, start...)
+		transact(t, d, savepoint, dropColumn("t1", 1), rollbackTo, upsert("t2", 9, 9, 9, 9))
+		want := read(t, d)
+		is.NotError(t, d.Close(t.Context()))
+		d = w.serve(t, "empty", core.Options{})
+		is.True(t, want != read(t, d))
+		is.NotError(t, d.Close(t.Context()))
+	})
+
 	t.Run("should refuse a drop after which a row holds a default that makes it larger than the limit, go on, and drop the column once the row is gone, also in a replay of the row", func(t *testing.T) {
 		options := core.Options{LengthLimit: 1000}
 		w := newWorld(t)
