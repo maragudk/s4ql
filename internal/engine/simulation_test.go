@@ -3484,12 +3484,14 @@ func (r *run) verify(ctx context.Context) {
 		}
 		if a.state == skipped && (a.answer.err == "not supported" || a.answer.err == evaluationError) {
 			if a.answer.err == "not supported" {
-				// A text of several statements is refused for where it splits, or for one of its statements.
+				// A text of several statements is refused for where it splits, or for one of its statements, and by
+				// a call that runs one statement for the second.
 				parts, why := stmt.Split(a.src)
+				_, alone := stmt.Check(a.src)
 				if why == nil && len(parts) == 1 {
-					_, why = stmt.Check(a.src)
+					why = alone
 				}
-				if why != nil && why.Error() != a.answer.message {
+				if why != nil && why.Error() != a.answer.message && (alone == nil || alone.Error() != a.answer.message) {
 					r.violate(ctx, "the engine refuses the statement %v, %q, with %q, and the pass with %v", a.id, a.src, a.answer.message, why)
 				}
 			}
