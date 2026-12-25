@@ -729,6 +729,10 @@ func canonical(s stmt.Statement) string {
 		return "drop index " + quote(s.Index.Value)
 	case *stmt.AddColumn:
 		return "alter table " + quote(s.Table.Value) + " add column " + columnText(s.Column, s.ForeignKeys...)
+	case *stmt.RenameColumn:
+		return "alter table " + quote(s.Table.Value) + " rename column " + quote(s.Column.Value) + " to " + quote(s.New.Value)
+	case *stmt.RenameTable:
+		return "alter table " + quote(s.Table.Value) + " rename to " + quote(s.New.Value)
 	}
 	panic(fmt.Sprintf("%T", s))
 }
@@ -1386,6 +1390,10 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		checkDropIndex(t, open, src, s)
 	case *stmt.AddColumn:
 		checkAddColumn(t, open, src, s)
+	case *stmt.RenameColumn:
+		checkRenameColumn(t, open, src, s)
+	case *stmt.RenameTable:
+		checkRenameTable(t, open, src, s)
 	}
 }
 
@@ -1829,6 +1837,91 @@ func checkAddColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 		is.Equal(t, show(withoutNegativeZero(want)), show(d.value("select "+quote(c.Name.Value)+" from "+quote(table))), sql)
 	}
 	is.Equal(t, c.Default.Parameters, s.Parameters(), src)
+}
+
+// checkRenameColumn is [checkMeaning] of an ALTER TABLE RENAME COLUMN, for src and for the canonical text:
+// without the table, SQLite gives `no such table: <Value>`; on a table with the name, also in another
+// case, the errors of [stmt.RenameColumn.ColumnError] and [stmt.RenameColumn.NameError], for another
+// column of the new name before and after the renamed one; and otherwise it makes the schema of a table that
+// was created with the new name.
+func checkRenameColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt.RenameColumn) {
+	t.Helper()
+	table := swapCase(s.Table.Value)
+	column := func(name string) stmt.Column {
+		return stmt.Column{Name: stmt.Name{Value: name}, Type: stmt.TypeInt}
+	}
+	key := column(s.Column.Value + s.New.Value + " s4ql k")
+	key.PrimaryKey = true
+	old, renamed, other := column(swapCase(s.Column.Value)), column(s.New.Value), column(swapCase(s.New.Value))
+	same := s.Column.Fold() == s.New.Fold()
+	for _, sql := range []string{src, canonical(s)} {
+		s := *s
+		if sql != src {
+			s.Column.Raw = quote(s.Column.Value)
+		}
+		fails := func(columns []stmt.Column, of func(names []string) *sqlerr.Error) {
+			t.Helper()
+			var names []string
+			for _, c := range columns {
+				names = append(names, c.Name.Value)
+			}
+			want := of(names)
+			if want == nil {
+				t.Fatalf("%q: the statement gives no error on a table of the columns %q", sql, names)
+			}
+			d := open(t)
+			d.must(createColumns(table, columns))
+			is.Equal(t, -1, want.Offset, sql)
+			sqliteError(t, sql, d.exec(sql), 1, want.Message)
+		}
+		sqliteError(t, sql, open(t).exec(sql), 1, "no such table: "+s.Table.Value)
+		fails([]stmt.Column{key}, s.ColumnError)
+		if !same {
+			duplicate := func(names []string) *sqlerr.Error { return s.NameError(table, names) }
+			fails([]stmt.Column{key, old, other}, duplicate)
+			fails([]stmt.Column{other, key, old}, duplicate)
+		}
+		d, want := open(t), open(t)
+		columns := []stmt.Column{key, old, column(key.Name.Value + "x")}
+		d.must(createColumns(table, columns))
+		names := []string{key.Name.Value, old.Name.Value, key.Name.Value + "x"}
+		is.True(t, s.ColumnError(names) == nil && s.NameError(table, names) == nil, sql)
+		is.Equal(t, 0, d.parameters(sql), sql)
+		d.must(sql)
+		columns[1] = renamed
+		want.must(createColumns(table, columns))
+		is.Equal(t, want.schema(), d.schema(), sql)
+	}
+}
+
+// checkRenameTable is [checkMeaning] of an ALTER TABLE RENAME TO, for src and for the canonical text:
+// without the table, SQLite gives `no such table: <Value>`; for a new name that the table itself, another
+// table, or an index has, in any case, that of [stmt.RenameTable.TakenError]; and otherwise it makes the
+// schema of a table that was created with the new name.
+func checkRenameTable(t testing.TB, open func(testing.TB) *db, src string, s *stmt.RenameTable) {
+	t.Helper()
+	table, taken := swapCase(s.Table.Value), swapCase(s.New.Value)
+	for _, sql := range []string{src, canonical(s)} {
+		sqliteError(t, sql, open(t).exec(sql), 1, "no such table: "+s.Table.Value)
+		is.Equal(t, -1, s.TakenError().Offset, sql)
+		d := open(t)
+		d.must(createFor(table, "v"))
+		if s.Table.Fold() == s.New.Fold() {
+			sqliteError(t, sql, d.exec(sql), 1, s.TakenError().Message)
+			continue
+		}
+		is.Equal(t, 0, d.parameters(sql), sql)
+		d.must(sql)
+		want := open(t)
+		want.must(createFor(s.New.Value, "v"))
+		is.Equal(t, want.schema(), d.schema(), sql)
+		for _, take := range []string{createFor(taken, "v"), "create index " + quote(taken) + " on " + quote(table) + " (v)"} {
+			d := open(t)
+			d.must(createFor(table, "v"))
+			d.must(take)
+			sqliteError(t, sql, d.exec(sql), 1, s.TakenError().Message)
+		}
+	}
 }
 
 // withoutNegativeZero is v, or 0.0 for a -0.0, which SQLite stores as 0.0.
@@ -5374,6 +5467,10 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		}
 		checkDefault(t, src, b, s.Column)
 		names = append(names, checkForeignKeys(t, src, s.ForeignKeys)...)
+	case *stmt.RenameColumn:
+		names = []stmt.Name{s.Table, s.Column, s.New}
+	case *stmt.RenameTable:
+		names = []stmt.Name{s.Table, s.New}
 	}
 	for _, n := range names {
 		if n.Offset < b.Start || n.Offset+len(n.Raw) > b.End || src[n.Offset:n.Offset+len(n.Raw)] != n.Raw {

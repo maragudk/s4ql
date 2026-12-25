@@ -17,7 +17,7 @@ import (
 // the statement writes them, and nothing of the catalogue: the operators look the names up in the
 // transaction that runs the plan, which is where SQLite's errors about names come from.
 //
-// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn],
+// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], a [*RenameColumn], a [*RenameTable],
 // an [*Insert], an [*Update], a [*Delete], or a [*Query]. An insert, an update, a delete, and a query read their
 // rows from a tree of [Node]s.
 type Plan interface {
@@ -119,6 +119,17 @@ type AddColumn struct {
 	// SQL is the text of the column, as [stmt.AddColumn] gives it, which decides whether SQLite takes
 	// the statement under the length limit. [Format] does not print it.
 	SQL string
+}
+
+// RenameColumn gives a column of a table, which must have it, the name New, which no other column of the
+// table can have.
+type RenameColumn struct {
+	Table, Column, New stmt.Name
+}
+
+// RenameTable gives a table, which must exist, the name New, which no table and no index can have.
+type RenameTable struct {
+	Table, New stmt.Name
 }
 
 // Insert inserts the rows of Source into a table, each as a new row. Source gives a value for each
@@ -511,31 +522,33 @@ type Exists struct {
 	Offset int
 }
 
-func (*CreateTable) plan() {}
-func (*DropTable) plan()   {}
-func (*CreateIndex) plan() {}
-func (*DropIndex) plan()   {}
-func (*AddColumn) plan()   {}
-func (*Insert) plan()      {}
-func (*Update) plan()      {}
-func (*Delete) plan()      {}
-func (*Query) plan()       {}
-func (*Scan) node()        {}
-func (*Filter) node()      {}
-func (*Aggregate) node()   {}
-func (*Order) node()       {}
-func (*Limit) node()       {}
-func (*Values) node()      {}
-func (*Project) node()     {}
-func (*Integer) expr()     {}
-func (*Real) expr()        {}
-func (*Text) expr()        {}
-func (*Blob) expr()        {}
-func (*Null) expr()        {}
-func (*Parameter) expr()   {}
-func (*Subquery) expr()    {}
-func (*Exists) expr()      {}
-func (*Arithmetic) expr()  {}
+func (*CreateTable) plan()  {}
+func (*DropTable) plan()    {}
+func (*CreateIndex) plan()  {}
+func (*DropIndex) plan()    {}
+func (*AddColumn) plan()    {}
+func (*RenameColumn) plan() {}
+func (*RenameTable) plan()  {}
+func (*Insert) plan()       {}
+func (*Update) plan()       {}
+func (*Delete) plan()       {}
+func (*Query) plan()        {}
+func (*Scan) node()         {}
+func (*Filter) node()       {}
+func (*Aggregate) node()    {}
+func (*Order) node()        {}
+func (*Limit) node()        {}
+func (*Values) node()       {}
+func (*Project) node()      {}
+func (*Integer) expr()      {}
+func (*Real) expr()         {}
+func (*Text) expr()         {}
+func (*Blob) expr()         {}
+func (*Null) expr()         {}
+func (*Parameter) expr()    {}
+func (*Subquery) expr()     {}
+func (*Exists) expr()       {}
+func (*Arithmetic) expr()   {}
 
 // NewPlan of the statement s, which [stmt.Check] gives. It panics for a statement of another type. A
 // column that is not the primary key and does not say NOT NULL is Nullable. The primary key is NOT
@@ -573,6 +586,10 @@ func NewPlan(s stmt.Statement) Plan {
 			p.WithRows = columnOfCast(s.Table.Value, s.Column.Name.Value)
 		}
 		return p
+	case *stmt.RenameColumn:
+		return &RenameColumn{Table: s.Table, Column: s.Column, New: s.New}
+	case *stmt.RenameTable:
+		return &RenameTable{Table: s.Table, New: s.New}
 	case *stmt.Insert:
 		v := &Values{}
 		for _, terms := range s.Rows() {
@@ -990,6 +1007,10 @@ func Format(p Plan) string {
 			b.WriteString(formatReferences(k))
 		}
 		b.WriteString("\n")
+	case *RenameColumn:
+		fmt.Fprint(&b, "alter table ", p.Table.Raw, " rename column ", p.Column.Raw, " to ", p.New.Raw, "\n")
+	case *RenameTable:
+		fmt.Fprint(&b, "alter table ", p.Table.Raw, " rename to ", p.New.Raw, "\n")
 	case *Insert:
 		fmt.Fprint(&b, "insert into ", p.Table.Raw)
 		if p.Columns != nil {

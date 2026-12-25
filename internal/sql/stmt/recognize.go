@@ -5624,22 +5624,20 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 	return nil
 }
 
-// alterTable: ALTER TABLE name ADD, an optional COLUMN, and a column, as CREATE TABLE declares one.
+// alterTable: ALTER TABLE name and one of three actions: ADD, an optional COLUMN, and a column, as CREATE
+// TABLE declares one; RENAME, an optional COLUMN, a column, TO, and its new name; or RENAME TO and the new
+// name of the table, which CREATE TABLE must take.
 // Every other action is not supported, by its own name and with what to write in its place, at the
 // first token of the statement.
 //
-// PRIMARY KEY and a default that is not constant are part of the form, since SQLite gives them an
+// PRIMARY KEY and a default that is not constant are part of the form of ADD, since SQLite gives them an
 // error of its own once it has found the table: see [AddColumn.ColumnError].
-func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
+func (r *recognizer) alterTable(c *ast.AlterTable) Statement {
 	// The rows are read in full before the table is dropped, since the drop deletes them.
 	const rebuild = "; in one transaction, read all rows, drop the table, create it "
 	// A table that another references cannot be dropped.
 	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT"
 	switch a := c.Action.(type) {
-	case *ast.RenameTable:
-		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one" + children)
-	case *ast.RenameColumn:
-		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again" + children)
 	case *ast.DropColumn:
 		r.reject("ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again" + children)
 	case *ast.AlterColumnNotNull:
@@ -5655,7 +5653,25 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 	r.accept(c)
 	r.take(c.Alter)
 	r.take(c.Table)
-	s := &AddColumn{Table: r.tableName(c.Name)}
+	name := r.tableName(c.Name)
+	switch a := c.Action.(type) {
+	case *ast.RenameColumn:
+		r.accept(a)
+		r.take(a.Rename)
+		if a.Column.Present() {
+			r.take(a.Column)
+		}
+		s := &RenameColumn{Table: name, Column: r.name(a.Old)}
+		r.take(a.To)
+		s.New = r.name(a.New)
+		return s
+	case *ast.RenameTable:
+		r.accept(a)
+		r.take(a.Rename)
+		r.take(a.To)
+		return &RenameTable{Table: name, New: r.tableName(ast.QualifiedName{Name: a.Name})}
+	}
+	s := &AddColumn{Table: name}
 	a := c.Action.(*ast.AddColumn)
 	r.accept(a)
 	r.take(a.Add)

@@ -1744,6 +1744,35 @@ func (a *addColumn) run(ctx context.Context) (int64, error) {
 	return 0, a.w.addColumn(ctx, a.table, a.column, a.keys, a.withRows)
 }
 
+// renameColumn renames the column at position of a table, or fails with taken, if another column has the name.
+type renameColumn struct {
+	w         writer
+	table, to string
+	position  int
+	taken     error
+}
+
+func (r *renameColumn) check(context.Context) error { return nil }
+
+func (r *renameColumn) run(ctx context.Context) (int64, error) {
+	if r.taken != nil {
+		return 0, r.taken
+	}
+	return 0, r.w.renameColumn(ctx, r.table, r.position, r.to)
+}
+
+// renameTable renames a table.
+type renameTable struct {
+	w         writer
+	table, to string
+}
+
+func (r *renameTable) check(context.Context) error { return nil }
+
+func (r *renameTable) run(ctx context.Context) (int64, error) {
+	return 0, r.w.renameTable(ctx, r.table, r.to)
+}
+
 // dropIndex drops an index.
 type dropIndex struct {
 	w    writer
@@ -4083,8 +4112,8 @@ func null() *s4qlpb.Value {
 // than limit bytes gets SQLite's `string or blob too big`. It checks a literal so too, which SQLite
 // meets in its text only with a limit below the length of the text: see the README. For UPDATE and
 // DELETE, see [build.change]; their scan reads the rows as [build.access] says, by the reading how.
-// For CREATE INDEX, DROP INDEX, and ALTER TABLE ADD COLUMN, see [buildCreateIndex],
-// [buildDropIndex], and [buildAddColumn].
+// For CREATE INDEX, DROP INDEX, and the forms of ALTER TABLE, see [buildCreateIndex],
+// [buildDropIndex], [buildAddColumn], [buildRenameColumn], and [buildRenameTable].
 func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, env expr.Env, how reading) (sink, error) {
 	_, updates := p.(*Update)
 	w = b.plantKeys(b.plantUnique(w, updates))
@@ -4107,6 +4136,10 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		return buildDropIndex(ctx, w, p)
 	case *AddColumn:
 		return buildAddColumn(ctx, w, p, b, limit, env)
+	case *RenameColumn:
+		return buildRenameColumn(ctx, w, p)
+	case *RenameTable:
+		return buildRenameTable(ctx, w, p)
 	case *CreateTable:
 		existing, err := w.table(ctx, p.Table.Value)
 		if err != nil {
@@ -4900,6 +4933,58 @@ func buildAddColumn(ctx context.Context, w writer, p *AddColumn, b bugs, limit i
 		column.ClearDefault()
 	}
 	return &addColumn{w: w, table: t.GetTable(), column: column, keys: keys, withRows: p.WithRows}, nil
+}
+
+// buildRenameColumn is the sink of the plan p of an ALTER TABLE RENAME COLUMN, in the transaction of w. It
+// fails with SQLite's errors in SQLite's order: for a table that does not exist, and for a column that it
+// does not have. The error of a new name that another column has comes when the sink runs, as SQLite gives
+// it when it steps the statement.
+func buildRenameColumn(ctx context.Context, w writer, p *RenameColumn) (sink, error) {
+	t, err := w.table(ctx, p.Table.Value)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, noSuchTable(p.Table.Value)
+	}
+	var names []string
+	for _, c := range t.GetColumns() {
+		names = append(names, c.GetName())
+	}
+	s := &stmt.RenameColumn{Table: p.Table, Column: p.Column, New: p.New}
+	if err := s.ColumnError(names); err != nil {
+		return nil, err
+	}
+	r := &renameColumn{w: w, table: t.GetTable(), position: positionsOf(names)[p.Column.Fold()], to: p.New.Value}
+	if err := s.NameError(t.GetTable(), names); err != nil {
+		r.taken = err
+	}
+	return r, nil
+}
+
+// buildRenameTable is the sink of the plan p of an ALTER TABLE RENAME TO, in the transaction of w. It fails
+// with SQLite's errors in SQLite's order: for a table that does not exist, and for a new name that a table,
+// the renamed one too, or an index has.
+func buildRenameTable(ctx context.Context, w writer, p *RenameTable) (sink, error) {
+	t, err := w.table(ctx, p.Table.Value)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, noSuchTable(p.Table.Value)
+	}
+	named, err := w.table(ctx, p.New.Value)
+	if err != nil {
+		return nil, err
+	}
+	ix, err := w.index(ctx, p.New.Value)
+	if err != nil {
+		return nil, err
+	}
+	if named != nil || ix != nil {
+		return nil, (&stmt.RenameTable{Table: p.Table, New: p.New}).TakenError()
+	}
+	return &renameTable{w: w, table: t.GetTable(), to: p.New.Value}, nil
 }
 
 // columnsError of the plan p of a table that does not exist: SQLite's error for a column named twice,

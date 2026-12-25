@@ -373,6 +373,55 @@ func (x *memTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, keys
 	return nil
 }
 
+// renamed makes each table again, with every foreign key that references the table of the name changed by
+// key, and that table and its indexes by table. The tables can be shared with other transactions, so none is
+// changed in place.
+func (x *memTx) renamed(name string, key func(k *s4qlpb.ForeignKey), table func(ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex)) {
+	tables := map[string]*memTable{}
+	for folded, t := range x.tables {
+		t = &memTable{ct: proto.CloneOf(t.ct), rows: t.rows, indexes: slices.Clone(t.indexes)}
+		for _, k := range t.ct.GetForeignKeys() {
+			if fold(k.GetParent()) == fold(name) {
+				key(k)
+			}
+		}
+		if folded == fold(name) {
+			for i, ix := range t.indexes {
+				t.indexes[i] = proto.CloneOf(ix)
+			}
+			table(t.ct, t.indexes)
+		}
+		tables[fold(t.ct.GetTable())] = t
+	}
+	x.tables = tables
+}
+
+func (x *memTx) renameColumn(_ context.Context, name string, position int, to string) error {
+	old := x.tables[fold(name)].ct.GetColumns()[position].GetName()
+	x.renamed(name, func(k *s4qlpb.ForeignKey) {
+		columns := k.GetParentColumns()
+		for i, c := range columns {
+			if fold(c) == fold(old) {
+				columns[i] = to
+			}
+		}
+	}, func(ct *s4qlpb.CreateTable, _ []*s4qlpb.CreateIndex) { ct.GetColumns()[position].SetName(to) })
+	return nil
+}
+
+func (x *memTx) renameTable(_ context.Context, name, to string) error {
+	x.renamed(name, func(k *s4qlpb.ForeignKey) { k.SetParent(to) }, func(ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex) {
+		for _, ix := range indexes {
+			ix.SetTable(to)
+			if n, ok := strings.CutPrefix(ix.GetIndex(), "sqlite_autoindex_"+ct.GetTable()+"_"); ok {
+				ix.SetIndex("sqlite_autoindex_" + to + "_" + n)
+			}
+		}
+		ct.SetTable(to)
+	})
+	return nil
+}
+
 // createTable keeps a default of -0.0 as 0.0, as the core does, which is what SQLite stores for it.
 func (x *memTx) createTable(_ context.Context, ct *s4qlpb.CreateTable) error {
 	ct = proto.CloneOf(ct)

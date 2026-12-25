@@ -1560,7 +1560,7 @@ On an engine with a tracer, each of these events has a span of OpenTelemetry, `s
 
 | Attribute | Value | Present |
 | --- | --- | --- |
-| `statement.kind` | `create_table`, `drop_table`, `create_index`, `drop_index`, `add_column`, `insert`, `update`, `delete`, or `select`. | When the text is a supported statement. |
+| `statement.kind` | `create_table`, `drop_table`, `create_index`, `drop_index`, `add_column`, `rename_column`, `rename_table`, `insert`, `update`, `delete`, or `select`. | When the text is a supported statement. |
 | `statement.table` | The name of the table, as its value. For a join this is the outer table, and for a compound that of the first arm. A drop index names no table, and has the empty name. | When the text is a supported statement. |
 | `statement.sql` | The text that the call was given. | When the level of the event is Debug. |
 | `transaction.kind` | The kind of the transaction that spans statements: `write` or `read_only`. | For a statement that the connection is given while such a transaction is open. |
@@ -1569,6 +1569,7 @@ On an engine with a tracer, each of these events has a span of OpenTelemetry, `s
 | `statement.access` | How a select, an update, or a delete reads the rows of its table (the outer table for a join): `none` for no row, `primary_key` for a get or a scan by the primary key, `index` for a scan by an index, or `full_scan`. For a compound it is the widest of its arms: `full_scan` if one reads its whole table, then `index`, `primary_key`, and `none`. | Once the access is chosen. A statement that fails before that has neither this attribute nor `statement.rows_read`. |
 | `statement.index` | The name of the index of an access by an index, as the index was created. For a create index and a drop index, the name of the index that the statement names, as its value. | For an access by an index, but not for a compound, and for a create index and a drop index. |
 | `statement.index.unique` | Whether the index is a unique one. One that failed because two rows have the same values has `sqlite.extended_code` 2067. | For a create index. |
+| `statement.renamed_to` | The new name of the table or of the column, as its value. Without it, a table that is renamed ends in the events and another begins, with nothing that joins them. | For a rename. |
 | `statement.join.table` | The name of the inner table. For several joins, this attribute and the other texts of `statement.join` hold the word of each join in the order of the text, joined by commas, and an empty word for a join that has none. A comma in a name is not escaped. | For a join with a chosen access, but not for one in a compound. |
 | `statement.join.kind` | `inner` or `left`. | With `statement.join.table`. |
 | `statement.join.access` | The inner lookup, in the terms of `statement.access`. | With `statement.join.table`. |

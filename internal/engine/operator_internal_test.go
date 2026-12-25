@@ -335,6 +335,16 @@ func (x fakeTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, _ []
 	return nil
 }
 
+func (x fakeTx) renameColumn(_ context.Context, name string, position int, to string) error {
+	x.f.calls = append(x.f.calls, fmt.Sprint("rename column ", name, " ", position, " ", to))
+	return nil
+}
+
+func (x fakeTx) renameTable(_ context.Context, name, to string) error {
+	x.f.calls = append(x.f.calls, fmt.Sprint("rename table ", name, " ", to))
+	return nil
+}
+
 // references gives none, since no table of a fake has a foreign key.
 func (x fakeTx) references(context.Context, string) ([]core.Reference, error) { return nil, nil }
 

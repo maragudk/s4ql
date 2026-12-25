@@ -615,7 +615,7 @@ func planOf(s stmt.Statement, src string) (Plan, string) {
 func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []*s4qlpb.Value, returns bool) (_ Result, _ *returned, err error) {
 	if b := &c.e.bugs; b.tableKept || b.accessKept || b.indexesKept || b.columnsKept {
 		switch p.(type) {
-		case *CreateTable, *DropTable, *CreateIndex, *DropIndex, *AddColumn:
+		case *CreateTable, *DropTable, *CreateIndex, *DropIndex, *AddColumn, *RenameColumn, *RenameTable:
 			// The planted bugs miss DDL by a peer. A failed statement
 			// or a no-op leaves the local schema unchanged.
 			defer func() {
@@ -953,7 +953,9 @@ func (readOnly) dropIndex(context.Context, string) error                { return
 func (readOnly) addColumn(context.Context, string, *s4qlpb.Column, []*s4qlpb.ForeignKey, error) error {
 	return nil
 }
-func (readOnly) upsert(context.Context, string, []*s4qlpb.Value) error { return nil }
+func (readOnly) renameColumn(context.Context, string, int, string) error { return nil }
+func (readOnly) renameTable(context.Context, string, string) error       { return nil }
+func (readOnly) upsert(context.Context, string, []*s4qlpb.Value) error   { return nil }
 func (readOnly) insertNew(context.Context, string, []*s4qlpb.Value, core.Conflict) (bool, error) {
 	return false, nil
 }

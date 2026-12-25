@@ -35,7 +35,7 @@ type Rand interface {
 	Uint64() uint64
 }
 
-// Position of a name in the statements of slices 1, 5, 8, and 9, and of ALTER TABLE ADD COLUMN. The column of a condition of WHERE,
+// Position of a name in the statements of slices 1, 5, 8, and 9, and of ALTER TABLE. The column of a condition of WHERE,
 // in a select, an update, or a delete, is from the pool of SelectColumn.
 type Position int
 
@@ -56,6 +56,10 @@ const (
 	DropIndex
 	AlterTable
 	AddedColumn
+	RenameTable
+	TableTo
+	RenameColumn
+	ColumnTo
 )
 
 // PositionTexts give, for each position, a statement with %v in that position.
@@ -76,6 +80,10 @@ var PositionTexts = []string{
 	DropIndex:    "drop index %v",
 	AlterTable:   "alter table %v add v int",
 	AddedColumn:  "alter table t add column %v int",
+	RenameTable:  "alter table %v rename to s4",
+	TableTo:      "alter table t rename to %v",
+	RenameColumn: "alter table t rename column %v to s4",
+	ColumnTo:     "alter table t rename column v to %v",
 }
 
 // BasePool of names: plain names, names in double quotes with odd content, names that differ only in

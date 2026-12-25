@@ -459,6 +459,13 @@ func tooLongForCache(what, name string) error {
 	return fmt.Errorf("%w: the %v %v, whose statement in the cache is longer than the length limit", stmt.ErrNotSupported, what, name)
 }
 
+// renameTooLong is s4ql's "not supported" for the new name of a table or a column, what, with which a
+// statement of the cache is longer than the length limit: that of the table, of one of its indexes, or of a
+// table that references it.
+func renameTooLong(what, name string) error {
+	return fmt.Errorf("%w: the name %v of the %v, with which a statement in the cache is longer than the length limit; choose a shorter one", stmt.ErrNotSupported, name, what)
+}
+
 // columnOfCast is s4ql's "not supported" for a column whose default is a CAST of a literal, on a table
 // with rows. SQLite computes the CAST for them, and the storage takes a literal there.
 func columnOfCast(table, column string) error {
