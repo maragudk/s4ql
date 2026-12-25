@@ -64,7 +64,7 @@ type typedParameter struct {
 // Of the n arguments, same reports whether two are the same value. Two parameters with the same value can
 // become one that the text repeats, if they stand after the same name, or are the values of one column of an
 // insert, so that a refusal of the argument for its type says the same of both, which it does not for a value of
-// SET and one of WHERE, or an operand of an arithmetic operator; and not if both are in terms
+// SET and one of WHERE, an operand of an operator, or an argument of a function; and not if both are in terms
 // that SQLite compares as expressions, as those of GROUP BY and of the select list are, since no plain ? is
 // the same expression as another, and not in a text with a common table expression or a subquery in FROM,
 // whose refusal can say in which order another statement takes the arguments. A number below the
@@ -83,12 +83,19 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 	clauses := []typedClause{{}}
 	// name is the last name, and after the last keyword since that makes the refusal of an argument another one.
 	name, after := "", ""
+	// called is that the token before is a name, which makes a parenthesis that of a function.
+	called := false
 	bodies := false
 	// compared are the clauses whose terms SQLite compares as expressions.
 	compared := []token.Kind{token.Select, token.Group, token.Having, token.Order, token.Over, token.Returning}
 	tokens := token.Tokens(src)
 	for i, t := range tokens {
 		c := &clauses[len(clauses)-1]
+		if t.Kind == token.Space || t.Kind == token.Comment {
+			continue
+		}
+		before := called
+		called = false
 		switch t.Kind {
 		case token.Variable:
 			if t.Len != 1 {
@@ -106,21 +113,18 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 			switch {
 			case c.row > 0:
 				p.beside = fmt.Sprint("value ", c.commas)
-				if c.row > 1 {
-					// An argument of a function.
-					p.beside += " " + name
-				}
 			case c.kind == token.Set:
 				p.beside = "set " + name
 			}
 			p.beside += " " + after
-			if operand(tokens, i) {
-				// Each operator takes other types.
+			if c.function || operand(tokens, i) {
+				// Each operator and each argument of a function takes other types.
 				p.beside = fmt.Sprint("computed ", t.Offset)
 			}
 			plain = append(plain, p)
 		case token.LP:
 			inner := *c
+			inner.function = c.function || before
 			if c.row > 0 || c.kind == token.Values {
 				inner.row++
 			}
@@ -149,6 +153,7 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 		default:
 			if text := src[t.Offset : t.Offset+t.Len]; text != "" && (isLetter(text[0]) || text[0] == '"') && t.Kind != token.Blob {
 				name, after = stmt.Name{Value: strings.Trim(text, "\"")}.Fold(), ""
+				called = true
 			}
 		}
 	}
@@ -259,6 +264,8 @@ func operand(tokens []token.Token, i int) bool {
 type typedClause struct {
 	kind        token.Kind
 	row, commas int
+	// function is that the clause is inside the arguments of a function.
+	function bool
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }

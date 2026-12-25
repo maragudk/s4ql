@@ -97,6 +97,8 @@ func TestRetype(t *testing.T) {
 			"select k from t where s like ? escape ?",
 			"insert into t values (?), (? * 2)",
 			"insert into t values (? || ''), (? + 1)",
+			"insert into t values (round(?, (?)))",
+			"select k from t where n = ? and n = round (n, ?)",
 			"insert into t values (1, ?, 1), (2, lower(?), 1)",
 			"select k from t where n = case n when ? then ? end",
 		} {
