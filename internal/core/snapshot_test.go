@@ -179,37 +179,39 @@ func TestWriteSnapshot(t *testing.T) {
 		is.NotError(t, d.Err())
 	})
 
-	t.Run("should stop within a part when the context ends while the part is written", func(t *testing.T) {
-		w := newWorld(t)
-		o := core.Options{}
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		writes := 0
-		o.WrapSpools(func(kind string, f *os.File) core.SpoolFile {
-			if kind != "snapshot" {
-				return f
-			}
-			return &notedFile{SpoolFile: f, written: func() { writes++; cancel() }}
+	for rows, name := range map[int]string{8: "should stop within a part when the context ends while the part is written", 1: "should not hand a part over when the context ends in its last write"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			o := core.Options{}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			writes := 0
+			o.WrapSpools(func(kind string, f *os.File) core.SpoolFile {
+				if kind != "snapshot" {
+					return f
+				}
+				return &notedFile{SpoolFile: f, written: func() { writes++; cancel() }}
+			})
+			d := w.serve(t, "a", o)
+			transact(t, d, func(t *testing.T, tx *core.Tx) {
+				ct := tableOf("t", 1, "k", "v")
+				ct.GetColumns()[1].SetType(s4qlpb.Type_TYPE_BLOB)
+				is.NotError(t, tx.CreateTable(t.Context(), ct))
+				for i := range rows {
+					is.NotError(t, tx.Upsert(t.Context(), "t", row(i, make([]byte, 700<<10))))
+				}
+			})
+			r, err := startRead(t, d)
+			is.NotError(t, err)
+			_, err = coretest.WriteSnapshot(ctx, r, format.SnapshotPartSize, func(format.Name, int64, io.Reader) error {
+				t.Error("an object is handed over")
+				return nil
+			})
+			is.Error(t, context.Canceled, err)
+			is.Equal(t, 1, writes)
+			is.NotError(t, r.Close(t.Context()))
 		})
-		d := w.serve(t, "a", o)
-		transact(t, d, func(t *testing.T, tx *core.Tx) {
-			ct := tableOf("t", 1, "k", "v")
-			ct.GetColumns()[1].SetType(s4qlpb.Type_TYPE_BLOB)
-			is.NotError(t, tx.CreateTable(t.Context(), ct))
-			for i := range 8 {
-				is.NotError(t, tx.Upsert(t.Context(), "t", row(i, make([]byte, 700<<10))))
-			}
-		})
-		r, err := startRead(t, d)
-		is.NotError(t, err)
-		_, err = coretest.WriteSnapshot(ctx, r, format.SnapshotPartSize, func(format.Name, int64, io.Reader) error {
-			t.Error("an object is handed over")
-			return nil
-		})
-		is.Error(t, context.Canceled, err)
-		is.Equal(t, 1, writes)
-		is.NotError(t, r.Close(t.Context()))
-	})
+	}
 
 	t.Run("should fail without a stop when there is no room for its spool file", func(t *testing.T) {
 		for _, full := range []error{syscall.ENOSPC, syscall.EDQUOT} {

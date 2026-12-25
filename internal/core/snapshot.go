@@ -103,14 +103,14 @@ func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject)
 		}
 		s.SetTables(append(s.GetTables(), st))
 	}
-	if err := ctx.Err(); err != nil {
-		return format.Name{}, err
-	}
 
 	var b bytes.Buffer
 	name, err := format.WriteSnapshot(&b, s)
 	if err != nil {
 		return format.Name{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return format.Name{}, err
 	}
 	if err := put(name, int64(b.Len()), &b); err != nil {
 		return format.Name{}, err
