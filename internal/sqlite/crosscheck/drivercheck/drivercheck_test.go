@@ -410,13 +410,16 @@ func (p *pair) returningWidth(s stmt.Statement, o runner) int {
 	return max(len(columns), 1)
 }
 
-// result of an exec into o.
+// result of an exec into o. s4ql refuses the last insert ID of every statement, which is 0 in mattn's
+// driver, since no table has a rowid: the refusal is written as that 0.
 func result(tb testing.TB, o outcome, res sql.Result) outcome {
 	tb.Helper()
 	affected, err := res.RowsAffected()
 	is.NotError(tb, err)
 	id, err := res.LastInsertId()
-	is.NotError(tb, err)
+	if !errors.Is(err, s4ql.ErrNotSupported) {
+		is.NotError(tb, err)
+	}
 	o.affected, o.lastID = fmt.Sprint(affected), fmt.Sprint(id)
 	return o
 }
@@ -6277,6 +6280,46 @@ func columnsSteps(t *testing.T, w *world, types []string, key int, nullable []in
 	step("select * from t", callQuery)
 	is.Equal(t, "", p.compareTables())
 	p.close()
+}
+
+// TestPair_staleCounts has the statements that set no count of changes: RowsAffected gives the count
+// of the statement before on the connection, in s4ql and in mattn's driver.
+func TestPair_staleCounts(t *testing.T) {
+	t.Run("should give the same RowsAffected as mattn's driver, the count of the statement before, for every statement that sets none", func(t *testing.T) {
+		p := newPair(t, newWorld(t), true, nil)
+		defer p.close()
+		step := func(src string) string {
+			t.Helper()
+			got, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+			is.Equal(t, "", got.failed, src+": "+got.err)
+			return got.affected
+		}
+		is.Equal(t, "0", step("create table l (k int primary key, v text) strict, without rowid"))
+		is.Equal(t, "3", step("insert into l values (1, 'a'), (2, 'b'), (3, 'c')"))
+		for _, src := range []string{
+			"create table n (k int primary key) strict, without rowid",
+			"create table if not exists n (k int primary key) strict, without rowid",
+			"create table if not exists n2 (k int primary key) strict, without rowid",
+			"alter table l add column w int",
+			"alter table l add column x int not null default 5",
+			"create index i on l (v)",
+			"create unique index j on l (k, v)",
+			"create index if not exists i on l (v)",
+			"select k from l",
+			"select k from l where k = 99",
+			"select count(*) from l",
+			"with c as (select k from l) select k from c",
+			"select k from l union all select k from n",
+			"drop index i",
+			"drop index if exists i",
+			"drop table n",
+			"drop table if exists n",
+			"drop table if exists l",
+		} {
+			is.Equal(t, "3", step(src), src)
+		}
+	})
 }
 
 func TestSequences(t *testing.T) {

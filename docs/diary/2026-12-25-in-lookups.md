@@ -127,3 +127,55 @@ Nothing in the tree.
 ### Future work
 
 None.
+
+## Step 4: the reviews, what CI found, and the merge
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1, and of the lead's later messages: "Merge origin/main and recount exactly once, as your last step before the final report, one process, nothing else running beside it."
+**Interpretation:** Have a Claude and an OpenAI reviewer read the work, fix what is right, and leave the whole suites to CI.
+**Inferred intent:** Trust in the answers, on a machine that many builders share.
+
+### What I did
+
+Three rounds of review. The first, on `c263e939`, had two Opus reviewers, since codex had no quota left. The second was codex on `44db7071`. The third was both, on everything after the first. None found an answer that differs from SQLite's.
+
+What changed after them: lookups of whole primary keys ask for no index; the list of a sorted scan is filled with NULL and no longer with its last value, which bound a long blob thousands of times; the oracle of SQLite's plans no longer takes several values of a unique index for one row, nor one value after a pinned unique index for several; and both test doubles of the storage read `IndexScan.In`.
+
+### Why
+
+A reviewer that has not written the code sees what its author takes for granted.
+
+### What worked
+
+Codex found the padding and the oracle's fault, which two Opus reviewers had passed over. A run of 2,049 statements on 60 fresh databases after the change of the padding gave no difference.
+
+### What didn't work
+
+CI failed on `191b8643` in five jobs, from three causes. `keys_test.go:476: Expected "a scan with 1 pinned", but got "a scan with 1 pinned of 2 values"`, a test that states the access of such statements, which I had not run. `no such mutant: internal/core/index.go scanConditions swap arguments: ...`, since the list of equivalent mutants names expressions that the work rewrote. And `correlated reaches "reached: update WHERE that reads a scan of every row ok, rows changed" 0 times, and at least 6 were expected`.
+
+The last one showed that my check that no other profile moved was too weak. It compared the count files with those of `main`, and I had recounted only my own profile, so it could not see what another profile no longer reaches. The updates of `correlated` with `k in (...)` read every row before and look their keys up now, so the row is gone from the file.
+
+A run of the planted bugs at 1,000 seeds, stopped halfway for the load, had `pointsWrongColumn` found by `UNIQUE constraint failed: lines.a, lines.b`, a symptom that its row did not name.
+
+After the merge, `pointsTwice` was found by a symptom without a name in its row too, `the event of the DISTINCT has statement.distinct.rows "3", and the model "2"`: a DISTINCT compares the row that the bug reads twice. With more seeds, one reported a difference without any bug: a sorted join with a LIMIT failed with `s4ql: division by zero` where the oracle gave a row. The engine was right. `JoinModel` left a first ORDER BY column of TEXT bare, so SQLite took the order of the loops for it, sorted one value at a time, and stopped at the LIMIT before the row that fails. That fault is as old as the model of joins and needs no IN; `TestJoinModel_Outcome` has it now.
+
+The recount after the merge moved 2,453 rows of the simulation's cells of other profiles, those that write lists. With the lookups turned off in the engine and in the model, 13 profiles that I ran again gave every row of `main` exactly, so the lookups are the whole cause: the statements read other rows, and the schedule of a simulation follows its reads.
+
+### What I learned
+
+The count files hold a third of what a run reached, so an unchanged file does not show that a run reaches the same.
+
+### What was tricky
+
+Which IN of a statement with several serves its access cannot be told from the event. `stmttest.LookupKinds` now counts the kinds of the list only for a statement with an IN on one column.
+
+### What warrants review
+
+`wantPlans` in `/internal/engine/differential_test.go`, the first term of ORDER BY in `JoinModel.Query`, and the row that left `TestGenerated.tsv`.
+
+### Future work
+
+`where state in ('new', 'done') order by id limit 5` with an index on `state` reads every matching row and sorts, where the scan by `id` could stop early. It is in `/docs/todo/key-lookups.md`.

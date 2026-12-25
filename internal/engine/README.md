@@ -1495,7 +1495,7 @@ The engine gives what is needed to report `sqlite3_changes` and `sqlite3_last_in
 - **An insert that succeeds sets the count of changes to the number of rows that it inserts and changes.** That is 1 for an insert of one row without ON CONFLICT. Its result has `SetsChanges` true.
 - **An update and a delete that succeed set the count to the number of rows that they find.** An update counts a row also when its values do not change, as SQLite does. Without WHERE the count is every row of the table, and for a statement that finds no row it is 0. Their result has `SetsChanges` true.
 - **CREATE TABLE, DROP TABLE, CREATE INDEX, DROP INDEX, and SELECT leave the count as the statement before left it.** Their result has `SetsChanges` false. A select with WHERE leaves the count also when it fails, with SQLite's error or with "not supported".
-- **The four statements with IF NOT EXISTS or IF EXISTS leave the count too,** whether they do their work or nothing, as the plain statements do. The driver gives the same `RowsAffected` for them as for the plain statements, and `LastInsertId` 0.
+- **The four statements with IF NOT EXISTS or IF EXISTS leave the count too,** whether they do their work or nothing, as the plain statements do. The driver gives the same `RowsAffected` for them as for the plain statements, and `LastInsertId` fails for every statement.
 - **An insert that fails with `UNIQUE constraint failed` sets the count to 0.** SQLite gives this error when it steps the statement. The engine gives `Result{SetsChanges: true}` with the error of an insert that fails after its checks: in its operator, in its annotation, or in its commit. For an insert in a write transaction, the release of its savepoint takes the place of the commit.
 - **An insert that fails with `NOT NULL constraint failed` sets the count to 0 too.** SQLite gives this error when it steps the statement, as it gives `UNIQUE constraint failed`. The sink's `check` finds it for an insert of one row that computes no default, and gives "not supported" for a value of another type than its column there too, which leaves the count. For every other insert `run` finds it, as it finds `UNIQUE constraint failed`. `checked` in `engine.go` tells the two apart: SQLite's error and `ErrSpoolLimit` get `Result{SetsChanges: true}`, and every other error of the check the empty result.
 - **An insert that a read-only transaction refuses sets the count to 0,** as SQLite does under `pragma query_only = 1`. Its result is `Result{SetsChanges: true}`. `TestConn_Begin` measured it against SQLite. A create or a drop that is refused there leaves the count.
@@ -2956,6 +2956,16 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `foreignActionsCounted` | 656 of 1,000, each by its own violation, "rows in SQLite, and its caller was told" | none, a bug of foreign keys | 0 |
 | `foreignTakenFails` | 103 of 1,000, each by its own violation, "internal error: the row of a key that a delete found is gone" | none, a bug of foreign keys | 0 |
 | `keysForgotten` | 981 of 1,000, 978 of them by its own violation, "the replay of the log holds" | none, a bug of foreign keys | 0 |
+| `pointsTwice` | 196 of 300, 175 of them by its own violation, "with rows too many: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsNull` | 13 of 100, 11 of them by its own violation, "with rows too many: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsAsWritten` | 49 of 100, 46 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsLast` | 70 of 100, 61 of them by its own violation, "without some rows: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsPin` | 50 of 100, 19 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsForward` | 48 of 100, 45 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsDescending` | 15 of 100, 12 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsWrongColumn` | 28 of 100, 18 of them by its own violation, "without some rows: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsOneRow` | 33 of 100, 5 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsTrusted` | 26 of 100, 21 of them by its own violation, "with rows too many: the engine gives" | none, a bug of the lookups of an IN | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |

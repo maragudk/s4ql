@@ -1561,7 +1561,7 @@ func (m *JoinModel) result(r stmt.ResultColumn) string {
 
 // sorts gives a bare column with a + before it, so that SQLite does not take the order of the
 // subqueries for the one that it needs, and sorts before it gives a row. The text of a wide row stays
-// bare, because SQLite would keep it twice.
+// bare, because SQLite would keep it twice; [JoinModel.Query] has a term of its own before a first one.
 func (m *JoinModel) sorts(side, position int) string {
 	text := m.column(side, position)
 	if strings.EqualFold(m.tables[side].Columns[position].Type, "text") {
@@ -1627,6 +1627,12 @@ func (m *JoinModel) Query(drawn []bool) (string, []any, error) {
 		if m.one && m.sortsValue() {
 			// They come by the primary key, whatever index the scan reads.
 			ties = []string{"+" + m.column(0, m.key(0)) + down[backward[0]]}
+		}
+		if !strings.HasPrefix(by[0], "+") {
+			// A bare first term can be the order of the loops, and SQLite would then sort the rows of one value
+			// at a time and stop at the LIMIT. A term that is 0 for every row, which SQLite does not know, stands
+			// before it.
+			by = slices.Insert(by, 0, "typeof("+m.keyColumn(0)+") = ''")
 		}
 		src += " order by " + strings.Join(append(by, ties...), ", ")
 	}
