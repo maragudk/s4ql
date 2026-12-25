@@ -316,7 +316,7 @@ func (s *expressionScope) include(child expressionScope) {
 // and it has at least one.
 func aliasScope(e stmt.Expression, of map[string]int, aliases map[string]resultAlias) expressionScope {
 	if e.Kind == stmt.ExprColumn {
-		if _, local := of[e.Column.Fold()]; local || ambiguousColumn(of, e.Column) {
+		if _, local := of[e.Column.Fold()]; local {
 			return expressionScope{local: true}
 		}
 		if alias, ok := aliases[e.Column.Fold()]; ok {

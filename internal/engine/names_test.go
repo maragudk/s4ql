@@ -804,6 +804,14 @@ func TestNames_columnOfStatementAfterMissing(t *testing.T) {
 		)
 		checkWriteFails(t, d, "delete from v where b not in (select case when no1 is null then v.b else no2 end from t)")
 	})
+
+	t.Run("should stop at an OR in parentheses beside a column of the statement, after a missing name in a test for NULL", func(t *testing.T) {
+		checkNamed(t, nestedNames(t), true,
+			"select k from v where b in (select t.k from t where (no1 is null or (no2 is null or v.b = t.k)))",
+			"select k from v where b in (select t.k from t where (no1 is null or (v.b is null or no2 is null)))",
+			"select k from v where b in (select t.k from t where (no1 is null or no2 is null or v.b = t.k))",
+		)
+	})
 }
 
 func TestNames_refusedSubquery(t *testing.T) {

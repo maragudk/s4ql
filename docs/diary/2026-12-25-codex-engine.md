@@ -74,3 +74,92 @@ While the first run went, the lead added:
 
 **Inferred intent:** A write that runs where SQLite refuses it is the worst kind of difference for a project whose goal is trust in its answers. The class matters more than the case.
 
+### What I did
+
+Each of the ten findings was run against SQLite 3.54.1 first, and each came out as the review says. Each fix got a test that failed before it, in `/internal/engine/names_test.go`, `aggregate_test.go`, `compound_test.go`, `distinct_test.go`, `returning_test.go`, `unique_test.go`, and `/internal/sql/stmt/check_test.go`. The fixes are in `/internal/engine` and in `/internal/sql/stmt`, and what each decided is in `/docs/todo/review-codex-engine.md`.
+
+For the class of finding 1 I wrote a search, which is not committed. It draws statements whose subqueries have wrong, ambiguous, and outer names in every clause, and compares the error with its offset, the rows, the count of changes, and the tables.
+
+### Why
+
+The review gave one case for finding 1. The cause is that a name that two tables have is left out of the map of the columns, so each place that asks "does the subquery have it?" hears no, and looks outside. Every such place had to be read.
+
+### What worked
+
+The search found what reading did not. Its first 60,000 statements had 8 with another error than SQLite's, all from `subqueries.lookup`. After that fix 24,000 had none, and 120,000 more had one, a difference between two errors of a compound that is recorded.
+
+### What didn't work
+
+An aggregate of the statement's columns alone, as in `group by max(t.k)` in a subquery of `in`, got the wrong error after the names of a refused subquery were looked up. `TestEngine_correlated` found it. The names are not looked up in that case now.
+
+`go test ./internal/sql/stmt/` ran into its ten minutes at a load above 100. Compiled first and run with `-test.short` it took 4 m 50 s.
+
+### What I learned
+
+SQLite looks further out for a name only where no table has it. An ambiguous one ends the search, and a name in a test for `null` does not end the walk over the names at all.
+
+### What was tricky
+
+s4ql puts a parameter in place of each column of the statement and builds the subquery again. A parameter ends the walk over the names after a missing one, and a column does not, so the build has to know which parameters are columns.
+
+### What warrants review
+
+`subqueries.correlate` in `/internal/engine/correlated.go`: which refusals look up the other names first, and why an aggregate of the statement does not.
+
+### Future work
+
+None beyond the known difference of compounds.
+
+## Step 2: The profile `nested`, its planted bugs, and the lead's messages
+
+**Author:** codex-engine builder
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here: the machine is loaded (about 50 on twelve cores). Locally run only the tests your change touches, one process at a time. For everything whole (the -short suites, full-size differential and simulation, race, asan, nightly sizes) push your branch, open a DRAFT pull request (title starting with "Draft:"), and read its checks with gh pr checks. Do not merge it; name it in your report.
+
+> Lead here, to every builder: #414 (cold open: one GET per commit) and #406 (foreign keys) are on origin/main. #414 moved the engine simulation schedule: when you merge origin/main, recount with S4QL_RECOUNT=1 go test -run "^TestSimulation$" ./internal/engine/ (CI checks internal/engine testdata TestSimulation.tsv and cannot write it), and show by script that only what your change explains moved.
+
+> Lead here, to every builder: codex usage ran out for a while today and has been refilled. If your codex reviewer failed or returned nothing in a review round, run it again before you report; say in your report which commits both families reviewed.
+
+> Lead here, to every builder: the load is at 144 on twelve cores, because many of you merged main and recounted the engine simulation at once on my message. Correction: do NOT merge main or recount now unless you are about to report. Merge origin/main and recount exactly once, as your last step before the final report, one process, nothing else running beside it. If a recount or any whole-suite run is going now and you are not at that last step, stop it. Everything whole stays in CI.
+
+> Lead here. Your finding 1 (a write with a correlated in over a join runs where SQLite says ambiguous column name) was found independently and fixed on the branch schema-read, commit c332dbad, which is in a pull request (#413) about to merge. Do not fix it again: read that commit (git show c332dbad), take your wider search for the same class from there, and merge origin/main once #413 is in.
+
+**Interpretation:** Whole runs go to CI, the merge and the recount are the last step, and the substitution of finding 1 is that of c332dbad.
+
+**Inferred intent:** Keep a shared machine usable, and keep two branches from fixing one fault in two ways.
+
+### What I did
+
+The brief calls the profile `mixed`. A profile of that name exists, so it is `nested`, in slot 60. It has no model: no statement of it fails for a row, so SQLite judges each one. I replaced my own check in the substitution by the line of c332dbad, which does the same at the same place.
+
+### Why
+
+A model would repeat SQLite's lookup of names, and a mistake in both would hide. The direct comparison has no such gap as long as no statement has two right answers.
+
+### What worked
+
+Planting a bug for each rule showed two gaps of the profile. No seed found `nestedNameOutward` and `nestedNamesLost`, and 1 of 60 found `nestedBranchEarly`. The profile now draws an ambiguous name after a missing one, a wrong name beside a refused `order by` or `group by`, and more constant cases in lists of three.
+
+### What didn't work
+
+Simulations of the profile first showed tables that differ, although no statement was wrong. The replay of the log gave writes with `returning` to the rules of another profile, which do not run them in SQLite. `run.stray` is asked first now.
+
+`FuzzSQL` failed on a seed of its own: `select k from ts where k in (select distinct a from m2 order by v) []: the engine does not support it`. Its oracle did not know the new refusal of finding 22. It takes it now where the statement has such a subquery. Without the seed, the nightly fuzzing would have found it first.
+
+### What I learned
+
+A driver test that never ran a compound rule still counts what `reach` reads. `pair.reach` panicked for a select with IN alone, since `WhereCases` reads the name of a column that is not there.
+
+### What was tricky
+
+One planted bug in `lookup` changes nothing alone in most statements, because the substitution catches the name later. Only a missing name before it shows the difference.
+
+### What warrants review
+
+`judgeNested` in `/internal/engine/nested_test.go` and `nestedOutcome` in `/internal/sqlite/crosscheck/drivercheck/nested_test.go`: whether they let anything pass.
+
+### Future work
+
+None.
