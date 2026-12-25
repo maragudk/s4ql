@@ -1495,7 +1495,7 @@ The engine gives what is needed to report `sqlite3_changes` and `sqlite3_last_in
 - **An insert that succeeds sets the count of changes to the number of rows that it inserts and changes.** That is 1 for an insert of one row without ON CONFLICT. Its result has `SetsChanges` true.
 - **An update and a delete that succeed set the count to the number of rows that they find.** An update counts a row also when its values do not change, as SQLite does. Without WHERE the count is every row of the table, and for a statement that finds no row it is 0. Their result has `SetsChanges` true.
 - **CREATE TABLE, DROP TABLE, CREATE INDEX, DROP INDEX, and SELECT leave the count as the statement before left it.** Their result has `SetsChanges` false. A select with WHERE leaves the count also when it fails, with SQLite's error or with "not supported".
-- **The four statements with IF NOT EXISTS or IF EXISTS leave the count too,** whether they do their work or nothing, as the plain statements do. The driver gives the same `RowsAffected` for them as for the plain statements, and `LastInsertId` 0.
+- **The four statements with IF NOT EXISTS or IF EXISTS leave the count too,** whether they do their work or nothing, as the plain statements do. The driver gives the same `RowsAffected` for them as for the plain statements, and `LastInsertId` fails for every statement.
 - **An insert that fails with `UNIQUE constraint failed` sets the count to 0.** SQLite gives this error when it steps the statement. The engine gives `Result{SetsChanges: true}` with the error of an insert that fails after its checks: in its operator, in its annotation, or in its commit. For an insert in a write transaction, the release of its savepoint takes the place of the commit.
 - **An insert that fails with `NOT NULL constraint failed` sets the count to 0 too.** SQLite gives this error when it steps the statement, as it gives `UNIQUE constraint failed`. The sink's `check` finds it for an insert of one row that computes no default, and gives "not supported" for a value of another type than its column there too, which leaves the count. For every other insert `run` finds it, as it finds `UNIQUE constraint failed`. `checked` in `engine.go` tells the two apart: SQLite's error and `ErrSpoolLimit` get `Result{SetsChanges: true}`, and every other error of the check the empty result.
 - **An insert that a read-only transaction refuses sets the count to 0,** as SQLite does under `pragma query_only = 1`. Its result is `Result{SetsChanges: true}`. `TestConn_Begin` measured it against SQLite. A create or a drop that is refused there leaves the count.
@@ -2848,7 +2848,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `bodyUncharged` | 277 of 1,000, 277 of them by its own violation, "spools of a body and around it exceeded" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyStarts` | 699 of 1,000, 151 of them by its own violation, "a select over a streamed body with another error: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `adviceComputes` | 362 of 1,000, 41 of them by its own violation, "says to write" | none, a bug of the refusal of a body beside another table | 0 |
-| `bodyTiesTaken` | 568 of 1,000, 217 of them by its own violation, "the engine refuses the statement" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyTiesTaken` | 532 of 1,000, 203 of them by its own violation, "the engine refuses the statement" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `unionKeeps` | 791 of 1,000, 760 of them by its own violation, "a compound select with rows too many: the engine gives" | none, a bug of `union` and `union all` | 0 |
 | `unionWithinArms` | 770 of 1,000, 648 of them by its own violation, "a compound select with rows too many: the engine gives" | none, a bug of `union` and `union all` | 0 |
 | `unionNulls` | 526 of 1,000, 450 of them by its own violation, "a compound select with rows too many: the engine gives" | none, a bug of `union` and `union all` | 0 |
@@ -2937,17 +2937,17 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `uniqueKeyOrder` | 153 of 1,000, 90 of them by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
 | `uniqueTargetIsKey` | 210 of 1,000, 199 of them by its own violation, ") do update set" | none, a bug of uniqueness | 0 |
 | `uniqueAnyIsKey` | 505 of 1,000, each by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
-| `uniqueOrderTotal` | 229 of 1,000, 127 of them by its own violation, `` the event of the join has statement.access " `` | none, a bug of uniqueness | 0 |
-| `orderNullable` | 603 of 1,000, 507 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderFirstColumn` | 688 of 1,000, 520 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderPlainIndex` | 207 of 1,000, 130 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderDropped` | 287 of 1,000, 188 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderAnyTable` | 372 of 1,000, 307 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderFirstTable` | 432 of 1,000, 251 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderPartShown` | 200 of 1,000, 131 of them by its own violation, `` ", and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "" `` | none, a bug of the rule of total orders | 0 |
-| `orderDistinctAny` | 75 of 1,000, 75 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderPartitionLeft` | 137 of 1,000, 98 of them by its own violation, `` "row_number under an ORDER BY that can tie; add" `` | none, a bug of the rule of total orders | 0 |
-| `orderFirstNamed` | 175 of 1,000, 175 of them by its own violation, `` "has statement.order.unique" `` | none, a bug of the rule of total orders | 0 |
+| `uniqueOrderTotal` | 227 of 1,000, 126 of them by its own violation, `` the event of the join has statement.access " `` | none, a bug of uniqueness | 0 |
+| `orderNullable` | 603 of 1,000 before the profile drew a join in a subquery, 507 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
+| `orderFirstColumn` | 688 of 1,000 before the profile drew a join in a subquery, 520 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
+| `orderPlainIndex` | 280 of 1,000, 152 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
+| `orderDropped` | 301 of 1,000, 240 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
+| `orderAnyTable` | 367 of 1,000, 313 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
+| `orderFirstTable` | 438 of 1,000, 260 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
+| `orderPartShown` | 200 of 1,000 before the profile drew a join in a subquery, 131 of them by its own violation, `` ", and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "" `` | none, a bug of the rule of total orders | 0 |
+| `orderDistinctAny` | 61 of 1,000, 61 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
+| `orderPartitionLeft` | 167 of 1,000, 108 of them by its own violation, `` "row_number under an ORDER BY that can tie; add" `` | none, a bug of the rule of total orders | 0 |
+| `orderFirstNamed` | 167 of 1,000, 167 of them by its own violation, `` "has statement.order.unique" `` | none, a bug of the rule of total orders | 0 |
 | `deletesLast` | 395 of 1,000, each by its own violation, ": the log is broken: it deletes a row of the table" | none, a bug of uniqueness | 0 |
 | `swapRefused` | 209 of 1,000, each by its own violation, ": the log is broken: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
 | `uniqueForgotten` | 897 of 1,000, 894 of them by its own violation, "the replay of the log holds" | none, a bug of uniqueness | 0 |

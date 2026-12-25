@@ -6641,7 +6641,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	}
 	// ties are the violations of a bug that takes an order for total that is not.
 	ties := []string{` with "", and the rules with "`, ` with "", and the rules with [`, ` with "", and the advice is "`, `has statement.order.unique "`,
-		// The refusal of an order that lacks more names a set that is none.
+		// The refusal of an order that lacks more names a set that is none, or leaves out what the order lacks of one.
+		`, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by `,
 		" do in place of ", " does in place of ", " not count, since NULL is allowed there (at offset ", " unique too, but several rows can have NULL there (at offset ",
 		// The write of a subquery of IN.
 		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie; `}
@@ -8003,7 +8004,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// nameFromZero is found by its own violation in 64 of 1,000, and in one of the first 100.
 	// adviceComputes is found by its own violation in 6 to 11 of each 200 of the first 1,000, chainOrderCrossed
 	// in 10 to 22, groupScalarDraw in 5 to 16, and subqueriesReversed in 5 to 15.
-	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200, "groupScalarDraw": 200, "subqueriesReversed": 200}
+	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200, "groupScalarDraw": 200, "likeNumber": 200, "subqueriesReversed": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{

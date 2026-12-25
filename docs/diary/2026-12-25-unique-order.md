@@ -366,3 +366,49 @@ The open item in `/docs/todo/subqueries.md`: no profile draws a correlated subqu
 ### Future work
 
 That item.
+
+## Step 7: Foreign keys, the cold open, and the nightly sizes in CI
+
+**Author:** unique-order builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Lead here, to every builder: #414 (cold open: one GET per commit) and #406 (foreign keys) are on origin/main. #414 moved the engine simulation schedule: when you merge origin/main, recount with S4QL_RECOUNT=1 go test -run "^TestSimulation$" ./internal/engine/ (CI checks internal/engine testdata TestSimulation.tsv and cannot write it), and show by script that only what your change explains moved." And later: "do NOT merge main or recount now unless you are about to report. Merge origin/main and recount exactly once, as your last step before the final report, one process, nothing else running beside it."
+
+**Interpretation:** Merge once more, recount once, and compare each row with those of `main`.
+
+**Inferred intent:** Counts that a run wrote, at the price of one run for each builder.
+
+### What I did
+
+Merged foreign keys, which took slot 41, so `uniqueorder` is the last of 42 profiles, and then the cold open. A first recount was running when the second message came, and I stopped it, since the planted bugs were still open. The workflow `Nightly` ran on the branch at 2146443e for the sizes that the brief asks for. Its fuzz tests, 400 sequences, 100 seeds, and the bugs of the core passed.
+
+### Why
+
+The machine was at a load of 100 to 195.
+
+### What worked
+
+A nightly run on the branch found what 60 seeds of each bug had not.
+
+### What didn't work
+
+Three planted bugs of this branch failed at 1,000 seeds with `finds the bug by another violation`: `orderNullable`, `orderFirstColumn`, and `orderPartShown`. In each, a bug made the engine name fewer columns in a refusal over a body, such as `order by a too` for `order by a, b too`. The list of symptoms has that text now. These three have not run at 1,000 seeds since.
+
+Seven other bugs failed there: `groupRankTies`, `spoolFirstDirection`, `groupRankDraw`, `spoolFirstTerm`, `groupRankSecond`, `groupInputForward`, and `existsAlways`. Each seed gives a violation on 70ce72e9 too, so they are not of this branch. `aggSubqueryNullZero` (seed 13939) and `sumEmptyZero` (seed 19475) do on ee366010, the `main` with correlated subqueries, and not on 70ce72e9.
+
+### What I learned
+
+A list of symptoms that holds for 60 seeds says little about 1,000.
+
+### What was tricky
+
+Telling the failures of `main` from those of the branch. Replaying one seed on an archive of each commit takes seconds.
+
+### What warrants review
+
+The symptoms `ties` in `/internal/engine/simulation_test.go`, and the counts of `TestSimulation.tsv`.
+
+### Future work
+
+A nightly run of the three bugs, which the next one on `main` gives.
