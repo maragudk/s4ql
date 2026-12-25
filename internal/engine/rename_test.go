@@ -157,7 +157,7 @@ func TestConn_Exec_rename(t *testing.T) {
 			{child, "alter table t rename column k to " + long(400), "the name " + long(400) + " of the column," + shorter},
 			{alone, "alter table t rename column k to " + long(800), "the name " + long(800) + " of the column," + shorter},
 			{alone, "alter table t rename column k to " + long(1001), "the name " + long(1001) + " of the column," + shorter},
-			{alone, "alter table t rename to " + long(120), "the name " + long(120) + " of the table," + shorter},
+			{alone, "alter table t rename to " + long(67), "the name " + long(67) + " of the table," + shorter},
 			{alone, "alter table t rename to " + long(1001), "the name " + long(1001) + " of the table," + shorter},
 			{"create table " + long(80) + " (k int primary key" + tail, "alter table " + long(80) + " rename to u", "the rename of the table " + long(80) + "," + table},
 		} {
@@ -191,7 +191,7 @@ func TestConn_Exec_rename(t *testing.T) {
 			{"t", "alter table t rename k to " + strings.Repeat("n", 600), true},
 			{"t", "alter table t rename k to " + strings.Repeat("n", 930), false},
 			{"t", "alter table t rename k to " + quotes(300), true},
-			{"t", "alter table t rename k to " + quotes(700), false},
+			{"t", "alter table t rename k to " + quotes(550), false},
 			{quotes(90), "alter table " + quotes(90) + " rename k to n", true},
 		} {
 			i, o := newInstanceLimited(t, engine.Options{}, nil, 1000), newOracleLimited(t, 1000)

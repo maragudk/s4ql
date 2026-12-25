@@ -200,7 +200,7 @@ The simulation of the core draws no rename.
 
 ### What I did
 
-Four rounds of the panel, each over what the one before had changed: `0daed387`, `c24b67db`, `b91e8d83`, and `51a25356`. Then a search of my own, a scratch generator that asks SQLite for the schema before each statement and writes names with and without quotes, keywords among them: 500 sequences, 29,145 statements, 11,557 of them renames, with the state, the indexes, and a restart on an old and on an empty cache compared. In `/internal/core/tx.go`, `Tx.pruneSchema` took the place of a check at each drop, and `/internal/sql/stmt/recognize.go` refuses five keywords.
+Five rounds of the panel, each after the first over what had changed since: `0daed387`, `c24b67db`, `b91e8d83`, `51a25356`, and the commit before the merge of `main`. Then a search of my own, a scratch generator that asks SQLite for the schema before each statement and writes names with and without quotes, keywords among them: 500 sequences, 29,145 statements, 11,557 of them renames, with the state, the indexes, and a restart on an old and on an empty cache compared. In `/internal/core/tx.go`, `Tx.pruneSchema` took the place of a check at each drop, and `/internal/sql/stmt/recognize.go` refuses five keywords.
 
 ### Why
 
@@ -220,6 +220,7 @@ The first codex review found a real difference that no check of mine drew: `alte
 - The answer to that said `the rename of the table X or of a column of it` where only the first is refused, and forgot the digits of a length in the statement. Both reviewers of the last round saw the first, and codex the second. What followed that round are messages, 20 bytes more in the bound, and tests.
 - The nightly's 400 sequences failed in 2 of 1,200, where the 40 of CI pass: `not supported ("s4ql: not supported: an integer literal for the column E.u of type TEXT" at 0)` against SQLite's `19/3091: cannot store TEXT value in INT column E.n`. s4ql was right. The profile keeps the classes of the places in its tables of five columns the same, so that a value fits also where a name has moved, and `add column` gave `p`, which has four, a fifth. It now adds two.
 - At 1,000 seeds, three planted bugs were found by symptoms that 100 seeds had not shown: a foreign key whose column the replay does not have, a temporary table with another number of columns, and a renamed column of a table that is not there. Each is the bug's own.
+- The answer to the fourth round had a wording for a column of a table whose name is too long for any rename. A test for it could not make the table: `18/18: string or blob too big` at the lowest limit, 1,000 bytes. The wording is gone.
 
 ### What I learned
 
@@ -236,3 +237,45 @@ The pruning has to follow what stays, not what references what: two dropped tabl
 ### Future work
 
 None beyond the open points in `/docs/todo/schema.md`.
+
+## Step 5: Merge `main` with the JSON reads, and recount
+
+**Author:** alter-rename builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Merge origin/main and recount exactly once, as your last step before the final report, one process, nothing else running beside it."
+**Interpretation:** Take the profile `json` in beside `alterrename`, count the simulation again alone, and show what moved.
+**Inferred intent:** A branch that merges cleanly, with counts that nobody has to doubt.
+
+### What I did
+
+I took the side of `main` in each of the 15 files with conflicts and put mine after `json`. The rows of the differentials and of the driver's check were joined by a script, and `S4QL_RECOUNT=1 go test -run "^TestSimulation$" ./internal/engine/` wrote those of the simulation in 13.5 minutes.
+
+### Why
+
+Every conflict was between two profiles that both come last in the list.
+
+### What worked
+
+A script compares every row under `testdata/reached` with that of `main`. Besides the rows of `alterrename` and the sums of the default and the hammer environment, it found the two kinds of `addcolumn` that have the name of an advice, with the same counts, and `create tables with a default in the log`, up to 4 lower for `addcolumn` and 1 for `foreignkeys`: a table that is created and altered in one commit is now listed as created, and its later column as added.
+
+### What didn't work
+
+Nothing in the merge itself. Nine sums differ by 1 or 2 from the sum of their parts, since a kind that a profile reaches fewer than three times has no row.
+
+### What I learned
+
+The conflicts are all in lists that every profile has to add itself to, about fifteen places.
+
+### What was tricky
+
+Nothing.
+
+### What warrants review
+
+The floors of `alterrename` in `/internal/engine/testdata/reached/TestSimulation.kinds`.
+
+### Future work
+
+None.

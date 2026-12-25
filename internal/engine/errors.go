@@ -476,8 +476,8 @@ func renameTooLong(what, name string) error {
 // statements of sqlite_schema whose text it formats under the limit, with the name of the table and the new
 // name in single quotes and with every single quote doubled, and it can give `string or blob too big` if such
 // a text is limit bytes or longer. For a table, 3.55.0 has both names there four times beside less than 720
-// bytes, and 3.54.1 three times beside less than 300. For a column, both have the table there twice and the
-// new name once beside less than 300.
+// bytes, and 3.54.1 at most three times beside less than 320. For a column, both have the table there twice
+// and the new name once beside less than 300.
 //
 // SQLite also refuses a rename after which the statement of the table as it was written is too long, which
 // only SQLite knows.
@@ -492,10 +492,10 @@ func renameTooBig(what, table, to string, limit int) error {
 	switch {
 	case size(to) < limit:
 		return nil
-	case size("x") >= limit:
-		// No other name helps.
-		return fmt.Errorf("%w: the rename of %v, for whose name a statement of SQLite's may be longer than the length limit", stmt.ErrNotSupported,
-			map[bool]string{true: "a column of the table ", false: "the table "}[what == "column"]+table)
+	case what == "table" && size("x") >= limit:
+		// No other name helps. For a column, one always does, since a table whose name is too long for that
+		// has no room in the schema.
+		return fmt.Errorf("%w: the rename of the table %v, for whose name a statement of SQLite's may be longer than the length limit", stmt.ErrNotSupported, table)
 	}
 	return renameTooLong(what, to)
 }

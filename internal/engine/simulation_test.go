@@ -8024,7 +8024,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of ALTER TABLE RENAME. The first three and renamedTwice make a log or a replay that gives another
 		// name, or stops where the name is taken or the renamed table is not there. What a table or a column of
 		// another name does to later statements comes after the own violation of each.
-		{"schemaPerTable", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the log is broken: it renames the table ", " renames what the log does not have there: ", ", which does not have it; something other than s4ql has changed the cache"}, renamed...)},
+		{"schemaPerTable", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the log is broken: it renames the table ", " renames what the log does not have there: ", `" references the column "`}, renamed...)},
 		{"renameForgotten", defaultWorkload, "default", stmttest.AlterRename, append([]string{", is not in the log"}, renamed...)},
 		{"renamesReversed", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the log is broken: it renames the column ", "the log is broken: it renames a column of the table ", " renames what the log does not have there: "}, renamed...)},
 		{"renamedTwice", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the replay of the log holds", "the log is broken: it renames the "}, renamed...)},
