@@ -260,6 +260,22 @@ func TestReadSpool_Replace(t *testing.T) {
 		})
 	}
 
+	t.Run("should replace the first of two rows of a key alone", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
+		is.NotError(t, err)
+		defer func() { is.NotError(t, s.Close(t.Context())) }()
+		is.NotError(t, s.Put(t.Context(), row(1), row(2)))
+		is.NotError(t, s.Put(t.Context(), row(1), row("a longer row")))
+		is.NotError(t, s.Replace(t.Context(), row(1), func([]*s4qlpb.Value) []*s4qlpb.Value { return row(3) }))
+		first, err := s.Next(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, int64(3), first[0].GetInteger())
+		second, err := s.Next(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "a longer row", second[0].GetText())
+	})
+
 	t.Run("should refuse a key that it does not hold and a row of other bytes, and close on a fault of the database", func(t *testing.T) {
 		d := newWorld(t).serve(t, "a", core.Options{})
 		s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)

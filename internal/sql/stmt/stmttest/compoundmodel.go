@@ -851,21 +851,20 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 
 // duplicates counts which rows the UNION c drops.
 func (m *CompoundModel) duplicates(c *stmt.Select, count func(string)) {
-	arms := []*stmt.Select{c.Body.Select}
+	arms, all := []*stmt.Select{c.Body.Select}, false
 	for _, a := range c.Body.Arms {
-		arms = append(arms, a.Select)
+		arms, all = append(arms, a.Select), all || !a.Union
 	}
 	within, across, null := false, false, false
 	// signs has a row of an earlier arm with the signs of its zeros, by the row without them.
 	seen, signs := map[string]bool{}, map[string]string{}
-	inArm, inArms, mixed := false, false, false
+	inArm, inArms := false, false
 	for _, arm := range arms {
 		outcomes := m.ran(arm).outcomes
 		if len(outcomes) == 0 {
 			continue
 		}
 		here, zeros := map[string]bool{}, map[string]string{}
-		mixed = mixed || arm.Compound && !arm.Distinct
 		for _, row := range outcomes[0].rows {
 			signed := row
 			row = withoutZeroSigns(row)
@@ -887,7 +886,7 @@ func (m *CompoundModel) duplicates(c *stmt.Select, count func(string)) {
 		where string
 	}{{inArm, "within an arm"}, {inArms, "across arms"}} {
 		if z.is {
-			count("zeros of both signs that a UNION merges: " + z.where + map[bool]string{true: ", after a UNION ALL"}[mixed])
+			count("zeros of both signs that a UNION merges: " + z.where + map[bool]string{true: ", after a UNION ALL"}[all])
 		}
 	}
 	what := "none"

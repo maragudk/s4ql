@@ -1736,15 +1736,19 @@ func TestEngine_forward(t *testing.T) {
 		}
 	})
 
-	t.Run("should still draw the order of the rows that a row_number() of a UNION ALL counts", func(t *testing.T) {
+	t.Run("should still draw the order of the rows that a row_number() of a UNION ALL counts, whichever arm draws", func(t *testing.T) {
 		d := newDuo(t, 0, setup...)
-		const src = "select k, row_number() over (order by k, i) as n from (select k, i from t union all select 9, 9)"
-		seen := map[string]bool{}
-		for seed := range uint64(40) {
-			d.i.e.SetSeed(seed)
-			seen[strings.Join(d.i.queryValues(src, nil).rows, " ")] = true
+		for src, orders := range map[string][2]string{
+			"select k, row_number() over (order by k, i) as n from (select k, i from t union all select 9, 9)":                                         {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
+			"select k, row_number() over (order by k, i) as n from (select count(*) + 3 as k, 9 as i from t union all select k, i from t where k < 9)": {"9,7 1,1 2,2 3,3 4,4 5,5 6,6", "6,6 5,5 4,4 3,3 2,2 1,1 9,7"},
+		} {
+			seen := map[string]bool{}
+			for seed := range uint64(40) {
+				d.i.e.SetSeed(seed)
+				seen[strings.Join(d.i.queryValues(src, nil).rows, " ")] = true
+			}
+			is.True(t, len(seen) == 2 && seen[orders[0]] && seen[orders[1]], src, fmt.Sprint(seen))
 		}
-		is.True(t, len(seen) == 2 && seen["1,1 2,2 3,3 4,4 5,5 6,6 9,7"] && seen["9,7 6,6 5,5 4,4 3,3 2,2 1,1"], fmt.Sprint(seen))
 	})
 }
 

@@ -216,8 +216,12 @@ func (e *Engine) queryReading(q *Query) reading {
 	numbers = numbers && q.repeats()
 	if numbers && how.arms != nil {
 		// The rows that tie in the ORDER BY of the query, or all of them without one, turn in place of the
-		// arms.
-		how.backward, how.drawn = how.body.backward, how.body.drawn
+		// arms, by the first of these that would.
+		for _, arm := range slices.Concat([]reading{*how.body}, how.arms) {
+			if how.backward, how.drawn = arm.backward, arm.drawn; how.drawn || how.backward {
+				break
+			}
+		}
 	}
 	if (settles || numbers || limited) && !(e.bugs.unionArmDrawn && how.arms != nil) {
 		how.settleBodies()

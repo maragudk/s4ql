@@ -2644,8 +2644,8 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 // determined runs every select of the run again after the store calms, on the database of n, in one read-only
 // transaction, with every direction forward and then with every one backward, as an engine can draw them, and
 // gives what [differentAnswers] says of the two answers as a violation. The engine is one of its own, which has the
-// planted bugs, draws nothing, and logs nothing. It reports whether it is done: a request from before the calm can
-// still end the lease, and then the caller has to run it again.
+// planted bugs, draws nothing, and logs nothing. It gives false if the lease ends before it is done, as a request
+// from before the calm can still end it.
 func (r *run) determined(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options

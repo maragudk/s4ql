@@ -1056,7 +1056,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 			}
 			break
 		}
-		if kind := ordersOtherwise(t, o, c.Src, args, s, got); o.reals && kind != "" {
+		if kind := ordersOtherwise(t, o, c.Src, args, s, got, text); o.reals && kind != "" {
 			if count != nil {
 				count(kind)
 			}
@@ -1070,8 +1070,6 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	return ""
 }
 
-var joinPattern = regexp.MustCompile(`(left )?join `)
-
 // pathAnswers gives SQLite's answers for the select s with the text src when it reads the tables by another path than
 // the ones that its planner chose: each table, also that of a subquery, by its primary key or by one of its indexes,
 // every pair of them, the loops of the inner joins in the order of the text or in its own, what no path orders in
@@ -1079,6 +1077,7 @@ var joinPattern = regexp.MustCompile(`(left )?join `)
 // of the engine's rows are among these.
 func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select) iter.Seq[answer] {
 	t.Helper()
+	join := regexp.MustCompile(`(left )?join `)
 	// at are the ends of the names of the tables with the paths to each, and those of the bodies with a DISTINCT, with
 	// the order that SQLite keeps only with a LIMIT, the last first.
 	type named struct {
@@ -1160,11 +1159,11 @@ func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select
 					varied = varied[:n.at] + n.paths[path%len(n.paths)] + varied[n.at:]
 					path /= len(n.paths)
 				}
-				crossed := joinPattern.ReplaceAllStringFunc(varied, func(join string) string {
-					if strings.HasPrefix(join, "left ") {
-						return join
+				crossed := join.ReplaceAllStringFunc(varied, func(text string) string {
+					if strings.HasPrefix(text, "left ") {
+						return text
 					}
-					return "cross " + join
+					return "cross " + text
 				})
 				if !yield(o.run(t, crossed, args...)) || crossed != varied && !yield(o.run(t, varied, args...)) {
 					return
@@ -1249,13 +1248,21 @@ func TestOtherZero(t *testing.T) {
 	}
 }
 
-// ordersOtherwise gives why the engine's answer got for the select s with the text src, which sums, is not SQLite's, or
-// "" where it should be: SQLite gives got to the bit on one of [pathAnswers], or s sums the rows of a body with a
-// window, which SQLite gives in the order of the window, and s4ql in that of the table, which no path changes. The
-// model has the engine's order in both.
-func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) string {
+// ordersOtherwise gives why the engine's answer got for the select s with the text src, which sums, is not SQLite's
+// answer text, or "" where it should be: SQLite gives got to the bit on one of [pathAnswers], or s sums the rows of a
+// body with a window, which SQLite gives in the order of the window, and s4ql in that of the table, which no path
+// changes, and the two answers differ in reals alone, or in an integer overflow. The model has the engine's order in
+// both.
+func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got, text answer) string {
 	t.Helper()
-	if !strings.Contains(src, "sum(") && !strings.Contains(src, "avg(") {
+	if lower := strings.ToLower(src); !strings.Contains(lower, "sum(") && !strings.Contains(lower, "avg(") {
+		return ""
+	}
+	if sumsOtherwise(t, o, src, args, s, got) {
+		return "a sum that SQLite gives on another path"
+	}
+	const overflow = "1/1: integer overflow"
+	if got.err != overflow && text.err != overflow && withoutReals(got) != withoutReals(text) {
 		return ""
 	}
 	for _, arm := range stmttest.Arms(s) {
@@ -1265,10 +1272,45 @@ func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Se
 			}
 		}
 	}
-	if sumsOtherwise(t, o, src, args, s, got) {
-		return "a sum that SQLite gives on another path"
-	}
 	return ""
+}
+
+// withoutReals gives the text of the answer a with one word for every real.
+func withoutReals(a answer) string {
+	b := a
+	b.rows = nil
+	for _, row := range a.rows {
+		b.rows = append(b.rows, regexp.MustCompile(`(^|,)real [^,]*`).ReplaceAllString(row, "${1}real"))
+	}
+	slices.Sort(b.rows)
+	return b.String()
+}
+
+func TestOrdersOtherwise(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{
+		"create table t (k int primary key, r real not null) strict, without rowid",
+		"insert into t values (1, 1e100), (2, 0.5), (3, -1e100)",
+	} {
+		is.Equal(t, "", o.run(t, src).err, src)
+	}
+	const window = "a sum over a body that SQLite orders by its window"
+	for _, test := range []struct {
+		name, src, row, expected string
+	}{
+		{"should take a real that the order of a window decides", "select count(*), sum(n), SUM(r) from (select k, r, row_number() over (order by r, k) as n from t)", "3,6,real 0.25", window},
+		{"should refuse another count beside a real over a window", "select count(*), sum(n), sum(r) from (select k, r, row_number() over (order by r, k) as n from t)", "2,6,real 0.25", ""},
+		{"should refuse another sum of integers over a window", "select count(*), sum(n) from (select k, row_number() over (order by k) as n from t)", "3,7", ""},
+		{"should refuse another real without a window", "select sum(r) from (select distinct k, r from t)", "real 0.25", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			text := o.run(t, test.src)
+			is.Equal(t, "", text.err)
+			got := text
+			got.rows = []string{test.row}
+			is.Equal(t, test.expected, ordersOtherwise(t, o, test.src, nil, stmtOf(test.src).(*stmt.Select), got, text))
+		})
+	}
 }
 
 // limitsSums reports whether the select s, or a body in it, has a LIMIT on groups with a sum.
@@ -1353,7 +1395,7 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	case c.Query && a.String() != want.String():
 		kind := otherZeroKind
 		if !otherZero(t, p.o, c.Src, oracleArgs(c.Args), s, a, want) {
-			if kind = ordersOtherwise(t, p.o, c.Src, oracleArgs(c.Args), s, a); kind == "" {
+			if kind = ordersOtherwise(t, p.o, c.Src, oracleArgs(c.Args), s, a, want); kind == "" {
 				return fail("the engine gives %v, and SQLite %v", a, want)
 			}
 		}

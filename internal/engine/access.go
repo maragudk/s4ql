@@ -587,8 +587,8 @@ type reading struct {
 
 // inner is the reading of a subquery of the statement: by the path that the tests force, and
 // forward, whatever direction the path says. The engine draws nothing for it, since the order of its
-// rows decides no value of it: a scalar subquery gives its one row, or fails at its second, as
-// [build.value] says, and that of EXISTS gives whether a row passes, as [build.exists] says.
+// rows orders nothing, and decides the value of an aggregate in it: a scalar subquery gives its one row, or
+// fails at its second, as [build.value] says, and that of EXISTS gives whether a row passes, as [build.exists] says.
 func (r reading) inner() reading {
 	if r.e == nil {
 		return reading{}

@@ -458,39 +458,49 @@ func (s *ReadSpool) lookup() string {
 	return where
 }
 
-// Replace the row that the spool holds for the key, as [ReadSpool.Held] finds it, by the one that by gives for
+// Replace the first row that the spool holds for the key, as [ReadSpool.Held] finds it, by the one that by gives for
 // it, unless that is nil. Both take the same bytes, so the counts stay. The row keeps its key and its place.
 func (s *ReadSpool) Replace(ctx context.Context, key []*s4qlpb.Value, by func(held []*s4qlpb.Value) []*s4qlpb.Value) error {
-	if held, err := s.Held(ctx, key); err != nil {
+	if err := s.d.Err(); err != nil {
 		return err
-	} else if !held || s.keys == 0 {
-		return invalidf("no row of the read spool to replace")
+	}
+	if len(key) != s.keys || s.keys == 0 || s.put == nil {
+		return invalidf("invalid read spool lookup")
 	}
 	if s.body == nil {
 		var err error
-		if s.body, err = s.c.Prepare("select body from spool where " + s.lookup() + " limit 1"); err != nil {
+		if s.body, err = s.c.Prepare("select seq, body from spool where " + s.lookup() + " order by seq limit 1"); err != nil {
 			return s.fail(ctx, err)
 		}
-		if s.replace, err = s.c.Prepare("update spool set body = ?" + fmt.Sprint(2*s.keys+1) + " where " + s.lookup()); err != nil {
+		update := fmt.Sprintf("update spool set body = ?%d where %s and seq = ?%d", 2*s.keys+2, s.lookup(), 2*s.keys+1)
+		if s.replace, err = s.c.Prepare(update); err != nil {
 			return s.fail(ctx, err)
 		}
 	}
 	args := s.key(key)
-	args = args[:len(args)-1]
-	err := bind(s.body, args...)
+	sequence := len(args) - 1
+	err := bind(s.body, args[:sequence]...)
+	found := false
 	if err == nil {
-		_, err = s.body.Step()
+		found, err = s.body.Step()
 	}
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	size := len(s.body.ColumnBlob(0))
-	held, err := s.decode(ctx, s.body.ColumnBlob(0))
-	if err != nil {
-		return err
+	var held []*s4qlpb.Value
+	var size int
+	if found {
+		args[sequence] = s.body.ColumnInt64(0)
+		size = len(s.body.ColumnBlob(1))
+		if held, err = s.decode(ctx, s.body.ColumnBlob(1)); err != nil {
+			return err
+		}
 	}
 	if err := s.body.Reset(); err != nil {
 		return s.fail(ctx, err)
+	}
+	if !found {
+		return invalidf("no row of the read spool to replace")
 	}
 	row := by(held)
 	if row == nil {

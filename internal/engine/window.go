@@ -192,7 +192,8 @@ func qualifiedColumn(t *s4qlpb.CreateTable, position int) string {
 // windowRows gives the rows of src, those of the scan s that pass the conditions, with the value of
 // each window function: in the order of keys, those of the ORDER BY of the statement, and, limited, at
 // most the first n. Without a total order, the rows that tie turn with backward, and so do all of them
-// without keys. Those of a body stay in its order, unless it is a compound whose rows a row_number() counts.
+// without keys. Those of a body turn from its order, or from that of its arms, where the select draws for them:
+// see [Engine.queryReading].
 func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64, backward bool) source {
 	r := b.list
 	width := len(s.table.GetColumns())

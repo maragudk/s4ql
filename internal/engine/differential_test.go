@@ -1434,7 +1434,7 @@ func differentAnswers(answers []answer, promises bool) string {
 		same := (a.err == "") == (first.err == "")
 		switch {
 		case same && promises:
-			same = a.err == first.err && a.message == first.message && slices.Equal(a.rows, first.rows)
+			same = a.err == first.err && a.message == first.message && slices.Equal(a.rows, first.rows) && slices.Equal(a.before, first.before)
 		case same && a.err == "":
 			same = slices.Equal(slices.Sorted(slices.Values(a.rows)), slices.Sorted(slices.Values(first.rows)))
 		}

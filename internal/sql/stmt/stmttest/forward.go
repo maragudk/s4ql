@@ -19,9 +19,6 @@ type forwardSequence struct {
 	queue []Call
 }
 
-// forwardColumns are the columns of the two tables, and of every body that reads them.
-var forwardColumns = []string{"k", "g", "r", "i", "h"}
-
 // newForwardSequence draws the rows and the indexes of the tables.
 func newForwardSequence(r Rand) *forwardSequence {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
@@ -198,7 +195,7 @@ func (d *forwardDraw) calls(qualifier string) string {
 	return list
 }
 
-// from draws what a select reads: a body that gives every one of [forwardColumns], at the most so many of
+// from draws what a select reads: a body that gives every column of [forwardList], at the most so many of
 // them in each other, or, now and then, a table.
 func (d *forwardDraw) from(depth int) string {
 	if d.one(12) {
@@ -207,9 +204,9 @@ func (d *forwardDraw) from(depth int) string {
 	return "(" + d.body(depth) + ") as " + d.name()
 }
 
-// list of the columns with the qualifier.
+// forwardList gives the columns of the two tables, and of every body that reads them, with the qualifier.
 func forwardList(qualifier string) string {
-	return qualifier + strings.Join(forwardColumns, ", "+qualifier)
+	return qualifier + strings.Join([]string{"k", "g", "r", "i", "h"}, ", "+qualifier)
 }
 
 // body draws one that gives every column.

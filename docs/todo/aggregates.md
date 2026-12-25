@@ -245,7 +245,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 - **No condition goes into the body.** `where g = 5` around a body with `partition by g` could, and would then read one partition by an index. The text of the body decides what it reads. So the condition belongs in the body.
 - **A `limit` around the body names the primary key of its table,** as around any other body. A number alone is not enough, also not under `rn = 1`, where the terms of the `partition by` would do. The refusal names the key, and says when the body must list it first.
 - **A window around a body can tie too.** The body has no primary key, so a `row_number()` must name what tells its rows apart: the grouping terms, the primary keys that it shows, or the list of its `distinct`. The refusal reads `row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by g too`.
-- **A window around a body draws nothing** for the rows that tie in the `order by` of the statement. They keep the order of the body, as every sort around a body does.
+- **A window around a body draws nothing** for the rows that tie in the `order by` of the statement. They keep the order of the body, as every sort around a body does. Since 2026-12-25 a `row_number()` over a `union all` is the exception: its arms read forward, and the rows that tie turn by the draw of the first arm that has one.
 - **Refusals name one statement where one gives the rows.** `row_number()` with `group by`, `distinct` with a window function, a number in an expression or a condition, and an expression of a number in `order by` now say to write a subquery in `from`. Before, the application had to compute them.
 - **Four rewrites led to another refusal,** and now run. A `limit` without `order by` beside `order by count(*) over ()` says to order by a primary key. `not exists` with `group by` names a count of the groups that is null, and with a compound, a `limit` that can be 0, or an `offset`, a statement of its own first, or for a correlated subquery the keys of the rows that meet it in the list of an `in`. An aggregate without `group by` and `having` always gives a row, so there it names `1 = 0`; the count of the rows gave other rows than SQLite. A window function in the list of `exists` names a 1 in its place, and no `limit`. A column beside an aggregate names the `order by` and `limit 1` of its row. Where a `limit` stands around the subquery that a refusal names, the message also says to end its `order by` with the key.
 - **`distinct` ordered by a `row_number()` has one rewrite.** SQLite keeps of each set of duplicates the first row in the order of the first window, those of the list before those of the `order by`, and sorts by what that row has. So the rewrite numbers the rows of each set in that order, and keeps those with 1. We ran 10,032 such statements in SQLite and their rewrites in s4ql, with one window or two, partitions, a `count(*) over ()` beside, and an `order by` that ties or not, and each gave the rows of SQLite in its order. `group by` and `min()` of the number gave other rows with two windows or a `partition by`.
@@ -279,18 +279,18 @@ Each line has what draws, what takes the rows, and whether their order can chang
 | What | Where in `internal/engine` | What takes the rows | Can their order change a result? |
 | --- | --- | --- | --- |
 | The draw itself | `engine.go:170` | Every level of a query, and `returning`. | See the rest. |
-| One for a `select`, and for the groups of an aggregate | `engine.go:306` | The rows of one table, of a `distinct`, of a `union`, of a window function, and the grouping terms that the `order by` leaves out. | No, where the level is the statement. In a body, see the next lines. |
-| One for each later table of a join | `engine.go:309` | The lookups of the join. | As above. |
-| What takes the draws back | `engine.go:281`, `engine.go:269` | What an aggregate, a `distinct`, a `union`, a `limit`, or a `row_number()` over a `union all` reads, at any depth. | **Yes:** the last bits of a real sum, its infinity, the overflow of an integer sum, the sign of a zero, the number of a row, and whether a row left out by a `limit` fails. Forward since this step. |
+| One for a `select`, and for the groups of an aggregate | `engine.go:310` | The rows of one table, of a `distinct`, of a `union`, of a window function, and the grouping terms that the `order by` leaves out. | No, where the level is the statement. In a body, see the next lines. |
+| One for each later table of a join | `engine.go:313` | The lookups of the join. | As above. |
+| What takes the draws back | `engine.go:285`, `engine.go:273` | What an aggregate, a `distinct`, a `union`, a `limit`, or a `row_number()` over a `union all` reads, at any depth. | **Yes:** the last bits of a real sum, its infinity, the overflow of an integer sum, the sign of a zero, the number of a row, and whether a row left out by a `limit` fails. Forward since this step. |
 | The scan of one table | `operator.go:3898` | The level that reads it. | No. An aggregate and a sort of a `distinct` never turn it. |
 | The key that delivers a `distinct` | `operator.go:3891` | The `distinct`. | No: rows that are equal have the same bits there, since a key that holds a zero is stored as 0.0. |
 | The scan of each table of a join | `join.go:1007`, `join.go:1010` | The rows of the join. An aggregate, a `distinct`, and a window function return before these lines. | No. |
 | The order of groups | `operator.go:3887`, `spool.go:723`, `spool.go:345` | The groups as they are given. Within a group the rows stay forward, so its representative row does too. | No, but for which of two errors comes first. |
 | The rows of a sort that tie | `spool.go:47` | The rows as they are given. | No: a `limit` needs a total order. |
 | The columns that the `order by` of a `distinct` or a `union` leaves out | `distinct.go:616` | The rows as they are given. | No: the spool has the rows by then. |
-| The rows of `returning` | `engine.go:887`, `returning.go:438` | The caller. | No: each row is computed as it is changed, forward. |
+| The rows of `returning` | `engine.go:891`, `returning.go:438` | The caller. | No: each row is computed as it is changed, forward. |
 | A scalar subquery, `exists`, and `in` of a subquery | `access.go:592` | The condition or the value around it. | Yes, so nothing is drawn, and a `limit` in one needs a total order. |
-| An `update` and a `delete` | `engine.go:746`, `tx.go:472` | The change. | Yes, the error of an update, so nothing is drawn. |
+| An `update` and a `delete` | `engine.go:750`, `tx.go:472` | The change. | Yes, the error of an update, so nothing is drawn. |
 
 ### Decisions
 
@@ -308,4 +308,7 @@ Each line has what draws, what takes the rows, and whether their order can chang
 
 ### Open
 
-- The model of windows in a body cannot say which sum SQLite gives, so the checks take any there, and count it.
+- The model of windows in a body cannot say which sum SQLite gives. So the checks take any real there, beside equal integers and counts, and an integer overflow of one of the two, and count it.
+- Where no model judges a statement, as in `FuzzSQL`, the checks take a zero of the other sign if SQLite gives it on any path to the tables, not only on the one that s4ql reads by.
+- Which groups come first is drawn, and a window holds the groups until all are read. So whether such a statement is over `Options.SpoolLimit` can depend on the draw, where the sets of a `count(distinct)` need most of the limit.
+- Two rows of a `union all` that are equal but for their `row_number()` always come in the order of their numbers under an `order by` that lists all columns of the body: `select k, row_number() over (order by k) as n from (select k from t union all select k from t) order by k`. They came so before. The spec asks for a drawn order.
