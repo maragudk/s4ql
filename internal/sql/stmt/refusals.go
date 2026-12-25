@@ -444,7 +444,7 @@ var Refusals = []Refusal{
 	{Name: "number with a digit separator", Clause: ClauseParameters, Advice: "write it without the _", Example: "select id from posts where views < 1_000"},
 	{Name: "integer outside 64 bits", Clause: ClauseParameters, Advice: "write a real, such as 9223372036854775808.0, for a REAL, or an integer of 64 bits", Example: "select id from posts where views < 9223372036854775808"},
 	{Name: "infinite real number", Clause: ClauseParameters, Advice: "write IS NOT NULL for a comparison that every number meets", Example: "select id from posts where rating < 1e999", Write: []string{"select id from posts where rating is not null"}},
-	{Name: "comment …", Clause: ClauseParameters, Example: "create index i on posts (views) /*;"},
+	{Name: "comment …", Clause: ClauseParameters},
 	{Name: "NUL byte", Clause: ClauseParameters, Advice: "leave it out of the statement, and pass such bytes as a blob"},
 	{Name: "invalid UTF-8", Clause: ClauseParameters, Advice: "write the statement in UTF-8, and pass other bytes as a blob"},
 	{Name: "space …", Clause: ClauseParameters, Advice: "write a plain space, or none"},

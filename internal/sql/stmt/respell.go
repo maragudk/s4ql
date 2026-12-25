@@ -43,35 +43,42 @@ const (
 	ifNoTrue  = "if no table of it has a column named true or false"
 	ifNoFail  = "where a row that breaks NOT NULL is an error instead of being left out"
 	ifNumber  = "where an argument that stands alone as a condition is an integer, a real, or NULL"
-	ifRowOnly = "if no row with another primary key has a unique value of the new one, with the columns of the primary key in place of KEY, SET without those and with each column of the table that is not in the list too, and DO NOTHING if SET has none"
+	ifRowOnly = "if no row with another primary key has a unique value of the new one and no NOT NULL column with a default is given NULL, with the columns of the primary key in place of <primary key>, SET without those and with each column of the table that is not in the list too, and DO NOTHING if SET has none"
 )
 
 // respell gives a statement that means the same as the one of src, without the forms that are other
 // spellings of supported ones, for the refusal of it, or the zero Rewrite if it knows none. Each rule of the
 // [respeller] gives the same value for every content of the tables, and [Rewrite.If] says what else must hold.
-func respell(src string, refused *NotSupportedError) Rewrite { return respellWith(src, refused, 0) }
+func respell(src string, refused *NotSupportedError) Rewrite {
+	rewrite, _ := respellWith(src, refused, 0)
+	return rewrite
+}
 
-// respellWith is [respell] with the planted bug, or without one for 0.
-func respellWith(src string, refused *NotSupportedError, bug RewriteBug) Rewrite {
+// respellWith is [respell] with the planted bug, or without one for 0. The error is that of a text that the
+// rules gave and that is no statement, which no text should give.
+func respellWith(src string, refused *NotSupportedError, bug RewriteBug) (Rewrite, error) {
 	if strings.Contains(refused.What, ":\n") {
 		// It names a statement of its own.
-		return Rewrite{}
+		return Rewrite{}, nil
+	}
+	if len(src) > maxRewrite {
+		return Rewrite{}, nil
 	}
 	tree, tail, err := parser.ParseAt(src, 0, len(src))
 	if err != nil || tree == nil || firstToken(src, tail) < len(src) {
-		return Rewrite{}
+		return Rewrite{}, nil
 	}
-	if tree.Explain.Present() || tree.Cmd == nil || tree.Bounds().End-tree.Bounds().Start > maxRewrite {
-		return Rewrite{}
+	if tree.Explain.Present() || tree.Cmd == nil {
+		return Rewrite{}, nil
 	}
 	switch tree.Cmd.(type) {
 	case *ast.SelectCmd, *ast.Insert, *ast.Update, *ast.Delete:
 	default:
-		return Rewrite{}
+		return Rewrite{}, nil
 	}
 	r := &respeller{src: src, tokens: ast.AllTokens(tree), numbers: map[int]parameter{}, bug: bug}
 	if !r.number() {
-		return Rewrite{}
+		return Rewrite{}, nil
 	}
 	ast.Walk(tree, func(n ast.Node) bool {
 		if with, ok := n.(*ast.With); ok && len(with.CTEs) > 0 {
@@ -81,29 +88,32 @@ func respellWith(src string, refused *NotSupportedError, bug RewriteBug) Rewrite
 	})
 	out := r.node(tree.Cmd)
 	if r.failed || len(out.sql) > maxRewrite || out.sql == src[tree.Cmd.Bounds().Start:tree.Cmd.Bounds().End] {
-		return Rewrite{}
+		return Rewrite{}, nil
 	}
 	w := Rewrite{SQL: out.sql, Arguments: r.order(out.arguments), If: strings.Join(r.conditions, ", and ")}
 	if bug == RewriteArgumentsAsBefore {
 		w.Arguments = ""
 	}
 	if r.placeholder {
-		return w
+		return w, nil
 	}
 	_, _, err = statementAt(out.sql, 0)
 	if err == nil {
-		return w
+		return w, nil
 	}
 	next, ok := err.(*NotSupportedError)
-	if !ok || next.What == refused.What {
+	if !ok {
+		return Rewrite{}, fmt.Errorf("%w: %v", err, out.sql)
+	}
+	if next.What == refused.What {
 		// The rules did not reach the form that is refused.
-		return Rewrite{}
+		return Rewrite{}, nil
 	}
 	w.Then = next.reason()
 	if name, _, ok := strings.Cut(w.Then, "; "); ok && strings.Contains(w.Then, ":\n") {
 		w.Then = name + ", whose message holds the statement to write"
 	}
-	return w
+	return w, nil
 }
 
 // String of the advice to write the statement, or "" if there is none.
@@ -188,7 +198,7 @@ func PlantRewrite(src string, err error, bug RewriteBug) error {
 		return err
 	}
 	planted := *refused
-	if planted.Rewrite = respellWith(src, refused, bug); planted.Rewrite.SQL == "" {
+	if planted.Rewrite, _ = respellWith(src, refused, bug); planted.Rewrite.SQL == "" {
 		return err
 	}
 	return &planted
@@ -565,7 +575,7 @@ func (r *respeller) insert(c *ast.Insert) spelled {
 		for _, n := range c.Columns.Names {
 			set = append(set, r.name(n)+" = excluded."+r.name(n))
 		}
-		out = join(out, " ", r.word("on conflict"), " (KEY) ", r.word("do update set"), " ", strings.Join(set, ", "))
+		out = join(out, " ", r.word("on conflict"), " (<primary key>) ", r.word("do update set"), " ", strings.Join(set, ", "))
 	}
 	if c.Returning != nil {
 		out = join(out, " ", r.node(c.Returning))

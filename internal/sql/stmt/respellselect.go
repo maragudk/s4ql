@@ -91,7 +91,7 @@ func (r *respeller) clauses(s *ast.SimpleSelect) (clauses, bool) {
 	} else {
 		for i, rc := range s.Columns {
 			if i > 0 {
-				c.list = join(c.list, ",", strings.TrimPrefix(r.source(s.Columns[i-1].Bounds().End, rc.Bounds().Start), ","))
+				c.list = join(c.list, r.source(s.Columns[i-1].Bounds().End, rc.Bounds().Start))
 			}
 			c.list = join(c.list, r.node(rc))
 		}

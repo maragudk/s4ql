@@ -2,12 +2,14 @@ package stmt_test
 
 import (
 	"errors"
+	"math/rand/v2"
 	"strings"
 	"testing"
 
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 // rewriteOf the refusal of src.
@@ -40,6 +42,26 @@ func TestCheck_rewrite(t *testing.T) {
 			is.Equal(t, test.want, rewriteOf(t, test.src))
 		})
 	}
+
+	t.Run("should keep the space around the commas of a select list", func(t *testing.T) {
+		is.Equal(t, "select k , s\n, n from t where k = ?", rewriteOf(t, "select k , s\n, n from t where k = :id").SQL)
+	})
+
+	t.Run("should give a statement that parses, for drawn statements and for the example of every refusal", func(t *testing.T) {
+		check := func(src string) {
+			_, err := stmt.Check(src)
+			if refused, ok := errors.AsType[*stmt.NotSupportedError](err); ok {
+				is.NotError(t, stmt.RespellError(src, refused), src)
+			}
+		}
+		for _, r := range stmt.Refusals {
+			check(r.Example)
+		}
+		r := rand.New(rand.NewPCG(1, 0x4ef05a1))
+		for range 5000 {
+			check(stmttest.DrawRefused(r).Src)
+		}
+	})
 
 	t.Run("should give no statement of more than 20,000 bytes", func(t *testing.T) {
 		long := strings.Repeat(" ", 20_000)

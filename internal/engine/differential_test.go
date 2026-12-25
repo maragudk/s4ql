@@ -6253,7 +6253,8 @@ func shardedAdd(f *testing.F) func(args ...any) {
 
 // FuzzSQL runs any SQL text on the engine on a database in memory, a test double of the core, with
 // the tables of [fuzzSetUp], and on SQLite with the same tables, and compares what each gives, as
-// [TestDifferential] does, and the tables after it. It runs the text through Query, or through Exec
+// [TestDifferential] does, and the tables after it, and what the message of a refused select says to write, as
+// [pair.followText] does. It runs the text through Query, or through Exec
 // if exec. [FuzzSQL_core] runs the same on the storage core, which is several tens of times slower.
 func FuzzSQL(f *testing.F) {
 	fuzzSQL(f, newMemoryInstance)
@@ -6899,6 +6900,31 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		add(src, false)
 		add(src, true)
 	}
+	// Refused forms, whose messages hold another statement, which [followText] runs.
+	for _, src := range []string{
+		"select k from ts where k between 1 and ? and s is not 'a' order by k",
+		"select k, k not between ? and 2 as n from ts",
+		"select k from ts where not (s like 'a%' or k in (1, null)) and s notnull",
+		"select k from ts where k is not ? or s is ?1",
+		"select k, s = 'a' and k > 1 from ts",
+		"select * from ts where k and not s is null",
+		"select [k], `s` n from ts where s = 'A' collate nocase",
+		"select k from ts order by s collate nocase desc nulls last, -k limit 2 offset 1",
+		"select a.*, b.k from ts a, ts b where a.k = b.k and b.s is distinct from :name",
+		"select k, s, v1 from ts right join t1 on v1 = k",
+		"select * from ts join m2 using (k)",
+		"select count(*) filter (where k > 1), sum(k = 1) from ts",
+		"select k from ts except select v1 from t1",
+		"with x as materialized (select k from ts) select +k from x where (k) = - -1",
+		"values (1, 'a'), (2, null)",
+		"select k from ts where (k, s) in ((1, 'a'), (?, 'b')) or true",
+		"update ts as t set s = 'x' where t.k between 1 and 2",
+		"insert or ignore into ts values (1, 'x'), (9, 'y')",
+		"insert or replace into ts (k, s) values (1, 'x')",
+		"delete from ts where not k = 1 returning k n",
+	} {
+		add(src, false)
+	}
 	f.Fuzz(func(t *testing.T, src string, exec bool) {
 		i := newInstance(t)
 		i.clock.moveWithin()
@@ -6909,6 +6935,9 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 			}
 		}
 		if failure := p.step(stmttest.Call{Src: src, Query: !exec}); failure != "" {
+			t.Fatal(failure)
+		}
+		if failure := p.followText(src); failure != "" {
 			t.Fatal(failure)
 		}
 		if got, want := i.state(), p.o.state(t); got != want {

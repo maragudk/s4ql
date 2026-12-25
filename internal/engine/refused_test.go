@@ -1,13 +1,16 @@
 package engine_test
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"maps"
 	"math/rand/v2"
+	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -118,6 +121,56 @@ func followStatement(t testing.TB, o *oracle, query func(src string, args []any)
 	}
 	return true, false, ""
 }
+
+// followText runs the statement that the refusal of the text src says to write, if src is a select, with 1 and NULL
+// as its arguments, and gives what differs from what SQLite gives for src, or "". A statement that the engine
+// refuses can have rows that SQLite chooses, and one that calls a function of the time or of random bytes has others
+// for each run, so neither is compared; and an error can depend on the order in which the two read the rows.
+func (p *pair) followText(src string) string {
+	p.t.Helper()
+	_, err := stmt.Check(src)
+	refused, ok := errors.AsType[*stmt.NotSupportedError](err)
+	if !ok || refused.Rewrite.SQL == "" || refused.Rewrite.Then != "" || varies.MatchString(src) {
+		return ""
+	}
+	var names []string
+	var args []any
+	for _, t := range token.Tokens(src) {
+		text := t.Text(src)
+		switch {
+		case t.Kind == token.Insert || t.Kind == token.Update || t.Kind == token.Delete || t.Kind == token.Replace:
+			return ""
+		case t.Kind != token.Variable || slices.Contains(names, text):
+			continue
+		case text != "?" && text[0] == '?':
+			n, err := strconv.Atoi(text[1:])
+			if err != nil || n > 100 {
+				return ""
+			}
+			for len(args) < n {
+				args = append(args, []any{int64(1), nil}[len(args)%2])
+			}
+			continue
+		case text != "?":
+			names = append(names, text)
+		}
+		args = append(args, []any{int64(1), nil}[len(args)%2])
+	}
+	c := stmttest.Refused{Src: src, Args: args}
+	rewrite, written, ok := stmttest.FollowStatement(refused.Error(), src, args)
+	if !ok {
+		return fmt.Sprintf("the refusal of %q names a statement that cannot be followed: %v", src, refused)
+	}
+	query := func(src string, args []any) answer { return p.i.queryValues(src, values(args)) }
+	if query(rewrite, written).err != "" || p.o.run(p.t, src, oracleArgs(args)...).err != "" {
+		return ""
+	}
+	_, _, failure := followStatement(p.t, p.o, query, refused.Error(), c)
+	return failure
+}
+
+// varies matches a call whose value differs from one run of a statement to the next.
+var varies = regexp.MustCompile(`(?i)random|date|time|strftime|unixepoch|julianday|current_|changes|rowid`)
 
 // countFollowed counts with count, for each of the refused forms, what the message of the refusal led to.
 func countFollowed(forms []string, named, again bool, count func(string)) {
@@ -258,6 +311,48 @@ func TestEngine_refusalExamples(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEngine_dialect(t *testing.T) {
+	b, err := os.ReadFile("../../docs/dialect.md")
+	is.NotError(t, err)
+	setup := slices.Concat(strings.Split(refusaltest.Tables, ";\n"), strings.Split(refusaltest.Rows, ";\n"))
+	generated := regexp.MustCompile(`(?s)<!-- (tables|refused: [^>]*) -->.*?<!-- end -->`)
+	for section := range strings.SplitSeq(generated.ReplaceAllString(string(b), ""), "\n## ") {
+		name, section, _ := strings.Cut(section, "\n")
+		t.Run("should give SQLite's answer for what the page of the dialect says is supported under "+name, func(t *testing.T) {
+			d := newDuo(t, 0, setup...)
+			for _, block := range regexp.MustCompile("(?s)```sql\n(.*?)\n```").FindAllStringSubmatch(section, -1) {
+				for src := range strings.SplitSeq(strings.TrimSuffix(block[1], ";"), ";\n") {
+					args := givenArguments(t, src)
+					got, want := d.i.queryValues(src, values(args)), d.o.run(t, src, oracleArgs(args)...)
+					is.Equal(t, "", got.err, src+": "+got.says)
+					is.Equal(t, "", sameRows(got, want, strings.Contains(src, "order by")), src)
+				}
+			}
+		})
+	}
+}
+
+// givenArguments of a statement of the page of the dialect, which a comment before it gives, as "-- with 1, 'a'".
+func givenArguments(t testing.TB, src string) []any {
+	t.Helper()
+	var args []any
+	_, given, ok := strings.Cut(src, "-- with ")
+	if !ok {
+		return nil
+	}
+	given, _, _ = strings.Cut(given, "\n")
+	for value := range strings.SplitSeq(given, ", ") {
+		if text, ok := strings.CutPrefix(value, "'"); ok {
+			args = append(args, strings.TrimSuffix(text, "'"))
+			continue
+		}
+		n, err := strconv.ParseInt(value, 10, 64)
+		is.NotError(t, err, src)
+		args = append(args, n)
+	}
+	return args
 }
 
 // rowsOf a, without the names of its columns.

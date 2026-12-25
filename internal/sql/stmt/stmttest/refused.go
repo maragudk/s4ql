@@ -38,7 +38,7 @@ func FollowStatement(message, src string, args []any) (string, []any, bool) {
 		return "", nil, false
 	}
 	says, rest = says[at:], rest[:strings.LastIndexByte(rest, '\n')]
-	if strings.Contains(says, " in place of KEY") {
+	if strings.Contains(says, " in place of <primary key>") {
 		rest = withKey(rest)
 	}
 	_, order, ok := strings.Cut(says, ", with the arguments in the order ")
@@ -78,9 +78,9 @@ func numberOf(src, name string) int {
 	return 0
 }
 
-// withKey puts the primary key of the table in place of KEY in the statement src, and sets every other column.
+// withKey puts the primary key of the table in place of <primary key> in the statement src, and sets every other column.
 func withKey(src string) string {
-	before, after, _ := strings.Cut(src, " (KEY) ")
+	before, after, _ := strings.Cut(src, " (<primary key>) ")
 	table, _, _ := strings.Cut(strings.TrimPrefix(before, "insert into "), " ")
 	_, returning, returns := strings.Cut(after, " returning ")
 	var set []string

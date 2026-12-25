@@ -60,3 +60,9 @@ func NodeTypes(t testing.TB) []string {
 	slices.Sort(names)
 	return names
 }
+
+// RespellError is why the text that the rules of the rewrites give for the refused src is no statement, or nil.
+func RespellError(src string, refused *NotSupportedError) error {
+	_, err := respellWith(src, refused, 0)
+	return err
+}
