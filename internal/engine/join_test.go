@@ -481,7 +481,7 @@ func TestJoinRecordLength(t *testing.T) {
 	}
 	// The loops deliver both orders, so no record of a sort holds the row of 1,600 bytes. SQLite gives
 	// the row from the same loops under the outer key alone or one outer row, and sorts for both keys. That
-	// is the plan of SQLite 3.54.1, and another version may choose another.
+	// is the plan of SQLite 3.55.0, and another version may choose another.
 	const pairs = "select a.v,b.v from t a cross join t b on a.k=b.k"
 	for _, tail := range []string{" order by a.k", " where a.k=1 order by a.k,b.k"} {
 		checkJoin(t, d, pairs+tail, pairs+tail)

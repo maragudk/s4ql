@@ -334,7 +334,7 @@ func instant(jd int64) time.Time {
 }
 
 func TestBound_Eval_strftime(t *testing.T) {
-	// The specifiers of strftime in SQLite 3.54.1, as strftimeFunc in internal/sqlite/c/sqlite3.c has
+	// The specifiers of strftime in SQLite 3.55.0, as strftimeFunc in internal/sqlite/c/sqlite3.c has
 	// them, and a format with every one, each between two bytes that are no specifier.
 	const specifiers = "dfFGgHkIljJmMpPRsSTuwUVWYe%"
 	var b strings.Builder

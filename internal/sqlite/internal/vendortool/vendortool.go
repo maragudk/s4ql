@@ -98,7 +98,7 @@ func (r Runner) Run(args []string) error {
 	if urlUsage == "" {
 		urlUsage = "download URL of the zip, if not on the download page"
 	}
-	version := fs.String("version", "", "SQLite version to vendor, such as 3.54.1")
+	version := fs.String("version", "", "SQLite version to vendor, such as 3.55.0")
 	url := fs.String("url", "", urlUsage)
 	sum := fs.String("sha3", "", "SHA3-256 checksum of the zip, required with -url")
 	verify := fs.Bool("verify", false, "verify the vendored files against the recorded source")

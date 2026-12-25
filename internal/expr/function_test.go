@@ -22,7 +22,7 @@ import (
 // The functions of [stmt.Function.Computes], CAST among them, and min and max of several arguments. A
 // case is an [exprCase], checked by [checker.checkChoice] against SQLite and [reference.function].
 
-// The facts of SQLite 3.54.1 for the functions, measured through the binding, and what s4ql gives for
+// The facts of SQLite 3.55.0 for the functions, measured through the binding, and what s4ql gives for
 // each, as for [TestBound_Eval].
 func TestBound_Eval_function(t *testing.T) {
 	i, r, s, none := expr.IntegerValue, expr.RealValue, expr.TextValue, expr.Value{}

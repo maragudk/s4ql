@@ -1,6 +1,6 @@
 # Shape check of the syntax tree
 
-`internal/sql/shapetest` checks that the tree of [`internal/sql/parser`](../parser/README.md) has the shape that SQLite gives the same text: operators are grouped as SQLite groups them, and every clause is on the node that SQLite attaches it to. The judge is the vendored SQLite 3.54.1.
+`internal/sql/shapetest` checks that the tree of [`internal/sql/parser`](../parser/README.md) has the shape that SQLite gives the same text: operators are grouped as SQLite groups them, and every clause is on the node that SQLite attaches it to. The judge is the vendored SQLite 3.55.0.
 
 The parser already agrees with SQLite on whether a text parses, through [`internal/sql/parsetest`](../parsetest/README.md). That says nothing about the tree. A parser can accept the right language and still build `(NOT x) NOT NULL` where SQLite means `NOT (x NOT NULL)`.
 

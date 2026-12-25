@@ -4,7 +4,7 @@
 # or Function adds lines, in a section of its own at the end.
 #
 # TestDefault_vectorsOfSQLite in internal/engine draws the sections from generators with fixed
-# seeds, checks each vector against SQLite 3.54.1, and writes the file with the flag -vectors,
+# seeds, checks each vector against SQLite 3.55.0, and writes the file with the flag -vectors,
 # which it refuses to do where a line before would change. The file is never edited by hand: the
 # test fails where it differs from what the sections draw. TestDefault_vectors computes each tree
 # and compares.

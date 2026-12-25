@@ -2,7 +2,7 @@
 
 `internal/sql/oracle` gives SQLite's verdict on SQL text. s4ql's own parser in [`internal/sql/parser`](../parser/README.md) is tested against it through the harness in [`internal/sql/parsetest`](../parsetest/README.md).
 
-`oracle.Judge(src)` judges the first statement of `src` and returns a `Verdict`: whether the statement parses in the vendored SQLite 3.54.1, SQLite's syntax error and its byte offset if it does not, and where the statement ends. Any bytes are allowed, NUL bytes and invalid UTF-8 included, and the verdict is the same on every call. `Judge` prepares the text with `sqlite3_prepare_v2`, through `Conn.PrepareFirst` of the binding in [`internal/sqlite`](../../sqlite/README.md), and never steps it.
+`oracle.Judge(src)` judges the first statement of `src` and returns a `Verdict`: whether the statement parses in the vendored SQLite 3.55.0, SQLite's syntax error and its byte offset if it does not, and where the statement ends. Any bytes are allowed, NUL bytes and invalid UTF-8 included, and the verdict is the same on every call. `Judge` prepares the text with `sqlite3_prepare_v2`, through `Conn.PrepareFirst` of the binding in [`internal/sqlite`](../../sqlite/README.md), and never steps it.
 
 This serves the first of the four checks of the parser that [docs/todo/sql-front-end.md](../../../docs/todo/sql-front-end.md) lists: agreement with SQLite on acceptance and on the exact message and byte offset of a syntax error. The check of the shape of the tree, in [`internal/sql/shapetest`](../shapetest/README.md), asks the oracle too, about the text that it prints from the tree.
 
@@ -57,7 +57,7 @@ Each prepare runs on a new connection to an empty `:memory:` database, so a PRAG
 - SQLite's default limits
 - its schema loaded before the text is prepared, so that an error raised with the end of a statement keeps its offset; see [The loaded schema](#the-loaded-schema)
 
-The limits that show in verdicts are the compile-time defaults of 3.54.1:
+The limits that show in verdicts are the compile-time defaults of 3.55.0:
 
 | Limit | Value | In a verdict |
 | --- | --- | --- |
@@ -86,7 +86,7 @@ One verdict found with setup does not hold for the empty database: the syntax er
 
 `Judge` prepares every text on a connection whose schema is loaded. After the setup statements and before the text, it prepares and finalizes `select 1`. It does this on every connection that it uses: with and without setup, and for the text with a space added.
 
-A fresh connection loses the offset of some errors. `sqlite3_error_offset` is documented to give the byte offset of the token that the error refers to, or -1 if the error refers to no token. But SQLite 3.54.1 loads the schema of a connection the first time a statement needs it. The load runs nested SQL, `SELECT*FROM"main".sqlite_master ORDER BY rowid` in `sqlite3InitOne`, and the successful prepare of that SQL calls `sqlite3ErrorClear`, which sets the offset to -1.
+A fresh connection loses the offset of some errors. `sqlite3_error_offset` is documented to give the byte offset of the token that the error refers to, or -1 if the error refers to no token. But SQLite 3.55.0 loads the schema of a connection the first time a statement needs it. The load runs nested SQL, `SELECT*FROM"main".sqlite_master ORDER BY rowid` in `sqlite3InitOne`, and the successful prepare of that SQL calls `sqlite3ErrorClear`, which sets the offset to -1.
 
 The actions of four commands load the schema when the statement's end arrives, even after an error: SELECT (`cmd ::= select` calls `sqlite3ReadSchema` unless `DBFLAG_EncodingFixed` is set), CREATE VIEW (through `sqlite3StartTable`), and ATTACH and DETACH (through `codeAttach`). On a fresh connection, an error raised with the end of one of these statements therefore has the offset -1. That is an artifact of the new connection, not SQLite's verdict on the text.
 

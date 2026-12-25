@@ -17,10 +17,10 @@ The tool in `update/` generates the first three from the archives that `source.j
 
 ## Where the statements come from
 
-The generated files come from two archives of SQLite 3.54.1:
+The generated files come from two archives of SQLite 3.55.0:
 
-- the source archive, https://sqlite.org/2026/sqlite-src-3540100.zip
-- the documentation archive, https://sqlite.org/2026/sqlite-doc-3540100.zip
+- the source archive, https://sqlite.org/2026/sqlite-src-3550000.zip
+- the documentation archive, https://sqlite.org/2026/sqlite-doc-3550000.zip
 
 `source.json` records the URL, the size, the SHA3-256 as published on https://sqlite.org/download.html, and the SHA-256 of each, as `internal/sqlite/update` does for the amalgamation. The tool checks all of them before it reads an archive.
 

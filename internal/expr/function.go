@@ -10,7 +10,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// The functions of [stmt.Function.Computes], among them CAST, as the C functions of SQLite 3.54.1 in
+// The functions of [stmt.Function.Computes], among them CAST, as the C functions of SQLite 3.55.0 in
 // internal/sqlite/c/sqlite3.c compute them, byte for byte, also for text that is not valid UTF-8, where
 // SQLite's loops do not all agree on what a character is.
 

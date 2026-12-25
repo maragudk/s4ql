@@ -6,7 +6,7 @@
 //	go run ./internal/sql/corpus/update
 //	go run ./internal/sql/corpus/update -archives DIR
 //	go run ./internal/sql/corpus/update -check
-//	go run ./internal/sql/corpus/update -version 3.54.1
+//	go run ./internal/sql/corpus/update -version 3.55.0
 //
 // It downloads the source archive and the documentation archive of the pinned version from
 // sqlite.org, or reads them from DIR with -archives, and checks the size, SHA3-256, and SHA-256 of
@@ -83,7 +83,7 @@ func main() {
 }
 
 func run() error {
-	version := flag.String("version", "", "SQLite version to pin, such as 3.54.1")
+	version := flag.String("version", "", "SQLite version to pin, such as 3.55.0")
 	archives := flag.String("archives", "", "directory to read the archives from instead of downloading them")
 	check := flag.Bool("check", false, "check that the corpus files are what this would write, and write nothing")
 	flag.Parse()
@@ -607,7 +607,7 @@ func findProduct(page []byte, version, name string) (product, error) {
 	return product{}, fmt.Errorf("%v not on %v", name, downloadPage)
 }
 
-// versionNumber in the form SQLite uses in file names, such as 3540100 for 3.54.1.
+// versionNumber in the form SQLite uses in file names, such as 3550000 for 3.55.0.
 func versionNumber(version string) (int, error) {
 	parts := strings.Split(version, ".")
 	if len(parts) != 3 {

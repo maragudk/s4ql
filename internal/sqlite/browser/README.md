@@ -8,7 +8,7 @@ It exists so that the real storage core, `internal/core` with `internal/sim` and
 
 ## Layout
 
-- `sqlite3.js` and `sqlite3.wasm` are the official build, unchanged from the directory `jswasm/` of https://sqlite.org/2026/sqlite-wasm-3540100.zip. It is SQLite 3.54.1, the version of the vendored amalgamation in `../c`. The archive has 728,897 bytes and the SHA3-256 `87e24f6a4588692310b7942dc2fa7c7275bb9ba2e01d553e4115aa4a904a0050`, as its PRODUCT line on https://sqlite.org/download.html says.
+- `sqlite3.js` and `sqlite3.wasm` are the official build, unchanged from the directory `jswasm/` of https://sqlite.org/2026/sqlite-wasm-3550000.zip. It is SQLite 3.55.0, the version of the vendored amalgamation in `../c`. The archive has 728,897 bytes and the SHA3-256 `87e24f6a4588692310b7942dc2fa7c7275bb9ba2e01d553e4115aa4a904a0050`, as its PRODUCT line on https://sqlite.org/download.html says.
 - `source.json` records the download URL, size, SHA3-256, and SHA-256 of the archive, and the SHA-256 of each of the two files.
 - `bridge.js` loads the build and gives Go the helpers that copy bytes and integers between the two memories.
 - `vfs.js` is the VFS that SQLite uses.

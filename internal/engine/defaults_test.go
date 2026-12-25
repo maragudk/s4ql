@@ -1567,7 +1567,7 @@ const vectorsHeader = `# The meanings of the stored operators and functions of a
 # or Function adds lines, in a section of its own at the end.
 #
 # TestDefault_vectorsOfSQLite in internal/engine draws the sections from generators with fixed
-# seeds, checks each vector against SQLite 3.54.1, and writes the file with the flag -vectors,
+# seeds, checks each vector against SQLite 3.55.0, and writes the file with the flag -vectors,
 # which it refuses to do where a line before would change. The file is never edited by hand: the
 # test fails where it differs from what the sections draw. TestDefault_vectors computes each tree
 # and compares.
@@ -1910,7 +1910,7 @@ func vectorsOfStrftimeAndRandomblob() []vector {
 	strftime := func(format *s4qlpb.Expression) *s4qlpb.Expression { return vCall(vStrftime, format) }
 	randomblob := func(n *s4qlpb.Expression) *s4qlpb.Expression { return vCall(vRandomblob, n) }
 
-	// The specifiers of SQLite 3.54.1, alone, each between two bytes that are no specifier, and all
+	// The specifiers of SQLite 3.55.0, alone, each between two bytes that are no specifier, and all
 	// of them in one format, at the edges of the calendar: the epoch, leap days, the turns of years,
 	// centuries, and the first weeks of a year, hours that %I, %l, and %p turn, milliseconds whose
 	// seconds have no exact double, and the first and last instants that SQLite takes.

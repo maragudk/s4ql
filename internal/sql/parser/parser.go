@@ -1,7 +1,7 @@
 // Package parser reads SQL text into the syntax tree of internal/sql/ast, and accepts and rejects
-// exactly what SQLite 3.54.1 does, with SQLite's syntax errors.
+// exactly what SQLite 3.55.0 does, with SQLite's syntax errors.
 //
-// The grammar is SQLite's own src/parse.y at 3.54.1, with the compile options of the binding in
+// The grammar is SQLite's own src/parse.y at 3.55.0, with the compile options of the binding in
 // internal/sqlite, as the Lemon parser generator turns it into an LALR(1) parser: with its operator
 // precedence, its %fallback of keywords to names, its %wildcard, and its token classes. This package
 // is a hand-written recursive-descent parser for that grammar, with precedence climbing for

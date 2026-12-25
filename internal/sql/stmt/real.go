@@ -6,7 +6,7 @@ import (
 	"math/bits"
 )
 
-// This file is a port of how SQLite 3.54.1 reads a text into a 64-bit float and writes one as text:
+// This file is a port of how SQLite 3.55.0 reads a text into a 64-bit float and writes one as text:
 // sqlite3AtoF, sqlite3Fp10Convert2, sqlite3Fp2Convert10, sqlite3FpDecode, the %f and %g of its printf,
 // powerOfTen, sqlite3Multiply128, and sqlite3Multiply160 of
 // internal/sqlite/c/sqlite3.c, line for line, with the same integer arithmetic. SQLite's routine is

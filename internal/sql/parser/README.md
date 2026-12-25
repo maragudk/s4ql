@@ -1,6 +1,6 @@
 # SQL parser and syntax tree
 
-`internal/sql/parser` reads SQL text into the syntax tree of `internal/sql/ast`. It accepts and rejects exactly what SQLite 3.54.1 does, with SQLite's syntax errors and their byte offsets.
+`internal/sql/parser` reads SQL text into the syntax tree of `internal/sql/ast`. It accepts and rejects exactly what SQLite 3.55.0 does, with SQLite's syntax errors and their byte offsets.
 
 The grammar is SQLite's own `src/parse.y`, with the compile options of the binding in [`internal/sqlite`](../../sqlite/README.md). The parser is a hand-written recursive descent for that grammar. Every non-trivial function names the rules of `parse.y` that it reads.
 

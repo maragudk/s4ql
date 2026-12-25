@@ -2,7 +2,7 @@
 //
 // Usage, from the repository root:
 //
-//	go run ./internal/sqlite/update -version 3.54.1
+//	go run ./internal/sqlite/update -version 3.55.0
 //	go run ./internal/sqlite/update -verify
 //
 // With -version, the download URL and SHA3-256 checksum are read from the PRODUCT lines of
