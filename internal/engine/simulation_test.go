@@ -88,6 +88,9 @@ type workload struct {
 	// after the end of the workload: see [run.idler].
 	idlers int
 	idle   time.Duration
+	// held makes an idler hold the rows of an ORDER BY open while its transaction sits idle, and cuts the
+	// instance off always: see [run.heldRows].
+	held bool
 }
 
 // hammerWorkload has one instance whose callers hardly wait between their statements, so that two
@@ -130,6 +133,14 @@ var turnsWorkload = &workload{
 var idleWorkload = func() workload {
 	w := *defaultWorkload
 	w.idlers, w.idle = 1, time.Minute
+	return w
+}()
+
+// heldWorkload is [idleWorkload] whose idlers hold the rows of a query open: see [run.heldRows]. Only a
+// planted bug runs it.
+var heldWorkload = func() workload {
+	w := idleWorkload
+	w.held = true
 	return w
 }()
 
@@ -1591,7 +1602,10 @@ func (r *run) transactionOf(ctx context.Context, n *node, c *engine.Conn, gen in
 	if idle && reason == "" {
 		// The transaction sits idle, and the instance is cut off from the store meanwhile, for long
 		// enough that another instance can take the lease, always before a transaction that is kept.
-		if keep || rnd.IntN(2) == 0 {
+		cutOff := func() {
+			if !keep && !r.w.held && rnd.IntN(2) != 0 {
+				return
+			}
 			cut := time.Duration(30_000+rnd.IntN(30_000)) * time.Millisecond
 			if keep {
 				cut = 2 * time.Minute
@@ -1600,6 +1614,7 @@ func (r *run) transactionOf(ctx context.Context, n *node, c *engine.Conn, gen in
 			n.client.CutOff(ctx, cut)
 		}
 		if keep {
+			cutOff()
 			_ = n.inst.Sleep(ctx, 3*time.Minute)
 			r.world.Trace(ctx, "the transaction %v stays open", tx.id)
 			n.mu.Lock()
@@ -1607,7 +1622,15 @@ func (r *run) transactionOf(ctx context.Context, n *node, c *engine.Conn, gen in
 			n.mu.Unlock()
 			return ""
 		}
-		_ = n.inst.Sleep(ctx, time.Duration(rnd.IntN(int(r.w.idle/time.Millisecond)))*time.Millisecond)
+		sit := func() {
+			cutOff()
+			_ = n.inst.Sleep(ctx, time.Duration(rnd.IntN(int(r.w.idle/time.Millisecond)))*time.Millisecond)
+		}
+		if r.w.held {
+			r.heldRows(ctx, c, tx, sit)
+		} else {
+			sit()
+		}
 		sctx, cancel := timeout()
 		if a := r.statement(sctx, n, c, gen, r.q.NextOfColumns(), tx); a.reason == "no lease" || a.reason == "stopped" {
 			reason = a.reason
@@ -1660,6 +1683,37 @@ func (r *run) transactionOf(ctx context.Context, n *node, c *engine.Conn, gen in
 		r.mu.Lock()
 	}
 	return reason
+}
+
+// heldRows runs a query with an ORDER BY in the open transaction tx on c, whose rows the engine holds once
+// it has read them all, and calls sit after the first. No row comes once the instance has ended the
+// transaction for the lease.
+func (r *run) heldRows(ctx context.Context, c *engine.Conn, tx *txRecord, sit func()) {
+	rows, err := c.Query(ctx, "select 1 as n union select 2 union select 3 order by n desc")
+	var sat, ended bool
+	if err == nil {
+		for _, rowErr := range rows.All() {
+			if err = rowErr; err != nil {
+				break
+			}
+			if ended {
+				r.violate(ctx, "a query of the transaction %v gave a row after its instance had ended the transaction for the lease", tx.id)
+				break
+			}
+			if !sat {
+				sit()
+			}
+			sat = true
+			r.mu.Lock()
+			ended = slices.ContainsFunc(r.endedForLease[fmt.Sprint(tx.node, "/", tx.gen)], func(at uint64) bool { return at > tx.began })
+			r.mu.Unlock()
+		}
+		err = errors.Join(err, rows.Close())
+	}
+	r.world.Trace(ctx, "the held rows of the transaction %v end: %v", tx.id, err)
+	if err != nil && reasonOf(err) == "" {
+		r.violate(ctx, "the held query of the transaction %v: %v", tx.id, err)
+	}
 }
 
 // dropUnder drops the index that the rows of a query read by, if they read by one, with a statement
@@ -6312,7 +6366,7 @@ func TestSimulation(t *testing.T) {
 // The flags of the test binary that replay one seed of [TestSimulation]: see [replaySeed].
 var (
 	replay         = flag.String("replay", "", "replay this one seed in TestSimulation, and nothing else, and log its trace")
-	replayWorkload = flag.String("workload", "default", "workload of the replay: default, hammer, idle, or turns")
+	replayWorkload = flag.String("workload", "default", "workload of the replay: default, hammer, idle, held, or turns")
 	replayBug      = flag.String("bug", "", "planted bug of the replay")
 )
 
@@ -6330,6 +6384,8 @@ func replaySeed(t *testing.T) {
 		w = *hammerWorkload
 	case "idle":
 		w = idleWorkload
+	case "held":
+		w = heldWorkload
 	case "turns":
 		w = *turnsWorkload
 	default:
@@ -6920,6 +6976,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// bug must cause in two seeds at least.
 		finds []string
 	}{
+		// Rows that the engine holds in memory go on after the instance has ended their transaction for the
+		// lease. An idler holds such rows while its instance is cut off. The statements do not matter, so
+		// the profile is the mixed one.
+		{"heldRowsGoOn", &heldWorkload, "held", stmttest.Mixed, []string{"gave a row after its instance had ended the transaction for the lease"}},
 		// An insert that replaces a row makes a commit of the log fail in SQLite, and an insert of a
 		// write transaction that replaces a row succeeds, where SQLite fails. The profile of the
 		// tables weighs the inserts, whose keys repeat: 180 of 200 seeds find the bug, 178 of them by

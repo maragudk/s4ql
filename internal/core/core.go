@@ -324,7 +324,7 @@ type DB struct {
 	// checks the state that a read fixes against.
 	cache cachePosition
 	// waiters are the waits that a change of stopped, holder, or serving ends, and a lease that is
-	// valid again by the clocks, by a number. changes counts those changes.
+	// found to have run out by a clock or is valid again, by a number. changes counts those changes.
 	waiters map[uint64]context.CancelFunc
 	waiter  uint64
 	changes uint64
@@ -390,7 +390,6 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 		done:        make(chan struct{}),
 		waiters:     map[uint64]context.CancelFunc{},
 	}
-
 	d.log = options.Logger.With(attrPrefix, prefix, attrInstance, d.id)
 	_, untraced := options.Tracer.(noop.Tracer)
 	d.tracing = !untraced
@@ -760,7 +759,8 @@ func (d *DB) wakeLocked() {
 }
 
 // waitLocked registers a wait and returns its context, which is done when ctx is, when stopped,
-// holder, or serving changes, and when the lease is valid again after it had run out by a clock.
+// holder, or serving changes, when a call finds that the lease has run out by a clock, and when it is
+// valid again after that.
 // The caller registers under mu, in the same critical section in which it found that it has to
 // wait, or after it has checked there that changes is what it was when it found that, so that no
 // change is missed. It calls the returned function after the wait, without mu. It requires mu.

@@ -444,6 +444,7 @@ func (t tableOf) end(context.Context) error { return nil }
 
 // plantable bugs, by the names of the fields of [bugs].
 var plantable = map[string]func(b *bugs){
+	"heldRowsGoOn":          func(b *bugs) { b.heldRowsGoOn = true },
 	"skipUnique":            func(b *bugs) { b.skipUnique = true },
 	"ackUnknown":            func(b *bugs) { b.ackUnknown = true },
 	"checkOutside":          func(b *bugs) { b.checkOutside = true },
