@@ -691,6 +691,7 @@ func TestEngine_inLookups(t *testing.T) {
 			{Index: "p_u", In: []*s4qlpb.Value{one, two}, Equal: []*s4qlpb.Value{seven}, Order: order},
 			{Index: "p_u", In: []*s4qlpb.Value{one, two}, InAt: 1, Equal: []*s4qlpb.Value{one}, Order: order},
 			{Index: "p_u", In: []*s4qlpb.Value{one}, Equal: []*s4qlpb.Value{seven}, Order: order},
+			{Index: "p_u", In: []*s4qlpb.Value{one}, InAt: 1, Equal: []*s4qlpb.Value{one}, Order: order},
 		} {
 			sql, plan := scanPlan(t, d.i, "p", scan)
 			is.EqualSlice(t, wantPlans(scan, d.table("p"), d.indexes("p")), plan, sql)

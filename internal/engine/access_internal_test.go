@@ -318,11 +318,11 @@ func TestChooseAccess(t *testing.T) {
 			}
 			is.True(t, !a.backward, "the rules set no direction")
 
-			// The first two rules do not depend on the indexes, which is why a statement that they decide
-			// reads none.
+			// The first two rules and that of whole primary keys do not depend on the indexes, which is why
+			// a statement that they decide reads none.
 			without, err := chooseAccess(test.table, nil, conditions, orderBy{}, bugs{})
 			is.NotError(t, err)
-			if a.none || a.point != nil || without.none || without.point != nil {
+			if a.none || a.point != nil || a.wholeKeys(test.table) || without.none || without.point != nil || without.wholeKeys(test.table) {
 				is.Equal(t, accessText(a), accessText(without))
 			}
 		})

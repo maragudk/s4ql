@@ -176,14 +176,12 @@ func TestTable_scanSQL(t *testing.T) {
 	}
 
 	t.Run("should fill a list of values up to a power of two with NULL, and with none of the values, which can be long", func(t *testing.T) {
-		for n, want := range map[int]string{1: "1", 2: "1 9", 3: "1 2 9 null", 5: "1 2 3 4 9 null null null"} {
+		for n, want := range map[int]string{1: "9", 2: "1 9", 3: "1 2 9 null", 5: "1 2 3 4 9 null null null"} {
 			scan := IndexScan{Order: []KeyColumn{{Position: 1}}}
 			for i := range n - 1 {
 				scan.In = append(scan.In, s4qlpb.Value_builder{Integer: new(int64(i + 1))}.Build())
 			}
-			if scan.In = append(scan.In, v9); n == 1 {
-				scan.In = []*s4qlpb.Value{v1}
-			}
+			scan.In = append(scan.In, v9)
 			_, args, _, err := tb.scanSQL(nil, scan, bugs{})
 			is.NotError(t, err)
 			var got []string

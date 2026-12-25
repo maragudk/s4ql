@@ -1069,8 +1069,8 @@ func (c condition) compares(tested, value scalar) (bool, error) {
 }
 
 // in reports whether the condition of IN or NOT IN is true of the row. It computes the side that it
-// tests, and then looks its value up in points, where the elements are computed once, or computes
-// every element, in the order of the text, also after one that is equal and beside a NULL, so that
+// tests, and then looks its value up in points, where that side is a column and the elements are
+// computed once, or computes every element, in the order of the text, also after one that is equal and beside a NULL, so that
 // the error of any of them comes, as the evaluator computes IN; the first error ends it. Any text or
 // blob element computed here whose 1-column record exceeds limit fails with SQLite's `string or blob
 // too big`. IN is true where the side equals an element, as = compares them, and NOT IN where

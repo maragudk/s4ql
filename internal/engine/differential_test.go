@@ -3034,9 +3034,9 @@ func (p *pair) checkPlan(src, table string, a engine.Access, ct *s4qlpb.CreateTa
 
 // wantPlans are the rows of SQLite's plan of the statement of the cache for the scan a
 // on the table ct with the indexes cis: the row of [wantPlan], and then SQLite's sort exactly where a
-// is sorted and can read more than one row. A scan that pins every column of a unique index to a
-// value other than NULL, and none of them to one of several values, reads one row at most, and so does one of every column of the primary key, for
-// which SQLite plans no sort.
+// is sorted and can read more than one row. A scan that pins every column of a unique index to one
+// value other than NULL reads one row at most, and so does a scan of a list of one value that pins every
+// column of the primary key. SQLite plans no sort for these.
 func wantPlans(a core.IndexScan, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) []string {
 	plan := []string{wantPlan(a, ct, cis)}
 	oneRow := slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
@@ -3044,7 +3044,7 @@ func wantPlans(a core.IndexScan, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateInd
 		return ci.GetIndex() == a.Index && ci.GetUnique() && len(a.Equal) >= n && (len(a.In) == 0 || a.InAt >= n) && !slices.ContainsFunc(a.Equal[:n], (*s4qlpb.Value).HasNull)
 	})
 	if held := len(a.Equal) + min(len(a.In), 1); len(a.In) == 1 {
-		oneRow = a.Index == "" && held == len(ct.GetPrimaryKey()) || slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
+		oneRow = oneRow || a.Index == "" && held == len(ct.GetPrimaryKey()) || slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
 			n := len(ci.GetColumns())
 			return ci.GetIndex() == a.Index && ci.GetUnique() && held >= n && a.InAt < n && !slices.ContainsFunc(a.Equal[:n-1], (*s4qlpb.Value).HasNull)
 		})
