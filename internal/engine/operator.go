@@ -2288,9 +2288,8 @@ type build struct {
 	// of the statement that it reads in more than one place.
 	item int
 	held map[*stmt.Body]*heldBody
-	// spare is a name that no column of the statement has, and starred whether a * in it shows the columns of a body.
-	spare   string
-	starred bool
+	// written are the levels of the statement as the text has them, before any is merged.
+	written []*level
 	r       reader
 	args    []*s4qlpb.Value
 	limit   int

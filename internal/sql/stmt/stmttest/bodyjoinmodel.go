@@ -623,7 +623,7 @@ func (b *BodyJoinModel) plan(outcomes map[*joinedRows]compoundRows) (*JoinModel,
 		for _, k := range it.rows.answer.key {
 			key = append(key, k+1)
 		}
-		tables = append(tables, JoinTable{Columns: it.rows.columns, Body: &JoinBody{Source: source, Key: key, Hidden: it.rows.answer.hidden, Alike: alikeRows(it.body), One: oneRow(it.body.Select)}})
+		tables = append(tables, JoinTable{Columns: it.rows.columns, Body: &JoinBody{Source: source, Key: key, Hidden: it.rows.answer.hidden, Alike: it.rows.answer.alike, One: oneRow(it.body.Select)}})
 	}
 	tables[0].Others = b.table
 	return PlanJoin(b.join, b.args, tables, b.forced, b.query)

@@ -68,6 +68,8 @@ func TestEngine_joinedBody(t *testing.T) {
 			"select x.k from p join (select k, p from c order by k desc limit 4) as x on x.p = p.k and x.p = 1",
 			// Two equal rows of a UNION ALL give the rows of the tables after it twice.
 			"with u as (select 1 as a union all select 1), x as (select a, row_number() over (order by a) as rn from u) select x.rn from p join x on x.a = p.k order by p.k, x.a, x.rn desc limit 1",
+			// The first number tells the equal rows apart, so that the second one can tie.
+			"with u as (select 1 as a union all select 1), x as (select a, row_number() over (order by a) as rn from u), y as (select *, row_number() over (order by a, rn) as r2 from x) select p.k, y.a, y.rn, y.r2 from p join y on y.a = p.k order by p.k, y.a, y.rn limit 1",
 			"select c.k from p join (select 1 as a union all select 1) as x on x.a = p.k join c on c.p = p.k order by p.k, x.a, c.k limit 3",
 			"select c.k from p join (select a from (select 1 as a union all select 1) as y) as x on x.a = p.k join c on c.p = p.k order by p.k, x.a, c.k limit 3",
 			"select c.k from p join (select 1 as a union all select 1 union select 1) as x on x.a = p.k join c on c.p = p.k order by p.k, x.a, c.k limit 3",
@@ -415,7 +417,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		held   = "; a CTE or a subquery in FROM of more than one row needs an equality of one of its columns with a column of the outer table or a constant, and where none holds for every pair, a result column one of the value 1, and x.one = 1 in the ON"
 		ties   = "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY; add "
 		limit  = "LIMIT on a join without ORDER BY on both primary keys; include "
-		byName = ", with the columns by name in place of the *"
+		byName = ", with the columns by name in place of a * that would show it"
 	)
 	one1 := strings.ReplaceAll(strings.ReplaceAll(held, "column one of", "column one1 of"), "x.one", "x.one1")
 	starred := strings.ReplaceAll(strings.ReplaceAll(held, "equality of", "equality in ON of"), "outer", "left") + byName

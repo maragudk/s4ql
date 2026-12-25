@@ -507,11 +507,8 @@ func (b build) buildLevels(ctx context.Context, root *level) (source, error) {
 		}
 	}
 	bodies := root.bodies()
-	// The names of the text and whether a * shows a column more, before the merge.
-	b.spare, b.starred = "one", slices.ContainsFunc(levels, (*level).starsBody)
-	for i := 1; slices.ContainsFunc(levels, func(l *level) bool { return l.names(b.spare) }); i++ {
-		b.spare = fmt.Sprint("one", i)
-	}
+	// A merged level has the names of its tables, and no alias of a body and no *.
+	b.written = levels
 	for _, l := range levels {
 		l.inside = len(slices.DeleteFunc(l.bodies(), func(how string) bool { return how == "merged" }))
 	}
@@ -1088,7 +1085,7 @@ func (l *level) describe() {
 			// Equal rows get other numbers.
 			for i, c := range r.results {
 				if v, ok := c.Value.(*Arithmetic); ok && v.Expression.Window.Function == stmt.WindowRowNumber {
-					key = append(key, uint32(r.starts[i]))
+					key, around.alike = append(key, uint32(r.starts[i])), hidden != nil && around.alike
 				}
 			}
 		}

@@ -38,10 +38,10 @@ type BodyModel struct {
 	// names of the result columns.
 	given   *bodyRows
 	columns []string
-	// out are the result columns, and key and hidden say what tells the rows apart, as [bodyKey] does.
-	out    []bodyColumn
-	key    []int
-	hidden bool
+	// out are the result columns, and key, hidden, and alike say what tells the rows apart, as [bodyKey] does.
+	out           []bodyColumn
+	key           []int
+	hidden, alike bool
 }
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
@@ -127,9 +127,9 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	slices.Reverse(levels)
 	b.levels = len(levels)
 	var columns []bodyColumn
-	// key are the columns that tell the rows of the select before apart, unless hidden.
+	// key are the columns that tell the rows of the select before apart, unless hidden, or but for equal rows where they are alike.
 	var key []int
-	hidden := false
+	hidden, alike := false, given != nil && alikeRows(levels[0].Body)
 	for i, s := range levels {
 		var from []bodyColumn
 		switch {
@@ -265,13 +265,13 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 				return g.width(side) + at
 			}
 		}
-		key, hidden = bodyKey(s, position, out, key, hidden)
+		key, hidden, alike = bodyKey(s, position, out, key, hidden, alike)
 		columns = out
 	}
 	for _, c := range columns {
 		b.columns = append(b.columns, c.name)
 	}
-	b.out, b.key, b.hidden = columns, key, hidden
+	b.out, b.key, b.hidden, b.alike = columns, key, hidden, alike
 	if g := b.segments[0]; g.windowed() && g.staged < 0 && b.refusal == "" {
 		if w, err := PlanWindow(g.sel, args, g.tables, forced, query); err == nil && w.refusal != "" {
 			b.refusal, b.refusedAt = w.refusal, -1
@@ -364,9 +364,10 @@ func (g *bodySegment) place(c int) (side, position int) {
 	return side, c
 }
 
-// bodyKey of the rows of the select s, where position gives the place of a column in its FROM, whose rows come apart by the columns of key, unless hidden: the
-// columns of its result out that tell its rows apart, or true if it shows too few.
-func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, key []int, hidden bool) ([]int, bool) {
+// bodyKey of the rows of the select s, where position gives the place of a column in its FROM, whose rows come apart by the columns of key, unless hidden, and can
+// be equal if they are alike: the columns of its result out that tell its rows apart, whether it shows too few, and whether two of its rows can be equal
+// although it shows all.
+func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, key []int, hidden, alike bool) ([]int, bool, bool) {
 	var shown []int
 	show := func(is func(c bodyColumn) bool) {
 		at := slices.IndexFunc(out, is)
@@ -375,7 +376,7 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 	}
 	switch {
 	case !s.HasTable() && s.Body == nil, s.GroupBy == nil && s.HasAggregate():
-		return nil, false
+		return nil, false, false
 	case s.GroupBy != nil:
 		hidden = false
 		for _, e := range s.GroupBy {
@@ -390,7 +391,7 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 				return at >= 0 && c.at == at || at < 0 && r.Value.Expression.Equal(e)
 			})
 		}
-		return shown, hidden
+		return shown, hidden, false
 	}
 	for _, k := range key {
 		show(func(c bodyColumn) bool { return c.at == k })
@@ -400,14 +401,14 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 		for i := range out {
 			shown = append(shown, i)
 		}
-	} else if slices.ContainsFunc(s.Bodies(), alikeRows) {
+	} else if alike {
 		for i, c := range out {
 			if c.at < 0 && c.value.Window.Function == stmt.WindowRowNumber {
-				shown = append(shown, i)
+				shown, alike = append(shown, i), hidden
 			}
 		}
 	}
-	return shown, hidden
+	return shown, hidden, alike && !s.Distinct
 }
 
 // mergesBody reports whether the select s, whose FROM gives the columns from, holds its body. A body is
