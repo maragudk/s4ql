@@ -107,8 +107,14 @@ func TestPair_rowsBeforeError(t *testing.T) {
 	} {
 		t.Run("should refuse a row before the error that SQLite does not have for "+test.src, func(t *testing.T) {
 			c := stmttest.Call{Src: test.src, Args: test.args, Query: true}
+			// A run that reads backward meets the error first, and each run draws a direction of its own.
 			p := newInventedPair(t)
-			is.Equal(t, "", p.step(c))
+			for range 64 {
+				is.Equal(t, "", p.step(c))
+				if len(p.last.before) > 0 {
+					break
+				}
+			}
 			is.EqualSlice(t, []string{"1"}, p.last.before)
 			for _, before := range [][]string{{"2"}, {"1", "1"}} {
 				p := newInventedPair(t)
@@ -740,6 +746,20 @@ var wrongAnswers = map[string]func(a answer) (answer, bool){
 		a.before = append(slices.Clone(a.before), a.before[0])
 		return a, true
 	},
+	"one change more": func(a answer) (answer, bool) {
+		a.result.Changes++
+		return a, a.err == "" && a.result.SetsChanges
+	},
+	"columns of other names": func(a answer) (answer, bool) {
+		if a.err != "" || len(a.rows) == 0 {
+			return a, false
+		}
+		a.columns = "x" + a.columns
+		return a, true
+	},
+	"a row in place of the refusal": func(a answer) (answer, bool) {
+		return answer{columns: "k INT", rows: []string{"1"}}, a.err == "not supported"
+	},
 	"a refusal with other advice": func(a answer) (answer, bool) {
 		a.message = strings.Replace(a.message, " (at offset", " or something (at offset", 1)
 		return a, a.err == "not supported"
@@ -750,8 +770,8 @@ var wrongAnswers = map[string]func(a answer) (answer, bool){
 	},
 }
 
-// TestPair_planted plants a wrong answer in the reply of one instance of the pair, or of both, which every check
-// took before 2026-12-25, and shows that the pair takes the answer as it is and no wrong one.
+// TestPair_planted plants a wrong answer in the reply of one instance of the pair, or of both, and shows that the pair
+// takes the answer as it is and no wrong one.
 func TestPair_planted(t *testing.T) {
 	const (
 		order   = "two rows in each other's place"
@@ -763,13 +783,23 @@ func TestPair_planted(t *testing.T) {
 		twice   = "a row twice before the error"
 		more    = "a refusal with more text"
 		advice  = "a refusal with other advice"
+		row     = "a row in place of the refusal"
+		names   = "columns of other names"
+		changes = "one change more"
 	)
 	tests := []struct {
 		profile *stmttest.Profile
 		setup   []string
 		src     string
 		wrong   []string
+		// refusal and advice are those of the call, where the profile draws the statement as refused.
+		refusal, advice string
 	}{
+		{profile: stmttest.Union, src: "select h from t intersect select g from u", wrong: []string{more, advice, row}, refusal: "group for INTERSECT", advice: "GROUP BY a HAVING count(*) = 2"},
+		{profile: stmttest.Union, src: "select k, a from t union all select k, h * 1.0 from t order by 2, 1", wrong: []string{more, advice, row}, refusal: "write one type for ORDER BY", advice: "values of several types in result column 2 of a compound SELECT with ORDER BY"},
+		{profile: stmttest.Union, src: "select k, a from t union all select k, g from u order by 1, 2", wrong: []string{order, reverse, names}},
+		{profile: stmttest.Joins, setup: []string{"create index ug on u (g)"}, src: "select t.k, u.k from t join u on u.g = t.a order by t.k, u.k", wrong: []string{order, reverse, names}},
+		{profile: stmttest.Joins, setup: []string{"create index ug on u (g)"}, src: "select t.k, u.k, 6 / (u.k - 2) as q from t join u on u.g = t.a where u.k <> 2 order by t.k, u.k", wrong: []string{names}},
 		{profile: stmttest.Or, src: "delete from t where a = 1 or k = 5 returning k", wrong: []string{order, reverse}},
 		{profile: stmttest.Or, src: "update t set h = 0 where a = 1 or k = 5 returning k", wrong: []string{order, reverse}},
 		{profile: stmttest.InSubquery, src: "delete from t where a in (select g from u) returning k", wrong: []string{order, reverse}},
@@ -781,6 +811,11 @@ func TestPair_planted(t *testing.T) {
 		{profile: stmttest.Mixed, src: "delete from t where k > 2 returning k", wrong: []string{order, reverse}},
 		{profile: stmttest.Mixed, src: "delete from t where k + 0 > 2 returning k", wrong: []string{order, reverse}},
 		{profile: stmttest.Mixed, src: "insert into t values (11, 1, 'x', 1), (13, 1, 'x', 1), (12, 1, 'x', 1) returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.Subquery, src: "update t set a = (select g from u where k = 1) where k = 1", wrong: []string{changes}},
+		{profile: stmttest.Subquery, src: "delete from t where k = (select g from u where k = 1)", wrong: []string{changes}},
+		{profile: stmttest.CorrelatedSubqueries, src: "update t set h = (select count(*) from u where u.g = t.a) where k > 1", wrong: []string{changes}},
+		{profile: stmttest.Or, src: "update t set h = 0 where a = 1 or k = 5", wrong: []string{changes}},
+		{profile: stmttest.Mixed, src: "insert into t values (11, 1, 'x', 1), (12, 1, 'x', 1)", wrong: []string{changes}},
 		{profile: stmttest.Mixed, src: "select k from t where a / (k - 2) = 1 order by k", wrong: []string{none, long}},
 		{profile: stmttest.Mixed, src: "select k from t where 10 / (k - 3) > 0 order by k", wrong: []string{none, long}},
 		{profile: stmttest.Mixed, src: "select k from t where 10 / (k - 5) < 0", wrong: []string{none, long, first, last, twice}},
@@ -799,7 +834,7 @@ func TestPair_planted(t *testing.T) {
 	const both = "both instances"
 	where := []string{"the main instance", "the other instance", both}
 	for _, test := range tests {
-		c := stmttest.Call{Src: test.src, Query: strings.HasPrefix(test.src, "select") || strings.Contains(test.src, " returning ")}
+		c := stmttest.Call{Src: test.src, Refusal: test.refusal, Advice: test.advice, Query: strings.HasPrefix(test.src, "select") || strings.Contains(test.src, " returning ")}
 		if test.profile == stmttest.Mixed {
 			c.Supported = true
 		}

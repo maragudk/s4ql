@@ -236,52 +236,26 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 	wideErr := want == "1/1: row value misused" || strings.HasPrefix(want, "1/1: sub-select returns ")
 	lookup := func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }
 	table, _ := tableWhere(s)
-	var name string
 	var columns []stmttest.TableColumn
 	if table.Raw != "" {
-		name, columns = p.columnsIn(o, table.Value)
+		_, columns = p.columnsIn(o, table.Value)
 	}
-	named := func(refusals []string) string {
-		var best string
-		bestOff := -1
-		for _, r := range refusals {
-			if !strings.Contains(r, ": alias in WHERE ") && !strings.Contains(r, ": alias of the select list in a subquery; ") {
-				continue
-			}
-			_, rest, ok := strings.Cut(r, "(at offset ")
-			if !ok {
-				continue
-			}
-			off, err := strconv.Atoi(strings.TrimSuffix(rest, ")"))
-			if err != nil {
-				continue
-			}
-			if bestOff < 0 || off < bestOff {
-				best, bestOff = r, off
-			}
-		}
-		return best
-	}
-	listed := func() []string { return stmttest.SelectListRefusals(name, columns, s, bound, lookup) }
 	scoped := strings.HasPrefix(want, "1/1: misuse of aggregate function ") || strings.HasPrefix(want, "1/1: misuse of aliased aggregate ")
-	if (aggMisuse || scoped || wideErr) && table.Raw != "" {
-		// SQLite takes the aggregate for one of the statement, which then misuses another.
-		if refusals := stmttest.OuterAggregateRefusals(s, columns, lookup); len(refusals) > 0 {
-			if r := named(listed()); r != "" && !slices.Contains(refusals, r) {
-				refusals = append(refusals, r)
-			}
-			return want, refusals
+	// SQLite takes an aggregate of the columns of the statement alone for one of the statement, which then misuses
+	// another.
+	if strings.HasPrefix(want, "1/1: misuse of aggregate function ") {
+		if rule := stmttest.MisuseRefusal(s, columns, lookup); rule != "" {
+			return want, []string{rule}
 		}
 	}
-	if tooBigName || aggMisuse {
-		if best := named(slices.Concat(stmttest.ArithmeticRefusals(name, columns, s, bound, p.tx != nil && p.tx.readOnly, lookup), listed())); best != "" {
-			if aggMisuse {
-				if rule := stmttest.CompetingWriteRefusal(s, lookup); rule != "" {
-					return want, []string{rule}
-				}
+	outer := aggMisuse && table.Raw != "" && stmttest.OuterAggregateRefusals(s, columns, lookup) != nil
+	if named := stmttest.NameRefusal(s, columns, lookup); named != "" && (tooBigName || aggMisuse) {
+		if aggMisuse && !outer {
+			if rule := stmttest.CompetingWriteRefusal(s, lookup); rule != "" {
+				return want, []string{rule}
 			}
-			return want, []string{best}
 		}
+		return want, []string{named}
 	}
 	if aggMisuse || scoped && p.lateral(s, o) || !isSelect && wideErr {
 		if rule := stmttest.CompetingSubqueryRefusal(s, lookup); rule != "" {

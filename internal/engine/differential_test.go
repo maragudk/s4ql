@@ -1080,12 +1080,16 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 }
 
 // overlaid gives the answer that the instance reports for src, where the engine gives got: got itself,
-// unless a test has set an overlay.
+// unless a test has set an overlay, whose count of changes is then that of the instance.
 func (i *instance) overlaid(src string, got answer) answer {
 	if i.overlay == nil {
 		return got
 	}
-	return i.overlay(src, got)
+	a := i.overlay(src, got)
+	if a.result.SetsChanges {
+		i.changes = a.result.Changes
+	}
+	return a
 }
 
 // queryEngine is [instance.queryValues] without the overlay.
@@ -1823,6 +1827,10 @@ func orderedReached(c stmttest.Call, a answer, count func(kind string)) string {
 	s, _ := stmt.Check(c.Src)
 	form := stmttest.OrderedForm(s)
 	if form == "" {
+		return ""
+	}
+	if strings.HasPrefix(a.err, "1/1: no such table: ") {
+		// The transaction that created the table was rolled back, and SQLite gives the error too.
 		return ""
 	}
 	if a.err == "not supported" && c.Unserved(a.message) {

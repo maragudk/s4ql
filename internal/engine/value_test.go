@@ -766,6 +766,10 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 	failure := settleText(t, p.i, p.o, c, s, got)
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)
+	if _, ok := s.(*stmt.Select); failure == "" && !ok && !p.walking && other.err == got.err && p.other.changes != p.i.changes {
+		// [settleText] compares the count of the instance with SQLite's.
+		return fmt.Sprintf("%q with %#v: the engine counts %v changes, and by the path %+v %v", c.Src, c.Args, p.i.changes, path, p.other.changes)
+	}
 	return failure
 }
 

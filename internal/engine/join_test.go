@@ -1331,14 +1331,12 @@ func TestLeftJoinEmpty(t *testing.T) {
 func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
 	return func(src string, args []any) ([]string, error) {
 		t.Helper()
-		// The length limit is that of the values of the statement, not of the text of its model.
+		// The length limit is that of the values that the statement computes, not of the text of its model or of its
+		// arguments, which [checkArguments] judges.
 		if o.limit != 0 {
 			is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
 		}
 		s, err := o.c.Prepare(src)
-		if o.limit != 0 {
-			is.NotError(t, o.c.SetLengthLimit(o.limit))
-		}
 		if err != nil {
 			t.Fatalf("SQLite does not prepare the model of a join, %q: %v", src, err)
 		}
@@ -1359,6 +1357,9 @@ func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
 				t.Fatalf("%q: an argument of type %T of a join", src, a)
 			}
 			is.NotError(t, err)
+		}
+		if o.limit != 0 {
+			is.NotError(t, o.c.SetLengthLimit(o.limit))
 		}
 		var rows []string
 		for {
@@ -1468,10 +1469,11 @@ func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
 }
 
 // unmodelledBoth is [pair.unmodelled] for the answers of both instances that [pair.checkValues] has. The selects of
-// [stmttest.Ordered] have columns of REAL and BLOB and the forms that the model holds, so one that comes here fails.
+// [stmttest.Ordered] have columns of REAL and BLOB and the forms that the model holds, so one that SQLite prepares fails
+// here.
 func (p *pair) unmodelledBoth(c stmttest.Call, total bool) string {
 	p.t.Helper()
-	if p.orders {
+	if p.orders && p.o.prepare(p.t, c.Src) == nil {
 		return fmt.Sprintf("%q with %#v: the model of joins holds every select of [stmttest.Ordered], and not this one", c.Src, c.Args)
 	}
 	if failure := p.unmodelled(c, p.last, total); failure != "" {

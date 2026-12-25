@@ -3,6 +3,7 @@ package stmttest
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"regexp"
 	"slices"
 	"strconv"
@@ -146,118 +147,254 @@ func IsCorrelatedRefusal(message string) bool {
 		strings.Contains(message, ": aggregate of columns outside a subquery alone, ")
 }
 
+// nameRefusal is what s4ql refuses a name for, and the offset of the name.
+type nameRefusal struct {
+	what   string
+	offset int
+}
+
+// String of the refusal, as s4ql's message has it.
+func (r nameRefusal) String() string {
+	return fmt.Sprintf("s4ql: not supported: %v (at offset %v)", r.what, r.offset)
+}
+
+// aliasesOf the select list of the select q, folded.
+func aliasesOf(q *stmt.Select) map[string]bool {
+	aliases := map[string]bool{}
+	for _, r := range q.Results {
+		if r.Alias != (stmt.Name{}) {
+			aliases[r.Alias.Fold()] = true
+		}
+	}
+	return aliases
+}
+
 // CorrelatedRefusals of the select, the update, or the delete s, of a table of the columns: what s4ql can refuse
 // a subquery for that names what only the statement around it has, which SQLite reads as that. They are an
 // alias of the select list of s, and a column of its table in the ORDER BY or alone in the GROUP BY of the
-// subquery, or in its SELECT DISTINCT. columnsOf is as for [ArithmeticRefusals].
+// subquery, in its SELECT DISTINCT, or under the name of an alias of the subquery that another clause of it names.
+// columnsOf is as for [ArithmeticRefusals].
 func CorrelatedRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(name string) (string, []TableColumn)) []string {
-	aliasesOf := func(q *stmt.Select) map[string]bool {
-		aliases := map[string]bool{}
-		for _, r := range q.Results {
-			if r.Alias != (stmt.Name{}) {
-				aliases[r.Alias.Fold()] = true
-			}
-		}
-		return aliases
-	}
-	outer := map[string]bool{}
-	if sel, ok := s.(*stmt.Select); ok {
-		outer = aliasesOf(sel)
-	}
+	outer := outerAliases(s)
 	var refusals []string
-	refuse := func(what string, offset int) {
-		refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, offset))
-	}
 	_, subs := whereOf(s)
 	for _, q := range subs {
-		_, inner := columnsOf(q.Table.Value)
-		if inner == nil || q.Joins != nil {
-			continue
-		}
-		own := aliasesOf(&q)
-		outside := func(n stmt.Name) bool { return n.Raw != "" && ColumnOf(inner, n) < 0 && !own[n.Fold()] }
-		q.WithArguments(func(n stmt.Name) int {
-			if outside(n) && ColumnOf(columns, n) < 0 && outer[n.Fold()] {
-				refuse("alias of the select list in a subquery; write the column or the expression that it names in its place", n.Offset)
-			}
-			return 0
-		})
-		for _, o := range q.OrderBy {
-			if o.Result == 0 && o.Position == 0 && outside(o.Name) {
-				refuse("column outside a subquery in its ORDER BY; leave it out, as it orders nothing", o.Name.Offset)
-			}
-		}
-		for _, g := range q.GroupBy {
-			if g.Kind == stmt.ExprColumn && outside(g.Column) {
-				refuse("column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", g.Column.Offset)
-			}
-		}
-		if q.Distinct && len(q.Columns) == 1 && outside(q.Columns[0]) {
-			refuse("DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1, or LIMIT 0 where it has that", q.DistinctAt)
+		aliases, others := correlatedRefusals(&q, columns, outer, columnsOf)
+		for _, r := range slices.Concat(aliases, others) {
+			refusals = append(refusals, r.String())
 		}
 	}
 	return refusals
+}
+
+// outerAliases of the statement s, folded, which its subqueries can name.
+func outerAliases(s stmt.Statement) map[string]bool {
+	if sel, ok := s.(*stmt.Select); ok {
+		return aliasesOf(sel)
+	}
+	return nil
+}
+
+// correlatedRefusals are the [CorrelatedRefusals] of the subquery q alone, of a statement with the columns and the
+// aliases outer: those of an alias, and the others.
+func correlatedRefusals(q *stmt.Select, columns []TableColumn, outer map[string]bool, columnsOf func(name string) (string, []TableColumn)) (aliases, others []nameRefusal) {
+	_, inner := columnsOf(q.Table.Value)
+	if inner == nil || q.Joins != nil {
+		return nil, nil
+	}
+	own := aliasesOf(q)
+	outside := func(n stmt.Name) bool { return n.Raw != "" && ColumnOf(inner, n) < 0 && !own[n.Fold()] }
+	refuse := func(what string, offset int) { others = append(others, nameRefusal{what, offset}) }
+	// listed are the names in the select list that the statement alone has, and spans where that list is.
+	listed, spans := map[string]bool{}, []stmt.Span{}
+	for _, r := range q.Results {
+		spans = append(spans, r.Value.Expression.Span)
+		for _, n := range expressionNames(r.Value.Expression) {
+			listed[n.Fold()] = listed[n.Fold()] || ColumnOf(inner, n) < 0 && ColumnOf(columns, n) >= 0
+		}
+	}
+	q.WithArguments(func(n stmt.Name) int {
+		if outside(n) && ColumnOf(columns, n) < 0 && outer[n.Fold()] {
+			aliases = append(aliases, nameRefusal{"alias of the select list in a subquery; write the column or the expression that it names in its place", n.Offset})
+		}
+		if own[n.Fold()] && listed[n.Fold()] && !slices.ContainsFunc(spans, func(s stmt.Span) bool { return s.Start <= n.Offset && n.Offset < s.End }) {
+			refuse("column outside a subquery that has the name of an alias in it, which it stands for; write the expression of the alias in its place, with the table before each column outside the subquery", n.Offset)
+		}
+		return 0
+	})
+	for _, o := range q.OrderBy {
+		if o.Result == 0 && o.Position == 0 && outside(o.Name) {
+			refuse("column outside a subquery in its ORDER BY; leave it out, as it orders nothing", o.Name.Offset)
+		}
+	}
+	for _, g := range q.GroupBy {
+		if g.Kind == stmt.ExprColumn && outside(g.Column) {
+			refuse("column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", g.Column.Offset)
+		}
+	}
+	if q.Distinct && len(q.Columns) == 1 && outside(q.Columns[0]) {
+		refuse("DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1, or LIMIT 0 where it has that", q.DistinctAt)
+	}
+	return aliases, others
 }
 
 // OuterAggregateRefusals of s, as [CorrelatedRefusals] takes it: what s4ql refuses a scalar subquery without a
 // GROUP BY for that has an aggregate of columns of the statement around it alone, in its select list or its
 // HAVING, which SQLite takes for an aggregate of that statement.
 func OuterAggregateRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(name string) (string, []TableColumn)) []string {
-	outer := map[string]bool{}
-	if sel, ok := s.(*stmt.Select); ok {
-		for _, r := range sel.Results {
-			outer[r.Alias.Fold()] = r.Alias != (stmt.Name{})
-		}
-	}
+	outer := outerAliases(s)
 	var refusals []string
 	_, subs := whereOf(s)
 	for _, q := range subs {
-		_, inner := columnsOf(q.Table.Value)
-		if inner == nil || q.Joins != nil || q.GroupBy != nil {
-			continue
-		}
-		outside := func(n stmt.Name) bool {
-			return ColumnOf(inner, n) < 0 && (ColumnOf(columns, n) >= 0 || outer[n.Fold()])
-		}
-		alone, first := false, -1
-		named := func(names []stmt.Name) {
-			for _, n := range names {
-				if outside(n) && (first < 0 || n.Offset < first) {
-					first = n.Offset
-				}
-			}
-		}
-		var walk func(e stmt.Expression)
-		walk = func(e stmt.Expression) {
-			if e.Kind == stmt.ExprAggregate {
-				names := expressionNames(e)
-				alone = alone || names != nil && !slices.ContainsFunc(names, func(n stmt.Name) bool { return !outside(n) })
-			}
-			for _, o := range e.Operands {
-				walk(o)
-			}
-		}
-		for _, r := range q.Results {
-			named(expressionNames(r.Value.Expression))
-			walk(r.Value.Expression)
-		}
-		listed := first >= 0
-		if !listed {
-			for _, c := range Leaves(q.Where) {
-				named(conditionNames(c))
-			}
-		}
-		for _, h := range q.Having {
-			if !listed {
-				named(expressionNames(h))
-			}
-			walk(h)
-		}
-		if alone {
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application (at offset %v)", first))
+		if r := outerAggregateRefusal(&q, columns, outer, columnsOf); r != nil {
+			refusals = append(refusals, r.String())
 		}
 	}
 	return refusals
+}
+
+// outerAggregateRefusal is that of [OuterAggregateRefusals] for the subquery q alone, or nil.
+func outerAggregateRefusal(q *stmt.Select, columns []TableColumn, outer map[string]bool, columnsOf func(name string) (string, []TableColumn)) *nameRefusal {
+	_, inner := columnsOf(q.Table.Value)
+	if inner == nil || q.Joins != nil || q.GroupBy != nil {
+		return nil
+	}
+	outside := func(n stmt.Name) bool {
+		return ColumnOf(inner, n) < 0 && (ColumnOf(columns, n) >= 0 || outer[n.Fold()])
+	}
+	alone, first := false, -1
+	named := func(names []stmt.Name) {
+		for _, n := range names {
+			if outside(n) && (first < 0 || n.Offset < first) {
+				first = n.Offset
+			}
+		}
+	}
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate {
+			names := expressionNames(e)
+			alone = alone || names != nil && !slices.ContainsFunc(names, func(n stmt.Name) bool { return !outside(n) })
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range q.Results {
+		named(expressionNames(r.Value.Expression))
+		walk(r.Value.Expression)
+	}
+	listed := first >= 0
+	if !listed {
+		for _, c := range Leaves(q.Where) {
+			named(conditionNames(c))
+		}
+	}
+	for _, h := range q.Having {
+		if !listed {
+			named(expressionNames(h))
+		}
+		walk(h)
+	}
+	if !alone {
+		return nil
+	}
+	return &nameRefusal{"aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application", first}
+}
+
+// NameRefusal gives the refusal of a name of the statement s, as [CorrelatedRefusals] takes it, that s4ql gives
+// once it has looked every name up, or "": the earliest of an alias in the WHERE of s or of a subquery with an
+// aggregate or a GROUP BY, and of one for each subquery. That one is the earliest of what refuses the subquery but
+// for the aliases of s in it, and the first of those where nothing else does.
+func NameRefusal(s stmt.Statement, columns []TableColumn, columnsOf func(name string) (string, []TableColumn)) string {
+	var first *nameRefusal
+	earliest := func(first *nameRefusal, rs ...nameRefusal) *nameRefusal {
+		for _, r := range rs {
+			if first == nil || r.offset < first.offset {
+				first = &r
+			}
+		}
+		return first
+	}
+	// inWhere finds the aliases in the conditions of a select over a table of the columns.
+	inWhere := func(where []stmt.Condition, columns []TableColumn, aliases map[string]bool) {
+		for _, c := range where {
+			if c.Operator == stmt.OpExists {
+				continue
+			}
+			for _, n := range conditionNames(c) {
+				if ColumnOf(columns, n) < 0 && aliases[n.Fold()] {
+					first = earliest(first, nameRefusal{"alias in WHERE", n.Offset})
+				}
+			}
+		}
+	}
+	outer := outerAliases(s)
+	where, subs := whereOf(s)
+	inWhere(where, columns, outer)
+	for _, q := range subs {
+		if _, inner := columnsOf(q.Table.Value); inner != nil && (q.HasAggregate() || len(q.GroupBy) > 0) {
+			inWhere(q.Where, inner, aliasesOf(&q))
+		}
+		aliases, others := correlatedRefusals(&q, columns, outer, columnsOf)
+		if r := outerAggregateRefusal(&q, columns, outer, columnsOf); r != nil {
+			others = append(others, *r)
+		}
+		if others == nil {
+			others = aliases
+		}
+		if r := earliest(nil, others...); r != nil {
+			first = earliest(first, *r)
+		}
+	}
+	if first == nil {
+		return ""
+	}
+	return first.String()
+}
+
+// MisuseRefusal gives the refusal of [OuterAggregateRefusals] that s4ql gives in place of SQLite's "misuse of
+// aggregate function", or "": that of the first subquery with one whose WHERE has an aggregate. SQLite's error stands
+// where the WHERE of s has an aggregate before that. A subquery without a refusal misuses its aggregate by another
+// error.
+func MisuseRefusal(s stmt.Statement, columns []TableColumn, columnsOf func(name string) (string, []TableColumn)) string {
+	at, refusal := -1, ""
+	misused := func(where []stmt.Condition, refused *nameRefusal) {
+		for _, c := range Leaves(where) {
+			for e := range aggregateCalls(c.Expression, c.Value.Expression) {
+				if at < 0 || e.Span.Start < at {
+					at, refusal = e.Span.Start, ""
+					if refused != nil {
+						refusal = refused.String()
+					}
+				}
+			}
+		}
+	}
+	outer := outerAliases(s)
+	where, subs := whereOf(s)
+	misused(where, nil)
+	for _, q := range subs {
+		if r := outerAggregateRefusal(&q, columns, outer, columnsOf); r != nil {
+			misused(q.Where, r)
+		}
+	}
+	return refusal
+}
+
+// aggregateCalls yields each aggregate in the expressions.
+func aggregateCalls(expressions ...stmt.Expression) iter.Seq[stmt.Expression] {
+	return func(yield func(stmt.Expression) bool) {
+		var walk func(e stmt.Expression) bool
+		walk = func(e stmt.Expression) bool {
+			return (e.Kind != stmt.ExprAggregate || yield(e)) && !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !walk(o) })
+		}
+		for _, e := range expressions {
+			if !walk(e) {
+				return
+			}
+		}
+	}
 }
 
 // LimitRefusal of the argument of the parameter of the number parameter of a LIMIT, of a select or
