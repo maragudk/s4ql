@@ -1763,8 +1763,9 @@ type pair struct {
 	// subquery, if it generates the calls, or "", and sets reports whether the last does.
 	filters string
 	sets    bool
-	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], and uniques for one of the second.
-	keys, uniques bool
+	// keys is set for a sequence of [stmttest.Keys], [stmttest.Unique], or [stmttest.InLookups], uniques for one
+	// of the second, and lookups for one of the third.
+	keys, uniques, lookups bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
 	correlated bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
@@ -8083,7 +8084,8 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	begins := 5 * q.Profile().Transactions / 2
 	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows
 	p.uniques = q.Profile() == stmttest.Unique
-	p.keys = q.Profile() == stmttest.Keys || p.uniques
+	p.lookups = q.Profile() == stmttest.InLookups
+	p.keys = q.Profile() == stmttest.Keys || p.uniques || p.lookups
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
@@ -8389,7 +8391,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
-	case stmttest.Keys, stmttest.Unique:
+	case stmttest.Keys, stmttest.Unique, stmttest.InLookups:
 		// Include each advice that is followed.
 		return 150
 	case stmttest.CTE, stmttest.Union:

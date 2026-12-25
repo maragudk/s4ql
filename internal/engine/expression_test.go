@@ -360,7 +360,7 @@ func (p *pair) quirkRows(s stmt.Statement, site stmttest.ArithmeticSite, n stmt.
 			guard = slices.Clone(access.conditions)
 		} else {
 			for _, c := range where {
-				// IN and NOT IN of a list serve no access.
+				// Without IN, which may serve, the guard passes more rows.
 				if !isIn(c) && !c.Expression.Present() && !c.Value.Expression.PerRow() {
 					guard = append(guard, c)
 				}

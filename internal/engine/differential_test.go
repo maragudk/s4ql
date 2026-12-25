@@ -1499,9 +1499,12 @@ type pair struct {
 	distinct bool
 	// countDistinct is set for a sequence of [stmttest.CountDistinct], for [pair.checkCountDistinctModel].
 	countDistinct bool
-	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], each select of which a model
-	// judges, and uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite.
-	keys, uniques bool
+	// keys is set for a sequence of [stmttest.Keys], [stmttest.Unique], or [stmttest.InLookups], each select
+	// of which a model judges, uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite,
+	// and lookups for one of the third, whose events [pair.reachLookups] reads.
+	keys, uniques, lookups bool
+	// event is that of the last write of a sequence of [stmttest.InLookups].
+	event map[string]string
 	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
 	// for one of [stmttest.Union].
 	bodies, unions bool
@@ -1665,7 +1668,8 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
-	p.keys = profile == stmttest.Keys || p.uniques
+	p.lookups = profile == stmttest.InLookups
+	p.keys = profile == stmttest.Keys || p.uniques || p.lookups
 	p.unions = profile == stmttest.Union
 }
 
@@ -1696,6 +1700,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return p.filters + ": "
 	case p.uniques:
 		return "unique: "
+	case p.lookups:
+		return "inlookup: "
 	case p.keys:
 		return "keys: "
 	}
@@ -1815,11 +1821,20 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		p.computed = slices.Clone(vs)
 		return vs
 	})
+	p.event = nil
+	// An insert of several rows keeps its event itself, and looks nothing up.
+	looks := p.lookups && i.events != nil && !strings.HasPrefix(src, "insert ")
+	if looks {
+		i.events.keep(true)
+	}
 	var got answer
 	if c.Query {
 		got = i.queryValues(src, values(c.Args))
 	} else {
 		got = i.execValues(src, values(c.Args))
+	}
+	if looks {
+		p.event = i.events.keep(false)
 	}
 	p.last = got
 	p.y.add(src, got)
@@ -3270,6 +3285,8 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 	s, _ := stmt.Check(c.Src)
 	if p.y != nil && p.uniques {
 		p.reachUnique(s, got)
+	} else if p.y != nil && p.lookups {
+		p.reachLookups(s, c, got, p.event)
 	} else if p.y != nil && p.keys {
 		p.reachKeyWrite(s, got)
 	}
@@ -5279,7 +5296,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique:
+	case stmttest.Keys, stmttest.Unique, stmttest.InLookups:
 		// Include each advice that is followed.
 		n *= 3
 	}
@@ -6316,6 +6333,16 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x left join ts y on x.k > 0 join ts z on z.k = x.k and y.k = x.k",
 		"select x.k from ts x join (ts y join ts z on z.k = y.k) on y.k = x.k",
 		"select a.v1, b.v1, c.v1, d.v1 from t1 a join t1 b on b.v1 = a.v1 left join t1 c on c.v1 = b.v1 + 0 and c.v1 = a.v1 cross join t1 d on d.v1 = c.v1 order by d.v1, a.v1, b.v1, c.v1",
+		// IN of a list on a column of a key, whose values the access looks up.
+		"select * from m2 where a in (2, null, 1, 2) order by a desc, b desc",
+		"select b, v from m2 where a = 1 and b in ('y', 'x', 'zz') and v is not null order by b limit 2",
+		"select a, count(*), max(v) from m2 where a in (1, 3) and b > 'a' group by a",
+		"select k from u2 where b in (4, 1 + 1, 1) order by b desc, k limit 3",
+		"select k from u2 where a = 1 and b in (2, 1) and k in (2, 5) order by e",
+		"select x.k, y.b from u2 x left join m2 y on y.a = x.a and y.b in ('x') where x.b in (1, 2) order by x.b, x.k, y.a, y.b",
+		"update m2 set a = a + 1 where a in (1, 2) returning a, b",
+		"update u2 set k = 3 - k where k in (1, 2)",
+		"delete from u2 where e in ('x', 'z', null)",
 		// ALTER TABLE, whose ADD COLUMN the pair judges by [stmttest.RuleOfAdd].
 		"alter table ts add column n int not null default 7",
 		"alter table t1 add \"a \"\"b\" real default (-0.5) not null;",

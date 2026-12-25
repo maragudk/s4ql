@@ -1205,17 +1205,13 @@ func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 		}
 		term := stmt.Condition{Column: stmt.Name{Raw: Quote(columns[position].Name), Value: columns[position].Name}, Operator: c.Operator}
 		for i, e := range c.List {
-			value := LiteralTerm(nil)
+			v := BoundValue(e, m.args)
 			if c.list[i] != nil {
-				v, err := parseLiteral(*c.list[i])
-				if err != nil {
+				if v, err = parseLiteral(*c.list[i]); err != nil {
 					return nil, err
 				}
-				value = LiteralTerm(v)
-			} else {
-				value = LiteralTerm(BoundValue(e, m.args))
 			}
-			term.List = append(term.List, value)
+			term.List = append(term.List, LiteralTerm(v))
 		}
 		if !in && c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull {
 			switch {

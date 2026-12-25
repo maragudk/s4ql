@@ -1574,6 +1574,8 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 		prefix, what = form, "select"
 	} else if p.uniques {
 		prefix, what = "unique: ", "select"
+	} else if p.lookups {
+		prefix, what = "inlookup: ", "select"
 	} else if p.keys {
 		prefix, what = "keys: ", "select"
 	}
@@ -1592,6 +1594,8 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 func (p *pair) checkModel(c stmttest.Call, prefix, what string, judge func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string) string {
 	t := p.t
 	t.Helper()
+	// looked is the answer by the rules of a sequence of lookups by IN.
+	var looked answer
 	for n, i := range []*instance{p.i, p.other} {
 		var forced *stmttest.Access
 		if n == 1 {
@@ -1632,6 +1636,16 @@ func (p *pair) checkModel(c stmttest.Call, prefix, what string, judge func(got a
 			}
 		}
 		if failure := judge(got, event, forced, count); failure != "" {
+			return failure
+		}
+		if !p.lookups {
+			continue
+		}
+		s, _ := stmt.Check(c.Src)
+		if n == 0 {
+			looked = got
+			p.reachLookups(s, c, got, event)
+		} else if failure := p.againstScan(s, c, looked, got); failure != "" {
 			return failure
 		}
 	}

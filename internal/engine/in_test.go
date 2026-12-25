@@ -709,6 +709,41 @@ func TestEngine_inLookups(t *testing.T) {
 	})
 }
 
+// reachLookups counts what the statement s of the call c, whose answer is got and whose event is event,
+// reached of an IN of a list, as [stmttest.LookupKinds] names it.
+func (p *pair) reachLookups(s stmt.Statement, c stmttest.Call, got answer, event map[string]string) {
+	if event == nil || s == nil || got.err == "not supported" || got.err == "wrong number of arguments" {
+		return
+	}
+	for _, kind := range stmttest.LookupKinds(s, c.Args, event, got.err != "") {
+		p.count("inlookup: " + kind)
+	}
+}
+
+// againstScan compares the answer looked of the select s by the rules, which look the values of an IN up,
+// with the answer scanned of the engine that reads every row: the same rows as a multiset, or the same
+// error. Where a condition that is computed for each row stands before the last IN of a list, the scan can
+// fail for a row that the lookups leave out, and only the model judges the two. It gives what differs, or "".
+func (p *pair) againstScan(s stmt.Statement, c stmttest.Call, looked, scanned answer) string {
+	if looked.String() == scanned.String() {
+		p.count("inlookup: scan of every row that gives the same " + map[bool]string{true: "rows", false: "error"}[looked.err == ""])
+		return ""
+	}
+	computed := false
+	for _, where := range inConditions(s) {
+		seen := false
+		for _, cond := range *where {
+			seen = seen || cond.Expression.Present()
+			computed = computed || seen && isIn(cond)
+		}
+	}
+	if computed && scanned.err == evaluationError {
+		p.count("inlookup: scan of every row that fails for a row that the lookups leave out")
+		return ""
+	}
+	return fmt.Sprintf("%q with %#v: the engine gives %v by its rules, and %v by a scan of every row", c.Src, c.Args, looked, scanned)
+}
+
 // inConditions gives the WHERE of the select, the update, or the delete s, of each of its subqueries,
 // and of the DO UPDATE of the upsert s.
 func inConditions(s stmt.Statement) []*[]stmt.Condition {

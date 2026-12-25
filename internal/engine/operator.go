@@ -2870,7 +2870,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if f != nil && s.join == nil && !s.streams {
-		src = &filter{src: s, conditions: b.how.bugs.eagerly(b.how.bugs.unserved(s, conditions)), limit: b.limit, bugs: b.how.bugs.ofRepeated()}
+		src = &filter{src: s, conditions: b.how.bugs.eagerly(b.how.bugs.unserved(s, b.how.bugs.unread(s, conditions))), limit: b.limit, bugs: b.how.bugs.ofRepeated()}
 	}
 	if d != nil {
 		var err error

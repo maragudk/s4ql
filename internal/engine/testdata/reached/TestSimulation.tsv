@@ -3,8 +3,8 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-default	10081	3360	NULL values in the log
-default	40075	13358	SQLite's error
+default	10660	3553	NULL values in the log
+default	41417	13805	SQLite's error
 default	15	5	addcolumn: advice followed: add the column without UNIQUE
 default	12	4	addcolumn: advice followed: give the column a constant default
 default	8	2	addcolumn: advice followed: put the comment after a semicolon
@@ -385,12 +385,12 @@ default	4	1	case: refused: a condition beside the operand of CASE
 default	16	5	case: refused: a condition without a comparison
 default	14	4	case: refused: a literal before IS in CASE
 default	10	3	case: refused: a subquery in a function
-default	1376	458	close and open
-default	13359	4453	commits
+default	1430	476	close and open
+default	14092	4697	commits
 default	1206	402	commits of an insert that computed a default expression
-default	2560	853	commits of more than one statement
-default	4252	1417	commits with a parameter
-default	31124	10374	committed writes
+default	2669	889	commits of more than one statement
+default	4396	1465	commits with a parameter
+default	34600	11533	committed writes
 default	307	102	compound selects in a read-only transaction compared with SQLite
 default	987	329	compound selects in a write transaction compared with SQLite
 default	885	295	compound selects of their own compared with SQLite
@@ -482,7 +482,7 @@ default	156	52	count(*) selects in a read-only transaction
 default	105	35	count(*) selects in a write transaction after its own writes
 default	41	13	count(*) selects refused for alias in WHERE
 default	51	17	count(*) selects refused for second aggregate in WHERE
-default	321	107	count(*) selects that failed with an evaluation error
+default	323	107	count(*) selects that failed with an evaluation error
 default	77	25	count(*) selects that succeeded through Exec
 default	22	7	count(*) selects with SQLite misuse of aggregate in WHERE
 default	73	24	count(*) selects: 0 rows on an empty table
@@ -491,7 +491,7 @@ default	9	3	count(*) selects: all rows with WHERE
 default	124	41	count(*) selects: all rows without WHERE
 default	18	6	count(*) selects: some rows
 default	35	11	countdistinct: LIMIT 0
-default	241	80	countdistinct: NULL that does not count
+default	243	81	countdistinct: NULL that does not count
 default	7	2	countdistinct: advice followed: leave out DISTINCT before a count
 default	7	2	countdistinct: advice followed: leave out DISTINCT before a count of groups
 default	7	2	countdistinct: advice followed: leave out DISTINCT in min and max
@@ -500,8 +500,8 @@ default	207	69	countdistinct: count(distinct x) in a scalar subquery
 default	546	182	countdistinct: count(distinct x) of duplicates beside another aggregate
 default	39	13	countdistinct: count(distinct x) over a left join
 default	13	4	countdistinct: count(distinct x) over a left join: duplicate dropped
-default	445	148	countdistinct: count(distinct x) over a table
-default	259	86	countdistinct: count(distinct x) over a table: duplicate dropped
+default	479	159	countdistinct: count(distinct x) over a table
+default	267	89	countdistinct: count(distinct x) over a table: duplicate dropped
 default	34	11	countdistinct: count(distinct x) over an inner join
 default	10	3	countdistinct: count(distinct x) over an inner join: duplicate dropped
 default	80	26	countdistinct: count(distinct x) over groups of a left join
@@ -513,7 +513,7 @@ default	8	2	countdistinct: count(distinct x) over groups of an inner join: dupli
 default	91	30	countdistinct: count(distinct x) that fails: s4ql: division by zero
 default	21	7	countdistinct: count(distinct x) that fails: s4ql: integer overflow
 default	64	21	countdistinct: duplicate after more than five values
-default	291	97	countdistinct: duplicate apart from its like
+default	294	98	countdistinct: duplicate apart from its like
 default	65	21	countdistinct: duplicate with a zero of the other sign
 default	46	15	countdistinct: groups in delivered order
 default	210	70	countdistinct: groups in sorted order
@@ -533,15 +533,15 @@ default	14	4	countdistinct: rows before the error of a count(distinct x)
 default	196	65	countdistinct: several count(distinct x)
 default	43	14	countdistinct: value of another count(distinct x)
 default	228	76	countdistinct: value of the group before
-default	507	169	crash, then a copy of the cache
-default	519	173	crash, then an empty cache
-default	235	78	crash, then an empty cache, of a log with an index
+default	527	175	crash, then a copy of the cache
+default	539	179	crash, then an empty cache
+default	245	81	crash, then an empty cache, of a log with an index
 default	270	90	create index: 1/1: index … already exists
 default	79	26	create index: 1/1: no such column: …
-default	1488	496	create index: 1/1: no such table: …
+default	1540	513	create index: 1/1: no such table: …
 default	230	76	create index: 1/1: there is already a table named …
-default	306	102	create index: 8/8: attempt to write a readonly database
-default	5063	1687	create index: ok
+default	313	104	create index: 8/8: attempt to write a readonly database
+default	5413	1804	create index: ok
 default	343	114	create tables with a default expression in the log
 default	495	165	create tables with a default in the log
 default	103	34	cte: CTE that shadows a table for a later one
@@ -627,11 +627,11 @@ default	369	123	cte: streamed body with ORDER BY and LIMIT
 default	111	37	cte: streamed body with an aggregate
 default	72	24	cte: streamed body with no clause
 default	109	36	cte: streamed body with no table
-default	265	88	deletes read by an index
-default	64	21	deletes with arithmetic that changed rows in a transaction
-default	43	14	deletes with arithmetic that changed rows of their own
-default	240	80	deletes with arithmetic that succeeded in a transaction
-default	168	56	deletes with arithmetic that succeeded of their own
+default	276	92	deletes read by an index
+default	73	24	deletes with arithmetic that changed rows in a transaction
+default	45	15	deletes with arithmetic that changed rows of their own
+default	252	84	deletes with arithmetic that succeeded in a transaction
+default	178	59	deletes with arithmetic that succeeded of their own
 default	8	2	deletes with subqueries and RETURNING that gave rows
 default	26	8	deletes with subqueries that changed rows in a transaction
 default	16	5	deletes with subqueries that changed rows of their own
@@ -646,14 +646,14 @@ default	41	13	distinct: DISTINCT in EXISTS
 default	199	66	distinct: DISTINCT in a scalar subquery
 default	115	38	distinct: DISTINCT over a left join
 default	77	25	distinct: DISTINCT over a left join: duplicates dropped
-default	1075	358	distinct: DISTINCT over a table
-default	471	157	distinct: DISTINCT over a table: duplicates dropped
+default	1153	384	distinct: DISTINCT over a table
+default	479	159	distinct: DISTINCT over a table: duplicates dropped
 default	72	24	distinct: DISTINCT over an inner join
 default	29	9	distinct: DISTINCT over an inner join: duplicates dropped
 default	40	13	distinct: DISTINCT that fails after a duplicate
-default	65	21	distinct: DISTINCT that fails: s4ql: division by zero
+default	66	22	distinct: DISTINCT that fails: s4ql: division by zero
 default	19	6	distinct: DISTINCT that fails: s4ql: integer overflow
-default	38	12	distinct: LIMIT 0
+default	42	14	distinct: LIMIT 0
 default	13	4	distinct: advice followed: add the key to the order
 default	24	8	distinct: advice followed: add the rest to the order
 default	10	3	distinct: advice followed: add the term to the list
@@ -666,11 +666,11 @@ default	6	2	distinct: advice followed: write IN for INTERSECT
 default	6	2	distinct: advice followed: write NOT IN for EXCEPT
 default	13	4	distinct: delivered backward
 default	15	5	distinct: delivered forward
-default	105	35	distinct: delivered order
+default	108	36	distinct: delivered order
 default	13	4	distinct: delivered order with LIMIT
-default	270	90	distinct: duplicate apart from its first row
-default	78	26	distinct: duplicate in sorted order after as many rows as the LIMIT
-default	546	182	distinct: duplicate next to its first row
+default	274	91	distinct: duplicate apart from its first row
+default	79	26	distinct: duplicate in sorted order after as many rows as the LIMIT
+default	553	184	distinct: duplicate next to its first row
 default	170	56	distinct: duplicate with a NULL
 default	81	27	distinct: duplicate with a NULL beside a value
 default	63	21	distinct: duplicate with a zero of the other sign
@@ -690,30 +690,30 @@ default	31	10	distinct: refused: leave out DISTINCT beside randomblob
 default	15	5	distinct: refused: order by the whole list
 default	18	6	distinct: row of a left join without a match equal to one with a match
 default	9	3	distinct: rows before the error of a DISTINCT
-default	201	67	distinct: rows that differ in the last column alone
+default	212	70	distinct: rows that differ in the last column alone
 default	82	27	distinct: scalar subquery with one row by its DISTINCT alone
-default	307	102	distinct: sorted order
-default	112	37	distinct: sorted order with LIMIT
+default	311	103	distinct: sorted order
+default	113	37	distinct: sorted order with LIMIT
 default	5	1	distinct: ties backward
 default	6	2	distinct: ties forward
 default	497	165	drop index: 1/1: no such index: …
 default	23	7	drop index: 8/8: attempt to write a readonly database
-default	897	299	drop index: ok
-default	94	31	evaluation errors that SQLite's result of their operator justifies
-default	3543	1181	failed: no lease
-default	194	64	failed: stopped
-default	1276	425	failed: timeout
-default	1152	384	fault: broken read
-default	377	125	fault: conflict
-default	555	185	fault: cut-off
-default	2012	670	fault: lost request
-default	1940	646	fault: lost response
-default	1699	566	fault: no answer
-default	205	68	fault: outage
-default	4097	1365	fault: slow way
-default	142	47	fault: write applied after a crash
-default	426	142	fault: write applied after its caller gave up
-default	1239	413	fault: write stuck in the network
+default	946	315	drop index: ok
+default	99	33	evaluation errors that SQLite's result of their operator justifies
+default	3691	1230	failed: no lease
+default	202	67	failed: stopped
+default	1377	459	failed: timeout
+default	1201	400	fault: broken read
+default	404	134	fault: conflict
+default	583	194	fault: cut-off
+default	2093	697	fault: lost request
+default	2031	677	fault: lost response
+default	1789	596	fault: no answer
+default	211	70	fault: outage
+default	4259	1419	fault: slow way
+default	147	49	fault: write applied after a crash
+default	448	149	fault: write applied after its caller gave up
+default	1322	440	fault: write stuck in the network
 default	333	111	functions: a function in DEFAULT
 default	83	27	functions: a function in DO UPDATE
 default	149	49	functions: a function in GROUP BY
@@ -967,14 +967,93 @@ default	82	27	in: write of its own that changes nothing
 default	24	8	in: write of its own that fails
 default	125	41	in: write of the log
 default	569	189	in: write of the log before a transaction
-default	520	173	indexes dropped while the rows of a query that read by them were open
+default	568	189	indexes dropped while the rows of a query that read by them were open
+default	5	1	inlookup: groups that a key gives
+default	3	1	inlookup: inner join in sorted order
+default	5	1	inlookup: inner join that looks up by 1 of 2 columns of the key
+default	7	2	inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+default	7	2	inlookup: inner join that looks up by 1 of 3 columns of the key and a range
+default	10	3	inlookup: inner join that looks up by a key of one column
+default	28	9	inlookup: inner join that looks up by every column of the key
+default	7	2	inlookup: inner join with GROUP BY
+default	5	1	inlookup: inner join with an aggregate
+default	7	2	inlookup: inner join with rows
+default	38	12	inlookup: inner join without a row
+default	3	1	inlookup: inner join: several matches of one row by 1 of 2 columns of the key and a range
+default	3	1	inlookup: join by many values of the primary key
+default	15	5	inlookup: join by one value of the primary key
+default	4	1	inlookup: join by several values of an index
+default	45	15	inlookup: join by several values of the primary key
+default	3	1	inlookup: join of 3 tables that fails: s4ql: division by zero
+default	11	3	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+default	15	5	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+default	3	1	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key
+default	4	1	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+default	9	3	inlookup: join of 3 tables that looks up by a key of one column
+default	32	10	inlookup: join of 3 tables that looks up by every column of the key
+default	5	1	inlookup: join of 3 tables with an aggregate
+default	5	1	inlookup: join of 3 tables with rows
+default	24	8	inlookup: join of 3 tables without a row
+default	10	3	inlookup: join of 3 tables: earlier rows without a match
+default	125	41	inlookup: join whose IN looks nothing up
+default	3	1	inlookup: left join in delivered order
+default	4	1	inlookup: left join that looks up by 1 of 2 columns of the key
+default	6	2	inlookup: left join that looks up by 1 of 2 columns of the key and a range
+default	3	1	inlookup: left join that looks up by a key of one column
+default	10	3	inlookup: left join that looks up by every column of the key
+default	4	1	inlookup: left join with GROUP BY
+default	4	1	inlookup: left join with an aggregate
+default	5	1	inlookup: left join with rows
+default	8	2	inlookup: left join without a row
+default	10	3	inlookup: left row without a match
+default	115	38	inlookup: list with NULL
+default	219	73	inlookup: list with a value twice
+default	212	70	inlookup: list with its values out of order
+default	261	87	inlookup: list with literals and arguments
+default	125	41	inlookup: order delivered
+default	55	18	inlookup: order delivered, descending first
+default	22	7	inlookup: order delivered, descending first, with LIMIT
+default	33	11	inlookup: order delivered, with LIMIT
+default	39	13	inlookup: order sorted
+default	29	9	inlookup: order sorted, descending first
+default	12	4	inlookup: order sorted, descending first, with LIMIT
+default	9	3	inlookup: order sorted, with LIMIT
+default	34	11	inlookup: select by 1 of 2 columns of the key
+default	15	5	inlookup: select by 1 of 3 columns of the key
+default	7	2	inlookup: select by 2 of 3 columns of the key
+default	201	67	inlookup: select by a key of one column
+default	4	1	inlookup: select by a range of the first column of the key
+default	73	24	inlookup: select by an index
+default	266	88	inlookup: select by every row
+default	9	3	inlookup: select by many values of the primary key
+default	16	5	inlookup: select by no row
+default	6	2	inlookup: select by no value of the primary key
+default	23	7	inlookup: select by one value of an index
+default	65	21	inlookup: select by one value of the primary key
+default	39	13	inlookup: select by several values of an index
+default	180	60	inlookup: select by several values of the primary key
+default	3	1	inlookup: select by several values of the primary key that fails
+default	92	30	inlookup: select in delivered order
+default	45	15	inlookup: select in delivered order backward
+default	20	6	inlookup: select in delivered order backward with LIMIT
+default	9	3	inlookup: select in delivered order with LIMIT
+default	69	23	inlookup: select in sorted order
+default	16	5	inlookup: select in sorted order with LIMIT
+default	16	5	inlookup: select that fails: s4ql: division by zero
+default	15	5	inlookup: select that is empty before it reads
+default	385	128	inlookup: select whose IN looks nothing up
+default	20	6	inlookup: select with GROUP BY
+default	43	14	inlookup: select with an aggregate
+default	123	41	inlookup: select with rows
+default	9	3	inlookup: select with rows before its error
+default	175	58	inlookup: select without a row
 default	56	18	inserts that compute a default judged by the rules
 default	12	4	inserts with an evaluation error of a default: s4ql: division by zero
 default	59	19	inserts with an evaluation error of a default: s4ql: integer overflow
 default	8	2	inserts with an evaluation error of a default: s4ql: length of randomblob that is NULL or below 1
-default	1026	=	integrity checks after a crash
-default	1026	=	integrity checks after the replay
-default	2052	=	integrity checks at the end
+default	1066	=	integrity checks after a crash
+default	1066	=	integrity checks after the replay
+default	2132	=	integrity checks at the end
 default	1195	398	joins in a read-only transaction compared with SQLite
 default	3665	1221	joins in a write transaction compared with SQLite
 default	3135	1045	joins of their own compared with SQLite
@@ -1349,7 +1428,7 @@ default	72	24	names: ORDER BY an alias before a column
 default	4	1	names: error: a position out of range in GROUP BY
 default	27	9	names: error: a position out of range in ORDER BY
 default	56	18	names: the select list a grouping term in another writing for one table
-default	12234	4078	not run
+default	15003	5001	not run
 default	8	2	or: advice followed: write OR as a condition of its own
 default	11	3	or: advice followed: write the opposite operator
 default	601	200	or: and in an or
@@ -1413,11 +1492,11 @@ default	74	24	or: write of its own that changes nothing
 default	11	3	or: write of its own that fails
 default	101	33	or: write of the log
 default	448	149	or: write of the log before a transaction
-default	1341	447	pending
-default	6683	2227	query not read to its end
-default	4353	1451	read-only transactions
+default	1413	471	pending
+default	7017	2339	query not read to its end
+default	4523	1507	read-only transactions
 default	3288	1096	refused for the type
-default	689	229	replays of a log with an index
+default	725	241	replays of a log with an index
 default	533	177	returning: * beside other result columns
 default	24	8	returning: SQLite's error: ESCAPE expression must be a single character
 default	63	21	returning: SQLite's error: NOT NULL constraint failed
@@ -1502,70 +1581,70 @@ default	802	267	returning: write of its own that changes nothing
 default	52	17	returning: write of its own that fails
 default	706	235	returning: write of the log
 default	3350	1116	returning: write of the log before a transaction
-default	16198	5399	rows of several columns
-default	43	14	rows: RETURNING in the order of the text
-default	29	9	rows: RETURNING in the reverse of the order of the text
+default	17653	5884	rows of several columns
+default	44	14	rows: RETURNING in the order of the text
+default	32	10	rows: RETURNING in the reverse of the order of the text
 default	52	17	rows: a default with randomblob for each row
-default	79	26	rows: do nothing that writes some of its rows
-default	48	16	rows: do nothing whose row meets an earlier one
-default	23	7	rows: do nothing with RETURNING that writes some of its rows
+default	81	27	rows: do nothing that writes some of its rows
+default	49	16	rows: do nothing whose row meets an earlier one
+default	24	8	rows: do nothing with RETURNING that writes some of its rows
 default	12	4	rows: do nothing with RETURNING whose row meets an earlier one
-default	44	14	rows: do nothing with RETURNING with parameters
-default	48	16	rows: do nothing with RETURNING: ok
-default	104	34	rows: do nothing with parameters
+default	47	15	rows: do nothing with RETURNING with parameters
+default	51	17	rows: do nothing with RETURNING: ok
+default	108	36	rows: do nothing with parameters
 default	10	3	rows: do nothing: fails on a later row
 default	15	5	rows: do nothing: fails on a later row: NOT NULL constraint failed
-default	8	2	rows: do nothing: fails on the first row: NOT NULL constraint failed
-default	384	128	rows: do nothing: ok
-default	72	24	rows: do update that changes a row
-default	20	6	rows: do update that writes some of its rows
+default	10	3	rows: do nothing: fails on the first row: NOT NULL constraint failed
+default	388	129	rows: do nothing: ok
+default	81	27	rows: do update that changes a row
+default	29	9	rows: do update that writes some of its rows
 default	49	16	rows: do update whose row meets an earlier one
-default	31	10	rows: do update with RETURNING that changes a row
-default	7	2	rows: do update with RETURNING that writes some of its rows
+default	33	11	rows: do update with RETURNING that changes a row
+default	9	3	rows: do update with RETURNING that writes some of its rows
 default	20	6	rows: do update with RETURNING whose row meets an earlier one
-default	52	17	rows: do update with RETURNING with parameters
+default	59	19	rows: do update with RETURNING with parameters
 default	12	4	rows: do update with RETURNING: fails on a later row
-default	58	19	rows: do update with RETURNING: ok
-default	126	42	rows: do update with parameters
+default	65	21	rows: do update with RETURNING: ok
+default	143	47	rows: do update with parameters
 default	26	8	rows: do update: fails on a later row
 default	22	7	rows: do update: fails on a later row: NOT NULL constraint failed
-default	23	7	rows: do update: fails on the first row
-default	14	4	rows: do update: fails on the first row: NOT NULL constraint failed
-default	147	49	rows: do update: ok
+default	24	8	rows: do update: fails on the first row
+default	16	5	rows: do update: fails on the first row: NOT NULL constraint failed
+default	164	54	rows: do update: ok
 default	10	3	rows: fails before its rows:  values for 
 default	82	27	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
-default	216	72	rows: fails before its rows: attempt to write a readonly database
+default	225	75	rows: fails before its rows: attempt to write a readonly database
 default	15	5	rows: fails before its rows: evaluation error
 default	151	50	rows: fails before its rows: has no column named
 default	27	9	rows: fails before its rows: no such column
-default	723	241	rows: fails before its rows: no such table
+default	738	246	rows: fails before its rows: no such table
 default	128	42	rows: fails before its rows: not supported
 default	109	36	rows: fails before its rows: values were supplied
 default	15	5	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
-default	216	72	rows: insert in a read-only transaction: attempt to write a readonly database
-default	133	44	rows: insert in a read-only transaction: no such table
+default	225	75	rows: insert in a read-only transaction: attempt to write a readonly database
+default	138	46	rows: insert in a read-only transaction: no such table
 default	4	1	rows: insert in a write transaction:  values for 
 default	46	15	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
-default	61	20	rows: insert in a write transaction: NOT NULL constraint failed
+default	64	21	rows: insert in a write transaction: NOT NULL constraint failed
 default	140	46	rows: insert in a write transaction: UNIQUE constraint failed
 default	9	3	rows: insert in a write transaction: evaluation error
 default	92	30	rows: insert in a write transaction: has no column named
 default	15	5	rows: insert in a write transaction: no such column
-default	348	116	rows: insert in a write transaction: no such table
+default	356	118	rows: insert in a write transaction: no such table
 default	64	21	rows: insert in a write transaction: not supported
-default	510	170	rows: insert in a write transaction: ok
+default	528	176	rows: insert in a write transaction: ok
 default	69	23	rows: insert in a write transaction: values were supplied
 default	26	8	rows: insert with RETURNING with parameters
 default	57	19	rows: insert with RETURNING: fails on a later row
 default	16	5	rows: insert with RETURNING: fails on the first row
 default	30	10	rows: insert with RETURNING: ok
-default	89	29	rows: insert with parameters
-default	126	42	rows: insert: fails on a later row
+default	92	30	rows: insert with parameters
+default	127	42	rows: insert: fails on a later row
 default	19	6	rows: insert: fails on a later row: NOT NULL constraint failed
-default	164	54	rows: insert: fails on a later row: UNIQUE constraint failed
-default	61	20	rows: insert: fails on the first row
-default	24	8	rows: insert: fails on the first row: NOT NULL constraint failed
-default	118	39	rows: insert: ok
+default	165	55	rows: insert: fails on a later row: UNIQUE constraint failed
+default	62	20	rows: insert: fails on the first row
+default	25	8	rows: insert: fails on the first row: NOT NULL constraint failed
+default	121	40	rows: insert: ok
 default	11	3	rows: refused: DEFAULT VALUES
 default	11	3	rows: refused: INSERT OR ABORT
 default	10	3	rows: refused: INSERT OR FAIL
@@ -1580,12 +1659,12 @@ default	387	129	selects over a body in a read-only transaction compared with SQL
 default	878	292	selects over a body in a write transaction compared with SQLite
 default	921	307	selects over a body of their own compared with SQLite
 default	53	17	selects over a body of their own refused or failed, checked by the rules
-default	2261	753	selects read by an index
+default	2398	799	selects read by an index
 default	89	29	selects refused for a LIMIT whose ORDER BY can tie
 default	42	14	selects with LIMIT and without ORDER BY with SQLite's error
-default	3935	1311	selects with LIMIT that succeeded
-default	3272	1090	selects with ORDER BY that gave rows
-default	5614	1871	selects with ORDER BY with SQLite's error
+default	4158	1386	selects with LIMIT that succeeded
+default	3569	1189	selects with ORDER BY that gave rows
+default	5806	1935	selects with ORDER BY with SQLite's error
 default	3661	1220	selects with WHERE in a transaction compared with SQLite
 default	508	169	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default	887	295	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
@@ -1596,8 +1675,8 @@ default	197	65	selects with WHERE of their own compared with SQLite, on an engin
 default	388	129	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 default	56	18	selects with WHERE of their own compared with SQLite, read by an index
 default	372	124	selects with WHERE of their own that give rows, compared with SQLite
-default	2247	749	selects with arithmetic that succeeded in a transaction
-default	1437	479	selects with arithmetic that succeeded of their own
+default	2396	798	selects with arithmetic that succeeded in a transaction
+default	1560	520	selects with arithmetic that succeeded of their own
 default	80	26	selects with subqueries that failed with ErrSubqueryRows
 default	648	216	selects with subqueries that gave rows
 default	1743	581	selects with subqueries that succeeded
@@ -1606,11 +1685,11 @@ default	705	235	selects with subqueries that succeeded of their own
 default	239	79	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	139	46	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 default	1139	379	selects with subqueries with SQLite's error
-default	10395	3465	skipped
-default	81586	27195	statements in a transaction
-default	5833	1944	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	4754	1584	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	1636	545	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	10422	3474	skipped
+default	87722	29240	statements in a transaction
+default	6423	2141	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	5053	1684	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	1713	571	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	211	70	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	13	4	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	122	40	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -1629,36 +1708,36 @@ default	874	291	statements of the select list judged by the rules, select read b
 default	53	17	statements of the select list of their own in the log, checked by the rules
 default	183	61	statements of the select list of their own refused or failed, checked by the rules
 default	562	187	statements of the select list refused or failed in a transaction, checked by the rules
-default	16414	5471	statements on an engine that forces an index path
-default	728	242	statements read by the index that their engine forces
-default	3499	1166	statements that do nothing in a transaction, compared with SQLite
-default	2334	778	statements that do nothing, compared with SQLite
-default	9185	3061	statements with RETURNING
-default	556	185	statements with RETURNING in a transaction whose rows are compared with SQLite
-default	551	183	statements with RETURNING of their own that gave rows
+default	17421	5807	statements on an engine that forces an index path
+default	747	249	statements read by the index that their engine forces
+default	3859	1286	statements that do nothing in a transaction, compared with SQLite
+default	2564	854	statements that do nothing, compared with SQLite
+default	9320	3106	statements with RETURNING
+default	589	196	statements with RETURNING in a transaction whose rows are compared with SQLite
+default	567	189	statements with RETURNING of their own that gave rows
 default	60	20	statements with RETURNING of their own through Query that failed in their write transaction
-default	45	15	statements with RETURNING of their own through Query whose outcome is unknown
-default	197	65	statements with RETURNING of their own whose rows are compared with the log
-default	548	182	statements with RETURNING that gave rows in a transaction
-default	211	70	statements with RETURNING that gave rows in a transaction that was rolled back
-default	4431	1477	statements with RETURNING with SQLite's error
+default	47	15	statements with RETURNING of their own through Query whose outcome is unknown
+default	213	71	statements with RETURNING of their own whose rows are compared with the log
+default	568	189	statements with RETURNING that gave rows in a transaction
+default	216	72	statements with RETURNING that gave rows in a transaction that was rolled back
+default	4484	1494	statements with RETURNING with SQLite's error
 default	25	8	statements with a subquery of another type than its column, refused
 default	3293	1097	statements with a value on the left
 default	472	157	statements with a value on the left read by a key or an index
 default	354	118	statements with a value on the left that found rows
 default	1426	475	statements with a value on the left with SQLite's error
-default	13796	4598	statements with arithmetic
+default	14450	4816	statements with arithmetic
 default	324	108	statements with arithmetic refused by the rules of its types
 default	460	153	statements with arithmetic refused for its types in a transaction
 default	246	82	statements with arithmetic refused for its types of their own
-default	282	94	statements with arithmetic refused or failed in a transaction, checked by the rules
-default	133	44	statements with arithmetic that failed: s4ql: division by zero in a transaction
-default	87	29	statements with arithmetic that failed: s4ql: division by zero of their own
+default	285	95	statements with arithmetic refused or failed in a transaction, checked by the rules
+default	144	48	statements with arithmetic that failed: s4ql: division by zero in a transaction
+default	95	31	statements with arithmetic that failed: s4ql: division by zero of their own
 default	76	25	statements with arithmetic that failed: s4ql: integer overflow in a transaction
 default	47	15	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	26	8	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	6	2	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	4865	1621	statements with arithmetic with SQLite's error
+default	5034	1678	statements with arithmetic with SQLite's error
 default	24	8	statements with randomblob in SET refused for the type
 default	3	1	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 default	47	15	statements with randomblob in SET that found no row
@@ -1684,23 +1763,23 @@ default	64	21	subqueries of the log: subquery whose value was that of its one ro
 default	5	1	subqueries of their own: subquery that gave ErrSubqueryRows
 default	65	21	subqueries of their own: subquery whose value was NULL
 default	41	13	subqueries of their own: subquery whose value was that of its one row
-default	67652	22550	succeeded
-default	2098	699	texts of several statements in a transaction
-default	1340	446	texts of several statements of their own
+default	73955	24651	succeeded
+default	2199	733	texts of several statements in a transaction
+default	1413	471	texts of several statements of their own
 default	134	44	texts of several statements refused before any statement ran
-default	402	134	texts of several statements that failed after a statement succeeded in a transaction
-default	503	167	texts of several statements that failed after a statement succeeded of their own
-default	413	137	texts of several statements that failed after a statement succeeded, as SQLite's error
-default	239	79	texts of several statements that failed after a statement succeeded, as failed
+default	427	142	texts of several statements that failed after a statement succeeded in a transaction
+default	555	185	texts of several statements that failed after a statement succeeded of their own
+default	438	146	texts of several statements that failed after a statement succeeded, as SQLite's error
+default	273	91	texts of several statements that failed after a statement succeeded, as failed
 default	98	32	texts of several statements that failed after a statement succeeded, as skipped
-default	155	51	texts of several statements that failed after a statement succeeded, as unknown
-default	708	236	texts of several statements that failed at their first statement in a transaction
-default	407	135	texts of several statements that failed at their first statement of their own
-default	907	302	texts of several statements that ran to their end in a transaction
-default	331	110	texts of several statements that ran to their end of their own
+default	173	57	texts of several statements that failed after a statement succeeded, as unknown
+default	714	238	texts of several statements that failed at their first statement in a transaction
+default	408	136	texts of several statements that failed at their first statement of their own
+default	977	325	texts of several statements that ran to their end in a transaction
+default	350	116	texts of several statements that ran to their end of their own
 default	18	6	texts of several statements whose call did not return after a statement succeeded
-default	446	148	texts of several statements with a commit of each of two statements or more
-default	205	68	texts of several statements with one commit
+default	480	160	texts of several statements with a commit of each of two statements or more
+default	217	72	texts of several statements with one commit
 default	337	112	texts with aggregate that s4ql does not support
 default	11	3	time: advice followed: leave the column out of an insert
 default	16	5	time: advice followed: leave the modifier out
@@ -1768,10 +1847,10 @@ default	39	13	time: unixepoch in a subquery
 default	49	16	time: unixepoch in the WHERE of DO UPDATE
 default	99	33	time: unixepoch in the argument of an aggregate
 default	116	38	time: unixepoch in the select list
-default	10764	3588	transactions committed
-default	346	115	transactions not committed
-default	3885	1295	transactions rolled back
-default	280	93	transactions unknown
+default	11145	3715	transactions committed
+default	363	121	transactions not committed
+default	4015	1338	transactions rolled back
+default	289	96	transactions unknown
 default	111	37	union: LIMIT that cuts a compound
 default	38	12	union: ORDER BY of a name of a later arm
 default	50	16	union: ORDER BY of a name with its table
@@ -1955,18 +2034,18 @@ default	18	6	unique: update of the key that changes no row
 default	40	13	unique: update of the key that changes rows
 default	16	5	unique: update of the key that fails: UNIQUE constraint failed of the key
 default	12	4	unique: update of the key that fails: attempt to write a readonly database
-default	683	227	unknown
-default	17208	5736	updates and deletes
-default	3580	1193	updates and deletes in a transaction whose count of changes is compared with SQLite
-default	1004	334	updates and deletes of their own whose count of changes is compared with SQLite
-default	1223	407	updates and deletes that change no row, compared with SQLite
-default	3545	1181	updates and deletes that succeeded and changed rows
-default	6479	2159	updates and deletes with SQLite's error
-default	533	177	updates read by an index
-default	901	300	updates with arithmetic that changed rows in a transaction
-default	491	163	updates with arithmetic that changed rows of their own
-default	1426	475	updates with arithmetic that succeeded in a transaction
-default	886	295	updates with arithmetic that succeeded of their own
+default	729	243	unknown
+default	17619	5873	updates and deletes
+default	3696	1232	updates and deletes in a transaction whose count of changes is compared with SQLite
+default	1070	356	updates and deletes of their own whose count of changes is compared with SQLite
+default	1271	423	updates and deletes that change no row, compared with SQLite
+default	3684	1228	updates and deletes that succeeded and changed rows
+default	6626	2208	updates and deletes with SQLite's error
+default	573	191	updates read by an index
+default	948	316	updates with arithmetic that changed rows in a transaction
+default	530	176	updates with arithmetic that changed rows of their own
+default	1501	500	updates with arithmetic that succeeded in a transaction
+default	948	316	updates with arithmetic that succeeded of their own
 default	26	8	updates with subqueries and RETURNING that gave rows
 default	64	21	updates with subqueries that changed rows in a transaction
 default	53	17	updates with subqueries that changed rows of their own
@@ -1977,19 +2056,19 @@ default	146	48	updates with subqueries that succeeded of their own
 default	87	29	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	63	21	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 default	328	109	updates with subqueries with SQLite's error
-default	39917	13305	upserts
-default	12793	4264	upserts in a transaction whose count of changes is compared with SQLite
+default	47496	15832	upserts
+default	15530	5176	upserts in a transaction whose count of changes is compared with SQLite
 default	85	28	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	22	7	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	3162	1054	upserts of their own in the log, checked by the rules
-default	3063	1021	upserts of their own whose count of changes is compared with SQLite
+default	3502	1167	upserts of their own in the log, checked by the rules
+default	3393	1131	upserts of their own whose count of changes is compared with SQLite
 default	174	58	upserts refused by s4ql's rules
-default	3821	1273	upserts that change no row, compared with SQLite
-default	9879	3293	upserts with DO NOTHING that succeeded and changed a row
-default	9634	3211	upserts with DO NOTHING that succeeded and changed no row
-default	1059	353	upserts with DO UPDATE that succeeded and changed a row
-default	65	21	upserts with DO UPDATE that succeeded and changed no row
-default	8831	2943	upserts with SQLite's error
+default	4679	1559	upserts that change no row, compared with SQLite
+default	11271	3757	upserts with DO NOTHING that succeeded and changed a row
+default	12134	4044	upserts with DO NOTHING that succeeded and changed no row
+default	1087	362	upserts with DO UPDATE that succeeded and changed a row
+default	73	24	upserts with DO UPDATE that succeeded and changed no row
+default	9709	3236	upserts with SQLite's error
 default	168	56	upserts with an evaluation error
 default	1373	457	values of a default in the log
 default	211	70	values: NULL of an expression for a column with a default
@@ -2198,7 +2277,7 @@ default	163	54	windows: window function with LIMIT
 default	395	131	windows: window in another order than that of the scan
 default	305	101	windows: window whose first term ties
 default	312	104	windows: window with a descending term
-default	1058	352	writes with arithmetic in the log
+default	1160	386	writes with arithmetic in the log
 default/mixed	33	11	NULL values in the log
 default/mixed	1551	517	SQLite's error
 default/mixed	45	15	close and open
@@ -8469,6 +8548,226 @@ default/correlated	660	220	upserts with DO NOTHING that succeeded and changed a 
 default/correlated	553	184	upserts with DO NOTHING that succeeded and changed no row
 default/correlated	300	100	upserts with SQLite's error
 default/correlated	87	29	writes with arithmetic in the log
+default/inlookup	579	193	NULL values in the log
+default/inlookup	1342	447	SQLite's error
+default/inlookup	54	18	close and open
+default/inlookup	733	244	commits
+default/inlookup	109	36	commits of more than one statement
+default/inlookup	144	48	commits with a parameter
+default/inlookup	3476	1158	committed writes
+default/inlookup	34	11	countdistinct: count(distinct x) over a table
+default/inlookup	8	2	countdistinct: count(distinct x) over a table: duplicate dropped
+default/inlookup	3	1	countdistinct: duplicate apart from its like
+default/inlookup	20	6	crash, then a copy of the cache
+default/inlookup	20	6	crash, then an empty cache
+default/inlookup	10	3	crash, then an empty cache, of a log with an index
+default/inlookup	52	17	create index: 1/1: no such table: …
+default/inlookup	7	2	create index: 8/8: attempt to write a readonly database
+default/inlookup	350	116	create index: ok
+default/inlookup	11	3	deletes read by an index
+default/inlookup	9	3	deletes with arithmetic that changed rows in a transaction
+default/inlookup	12	4	deletes with arithmetic that succeeded in a transaction
+default/inlookup	10	3	deletes with arithmetic that succeeded of their own
+default/inlookup	78	26	distinct: DISTINCT over a table
+default/inlookup	8	2	distinct: DISTINCT over a table: duplicates dropped
+default/inlookup	4	1	distinct: LIMIT 0
+default/inlookup	3	1	distinct: delivered order
+default/inlookup	4	1	distinct: duplicate apart from its first row
+default/inlookup	7	2	distinct: duplicate next to its first row
+default/inlookup	11	3	distinct: rows that differ in the last column alone
+default/inlookup	4	1	distinct: sorted order
+default/inlookup	49	16	drop index: ok
+default/inlookup	5	1	evaluation errors that SQLite's result of their operator justifies
+default/inlookup	148	49	failed: no lease
+default/inlookup	8	2	failed: stopped
+default/inlookup	101	33	failed: timeout
+default/inlookup	49	16	fault: broken read
+default/inlookup	27	9	fault: conflict
+default/inlookup	28	9	fault: cut-off
+default/inlookup	81	27	fault: lost request
+default/inlookup	91	30	fault: lost response
+default/inlookup	90	30	fault: no answer
+default/inlookup	6	2	fault: outage
+default/inlookup	162	54	fault: slow way
+default/inlookup	5	1	fault: write applied after a crash
+default/inlookup	22	7	fault: write applied after its caller gave up
+default/inlookup	83	27	fault: write stuck in the network
+default/inlookup	48	16	indexes dropped while the rows of a query that read by them were open
+default/inlookup	5	1	inlookup: groups that a key gives
+default/inlookup	3	1	inlookup: inner join in sorted order
+default/inlookup	5	1	inlookup: inner join that looks up by 1 of 2 columns of the key
+default/inlookup	7	2	inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+default/inlookup	7	2	inlookup: inner join that looks up by 1 of 3 columns of the key and a range
+default/inlookup	10	3	inlookup: inner join that looks up by a key of one column
+default/inlookup	28	9	inlookup: inner join that looks up by every column of the key
+default/inlookup	7	2	inlookup: inner join with GROUP BY
+default/inlookup	5	1	inlookup: inner join with an aggregate
+default/inlookup	7	2	inlookup: inner join with rows
+default/inlookup	38	12	inlookup: inner join without a row
+default/inlookup	3	1	inlookup: inner join: several matches of one row by 1 of 2 columns of the key and a range
+default/inlookup	3	1	inlookup: join by many values of the primary key
+default/inlookup	15	5	inlookup: join by one value of the primary key
+default/inlookup	4	1	inlookup: join by several values of an index
+default/inlookup	45	15	inlookup: join by several values of the primary key
+default/inlookup	3	1	inlookup: join of 3 tables that fails: s4ql: division by zero
+default/inlookup	11	3	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+default/inlookup	15	5	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+default/inlookup	3	1	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key
+default/inlookup	4	1	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+default/inlookup	9	3	inlookup: join of 3 tables that looks up by a key of one column
+default/inlookup	32	10	inlookup: join of 3 tables that looks up by every column of the key
+default/inlookup	5	1	inlookup: join of 3 tables with an aggregate
+default/inlookup	5	1	inlookup: join of 3 tables with rows
+default/inlookup	24	8	inlookup: join of 3 tables without a row
+default/inlookup	10	3	inlookup: join of 3 tables: earlier rows without a match
+default/inlookup	125	41	inlookup: join whose IN looks nothing up
+default/inlookup	3	1	inlookup: left join in delivered order
+default/inlookup	4	1	inlookup: left join that looks up by 1 of 2 columns of the key
+default/inlookup	6	2	inlookup: left join that looks up by 1 of 2 columns of the key and a range
+default/inlookup	3	1	inlookup: left join that looks up by a key of one column
+default/inlookup	10	3	inlookup: left join that looks up by every column of the key
+default/inlookup	4	1	inlookup: left join with GROUP BY
+default/inlookup	4	1	inlookup: left join with an aggregate
+default/inlookup	5	1	inlookup: left join with rows
+default/inlookup	8	2	inlookup: left join without a row
+default/inlookup	10	3	inlookup: left row without a match
+default/inlookup	115	38	inlookup: list with NULL
+default/inlookup	219	73	inlookup: list with a value twice
+default/inlookup	212	70	inlookup: list with its values out of order
+default/inlookup	261	87	inlookup: list with literals and arguments
+default/inlookup	125	41	inlookup: order delivered
+default/inlookup	55	18	inlookup: order delivered, descending first
+default/inlookup	22	7	inlookup: order delivered, descending first, with LIMIT
+default/inlookup	33	11	inlookup: order delivered, with LIMIT
+default/inlookup	39	13	inlookup: order sorted
+default/inlookup	29	9	inlookup: order sorted, descending first
+default/inlookup	12	4	inlookup: order sorted, descending first, with LIMIT
+default/inlookup	9	3	inlookup: order sorted, with LIMIT
+default/inlookup	34	11	inlookup: select by 1 of 2 columns of the key
+default/inlookup	15	5	inlookup: select by 1 of 3 columns of the key
+default/inlookup	7	2	inlookup: select by 2 of 3 columns of the key
+default/inlookup	201	67	inlookup: select by a key of one column
+default/inlookup	4	1	inlookup: select by a range of the first column of the key
+default/inlookup	73	24	inlookup: select by an index
+default/inlookup	266	88	inlookup: select by every row
+default/inlookup	9	3	inlookup: select by many values of the primary key
+default/inlookup	16	5	inlookup: select by no row
+default/inlookup	6	2	inlookup: select by no value of the primary key
+default/inlookup	23	7	inlookup: select by one value of an index
+default/inlookup	65	21	inlookup: select by one value of the primary key
+default/inlookup	39	13	inlookup: select by several values of an index
+default/inlookup	180	60	inlookup: select by several values of the primary key
+default/inlookup	3	1	inlookup: select by several values of the primary key that fails
+default/inlookup	92	30	inlookup: select in delivered order
+default/inlookup	45	15	inlookup: select in delivered order backward
+default/inlookup	20	6	inlookup: select in delivered order backward with LIMIT
+default/inlookup	9	3	inlookup: select in delivered order with LIMIT
+default/inlookup	69	23	inlookup: select in sorted order
+default/inlookup	16	5	inlookup: select in sorted order with LIMIT
+default/inlookup	16	5	inlookup: select that fails: s4ql: division by zero
+default/inlookup	15	5	inlookup: select that is empty before it reads
+default/inlookup	385	128	inlookup: select whose IN looks nothing up
+default/inlookup	20	6	inlookup: select with GROUP BY
+default/inlookup	43	14	inlookup: select with an aggregate
+default/inlookup	123	41	inlookup: select with rows
+default/inlookup	9	3	inlookup: select with rows before its error
+default/inlookup	175	58	inlookup: select without a row
+default/inlookup	40	=	integrity checks after a crash
+default/inlookup	40	=	integrity checks after the replay
+default/inlookup	80	=	integrity checks at the end
+default/inlookup	2769	923	not run
+default/inlookup	72	24	pending
+default/inlookup	334	111	query not read to its end
+default/inlookup	170	56	read-only transactions
+default/inlookup	36	12	replays of a log with an index
+default/inlookup	1455	485	rows of several columns
+default/inlookup	3	1	rows: RETURNING in the reverse of the order of the text
+default/inlookup	3	1	rows: do nothing with RETURNING with parameters
+default/inlookup	3	1	rows: do nothing with RETURNING: ok
+default/inlookup	4	1	rows: do nothing with parameters
+default/inlookup	4	1	rows: do nothing: ok
+default/inlookup	9	3	rows: do update that changes a row
+default/inlookup	9	3	rows: do update that writes some of its rows
+default/inlookup	7	2	rows: do update with RETURNING with parameters
+default/inlookup	7	2	rows: do update with RETURNING: ok
+default/inlookup	17	5	rows: do update with parameters
+default/inlookup	17	5	rows: do update: ok
+default/inlookup	9	3	rows: fails before its rows: attempt to write a readonly database
+default/inlookup	15	5	rows: fails before its rows: no such table
+default/inlookup	9	3	rows: insert in a read-only transaction: attempt to write a readonly database
+default/inlookup	5	1	rows: insert in a read-only transaction: no such table
+default/inlookup	3	1	rows: insert in a write transaction: NOT NULL constraint failed
+default/inlookup	8	2	rows: insert in a write transaction: no such table
+default/inlookup	18	6	rows: insert in a write transaction: ok
+default/inlookup	3	1	rows: insert with parameters
+default/inlookup	3	1	rows: insert: ok
+default/inlookup	137	45	selects read by an index
+default/inlookup	223	74	selects with LIMIT that succeeded
+default/inlookup	297	99	selects with ORDER BY that gave rows
+default/inlookup	192	64	selects with ORDER BY with SQLite's error
+default/inlookup	149	49	selects with arithmetic that succeeded in a transaction
+default/inlookup	123	41	selects with arithmetic that succeeded of their own
+default/inlookup	27	9	skipped
+default/inlookup	6136	2045	statements in a transaction
+default/inlookup	590	196	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/inlookup	299	99	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/inlookup	77	25	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/inlookup	1007	335	statements on an engine that forces an index path
+default/inlookup	19	6	statements read by the index that their engine forces
+default/inlookup	360	120	statements that do nothing in a transaction, compared with SQLite
+default/inlookup	230	76	statements that do nothing, compared with SQLite
+default/inlookup	135	45	statements with RETURNING
+default/inlookup	33	11	statements with RETURNING in a transaction whose rows are compared with SQLite
+default/inlookup	16	5	statements with RETURNING of their own that gave rows
+default/inlookup	16	5	statements with RETURNING of their own whose rows are compared with the log
+default/inlookup	20	6	statements with RETURNING that gave rows in a transaction
+default/inlookup	5	1	statements with RETURNING that gave rows in a transaction that was rolled back
+default/inlookup	53	17	statements with RETURNING with SQLite's error
+default/inlookup	654	218	statements with arithmetic
+default/inlookup	3	1	statements with arithmetic refused or failed in a transaction, checked by the rules
+default/inlookup	11	3	statements with arithmetic that failed: s4ql: division by zero in a transaction
+default/inlookup	8	2	statements with arithmetic that failed: s4ql: division by zero of their own
+default/inlookup	169	56	statements with arithmetic with SQLite's error
+default/inlookup	6303	2101	succeeded
+default/inlookup	101	33	texts of several statements in a transaction
+default/inlookup	73	24	texts of several statements of their own
+default/inlookup	25	8	texts of several statements that failed after a statement succeeded in a transaction
+default/inlookup	52	17	texts of several statements that failed after a statement succeeded of their own
+default/inlookup	25	8	texts of several statements that failed after a statement succeeded, as SQLite's error
+default/inlookup	34	11	texts of several statements that failed after a statement succeeded, as failed
+default/inlookup	18	6	texts of several statements that failed after a statement succeeded, as unknown
+default/inlookup	6	2	texts of several statements that failed at their first statement in a transaction
+default/inlookup	70	23	texts of several statements that ran to their end in a transaction
+default/inlookup	19	6	texts of several statements that ran to their end of their own
+default/inlookup	34	11	texts of several statements with a commit of each of two statements or more
+default/inlookup	12	4	texts of several statements with one commit
+default/inlookup	381	127	transactions committed
+default/inlookup	17	5	transactions not committed
+default/inlookup	130	43	transactions rolled back
+default/inlookup	9	3	transactions unknown
+default/inlookup	46	15	unknown
+default/inlookup	411	137	updates and deletes
+default/inlookup	116	38	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/inlookup	66	22	updates and deletes of their own whose count of changes is compared with SQLite
+default/inlookup	48	16	updates and deletes that change no row, compared with SQLite
+default/inlookup	139	46	updates and deletes that succeeded and changed rows
+default/inlookup	147	49	updates and deletes with SQLite's error
+default/inlookup	40	13	updates read by an index
+default/inlookup	47	15	updates with arithmetic that changed rows in a transaction
+default/inlookup	39	13	updates with arithmetic that changed rows of their own
+default/inlookup	75	25	updates with arithmetic that succeeded in a transaction
+default/inlookup	62	20	updates with arithmetic that succeeded of their own
+default/inlookup	7579	2526	upserts
+default/inlookup	2737	912	upserts in a transaction whose count of changes is compared with SQLite
+default/inlookup	340	113	upserts of their own in the log, checked by the rules
+default/inlookup	330	110	upserts of their own whose count of changes is compared with SQLite
+default/inlookup	858	286	upserts that change no row, compared with SQLite
+default/inlookup	1392	464	upserts with DO NOTHING that succeeded and changed a row
+default/inlookup	2500	833	upserts with DO NOTHING that succeeded and changed no row
+default/inlookup	28	9	upserts with DO UPDATE that succeeded and changed a row
+default/inlookup	8	2	upserts with DO UPDATE that succeeded and changed no row
+default/inlookup	878	292	upserts with SQLite's error
+default/inlookup	102	34	writes with arithmetic in the log
 idle	10	3	NULL values in the log
 idle	1803	601	SQLite's error
 idle	95	31	close and open
@@ -8901,8 +9200,8 @@ idle/transactions	5	1	updates and deletes that change no row, compared with SQLi
 idle/transactions	17	5	updates and deletes that succeeded and changed rows
 idle/transactions	105	35	updates and deletes with SQLite's error
 idle/transactions	5	1	updates read by an index
-hammer	16517	5505	NULL values in the log
-hammer	98089	32696	SQLite's error
+hammer	17342	5780	NULL values in the log
+hammer	100154	33384	SQLite's error
 hammer	8	2	addcolumn: advice followed: add the column without UNIQUE
 hammer	19	6	addcolumn: advice followed: give the column a constant default
 hammer	14	4	addcolumn: advice followed: put the comment after a semicolon
@@ -9289,11 +9588,11 @@ hammer	29	9	case: refused: a condition beside the operand of CASE
 hammer	15	5	case: refused: a condition without a comparison
 hammer	26	8	case: refused: a literal before IS in CASE
 hammer	22	7	case: refused: a subquery in a function
-hammer	20112	6704	commits
+hammer	21015	7005	commits
 hammer	1913	637	commits of an insert that computed a default expression
-hammer	4308	1436	commits of more than one statement
-hammer	8759	2919	commits with a parameter
-hammer	50938	16979	committed writes
+hammer	4457	1485	commits of more than one statement
+hammer	9072	3024	commits with a parameter
+hammer	57156	19052	committed writes
 hammer	741	247	compound selects in a read-only transaction compared with SQLite
 hammer	1734	578	compound selects in a write transaction compared with SQLite
 hammer	2034	678	compound selects of their own compared with SQLite
@@ -9389,7 +9688,7 @@ hammer	545	181	count(*) selects in a read-only transaction
 hammer	351	117	count(*) selects in a write transaction after its own writes
 hammer	193	64	count(*) selects refused for alias in WHERE
 hammer	245	81	count(*) selects refused for second aggregate in WHERE
-hammer	942	314	count(*) selects that failed with an evaluation error
+hammer	951	317	count(*) selects that failed with an evaluation error
 hammer	319	106	count(*) selects that succeeded through Exec
 hammer	105	35	count(*) selects with SQLite misuse of aggregate in WHERE
 hammer	167	55	count(*) selects: 0 rows on an empty table
@@ -9398,7 +9697,7 @@ hammer	28	9	count(*) selects: all rows with WHERE
 hammer	287	95	count(*) selects: all rows without WHERE
 hammer	55	18	count(*) selects: some rows
 hammer	70	23	countdistinct: LIMIT 0
-hammer	496	165	countdistinct: NULL that does not count
+hammer	506	168	countdistinct: NULL that does not count
 hammer	17	5	countdistinct: advice followed: leave out DISTINCT before a count
 hammer	32	10	countdistinct: advice followed: leave out DISTINCT before a count of groups
 hammer	23	7	countdistinct: advice followed: leave out DISTINCT in min and max
@@ -9407,8 +9706,8 @@ hammer	462	154	countdistinct: count(distinct x) in a scalar subquery
 hammer	963	321	countdistinct: count(distinct x) of duplicates beside another aggregate
 hammer	116	38	countdistinct: count(distinct x) over a left join
 hammer	59	19	countdistinct: count(distinct x) over a left join: duplicate dropped
-hammer	892	297	countdistinct: count(distinct x) over a table
-hammer	397	132	countdistinct: count(distinct x) over a table: duplicate dropped
+hammer	992	330	countdistinct: count(distinct x) over a table
+hammer	417	139	countdistinct: count(distinct x) over a table: duplicate dropped
 hammer	68	22	countdistinct: count(distinct x) over an inner join
 hammer	40	13	countdistinct: count(distinct x) over an inner join: duplicate dropped
 hammer	192	64	countdistinct: count(distinct x) over groups of a left join
@@ -9417,10 +9716,10 @@ hammer	1155	385	countdistinct: count(distinct x) over groups of a table
 hammer	428	142	countdistinct: count(distinct x) over groups of a table: duplicate dropped
 hammer	113	37	countdistinct: count(distinct x) over groups of an inner join
 hammer	45	15	countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
-hammer	172	57	countdistinct: count(distinct x) that fails: s4ql: division by zero
+hammer	173	57	countdistinct: count(distinct x) that fails: s4ql: division by zero
 hammer	36	12	countdistinct: count(distinct x) that fails: s4ql: integer overflow
 hammer	124	41	countdistinct: duplicate after more than five values
-hammer	496	165	countdistinct: duplicate apart from its like
+hammer	504	168	countdistinct: duplicate apart from its like
 hammer	146	48	countdistinct: duplicate with a zero of the other sign
 hammer	124	41	countdistinct: groups in delivered order
 hammer	451	150	countdistinct: groups in sorted order
@@ -9442,10 +9741,10 @@ hammer	94	31	countdistinct: value of another count(distinct x)
 hammer	423	141	countdistinct: value of the group before
 hammer	946	315	create index: 1/1: index … already exists
 hammer	168	56	create index: 1/1: no such column: …
-hammer	3339	1113	create index: 1/1: no such table: …
+hammer	3399	1133	create index: 1/1: no such table: …
 hammer	578	192	create index: 1/1: there is already a table named …
-hammer	603	201	create index: 8/8: attempt to write a readonly database
-hammer	8811	2937	create index: ok
+hammer	626	208	create index: 8/8: attempt to write a readonly database
+hammer	9572	3190	create index: ok
 hammer	424	141	create tables with a default expression in the log
 hammer	641	213	create tables with a default in the log
 hammer	219	73	cte: CTE that shadows a table for a later one
@@ -9535,11 +9834,11 @@ hammer	893	297	cte: streamed body with ORDER BY and LIMIT
 hammer	210	70	cte: streamed body with an aggregate
 hammer	149	49	cte: streamed body with no clause
 hammer	236	78	cte: streamed body with no table
-hammer	564	188	deletes read by an index
-hammer	131	43	deletes with arithmetic that changed rows in a transaction
-hammer	95	31	deletes with arithmetic that changed rows of their own
-hammer	428	142	deletes with arithmetic that succeeded in a transaction
-hammer	325	108	deletes with arithmetic that succeeded of their own
+hammer	587	195	deletes read by an index
+hammer	151	50	deletes with arithmetic that changed rows in a transaction
+hammer	102	34	deletes with arithmetic that changed rows of their own
+hammer	463	154	deletes with arithmetic that succeeded in a transaction
+hammer	344	114	deletes with arithmetic that succeeded of their own
 hammer	31	10	deletes with subqueries and RETURNING that gave rows
 hammer	76	25	deletes with subqueries that changed rows in a transaction
 hammer	42	14	deletes with subqueries that changed rows of their own
@@ -9554,14 +9853,14 @@ hammer	129	43	distinct: DISTINCT in EXISTS
 hammer	424	141	distinct: DISTINCT in a scalar subquery
 hammer	276	92	distinct: DISTINCT over a left join
 hammer	141	47	distinct: DISTINCT over a left join: duplicates dropped
-hammer	2436	812	distinct: DISTINCT over a table
-hammer	784	261	distinct: DISTINCT over a table: duplicates dropped
+hammer	2644	881	distinct: DISTINCT over a table
+hammer	808	269	distinct: DISTINCT over a table: duplicates dropped
 hammer	183	61	distinct: DISTINCT over an inner join
 hammer	67	22	distinct: DISTINCT over an inner join: duplicates dropped
 hammer	55	18	distinct: DISTINCT that fails after a duplicate
-hammer	107	35	distinct: DISTINCT that fails: s4ql: division by zero
+hammer	114	38	distinct: DISTINCT that fails: s4ql: division by zero
 hammer	37	12	distinct: DISTINCT that fails: s4ql: integer overflow
-hammer	103	34	distinct: LIMIT 0
+hammer	120	40	distinct: LIMIT 0
 hammer	32	10	distinct: advice followed: add the key to the order
 hammer	28	9	distinct: advice followed: add the rest to the order
 hammer	32	10	distinct: advice followed: add the term to the list
@@ -9574,13 +9873,13 @@ hammer	19	6	distinct: advice followed: write IN for INTERSECT
 hammer	21	7	distinct: advice followed: write NOT IN for EXCEPT
 hammer	20	6	distinct: delivered backward
 hammer	12	4	distinct: delivered forward
-hammer	174	58	distinct: delivered order
-hammer	28	9	distinct: delivered order with LIMIT
-hammer	498	166	distinct: duplicate apart from its first row
-hammer	121	40	distinct: duplicate in sorted order after as many rows as the LIMIT
-hammer	920	306	distinct: duplicate next to its first row
-hammer	282	94	distinct: duplicate with a NULL
-hammer	139	46	distinct: duplicate with a NULL beside a value
+hammer	185	61	distinct: delivered order
+hammer	32	10	distinct: delivered order with LIMIT
+hammer	504	168	distinct: duplicate apart from its first row
+hammer	123	41	distinct: duplicate in sorted order after as many rows as the LIMIT
+hammer	940	313	distinct: duplicate next to its first row
+hammer	285	95	distinct: duplicate with a NULL
+hammer	142	47	distinct: duplicate with a NULL beside a value
 hammer	128	42	distinct: duplicate with a zero of the other sign
 hammer	93	31	distinct: error before any row: s4ql: subquery used as a value gave more than one row
 hammer	96	32	distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
@@ -9597,29 +9896,29 @@ hammer	55	18	distinct: refused: leave out DISTINCT beside an aggregate
 hammer	41	13	distinct: refused: leave out DISTINCT beside randomblob
 hammer	42	14	distinct: refused: order by the whole list
 hammer	34	11	distinct: row of a left join without a match equal to one with a match
-hammer	13	4	distinct: rows before the error of a DISTINCT
-hammer	391	130	distinct: rows that differ in the last column alone
+hammer	15	5	distinct: rows before the error of a DISTINCT
+hammer	416	138	distinct: rows that differ in the last column alone
 hammer	115	38	distinct: scalar subquery with one row by its DISTINCT alone
-hammer	555	185	distinct: sorted order
-hammer	180	60	distinct: sorted order with LIMIT
+hammer	562	187	distinct: sorted order
+hammer	182	60	distinct: sorted order with LIMIT
 hammer	21	7	distinct: ties backward
 hammer	9	3	distinct: ties forward
-hammer	1394	464	drop index: 1/1: no such index: …
+hammer	1409	469	drop index: 1/1: no such index: …
 hammer	88	29	drop index: 8/8: attempt to write a readonly database
-hammer	1733	577	drop index: ok
-hammer	234	78	evaluation errors that SQLite's result of their operator justifies
-hammer	5233	1744	failed: no lease
-hammer	13161	4387	failed: timeout
-hammer	82	27	fault: broken read
-hammer	723	241	fault: conflict
-hammer	283	94	fault: cut-off
-hammer	1058	352	fault: lost request
-hammer	1034	344	fault: lost response
-hammer	1194	398	fault: no answer
-hammer	114	38	fault: outage
-hammer	2183	727	fault: slow way
-hammer	442	147	fault: write applied after its caller gave up
-hammer	2005	668	fault: write stuck in the network
+hammer	1855	618	drop index: ok
+hammer	242	80	evaluation errors that SQLite's result of their operator justifies
+hammer	5419	1806	failed: no lease
+hammer	13788	4596	failed: timeout
+hammer	86	28	fault: broken read
+hammer	753	251	fault: conflict
+hammer	298	99	fault: cut-off
+hammer	1108	369	fault: lost request
+hammer	1081	360	fault: lost response
+hammer	1252	417	fault: no answer
+hammer	117	39	fault: outage
+hammer	2267	755	fault: slow way
+hammer	459	153	fault: write applied after its caller gave up
+hammer	2102	700	fault: write stuck in the network
 hammer	959	319	functions: a function in DEFAULT
 hammer	153	51	functions: a function in DO UPDATE
 hammer	218	72	functions: a function in GROUP BY
@@ -9884,13 +10183,119 @@ hammer	159	53	in: write of its own that changes nothing
 hammer	45	15	in: write of its own that fails
 hammer	256	85	in: write of the log
 hammer	2329	776	in: write of the log before a transaction
-hammer	933	311	indexes dropped while the rows of a query that read by them were open
+hammer	1053	351	indexes dropped while the rows of a query that read by them were open
+hammer	14	4	inlookup: groups that a key gives
+hammer	7	2	inlookup: groups that are sorted
+hammer	9	3	inlookup: inner join in delivered order
+hammer	9	3	inlookup: inner join in sorted order
+hammer	4	1	inlookup: inner join that fails: s4ql: division by zero
+hammer	5	1	inlookup: inner join that is empty before it reads
+hammer	30	10	inlookup: inner join that looks up by 1 of 2 columns of the key
+hammer	34	11	inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+hammer	9	3	inlookup: inner join that looks up by 1 of 3 columns of the key
+hammer	11	3	inlookup: inner join that looks up by 1 of 3 columns of the key and a range
+hammer	4	1	inlookup: inner join that looks up by 2 of 3 columns of the key
+hammer	4	1	inlookup: inner join that looks up by 2 of 3 columns of the key and a range
+hammer	22	7	inlookup: inner join that looks up by a key of one column
+hammer	62	20	inlookup: inner join that looks up by every column of the key
+hammer	23	7	inlookup: inner join with GROUP BY
+hammer	32	10	inlookup: inner join with an aggregate
+hammer	13	4	inlookup: inner join with rows
+hammer	87	29	inlookup: inner join without a row
+hammer	11	3	inlookup: inner join: several matches of one row by 1 of 2 columns of the key
+hammer	4	1	inlookup: inner join: several matches of one row by 1 of 2 columns of the key and a range
+hammer	5	1	inlookup: join by many values of the primary key
+hammer	3	1	inlookup: join by no value of the primary key
+hammer	6	2	inlookup: join by one value of an index
+hammer	74	24	inlookup: join by one value of the primary key
+hammer	21	7	inlookup: join by several values of an index
+hammer	174	58	inlookup: join by several values of the primary key
+hammer	4	1	inlookup: join by several values of the primary key that fails
+hammer	4	1	inlookup: join of 3 tables in delivered order
+hammer	4	1	inlookup: join of 3 tables in sorted order
+hammer	6	2	inlookup: join of 3 tables that fails: s4ql: division by zero
+hammer	3	1	inlookup: join of 3 tables that is empty before it reads
+hammer	42	14	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+hammer	47	15	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+hammer	8	2	inlookup: join of 3 tables that looks up by 1 of 3 columns of the key
+hammer	10	3	inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+hammer	11	3	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key
+hammer	5	1	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+hammer	20	6	inlookup: join of 3 tables that looks up by a key of one column
+hammer	83	27	inlookup: join of 3 tables that looks up by every column of the key
+hammer	11	3	inlookup: join of 3 tables with GROUP BY
+hammer	15	5	inlookup: join of 3 tables with an aggregate
+hammer	7	2	inlookup: join of 3 tables with rows
+hammer	3	1	inlookup: join of 3 tables with rows before its error
+hammer	67	22	inlookup: join of 3 tables without a row
+hammer	19	6	inlookup: join of 3 tables: earlier rows without a match
+hammer	252	84	inlookup: join whose IN looks nothing up
+hammer	5	1	inlookup: left join in delivered order
+hammer	7	2	inlookup: left join in sorted order
+hammer	15	5	inlookup: left join that looks up by 1 of 2 columns of the key
+hammer	19	6	inlookup: left join that looks up by 1 of 2 columns of the key and a range
+hammer	3	1	inlookup: left join that looks up by 2 of 3 columns of the key
+hammer	16	5	inlookup: left join that looks up by a key of one column
+hammer	33	11	inlookup: left join that looks up by every column of the key
+hammer	14	4	inlookup: left join with GROUP BY
+hammer	14	4	inlookup: left join with an aggregate
+hammer	20	6	inlookup: left join with rows
+hammer	27	9	inlookup: left join without a row
+hammer	5	1	inlookup: left join: several matches of one row by 1 of 2 columns of the key
+hammer	3	1	inlookup: left join: several matches of one row by 1 of 2 columns of the key and a range
+hammer	24	8	inlookup: left row without a match
+hammer	450	150	inlookup: list with NULL
+hammer	784	261	inlookup: list with a value twice
+hammer	798	266	inlookup: list with its values out of order
+hammer	963	321	inlookup: list with literals and arguments
+hammer	380	126	inlookup: order delivered
+hammer	216	72	inlookup: order delivered, descending first
+hammer	87	29	inlookup: order delivered, descending first, with LIMIT
+hammer	139	46	inlookup: order delivered, with LIMIT
+hammer	146	48	inlookup: order sorted
+hammer	85	28	inlookup: order sorted, descending first
+hammer	30	10	inlookup: order sorted, descending first, with LIMIT
+hammer	38	12	inlookup: order sorted, with LIMIT
+hammer	118	39	inlookup: select by 1 of 2 columns of the key
+hammer	54	18	inlookup: select by 1 of 3 columns of the key
+hammer	6	2	inlookup: select by 1 of 3 columns of the key and a range
+hammer	22	7	inlookup: select by 2 of 3 columns of the key
+hammer	486	162	inlookup: select by a key of one column
+hammer	24	8	inlookup: select by a range of the first column of the key
+hammer	233	77	inlookup: select by an index
+hammer	8	2	inlookup: select by an index and a range
+hammer	553	184	inlookup: select by every row
+hammer	35	11	inlookup: select by many values of the primary key
+hammer	57	19	inlookup: select by no row
+hammer	3	1	inlookup: select by no value of an index
+hammer	16	5	inlookup: select by no value of the primary key
+hammer	57	19	inlookup: select by one value of an index
+hammer	208	69	inlookup: select by one value of the primary key
+hammer	4	1	inlookup: select by one value of the primary key that fails
+hammer	165	55	inlookup: select by several values of an index
+hammer	4	1	inlookup: select by several values of an index that fails
+hammer	656	218	inlookup: select by several values of the primary key
+hammer	22	7	inlookup: select by several values of the primary key that fails
+hammer	190	63	inlookup: select in delivered order
+hammer	120	40	inlookup: select in delivered order backward
+hammer	41	13	inlookup: select in delivered order backward with LIMIT
+hammer	55	18	inlookup: select in delivered order with LIMIT
+hammer	167	55	inlookup: select in sorted order
+hammer	38	12	inlookup: select in sorted order with LIMIT
+hammer	43	14	inlookup: select that fails: s4ql: division by zero
+hammer	31	10	inlookup: select that is empty before it reads
+hammer	695	231	inlookup: select whose IN looks nothing up
+hammer	66	22	inlookup: select with GROUP BY
+hammer	90	30	inlookup: select with an aggregate
+hammer	340	113	inlookup: select with rows
+hammer	21	7	inlookup: select with rows before its error
+hammer	433	144	inlookup: select without a row
 hammer	63	21	inserts that compute a default judged by the rules
 hammer	25	8	inserts with an evaluation error of a default: s4ql: division by zero
 hammer	115	38	inserts with an evaluation error of a default: s4ql: integer overflow
 hammer	6	2	inserts with an evaluation error of a default: s4ql: real result that is not finite
-hammer	1173	=	integrity checks after the replay
-hammer	1173	=	integrity checks at the end
+hammer	1213	=	integrity checks after the replay
+hammer	1213	=	integrity checks at the end
 hammer	3115	1038	joins in a read-only transaction compared with SQLite
 hammer	7359	2453	joins in a write transaction compared with SQLite
 hammer	7981	2660	joins of their own compared with SQLite
@@ -10303,7 +10708,7 @@ hammer	16	5	names: error: a position out of range in GROUP BY
 hammer	36	12	names: error: a position out of range in ORDER BY
 hammer	7	2	names: error: an aggregate in GROUP BY
 hammer	146	48	names: the select list a grouping term in another writing for one table
-hammer	34339	11446	not run
+hammer	42228	14076	not run
 hammer	17	5	or: advice followed: write OR as a condition of its own
 hammer	21	7	or: advice followed: write the opposite operator
 hammer	1368	456	or: and in an or
@@ -10367,10 +10772,10 @@ hammer	128	42	or: write of its own that changes nothing
 hammer	22	7	or: write of its own that fails
 hammer	165	55	or: write of the log
 hammer	1396	465	or: write of the log before a transaction
-hammer	14871	4957	query not read to its end
-hammer	11064	3688	read-only transactions
+hammer	15718	5239	query not read to its end
+hammer	11371	3790	read-only transactions
 hammer	8268	2756	refused for the type
-hammer	817	272	replays of a log with an index
+hammer	853	284	replays of a log with an index
 hammer	1936	645	returning: * beside other result columns
 hammer	48	16	returning: SQLite's error: ESCAPE expression must be a single character
 hammer	133	44	returning: SQLite's error: NOT NULL constraint failed
@@ -10458,70 +10863,70 @@ hammer	1215	405	returning: write of its own that changes nothing
 hammer	107	35	returning: write of its own that fails
 hammer	1463	487	returning: write of the log
 hammer	13858	4619	returning: write of the log before a transaction
-hammer	26425	8808	rows of several columns
-hammer	79	26	rows: RETURNING in the order of the text
-hammer	64	21	rows: RETURNING in the reverse of the order of the text
+hammer	28594	9531	rows of several columns
+hammer	84	28	rows: RETURNING in the order of the text
+hammer	65	21	rows: RETURNING in the reverse of the order of the text
 hammer	53	17	rows: a default with randomblob for each row
-hammer	123	41	rows: do nothing that writes some of its rows
+hammer	125	41	rows: do nothing that writes some of its rows
 hammer	64	21	rows: do nothing whose row meets an earlier one
 hammer	40	13	rows: do nothing with RETURNING that writes some of its rows
 hammer	18	6	rows: do nothing with RETURNING whose row meets an earlier one
-hammer	65	21	rows: do nothing with RETURNING with parameters
-hammer	79	26	rows: do nothing with RETURNING: ok
-hammer	165	55	rows: do nothing with parameters
+hammer	66	22	rows: do nothing with RETURNING with parameters
+hammer	80	26	rows: do nothing with RETURNING: ok
+hammer	173	57	rows: do nothing with parameters
 hammer	21	7	rows: do nothing: fails on a later row
 hammer	21	7	rows: do nothing: fails on a later row: NOT NULL constraint failed
 hammer	4	1	rows: do nothing: fails on the first row: NOT NULL constraint failed
-hammer	621	207	rows: do nothing: ok
-hammer	124	41	rows: do update that changes a row
-hammer	28	9	rows: do update that writes some of its rows
-hammer	72	24	rows: do update whose row meets an earlier one
-hammer	48	16	rows: do update with RETURNING that changes a row
-hammer	8	2	rows: do update with RETURNING that writes some of its rows
+hammer	629	209	rows: do nothing: ok
+hammer	144	48	rows: do update that changes a row
+hammer	47	15	rows: do update that writes some of its rows
+hammer	74	24	rows: do update whose row meets an earlier one
+hammer	53	17	rows: do update with RETURNING that changes a row
+hammer	17	5	rows: do update with RETURNING that writes some of its rows
 hammer	34	11	rows: do update with RETURNING whose row meets an earlier one
-hammer	83	27	rows: do update with RETURNING with parameters
+hammer	94	31	rows: do update with RETURNING with parameters
 hammer	26	8	rows: do update with RETURNING: fails on a later row
-hammer	97	32	rows: do update with RETURNING: ok
-hammer	207	69	rows: do update with parameters
-hammer	44	14	rows: do update: fails on a later row
-hammer	43	14	rows: do update: fails on a later row: NOT NULL constraint failed
-hammer	55	18	rows: do update: fails on the first row
-hammer	36	12	rows: do update: fails on the first row: NOT NULL constraint failed
-hammer	245	81	rows: do update: ok
+hammer	108	36	rows: do update with RETURNING: ok
+hammer	258	86	rows: do update with parameters
+hammer	45	15	rows: do update: fails on a later row
+hammer	44	14	rows: do update: fails on a later row: NOT NULL constraint failed
+hammer	57	19	rows: do update: fails on the first row
+hammer	38	12	rows: do update: fails on the first row: NOT NULL constraint failed
+hammer	296	98	rows: do update: ok
 hammer	24	8	rows: fails before its rows:  values for 
 hammer	185	61	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
-hammer	541	180	rows: fails before its rows: attempt to write a readonly database
+hammer	564	188	rows: fails before its rows: attempt to write a readonly database
 hammer	24	8	rows: fails before its rows: evaluation error
 hammer	275	91	rows: fails before its rows: has no column named
 hammer	56	18	rows: fails before its rows: no such column
-hammer	1335	445	rows: fails before its rows: no such table
+hammer	1346	448	rows: fails before its rows: no such table
 hammer	281	93	rows: fails before its rows: not supported
 hammer	193	64	rows: fails before its rows: values were supplied
 hammer	39	13	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
-hammer	541	180	rows: insert in a read-only transaction: attempt to write a readonly database
-hammer	279	93	rows: insert in a read-only transaction: no such table
+hammer	564	188	rows: insert in a read-only transaction: attempt to write a readonly database
+hammer	280	93	rows: insert in a read-only transaction: no such table
 hammer	11	3	rows: insert in a write transaction:  values for 
 hammer	96	32	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
-hammer	106	35	rows: insert in a write transaction: NOT NULL constraint failed
-hammer	362	120	rows: insert in a write transaction: UNIQUE constraint failed
+hammer	109	36	rows: insert in a write transaction: NOT NULL constraint failed
+hammer	372	124	rows: insert in a write transaction: UNIQUE constraint failed
 hammer	16	5	rows: insert in a write transaction: evaluation error
 hammer	151	50	rows: insert in a write transaction: has no column named
 hammer	32	10	rows: insert in a write transaction: no such column
-hammer	596	198	rows: insert in a write transaction: no such table
+hammer	600	200	rows: insert in a write transaction: no such table
 hammer	169	56	rows: insert in a write transaction: not supported
-hammer	841	280	rows: insert in a write transaction: ok
+hammer	884	294	rows: insert in a write transaction: ok
 hammer	106	35	rows: insert in a write transaction: values were supplied
 hammer	60	20	rows: insert with RETURNING with parameters
 hammer	108	36	rows: insert with RETURNING: fails on a later row
-hammer	39	13	rows: insert with RETURNING: fails on the first row
+hammer	41	13	rows: insert with RETURNING: fails on the first row
 hammer	70	23	rows: insert with RETURNING: ok
-hammer	144	48	rows: insert with parameters
-hammer	295	98	rows: insert: fails on a later row
-hammer	38	12	rows: insert: fails on a later row: NOT NULL constraint failed
-hammer	365	121	rows: insert: fails on a later row: UNIQUE constraint failed
-hammer	122	40	rows: insert: fails on the first row
-hammer	35	11	rows: insert: fails on the first row: NOT NULL constraint failed
-hammer	174	58	rows: insert: ok
+hammer	146	48	rows: insert with parameters
+hammer	299	99	rows: insert: fails on a later row
+hammer	39	13	rows: insert: fails on a later row: NOT NULL constraint failed
+hammer	368	122	rows: insert: fails on a later row: UNIQUE constraint failed
+hammer	132	44	rows: insert: fails on the first row
+hammer	38	12	rows: insert: fails on the first row: NOT NULL constraint failed
+hammer	176	58	rows: insert: ok
 hammer	22	7	rows: refused: DEFAULT VALUES
 hammer	25	8	rows: refused: INSERT OR ABORT
 hammer	22	7	rows: refused: INSERT OR FAIL
@@ -10536,20 +10941,20 @@ hammer	915	305	selects over a body in a read-only transaction compared with SQLi
 hammer	2142	714	selects over a body in a write transaction compared with SQLite
 hammer	2595	865	selects over a body of their own compared with SQLite
 hammer	152	50	selects over a body of their own refused or failed, checked by the rules
-hammer	5068	1689	selects read by an index
+hammer	5590	1863	selects read by an index
 hammer	295	98	selects refused for a LIMIT whose ORDER BY can tie
 hammer	183	61	selects with LIMIT and without ORDER BY with SQLite's error
-hammer	9099	3033	selects with LIMIT that succeeded
-hammer	6618	2206	selects with ORDER BY that gave rows
-hammer	15287	5095	selects with ORDER BY with SQLite's error
+hammer	9770	3256	selects with LIMIT that succeeded
+hammer	7369	2456	selects with ORDER BY that gave rows
+hammer	15775	5258	selects with ORDER BY with SQLite's error
 hammer	10713	3571	selects with WHERE in a transaction compared with SQLite
 hammer	424	141	selects with WHERE in a transaction compared with SQLite, read by an index
 hammer	2135	711	selects with WHERE in a transaction that give rows, compared with SQLite
 hammer	5390	1796	selects with WHERE of their own compared with SQLite
 hammer	169	56	selects with WHERE of their own compared with SQLite, read by an index
 hammer	1053	351	selects with WHERE of their own that give rows, compared with SQLite
-hammer	5093	1697	selects with arithmetic that succeeded in a transaction
-hammer	3762	1254	selects with arithmetic that succeeded of their own
+hammer	5494	1831	selects with arithmetic that succeeded in a transaction
+hammer	4131	1377	selects with arithmetic that succeeded of their own
 hammer	174	58	selects with subqueries that failed with ErrSubqueryRows
 hammer	1451	483	selects with subqueries that gave rows
 hammer	22	7	selects with subqueries that gave rows in a read-only transaction after a write was committed
@@ -10560,11 +10965,11 @@ hammer	703	234	selects with subqueries that succeeded, whose subqueries the engi
 hammer	435	145	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	74	24	selects with subqueries that the engine computed in a read-only transaction after a write was committed
 hammer	3135	1045	selects with subqueries with SQLite's error
-hammer	26255	8751	skipped
-hammer	177115	59038	statements in a transaction
-hammer	12401	4133	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	5982	1994	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer	2667	889	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer	26324	8774	skipped
+hammer	189118	63039	statements in a transaction
+hammer	13941	4647	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	6373	2124	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	2765	921	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 hammer	878	292	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	63	21	statements of the select list judged by the rules, listed: EXISTS failed before any row
 hammer	484	161	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -10583,34 +10988,34 @@ hammer	3617	1205	statements of the select list judged by the rules, select read 
 hammer	101	33	statements of the select list of their own in the log, checked by the rules
 hammer	665	221	statements of the select list of their own refused or failed, checked by the rules
 hammer	1718	572	statements of the select list refused or failed in a transaction, checked by the rules
-hammer	6869	2289	statements that do nothing in a transaction, compared with SQLite
-hammer	5532	1844	statements that do nothing, compared with SQLite
-hammer	19765	6588	statements with RETURNING
-hammer	1228	409	statements with RETURNING in a transaction whose rows are compared with SQLite
-hammer	1068	356	statements with RETURNING of their own that gave rows
-hammer	169	56	statements with RETURNING of their own through Query that failed in their write transaction
-hammer	111	37	statements with RETURNING of their own through Query whose outcome is unknown
-hammer	430	143	statements with RETURNING of their own whose rows are compared with the log
-hammer	1154	384	statements with RETURNING that gave rows in a transaction
-hammer	347	115	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer	9393	3131	statements with RETURNING with SQLite's error
+hammer	7679	2559	statements that do nothing in a transaction, compared with SQLite
+hammer	6262	2087	statements that do nothing, compared with SQLite
+hammer	20128	6709	statements with RETURNING
+hammer	1299	433	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer	1114	371	statements with RETURNING of their own that gave rows
+hammer	175	58	statements with RETURNING of their own through Query that failed in their write transaction
+hammer	112	37	statements with RETURNING of their own through Query whose outcome is unknown
+hammer	476	158	statements with RETURNING of their own whose rows are compared with the log
+hammer	1194	398	statements with RETURNING that gave rows in a transaction
+hammer	356	118	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer	9516	3172	statements with RETURNING with SQLite's error
 hammer	88	29	statements with a subquery of another type than its column, refused
 hammer	11944	3981	statements with a value on the left
 hammer	1920	640	statements with a value on the left read by a key or an index
 hammer	1081	360	statements with a value on the left that found rows
 hammer	5714	1904	statements with a value on the left with SQLite's error
-hammer	34269	11423	statements with arithmetic
+hammer	36091	12030	statements with arithmetic
 hammer	811	270	statements with arithmetic refused by the rules of its types
 hammer	1285	428	statements with arithmetic refused for its types in a transaction
 hammer	705	235	statements with arithmetic refused for its types of their own
-hammer	671	223	statements with arithmetic refused or failed in a transaction, checked by the rules
-hammer	354	118	statements with arithmetic that failed: s4ql: division by zero in a transaction
-hammer	203	67	statements with arithmetic that failed: s4ql: division by zero of their own
+hammer	675	225	statements with arithmetic refused or failed in a transaction, checked by the rules
+hammer	379	126	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer	230	76	statements with arithmetic that failed: s4ql: division by zero of their own
 hammer	268	89	statements with arithmetic that failed: s4ql: integer overflow in a transaction
 hammer	153	51	statements with arithmetic that failed: s4ql: integer overflow of their own
 hammer	67	22	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 hammer	37	12	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer	13128	4376	statements with arithmetic with SQLite's error
+hammer	13546	4515	statements with arithmetic with SQLite's error
 hammer	41	13	statements with randomblob in SET refused for the type
 hammer	10	3	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	104	34	statements with randomblob in SET that found no row
@@ -10636,22 +11041,22 @@ hammer	147	49	subqueries of the log: subquery whose value was that of its one ro
 hammer	33	11	subqueries of their own: subquery that gave ErrSubqueryRows
 hammer	291	97	subqueries of their own: subquery whose value was NULL
 hammer	143	47	subqueries of their own: subquery whose value was that of its one row
-hammer	130163	43387	succeeded
-hammer	3123	1041	texts of several statements in a transaction
-hammer	2349	783	texts of several statements of their own
+hammer	143221	47740	succeeded
+hammer	3330	1110	texts of several statements in a transaction
+hammer	2552	850	texts of several statements of their own
 hammer	134	44	texts of several statements refused before any statement ran
-hammer	612	204	texts of several statements that failed after a statement succeeded in a transaction
-hammer	1355	451	texts of several statements that failed after a statement succeeded of their own
-hammer	654	218	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer	1108	369	texts of several statements that failed after a statement succeeded, as failed
+hammer	658	219	texts of several statements that failed after a statement succeeded in a transaction
+hammer	1521	507	texts of several statements that failed after a statement succeeded of their own
+hammer	700	233	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer	1265	421	texts of several statements that failed after a statement succeeded, as failed
 hammer	55	18	texts of several statements that failed after a statement succeeded, as skipped
-hammer	150	50	texts of several statements that failed after a statement succeeded, as unknown
-hammer	860	286	texts of several statements that failed at their first statement in a transaction
-hammer	623	207	texts of several statements that failed at their first statement of their own
-hammer	1574	524	texts of several statements that ran to their end in a transaction
-hammer	314	104	texts of several statements that ran to their end of their own
-hammer	522	174	texts of several statements with a commit of each of two statements or more
-hammer	441	147	texts of several statements with one commit
+hammer	159	53	texts of several statements that failed after a statement succeeded, as unknown
+hammer	873	291	texts of several statements that failed at their first statement in a transaction
+hammer	635	211	texts of several statements that failed at their first statement of their own
+hammer	1722	574	texts of several statements that ran to their end in a transaction
+hammer	339	113	texts of several statements that ran to their end of their own
+hammer	559	186	texts of several statements with a commit of each of two statements or more
+hammer	477	159	texts of several statements with one commit
 hammer	1448	482	texts with aggregate that s4ql does not support
 hammer	6	2	time: advice followed: leave the column out of an insert
 hammer	25	8	time: advice followed: leave the modifier out
@@ -10719,10 +11124,10 @@ hammer	63	21	time: unixepoch in a subquery
 hammer	82	27	time: unixepoch in the WHERE of DO UPDATE
 hammer	255	85	time: unixepoch in the argument of an aggregate
 hammer	225	75	time: unixepoch in the select list
-hammer	24423	8141	transactions committed
-hammer	818	272	transactions not committed
-hammer	8631	2877	transactions rolled back
-hammer	512	170	transactions unknown
+hammer	25092	8364	transactions committed
+hammer	839	279	transactions not committed
+hammer	8868	2956	transactions rolled back
+hammer	528	176	transactions unknown
 hammer	244	81	union: LIMIT that cuts a compound
 hammer	61	20	union: ORDER BY of a name of a later arm
 hammer	109	36	union: ORDER BY of a name with its table
@@ -10927,18 +11332,18 @@ hammer	50	16	unique: update of the key that changes no row
 hammer	66	22	unique: update of the key that changes rows
 hammer	39	13	unique: update of the key that fails: UNIQUE constraint failed of the key
 hammer	37	12	unique: update of the key that fails: attempt to write a readonly database
-hammer	1027	342	unknown
-hammer	41086	13695	updates and deletes
-hammer	7242	2414	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer	1739	579	updates and deletes of their own whose count of changes is compared with SQLite
-hammer	2539	846	updates and deletes that change no row, compared with SQLite
-hammer	6712	2237	updates and deletes that succeeded and changed rows
-hammer	16415	5471	updates and deletes with SQLite's error
-hammer	1004	334	updates read by an index
-hammer	1740	580	updates with arithmetic that changed rows in a transaction
-hammer	821	273	updates with arithmetic that changed rows of their own
-hammer	2836	945	updates with arithmetic that succeeded in a transaction
-hammer	1607	535	updates with arithmetic that succeeded of their own
+hammer	1067	355	unknown
+hammer	42226	14075	updates and deletes
+hammer	7542	2514	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer	1901	633	updates and deletes of their own whose count of changes is compared with SQLite
+hammer	2658	886	updates and deletes that change no row, compared with SQLite
+hammer	7071	2357	updates and deletes that succeeded and changed rows
+hammer	16761	5587	updates and deletes with SQLite's error
+hammer	1108	369	updates read by an index
+hammer	1864	621	updates with arithmetic that changed rows in a transaction
+hammer	930	310	updates with arithmetic that changed rows of their own
+hammer	3029	1009	updates with arithmetic that succeeded in a transaction
+hammer	1787	595	updates with arithmetic that succeeded of their own
 hammer	76	25	updates with subqueries and RETURNING that gave rows
 hammer	133	44	updates with subqueries that changed rows in a transaction
 hammer	99	33	updates with subqueries that changed rows of their own
@@ -10949,19 +11354,19 @@ hammer	372	124	updates with subqueries that succeeded of their own
 hammer	325	108	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	195	65	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	1222	407	updates with subqueries with SQLite's error
-hammer	77631	25877	upserts
-hammer	22298	7432	upserts in a transaction whose count of changes is compared with SQLite
+hammer	93624	31208	upserts
+hammer	27748	9249	upserts in a transaction whose count of changes is compared with SQLite
 hammer	231	77	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 hammer	32	10	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-hammer	2406	802	upserts of their own in the log, checked by the rules
-hammer	2316	772	upserts of their own whose count of changes is compared with SQLite
+hammer	2666	888	upserts of their own in the log, checked by the rules
+hammer	2569	856	upserts of their own whose count of changes is compared with SQLite
 hammer	407	135	upserts refused by s4ql's rules
-hammer	5486	1828	upserts that change no row, compared with SQLite
-hammer	13487	4495	upserts with DO NOTHING that succeeded and changed a row
-hammer	16179	5393	upserts with DO NOTHING that succeeded and changed no row
-hammer	1933	644	upserts with DO UPDATE that succeeded and changed a row
-hammer	108	36	upserts with DO UPDATE that succeeded and changed no row
-hammer	14311	4770	upserts with SQLite's error
+hammer	7082	2360	upserts that change no row, compared with SQLite
+hammer	15204	5068	upserts with DO NOTHING that succeeded and changed a row
+hammer	21660	7220	upserts with DO NOTHING that succeeded and changed no row
+hammer	2008	669	upserts with DO UPDATE that succeeded and changed a row
+hammer	136	45	upserts with DO UPDATE that succeeded and changed no row
+hammer	15296	5098	upserts with SQLite's error
 hammer	352	117	upserts with an evaluation error
 hammer	2532	844	values of a default in the log
 hammer	524	174	values: NULL of an expression for a column with a default
@@ -11184,7 +11589,7 @@ hammer	376	125	windows: window function with LIMIT
 hammer	674	224	windows: window in another order than that of the scan
 hammer	532	177	windows: window whose first term ties
 hammer	558	186	windows: window with a descending term
-hammer	1945	648	writes with arithmetic in the log
+hammer	2188	729	writes with arithmetic in the log
 hammer/mixed	63	21	NULL values in the log
 hammer/mixed	2807	935	SQLite's error
 hammer/mixed	553	184	commits
@@ -17594,6 +17999,255 @@ hammer/correlated	844	281	upserts with DO NOTHING that succeeded and changed a r
 hammer/correlated	881	293	upserts with DO NOTHING that succeeded and changed no row
 hammer/correlated	527	175	upserts with SQLite's error
 hammer/correlated	123	41	writes with arithmetic in the log
+hammer/inlookup	825	275	NULL values in the log
+hammer/inlookup	2065	688	SQLite's error
+hammer/inlookup	903	301	commits
+hammer/inlookup	149	49	commits of more than one statement
+hammer/inlookup	313	104	commits with a parameter
+hammer/inlookup	6218	2072	committed writes
+hammer/inlookup	9	3	count(*) selects that failed with an evaluation error
+hammer/inlookup	10	3	countdistinct: NULL that does not count
+hammer/inlookup	100	33	countdistinct: count(distinct x) over a table
+hammer/inlookup	20	6	countdistinct: count(distinct x) over a table: duplicate dropped
+hammer/inlookup	8	2	countdistinct: duplicate apart from its like
+hammer/inlookup	60	20	create index: 1/1: no such table: …
+hammer/inlookup	23	7	create index: 8/8: attempt to write a readonly database
+hammer/inlookup	761	253	create index: ok
+hammer/inlookup	23	7	deletes read by an index
+hammer/inlookup	20	6	deletes with arithmetic that changed rows in a transaction
+hammer/inlookup	7	2	deletes with arithmetic that changed rows of their own
+hammer/inlookup	35	11	deletes with arithmetic that succeeded in a transaction
+hammer/inlookup	19	6	deletes with arithmetic that succeeded of their own
+hammer/inlookup	208	69	distinct: DISTINCT over a table
+hammer/inlookup	24	8	distinct: DISTINCT over a table: duplicates dropped
+hammer/inlookup	7	2	distinct: DISTINCT that fails: s4ql: division by zero
+hammer/inlookup	17	5	distinct: LIMIT 0
+hammer/inlookup	11	3	distinct: delivered order
+hammer/inlookup	4	1	distinct: delivered order with LIMIT
+hammer/inlookup	6	2	distinct: duplicate apart from its first row
+hammer/inlookup	20	6	distinct: duplicate next to its first row
+hammer/inlookup	3	1	distinct: duplicate with a NULL
+hammer/inlookup	3	1	distinct: duplicate with a NULL beside a value
+hammer/inlookup	25	8	distinct: rows that differ in the last column alone
+hammer/inlookup	7	2	distinct: sorted order
+hammer/inlookup	15	5	drop index: 1/1: no such index: …
+hammer/inlookup	122	40	drop index: ok
+hammer/inlookup	8	2	evaluation errors that SQLite's result of their operator justifies
+hammer/inlookup	186	62	failed: no lease
+hammer/inlookup	627	209	failed: timeout
+hammer/inlookup	4	1	fault: broken read
+hammer/inlookup	30	10	fault: conflict
+hammer/inlookup	15	5	fault: cut-off
+hammer/inlookup	50	16	fault: lost request
+hammer/inlookup	47	15	fault: lost response
+hammer/inlookup	58	19	fault: no answer
+hammer/inlookup	3	1	fault: outage
+hammer/inlookup	84	28	fault: slow way
+hammer/inlookup	17	5	fault: write applied after its caller gave up
+hammer/inlookup	97	32	fault: write stuck in the network
+hammer/inlookup	120	40	indexes dropped while the rows of a query that read by them were open
+hammer/inlookup	14	4	inlookup: groups that a key gives
+hammer/inlookup	7	2	inlookup: groups that are sorted
+hammer/inlookup	9	3	inlookup: inner join in delivered order
+hammer/inlookup	9	3	inlookup: inner join in sorted order
+hammer/inlookup	4	1	inlookup: inner join that fails: s4ql: division by zero
+hammer/inlookup	5	1	inlookup: inner join that is empty before it reads
+hammer/inlookup	30	10	inlookup: inner join that looks up by 1 of 2 columns of the key
+hammer/inlookup	34	11	inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+hammer/inlookup	9	3	inlookup: inner join that looks up by 1 of 3 columns of the key
+hammer/inlookup	11	3	inlookup: inner join that looks up by 1 of 3 columns of the key and a range
+hammer/inlookup	4	1	inlookup: inner join that looks up by 2 of 3 columns of the key
+hammer/inlookup	4	1	inlookup: inner join that looks up by 2 of 3 columns of the key and a range
+hammer/inlookup	22	7	inlookup: inner join that looks up by a key of one column
+hammer/inlookup	62	20	inlookup: inner join that looks up by every column of the key
+hammer/inlookup	23	7	inlookup: inner join with GROUP BY
+hammer/inlookup	32	10	inlookup: inner join with an aggregate
+hammer/inlookup	13	4	inlookup: inner join with rows
+hammer/inlookup	87	29	inlookup: inner join without a row
+hammer/inlookup	11	3	inlookup: inner join: several matches of one row by 1 of 2 columns of the key
+hammer/inlookup	4	1	inlookup: inner join: several matches of one row by 1 of 2 columns of the key and a range
+hammer/inlookup	5	1	inlookup: join by many values of the primary key
+hammer/inlookup	3	1	inlookup: join by no value of the primary key
+hammer/inlookup	6	2	inlookup: join by one value of an index
+hammer/inlookup	74	24	inlookup: join by one value of the primary key
+hammer/inlookup	21	7	inlookup: join by several values of an index
+hammer/inlookup	174	58	inlookup: join by several values of the primary key
+hammer/inlookup	4	1	inlookup: join by several values of the primary key that fails
+hammer/inlookup	4	1	inlookup: join of 3 tables in delivered order
+hammer/inlookup	4	1	inlookup: join of 3 tables in sorted order
+hammer/inlookup	6	2	inlookup: join of 3 tables that fails: s4ql: division by zero
+hammer/inlookup	3	1	inlookup: join of 3 tables that is empty before it reads
+hammer/inlookup	42	14	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+hammer/inlookup	47	15	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+hammer/inlookup	8	2	inlookup: join of 3 tables that looks up by 1 of 3 columns of the key
+hammer/inlookup	10	3	inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+hammer/inlookup	11	3	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key
+hammer/inlookup	5	1	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+hammer/inlookup	20	6	inlookup: join of 3 tables that looks up by a key of one column
+hammer/inlookup	83	27	inlookup: join of 3 tables that looks up by every column of the key
+hammer/inlookup	11	3	inlookup: join of 3 tables with GROUP BY
+hammer/inlookup	15	5	inlookup: join of 3 tables with an aggregate
+hammer/inlookup	7	2	inlookup: join of 3 tables with rows
+hammer/inlookup	3	1	inlookup: join of 3 tables with rows before its error
+hammer/inlookup	67	22	inlookup: join of 3 tables without a row
+hammer/inlookup	19	6	inlookup: join of 3 tables: earlier rows without a match
+hammer/inlookup	252	84	inlookup: join whose IN looks nothing up
+hammer/inlookup	5	1	inlookup: left join in delivered order
+hammer/inlookup	7	2	inlookup: left join in sorted order
+hammer/inlookup	15	5	inlookup: left join that looks up by 1 of 2 columns of the key
+hammer/inlookup	19	6	inlookup: left join that looks up by 1 of 2 columns of the key and a range
+hammer/inlookup	3	1	inlookup: left join that looks up by 2 of 3 columns of the key
+hammer/inlookup	16	5	inlookup: left join that looks up by a key of one column
+hammer/inlookup	33	11	inlookup: left join that looks up by every column of the key
+hammer/inlookup	14	4	inlookup: left join with GROUP BY
+hammer/inlookup	14	4	inlookup: left join with an aggregate
+hammer/inlookup	20	6	inlookup: left join with rows
+hammer/inlookup	27	9	inlookup: left join without a row
+hammer/inlookup	5	1	inlookup: left join: several matches of one row by 1 of 2 columns of the key
+hammer/inlookup	3	1	inlookup: left join: several matches of one row by 1 of 2 columns of the key and a range
+hammer/inlookup	24	8	inlookup: left row without a match
+hammer/inlookup	450	150	inlookup: list with NULL
+hammer/inlookup	784	261	inlookup: list with a value twice
+hammer/inlookup	798	266	inlookup: list with its values out of order
+hammer/inlookup	963	321	inlookup: list with literals and arguments
+hammer/inlookup	380	126	inlookup: order delivered
+hammer/inlookup	216	72	inlookup: order delivered, descending first
+hammer/inlookup	87	29	inlookup: order delivered, descending first, with LIMIT
+hammer/inlookup	139	46	inlookup: order delivered, with LIMIT
+hammer/inlookup	146	48	inlookup: order sorted
+hammer/inlookup	85	28	inlookup: order sorted, descending first
+hammer/inlookup	30	10	inlookup: order sorted, descending first, with LIMIT
+hammer/inlookup	38	12	inlookup: order sorted, with LIMIT
+hammer/inlookup	118	39	inlookup: select by 1 of 2 columns of the key
+hammer/inlookup	54	18	inlookup: select by 1 of 3 columns of the key
+hammer/inlookup	6	2	inlookup: select by 1 of 3 columns of the key and a range
+hammer/inlookup	22	7	inlookup: select by 2 of 3 columns of the key
+hammer/inlookup	486	162	inlookup: select by a key of one column
+hammer/inlookup	24	8	inlookup: select by a range of the first column of the key
+hammer/inlookup	233	77	inlookup: select by an index
+hammer/inlookup	8	2	inlookup: select by an index and a range
+hammer/inlookup	553	184	inlookup: select by every row
+hammer/inlookup	35	11	inlookup: select by many values of the primary key
+hammer/inlookup	57	19	inlookup: select by no row
+hammer/inlookup	3	1	inlookup: select by no value of an index
+hammer/inlookup	16	5	inlookup: select by no value of the primary key
+hammer/inlookup	57	19	inlookup: select by one value of an index
+hammer/inlookup	208	69	inlookup: select by one value of the primary key
+hammer/inlookup	4	1	inlookup: select by one value of the primary key that fails
+hammer/inlookup	165	55	inlookup: select by several values of an index
+hammer/inlookup	4	1	inlookup: select by several values of an index that fails
+hammer/inlookup	656	218	inlookup: select by several values of the primary key
+hammer/inlookup	22	7	inlookup: select by several values of the primary key that fails
+hammer/inlookup	190	63	inlookup: select in delivered order
+hammer/inlookup	120	40	inlookup: select in delivered order backward
+hammer/inlookup	41	13	inlookup: select in delivered order backward with LIMIT
+hammer/inlookup	55	18	inlookup: select in delivered order with LIMIT
+hammer/inlookup	167	55	inlookup: select in sorted order
+hammer/inlookup	38	12	inlookup: select in sorted order with LIMIT
+hammer/inlookup	43	14	inlookup: select that fails: s4ql: division by zero
+hammer/inlookup	31	10	inlookup: select that is empty before it reads
+hammer/inlookup	695	231	inlookup: select whose IN looks nothing up
+hammer/inlookup	66	22	inlookup: select with GROUP BY
+hammer/inlookup	90	30	inlookup: select with an aggregate
+hammer/inlookup	340	113	inlookup: select with rows
+hammer/inlookup	21	7	inlookup: select with rows before its error
+hammer/inlookup	433	144	inlookup: select without a row
+hammer/inlookup	40	=	integrity checks after the replay
+hammer/inlookup	40	=	integrity checks at the end
+hammer/inlookup	7889	2629	not run
+hammer/inlookup	847	282	query not read to its end
+hammer/inlookup	307	102	read-only transactions
+hammer/inlookup	36	12	replays of a log with an index
+hammer/inlookup	2169	723	rows of several columns
+hammer/inlookup	5	1	rows: RETURNING in the order of the text
+hammer/inlookup	8	2	rows: do nothing with parameters
+hammer/inlookup	8	2	rows: do nothing: ok
+hammer/inlookup	20	6	rows: do update that changes a row
+hammer/inlookup	19	6	rows: do update that writes some of its rows
+hammer/inlookup	5	1	rows: do update with RETURNING that changes a row
+hammer/inlookup	9	3	rows: do update with RETURNING that writes some of its rows
+hammer/inlookup	11	3	rows: do update with RETURNING with parameters
+hammer/inlookup	11	3	rows: do update with RETURNING: ok
+hammer/inlookup	51	17	rows: do update with parameters
+hammer/inlookup	51	17	rows: do update: ok
+hammer/inlookup	23	7	rows: fails before its rows: attempt to write a readonly database
+hammer/inlookup	11	3	rows: fails before its rows: no such table
+hammer/inlookup	23	7	rows: insert in a read-only transaction: attempt to write a readonly database
+hammer/inlookup	3	1	rows: insert in a write transaction: NOT NULL constraint failed
+hammer/inlookup	10	3	rows: insert in a write transaction: UNIQUE constraint failed
+hammer/inlookup	4	1	rows: insert in a write transaction: no such table
+hammer/inlookup	43	14	rows: insert in a write transaction: ok
+hammer/inlookup	4	1	rows: insert: fails on a later row
+hammer/inlookup	3	1	rows: insert: fails on a later row: UNIQUE constraint failed
+hammer/inlookup	10	3	rows: insert: fails on the first row
+hammer/inlookup	3	1	rows: insert: fails on the first row: NOT NULL constraint failed
+hammer/inlookup	522	174	selects read by an index
+hammer/inlookup	671	223	selects with LIMIT that succeeded
+hammer/inlookup	751	250	selects with ORDER BY that gave rows
+hammer/inlookup	488	162	selects with ORDER BY with SQLite's error
+hammer/inlookup	401	133	selects with arithmetic that succeeded in a transaction
+hammer/inlookup	369	123	selects with arithmetic that succeeded of their own
+hammer/inlookup	69	23	skipped
+hammer/inlookup	12003	4001	statements in a transaction
+hammer/inlookup	1540	513	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/inlookup	391	130	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/inlookup	98	32	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/inlookup	810	270	statements that do nothing in a transaction, compared with SQLite
+hammer/inlookup	730	243	statements that do nothing, compared with SQLite
+hammer/inlookup	363	121	statements with RETURNING
+hammer/inlookup	71	23	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer/inlookup	46	15	statements with RETURNING of their own that gave rows
+hammer/inlookup	6	2	statements with RETURNING of their own through Query that failed in their write transaction
+hammer/inlookup	46	15	statements with RETURNING of their own whose rows are compared with the log
+hammer/inlookup	40	13	statements with RETURNING that gave rows in a transaction
+hammer/inlookup	9	3	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer/inlookup	123	41	statements with RETURNING with SQLite's error
+hammer/inlookup	1822	607	statements with arithmetic
+hammer/inlookup	4	1	statements with arithmetic refused or failed in a transaction, checked by the rules
+hammer/inlookup	25	8	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer/inlookup	27	9	statements with arithmetic that failed: s4ql: division by zero of their own
+hammer/inlookup	418	139	statements with arithmetic with SQLite's error
+hammer/inlookup	13058	4352	succeeded
+hammer/inlookup	207	69	texts of several statements in a transaction
+hammer/inlookup	203	67	texts of several statements of their own
+hammer/inlookup	46	15	texts of several statements that failed after a statement succeeded in a transaction
+hammer/inlookup	166	55	texts of several statements that failed after a statement succeeded of their own
+hammer/inlookup	46	15	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/inlookup	157	52	texts of several statements that failed after a statement succeeded, as failed
+hammer/inlookup	9	3	texts of several statements that failed after a statement succeeded, as unknown
+hammer/inlookup	13	4	texts of several statements that failed at their first statement in a transaction
+hammer/inlookup	12	4	texts of several statements that failed at their first statement of their own
+hammer/inlookup	148	49	texts of several statements that ran to their end in a transaction
+hammer/inlookup	25	8	texts of several statements that ran to their end of their own
+hammer/inlookup	37	12	texts of several statements with a commit of each of two statements or more
+hammer/inlookup	36	12	texts of several statements with one commit
+hammer/inlookup	669	223	transactions committed
+hammer/inlookup	21	7	transactions not committed
+hammer/inlookup	237	79	transactions rolled back
+hammer/inlookup	16	5	transactions unknown
+hammer/inlookup	40	13	unknown
+hammer/inlookup	1140	380	updates and deletes
+hammer/inlookup	300	100	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/inlookup	162	54	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/inlookup	119	39	updates and deletes that change no row, compared with SQLite
+hammer/inlookup	359	119	updates and deletes that succeeded and changed rows
+hammer/inlookup	346	115	updates and deletes with SQLite's error
+hammer/inlookup	104	34	updates read by an index
+hammer/inlookup	124	41	updates with arithmetic that changed rows in a transaction
+hammer/inlookup	109	36	updates with arithmetic that changed rows of their own
+hammer/inlookup	193	64	updates with arithmetic that succeeded in a transaction
+hammer/inlookup	180	60	updates with arithmetic that succeeded of their own
+hammer/inlookup	15993	5331	upserts
+hammer/inlookup	5450	1816	upserts in a transaction whose count of changes is compared with SQLite
+hammer/inlookup	260	86	upserts of their own in the log, checked by the rules
+hammer/inlookup	253	84	upserts of their own whose count of changes is compared with SQLite
+hammer/inlookup	1596	532	upserts that change no row, compared with SQLite
+hammer/inlookup	1717	572	upserts with DO NOTHING that succeeded and changed a row
+hammer/inlookup	5481	1827	upserts with DO NOTHING that succeeded and changed no row
+hammer/inlookup	75	25	upserts with DO UPDATE that succeeded and changed a row
+hammer/inlookup	28	9	upserts with DO UPDATE that succeeded and changed no row
+hammer/inlookup	985	328	upserts with SQLite's error
+hammer/inlookup	243	81	writes with arithmetic in the log
 turns	1980	660	NULL values in the log
 turns	651	217	SQLite's error
 turns	5	1	addcolumn: advice followed: put the comment after a semicolon

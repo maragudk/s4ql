@@ -44,6 +44,8 @@ type access struct {
 	after []*s4qlpb.Value
 	// descending is whether the key holds the column of points in descending order.
 	descending bool
+	// planted are the planted bugs of the points.
+	planted plantedPoints
 	// lower and upper bound the column of the key after the pinned ones and that of points.
 	lower, upper bound
 	// backward makes the scan give its rows in the reverse of the order of the key, and, for an access
@@ -125,7 +127,12 @@ func (a access) directed(key []core.KeyColumn) access {
 // atMostOne reports whether the access is empty, a get, or a scan
 // pinning the whole primary key. Such an access delivers any order.
 func (a access) atMostOne(t *s4qlpb.CreateTable) bool {
-	return a.none || a.point != nil || a.index == "" && len(a.equal) == len(t.GetPrimaryKey())
+	pins := len(a.equal)
+	if a.planted.pointsOneRow {
+		// The planted bug.
+		pins = a.pins()
+	}
+	return a.none || a.point != nil || a.index == "" && pins == len(t.GetPrimaryKey())
 }
 
 // scans of the access, which is neither none nor a point, as the storage reads them, one after the
@@ -145,16 +152,18 @@ func (a access) scans() iter.Seq[core.IndexScan] {
 		case len(a.points) == 0:
 			return
 		case len(a.by) > 0:
-			scan.Equal, scan.In, scan.InAt = slices.Concat(a.equal, a.after), a.points, at
+			scan.Equal, scan.In, scan.InAt = slices.Concat(a.equal, a.after), a.planted.in(a.points, true), at
 			yield(scan)
 			return
 		}
-		turned := a.backward || a.reverseFrom <= at && at < a.reverseTo
-		for i := range a.points {
-			if a.descending != turned {
-				i = len(a.points) - 1 - i
+		turned := (a.backward || a.reverseFrom <= at && at < a.reverseTo) && !a.planted.pointsForward
+		descending := a.descending && !a.planted.pointsDescending
+		points := a.planted.in(a.points, false)
+		for i := range points {
+			if descending != turned {
+				i = len(points) - 1 - i
 			}
-			scan.Equal = slices.Concat(a.equal, a.points[i:i+1], a.after)
+			scan.Equal = a.planted.pinned(a.equal, points[i:i+1], a.after)
 			if !yield(scan) {
 				return
 			}
@@ -235,6 +244,7 @@ func delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []conditio
 // if the key delivers the order, as [delivers] says, and sorted otherwise. A statement without ORDER
 // BY keeps a as it is.
 func (o orderBy) place(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition, a access) access {
+	conditions = a.planted.placed(a, key, conditions)
 	if o.distinct != nil {
 		return o.placeDistinct(t, key, conditions, a)
 	}
@@ -462,12 +472,12 @@ func indexKey(t *s4qlpb.CreateTable, ix *s4qlpb.CreateIndex) []int {
 // fit the conditions, none of which is never true, to the key of the index of the table t with the
 // name, or of the primary key, if it is empty: the access that pins each leading column of the key
 // that a condition pins, with = or with a test for NULL, as [pinOf] says, that looks up the points of
-// the first that none pins and that an IN tests, as [pointsOf] says, and that bounds the first
+// the first that none pins and that an IN tests, as [inOf] says, and that bounds the first
 // column after these by the tightest bounds of the conditions that compare it with <, <=, >, or
 // >=. One IN alone serves, and one on a later column is left to the filter. It never sets none or
 // point. The bugs b are those planted in it.
 func fit(t *s4qlpb.CreateTable, index string, key []int, conditions []condition, b bugs) (access, error) {
-	a := access{index: index}
+	a := access{index: index, planted: plantedPoints{pointBugs: b.pointBugs}}
 	for i, position := range key {
 		pinned := position
 		if b.pinByPlace {
@@ -485,7 +495,9 @@ func fit(t *s4qlpb.CreateTable, index string, key []int, conditions []condition,
 		}
 		var err error
 		if a.points == nil {
-			if a.points = pointsOf(pinned, conditions); a.points != nil {
+			if c := inOf(pinned, conditions); c != nil {
+				a.points = c.points
+				a.planted.column, a.planted.looked = pinned, b.lookedUp(*c, t.GetColumns()[pinned].GetNullable())
 				continue
 			}
 		}
@@ -514,13 +526,13 @@ func fit(t *s4qlpb.CreateTable, index string, key []int, conditions []condition,
 	return a, nil
 }
 
-// pointsOf the column at the position by the conditions: those of the first IN, in the order of the
-// text, that tests it, or nil if none does. So whether there are points does not depend on the values
-// of the list, and one of NULL alone has none.
-func pointsOf(position int, conditions []condition) []*s4qlpb.Value {
-	for _, c := range conditions {
+// inOf the column at the position by the conditions: the first IN, in the order of the text, that tests
+// it, whose points the access looks up, or nil if none does. So whether there are points does not depend on
+// the values of the list, and one of NULL alone has none.
+func inOf(position int, conditions []condition) *condition {
+	for i, c := range conditions {
 		if c.op == stmt.OpIn && c.position == position {
-			return c.points
+			return &conditions[i]
 		}
 	}
 	return nil

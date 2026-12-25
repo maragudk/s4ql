@@ -11031,3 +11031,230 @@ union	28	9	write transaction: reached: several statements: ok
 union	222	74	write transaction: rows left open
 union	89	29	write transaction: select ok with rows after a write of the transaction
 union	83	27	write transaction: select while rows are open
+inlookup	434	144	begin ok
+inlookup	338	112	call begin
+inlookup	21	7	call begin in a transaction
+inlookup	13	4	call begin read-only in a transaction
+inlookup	3307	1102	call exec
+inlookup	100	33	call exec with arguments
+inlookup	1397	465	call prepare, exec
+inlookup	711	237	call prepare, exec several times
+inlookup	17	5	call prepare, exec several times with arguments
+inlookup	37	12	call prepare, exec with arguments
+inlookup	132	44	call prepare, query
+inlookup	107	35	call prepare, query with arguments
+inlookup	246	82	call query
+inlookup	122	40	call query row
+inlookup	103	34	call query row with arguments
+inlookup	190	63	call query with arguments
+inlookup	35	11	createindex attempt to write a readonly database
+inlookup	97	32	createindex no such table
+inlookup	369	123	createindex ok
+inlookup	495	165	createtable ok
+inlookup	361	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+inlookup	30	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+inlookup	18	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+inlookup	35	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+inlookup	5	=	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+inlookup	72	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+inlookup	868	289	insert no such table
+inlookup	4333	1444	insert ok
+inlookup	4	1	insert with a parameter UNIQUE constraint failed
+inlookup	5	1	insert with a parameter no such table
+inlookup	32	10	insert with a parameter ok
+inlookup	3	1	reached: NULL argument into a column that takes NULL ok
+inlookup	254	84	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+inlookup	1758	586	reached: NULL literal into a column that takes NULL ok
+inlookup	17	5	reached: SET of the key UNIQUE constraint failed
+inlookup	23	7	reached: SET of the key ok, rows changed
+inlookup	4	1	reached: SET with literal null ok, rows changed
+inlookup	39	13	reached: argument int64
+inlookup	6	2	reached: argument string
+inlookup	20	6	reached: countdistinct: count(distinct x) over a table
+inlookup	5	1	reached: countdistinct: count(distinct x) over a table: duplicate dropped
+inlookup	5	1	reached: countdistinct: first row of a count(distinct x)
+inlookup	24	8	reached: create index if not exists attempt to write a readonly database
+inlookup	295	98	reached: create index if not exists did its work
+inlookup	63	21	reached: create index if not exists no such table
+inlookup	8	2	reached: create table if not exists attempt to write a readonly database
+inlookup	391	130	reached: create table if not exists did its work
+inlookup	6	2	reached: delete with RETURNING through query ok
+inlookup	5	1	reached: delete with WHERE attempt to write a readonly database
+inlookup	21	7	reached: delete with WHERE ok, no row found
+inlookup	17	5	reached: delete with WHERE ok, rows changed
+inlookup	40	13	reached: distinct: DISTINCT over a table
+inlookup	3	1	reached: distinct: LIMIT 0
+inlookup	10	3	reached: distinct: first row of a DISTINCT
+inlookup	4	1	reached: distinct: rows that differ in the last column alone
+inlookup	5	1	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
+inlookup	38	12	reached: inlookup: first row of a join
+inlookup	3	1	reached: inlookup: groups that are sorted
+inlookup	6	2	reached: inlookup: inner join in delivered order
+inlookup	4	1	reached: inlookup: inner join that looks up by 1 of 2 columns of the key
+inlookup	4	1	reached: inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+inlookup	4	1	reached: inlookup: inner join that looks up by 1 of 3 columns of the key
+inlookup	3	1	reached: inlookup: inner join that looks up by 2 of 3 columns of the key
+inlookup	3	1	reached: inlookup: inner join that looks up by 2 of 3 columns of the key and a range
+inlookup	5	1	reached: inlookup: inner join that looks up by a key of one column
+inlookup	14	4	reached: inlookup: inner join that looks up by every column of the key
+inlookup	5	1	reached: inlookup: inner join with GROUP BY
+inlookup	21	7	reached: inlookup: inner join without a row
+inlookup	3	1	reached: inlookup: join by many values of the primary key
+inlookup	3	1	reached: inlookup: join by one value of an index
+inlookup	10	3	reached: inlookup: join by one value of the primary key
+inlookup	3	1	reached: inlookup: join by several values of an index
+inlookup	38	12	reached: inlookup: join by several values of the primary key
+inlookup	6	2	reached: inlookup: join by several values of the primary key that fails
+inlookup	9	3	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+inlookup	10	3	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+inlookup	3	1	reached: inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+inlookup	3	1	reached: inlookup: join of 3 tables that looks up by a key of one column
+inlookup	14	4	reached: inlookup: join of 3 tables that looks up by every column of the key
+inlookup	16	5	reached: inlookup: join of 3 tables without a row
+inlookup	28	9	reached: inlookup: join whose IN looks nothing up
+inlookup	5	1	reached: inlookup: left join that looks up by 1 of 2 columns of the key
+inlookup	3	1	reached: inlookup: left join that looks up by 1 of 2 columns of the key and a range
+inlookup	7	2	reached: inlookup: left join that looks up by every column of the key
+inlookup	3	1	reached: inlookup: left join with GROUP BY
+inlookup	4	1	reached: inlookup: left join with an aggregate
+inlookup	4	1	reached: inlookup: left join without a row
+inlookup	5	1	reached: inlookup: left row without a match
+inlookup	71	23	reached: inlookup: list with NULL
+inlookup	114	38	reached: inlookup: list with a value twice
+inlookup	117	39	reached: inlookup: list with its values out of order
+inlookup	135	45	reached: inlookup: list with literals and arguments
+inlookup	49	16	reached: inlookup: order delivered
+inlookup	14	4	reached: inlookup: order delivered, descending first
+inlookup	6	2	reached: inlookup: order delivered, with LIMIT
+inlookup	25	8	reached: inlookup: order sorted
+inlookup	14	4	reached: inlookup: order sorted, descending first
+inlookup	4	1	reached: inlookup: order sorted, descending first, with LIMIT
+inlookup	8	2	reached: inlookup: order sorted, with LIMIT
+inlookup	11	3	reached: inlookup: select by 1 of 2 columns of the key
+inlookup	34	11	reached: inlookup: select by a key of one column
+inlookup	14	4	reached: inlookup: select by an index
+inlookup	47	15	reached: inlookup: select by every row
+inlookup	5	1	reached: inlookup: select by many values of the primary key
+inlookup	8	2	reached: inlookup: select by no row
+inlookup	18	6	reached: inlookup: select by one value of the primary key
+inlookup	6	2	reached: inlookup: select by one value of the primary key that fails
+inlookup	21	7	reached: inlookup: select by several values of an index
+inlookup	69	23	reached: inlookup: select by several values of the primary key
+inlookup	5	1	reached: inlookup: select by several values of the primary key that fails
+inlookup	16	5	reached: inlookup: select in delivered order
+inlookup	12	4	reached: inlookup: select in delivered order backward
+inlookup	14	4	reached: inlookup: select in sorted order
+inlookup	7	2	reached: inlookup: select that fails: s4ql: division by zero
+inlookup	25	8	reached: inlookup: select whose IN looks nothing up
+inlookup	7	2	reached: inlookup: select with GROUP BY
+inlookup	19	6	reached: inlookup: select with an aggregate
+inlookup	20	6	reached: inlookup: select with rows
+inlookup	24	8	reached: inlookup: select without a row
+inlookup	499	166	reached: insert into INT attempt to write a readonly database
+inlookup	3816	1272	reached: insert into INT ok
+inlookup	3	1	reached: insert into TEXT UNIQUE constraint failed
+inlookup	85	28	reached: insert into TEXT attempt to write a readonly database
+inlookup	528	176	reached: insert into TEXT ok
+inlookup	4	1	reached: insert with RETURNING * ok
+inlookup	6	2	reached: insert with RETURNING through query ok
+inlookup	150	50	reached: insert with a list attempt to write a readonly database
+inlookup	1049	349	reached: insert with a list ok
+inlookup	4	1	reached: insert without a list UNIQUE constraint failed
+inlookup	434	144	reached: insert without a list attempt to write a readonly database
+inlookup	3295	1098	reached: insert without a list ok
+inlookup	67	22	reached: listed: SQLite's error when it prepares the text
+inlookup	59	19	reached: listed: in a read-only transaction
+inlookup	53	17	reached: listed: in a write transaction
+inlookup	890	296	reached: literal empty text
+inlookup	10538	3512	reached: literal integer
+inlookup	1923	641	reached: literal null
+inlookup	4221	1407	reached: literal text
+inlookup	5	1	reached: rows: do update with RETURNING: ok
+inlookup	9	3	reached: rows: do update: fails
+inlookup	15	5	reached: rows: do update: ok
+inlookup	5	1	reached: rows: insert: attempt to write a readonly database
+inlookup	4	1	reached: rows: insert: no such table
+inlookup	21	7	reached: rows: insert: ok
+inlookup	5	1	reached: rows: through exec: fails
+inlookup	6	2	reached: rows: through exec: ok
+inlookup	4	1	reached: rows: through prepare, exec several times: ok
+inlookup	3	1	reached: rows: through prepare, exec: fails
+inlookup	6	2	reached: rows: through prepare, exec: ok
+inlookup	3	1	reached: rows: through query: ok
+inlookup	7	2	reached: several statements through prepare, exec not supported
+inlookup	5	1	reached: several statements through prepare, exec several times not supported
+inlookup	11	3	reached: several statements: 5 statements failed
+inlookup	46	15	reached: several statements: 5 statements ok
+inlookup	141	47	reached: several statements: createindex that ran
+inlookup	169	56	reached: several statements: createtable that ran
+inlookup	11	3	reached: several statements: failed
+inlookup	11	3	reached: several statements: failed after a statement ran: attempt to write a readonly database
+inlookup	1610	536	reached: several statements: insert that ran
+inlookup	46	15	reached: several statements: ok
+inlookup	57	19	reached: several statements: statements that depend on each other first
+inlookup	185	61	reached: table read back after an update or a delete
+inlookup	3	1	reached: update WHERE that reads a scan of every row ok, rows changed
+inlookup	8	2	reached: update with RETURNING * ok
+inlookup	3	1	reached: update with RETURNING of a name twice ok
+inlookup	8	2	reached: update with RETURNING that gives no row
+inlookup	3	1	reached: update with RETURNING that gives several rows
+inlookup	14	4	reached: update with RETURNING through query ok
+inlookup	3	1	reached: update with RETURNING through query row ok
+inlookup	28	9	reached: update with WHERE attempt to write a readonly database
+inlookup	28	9	reached: update with WHERE ok, no row found
+inlookup	63	21	reached: update with WHERE ok, rows changed
+inlookup	3	1	reached: update without WHERE ok, rows changed
+inlookup	533	177	reached: upsert do nothing on a conflict ok
+inlookup	2927	975	reached: upsert do nothing without a conflict ok
+inlookup	3	1	reached: upsert do update on a conflict whose WHERE is false
+inlookup	4	1	reached: upsert do update with WHERE on a conflict ok
+inlookup	461	153	reached: upsert in a read-only transaction attempt to write a readonly database
+inlookup	875	291	reached: upsert prepared and run again ok
+inlookup	145	48	read-only transaction begin ok
+inlookup	45	15	read-only transaction commit ok on a pinned connection
+inlookup	53	17	read-only transaction commit ok through the pool
+inlookup	27	9	read-only transaction rollback ok on a pinned connection
+inlookup	20	6	read-only transaction rollback ok through the pool
+inlookup	87	29	read-only transaction: call prepare outside, exec in the transaction
+inlookup	8	2	read-only transaction: call prepare outside, query in the transaction
+inlookup	3	1	read-only transaction: call prepare, exec several times with arguments
+inlookup	8	2	read-only transaction: createtable attempt to write a readonly database
+inlookup	581	193	read-only transaction: insert attempt to write a readonly database
+inlookup	72	24	read-only transaction: insert no such table
+inlookup	8	2	read-only transaction: insert with a parameter attempt to write a readonly database
+inlookup	11	3	read-only transaction: reached: several statements: failed
+inlookup	23	7	read-only transaction: rows left open
+inlookup	13	4	read-only transaction: select ok with rows
+inlookup	20	6	select no such table
+inlookup	100	33	select ok
+inlookup	71	23	select ok with rows
+inlookup	289	96	write transaction begin ok
+inlookup	14	4	write transaction commit ok after a create table
+inlookup	36	12	write transaction commit ok after a failed call
+inlookup	116	38	write transaction commit ok after an insert
+inlookup	90	30	write transaction commit ok on a pinned connection
+inlookup	105	35	write transaction commit ok through the pool
+inlookup	6	2	write transaction commit ok while rows are open
+inlookup	13	4	write transaction rollback ok after a create table
+inlookup	21	7	write transaction rollback ok after a failed call
+inlookup	4	1	write transaction rollback ok after a statement with RETURNING
+inlookup	59	19	write transaction rollback ok after an insert
+inlookup	47	15	write transaction rollback ok on a pinned connection
+inlookup	47	15	write transaction rollback ok through the pool
+inlookup	4	1	write transaction rollback ok while rows are open
+inlookup	21	7	write transaction: call exec with arguments
+inlookup	10	3	write transaction: call prepare outside, query in the transaction with arguments
+inlookup	9	3	write transaction: call prepare, exec with arguments
+inlookup	9	3	write transaction: call prepare, query with arguments
+inlookup	5	1	write transaction: call query beside the transaction
+inlookup	13	4	write transaction: call query row with arguments
+inlookup	12	4	write transaction: call query with arguments
+inlookup	75	25	write transaction: call query, rows left open
+inlookup	29	9	write transaction: createtable ok
+inlookup	231	77	write transaction: insert no such table
+inlookup	1167	389	write transaction: insert ok
+inlookup	4	1	write transaction: insert with a parameter ok
+inlookup	11	3	write transaction: reached: several statements: ok
+inlookup	37	12	write transaction: rows left open
+inlookup	12	4	write transaction: select ok with rows after a write of the transaction
+inlookup	3	1	write transaction: select while rows are open

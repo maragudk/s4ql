@@ -17,8 +17,12 @@ type keySequence struct {
 	setup  []string
 	// indexes are the names of the indexes of the setup.
 	indexes []string
+	// indexed are the columns of the indexes of each table, by its name, as their statements write them.
+	indexed map[string][]string
 	// queue holds the calls that come next.
 	queue []Call
+	// lookups is set for a sequence of [Profile.Lookups], as [newLookupSequence] draws it.
+	lookups bool
 }
 
 // keyTable is a table of a [keySequence].
@@ -30,6 +34,9 @@ type keyTable struct {
 	// other is a column of integers outside the key that takes NULL, and text one of texts.
 	other, text string
 }
+
+// part is the second column of the key, or the only one.
+func (t keyTable) part() string { return t.key[min(1, len(t.key)-1)] }
 
 type keyColumn struct {
 	name string
@@ -59,7 +66,7 @@ func (t keyTable) create(key string) string {
 // newKeySequence draws the tables: the columns of each key and their order, the order of the columns of
 // each table, its rows, and its indexes.
 func newKeySequence(r Rand) *keySequence {
-	s := &keySequence{}
+	s := &keySequence{indexed: map[string][]string{}}
 	lines := keyTable{name: "lines", key: []string{"a", "b"}, other: "v", text: "w",
 		columns: []keyColumn{{"a", false}, {"b", r.IntN(2) == 0}, {"v", false}, {"w", true}}}
 	if r.IntN(3) > 0 {
@@ -103,6 +110,7 @@ func newKeySequence(r Rand) *keySequence {
 
 func (s *keySequence) index(name, table, columns string) {
 	s.indexes = append(s.indexes, name)
+	s.indexed[table] = append(s.indexed[table], columns)
 	s.setup = append(s.setup, "create index if not exists "+name+" on "+table+" ("+columns+")")
 }
 
@@ -112,6 +120,9 @@ func (s *keySequence) next(r Rand) Call {
 		c := s.queue[0]
 		s.queue = s.queue[1:]
 		return c
+	}
+	if s.lookups {
+		return s.lookup(r)
 	}
 	d := &keyDraw{r: r, s: s, t: s.tables[[]int{0, 0, 0, 1, 1}[r.IntN(5)]]}
 	switch n := r.IntN(40); {
@@ -147,6 +158,9 @@ type keyDraw struct {
 	t keyTable
 	// args are the arguments of the parameters so far, in the order of the text.
 	args []any
+	// where draws the conditions of a WHERE, on the table t with the prefix ref, in place of
+	// [keyDraw.conditions], and of every join, where it is not nil.
+	where func(ref string) string
 }
 
 func (d *keyDraw) pick(options ...string) string { return options[d.r.IntN(len(options))] }
@@ -183,7 +197,7 @@ func (d *keyDraw) call(src string) Call { return Call{Src: src, Args: d.args, Su
 // returning turns the write into one that gives rows, now and then.
 func (d *keyDraw) returning(c Call) Call {
 	if d.r.IntN(4) == 0 {
-		c.Src += " returning " + d.pick("*", d.t.key[1]+", "+d.t.key[0], d.t.other+", "+strings.Join(d.t.key, ", "))
+		c.Src += " returning " + d.pick("*", d.t.part()+", "+d.t.key[0], d.t.other+", "+strings.Join(d.t.key, ", "))
 		c.Query = true
 	}
 	return c
@@ -303,6 +317,9 @@ func (d *keyDraw) delete() Call {
 // conditions of a WHERE on the table t, whose columns have the prefix ref: on every column of the key, on a
 // leading part of it, on such a part and a range of the next column, on others, and between.
 func (d *keyDraw) conditions(ref string) string {
+	if d.where != nil {
+		return d.where(ref)
+	}
 	key := d.t.key
 	equal := func(name string) string {
 		if d.r.IntN(4) == 0 {
@@ -413,7 +430,7 @@ func (d *keyDraw) query() Call {
 		// The rows of a group are side by side where the key holds them so.
 		terms := slices.Clone(t.key[:1+d.r.IntN(len(t.key))])
 		if d.r.IntN(3) == 0 {
-			terms = []string{t.key[1]}
+			terms = []string{t.part()}
 		}
 		by := slices.Clone(terms)
 		if d.r.IntN(2) == 0 {
@@ -428,7 +445,7 @@ func (d *keyDraw) query() Call {
 		}
 		return ask(src)
 	case 1:
-		return ask("select " + d.pick("count(*), min("+t.key[0]+"), max("+t.key[1]+")", "count("+t.other+"), sum("+d.integer()+")", "max("+t.key[0]+")") + from + where())
+		return ask("select " + d.pick("count(*), min("+t.key[0]+"), max("+t.part()+")", "count("+t.other+"), sum("+d.integer()+")", "max("+t.key[0]+")") + from + where())
 	case 2, 6:
 		terms := t.key[:1+d.r.IntN(len(t.key))]
 		if d.r.IntN(3) == 0 {
@@ -437,7 +454,7 @@ func (d *keyDraw) query() Call {
 		src := "select distinct " + strings.Join(terms, ", ") + from + where()
 		return ask(src + " order by " + strings.Join(terms, d.pick(", ", " desc, ")) + limit())
 	case 3:
-		return ask("select count(distinct " + d.pick(t.key[0], t.key[1], t.other) + ")" + from + where())
+		return ask("select count(distinct " + d.pick(t.key[0], t.part(), t.other) + ")" + from + where())
 	case 4:
 		// The highest row of a leading part of the key.
 		return ask("select " + key + from + " where " + t.key[0] + " = (select max(" + t.key[0] + ") from " + t.name + d.pick("", " where "+t.other+" > 1") + ") order by " + strings.Join(d.order(""), ", ") + limit())
@@ -445,11 +462,11 @@ func (d *keyDraw) query() Call {
 		// Rows before the row that fails.
 		return ask("select " + key + ", 6 / " + t.other + " as n" + from + where() + " order by " + strings.Join(d.order(""), ", "))
 	}
-	src := "select " + d.pick("*", key, t.other+", "+key, t.text+", "+t.key[1]) + from + where()
+	src := "select " + d.pick("*", key, t.other+", "+key, t.text+", "+t.part()) + from + where()
 	switch d.r.IntN(6) {
 	case 0:
 	case 1:
-		src += " order by " + d.pick(t.other, t.text, t.key[1]) + d.down()
+		src += " order by " + d.pick(t.other, t.text, t.part()) + d.down()
 	case 2:
 		src += " order by " + d.pick(t.other, t.text) + d.down() + ", " + strings.Join(d.order(""), ", ") + limit()
 	default:
@@ -522,7 +539,10 @@ func (d *keyDraw) join() Call {
 		src += " " + d.pick("join", "join", "left join") + " " + inner.name + " as " + q[:1] + " on " + strings.Join(on, " and ")
 	}
 	outer, inner, q := tables[0], tables[len(tables)-1], refs[len(tables)-1]
-	if d.r.IntN(4) == 0 {
+	if d.where != nil {
+		d.t = outer
+		src += " where " + d.where("p.")
+	} else if d.r.IntN(4) == 0 {
 		src += " where " + d.pick("p."+outer.other+" > 0", "p."+outer.key[0]+" = "+valueSQL(d.keyed(outer, outer.key[0])), q+inner.key[0]+" is null", q+inner.key[0]+" is not null")
 	}
 	var list, order []string

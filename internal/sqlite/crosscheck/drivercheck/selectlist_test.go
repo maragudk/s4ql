@@ -742,19 +742,40 @@ func (p *pair) listedAccess(s *stmt.Select, args []any, o runner) (stmttest.Acce
 	if s.Limited() {
 		chosen.Limit = stmttest.LiteralTerm(stmttest.BoundValue(s.Limit, args))
 	}
+	// literal of the term, or false where SQLite fails to compute it.
+	literal := func(term stmt.Term) (stmt.Term, bool) {
+		if !term.Expression.Present() {
+			return stmttest.LiteralTerm(stmttest.BoundValue(term, args)), true
+		}
+		text, bound := stmttest.ExpressionText(term.Expression, args)
+		var v any
+		if err := o.QueryRowContext(tb.Context(), "select "+text, bound...).Scan(&v); err != nil {
+			return stmt.Term{}, false
+		}
+		return stmttest.LiteralTerm(v), true
+	}
 	for _, c := range s.Where {
-		if c.Expression.Present() || c.Value.Expression.PerRow() || c.List != nil {
-			// A list of IN serves no access.
+		perRow := func(e stmt.Term) bool { return e.Expression.PerRow() }
+		if c.Expression.Present() || perRow(c.Value) || c.List != nil && (c.Operator != stmt.OpIn || slices.ContainsFunc(c.List, perRow)) {
 			continue
 		}
 		switch {
+		case c.List != nil:
+			var list []stmt.Term
+			for _, e := range c.List {
+				v, ok := literal(e)
+				if !ok {
+					return stmttest.Access{}, false
+				}
+				list = append(list, v)
+			}
+			c.List = list
 		case c.Value.Expression.Present():
-			text, bound := stmttest.ExpressionText(c.Value.Expression, args)
-			var v any
-			if err := o.QueryRowContext(tb.Context(), "select "+text, bound...).Scan(&v); err != nil {
+			v, ok := literal(c.Value)
+			if !ok {
 				return stmttest.Access{}, false
 			}
-			c.Value = stmttest.LiteralTerm(v)
+			c.Value = v
 		case c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull:
 			c.Value = stmttest.LiteralTerm(stmttest.BoundValue(c.Value, args))
 		}

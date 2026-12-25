@@ -183,7 +183,7 @@ type Sequence struct {
 	ors *orSequence
 	// conditional draws the calls of [Profile.Conditional], or is nil.
 	conditional *conditionalSequence
-	// keys draws the calls of [Profile.KeyColumns], or is nil.
+	// keys draws the calls of [Profile.KeyColumns] and of [Profile.Lookups], or is nil.
 	keys *keySequence
 	// sets draws every call of [InSubquery], on the tables of joins, or is nil.
 	sets *setSequence
@@ -532,6 +532,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaKeys) {
 		q.keys = newKeySequence(q.entity(areaKeys, "tables"))
+	}
+	if p.on(areaLookups) {
+		q.keys = newLookupSequence(q.entity(areaLookups, "tables"))
 	}
 	if p.on(areaSets) {
 		q.sets = newSetSequence(q.entity(areaSets, "tables"))
@@ -2925,6 +2928,9 @@ func (q *Sequence) next() Call {
 		return q.conditional.next(q.stream(areaConditional))
 	}
 	if q.keys != nil {
+		if q.keys.lookups {
+			return q.keys.next(q.stream(areaLookups))
+		}
 		return q.keys.next(q.stream(areaKeys))
 	}
 	if q.uniques != nil {
