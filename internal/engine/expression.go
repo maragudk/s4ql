@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/expr"
@@ -75,6 +76,17 @@ type resolver struct {
 func (n *resolver) column(e Expr) bool {
 	p, ok := e.(*Parameter)
 	return ok && n.columns > 0 && p.Number >= n.columns
+}
+
+// constant reports whether SQLite takes the sole element e of IN for a constant: it has no column, no aggregate, and
+// no parameter that stands for a column.
+func (n *resolver) constant(e stmt.Expression) bool {
+	return !e.PerRow() && !e.HasAggregate() && !n.holdsColumn(e)
+}
+
+// holdsColumn reports whether e has a parameter that stands for a column.
+func (n *resolver) holdsColumn(e stmt.Expression) bool {
+	return n.columns > 0 && (e.Kind == stmt.ExprParameter && e.Parameter >= n.columns || slices.ContainsFunc(e.Operands, n.holdsColumn))
 }
 
 // placed gives the error err of a name or a call as SQLite places it, which keeps no offset for those
@@ -187,7 +199,7 @@ func (n *resolver) resolve(e stmt.Expression) error {
 	for i, o := range e.Operands {
 		// SQLite inserts a unary + before the sole constant element of
 		// IN or NOT IN. That node stops the walk on a pending error.
-		if n.pending != nil && e.Kind == stmt.ExprIn && i == 1 && len(e.Operands) == 2 && !o.PerRow() && !o.HasAggregate() {
+		if n.pending != nil && e.Kind == stmt.ExprIn && i == 1 && len(e.Operands) == 2 && n.constant(o) {
 			return n.pending
 		}
 		if err := n.resolve(o); err != nil {

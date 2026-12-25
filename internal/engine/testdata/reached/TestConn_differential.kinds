@@ -2504,12 +2504,15 @@
 6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
 2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 11	reached: foreign keys: upsert of no column of a key that changes rows
-7	reached: nested: DISTINCT of one expression in two spellings: no rows
-13	reached: nested: DISTINCT of one expression in two spellings: no such table
-57	reached: nested: DISTINCT of one expression in two spellings: rows
-6	reached: nested: DISTINCT over two tables with one alias: no rows
-25	reached: nested: DISTINCT over two tables with one alias: no such table
-43	reached: nested: DISTINCT over two tables with one alias: rows
+14	reached: nested: DISTINCT of an expression with a column outside the subquery: no rows
+5	reached: nested: DISTINCT of an expression with a column outside the subquery: no such table
+19	reached: nested: DISTINCT of an expression with a column outside the subquery: rows
+3	reached: nested: DISTINCT of one expression in two spellings: no rows
+10	reached: nested: DISTINCT of one expression in two spellings: no such table
+46	reached: nested: DISTINCT of one expression in two spellings: rows
+4	reached: nested: DISTINCT over two tables with one alias: no rows
+19	reached: nested: DISTINCT over two tables with one alias: no such table
+30	reached: nested: DISTINCT over two tables with one alias: rows
 7	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
 9	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
 4	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
@@ -2626,22 +2629,24 @@
 2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no such table
 4	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
 3	reached: nested: advice followed: attempt to write a readonly database
-9	reached: nested: advice followed: group by a condition for a column of the statement
-8	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
-10	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+7	reached: nested: advice followed: group by a condition for a column of the statement
+7	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+8	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
 6	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
 30	reached: nested: advice followed: no rows
 12	reached: nested: advice followed: no such table
-28	reached: nested: advice followed: rows
-13	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
-11	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
-9	reached: nested: refused: group by a condition for a column of the statement
-8	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
-10	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
-10	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
-16	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
-13	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
+9	reached: nested: advice followed: order by the key in place of a term with a column of another table
+29	reached: nested: advice followed: rows
+11	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
+10	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
+7	reached: nested: refused: group by a condition for a column of the statement
+7	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+9	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
+9	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+10	reached: nested: refused: order by the key in place of a term with a column of another table
+14	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
+11	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
 213	reached: nested: write: attempt to write a readonly database
-808	reached: nested: write: no rows
+1038	reached: nested: write: no rows
 274	reached: nested: write: no such table
-1058	reached: nested: write: rows
+828	reached: nested: write: rows

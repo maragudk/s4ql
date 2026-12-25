@@ -4696,17 +4696,20 @@ foreignkeys	68	22	reached: several statements: stopped at the first statement: a
 foreignkeys	26	8	reached: several statements: stopped at the last statement: a constraint
 foreignkeys	111	37	update attempt to write a readonly database
 foreignkeys	101	33	update with a parameter attempt to write a readonly database
-nested	56	18	delete attempt to write a readonly database
+nested	54	18	delete attempt to write a readonly database
 nested	206	=	excused: a statement of the profile of nested names that s4ql refuses with advice
 nested	53	17	reached: commit of a transaction whose statement with RETURNING gave rows
 nested	84	28	reached: commit of a transaction whose update or delete changed rows
 nested	58	19	reached: commit of a transaction with a create index or a drop index
-nested	23	7	reached: nested: DISTINCT of one expression in two spellings: no rows
-nested	39	13	reached: nested: DISTINCT of one expression in two spellings: no such table
-nested	172	57	reached: nested: DISTINCT of one expression in two spellings: rows
-nested	19	6	reached: nested: DISTINCT over two tables with one alias: no rows
-nested	75	25	reached: nested: DISTINCT over two tables with one alias: no such table
-nested	131	43	reached: nested: DISTINCT over two tables with one alias: rows
+nested	42	14	reached: nested: DISTINCT of an expression with a column outside the subquery: no rows
+nested	17	5	reached: nested: DISTINCT of an expression with a column outside the subquery: no such table
+nested	58	19	reached: nested: DISTINCT of an expression with a column outside the subquery: rows
+nested	9	3	reached: nested: DISTINCT of one expression in two spellings: no rows
+nested	31	10	reached: nested: DISTINCT of one expression in two spellings: no such table
+nested	139	46	reached: nested: DISTINCT of one expression in two spellings: rows
+nested	14	4	reached: nested: DISTINCT over two tables with one alias: no rows
+nested	59	19	reached: nested: DISTINCT over two tables with one alias: no such table
+nested	90	30	reached: nested: DISTINCT over two tables with one alias: rows
 nested	22	7	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
 nested	28	9	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
 nested	14	4	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
@@ -4822,28 +4825,30 @@ nested	13	4	reached: nested: a value with a branch that is not taken in RETURNIN
 nested	7	2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no rows
 nested	6	2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no such table
 nested	12	4	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
-nested	11	3	reached: nested: advice followed: attempt to write a readonly database
-nested	27	9	reached: nested: advice followed: group by a condition for a column of the statement
-nested	26	8	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
-nested	30	10	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
-nested	19	6	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
+nested	9	3	reached: nested: advice followed: attempt to write a readonly database
+nested	21	7	reached: nested: advice followed: group by a condition for a column of the statement
+nested	23	7	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+nested	26	8	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+nested	18	6	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
 nested	92	30	reached: nested: advice followed: no rows
 nested	37	12	reached: nested: advice followed: no such table
-nested	86	28	reached: nested: advice followed: rows
-nested	41	13	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
-nested	35	11	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
-nested	27	9	reached: nested: refused: group by a condition for a column of the statement
-nested	26	8	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
-nested	32	10	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
-nested	30	10	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
-nested	50	16	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
-nested	41	13	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
+nested	27	9	reached: nested: advice followed: order by the key in place of a term with a column of another table
+nested	88	29	reached: nested: advice followed: rows
+nested	34	11	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
+nested	31	10	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
+nested	21	7	reached: nested: refused: group by a condition for a column of the statement
+nested	23	7	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+nested	27	9	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
+nested	28	9	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+nested	30	10	reached: nested: refused: order by the key in place of a term with a column of another table
+nested	42	14	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
+nested	35	11	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
 nested	641	213	reached: nested: write: attempt to write a readonly database
-nested	2425	808	reached: nested: write: no rows
+nested	3116	1038	reached: nested: write: no rows
 nested	823	274	reached: nested: write: no such table
-nested	3176	1058	reached: nested: write: rows
+nested	2485	828	reached: nested: write: rows
 nested	25	8	reached: roll back of a transaction whose statement with RETURNING gave rows
-nested	41	13	reached: roll back of a transaction whose update or delete changed rows
+nested	42	14	reached: roll back of a transaction whose update or delete changed rows
 nested	40	13	reached: roll back of a transaction with a create index or a drop index
 nested	55	18	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 nested	2381	793	reached: several statements: a statement that ran on a table that an earlier statement of the text created

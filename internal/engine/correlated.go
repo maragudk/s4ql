@@ -263,8 +263,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	switch {
 	case refused == nil:
 		l.refused = alias
-	case in.set == nil || aggregated || s.bugs.nestedNamesLost:
-		// With parameters in it, an aggregate of the statement would be taken for one of the subquery.
+	case in.set == nil || s.bugs.nestedNamesLost:
 		return nil
 	default:
 		// SQLite's errors of the other names come before a refusal, and those of a subquery of IN are not looked
@@ -312,10 +311,15 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	err := l.checked.subs.names(ctx, l.checked, in)
 	if refused != nil {
 		l.refused = refused
-		if _, ok := errors.AsType[*sqlerr.Error](err); ok {
-			return err
+		if _, ok := errors.AsType[*stmt.NotSupportedError](err); ok {
+			return nil
 		}
-		return nil
+		if failed, ok := errors.AsType[*sqlerr.Error](err); ok && aggregated && !strings.HasPrefix(failed.Message, "no such column: ") && !strings.HasPrefix(failed.Message, "ambiguous column name: ") {
+			// With parameters in it, an aggregate of the statement is taken for one of the subquery, so an error of
+			// an aggregate says nothing.
+			return nil
+		}
+		return err
 	}
 	if err != nil {
 		return l.keep(err)
@@ -334,7 +338,8 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 
 // localTerms gives the select s of a refused subquery, whose table is t, with a column of the table in place of
 // each term of its ORDER BY and its GROUP BY that is a name outside the subquery, so that the other names can
-// be looked up. It leaves the terms out of the ORDER BY where no name is of one column.
+// be looked up. Where no name is of one column, a term of the ORDER BY becomes the first result column, so that
+// the terms after it keep their numbers.
 func localTerms(s *stmt.Select, t *s4qlpb.CreateTable, outside func(stmt.Name) bool) *stmt.Select {
 	of, own := columnPositions(t), stmt.Name{}
 	for _, c := range t.GetColumns() {
@@ -351,10 +356,9 @@ func localTerms(s *stmt.Select, t *s4qlpb.CreateTable, outside func(stmt.Name) b
 	out.OrderBy, out.GroupBy = nil, slices.Clone(s.GroupBy)
 	for _, c := range s.OrderBy {
 		if c.Result == 0 && c.Position == 0 && outside(c.Name) {
-			if own == (stmt.Name{}) {
-				continue
+			if c.Name = own; own == (stmt.Name{}) {
+				c.Result = 1
 			}
-			c.Name = own
 		}
 		out.OrderBy = append(out.OrderBy, c)
 	}

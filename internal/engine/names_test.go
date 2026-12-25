@@ -781,6 +781,21 @@ func TestNames_ambiguousInside(t *testing.T) {
 		d.same()
 	})
 
+	t.Run("should number the terms of ORDER BY as the text does, where no name in the subquery is of one column", func(t *testing.T) {
+		checkNamed(t, nestedNames(t), true,
+			"select k from v where k in (select 1 from t x join t x on 1 = 1 order by v.b, 2)",
+			"select k from v where k in (select 1 from t x join t x on 1 = 1 order by v.b, v.n, a)",
+			"select k from v where k in (select 1 from t x join u x on 1 = 1 order by v.b, 2)",
+		)
+	})
+
+	t.Run("should give SQLite's error of a name in a subquery of IN with an aggregate of the statement, before that of a later one", func(t *testing.T) {
+		checkNamed(t, nestedNames(t), true,
+			"select k from v where v.k in (select max(v.b) from t join u on u.k = t.k where a = 1) and no1 = 1",
+			"select k from v where v.k in (select count(v.b) from t where no2 = 1) and no1 = 1",
+		)
+	})
+
 	t.Run("should give SQLite's error for such a name in the subquery after a name that is missing in a test for NULL", func(t *testing.T) {
 		checkNamed(t, nestedNames(t), true,
 			"select k from v where no1 is null and v.k in (select n from v join t as y on y.k = v.k)",
@@ -803,6 +818,24 @@ func TestNames_columnOfStatementAfterMissing(t *testing.T) {
 			"select k from v where b in (select t.k from t where abs(no1) in (1, no2))",
 		)
 		checkWriteFails(t, d, "delete from v where b not in (select case when no1 is null then v.b else no2 end from t)")
+	})
+
+	t.Run("should go on after a column of the statement in LIKE, as the sole element of IN, and in the terms of GROUP BY and ORDER BY, and stop at a value there", func(t *testing.T) {
+		checkNamed(t, nestedNames(t), true,
+			"select k from v where b in (select t.k from t where no1 is null and no2 like v.b)",
+			"select k from v where b in (select t.k from t where no1 is null and no2 like 'a')",
+			"select k from v where b in (select t.k from t where no1 is null and v.b like no2)",
+			"select k from v where b in (select t.k from t where abs(no1) in (abs(v.b)) and no2 is null)",
+			"select k from v where b in (select t.k from t where abs(no1) in (abs(1)) and no2 is null)",
+			"select k from v where b in (select t.k from t where abs(no1) in (v.b) and no2 is null)",
+			"select k from v where b in (select case when abs(no1) in (v.b) then no2 else 1 end from t)",
+			"select k from v where b in (select case when abs(no1) in (1) then no2 else 1 end from t)",
+			"select k from v where b in (select max(t.k) from t group by coalesce(abs(no1), v.b, no2))",
+			"select k from v where b in (select max(t.k) from t group by coalesce(abs(no1), 1, no2))",
+			"select k from v where b in (select max(t.k) from t group by t.k order by max(coalesce(abs(no1), v.b, no2)), t.k limit 1)",
+			"select k from v where b in (select max(t.k) from t group by t.k order by max(coalesce(abs(no1), 1, no2)), t.k limit 1)",
+			"select (select max(t.k) from t group by coalesce(abs(no1), v.b, no2) limit 1) from v",
+		)
 	})
 
 	t.Run("should stop at an OR in parentheses beside a column of the statement, after a missing name in a test for NULL", func(t *testing.T) {
@@ -850,5 +883,34 @@ func TestNames_notExistsAfterMissing(t *testing.T) {
 			"select t.k from t join u on no1 is null and not exists (select no2 from v) and u.k = t.k",
 		)
 		checkWriteFails(t, d, "delete from t where no1 is null and not exists (select no2 from u)", "update t set a = 1 where no1 is null and not exists (select no2 from u)")
+	})
+}
+
+func TestNames_termsOfTwoTables(t *testing.T) {
+	t.Run("should not take a term of a subquery for another that names a column of the statement in the place of one of its own", func(t *testing.T) {
+		d := nestedNames(t)
+		for _, src := range []string{
+			"select k from t where k in (select distinct 2 * t.k - k from u order by 2 * k - k limit 1)",
+			"select k from t where k in (select distinct 2 * k - k from u order by 2 * t.k - k limit 1)",
+			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1)",
+			"select k from t where k in (select 2 * k - k from u group by 2 * t.k - k limit 1)",
+			"select k from t where k in (select 2 * t.k - k from u group by 2 * k - k order by 2 * k - k limit 1)",
+			"select k from t where k in (select max(k) from u group by b having 2 * t.k - k > 1)",
+			"select (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1) from t",
+		} {
+			d.run(src)
+		}
+	})
+
+	t.Run("should take a term that names every column as another does, or its own columns without their table", func(t *testing.T) {
+		d := nestedNames(t)
+		for _, src := range []string{
+			"select k from t where k in (select distinct 2 * t.k - k from u order by 2 * t.k - k limit 1)",
+			"select k from t where k in (select distinct 2 * t.k - k from u order by 2 * t.k - u.k limit 1)",
+			"select k from t where k in (select distinct 2 * t.k - x.k from u as x order by 2 * t.k - k limit 1)",
+			"select k from t where k in (select max(k) from u group by 2 * t.k - u.k order by 2 * t.k - k limit 1)",
+		} {
+			is.Equal(t, "", d.run(src).got.err, src)
+		}
 	})
 }

@@ -271,8 +271,8 @@ func TestEngine_updateUniqueForeignKey(t *testing.T) {
 	const (
 		tail  = ") strict, without rowid"
 		start = "UNIQUE constraint failed: p.n; the UPDATE changes the row that has these values after this one, and a foreign key holds for them at the end of each statement; "
-		write = "write INSERT with every column of each row and its new values, ON CONFLICT (k) DO UPDATE SET n = excluded.n, and put a row that gives values up before the one that takes them; where rows exchange values, no rewrite as one statement is known"
-		key   = "no rewrite as one statement is known for an UPDATE of the primary key"
+		write = "write INSERT with every column of each row and its new values, ON CONFLICT (k) DO UPDATE SET n = excluded.n, and put a row that gives values up before the one that takes them; where rows exchange values, put one of them before the others too, with values that no row has"
+		key   = "no rewrite as one statement is known, as the table has no other primary key or unique NOT NULL column by which an INSERT with ON CONFLICT finds the row"
 	)
 	for _, c := range []struct {
 		name         string
@@ -285,6 +285,10 @@ func TestEngine_updateUniqueForeignKey(t *testing.T) {
 		{"a unique column with a key of its own", []string{"create table q (n int primary key" + tail, "create table p (k int primary key, n int unique references q (n), v int" + tail, "insert into q values (1), (2), (3)", "insert into p values (1, 1, 5), (2, 2, 6)"},
 			"update p set n = n + 1", start + write, "insert into p values (2, 3, 6), (1, 2, 5) on conflict (k) do update set n = excluded.n"},
 		{"the primary key that a key references", []string{"create table p (n int primary key, v int" + tail, "create table c (k int primary key, n int references p (n)" + tail, "insert into p values (1, 5), (2, 6)", "insert into c values (1, 2)"},
+			"update p set n = n + 1", start + key, ""},
+		{"the primary key that a key references beside a unique column", []string{"create table p (n int primary key, v int not null unique" + tail, "create table c (k int primary key, n int references p (n)" + tail, "insert into p values (1, 5), (2, 6)", "insert into c values (1, 2)"},
+			"update p set n = n + 1", start + strings.ReplaceAll(write, "(k)", "(v)"), "insert into p values (3, 6), (2, 5) on conflict (v) do update set n = excluded.n"},
+		{"the primary key that a key references beside a unique column that can be NULL", []string{"create table p (n int primary key, v int unique" + tail, "create table c (k int primary key, n int references p (n)" + tail, "insert into p values (1, 5), (2, 6)", "insert into c values (1, 2)"},
 			"update p set n = n + 1", start + key, ""},
 	} {
 		t.Run("should give advice that keeps the foreign key of "+c.name, func(t *testing.T) {
@@ -299,9 +303,20 @@ func TestEngine_updateUniqueForeignKey(t *testing.T) {
 			}
 			d.run(c.rewrite).ok()
 			d.same()
-			is.EqualSlice(t, []string{"1,2,5", "2,3,6"}, d.i.query("select * from p order by k").rows)
+			is.EqualSlice(t, []string{"2,5", "3,6"}, d.i.query("select n, v from p order by v").rows)
 		})
 	}
+
+	t.Run("should give that advice where another unique column that the update sets has the foreign key, and advice for rows that exchange values that runs", func(t *testing.T) {
+		d := newDuo(t, 0, "create table p (k int primary key, v int unique, n int unique"+tail, "create table c (k int primary key, v int references p (v)"+tail, "insert into p values (1, 1, 1), (2, 2, 2)", "insert into c values (1, 2)")
+		got := d.i.exec("update p set n = n + 1, v = v + 1").message
+		is.True(t, strings.Contains(got, "write INSERT with every column of each row and its new values, ON CONFLICT (k) DO UPDATE SET n = excluded.n, v = excluded.v, and put a row"), got)
+		d.run("update p set n = -1 - (n + 1), v = -1 - (v + 1)").is("19/787: FOREIGN KEY constraint failed")
+		d.run("insert into p values (2, 3, 3), (1, 2, 2) on conflict (k) do update set n = excluded.n, v = excluded.v").ok()
+		d.run("insert into p values (1, 99, 99), (2, 2, 2), (1, 3, 3) on conflict (k) do update set n = excluded.n, v = excluded.v").ok()
+		is.EqualSlice(t, []string{"1,3,3", "2,2,2"}, d.i.query("select * from p order by k").rows)
+		d.same()
+	})
 
 	t.Run("should give the other advice where the foreign key has other columns", func(t *testing.T) {
 		d := newDuo(t, 0, "create table p (k int primary key, n int unique, v int unique"+tail, "create table c (k int primary key, v int references p (v)"+tail, "insert into p values (1, 1, 5), (2, 2, 6)", "insert into c values (1, 6)")

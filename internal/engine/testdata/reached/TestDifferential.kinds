@@ -3258,8 +3258,10 @@
 6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
 2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 10	reached: foreign keys: upsert of no column of a key that changes rows
-47	reached: nested: DISTINCT of one expression in two spellings: rows
-55	reached: nested: DISTINCT over two tables with one alias: rows
+11	reached: nested: DISTINCT of an expression with a column outside the subquery: no rows
+19	reached: nested: DISTINCT of an expression with a column outside the subquery: rows
+35	reached: nested: DISTINCT of one expression in two spellings: rows
+35	reached: nested: DISTINCT over two tables with one alias: rows
 3	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
 17	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
 6	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
@@ -3319,18 +3321,20 @@
 1	reached: nested: a value with a branch that is not taken in RETURNING of an insert: rows
 7	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
 5	reached: nested: advice followed: group by a condition for a column of the statement
-10	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
-9	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
-6	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
-18	reached: nested: advice followed: no rows
-26	reached: nested: advice followed: rows
+6	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+7	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+7	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
+22	reached: nested: advice followed: no rows
+8	reached: nested: advice followed: order by the key in place of a term with a column of another table
+22	reached: nested: advice followed: rows
 7	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
-6	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
+5	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
 5	reached: nested: refused: group by a condition for a column of the statement
-10	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
-9	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
-6	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+6	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+7	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
+7	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+8	reached: nested: refused: order by the key in place of a term with a column of another table
 7	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
-7	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
-895	reached: nested: write: no rows
-1165	reached: nested: write: rows
+6	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
+1160	reached: nested: write: no rows
+900	reached: nested: write: rows

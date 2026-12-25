@@ -237,6 +237,9 @@ func (d *nestedDraw) pending() Call {
 			"q.k from "+q.from()+" where abs(nope) = "+o.column("g")+" and "+second+" is null",
 			"q.k from "+q.from()+" where abs(nope) = 1 and "+second+" is null",
 			"q.k from "+q.from()+" where abs(nope) in ("+o.column("k")+", "+second+")",
+			"q.k from "+q.from()+" where abs(nope) in ("+d.pick("abs(", "coalesce(1, ")+o.column("k")+")) and "+second+" is null",
+			"q.k from "+q.from()+" where nope is null and "+second+" like "+d.pick(o.column("k"), "'1%'"),
+			"max(q.k) from "+q.from()+" group by coalesce(abs(nope), "+d.pick(o.column("k"), "1")+", "+second+")",
 		) + ")"
 	})
 }
@@ -311,6 +314,17 @@ func (d *nestedDraw) returned() Call {
 func (d *nestedDraw) distinct() Call {
 	c := Call{Supported: true, Query: true}
 	limit := d.pick("", " limit 1", " limit 2", " limit 3")
+	if d.r.IntN(4) == 0 {
+		c.Nested = "DISTINCT of an expression with a column outside the subquery"
+		o, q := d.pick("authors", "posts"), joinSide{d.pick("authors", "posts"), "q"}
+		x, y := "q.k", "k"
+		if d.r.IntN(2) == 0 {
+			x, y = y, x
+		}
+		e := d.pick("2 * "+o+".k - ", "abs("+o+".k - 3) + ", "coalesce("+o+".g, 0) - ")
+		c.Src = "select k from " + o + " where " + d.pick("k in ", "g in ", "k not in ") + "(select distinct " + e + x + " from " + q.from() + " order by " + e + y + d.down() + limit + ")"
+		return c
+	}
 	if d.r.IntN(2) == 0 {
 		c.Nested = "DISTINCT over two tables with one alias"
 		join := d.pick(" join ", " left join ")
@@ -362,12 +376,12 @@ func (d *nestedDraw) refused() Call {
 		return Call{Src: src, Query: query, Refusal: why, Advice: advice}
 	}
 	o, not := d.pick("authors", "posts"), d.pick("", "not ")
-	switch d.r.IntN(6) {
+	switch d.r.IntN(7) {
 	case 0:
-		return refuse("write 1 = 0 for a test for NULL of a literal", "literal before IS in HAVING; write 1 = 1 if it is true, or 1 = 0 if it is false",
+		return refuse("write 1 = 0 for a test for NULL of a literal", "literal before IS in HAVING; write 1 = 1 if it is true, or, if it is false, 1 = 0 in place of it and of each condition that AND joins with it",
 			"select g, count(*) from "+o+" group by g having "+d.pick("1 is null", "count(*) > 1 and 'a' is null", "-1 is null and max(k) > 2"), "select g, count(*) from "+o+" group by g having 1 = 0")
 	case 1:
-		return refuse("write 1 = 1 for a test for NULL of a literal", "literal before IS in HAVING; write 1 = 1 if it is true, or 1 = 0 if it is false",
+		return refuse("write 1 = 1 for a test for NULL of a literal", "literal before IS in HAVING; write 1 = 1 if it is true, or, if it is false, 1 = 0 in place of it and of each condition that AND joins with it",
 			"select g, count(*) from "+o+" group by g having "+d.pick("null is null", "2 is not null")+" and count(*) > 1", "select g, count(*) from "+o+" group by g having 1 = 1 and count(*) > 1")
 	case 2:
 		return refuse("leave out the ORDER BY of DISTINCT in IN", "outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT",
@@ -378,6 +392,15 @@ func (d *nestedDraw) refused() Call {
 	case 4:
 		return refuse("leave out a column of the statement in ORDER BY of a join in IN", "column outside a subquery in its ORDER BY; leave it out, as it orders nothing",
 			"select k from "+o+" as x where g "+not+"in (select r.k from posts as q join authors as r on r.k = q.p order by x.h, q.k, r.k limit 2)", "select k from "+o+" as x where g "+not+"in (select r.k from posts as q join authors as r on r.k = q.p order by q.k, r.k limit 2)")
+	case 5:
+		// The two terms differ in the table of one k alone, and both rise with the k of posts.
+		x, y, down := o+".k", "k", d.down()
+		if d.r.IntN(2) == 0 {
+			x, y = y, x
+		}
+		from := " - " + o + ".k + k from posts as q order by "
+		return refuse("order by the key in place of a term with a column of another table", "ORDER BY outside the list of SELECT DISTINCT; ",
+			"select k from "+o+" where k "+not+"in (select distinct 2 * "+x+from+"2 * "+y+" - "+o+".k + k"+down+" limit 1)", "select k from "+o+" where k "+not+"in (select 2 * "+x+from+"k"+down+" limit 1)")
 	}
 	return refuse("group by a condition for a column of the statement", "column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery",
 		"select k from "+o+" as x where g "+not+"in (select count(*) from posts as q join authors as r on r.k = q.p group by x.h)", "select k from "+o+" as x where g "+not+"in (select count(*) from posts as q join authors as r on r.k = q.p group by q.k = q.k)")

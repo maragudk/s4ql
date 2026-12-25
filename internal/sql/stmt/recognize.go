@@ -1889,23 +1889,29 @@ func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
 
 // writtenAs gives e with each column that one of e and other names with its table, and the other
 // without it, as other writes it. The two are one column where SQLite finds both: a name without a table is
-// that of the only table of the statement that has it. Whether the tables have both is not checked here.
-func writtenAs(e, other Expression) Expression {
-	if a, b := e.Column, other.Column; (a.Qualifier == "") != (b.Qualifier == "") && asciiLower(a.Value) == asciiLower(b.Value) {
+// that of the only table of the statement that has it. Whether the tables have both is not checked here. In a
+// subquery, a name with a table that is not in its FROM is a column of the statement around it, and stays.
+func (r *recognizer) writtenAs(e, other Expression) Expression {
+	if a, b := e.Column, other.Column; (a.Qualifier == "") != (b.Qualifier == "") && asciiLower(a.Value) == asciiLower(b.Value) && !r.outside(a) && !r.outside(b) {
 		e.Column = b
 	}
 	e.Operands = slices.Clone(e.Operands)
 	for i := range min(len(e.Operands), len(other.Operands)) {
-		e.Operands[i] = writtenAs(e.Operands[i], other.Operands[i])
+		e.Operands[i] = r.writtenAs(e.Operands[i], other.Operands[i])
 	}
 	return e
+}
+
+// outside reports whether the column n names a table that the subquery that the recognizer reads does not have.
+func (r *recognizer) outside(n Name) bool {
+	return n.Qualifier != "" && r.inSubquery() && r.core != nil && !slices.Contains(tableNames(r.core), asciiLower(n.Qualifier))
 }
 
 // matchGroup gives the number, from 1, of the first of keys that is e for SQLite, which compares what
 // the names stand for, or 0.
 func (r *recognizer) matchGroup(keys []Expression, e Expression) int {
 	for i, key := range keys {
-		if r.sameKey(writtenAs(e, key), key) {
+		if r.sameKey(r.writtenAs(e, key), key) {
 			return i + 1
 		}
 	}
@@ -2023,7 +2029,7 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 			r.reject("EXISTS in HAVING; " + groupsInFrom + "EXISTS (...)")
 		}
 		if is, ok := e.(*ast.Is); ok && testsLiteral(is) {
-			r.reject("literal before IS in HAVING; write 1 = 1 if it is true, or 1 = 0 if it is false")
+			r.reject("literal before IS in HAVING; write 1 = 1 if it is true, or, if it is false, 1 = 0 in place of it and of each condition that AND joins with it")
 		}
 		if b, ok := e.(*ast.Binary); ok && comparisons[b.Op.Kind] != 0 && (isSubquery(b.X) || isSubquery(b.Y)) {
 			r.reject("subquery in HAVING; " + groupsInFrom + "x.v = (SELECT ...)")
@@ -2045,20 +2051,6 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 func isSubquery(e ast.Expr) bool {
 	_, ok := e.(*ast.Subquery)
 	return ok
-}
-
-// namesOutside reports whether the column n names a table that the select does not read.
-func (s *Select) namesOutside(n Name) bool {
-	tables := []Name{s.Table, s.Alias}
-	if s.Alias != (Name{}) {
-		tables = tables[1:]
-	}
-	for _, j := range s.Joins {
-		if tables = append(tables, j.Table); j.Alias != (Name{}) {
-			tables[len(tables)-1] = j.Alias
-		}
-	}
-	return n.Qualifier != "" && !slices.ContainsFunc(tables, func(t Name) bool { return t.Fold() == asciiLower(n.Qualifier) })
 }
 
 // checkGroupColumns checks references outside calls against GROUP BY and
@@ -2085,7 +2077,7 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 			return
 		}
 		if e.Kind == ExprColumn {
-			if r.inSubquery() && s.namesOutside(e.Column) {
+			if r.outside(e.Column) {
 				// It has one value for all groups.
 				return
 			}
@@ -2110,14 +2102,14 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 			walk(&Expression{Kind: ExprColumn, Column: c.Column})
 		}
 		walk(&c.Value.Expression)
-		duplicateRandomAggregate(c.Value.Expression, &random)
+		r.duplicateRandomAggregate(c.Value.Expression, &random)
 	}
 	aliased = s.Results
 	for i := range s.OrderBy {
 		c := &s.OrderBy[i]
 		if c.Expression.Present() {
 			walk(&c.Expression)
-			if off, dup := duplicateRandomAggregate(c.Expression, &random); dup {
+			if off, dup := r.duplicateRandomAggregate(c.Expression, &random); dup {
 				panic(stop{&NotSupportedError{What: "duplicate aggregate with randomblob", Offset: off}})
 			}
 		}
@@ -2125,7 +2117,7 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 	for i := range s.Having {
 		walk(&s.Having[i])
 		e := s.Having[i]
-		if off, dup := duplicateRandomAggregate(e, &random); dup {
+		if off, dup := r.duplicateRandomAggregate(e, &random); dup {
 			panic(stop{&NotSupportedError{What: "duplicate aggregate with randomblob", Offset: off}})
 		}
 	}
@@ -4692,14 +4684,15 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 }
 
 // testsLiteral reports whether e tests a literal for NULL. SQLite's parser reads one that is false as 0, and
-// drops the conditions that AND joins with it, so that no name in them is looked up.
+// drops the conditions that AND joins with it, so that no name in them is looked up. CURRENT_TIMESTAMP and the like
+// are calls to it.
 func testsLiteral(e *ast.Is) bool {
 	tested := e.X
 	if u, ok := tested.(*ast.Unary); ok && u.Op.Kind == token.Minus {
 		tested = u.X
 	}
-	_, ok := tested.(*ast.Literal)
-	return ok && isNull(e.Y) && !e.Distinct.Present()
+	l, ok := tested.(*ast.Literal)
+	return ok && l.Value.Kind != token.CTimeKw && isNull(e.Y) && !e.Distinct.Present()
 }
 
 // isAggregateName reports whether name, in ASCII lower case, is an aggregate function of SQLite,
@@ -5263,7 +5256,7 @@ func (r *recognizer) selectList(core *ast.SimpleSelect, exists bool) ([]Name, []
 			if firstForbidden != "" {
 				panic(stop{&NotSupportedError{What: firstForbidden, Offset: aggPos}})
 			}
-			dupPos, hasDup := duplicateRandomAggregate(res.Value.Expression, &randomAggs)
+			dupPos, hasDup := r.duplicateRandomAggregate(res.Value.Expression, &randomAggs)
 			if forbidden != "" {
 				at := colPos
 				if !hasAgg {
@@ -5370,13 +5363,13 @@ func firstAggregateOffset(e Expression) (int, bool) {
 
 // duplicateRandomAggregate records every outermost aggregate in e whose argument calls randomblob
 // in seen, returning the byte offset of the first one that matches an earlier entry and true.
-func duplicateRandomAggregate(e Expression, seen *[]Expression) (int, bool) {
+func (r *recognizer) duplicateRandomAggregate(e Expression, seen *[]Expression) (int, bool) {
 	if e.Kind == ExprAggregate {
 		if !e.Random() {
 			return 0, false
 		}
 		for _, prev := range *seen {
-			if prev.Equal(writtenAs(e, prev)) {
+			if prev.Equal(r.writtenAs(e, prev)) {
 				return e.Span.Start, true
 			}
 		}
@@ -5384,7 +5377,7 @@ func duplicateRandomAggregate(e Expression, seen *[]Expression) (int, bool) {
 		return 0, false
 	}
 	for _, o := range e.Operands {
-		if off, ok := duplicateRandomAggregate(o, seen); ok {
+		if off, ok := r.duplicateRandomAggregate(o, seen); ok {
 			return off, true
 		}
 	}

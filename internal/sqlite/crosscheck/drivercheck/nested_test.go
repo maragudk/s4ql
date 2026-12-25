@@ -49,8 +49,11 @@ func (p *pair) nestedOutcome(src string, c call, s stmt.Statement, runs [][]any,
 			if failure := p.unorderedOutcome(src, c, boundArgs(runs[i]), runs[i], r, o, "nested: select compared with SQLite"); failure != "" {
 				return wrong("%v", failure)
 			}
-			if sel.OrderBy != nil && c != callQueryRow && r.affected == "" {
+			if sel.OrderBy != nil && r.affected == "" {
 				rows, err := p.joinQuery(o)(firstStatement(src), boundArgs(runs[i]))
+				if c == callQueryRow {
+					rows = rows[:min(1, len(rows))]
+				}
 				if err != nil || !slices.Equal(joinTexts(tb, r.rows), rows) {
 					return wrong("SQLite gives the rows %q in order (%v)", rows, err)
 				}

@@ -22,7 +22,7 @@ func judgeNested(c stmttest.Call, got, want answer, changes int64, event map[str
 	s, _ := stmt.Check(c.Src)
 	sel, isSelect := s.(*stmt.Select)
 	rows := int64(len(got.rows))
-	if !isSelect {
+	if !isSelect && (isChange(s) || isUpsert(s)) {
 		rows = changes
 	}
 	switch {
@@ -44,7 +44,7 @@ func judgeNested(c stmttest.Call, got, want answer, changes int64, event map[str
 		if want.err != "" {
 			outcome, rows = "sqlite_error", 0
 		}
-		if event[engine.AttrOutcome] != outcome || c.Query && event[engine.AttrRows] != fmt.Sprint(rows) {
+		if event[engine.AttrOutcome] != outcome || event[engine.AttrRows] != fmt.Sprint(rows) {
 			return fail("the event has the outcome %q and %q rows, for one that ends with %q and %v rows", event[engine.AttrOutcome], event[engine.AttrRows], outcome, rows)
 		}
 	}
@@ -61,8 +61,6 @@ func judgeNested(c stmttest.Call, got, want answer, changes int64, event map[str
 func (p *pair) checkNested(c stmttest.Call) string {
 	t := p.t
 	t.Helper()
-	s, _ := stmt.Check(c.Src)
-	_, isSelect := s.(*stmt.Select)
 	instances := []*instance{p.i, p.other}
 	if p.walking {
 		// The other instance runs the whole text, after the instance has run its statements.
@@ -71,7 +69,7 @@ func (p *pair) checkNested(c stmttest.Call) string {
 	var want answer
 	for n, i := range instances {
 		if n == 1 {
-			i.e.SetPath(engine.Path{Full: isSelect})
+			i.e.SetPath(engine.Path{Full: true})
 		}
 		if i.events != nil {
 			i.events.keep(true)
@@ -100,6 +98,9 @@ func (p *pair) checkNested(c stmttest.Call) string {
 		if c.Refusal != "" && !strings.Contains(want.err, "no such table: ") {
 			if failure := judgeAdvice(c, got, func(kind string) { count("nested: " + kind) }); failure != "" {
 				return fmt.Sprintf("%q: %v", c.Src, failure)
+			}
+			if event != nil && event[engine.AttrOutcome] != "not_supported" {
+				return fmt.Sprintf("%q: the event of a refusal has the outcome %q", c.Src, event[engine.AttrOutcome])
 			}
 			if m := syntaxOfNotSupported(t, p.empty, c.Src); m != "" {
 				return fmt.Sprintf("%q: the engine does not support it, and SQLite gives %v", c.Src, m)

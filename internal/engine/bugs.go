@@ -710,6 +710,8 @@ type nestedBugs struct {
 	// nestedOrderDropped drops the ORDER BY of a DISTINCT in a subquery of IN also where it names a column
 	// outside its list.
 	nestedOrderDropped bool
+	// nestedAscending takes the DESC of an ORDER BY of a DISTINCT without LIMIT for ASC.
+	nestedAscending bool
 }
 
 // uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing

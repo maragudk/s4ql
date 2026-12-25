@@ -552,6 +552,7 @@ var plantable = map[string]func(b *bugs){
 	"nestedKeysMerged":      func(b *bugs) { b.nestedKeysMerged = true },
 	"nestedSpellings":       func(b *bugs) { b.nestedSpellings = true },
 	"nestedOrderDropped":    func(b *bugs) { b.nestedOrderDropped = true },
+	"nestedAscending":       func(b *bugs) { b.nestedAscending = true },
 	"foreignInsertBlind":    func(b *bugs) { b.foreignInsertBlind = true },
 	"foreignChildBlind":     func(b *bugs) { b.foreignChildBlind = true },
 	"foreignParentBlind":    func(b *bugs) { b.foreignParentBlind = true },

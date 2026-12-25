@@ -272,6 +272,8 @@ type resultList struct {
 	// aggregateAliasMisused reports whether an alias of an aggregate stands in WHERE, in ON, or inside a
 	// term of GROUP BY.
 	aggregateAliasMisused bool
+	// replaced is the first parameter that stands for a column, as [resolver.columns] says, or 0.
+	replaced int
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
@@ -372,7 +374,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	of := columnPositions(t)
 	columns := tableColumns(t)
 	values := b.subs.values(outer)
-	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, bugs: b.how.bugs}
+	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, replaced: b.columns, bugs: b.how.bugs}
 	lookupColumn := func(name stmt.Name, _ bool) error {
 		_, ok := b.subs.lookup(of, outer, name)
 		if !ok {

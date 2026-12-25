@@ -47,8 +47,8 @@ type distinct struct {
 	// resolved holds the expression of each item that has one, with the positions of its columns in place of
 	// their names, so that `a + 1` and `p.a + 1` are one key.
 	resolved map[int]stmt.Expression
-	// spelled is the planted bug nestedSpellings.
-	spelled bool
+	// spelled is the planted bug nestedSpellings, and ascending nestedAscending.
+	spelled, ascending bool
 	// starts are the indexes in items of the first item of each result column.
 	starts []int
 	// labels name the items of the select list that are expressions in an ORDER BY, and texts are what
@@ -89,7 +89,7 @@ type distinctKey struct {
 // known. A value without a column is the same in every row, so it is no key.
 func newDistinct(offset int, from *Scan, s *scan, list *resultList, planted bugs) *distinct {
 	t := s.table
-	d := &distinct{offset: offset, table: t, items: list.items, starts: list.starts, resolved: map[int]stmt.Expression{}, labels: map[int]string{}, texts: map[int]string{}, aliases: map[string]int{}, starred: len(list.items), from: from.Table.Value, spelled: planted.nestedSpellings}
+	d := &distinct{offset: offset, table: t, items: list.items, starts: list.starts, resolved: map[int]stmt.Expression{}, labels: map[int]string{}, texts: map[int]string{}, aliases: map[string]int{}, starred: len(list.items), from: from.Table.Value, spelled: planted.nestedSpellings, ascending: planted.nestedAscending}
 	if from.Alias != (stmt.Name{}) {
 		d.from = from.Alias.Value
 	}
@@ -268,7 +268,7 @@ func (d *distinct) order(o *Order, columns []core.KeyColumn, keys []sortKey) err
 			continue
 		}
 		key := d.keys[at]
-		key.descending = k.descending
+		key.descending = k.descending && !(d.ascending && !d.limited)
 		d.keys = slices.Insert(slices.Delete(d.keys, at, at+1), d.explicit, key)
 		d.explicit++
 	}

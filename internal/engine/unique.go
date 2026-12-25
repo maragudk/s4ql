@@ -154,7 +154,11 @@ func (u *update) collision(ctx context.Context, row []*s4qlpb.Value, err error) 
 		set := slices.DeleteFunc(slices.Clone(s.columns), func(position int) bool { return !slices.Contains(u.positions, position) })
 		integers := slices.ContainsFunc(set, func(position int) bool { return row[position].HasInteger() })
 		c := &updateCollision{failed: failed, holder: valuesAt(holder, u.key), integers: integers}
-		keyed, keyErr := setsForeignKey(ctx, u.w, u.table, set)
+		// Another unique column that the update sets can collide too, once this one does not.
+		unique := slices.DeleteFunc(slices.Clone(u.positions), func(position int) bool {
+			return !slices.ContainsFunc(u.unique, func(s uniqueSet) bool { return slices.Contains(s.columns, position) })
+		})
+		keyed, keyErr := setsForeignKey(ctx, u.w, u.table, unique)
 		if keyErr != nil {
 			return keyErr
 		}
@@ -168,10 +172,15 @@ func (u *update) collision(ctx context.Context, row []*s4qlpb.Value, err error) 
 
 // keyedAdvice says what to write in place of an update whose own order of rows made it fail, where a foreign
 // key has the columns: an upsert, whose rows come in the order of its text, and which gives them all their
-// values in one statement. It finds a row by its primary key, so it cannot change that.
+// values in one statement. It finds a row by a key that the update does not set and that is never NULL.
 func (u *update) keyedAdvice() string {
-	if slices.ContainsFunc(u.key, func(position int) bool { return slices.Contains(u.positions, position) }) {
-		return "no rewrite as one statement is known for an UPDATE of the primary key"
+	target := slices.IndexFunc(u.unique, func(s uniqueSet) bool {
+		return !slices.ContainsFunc(s.columns, func(position int) bool {
+			return slices.Contains(u.positions, position) || !slices.Contains(u.key, position) && u.table.GetColumns()[position].GetNullable()
+		})
+	})
+	if target < 0 {
+		return "no rewrite as one statement is known, as the table has no other primary key or unique NOT NULL column by which an INSERT with ON CONFLICT finds the row"
 	}
 	names := func(positions []int) string {
 		var list []string
@@ -185,7 +194,7 @@ func (u *update) keyedAdvice() string {
 		name := identifier(u.table.GetColumns()[position].GetName())
 		set = append(set, name+" = excluded."+name)
 	}
-	return fmt.Sprintf("write INSERT with every column of each row and its new values, ON CONFLICT (%v) DO UPDATE SET %v, and put a row that gives values up before the one that takes them; where rows exchange values, no rewrite as one statement is known", names(u.key), strings.Join(set, ", "))
+	return fmt.Sprintf("write INSERT with every column of each row and its new values, ON CONFLICT (%v) DO UPDATE SET %v, and put a row that gives values up before the one that takes them; where rows exchange values, put one of them before the others too, with values that no row has", names(u.unique[target].columns), strings.Join(set, ", "))
 }
 
 // setsUnique reports whether the update sets a column of a set of unique columns, so that whether it

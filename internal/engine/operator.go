@@ -3289,7 +3289,7 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 					// randomblob, no aggregate; parameters and lower/hex/strftime of constants
 					// count as constant) is treated by SQLite as a comparison with a unary +,
 					// which ends the walk on a pending error before visiting the element.
-					if len(c.List) == 1 && !arithmetic.Expression.PerRow() && !arithmetic.Expression.HasAggregate() && n.pending != nil {
+					if len(c.List) == 1 && n.constant(arithmetic.Expression) && n.pending != nil {
 						return nil, n.pending
 					}
 					if err := n.resolve(arithmetic.Expression); err != nil {

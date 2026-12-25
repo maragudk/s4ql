@@ -162,7 +162,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 				}
 			}
 		}
-		names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
+		names := resolver{allowAgg: true, columns: b.columns, lookup: func(n stmt.Name, allowAgg bool) error {
 			if _, ok := of[n.Fold()]; ok {
 				return nil
 			}

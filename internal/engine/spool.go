@@ -259,12 +259,12 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 			if c.Result > 0 {
 				n = r.results[c.Result-1].Column
 			}
-			pos, ok := of[n.Fold()]
+			pos, ok := subs.lookup(of, outer, n)
 			if !ok {
-				if _, found := subs.lookupOuter(outer, n); found {
-					continue
-				}
 				return nil, missingScopedColumn(of, outer, n)
+			}
+			if pos < 0 {
+				continue
 			}
 			columns = append(columns, core.KeyColumn{Position: pos, Descending: c.Descending})
 			k.position = pos
@@ -289,7 +289,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 // orderNames gives SQLite's error for the first name of the expression e of ORDER BY that is neither a
 // column of the table whose columns are of, nor an alias, nor a column of outer.
 func (r *resultList) orderNames(of map[string]int, outer *s4qlpb.CreateTable, subs *subqueries, e stmt.Expression) error {
-	names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
+	names := resolver{allowAgg: true, columns: r.replaced, lookup: func(n stmt.Name, allowAgg bool) error {
 		if _, ok := of[n.Fold()]; ok {
 			return nil
 		}
