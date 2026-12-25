@@ -399,7 +399,7 @@ func (p *ValuesPlan) quirks(r InsertRow) ([]Failure, error) {
 	var found []Failure
 	for _, site := range sites {
 		for _, n := range Operators(site.Root) {
-			for _, kind := range EvaluationKinds {
+			for _, kind := range KindsOf(n) {
 				if !n.PerRow() {
 					continue
 				}
@@ -479,8 +479,11 @@ func (p *ValuesPlan) Judge(got ValuesAnswer) string {
 			return fmt.Sprintf("the insert gives %q, and by the rules a default fails with %q", got.Err, p.DefaultMessage)
 		}
 	case len(p.Failures) > 0:
-		if !evaluation || !slices.ContainsFunc(p.Failures, func(f Failure) bool {
-			return evaluated.Kind == f.Kind && evaluated.Op.String() == f.Op.String() && evaluated.Span.Start == f.Offset
+		if !slices.ContainsFunc(p.Failures, func(f Failure) bool {
+			if own := f.Own(); own != "" {
+				return got.Err == own
+			}
+			return evaluation && evaluated.Kind == f.Kind && evaluated.Op.String() == f.Op.String() && evaluated.Span.Start == f.Offset
 		}) {
 			return fmt.Sprintf("the insert gives %q, and by the rules an expression fails with one of %v", got.Err, p.Failures)
 		}

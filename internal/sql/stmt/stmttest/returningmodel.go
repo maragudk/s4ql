@@ -73,6 +73,7 @@ func ReturningOf(s stmt.Statement) stmt.Returning {
 // of their rows; no expression is so deep that its text, which repeats an operand for each test of its
 // operator, is too long; and nothing without a column that can fail is where s4ql and SQLite compute it at
 // different times: in DO UPDATE, in an OR of WHERE, inside an expression with a column of SET or of WHERE;
+// nothing reads JSON;
 // and in an IN of the RETURNING whose list has a computed element: SQLite can compute the list before what is
 // left of it, and stops at an equal element.
 func HoldsReturning(s stmt.Statement) bool {
@@ -128,7 +129,7 @@ func HoldsReturning(s stmt.Statement) bool {
 		}
 	}
 	return !slices.ContainsFunc(subs, func(q stmt.Select) bool { return holdsSubquery(q) != nil }) &&
-		!slices.ContainsFunc(all, func(t stmt.Term) bool { return leaves(t.Expression) > 200 })
+		!slices.ContainsFunc(all, func(t stmt.Term) bool { return leaves(t.Expression) > 200 || hasJSON(t.Expression) })
 }
 
 // ReturningDraws is how often the statement s of [ReturningExprs], which succeeds and returns the rows,

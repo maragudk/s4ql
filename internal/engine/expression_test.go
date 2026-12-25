@@ -342,6 +342,16 @@ func (p *pair) rows(src string, args []any) bool {
 	return len(a.rows) > 0
 }
 
+// finds is the [stmttest.Finds] of SQLite.
+func (p *pair) finds(src string, args []any) (found, malformed bool) {
+	p.t.Helper()
+	a := p.o.run(p.t, src, args...)
+	if malformed = a.err == "1/1: malformed JSON"; a.err != "" && !malformed {
+		p.t.Fatalf("%q: SQLite gives %v", src, a.err)
+	}
+	return len(a.rows) > 0, malformed
+}
+
 // quirkRows of the operator n of the site of the statement s, with the arguments args, of the kind:
 // whether SQLite shows the quirk of n, as [stmttest.QuirkQuery] says, for a row that the conditions
 // of [stmttest.SiteGuard] hold for, and, if access.must and the site is of a WHERE, that the access
@@ -751,7 +761,7 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 	case got.err == tooBig && f != nil && f.Kind == expr.ErrTooLong:
 		p.count(writeOrderTooLong)
 		p.count(writeOrderCame)
-	case got.eval == nil && f != nil && f.Kind == expr.ErrAbsolute && gave(got, f):
+	case got.eval == nil && f != nil && f.Own() != "" && gave(got, f):
 		p.count(writeOrderCame)
 	case got.err == tooBig && walked.LongRecord:
 		p.count(writeOrderLongRecord)
@@ -915,7 +925,7 @@ func (p *pair) changedBefore(u *stmt.Update, args []any, ee *expr.Error) bool {
 			if n.Span.Start == ee.Span.Start && n.Kind.String() == ee.Op.String() {
 				inSet = true
 			}
-			for _, kind := range stmttest.EvaluationKinds {
+			for _, kind := range stmttest.KindsOf(n) {
 				quirk, bound := stmttest.Quirk(n, kind, args)
 				reached, reachedArgs := stmttest.ComputedWhere(site.Root, n, args)
 				quirk, bound = quirk+reached, append(bound, reachedArgs...)
@@ -965,7 +975,7 @@ func (p *pair) due(s stmt.Statement, args []any, everyRow bool) string {
 			continue
 		}
 		for _, n := range stmttest.Operators(site.Root) {
-			for _, kind := range stmttest.EvaluationKinds {
+			for _, kind := range stmttest.KindsOf(n) {
 				if p.quirkRows(s, site, n, kind, args, access) {
 					return fmt.Sprintf("SQLite shows the quirk of %v of %v at offset %v for a row that the rule evaluates", kind, n.Kind, n.Span.Start)
 				}
@@ -1628,7 +1638,7 @@ func (p *pair) reachOfArithmetic(c stmttest.Call, s stmt.Statement, got answer) 
 					continue
 				}
 				if slices.ContainsFunc(stmttest.Operators(site.Root), func(n stmt.Expression) bool {
-					return slices.ContainsFunc(stmttest.EvaluationKinds, func(kind error) bool { return p.quirkRows(s, site, n, kind, args, access) })
+					return slices.ContainsFunc(stmttest.KindsOf(n), func(kind error) bool { return p.quirkRows(s, site, n, kind, args, access) })
 				}) {
 					p.count("arithmetic: select with LIMIT that gave rows where a row that it did not read fails")
 					break
@@ -2183,7 +2193,8 @@ func TestEngine_arithmetic(t *testing.T) {
 		// literal, as the shell shows it.
 		is.Equal(t, "", i.exec("create table u (x int primary key, y int) strict, without rowid").err)
 		for src, offset := range map[string]int{"select k from t where a + 1 = (select * from u)": 22, "select k from t where (a + 1) * 2 = (select * from u)": 23,
-			"select k from t where -a = (select * from u)": 23, "select k from t where -1.5 * a = (select * from u)": 23} {
+			"select k from t where -a = (select * from u)": 23, "select k from t where -1.5 * a = (select * from u)": 23,
+			"select k from t where cast(s ->> '$.a' as text) = (select * from u)": 29, "select k from t where (s -> '$.a') || 'x' = (select * from u)": 25} {
 			got := i.queryValues(src, nil)
 			is.Equal(t, "1/1: row value misused", got.err, src)
 			is.Equal(t, offset, got.offset, src)
