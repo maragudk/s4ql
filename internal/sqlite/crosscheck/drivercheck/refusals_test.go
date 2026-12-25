@@ -125,5 +125,5 @@ func (p *pair) answer(o runner, src string, args []any) ([]string, string) {
 	if err != nil {
 		return nil, err.Error()
 	}
-	return append(rows, "names: "+strings.Join(names, ", ")), ""
+	return append(rows, fmt.Sprintf("names: %q", names)), ""
 }

@@ -14,6 +14,9 @@ import (
 func (r *respeller) query(q *ast.Select) spelled {
 	core, ok := q.First.(*ast.SimpleSelect)
 	if !ok || len(q.Compounds) > 0 {
+		before := r.arms
+		defer func() { r.arms = before }()
+		r.arms = map[string]bool{}
 		return r.copied(q, nil)
 	}
 	return r.copied(q, map[ast.Node]spelled{core: r.selectAlone(core)})
@@ -102,15 +105,25 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 		c.where = r.where(s.Where, moved)
 	}
 	if s.From == nil && s.Where != nil && !slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() }) {
-		ast.Walk(s.Where.X, func(n ast.Node) bool {
-			if ref, ok := n.(*ast.ColumnRef); ok && !isTrueOrFalse(ref) {
-				// It can only be an alias, which the name of the column of the subquery could hide.
-				r.fail()
-			}
-			_, inner := n.(*ast.Select)
-			return !inner
-		})
+		if slices.ContainsFunc(columnRefs(s), func(ref *ast.ColumnRef) bool {
+			return nameKey(ref.Column) == "x" || ref.Table.Present() && nameKey(ref.Table) == "one"
+		}) {
+			// The name of the column of the subquery, or its own, would hide one of a query around it, or an alias.
+			r.fail()
+		}
 		c.from = spelled{sql: r.word("from") + " (" + r.word("select") + " 1 " + r.word("as") + " x) " + r.word("as") + " one"}
+	}
+	if arm {
+		for key := range r.aliases {
+			if _, found := r.arms[key]; !found {
+				r.arms[key] = false
+			}
+		}
+		for key := range r.merged {
+			if _, found := r.arms[key]; !found {
+				r.arms[key] = true
+			}
+		}
 	}
 	if s.GroupBy != nil {
 		c.group = r.node(s.GroupBy)
@@ -162,6 +175,7 @@ func (r *respeller) ordering(x ast.Expr, arm bool) spelled {
 	if turnsPosition(x, value.sql) {
 		return r.fail()
 	}
+	column := r.value(uncollated(x), false, false).sql
 	for inner := withoutCollate(x); inner != x; inner = withoutCollate(x) {
 		if _, ok := x.(*ast.Unary); ok {
 			break
@@ -173,6 +187,10 @@ func (r *respeller) ordering(x ast.Expr, arm bool) spelled {
 	if arm && !name && !isPosition(value.sql) {
 		return r.fail()
 	}
+	if name && arm && r.arms[nameKey(ref.Column)] {
+		// The arm has the name of a table before its column, so SQLite looks for the bare name in the next arm.
+		return r.fail()
+	}
 	if name && (arm || r.aliases[nameKey(ref.Column)] != nil) {
 		if name := r.name(ref.Column); value.atom {
 			value.sql = name
@@ -181,7 +199,7 @@ func (r *respeller) ordering(x ast.Expr, arm bool) spelled {
 		}
 		return value
 	}
-	if alias := r.aliases[asciiLower(strings.Trim(value.sql, `"`))]; alias != nil && r.value(alias, false, false).sql != value.sql {
+	if alias := r.aliases[asciiLower(strings.Trim(column, `"`))]; alias != nil && r.value(alias, false, false).sql != column {
 		return r.fail()
 	}
 	return value
@@ -545,8 +563,12 @@ func (r *respeller) most(l *ast.Limit) spelled {
 	if l.Sep.Kind == token.Comma {
 		n = l.Y
 	}
-	if u, ok := n.(*ast.Unary); ok && u.Op.Kind == token.Minus && constant(n) && strings.Trim(r.value(u.X, false, false).sql, "0") != "" {
-		return spelled{}
+	if u, ok := n.(*ast.Unary); ok && u.Op.Kind == token.Minus {
+		if l, ok := u.X.(*ast.Literal); ok && (l.Value.Kind == token.Integer || l.Value.Kind == token.QNumber) {
+			if n, err := strconv.ParseUint(literalText(l.Value), 10, 64); err == nil && n > 0 {
+				return spelled{}
+			}
+		}
 	}
 	return r.node(n)
 }
@@ -558,7 +580,7 @@ func (p *paged) free(word string) string {
 		if word == "place" && i == 1 {
 			name = word
 		}
-		if !slices.Contains(p.keys, name) {
+		if !slices.Contains(p.keys, name) && !slices.Contains(p.written, name) {
 			p.keys = append(p.keys, name)
 			return name
 		}
@@ -588,7 +610,7 @@ func (p *paged) term(t *ast.OrderingTerm) (string, spelled, bool) {
 	r, x := p.r, withoutParentheses(t.X)
 	at := -1
 	c := collation(x)
-	if isConstant(x) && !positionInDisguise(x) {
+	if bare := uncollated(x); isConstant(bare) && (c != "" || !positionInDisguise(bare)) {
 		return "", spelled{}, false
 	}
 	if positionInDisguise(x) {
@@ -645,16 +667,22 @@ func (p *paged) term(t *ast.OrderingTerm) (string, spelled, bool) {
 
 // gathers reports whether the select core gives one row for all that it reads, by any aggregate of SQLite.
 func gathers(core *ast.SimpleSelect) bool {
-	found := oneRow(core)
+	if core.GroupBy != nil {
+		return false
+	}
+	found := false
 	for _, c := range core.Columns {
 		ast.Walk(c, func(n ast.Node) bool {
 			if f, ok := n.(*ast.FuncCall); ok && f.Over == nil {
-				switch asciiLower(dequote(f.Name)) {
+				switch name := nameKey(f.Name); name {
+				default:
+					found = found || isAggregateName(name, len(f.Args))
 				case "json_group_array", "json_group_object", "jsonb_group_array", "jsonb_group_object", "median", "percentile", "percentile_cont", "percentile_disc":
 					found = true
 				}
 			}
-			return !found
+			_, inner := n.(*ast.SimpleSelect)
+			return !found && !inner
 		})
 	}
 	return found
@@ -680,33 +708,35 @@ func (r *respeller) existsIn(e *ast.Exists, want bool) (formula, bool) {
 		ref, ok := e.(*ast.ColumnRef)
 		return ok && ref.Table.Present() && !ref.Schema.Present() && nameKey(ref.Table) == key
 	}
-	var around, own ast.Expr
+	var other, own ast.Expr
 	var rest []formula
-	target, merged := r.target, r.merged
-	defer func() { r.target, r.merged = target, merged }()
+	target, merged, around := r.target, r.merged, r.around
+	defer func() { r.target, r.merged, r.around = target, merged, around }()
 	for _, c := range conjuncts(core.Where.X) {
 		if b, ok := c.(*ast.Binary); ok && b.Op.Kind == token.EQ && own == nil {
 			switch {
 			case inside(b.X) && outside(b.Y):
-				own, around = b.X, b.Y
+				own, other = b.X, b.Y
 				continue
 			case inside(b.Y) && outside(b.X):
-				own, around = b.Y, b.X
+				own, other = b.Y, b.X
 				continue
 			}
 		}
 		if slices.ContainsFunc(columnRefs(c), func(ref *ast.ColumnRef) bool { return outside(ref) }) {
 			return formula{}, false
 		}
-		r.target, r.merged = key, nil
+		r.enter()
+		r.target = key
 		rest = append(rest, r.condition(c, true))
-		r.target, r.merged = target, merged
+		r.target, r.merged, r.around = target, merged, around
 	}
 	if own == nil {
 		return formula{}, false
 	}
-	x := r.value(around, false, false)
-	r.target, r.merged = key, nil
+	x := r.value(other, false, false)
+	r.enter()
+	r.target = key
 	y := r.value(own, false, false)
 	if !want && r.bug != RewriteNotInNull {
 		rest = append([]formula{leaf(true, y, " ", r.word("is not null"))}, rest...)

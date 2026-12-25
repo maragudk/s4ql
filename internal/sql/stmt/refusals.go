@@ -63,8 +63,8 @@ const (
 	shorter        = "make it smaller, or run it as several statements in one transaction"
 )
 
-// Refusals holds each form that s4ql refuses, with what to write instead. A message of a name
-// that is not here must have advice of its own.
+// Refusals holds each form that s4ql refuses, with what to write instead. A form without
+// Advice has it in each of its messages.
 var Refusals = []Refusal{
 	// Statements.
 	{Name: "BEGIN", Clause: ClauseStatements, Advice: useTransaction, Example: "begin immediate"},
@@ -170,7 +170,7 @@ var Refusals = []Refusal{
 	{Name: "REPLACE with ON CONFLICT", Clause: ClauseWrites},
 	{Name: "INSERT with SELECT", Clause: ClauseWrites, Example: "insert into tags (id, post_id, tag) select id + 100, id, title from posts where views > 5", Write: []string{"select id + 100 as n, id, title from posts where views > 5", "insert into tags (id, post_id, tag) values (101, 1, 'One'), (103, 3, 'Three')"}},
 	{Name: "DEFAULT VALUES", Clause: ClauseWrites, Example: "insert into tags default values"},
-	{Name: "UPDATE OR", Clause: ClauseWrites, Advice: "leave out OR ABORT, which an UPDATE does anyway; " + noneKnown + "read the rows with a SELECT and update each by its primary key, in one transaction: leave out the ones that would break a key for OR IGNORE, first delete the rows in their way for OR REPLACE, stop at the first that fails for OR FAIL, and roll back then for OR ROLLBACK", Example: "update or ignore tags set post_id = 5 where id = 1", Write: []string{"select id from tags where id = 1", "update tags set post_id = 5 where id = 1"}},
+	{Name: "UPDATE OR", Clause: ClauseWrites, Advice: "leave out OR ABORT, which an UPDATE does anyway; " + noneKnown + "read the rows with a SELECT and update each by its primary key, in one transaction: leave out the ones that would break a key or a NOT NULL for OR IGNORE, first delete the rows in their way for OR REPLACE, and write the default for a NULL that a column does not take, stop at the first that fails for OR FAIL, and roll back then for OR ROLLBACK", Example: "update or ignore tags set post_id = 5 where id = 1", Write: []string{"select id from tags where id = 1", "update tags set post_id = 5 where id = 1"}},
 	{Name: "FROM clause", Clause: ClauseWrites, Advice: noneKnown + "read the keys and the values with a SELECT that joins the tables, and update each row by its primary key, in one transaction, or test the key with IN of a subquery", Example: "update posts set views = 0 from users where users.id = posts.user_id and users.active = 1", Write: []string{"update posts set views = 0 where user_id in (select id from users where active = 1)"}},
 	{Name: "WITH clause", Clause: ClauseWrites, Example: "with x as (select id from users where active = 0) delete from posts where user_id in (select id from x)", Write: []string{"delete from posts where user_id in (select id from users where active = 0)"}},
 	{Name: "SET of a list of columns", Clause: ClauseWrites, Advice: "write a = 1, b = 2 for (a, b) = (1, 2)", Example: "update posts set (views, title) = (1, 'x') where id = 1"},
@@ -343,7 +343,7 @@ var Refusals = []Refusal{
 	{Name: "value in ORDER BY", Clause: ClauseOrder},
 	{Name: "ORDER BY without FROM", Clause: ClauseOrder, Advice: "leave it out; there is one row", Example: "select 1 as n order by n"},
 	{Name: "ORDER BY without LIMIT in …", Clause: ClauseOrder},
-	{Name: "ORDER BY clause", Clause: ClauseGroup, Advice: "leave it out of a call; the order changes no aggregate that s4ql has, but for the last digits of a sum or avg of reals", Example: "select max(views order by id) as n from posts", Write: []string{"select max(views) as n from posts"}},
+	{Name: "ORDER BY clause", Clause: ClauseGroup, Advice: "leave it out of a call; the order changes no value that an aggregate of s4ql gives, but for the last digits of a sum or avg of reals, and whether a sum on its way overflows", Example: "select max(views order by id) as n from posts", Write: []string{"select max(views) as n from posts"}},
 	{Name: "ORDER BY record over the length limit …", Clause: ClauseLimits, Advice: "leave a long column out of the ORDER BY and the select list, and read it by the primary key"},
 	{Name: "ORDER BY …", Clause: ClauseOrder, Example: "select distinct name from users order by created"},
 	{Name: "ordering term", Clause: ClauseOrder, Advice: "order by a column of the select list"},

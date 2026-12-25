@@ -277,7 +277,7 @@ delete from posts where rating is null and views < (select max(views) from posts
   `insert into tags (id, post_id, tag) select id + 100, id, title from posts where views > 5` → `select id + 100 as n, id, title from posts where views > 5` and `insert into tags (id, post_id, tag) values (101, 1, 'One'), (103, 3, 'Three')`
 - **DEFAULT VALUES**: depends on the statement; here, name one column and give its default in VALUES, and leave the others out.
   `insert into tags default values`
-- **UPDATE OR**: leave out OR ABORT, which an UPDATE does anyway; no rewrite as one statement is known to give these rows; read the rows with a SELECT and update each by its primary key, in one transaction: leave out the ones that would break a key for OR IGNORE, first delete the rows in their way for OR REPLACE, stop at the first that fails for OR FAIL, and roll back then for OR ROLLBACK.
+- **UPDATE OR**: leave out OR ABORT, which an UPDATE does anyway; no rewrite as one statement is known to give these rows; read the rows with a SELECT and update each by its primary key, in one transaction: leave out the ones that would break a key or a NOT NULL for OR IGNORE, first delete the rows in their way for OR REPLACE, and write the default for a NULL that a column does not take, stop at the first that fails for OR FAIL, and roll back then for OR ROLLBACK.
   `update or ignore tags set post_id = 5 where id = 1` → `select id from tags where id = 1` and `update tags set post_id = 5 where id = 1`
 - **FROM clause**: no rewrite as one statement is known to give these rows; read the keys and the values with a SELECT that joins the tables, and update each row by its primary key, in one transaction, or test the key with IN of a subquery.
   `update posts set views = 0 from users where users.id = posts.user_id and users.active = 1` → `update posts set views = 0 where user_id in (select id from users where active = 1)`
@@ -613,7 +613,7 @@ select u.id, u.name, count(p.id) as posts from users as u left join posts as p o
   `select count() as n from users` → `select count(*) as n from users`
 - **value in GROUP BY**: depends on the statement; here, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(\*) > 0 to HAVING.
   `select count(*) as n from users group by 'x'`
-- **ORDER BY clause**: leave it out of a call; the order changes no aggregate that s4ql has, but for the last digits of a sum or avg of reals.
+- **ORDER BY clause**: leave it out of a call; the order changes no value that an aggregate of s4ql gives, but for the last digits of a sum or avg of reals, and whether a sum on its way overflows.
   `select max(views order by id) as n from posts` → `select max(views) as n from posts`
 - **DISTINCT in …**, **ALL in a call**: the message says what to write.
 - **duplicate aggregate with randomblob**: write the aggregate once, and read its value twice in the application.

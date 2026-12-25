@@ -2,6 +2,7 @@ package stmt
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,7 +45,7 @@ func isLogic(e ast.Expr) bool {
 
 // likeCall reports whether c is a call of like, which is the operator LIKE.
 func likeCall(c *ast.FuncCall) bool {
-	return asciiLower(dequote(c.Name)) == "like" && (len(c.Args) == 2 || len(c.Args) == 3) && c.Over == nil && c.Filter == nil && !c.Distinct.Present()
+	return nameKey(c.Name) == "like" && (len(c.Args) == 2 || len(c.Args) == 3) && c.Over == nil && c.Filter == nil && !c.Distinct.Present()
 }
 
 // neverNull reports whether the condition e has a value for every row.
@@ -62,7 +63,7 @@ func neverNull(e ast.Expr) bool {
 func (r *respeller) repeated(e ast.Expr) {
 	ast.Walk(e, func(n ast.Node) bool {
 		if c, ok := n.(*ast.FuncCall); ok {
-			if name := asciiLower(dequote(c.Name)); name == "random" || name == "randomblob" {
+			if name := nameKey(c.Name); name == "random" || name == "randomblob" {
 				r.fail()
 			}
 		}
@@ -73,11 +74,24 @@ func (r *respeller) repeated(e ast.Expr) {
 // within gives what spell gives with the select list that it reads as one whose names nothing reads if inner, and
 // else as one whose names something reads.
 func (r *respeller) within(inner bool, spell func() spelled) spelled {
-	before, target, merged := r.inner, r.target, r.merged
-	r.inner, r.target, r.merged = inner, "", nil
+	before, target, merged, around := r.inner, r.target, r.merged, r.around
+	r.enter()
+	r.inner = inner
 	out := spell()
-	r.inner, r.target, r.merged = before, target, merged
+	r.inner, r.target, r.merged, r.around = before, target, merged, around
 	return out
+}
+
+// enter a subquery, which reads the names of the select around it only where its tables have none.
+func (r *respeller) enter() {
+	around := maps.Clone(r.around)
+	for key := range r.merged {
+		if around == nil {
+			around = map[string]bool{}
+		}
+		around[key] = true
+	}
+	r.target, r.merged, r.around = "", nil, around
 }
 
 // value of the expression e. top is that it is a result column, where a condition can stand as a value, and
@@ -86,6 +100,16 @@ func (r *respeller) value(e ast.Expr, top, textual bool) spelled {
 	if r.stops() {
 		return spelled{}
 	}
+	x := r.valueOf(e, top, textual)
+	if len(x.sql) > maxRewrite {
+		// What is around it could double it again.
+		return r.fail()
+	}
+	return x
+}
+
+// valueOf is value without its limits.
+func (r *respeller) valueOf(e ast.Expr, top, textual bool) spelled {
 	if isLogic(e) {
 		return r.logicValue(e, top, textual)
 	}
@@ -159,7 +183,7 @@ func literalText(t ast.Token) string {
 // column e, or 1 or 0 for TRUE or FALSE.
 func (r *respeller) column(e *ast.ColumnRef) spelled {
 	if isTrueOrFalse(e) {
-		r.given(ifNoTrue)
+		r.truth()
 		if isWord(e.Column, "true") {
 			return spelled{sql: "1", atom: true}
 		}
@@ -175,13 +199,24 @@ func (r *respeller) column(e *ast.ColumnRef) spelled {
 		name = r.table(ast.QualifiedName{Schema: e.Schema, Dot: e.Dot1, Name: e.Table}) + "." + name
 	case r.merged[key] != "":
 		name = r.merged[key] + "." + name
+	case r.around[key]:
+		// It is ambiguous without USING, unless a table of the subquery has it.
+		return r.fail()
 	}
 	return spelled{sql: name, atom: true}
 }
 
+// truth notes that TRUE or FALSE is read as a number, and gives up if a column of a select has that name.
+func (r *respeller) truth() {
+	r.given("if no table of it has a column named true or false")
+	if r.truthful {
+		r.fail()
+	}
+}
+
 // call of a function: iif with an OR as a CASE, and any other as it is.
 func (r *respeller) call(c *ast.FuncCall) spelled {
-	name := asciiLower(dequote(c.Name))
+	name := nameKey(c.Name)
 	if (name == "iif" || name == "if") && len(c.Args) >= 2 && c.Over == nil && c.Filter == nil && !c.Distinct.Present() {
 		conditions := map[ast.Node]spelled{}
 		or := false
@@ -295,9 +330,13 @@ func (r *respeller) alternatives(f formula) []spelled {
 	case token.And:
 		all := []spelled{{}}
 		for _, s := range f.sides {
+			side := r.alternatives(s)
+			if r.failed {
+				return all[:1]
+			}
 			var next []spelled
 			for _, a := range all {
-				for _, b := range r.alternatives(s) {
+				for _, b := range side {
 					if a.sql != "" {
 						b = join(a, " ", r.word("and"), " ", b)
 					}
@@ -430,7 +469,7 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 		return r.exists(e, want)
 	case *ast.ColumnRef:
 		if isTrueOrFalse(e) {
-			r.given(ifNoTrue)
+			r.truth()
 			if isWord(e.Column, "true") == want {
 				return leaf(true, "1 = 1")
 			}
@@ -465,14 +504,16 @@ func givesText(e ast.Expr) bool {
 		return e.Op.Kind == token.Plus && givesText(e.X)
 	case *ast.Collate:
 		return givesText(e.X)
+	case *ast.Cast:
+		return castTo(e.Type) == FuncCastText
 	case *ast.Binary:
 		return e.Op.Kind == token.Concat
 	case *ast.Case:
 		return slices.ContainsFunc(e.Whens, func(w *ast.When) bool { return givesText(w.Result) }) || e.ElseX != nil && givesText(e.ElseX)
 	case *ast.FuncCall:
-		switch asciiLower(dequote(e.Name)) {
+		switch nameKey(e.Name) {
 		case "lower", "upper", "trim", "ltrim", "rtrim", "substr", "substring", "replace", "hex", "char", "typeof", "quote", "format", "printf",
-			"date", "time", "datetime", "strftime", "group_concat", "string_agg":
+			"date", "time", "datetime", "strftime", "group_concat", "string_agg", "concat", "concat_ws":
 			return true
 		case "min", "max", "coalesce", "ifnull", "nullif", "iif", "if":
 			return slices.ContainsFunc(e.Args, givesText)
@@ -496,7 +537,7 @@ func (r *respeller) nullTest(x ast.Expr, null bool) spelled {
 	switch x := withoutParentheses(x).(type) {
 	case *ast.ColumnRef, *ast.Variable, *ast.Subquery, *ast.Literal:
 	case *ast.FuncCall:
-		if isAggregateName(asciiLower(dequote(x.Name)), len(x.Args)) {
+		if isAggregateName(nameKey(x.Name), len(x.Args)) {
 			break
 		}
 		return typeTest(value, null)
@@ -579,10 +620,7 @@ func collation(e ast.Expr) string {
 // collated is the value of e with a function that gives equal values, in the same order, for the values that
 // the collation takes as equal. No text of s4ql holds the character NUL, at which lower would end it.
 func (r *respeller) collated(e ast.Expr, collation string) spelled {
-	x := e
-	for inner := withoutCollate(x); inner != x; inner = withoutCollate(x) {
-		x = inner
-	}
+	x := uncollated(e)
 	switch collation {
 	case "", "binary":
 		return r.value(x, false, false)
@@ -592,6 +630,14 @@ func (r *respeller) collated(e ast.Expr, collation string) spelled {
 		return join("rtrim(", r.value(x, false, false), ")")
 	}
 	return r.fail()
+}
+
+// uncollated is e without every COLLATE around it.
+func uncollated(e ast.Expr) ast.Expr {
+	for inner := withoutCollate(e); inner != e; inner = withoutCollate(e) {
+		e = inner
+	}
+	return e
 }
 
 // withoutCollate is what is in e, a COLLATE or parentheses around one, or else e.
@@ -687,7 +733,7 @@ func (r *respeller) is(e *ast.Is, want bool) formula {
 	if isNull(y) {
 		return leaf(true, r.nullTest(x, same))
 	}
-	if ref, ok := withoutParentheses(withoutCollate(withoutParentheses(y))).(*ast.ColumnRef); ok && isTrueOrFalse(ref) {
+	if ref, ok := withoutParentheses(uncollated(y)).(*ast.ColumnRef); ok && isTrueOrFalse(ref) {
 		return r.truthTest(x, isWord(ref.Column, "true"), same)
 	}
 	if constant(x) {
@@ -728,7 +774,7 @@ func constant(e ast.Expr) bool {
 
 // truthTest is x IS TRUE, or IS FALSE if not is, or its opposite if not same.
 func (r *respeller) truthTest(x ast.Expr, is, same bool) formula {
-	r.given(ifNoTrue)
+	r.truth()
 	f := r.condition(x, is == same)
 	f.exact = false
 	if same {

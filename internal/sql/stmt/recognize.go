@@ -2772,7 +2772,7 @@ func notRefusal(x ast.Expr) string {
 		}
 	case *ast.Exists:
 		core, ok := x.Select.First.(*ast.SimpleSelect)
-		one := ok && oneRow(core)
+		one := ok && gathers(core)
 		if ok && (len(x.Select.Compounds) > 0 || limitsToNone(core.Limit) || one && core.Having != nil) {
 			return name + "; " + decideFirst + "write ? = 0" + ifItGives
 		}

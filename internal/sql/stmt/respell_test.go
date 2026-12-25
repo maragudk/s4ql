@@ -95,6 +95,19 @@ func TestCheck_rewrite(t *testing.T) {
 		{"should give no statement for a text as a condition", "select n from t group by n having min(lower(s) || 'x')", ""},
 		{"should read a TRUE with a collation as a test of truth", "select k from t where n is true collate nocase", "select k from t where n <> 0"},
 		{"should read a TRUE in parentheses as a test of truth", "select k from t where n is ((true) collate nocase)", "select k from t where n <> 0"},
+		{"should give no statement for a position with a collation", "select k, s from t order by 2 collate nocase, k limit 3", ""},
+		{"should give no statement for a name with a collation that would become an alias", "select k, n is 1 as s from t order by +s collate nocase, k", ""},
+		{"should give no statement for an unqualified name of a subquery that USING merges around it", "select t.k from t join u using (s) where exists (select 1 from c where c.z = s)", ""},
+		{"should give no statement for an unqualified name of an IN that USING merges around it", "select t.k from t join u using (s) where t.k in (select i from c where c.z = s)", ""},
+		{"should give no statement for a select without FROM that reads a column named x", "select k from t where k in (select x where 1)", ""},
+		{"should give no statement for an alias named true", "select k, 0 as \"true\" from t where k is not distinct from true", ""},
+		{"should give no statement for a cast to a text as a condition", "select k from t where not cast(n as text)", ""},
+		{"should give no statement for a term of a compound select that USING merges in an arm", "select k, v from t join u using (k) union all select 3, 0 as k order by k", ""},
+		{"should give no statement for NOT EXISTS of an aggregate with a quoted name", "delete from t where not exists (select [count](*) from u)", ""},
+		{"should give a sort key a name that no column has outside either", "select n as key1, s as key1 from t order by k limit 5 offset 1", "select value1 as key1, value2 as key1 from (select n as value1, s as value2, k as key2, row_number() over (order by k) as place from t) as page where place > 1 order by key2 limit 5"},
+		{"should give no statement for a limit of a negative zero that is a real", "select k from t order by k limit -0.0 offset 1", ""},
+		{"should read a TRUE with two collations as a test of truth", "select k from t where n is true collate binary collate nocase", "select k from t where n <> 0"},
+		{"should count the rows of a NOT EXISTS whose list has a subquery with an aggregate", "select k from t where not exists (select (select count(*) from c) from u)", "select k from t where (select count(*) from u) = 0"},
 		{"should give no statement for an IS of rows", "select k from t where (k, n) is (1, 2)", ""},
 		{"should give no statement for an EXISTS of another aggregate", "delete from t where not exists (select json_group_array(k) from u)", ""},
 		{"should give no statement where TRUE in ORDER BY would be a position", "select g from t order by true, k", ""},
@@ -108,9 +121,18 @@ func TestCheck_rewrite(t *testing.T) {
 
 	t.Run("should give up on conditions nested so deeply that the statement would grow without end", func(t *testing.T) {
 		for _, around := range [][2]string{{"(", ") is h"}, {"(", ") between 1 and 2"}, {"(", ") = true"}, {"(", ") is not true"}, {"(", ") in (1)"},
-			{"(", ") collate nocase = 'x'"}, {"not exists (select 1 from t where ", ")"}} {
-			src := "select k from t where " + strings.Repeat(around[0], 60) + "g" + strings.Repeat(around[1], 60)
+			{"(", ") collate nocase = 'x'"}, {"not exists (select 1 from t where ", ")"},
+			{"0 < case when k = 1 or k = 2 then ", " end"}, {"case when g between 1 and 2 then ", " end is h"}} {
+			src := "select k from t where " + strings.Repeat(around[0], 60) + "g" + strings.Repeat(around[1], 60) + " order by k nulls first"
 			is.Equal(t, "", rewriteOf(t, src).SQL)
+		}
+		is.Equal(t, "", rewriteOf(t, "select "+strings.Repeat("(k = 1 or k = 2) and (", 60)+"g = 1"+strings.Repeat(")", 60)+" as x from t").SQL)
+	})
+
+	t.Run("should count no rows in the advice for NOT EXISTS of an aggregate, which always gives one", func(t *testing.T) {
+		for _, src := range []string{"delete from t where not exists (select json_group_array(k) from u)", "delete from t where not exists (select median(k) from u)"} {
+			_, err := stmt.Check(src)
+			is.True(t, strings.Contains(err.Error(), "; write 1 = 0 in its place"), err)
 		}
 	})
 

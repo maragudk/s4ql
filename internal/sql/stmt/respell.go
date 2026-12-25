@@ -32,8 +32,8 @@ type Rewrite struct {
 // rewriteStart is how the text of a [Rewrite] starts.
 const rewriteStart = "write this statement, which gives the same rows"
 
-// ifNoTrue must hold for a rewrite that reads TRUE or FALSE as a number.
-const ifNoTrue = "if no table of it has a column named true or false"
+// maxRewrite is the most bytes of a statement that a message holds, and that respell reads.
+const maxRewrite = 20_000
 
 // respell gives a statement that means the same as the one of src, without the forms that are other
 // spellings of supported ones, for the refusal of it, or the zero Rewrite if it knows none. Each rule of the
@@ -50,9 +50,7 @@ func respellWith(src string, refused *NotSupportedError, bug RewriteBug) (Rewrit
 		// It names a statement of its own.
 		return Rewrite{}, nil
 	}
-	// The most bytes of a statement that a message holds.
-	const most = 20_000
-	if len(src) > most {
+	if len(src) > maxRewrite {
 		return Rewrite{}, nil
 	}
 	tree, tail, err := parser.ParseAt(src, 0, len(src))
@@ -75,10 +73,13 @@ func respellWith(src string, refused *NotSupportedError, bug RewriteBug) (Rewrit
 		if with, ok := n.(*ast.With); ok && len(with.CTEs) > 0 {
 			r.with = true
 		}
+		if c, ok := n.(*ast.ResultColumn); ok && c.Alias.Present() && (nameKey(c.Alias) == "true" || nameKey(c.Alias) == "false") {
+			r.truthful = true
+		}
 		return true
 	})
 	out := r.node(tree.Cmd)
-	if r.failed || len(out.sql) > most || out.sql == src[tree.Cmd.Bounds().Start:tree.Cmd.Bounds().End] {
+	if r.failed || len(out.sql) > maxRewrite || out.sql == src[tree.Cmd.Bounds().Start:tree.Cmd.Bounds().End] {
 		return Rewrite{}, nil
 	}
 	w := Rewrite{SQL: out.sql, Arguments: r.order(out.arguments), If: strings.Join(r.conditions, ", and ")}
@@ -143,6 +144,13 @@ type respeller struct {
 	dropped string
 	// merged are the keys of the columns that USING merges, each with the name of the table whose it is.
 	merged map[string]string
+	// around are the keys of the columns that USING merges in the queries around the one being read.
+	around map[string]bool
+	// arms has the keys of the aliases and of the columns that USING merges in the arms of a compound select up to
+	// the one being read, each with whether the first arm that has it merges it.
+	arms map[string]bool
+	// truthful is that a select names a column true or false, which hides the value.
+	truthful bool
 	// aliases of the select list being read, by which ORDER BY names its columns: the expression of each by its
 	// key, the first of several.
 	aliases map[string]ast.Expr
