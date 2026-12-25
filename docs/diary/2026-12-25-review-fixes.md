@@ -1,0 +1,95 @@
+# Diary: Fixes for the findings of the deep reviews
+
+Several reviews of s4ql by reading found a crash that a statement can cause, a check that takes far more memory than its text, a commit object that is downloaded for ever, refusals without a rewrite that runs, and sentences of the roadmap that disagree. This work corrects the first batch.
+
+## Step 1: The requirements
+
+**Author:** review-fixes builder
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-review-fixes/brief.md and carry it out.
+
+**Interpretation:** Five findings, and five more that the lead sent while I worked. (1) `select 1+1+…` with 300,000 terms ends the process with a stack overflow: bound every walk over the tree that comes before a check of the depth. (2) `stmt.Check` allocates 250 to 1,400 times the text: remove what is wasteful, without a new limit, and pin it. (3) The timeout of a download includes the replay, so a commit object that takes long to apply is tried for ever: bound the store, not the replay. (4) Two places of the roadmap. (5) `row_number() over (order by <condition> nulls last)` names a rewrite that is refused. (6) Two refusals of grouped statements name no rewrite. (7) The rewrite for a correlated subquery that reads an ungrouped column gives an error. (8) `lower(p.g)` and an alias of `lower(g)` are not one term for a `limit`. (9) A column that is only `null` in a body counts as an integer. (10) `exists` of an aggregate and of `t.*` name no rewrite. Each is reproduced first, and each fix has a test that fails with the fault planted.
+
+**Inferred intent:** A statement must never end the process, a cold cache must always come to serve, and a refusal must send an agent to a statement that runs.
+
+### What I did
+
+I read the brief, the findings, and the code that they name.
+
+### Why
+
+The brief asks for the diary to begin with the requirements.
+
+### What worked
+
+The findings name the statement and the line, so each was found at once.
+
+### What didn't work
+
+Nothing yet.
+
+### What I learned
+
+The parser's limit on nesting does not bound a chain of operators, since the parser reads one in a loop and the tree is deep only to the left.
+
+### What was tricky
+
+Nothing yet.
+
+### What warrants review
+
+Nothing yet.
+
+### Future work
+
+None from this step.
+
+## Step 2: The stack, the memory of the check, and the timeout of a download
+
+**Author:** review-fixes builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same brief, items 1 to 3; and from the lead: "the machine is overloaded (load near 80 on twelve cores). Locally run only the tests your change touches, one process at a time. For everything whole (the -short suites, full-size differential and simulation, race, asan, nightly sizes) push your branch, open a DRAFT pull request (title starting with "Draft:"), and read its 42 checks with gh pr checks. Do not merge it; name it in your report."
+
+**Interpretation:** As in step 1.
+
+**Inferred intent:** As in step 1.
+
+### What I did
+
+`recognizer.operators` in `/internal/sql/stmt/recognize.go` walks a chain of operators in a loop, down to its first operand and back up, so the refusal comes at the 1,000th level with a stack that does not grow with the text. `ast.Walk` keeps its nodes in a slice. A scratch test ran 31 kinds of chains of 200,000 terms at 32 places of a statement, and 37 other long statements, with a stack of 64 MB: none overflowed.
+
+For the memory, the recognizer kept a map of every node that it accepted, which only a refusal reads: it is a slice now, and `recognizer.describe` makes the map. The parser kept every token until the end, and now drops those it has passed. `ast.Walk` read every token through reflection, which allocates, also when nobody asked for them. The lists of rows, terms, and result columns are made at their size.
+
+`host.Host` has `WithIdleTimeout`, a context with a timer that can be stopped and started. `DB.fetchOnce` runs it while the store answers and during each read of the content, and stops it while the replay applies what was read.
+
+### Why
+
+A walk that calls itself for each operator needs a check of the depth before each call, and a loop needs none. A timeout on progress still ends a download that hangs, and lets a slow link and a long build of an index finish.
+
+### What worked
+
+`debug.SetMaxStack` makes the overflow come at 30,000 terms, so the test is small. With the old `recognize.go` it ends with "goroutine stack exceeds 33554432-byte limit". Bytes for each repeated part, before and after, measured by `stmt.Check` on 100,000 of them, as multiples of the text: rows 564 and 260, result columns 2,480 and 681, values of `in` 1,661 and 470, terms of `or` 275 and 93, parameters 471 and 287.
+
+### What didn't work
+
+The first test of `ast.Walk`, with 300,000 operators and a stack of 32 MB, passed with the old code: its frame is small. The limit is 8 MB there. The test of a stalled download first waited without an end, and with the timer never started it ran until `go test` gave up after 100 seconds; it has a limit of an hour on the fake clock now.
+
+### What I learned
+
+The core reads the monotonic clock before each change that a replay applies, so a host whose clock sleeps when `core.replay` calls it is a replay that takes long, on the fake clock.
+
+### What was tricky
+
+The order of the refusals must not move: the checks of an operator come on the way down, and the depth and the operator's token on the way up, as in the recursion.
+
+### What warrants review
+
+`recognizer.operators` against the recursion that it replaces, the window of tokens in `/internal/sql/parser/parser.go`, and `timedReader` in `/internal/core/catchup.go`. The tests are "should refuse a chain of operators that is far too long in bounded stack" and "should allocate for a long statement in proportion to its text" in `TestCheck`, and the three about timeouts in `TestReplay`.
+
+### Future work
+
+An upload has `ObjectTimeout` for all of it still. A statement of 4 MB still takes about 1 GB in the check.

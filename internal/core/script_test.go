@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -48,6 +49,11 @@ const (
 	corrupt
 	// breakOff the content of a get after half of it, with an error.
 	breakOff
+	// trickle the content of a get: it comes in eight parts, each after the delay, or not at all once
+	// the context of the get has ended.
+	trickle
+	// stall the content of a get after half of it, until the context of the get ends.
+	stall
 	// missing: a get finds no object, and a swap finds none to replace.
 	missing
 	// mismatch: a write is not applied, and refused because its content does not have its checksum.
@@ -61,7 +67,7 @@ type rule struct {
 	key   string
 	what  what
 	times int
-	// delay of the answer, for hold.
+	// delay of the answer, for hold, or of each part of the content, for trickle.
 	delay time.Duration
 	// find is what corrupt looks for in the content: it changes the first byte of it. If it is
 	// empty, corrupt changes the byte in the middle of the content.
@@ -92,7 +98,7 @@ func newScriptStore(s store.Store) *scriptStore {
 	return &scriptStore{Store: s}
 }
 
-// on the next times requests of op whose key contains key, do w, with the delay if w is hold. A
+// on the next times requests of op whose key contains key, do w, with the delay if w is hold or trickle. A
 // negative times means every request from now on.
 func (s *scriptStore) on(op, key string, w what, times int, delay ...time.Duration) {
 	s.mu.Lock()
@@ -257,7 +263,7 @@ func (s *scriptStore) Get(ctx context.Context, key string) (io.ReadCloser, store
 			return nil, "", fmt.Errorf("%w: %w", errScripted, ctx.Err())
 		}
 	}
-	if err != nil || (r.what != corrupt && r.what != breakOff) {
+	if err != nil || !slices.Contains([]what{corrupt, breakOff, trickle, stall}, r.what) {
 		return body, version, err
 	}
 	data, err := io.ReadAll(body)
@@ -273,7 +279,48 @@ func (s *scriptStore) Get(ctx context.Context, key string) (io.ReadCloser, store
 		data[at] ^= 0x01
 		return io.NopCloser(bytes.NewReader(data)), version, nil
 	}
+	switch r.what {
+	case trickle:
+		return &slowBody{ctx: ctx, data: data, part: len(data)/8 + 1, delay: r.delay}, version, nil
+	case stall:
+		return &slowBody{ctx: ctx, data: data[:len(data)/2+1], part: len(data)/2 + 1, stalls: true}, version, nil
+	}
 	return io.NopCloser(io.MultiReader(bytes.NewReader(data[:len(data)/2]), errReader{})), version, nil
+}
+
+// slowBody is the content of a get that comes in parts, each after a delay. It stalls after the last part,
+// if it is told so, and ends otherwise.
+type slowBody struct {
+	ctx    context.Context
+	data   []byte
+	part   int
+	delay  time.Duration
+	stalls bool
+}
+
+func (b *slowBody) Read(p []byte) (int, error) {
+	arrived := time.After(b.delay)
+	if len(b.data) == 0 {
+		if !b.stalls {
+			return 0, io.EOF
+		}
+		arrived = nil
+	}
+	if err := b.ctx.Err(); err != nil {
+		return 0, fmt.Errorf("%w: %w", errScripted, err)
+	}
+	select {
+	case <-arrived:
+	case <-b.ctx.Done():
+		return 0, fmt.Errorf("%w: %w", errScripted, b.ctx.Err())
+	}
+	n := copy(p[:min(len(p), b.part)], b.data)
+	b.data = b.data[n:]
+	return n, nil
+}
+
+func (b *slowBody) Close() error {
+	return nil
 }
 
 // errReader fails every read.

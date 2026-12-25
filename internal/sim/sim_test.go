@@ -695,6 +695,60 @@ func TestScheduler_WithTimeout(t *testing.T) {
 	})
 }
 
+func TestScheduler_WithIdleTimeout(t *testing.T) {
+	t.Run("should end a context once its timer has run for the timeout without a stop, on the simulated time", func(t *testing.T) {
+		s, err := schedule(t, 1, sim.Options{}, func(outer context.Context, s *sim.Scheduler) {
+			ctx, timer, cancel := s.WithIdleTimeout(outer, 3*time.Second)
+			defer cancel()
+			is.NotError(t, s.Sleep(ctx, 2*time.Second))
+			timer.Stop()
+			is.NotError(t, s.Sleep(ctx, time.Hour))
+			timer.Start()
+			is.NotError(t, s.Sleep(ctx, 2*time.Second))
+			timer.Start()
+			is.NotError(t, s.Sleep(ctx, 2*time.Second))
+			start := since(s)
+			is.Error(t, context.DeadlineExceeded, s.Sleep(ctx, time.Hour))
+			is.Equal(t, time.Second, since(s)-start)
+			is.Error(t, context.DeadlineExceeded, context.Cause(ctx))
+
+			timer.Start()
+			is.Error(t, context.DeadlineExceeded, ctx.Err())
+			is.NotError(t, s.Sleep(outer, time.Hour))
+		})
+		is.NotError(t, err)
+		is.Equal(t, 1, len(matching(s, "expires")))
+	})
+
+	t.Run("should be cancelled at once by its cancel function, also with the timer stopped", func(t *testing.T) {
+		s, err := schedule(t, 1, sim.Options{}, func(ctx context.Context, s *sim.Scheduler) {
+			ctx, timer, cancel := s.WithIdleTimeout(ctx, time.Second)
+			timer.Stop()
+			cancel()
+			is.Error(t, context.Canceled, ctx.Err())
+		})
+		is.NotError(t, err)
+		is.EqualSlice(t, nil, matching(s, "expires"))
+	})
+
+	t.Run("should follow the monotonic clock of an instance", func(t *testing.T) {
+		_, err := schedule(t, 1, sim.Options{}, func(ctx context.Context, s *sim.Scheduler) {
+			i := s.NewInstance("a")
+			task := i.Go(ctx, "reader", func(ctx context.Context) {
+				idle, timer, cancel := i.WithIdleTimeout(ctx, 3*time.Second)
+				defer cancel()
+				timer.Stop()
+				is.NotError(t, i.Sleep(idle, time.Minute))
+				timer.Start()
+				is.Error(t, context.DeadlineExceeded, i.Sleep(idle, time.Hour))
+				is.Equal(t, time.Minute+3*time.Second, i.Monotonic())
+			})
+			is.NotError(t, task.Wait(ctx))
+		})
+		is.NotError(t, err)
+	})
+}
+
 func TestScheduler_Go(t *testing.T) {
 	t.Run("should return a task whose wait fails with the context's error when the context is done first", func(t *testing.T) {
 		_, err := schedule(t, 1, sim.Options{}, func(ctx context.Context, s *sim.Scheduler) {
