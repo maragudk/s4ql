@@ -4722,3 +4722,65 @@ foreignkeys	68	22	reached: several statements: stopped at the first statement: a
 foreignkeys	26	8	reached: several statements: stopped at the last statement: a constraint
 foreignkeys	111	37	update attempt to write a readonly database
 foreignkeys	101	33	update with a parameter attempt to write a readonly database
+crossed	1383	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+crossed	430	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+crossed	21	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+crossed	7	2	reached: crossed: aggregate: 1/1: ESCAPE expression must be a single character
+crossed	11	3	reached: crossed: aggregate: 1/1: integer overflow
+crossed	112	37	reached: crossed: aggregate: rows
+crossed	35	11	reached: crossed: aggregate: s4ql: division by zero
+crossed	10	3	reached: crossed: aggregate: s4ql: integer overflow
+crossed	9	3	reached: crossed: aggregate: too big
+crossed	11	3	reached: crossed: body: 1/1: ESCAPE expression must be a single character
+crossed	60	20	reached: crossed: body: ran
+crossed	17	5	reached: crossed: body: refused
+crossed	34	11	reached: crossed: body: rows
+crossed	22	7	reached: crossed: body: s4ql: division by zero
+crossed	13	4	reached: crossed: body: too big
+crossed	41	13	reached: crossed: delete: 8/8: attempt to write a readonly database
+crossed	108	36	reached: crossed: delete: ran
+crossed	73	24	reached: crossed: distinct: ran
+crossed	12	4	reached: crossed: distinct: refused
+crossed	64	21	reached: crossed: distinct: rows
+crossed	18	6	reached: crossed: distinct: s4ql: division by zero
+crossed	7	2	reached: crossed: distinct: s4ql: integer overflow
+crossed	9	3	reached: crossed: distinct: too big
+crossed	6	2	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
+crossed	72	24	reached: crossed: groups: ran
+crossed	16	5	reached: crossed: groups: refused
+crossed	44	14	reached: crossed: groups: rows
+crossed	27	9	reached: crossed: groups: s4ql: division by zero
+crossed	12	4	reached: crossed: groups: s4ql: integer overflow
+crossed	7	2	reached: crossed: groups: s4ql: real result that is not finite
+crossed	8	2	reached: crossed: groups: too big
+crossed	7	2	reached: crossed: join: 1/1: ESCAPE expression must be a single character
+crossed	50	16	reached: crossed: join: ran
+crossed	15	5	reached: crossed: join: rows
+crossed	20	6	reached: crossed: join: s4ql: division by zero
+crossed	28	9	reached: crossed: left join: ran
+crossed	15	5	reached: crossed: left join: rows
+crossed	19	6	reached: crossed: left join: s4ql: division by zero
+crossed	18	6	reached: crossed: select: 1/1: ESCAPE expression must be a single character
+crossed	80	26	reached: crossed: select: ran
+crossed	19	6	reached: crossed: select: refused
+crossed	81	27	reached: crossed: select: rows
+crossed	42	14	reached: crossed: select: s4ql: division by zero
+crossed	15	5	reached: crossed: select: s4ql: integer overflow
+crossed	9	3	reached: crossed: select: s4ql: real result that is not finite
+crossed	16	5	reached: crossed: select: too big
+crossed	9	3	reached: crossed: subquery: 1/1: ESCAPE expression must be a single character
+crossed	158	52	reached: crossed: subquery: ran
+crossed	23	7	reached: crossed: subquery: refused
+crossed	54	18	reached: crossed: subquery: rows
+crossed	43	14	reached: crossed: subquery: s4ql: division by zero
+crossed	8	2	reached: crossed: subquery: too big
+crossed	110	36	reached: crossed: update: 8/8: attempt to write a readonly database
+crossed	271	90	reached: crossed: update: ran
+crossed	13	4	reached: crossed: update: too big
+crossed	8	2	reached: crossed: window: 1/1: ESCAPE expression must be a single character
+crossed	68	22	reached: crossed: window: ran
+crossed	17	5	reached: crossed: window: refused
+crossed	73	24	reached: crossed: window: rows
+crossed	35	11	reached: crossed: window: s4ql: division by zero
+crossed	7	2	reached: crossed: window: s4ql: integer overflow
+crossed	10	3	reached: crossed: window: too big

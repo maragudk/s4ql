@@ -2504,3 +2504,63 @@
 6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
 2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 11	reached: foreign keys: upsert of no column of a key that changes rows
+# Statements of two features, of the profile crossed: a third of what it reaches.
+2	reached: crossed: aggregate: 1/1: ESCAPE expression must be a single character
+3	reached: crossed: aggregate: 1/1: integer overflow
+37	reached: crossed: aggregate: rows
+11	reached: crossed: aggregate: s4ql: division by zero
+3	reached: crossed: aggregate: s4ql: integer overflow
+3	reached: crossed: aggregate: too big
+3	reached: crossed: body: 1/1: ESCAPE expression must be a single character
+20	reached: crossed: body: ran
+5	reached: crossed: body: refused
+11	reached: crossed: body: rows
+7	reached: crossed: body: s4ql: division by zero
+4	reached: crossed: body: too big
+13	reached: crossed: delete: 8/8: attempt to write a readonly database
+36	reached: crossed: delete: ran
+24	reached: crossed: distinct: ran
+4	reached: crossed: distinct: refused
+21	reached: crossed: distinct: rows
+6	reached: crossed: distinct: s4ql: division by zero
+2	reached: crossed: distinct: s4ql: integer overflow
+3	reached: crossed: distinct: too big
+2	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
+24	reached: crossed: groups: ran
+5	reached: crossed: groups: refused
+14	reached: crossed: groups: rows
+9	reached: crossed: groups: s4ql: division by zero
+4	reached: crossed: groups: s4ql: integer overflow
+2	reached: crossed: groups: s4ql: real result that is not finite
+2	reached: crossed: groups: too big
+2	reached: crossed: join: 1/1: ESCAPE expression must be a single character
+16	reached: crossed: join: ran
+5	reached: crossed: join: rows
+6	reached: crossed: join: s4ql: division by zero
+9	reached: crossed: left join: ran
+5	reached: crossed: left join: rows
+6	reached: crossed: left join: s4ql: division by zero
+6	reached: crossed: select: 1/1: ESCAPE expression must be a single character
+26	reached: crossed: select: ran
+6	reached: crossed: select: refused
+27	reached: crossed: select: rows
+14	reached: crossed: select: s4ql: division by zero
+5	reached: crossed: select: s4ql: integer overflow
+3	reached: crossed: select: s4ql: real result that is not finite
+5	reached: crossed: select: too big
+3	reached: crossed: subquery: 1/1: ESCAPE expression must be a single character
+52	reached: crossed: subquery: ran
+7	reached: crossed: subquery: refused
+18	reached: crossed: subquery: rows
+14	reached: crossed: subquery: s4ql: division by zero
+2	reached: crossed: subquery: too big
+36	reached: crossed: update: 8/8: attempt to write a readonly database
+90	reached: crossed: update: ran
+4	reached: crossed: update: too big
+2	reached: crossed: window: 1/1: ESCAPE expression must be a single character
+22	reached: crossed: window: ran
+5	reached: crossed: window: refused
+24	reached: crossed: window: rows
+11	reached: crossed: window: s4ql: division by zero
+2	reached: crossed: window: s4ql: integer overflow
+3	reached: crossed: window: too big
