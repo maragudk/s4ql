@@ -18,7 +18,7 @@ type Refusal struct {
 	// "" where every message of the name goes on with advice of its own, which depends on the statement.
 	Advice string
 
-	// Example is a statement that is refused with the name, over tables of users, posts, and tags, or "" where
+	// Example is a statement that is refused with the name, over tables of users, posts, tags, and events, or "" where
 	// none is short enough to read.
 	Example string
 
@@ -152,6 +152,8 @@ var Refusals = []Refusal{
 	{Name: "second DEFAULT", Clause: ClauseTables, Advice: "write the last one alone", Example: "create table notes (id int primary key, b int default 1 default 2) strict, without rowid", Write: []string{"create table notes (id int primary key, b int default 2) strict, without rowid"}},
 	{Name: "AND in a DEFAULT", Clause: ClauseTables, Advice: "write the value that the condition gives, 1 or 0", Example: "create table notes (id int primary key, b int default (1 and 1)) strict, without rowid", Write: []string{"create table notes (id int primary key, b int default 1) strict, without rowid"}},
 	{Name: "comparison in a DEFAULT", Clause: ClauseTables, Advice: "write the value that the comparison gives, 1 or 0", Example: "create table notes (id int primary key, b int default (1 = 1)) strict, without rowid", Write: []string{"create table notes (id int primary key, b int default 1) strict, without rowid"}},
+	{Name: "-> or ->> in a DEFAULT", Clause: ClauseTables, Example: "create table notes (id int primary key, a text default ('{}' -> '$.a')) strict, without rowid"},
+	{Name: "function of JSON in a DEFAULT", Clause: ClauseTables, Example: "create table notes (id int primary key, a text default (json_extract('{\"a\":1}', '$.a'))) strict, without rowid"},
 	{Name: "aggregate in a DEFAULT", Clause: ClauseTables, Advice: "read the value first, and give it in the INSERT, " + inTransaction},
 	{Name: "subquery in a DEFAULT", Clause: ClauseTables, Advice: "read the value first, and give it in the INSERT, " + inTransaction},
 	{Name: "join in DEFAULT", Clause: ClauseTables, Advice: "read the value first, and give it in the INSERT, " + inTransaction},
@@ -261,7 +263,8 @@ var Refusals = []Refusal{
 	{Name: "ON clause", Clause: ClauseFrom, Advice: "write its condition in WHERE", Example: "select id from users on id = 'u1'", Write: []string{"select id from users where id = 'u1'"}},
 	{Name: "INDEXED BY", Clause: ClauseFrom, Advice: "leave it out; s4ql chooses the index", Example: "select id from posts indexed by posts_user where user_id = 'u1'"},
 	{Name: "NOT INDEXED", Clause: ClauseFrom, Advice: "leave it out; s4ql chooses the index", Example: "select id from posts not indexed where user_id = 'u1'"},
-	{Name: "table-valued function", Clause: ClauseFrom, Advice: noneKnown + "compute the values in the application, and pass each as a parameter of its own, as in IN (?, ?) for IN (SELECT value FROM json_each(?))", Example: "select value from json_each('[1,2]')"},
+	{Name: "table-valued function", Clause: ClauseFrom, Advice: noneKnown + "compute the values in the application, and pass each as a parameter of its own, as in IN (?, ?)", Example: "select value from generate_series(1, 2)"},
+	{Name: "json_each or json_tree, for which SQL has nothing else", Clause: ClauseFrom, Example: "select value from json_each('[1,2]')"},
 	{Name: "schema name", Clause: ClauseFrom, Advice: "leave it out; every table is in one schema", Example: "select id from main.users"},
 	{Name: "CTE or subquery in FROM beside another table", Clause: ClauseFrom, Example: "select p.id, u.name from posts as p join (select id, name from users) as u on u.id = p.user_id"},
 	{Name: "table", Clause: ClauseFrom, Advice: "name a table"},
@@ -423,7 +426,7 @@ var Refusals = []Refusal{
 	{Name: "frame bound", Clause: ClauseWindows, Advice: "leave the frame out"},
 
 	// Expressions and functions.
-	{Name: "binary operator", Clause: ClauseExpressions, Advice: "write CASE WHEN a = b THEN 1 WHEN a <> b THEN 0 END for a comparison as a value, and a - a / b * b for a % b of integers, and compute &, |, <<, >>, ->, and ->> in the application", Example: "select id from posts where id % 2 = 0", Write: []string{"select id from posts where id - id / 2 * 2 = 0"}},
+	{Name: "binary operator", Clause: ClauseExpressions, Advice: "write CASE WHEN a = b THEN 1 WHEN a <> b THEN 0 END for a comparison as a value, and a - a / b * b for a % b of integers, and compute &, |, <<, and >> in the application", Example: "select id from posts where id % 2 = 0", Write: []string{"select id from posts where id - id / 2 * 2 = 0"}},
 	{Name: "~ operator", Clause: ClauseExpressions, Advice: "write -v - 1 for ~v", Example: "select ~views as v from posts", Write: []string{"select -views - 1 as v from posts"}},
 	{Name: "+ sign", Clause: ClauseExpressions, Advice: "leave it out; the value is the same", Example: "select id from posts where +views = 10"},
 	{Name: "second sign", Clause: ClauseExpressions, Advice: "leave both out, or keep the minus of - and +", Example: "select id from posts where views = - -10", Write: []string{"select id from posts where views = 10"}},
@@ -433,7 +436,7 @@ var Refusals = []Refusal{
 	{Name: "parentheses", Clause: ClauseExpressions, Advice: "leave them out; the value is the same", Example: "select id from users where (id) = 'u1'"},
 	{Name: "parentheses around …", Clause: ClauseTables},
 	{Name: "parentheses deeper than 100", Clause: ClauseLimits, Advice: "leave out the ones that change nothing"},
-	{Name: "function that s4ql does not have", Clause: ClauseExpressions, Example: "select json_extract(title, '$.a') from posts"},
+	{Name: "function that s4ql does not have", Clause: ClauseExpressions, Example: "select soundex(title) from posts"},
 	{Name: "random other than randomblob", Clause: ClauseExpressions, Advice: "draw the number in the application, and pass it as a ?", Example: "select id from users where random() > 0"},
 	{Name: "strftime without a format", Clause: ClauseExpressions, Advice: "write a format and 'now', as in strftime('%Y-%m-%d', 'now')", Example: "select strftime()"},
 	{Name: "modifier of a date and time function", Clause: ClauseExpressions, Example: "select datetime('now', '-1 day')"},
@@ -443,6 +446,34 @@ var Refusals = []Refusal{
 	{Name: "wrong number of arguments", Clause: ClauseExpressions, Advice: "give the function the arguments that it takes; SQLite gives an error too", Example: "select lower(name, 'x') from users"},
 	{Name: "type of CAST other than INTEGER, REAL, TEXT, and BLOB", Clause: ClauseExpressions, Example: "select cast(views as varchar) as v from posts", Write: []string{"select cast(views as text) as v from posts"}},
 	{Name: "length of randomblob below 1", Clause: ClauseExpressions, Advice: "write a length from 1", Example: "select hex(randomblob(0))"},
+	// JSON.
+	{Name: "->> without a CAST directly around it", Clause: ClauseExpressions, Example: "select doc ->> '$.kind' as kind from events", Write: []string{"select cast(doc ->> '$.kind' as text) as kind from events"}},
+	{Name: "type of CAST around ->> other than TEXT, INTEGER, and REAL", Clause: ClauseExpressions, Example: "select cast(doc ->> '$.n' as numeric) as n from events", Write: []string{"select cast(doc ->> '$.n' as integer) as n from events"}},
+	{Name: "CAST of ->> to BLOB", Clause: ClauseExpressions, Example: "select cast(doc ->> '$.kind' as blob) as v from events", Write: []string{"select cast(cast(doc ->> '$.kind' as text) as blob) as v from events"}},
+	{Name: "CAST of ->> tested for NULL", Clause: ClauseExpressions, Example: "select id from events where cast(doc ->> '$.kind' as text) is null"},
+	{Name: "CAST of -> to TEXT", Clause: ClauseExpressions, Example: "select cast(doc -> '$.tags' as text) as tags from events", Write: []string{"select doc -> '$.tags' as tags from events"}},
+	{Name: "CAST of -> to a number", Clause: ClauseExpressions, Example: "select cast(doc -> '$.n' as integer) as n from events", Write: []string{"select cast(doc ->> '$.n' as integer) as n from events"}},
+	{Name: "-> as a number, which gives the text of JSON", Clause: ClauseExpressions, Example: "select doc -> '$.n' + 1 as n from events", Write: []string{"select cast(doc ->> '$.n' as integer) + 1 as n from events"}},
+	{Name: "-> compared by its order, which is that of the text of JSON, where '10' is below '9'", Clause: ClauseExpressions, Example: "select id from events where doc -> '$.kind' > '\"login\"' and id < 3", Write: []string{"select id from events where cast(doc ->> '$.kind' as text) > 'login' and id < 3"}},
+	{Name: "-> compared with another value than a text of JSON in the statement", Clause: ClauseExpressions, Example: "select id from events where doc -> '$.n' = 3"},
+	{Name: "-> or ->> after another, which reads JSON within the same document", Clause: ClauseExpressions, Example: "select doc -> '$.user' -> '$.name' as name from events", Write: []string{"select doc -> '$.user.name' as name from events"}},
+	{Name: "-> or ->> after ->>, which reads a string as a document of its own", Clause: ClauseExpressions, Example: "select doc ->> '$.raw' -> '$.x' as x from events", Write: []string{"select cast(doc ->> '$.raw' as text) -> '$.x' as x from events"}},
+	{Name: "concatenation before -> or ->>, which reads the whole of it as the document", Clause: ClauseExpressions, Example: "select 'kind ' || doc -> '$.kind' as v from events"},
+	{Name: "->> as a condition", Clause: ClauseExpressions, Example: "select id from events where doc ->> '$.ok'", Write: []string{"select id from events where cast(doc ->> '$.ok' as integer) <> 0"}},
+	{Name: "-> as a condition, whose text SQLite reads as a number, 0 also for 'true'", Clause: ClauseExpressions, Example: "select id from events where doc -> '$.n'", Write: []string{"select id from events where cast(doc ->> '$.n' as integer) <> 0"}},
+	{Name: "JSON path that is an integer", Clause: ClauseExpressions, Example: "select doc -> 0 as v from events"},
+	{Name: "JSON path that is no string in the statement", Clause: ClauseExpressions, Example: "select doc -> ? as v from events"},
+	{Name: "JSON …", Clause: ClauseExpressions, Advice: "shorten the path, or select the document and read it in the application", Example: "select doc -> 'kind' as kind from events", Write: []string{"select doc -> '$.kind' as kind from events"}},
+	{Name: "json", Clause: ClauseExpressions, Example: "select json(doc) as doc from events", Write: []string{"select doc -> '$' as doc from events"}},
+	{Name: "jsonb, SQLite's own binary form of JSON", Clause: ClauseExpressions, Example: "select jsonb(doc) as doc from events"},
+	{Name: "json_extract", Clause: ClauseExpressions, Example: "select json_extract(doc, '$.kind') as kind from events", Write: []string{"select cast(doc ->> '$.kind' as text) as kind from events"}},
+	{Name: "json_extract of several paths", Clause: ClauseExpressions, Example: "select json_extract(doc, '$.kind', '$.n') as v from events"},
+	{Name: "json_type", Clause: ClauseExpressions, Example: "select id from events where json_type(doc, '$.kind') = 'null'", Write: []string{"select id from events where doc -> '$.kind' = 'null'"}},
+	{Name: "json_array_length", Clause: ClauseExpressions, Example: "select id from events where json_array_length(doc, '$.tags') = 0 and id = 2", Write: []string{"select id from events where doc -> '$.tags' = '[]' and id = 2"}},
+	{Name: "json_valid or json_error_position, for which SQL has nothing else", Clause: ClauseExpressions, Example: "select id from events where json_valid(doc) = 0"},
+	{Name: "json_array, json_object, json_quote, or json_pretty, for which SQL has nothing else", Clause: ClauseExpressions, Example: "select json_object('id', id) as v from events"},
+	{Name: "json_set, json_insert, json_replace, json_remove, json_patch, or json_array_insert, for which SQL has nothing else", Clause: ClauseExpressions, Example: "update events set doc = json_set(doc, '$.n', 4) where id = 1"},
+	{Name: "json_group_array or json_group_object, for which SQL has nothing else", Clause: ClauseExpressions, Example: "select json_group_array(id) as ids from events"},
 	{Name: "… as the length of randomblob", Clause: ClauseExpressions, Advice: "write the length as an integer, such as 16", Example: "select hex(randomblob('16')) = ''", Write: []string{"select hex(randomblob(16)) = ''"}},
 	{Name: "division by zero", Clause: ClauseExpressions, Advice: "write NULL, which SQLite gives", Example: "select 1 / 0 as v", Write: []string{"select null as v"}},
 	{Name: "RAISE", Clause: ClauseExpressions, Advice: "leave it out; only a trigger takes it", Example: "select raise(abort, 'x')"},

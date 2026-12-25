@@ -36,6 +36,7 @@ Each section below shows what runs, and then lists what is refused: the form, th
 create table users (id text primary key, name text not null, email text, active int not null, score real, avatar blob, created text not null, age int) strict, without rowid;
 create table posts (id int primary key, user_id text not null, title text not null, views int not null, rating real, parent int) strict, without rowid;
 create table tags (id int primary key, post_id int not null, tag text not null) strict, without rowid;
+create table events (id int primary key, doc text not null) strict, without rowid;
 create index posts_user on posts (user_id);
 create index users_email on users (email);
 ```
@@ -233,6 +234,10 @@ drop table if exists likes;
   `create table notes (id int primary key, b int default (1 and 1)) strict, without rowid` → `create table notes (id int primary key, b int default 1) strict, without rowid`
 - **comparison in a DEFAULT**: write the value that the comparison gives, 1 or 0.
   `create table notes (id int primary key, b int default (1 = 1)) strict, without rowid` → `create table notes (id int primary key, b int default 1) strict, without rowid`
+- **-> or ->> in a DEFAULT**: depends on the statement; here, leave the DEFAULT out, read the document in the application, and pass the value as a ? in each INSERT.
+  `create table notes (id int primary key, a text default ('{}' -> '$.a')) strict, without rowid`
+- **function of JSON in a DEFAULT**: depends on the statement; here, leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT.
+  `create table notes (id int primary key, a text default (json_extract('{"a":1}', '$.a'))) strict, without rowid`
 - **ALTER TABLE …**: depends on the statement; here, in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT.
   `alter table users rename to people`
 - **CONSTRAINT name of …**: depends on the statement; here, leave it out, since a name changes nothing.
@@ -431,7 +436,9 @@ select id, title from (select id, title from posts where views > 5) as popular;
   `select id from posts indexed by posts_user where user_id = 'u1'` → `select id from posts where user_id = 'u1'`
 - **NOT INDEXED**: leave it out; s4ql chooses the index.
   `select id from posts not indexed where user_id = 'u1'` → `select id from posts where user_id = 'u1'`
-- **table-valued function**: no rewrite as one statement is known to give these rows; compute the values in the application, and pass each as a parameter of its own, as in IN (?, ?) for IN (SELECT value FROM json\_each(?)).
+- **table-valued function**: no rewrite as one statement is known to give these rows; compute the values in the application, and pass each as a parameter of its own, as in IN (?, ?).
+  `select value from generate_series(1, 2)`
+- **json\_each or json\_tree, for which SQL has nothing else**: depends on the statement; here, write x IN (?, ?) for a list of values that the application has, or select the document and walk it in the application.
   `select value from json_each('[1,2]')`
 - **schema name**: leave it out; every table is in one schema.
   `select id from main.users` → `select id from users`
@@ -815,6 +822,7 @@ Expressions run in the select list, in conditions, in `VALUES`, `SET`, and `RETU
 - **Numbers and types:** `abs`, `round`, `min` and `max` of several values, `typeof`, and `CAST` to `INTEGER`, `REAL`, `TEXT`, or `BLOB`.
 - **The current time,** in UTC and the same throughout a statement: `CURRENT_TIMESTAMP`, `CURRENT_DATE`, `CURRENT_TIME`, `datetime()`, `date()`, `time()`, `unixepoch()`, `julianday()`, and `strftime(format, 'now')`. Compute any other time in the application.
 - **Random bytes:** `randomblob(n)`.
+- **JSON in a text:** `doc -> '$.path'` gives the JSON text of a value, `CAST(doc ->> '$.path' AS TEXT)`, `AS INTEGER`, or `AS REAL` the value itself, and `doc ->> '$.path' IS NULL` whether there is none. The path is a string in the statement and starts with `$`. A document that is not strict JSON is an error, and so is a value of another type than the `CAST`.
 
 ```sql
 select views * 2 - 1 as a, views / 3 as whole, views / 3.0 as exact, -(views + 1) as b from posts;
@@ -822,6 +830,8 @@ select upper(substr(title, 1, 1)) || substr(title, 2) as title, replace(title, '
 select coalesce(rating, 0.0) as rating, nullif(views, 0) as views, iif(views > 5, 'hot', 'new') as state, case user_id when 'u1' then 'Ann' else 'other' end as author from posts;
 select abs(-3) as a, round(2.567, 2) as b, min(3, 1) as c, max('a', 'b') as d, typeof(1.5) as e, hex(x'ff') as f;
 select id from users where substr(created, 1, 7) = strftime('%Y-%m', 'now');
+select cast(doc ->> '$.kind' as text) as kind, sum(cast(doc ->> '$.n' as integer)) as n from events where doc ->> '$.kind' is not null group by cast(doc ->> '$.kind' as text);
+select id, doc -> '$.tags' as tags, cast(doc ->> '$.tags[0]' as text) as first from events where cast(doc ->> '$.ok' as integer) = 1;
 ```
 
 ### Write instead
@@ -830,7 +840,7 @@ select id from users where substr(created, 1, 7) = strftime('%Y-%m', 'now');
 
 - **\* as an argument**: name a column; only count takes \*.
   `select hex(*) from users`
-- **binary operator**: write CASE WHEN a = b THEN 1 WHEN a \<> b THEN 0 END for a comparison as a value, and a - a / b \* b for a % b of integers, and compute &, \|, \<\<, >>, ->, and ->> in the application.
+- **binary operator**: write CASE WHEN a = b THEN 1 WHEN a \<> b THEN 0 END for a comparison as a value, and a - a / b \* b for a % b of integers, and compute &, \|, \<\<, and >> in the application.
   `select id from posts where id % 2 = 0` → `select id from posts where id - id / 2 * 2 = 0`
 - **~ operator**: write -v - 1 for ~v.
   `select ~views as v from posts` → `select -views - 1 as v from posts`
@@ -843,7 +853,7 @@ select id from users where substr(created, 1, 7) = strftime('%Y-%m', 'now');
 - **parentheses**: leave them out; the value is the same.
   `select id from users where (id) = 'u1'` → `select id from users where id = 'u1'`
 - **function that s4ql does not have**: depends on the statement; here, select the column and compute the value in the application.
-  `select json_extract(title, '$.a') from posts`
+  `select soundex(title) from posts`
 - **random other than randomblob**: draw the number in the application, and pass it as a ?.
   `select id from users where random() > 0`
 - **strftime without a format**: write a format and 'now', as in strftime('%Y-%m-%d', 'now').
@@ -858,6 +868,60 @@ select id from users where substr(created, 1, 7) = strftime('%Y-%m', 'now');
   `select cast(views as varchar) as v from posts` → `select cast(views as text) as v from posts`
 - **length of randomblob below 1**: write a length from 1.
   `select hex(randomblob(0))`
+- **->> without a CAST directly around it**: depends on the statement; here, write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field.
+  `select doc ->> '$.kind' as kind from events` → `select cast(doc ->> '$.kind' as text) as kind from events`
+- **type of CAST around ->> other than TEXT, INTEGER, and REAL**: depends on the statement; here, write TEXT for a string, INTEGER for a number without a fraction or a boolean, or REAL for any number.
+  `select cast(doc ->> '$.n' as numeric) as n from events` → `select cast(doc ->> '$.n' as integer) as n from events`
+- **CAST of ->> to BLOB**: depends on the statement; here, write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB) for a string.
+  `select cast(doc ->> '$.kind' as blob) as v from events` → `select cast(cast(doc ->> '$.kind' as text) as blob) as v from events`
+- **CAST of ->> tested for NULL**: depends on the statement; here, write x ->> '$.a' IS NULL, or IS NOT NULL.
+  `select id from events where cast(doc ->> '$.kind' as text) is null` → `select id from events where doc ->> '$.kind' is null`
+- **CAST of -> to TEXT**: depends on the statement; here, write CAST(x ->> '$.a' AS TEXT) for a string, or leave out the CAST for the text of JSON.
+  `select cast(doc -> '$.tags' as text) as tags from events` → `select doc -> '$.tags' as tags from events`
+- **CAST of -> to a number**: depends on the statement; here, write CAST(x ->> '$.a' AS INTEGER), or AS REAL.
+  `select cast(doc -> '$.n' as integer) as n from events` → `select cast(doc ->> '$.n' as integer) as n from events`
+- **-> as a number, which gives the text of JSON**: depends on the statement; here, write CAST(x ->> '$.a' AS INTEGER), or AS REAL.
+  `select doc -> '$.n' + 1 as n from events` → `select cast(doc ->> '$.n' as integer) + 1 as n from events`
+- **-> compared by its order, which is that of the text of JSON, where '10' is below '9'**: depends on the statement; here, write CAST(x ->> '$.a' AS INTEGER), AS REAL, or AS TEXT.
+  `select id from events where doc -> '$.kind' > '"login"' and id < 3` → `select id from events where cast(doc ->> '$.kind' as text) > 'login' and id < 3`
+- **-> compared with another value than a text of JSON in the statement**: depends on the statement; here, write CAST(x ->> '$.a' AS TEXT) = 'x', AS INTEGER, or AS REAL, or, for an object, an array, a boolean, or null, its text, as in x -> '$.a' = '\[]' or x -> '$.a' = 'true'.
+  `select id from events where doc -> '$.n' = 3`
+- **-> or ->> after another, which reads JSON within the same document**: depends on the statement; here, write one with this path: '$.user.name'.
+  `select doc -> '$.user' -> '$.name' as name from events` → `select doc -> '$.user.name' as name from events`
+- **-> or ->> after ->>, which reads a string as a document of its own**: depends on the statement; here, write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document, and one path, as in x -> '$.a.b', where it is an object or an array.
+  `select doc ->> '$.raw' -> '$.x' as x from events` → `select cast(doc ->> '$.raw' as text) -> '$.x' as x from events`
+- **concatenation before -> or ->>, which reads the whole of it as the document**: depends on the statement; here, write parentheses around the operator and its document, or around the concatenation if it gives the document.
+  `select 'kind ' || doc -> '$.kind' as v from events`
+- **->> as a condition**: depends on the statement; here, write CAST(x ->> '$.a' AS INTEGER) \<> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) \<> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value.
+  `select id from events where doc ->> '$.ok'` → `select id from events where cast(doc ->> '$.ok' as integer) <> 0`
+- **-> as a condition, whose text SQLite reads as a number, 0 also for 'true'**: depends on the statement; here, write CAST(x ->> '$.a' AS INTEGER) \<> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) \<> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value.
+  `select id from events where doc -> '$.n'` → `select id from events where cast(doc ->> '$.n' as integer) <> 0`
+- **JSON path that is an integer**: depends on the statement; here, write this path: '$\[0]'.
+  `select doc -> 0 as v from events`
+- **JSON path that is no string in the statement**: depends on the statement; here, write the path in its text, such as '$.a', and where the application chooses the name, a statement for each name.
+  `select doc -> ? as v from events`
+- **JSON …**: shorten the path, or select the document and read it in the application.
+  `select doc -> 'kind' as kind from events` → `select doc -> '$.kind' as kind from events`
+- **json**: depends on the statement; here, write x -> '$', which gives the document without the space between its tokens, or build a document in the application and pass it as a ?.
+  `select json(doc) as doc from events` → `select doc -> '$' as doc from events`
+- **jsonb, SQLite's own binary form of JSON**: depends on the statement; here, store the document as text, and read it with x -> '$.a'.
+  `select jsonb(doc) as doc from events`
+- **json\_extract**: depends on the statement; here, write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field, nullif(x -> '$.a', 'null') for the text of an object or an array, or x ->> '$.a' IS NULL.
+  `select json_extract(doc, '$.kind') as kind from events` → `select cast(doc ->> '$.kind' as text) as kind from events`
+- **json\_extract of several paths**: depends on the statement; here, write an expression for each of them, such as CAST(x ->> '$.a' AS TEXT).
+  `select json_extract(doc, '$.kind', '$.n') as v from events`
+- **json\_type**: depends on the statement; here, write x -> '$.a' = 'null', x -> '$.a' IN ('true', 'false'), or substr(x -> '$.a', 1, 1) = '\[' for an array, '{' for an object, and '"' for a string.
+  `select id from events where json_type(doc, '$.kind') = 'null'` → `select id from events where doc -> '$.kind' = 'null'`
+- **json\_array\_length**: depends on the statement; here, write x -> '$.a' = '\[]' for whether the array is empty, and count its elements in the application.
+  `select id from events where json_array_length(doc, '$.tags') = 0 and id = 2` → `select id from events where doc -> '$.tags' = '[]' and id = 2`
+- **json\_valid or json\_error\_position, for which SQL has nothing else**: depends on the statement; here, check the document in the application before it is written.
+  `select id from events where json_valid(doc) = 0`
+- **json\_array, json\_object, json\_quote, or json\_pretty, for which SQL has nothing else**: depends on the statement; here, select the values, and build the JSON in the application.
+  `select json_object('id', id) as v from events`
+- **json\_set, json\_insert, json\_replace, json\_remove, json\_patch, or json\_array\_insert, for which SQL has nothing else**: depends on the statement; here, select the document, change it in the application, and write it whole as a ?, in one transaction.
+  `update events set doc = json_set(doc, '$.n', 4) where id = 1`
+- **json\_group\_array or json\_group\_object, for which SQL has nothing else**: depends on the statement; here, select the rows, and build the JSON in the application.
+  `select json_group_array(id) as ids from events`
 - **… as the length of randomblob**: write the length as an integer, such as 16.
   `select hex(randomblob('16')) = ''` → `select hex(randomblob(16)) = ''`
 - **division by zero**: write NULL, which SQLite gives.

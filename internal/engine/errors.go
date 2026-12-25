@@ -355,6 +355,11 @@ func likeError(message string) error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
 }
 
+// malformedJSON is SQLite's error of -> and ->> for a text that is no JSON.
+func malformedJSON() error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "malformed JSON", Offset: -1}
+}
+
 // subqueryRowsError is the error of a scalar subquery, at the offset of its opening parenthesis, that
 // found a second row: "s4ql: subquery used as a value gave more than one row (at offset 22)". It
 // matches [ErrSubqueryRows] and [expr.ErrEvaluation] with [errors.Is], and is not SQLite's error.

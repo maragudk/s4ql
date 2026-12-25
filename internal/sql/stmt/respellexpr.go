@@ -525,7 +525,7 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 	return leaf(true, r.value(e, false, false), " = 0")
 }
 
-// givesText reports whether the text of e tells that its value is a text or a blob, or NULL.
+// givesText reports whether the text of e tells that its value is, or for a ->> can be, a text or a blob, or NULL.
 func givesText(e ast.Expr) bool {
 	switch e := withoutParentheses(e).(type) {
 	case *ast.Literal:
@@ -538,7 +538,7 @@ func givesText(e ast.Expr) bool {
 		to := affinityOf(e.Type)
 		return to == "TEXT" || to == "BLOB"
 	case *ast.Binary:
-		return e.Op.Kind == token.Concat
+		return e.Op.Kind == token.Concat || e.Op.Kind == token.Ptr
 	case *ast.Case:
 		return slices.ContainsFunc(e.Whens, func(w *ast.When) bool { return givesText(w.Result) }) || e.ElseX != nil && givesText(e.ElseX)
 	case *ast.FuncCall:
@@ -566,9 +566,16 @@ func (r *respeller) in(not bool) string {
 // none in a condition.
 func (r *respeller) nullTest(x ast.Expr, null bool) spelled {
 	x = collationless(x)
+	if c, ok := x.(*ast.Cast); ok && jsonValue(withoutParentheses(c.X)) != nil {
+		x = withoutParentheses(c.X)
+	}
 	value := r.value(x, false, false)
 	switch x := x.(type) {
 	case *ast.ColumnRef, *ast.Variable, *ast.Subquery, *ast.Literal:
+	case *ast.Binary:
+		if x.Op.Kind != token.Ptr {
+			return typeTest(value, null)
+		}
 	case *ast.FuncCall:
 		if isAggregateName(nameKey(x.Name), len(x.Args)) {
 			break
@@ -658,7 +665,11 @@ func (r *respeller) collated(e ast.Expr, collation string) spelled {
 	if x == e {
 		r.unnested(e)
 	}
-	if givesNumber(x) && collation != "" && collation != "binary" {
+	named := x
+	if ref, ok := peeled(x).(*ast.ColumnRef); ok && !ref.Table.Present() && r.aliases[nameKey(ref.Column)] != nil {
+		named = r.aliases[nameKey(ref.Column)]
+	}
+	if collation != "" && collation != "binary" && (givesNumber(named) || jsonValue(peeled(named)) != nil) {
 		// A function of text would change the value, which no collation compares.
 		return r.fail()
 	}

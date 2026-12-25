@@ -159,6 +159,11 @@ const (
 	// access, so beside [attrAccess] and [attrRowsRead] it tells a statement that reads more rows than it
 	// needs because it looks for a text by its pattern alone.
 	attrLikes = "statement.likes"
+	// attrJSONReads is the number of -> and ->> in the conditions of a select, an update, or a delete, those of
+	// its subqueries too, which a statement without one does not have. A field of a document serves no access, so
+	// beside [attrAccess] and [attrRowsRead] it tells a statement that parses the document of each row that it
+	// reads, for which a column of its own with an index would do.
+	attrJSONReads = "statement.json_reads"
 	// attrSubqueries is the number of subqueries of a select, an update, or a delete, scalar, of
 	// EXISTS, or of IN, which a statement without one does not have.
 	attrSubqueries = "statement.subqueries"
@@ -386,8 +391,9 @@ type report struct {
 	// they are computed.
 	subqueries int
 	read       []subqueryRead
-	// ors and likes are the numbers of ORs and of LIKEs of the statement, as [attrOrs] and [attrLikes] say.
-	ors, likes int
+	// ors, likes, and jsonReads are the numbers of ORs, of LIKEs, and of -> and ->> in the conditions of the
+	// statement, as [attrOrs], [attrLikes], and [attrJSONReads] say.
+	ors, likes, jsonReads int
 	// clause is set for a statement of IF NOT EXISTS or IF EXISTS, looked once its sink is built, and
 	// nothing if that sink does nothing.
 	clause, looked, nothing bool
@@ -458,7 +464,7 @@ func (r *report) ofSelect(s *stmt.Select, counted map[*stmt.Body]bool) string {
 	return table
 }
 
-// count adds the ORs and the LIKEs of the conditions, those inside another OR too, of the expressions of a
+// count adds the ORs, the LIKEs, and the reads of JSON of the conditions, those inside another OR too, of the expressions of a
 // HAVING, and of the subqueries.
 func (r *report) count(conditions []stmt.Condition, having []stmt.Expression, subqueries []stmt.Select) {
 	for _, c := range conditions {
@@ -467,6 +473,10 @@ func (r *report) count(conditions []stmt.Condition, having []stmt.Expression, su
 			r.ors++
 		case isLike(c.Operator):
 			r.likes++
+		}
+		r.jsonReads += readsOfJSON(c.Expression) + readsOfJSON(c.Tested.Expression) + readsOfJSON(c.Value.Expression)
+		for _, t := range c.List {
+			r.jsonReads += readsOfJSON(t.Expression)
 		}
 		for _, side := range c.Sides {
 			r.count(side, nil, nil)
@@ -478,6 +488,10 @@ func (r *report) count(conditions []stmt.Condition, having []stmt.Expression, su
 			r.ors++
 		case stmt.ExprLike:
 			r.likes++
+		case stmt.ExprCall:
+			if e.Function.ReadsJSON() {
+				r.jsonReads++
+			}
 		}
 		r.count(nil, e.Operands, nil)
 	}
@@ -485,6 +499,18 @@ func (r *report) count(conditions []stmt.Condition, having []stmt.Expression, su
 		r.count(s.On(), nil, nil)
 		r.count(s.Where, s.Having, nil)
 	}
+}
+
+// readsOfJSON is the number of -> and ->> in the expression e.
+func readsOfJSON(e stmt.Expression) int {
+	n := 0
+	if e.Kind == stmt.ExprCall && e.Function.ReadsJSON() {
+		n++
+	}
+	for _, o := range e.Operands {
+		n += readsOfJSON(o)
+	}
+	return n
 }
 
 // reads records how the statement reads the rows of its table in the transaction of rd: the access
@@ -915,6 +941,9 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.likes > 0 {
 		attrs = append(attrs, slog.Int(attrLikes, r.likes))
+	}
+	if r.jsonReads > 0 {
+		attrs = append(attrs, slog.Int(attrJSONReads, r.jsonReads))
 	}
 	if r.subqueries > 0 {
 		attrs = append(attrs, slog.Int(attrSubqueries, r.subqueries))

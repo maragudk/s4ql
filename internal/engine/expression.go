@@ -204,7 +204,8 @@ func (n *resolver) all(e stmt.Expression) error {
 // the offset of an error of a comparison whose left side is e. A negative literal starts at its sign,
 // and SQLite gives the offset of the number after it, which is one more where the sign and the number
 // have no space between them, as they mostly have. A call or an aggregate is a node with an offset of
-// its own, its name, where SQLite stops, and a CAST has none.
+// its own, its name, where SQLite stops, and a CAST has none. SQLite reads -> and ->> as calls, whose
+// name is the operator.
 func leftmostOffset(e stmt.Expression) int {
 	for len(e.Operands) > 0 && (e.Kind != stmt.ExprCall || e.Function.Cast() != 0) && e.Kind != stmt.ExprAggregate {
 		if e.Kind == stmt.ExprCase {
@@ -212,6 +213,9 @@ func leftmostOffset(e stmt.Expression) int {
 			return -1
 		}
 		e = e.Operands[0]
+	}
+	if e.Kind == stmt.ExprCall && e.Function.ReadsJSON() {
+		return e.Name.Offset
 	}
 	switch v := e.Value.(type) {
 	case stmt.Integer:
@@ -292,7 +296,8 @@ func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Val
 // which matches [expr.ErrInternal], as an internal error of the engine; a text longer than the length
 // limit, [expr.ErrTooLong], as SQLite's own `string or blob too big`, which SQLite gives when it
 // steps the statement, as [stepError] says; one of LIKE, [expr.ErrLikePattern] or [expr.ErrLikeEscape],
-// as SQLite's own, which it gives then too; abs of the smallest integer, [expr.ErrAbsolute], as SQLite's
+// as SQLite's own, which it gives then too; a text that is no JSON, [expr.ErrJSONMalformed], as SQLite's own
+// `malformed JSON`, given at the same step; abs of the smallest integer, [expr.ErrAbsolute], as SQLite's
 // own `integer overflow`, given at the same step; and every other error, a refusal or an evaluation
 // error, as it is.
 func fromExpr(err error) error {
@@ -305,6 +310,8 @@ func fromExpr(err error) error {
 		return &stepError{err: likeError("LIKE or GLOB pattern too complex")}
 	case errors.Is(err, expr.ErrLikeEscape):
 		return &stepError{err: likeError("ESCAPE expression must be a single character")}
+	case errors.Is(err, expr.ErrJSONMalformed):
+		return &stepError{err: malformedJSON()}
 	case errors.Is(err, expr.ErrAbsolute):
 		return &stepError{err: integerOverflow()}
 	}

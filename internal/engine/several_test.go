@@ -76,12 +76,26 @@ type recorder struct {
 	// keeps is set while the recorder keeps the attributes of the last event, in last.
 	keeps bool
 	last  map[string]string
+	// texts are the attributes of the last event of each text of a statement, or nil where it keeps none.
+	texts map[string]map[string]string
 }
 
 func (h *recorder) Enabled(context.Context, slog.Level) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.on || h.keeps
+	return h.on || h.keeps || h.texts != nil
+}
+
+// follow the events of statements by their texts from now on, or stop, and give those kept.
+func (h *recorder) follow(on bool) map[string]map[string]string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	texts := h.texts
+	h.texts = nil
+	if on {
+		h.texts = map[string]map[string]string{}
+	}
+	return texts
 }
 
 // keep the attributes of the last event of a statement from now on, or stop, and give those kept.
@@ -109,6 +123,9 @@ func (h *recorder) Handle(_ context.Context, r slog.Record) error {
 	defer h.mu.Unlock()
 	if h.keeps {
 		h.last = m
+	}
+	if h.texts != nil {
+		h.texts[m[engine.AttrSQL]] = m
 	}
 	if h.on {
 		h.events = append(h.events, eventOf(m[engine.AttrKind], m[engine.AttrOutcome], m[engine.AttrTxKind]))
