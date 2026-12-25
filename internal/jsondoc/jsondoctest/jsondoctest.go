@@ -110,8 +110,11 @@ func (d draw) space() string {
 func (d draw) object(depth int) string {
 	var members []string
 	seen := map[string]bool{}
-	for range d.r.IntN(5) {
+	for range d.r.IntN(6) {
 		name := d.pick(names)
+		if d.r.IntN(3) > 0 {
+			name = d.pick([]string{"a", "a", "b", "c"})
+		}
 		if d.kind == Odd && d.r.IntN(12) == 0 {
 			name = d.pick(oddNames)
 		}
@@ -209,6 +212,9 @@ var paths = []string{`$`, `$.a`, `$.a`, `$.a`, `$.a`, `$.b`, `$.b`, `$.c`, `$.k`
 
 // Path that [maragu.dev/s4ql/internal/jsondoc.ParsePath] takes.
 func Path(r Rand) string {
+	if r.IntN(3) > 0 {
+		return []string{`$`, `$.a`, `$.a`, `$.a`, `$.b`, `$.b`, `$.c`, `$.a[0]`, `$.a[#-1]`, `$.a.b`, `$.b.a`, `$.a[1]`}[r.IntN(12)]
+	}
 	return paths[r.IntN(len(paths))]
 }
 

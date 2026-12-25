@@ -261,15 +261,19 @@ func vocabulary(t testing.TB) map[string]bool {
 // and the statement.
 var besideParts = regexp.MustCompile(`(?s)(, with the arguments in the order [0-9, ]+|; LIMIT needs the primary key of each table in ORDER BY|:\n.*)`)
 
+// writtenPath ends the name of a refusal that writes a path of a JSON document.
+var writtenPath = regexp.MustCompile(`(?s)( this path): '\$.*'$`)
+
 // inVocabulary reports whether the README has the name what of a refusal, or has it and, after it, what
 // it says that a refusal in VALUES adds. The README has the name of one that writes a statement without
-// its [besideParts].
+// its [besideParts], and of one that writes a path without the path.
 func inVocabulary(t testing.TB, what string) bool {
 	t.Helper()
 	names := vocabulary(t)
 	if strings.Contains(what, "beside another table; write this statement") {
 		what = besideParts.ReplaceAllString(what, "")
 	}
+	what = writtenPath.ReplaceAllString(what, "$1")
 	what, instead, _ := strings.Cut(what, "; ")
 	return names[what+"; "+instead] || names[what] && (instead == "" || names["; "+instead])
 }
@@ -1127,7 +1131,7 @@ var checkCases = []checkCase{
 	{name: "not indexed", src: "select * from t not indexed", err: "s4ql: not supported: NOT INDEXED (at offset 16)"},
 	{name: "a table in parentheses", src: "select * from (t)", err: "s4ql: not supported: join in parentheses; write the tables one after another without them (at offset 14)"},
 	{name: "a subquery", src: "select * from (select 1)", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 24}, Body: &stmt.Body{Select: &stmt.Select{Span: stmt.Span{Start: 15, End: 23}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 22, 23), Text: "1"}}}}}},
-	{name: "a table-valued function", src: "select * from json_each('[]')", err: "s4ql: not supported: table-valued function (at offset 14)"},
+	{name: "a table-valued function", src: "select * from generate_series(1)", err: "s4ql: not supported: table-valued function (at offset 14)"},
 	{name: "values", src: "values (1)", err: "s4ql: not supported: VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row, with UNION ALL between them (at offset 0)"},
 	{name: "with", src: "with c as (select 1) select * from c", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 36}, Table: name("c", "c", 35), Body: &stmt.Body{Name: name("c", "c", 5), Select: &stmt.Select{Span: stmt.Span{Start: 11, End: 19}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 18, 19), Text: "1"}}}}}},
 	{name: "on after the table", src: "select * from t on 1", err: "s4ql: not supported: ON clause (at offset 16)"},
@@ -2135,7 +2139,7 @@ var checkCases = []checkCase{
 	{name: "two comparisons in a row", src: "select * from t where v = 1 = 1", err: "s4ql: not supported: binary operator (at offset 22)"},
 	{name: "is null and a comparison", src: "select * from t where v is null = 1", err: "s4ql: not supported: IS (at offset 22)"},
 	{name: "a comparison and is not null", src: "select * from t where v = 1 is not null", err: "s4ql: not supported: binary operator (at offset 22)"},
-	{name: "a JSON operator", src: "select * from t where v -> 'a' = 1", err: "s4ql: not supported: binary operator (at offset 22)"},
+	{name: "a JSON operator", src: "select * from t where v -> 'a' = 1", err: "s4ql: not supported: -> compared with another value than a text of JSON in the statement; write CAST(x ->> '$.a' AS TEXT) = 'x', AS INTEGER, or AS REAL, or, for an object, an array, a boolean, or null, its text, as in x -> '$.a' = '[]' or x -> '$.a' = 'true' (at offset 22)"},
 	{name: "a column in brackets in where", src: "select * from t where [v] = 1", err: "s4ql: not supported: name in brackets (at offset 22)"},
 	{name: "a column in backticks in where", src: "select * from t where `v` = 1", err: "s4ql: not supported: name in backticks (at offset 22)"},
 	{name: "an empty name in where", src: `select * from t where "" = 1`, err: "s4ql: not supported: empty name (at offset 22)"},

@@ -11,7 +11,16 @@ import (
 // Path to a value of a document: $, and then any number of steps, each .name, ."name", [n], or [#-n].
 // The zero Path is $, the document itself.
 type Path struct {
+	text  string
 	steps []step
+}
+
+// String gives the text that p was parsed from.
+func (p Path) String() string {
+	if p.text == "" {
+		return "$"
+	}
+	return p.text
 }
 
 // step of a [Path]: the member of an object with the name, or, without named, the element of an array at
@@ -45,7 +54,7 @@ func ParsePath(s string) (Path, error) {
 	if !strings.HasPrefix(s, "$") {
 		return Path{}, &PathError{Reason: "path without $", Instead: fullPath(s)}
 	}
-	var p Path
+	p := Path{text: s}
 	// written is s as far as it is read, with each step in a form that is taken, or "" once one has none.
 	written := "$"
 	var refused *PathError
