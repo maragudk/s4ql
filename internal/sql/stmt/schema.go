@@ -150,7 +150,7 @@ func (r *recognizer) schemaFunction(from *ast.From, i int) {
 				}
 				own := ""
 				if item.Constraint != nil {
-					own = ", with AND and the condition that it has now"
+					own = ", with AND and the condition that it has now in brackets, where only the name of the index can be read"
 				}
 				r.reject(fmt.Sprintf("%v; %v sqlite_master %v ON %[3]v.type = 'index' AND lower(%[3]v.tbl_name) = lower(%v.%v) in its place%v%v; write the name of the table before each column of the statement", name, join, alias, x.Table.Text, x.Column.Text, own, indexesLeftOut))
 			}
@@ -340,7 +340,7 @@ func (r *recognizer) checkSchemaColumns(core *ast.SimpleSelect, exists bool) {
 				columns = strings.Join(all, ", ")
 				if slices.Contains(all, "") {
 					all = slices.DeleteFunc(all, func(s string) bool { return s == "" })
-					columns = strings.Join(all, ", ") + ", and the columns that have no name of a table before them,"
+					columns = strings.Join(all, ", ") + ", and the columns of the subquery or the function without an alias,"
 				}
 			}
 			message := "* of sqlite_master; write " + columns + " in its place, since its columns sql and rootpage are not kept"
