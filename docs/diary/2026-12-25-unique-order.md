@@ -220,3 +220,57 @@ The first review had asked whether an advice runs, and my search checked that. `
 ### Future work
 
 None beyond step 1.
+
+## Step 4: The third review
+
+**Author:** unique-order builder
+
+### Prompt Context
+
+**Verbatim prompt:** none; as step 3, since engine code had changed again.
+
+**Interpretation:** Claude on Opus and codex read the commit df36656e.
+
+**Inferred intent:** The same as in step 2.
+
+### What I did
+
+No accepted order that can tie, for the third time. The Claude reviewer had run a hunt of its own with 16,500 seeds over nested bodies, joins, windows, and `distinct`: about 7,300 accepted statements gave SQLite's rows, and each event agreed with a drop of each index. Fixed:
+
+- **The event of an outer order over two `distinct`** (codex): `select code from (select distinct code, u, u + 1 as n from (select distinct code, u from v)) order by code, u limit 2` named an index. `level.describe` now keeps the columns of the inner `distinct`.
+- **A statement that is refused for one order named the index of another** (Claude). Such an event has no `statement.order.unique` now.
+- **"several rows can have NULL there" is untrue of a body whose `where` leaves none** (codex). A body now says `; n does not count, since NULL is allowed there`.
+- **`distinctApart` of the model passed over a `*` beside other items and over an expression of ordered columns** (codex), so it could have called a tie an order. The engine was right in both.
+- **No profile drew a join in a subquery with a `limit`** (Claude). `uniqueorder` draws one now, in a select, where `JoinModel` judges it.
+- **`TestPair_checkWindow` failed,** since my change had taken the names of its kinds from the profile, which that test does not set. None of the reviewers found it; I ran into it when I followed up a finding of codex on another test.
+
+Not changed: the advice for a `distinct` over a body that is a join names a key where a unique set of that table is in the order already. It runs, and is longer than needed.
+
+### Why
+
+As in step 3.
+
+### What worked
+
+Asking the reviewers for a statement with each finding: every one could be run at once.
+
+### What didn't work
+
+- The short suite timed out: `panic: test timed out after 40m0s, running tests: TestSimulation_plantedBugs (22m46s)`, with a load of 100 on twelve cores from other sessions. So it had not told me of `TestPair_checkWindow`.
+- A join in the subquery of an update: `update rooms set w = null where p in (select p.k from people as p join people as r …) []: the engine does not support it: s4ql: not supported: LIMIT on a join without ORDER BY on both primary keys`. Nothing judges the refusal of a join in a write, so the profile draws it in a select alone.
+
+### What I learned
+
+A timeout hides the failures of the tests before it, since a parent that waits for parallel subtests prints nothing. I should have run the suite without the planted bugs at once.
+
+### What was tricky
+
+Which columns of nested `distinct` tell the rows apart: the inner ones are fewer, and they do so for as long as every body shows them.
+
+### What warrants review
+
+`level.describe` in `/internal/engine/body.go`, and the merge with `main`, where `subqueries.total` has a new branch for correlated subqueries. This branch has `build.totalSubqueries` in place of that function.
+
+### Future work
+
+The advice for a `distinct` over a body that is a join.

@@ -1314,7 +1314,11 @@ func judgeWindow(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 // compares each with SQLite, as [judgeWindow] says: the other instance reads every row of the table.
 func (p *pair) checkWindowModel(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
-	return p.checkModel(c, p.adviceOf(c), "window function", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+	kinds := "windows: "
+	if p.uniqueOrders {
+		kinds = p.adviceOf(c)
+	}
+	return p.checkModel(c, kinds, "window function", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 		return judgeWindow(p.t, p.o, c, s, got, event, forced, count)
 	})
 }

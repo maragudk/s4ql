@@ -832,7 +832,7 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			number  = "row_number under an ORDER BY that can tie; add "
 			join    = "LIMIT on a join without ORDER BY on both primary keys; include "
 			null    = "; n is unique too, but several rows can have NULL there"
-			tie     = "; n alone can tie, since several rows can have NULL there"
+			tie     = "; n does not count, since NULL is allowed there"
 			email   = "email, which is unique and NOT NULL, does in place of k"
 			setOfZ  = "; y, which with s is unique and NOT NULL, does in place of "
 			columns = "LIMIT under an ORDER BY that can tie; add the columns of a unique key of "
@@ -988,6 +988,8 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			{"select distinct code, u, u + 1 as n from (select distinct code, u from v) order by code, u limit 2", ""},
 			{"select distinct code, u, u + 1 as n from (select distinct code, u from v) order by code limit 2", "v_code"},
 			{"select distinct code, u from (select code, u from v) order by code limit 2", "v_code"},
+			{"select code from (select distinct code, u, u + 1 as n from (select distinct code, u from v)) order by code, u limit 2", ""},
+			{"select distinct code, lower(code) as x from (select code from v) order by code limit 1", "v_code"},
 			{"select distinct code, u from (select code, u from v) order by u, code limit 2", ""},
 			{"select w from (select w, code from v order by code limit 3) union all select t from (select t, s, y from z order by s, y limit 2) order by 1 limit 4", "v_code,z_s"},
 		} {
@@ -1000,6 +1002,13 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			is.Equal(t, c.unique, ev[engine.AttrOrderUnique], c.src)
 			ran = append(ran, c.src)
 			needs = append(needs, strings.Split(c.unique, ","))
+		}
+
+		// One that another order has refused already needs none.
+		for _, src := range []string{"select u from v where u in (select u from v order by code limit 2) order by w limit 1", "select rn from (select k, row_number() over (order by code) as rn from v) order by rn limit 1"} {
+			is.Equal(t, "not supported", i.query(src).err, src)
+			ev, _ := h.last(t)
+			is.Equal(t, "", ev[engine.AttrOrderUnique], src)
 		}
 
 		// A statement is refused without each index that its event names, and runs without any other. The join looks

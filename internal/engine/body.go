@@ -292,16 +292,16 @@ type level struct {
 	// from is the table of the rows that the level reads in place of a table, or nil. unkeyed names what
 	// tells its rows apart that it does not show, or is nil, shown are the columns of from that are the
 	// rest of that key, and deep is whether a body inside that of the level does not show it either.
-	from *s4qlpb.CreateTable
+	from    *s4qlpb.CreateTable
+	unkeyed []keyName
+	shown   []uint32
+	deep    bool
 	// keys are what tells the rows apart that the level reads, those of its tables or of its body, or nil where
 	// the primary key of from alone does, as for the groups of a body.
 	keys rowKeys
 	// distinct are the columns that the DISTINCT of a body lists, which together tell the rows apart too, or nil
 	// where there is none or the rows lack one of them.
 	distinct []int
-	unkeyed  []keyName
-	shown    []uint32
-	deep     bool
 	// body gives the rows of from, or nil while the level is checked.
 	body *lazy
 	// in are the levels whose rows the level reads: none for one with a table, that of its body, or, for
@@ -908,12 +908,13 @@ func (l *level) describe(around *level) {
 		if hidden == nil {
 			around.keys = keys
 		}
-		if l.query.Root.(*Project).Distinct {
+		if shown := (tableKeys{sets: []uniqueSet{{columns: l.distinct}}}).shownBy(at, len(r.items), around.bugs).sets; l.distinct != nil && shown != nil {
+			// The columns of a DISTINCT inside tell the rows apart, without what this level computes of them.
+			around.distinct = shown[0].columns
+		} else if l.query.Root.(*Project).Distinct {
 			for i := range r.items {
 				around.distinct = append(around.distinct, i)
 			}
-		} else if shown := (tableKeys{sets: []uniqueSet{{columns: l.distinct}}}).shownBy(at, len(r.items), around.bugs).sets; l.distinct != nil && shown != nil {
-			around.distinct = shown[0].columns
 		}
 		if hidden != nil && l.query.Root.(*Project).Distinct {
 			key, hidden = nil, nil

@@ -84,7 +84,7 @@ const (
 	// sorted and joined by commas: an order of it that has to be total, of a LIMIT or of the window of a
 	// row_number, holds the columns of the index, and nothing else that tells the rows apart. It need not be
 	// what the statement reads by, so the attribute tells who needs an index before it is dropped. A statement
-	// that needs none does not have it.
+	// that needs none, or that is refused for something else, does not have it.
 	attrOrderUnique = "statement.order.unique"
 	// attrJoinKind is the kind of a join, inner or left. A statement with several joins has the word of
 	// each in this attribute and in the other texts beside it here, in the order of the text, joined by
@@ -882,7 +882,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.access != "" && r.order != "" {
 		attrs = append(attrs, slog.String(attrOrder, r.order))
 	}
-	if len(r.ordered) > 0 {
+	if len(r.ordered) > 0 && outcome != "not_supported" {
 		attrs = append(attrs, slog.String(attrOrderUnique, strings.Join(slices.Sorted(slices.Values(r.ordered)), ",")))
 	}
 	if r.distinct != nil {

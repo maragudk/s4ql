@@ -465,22 +465,24 @@ func distinctApart(s *stmt.Select, from []bodyColumn, key bodyKeys) (needs strin
 			return n.Raw != "" && columnAt(from, n) == at
 		})
 	}
-	// unordered reports whether the expression reads a column that the ORDER BY lacks.
-	var unordered func(e stmt.Expression) bool
-	unordered = func(e stmt.Expression) bool {
-		return e.Kind == stmt.ExprColumn && !ordered(columnAt(from, e.Column)) || slices.ContainsFunc(e.Operands, unordered)
+	// reads reports whether the expression reads a column.
+	var reads func(e stmt.Expression) bool
+	reads = func(e stmt.Expression) bool {
+		return e.Kind == stmt.ExprColumn || slices.ContainsFunc(e.Operands, reads)
 	}
-	left := s.Results == nil && s.Columns == nil && len(s.OrderBy) < len(from)
+	star := s.Results == nil && s.Columns == nil || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Star })
+	left := star && slices.ContainsFunc(from, func(c bodyColumn) bool { return !ordered(columnAt(from, stmt.Name{Value: c.name})) })
 	for _, n := range s.Columns {
 		left = left || !ordered(columnAt(from, n))
 	}
 	for _, r := range s.Results {
 		value := r.Value.Expression
 		if r.Column.Raw != "" {
-			value = stmt.Expression{Kind: stmt.ExprColumn, Column: r.Column}
+			left = left || !ordered(columnAt(from, r.Column))
+			continue
 		}
 		// A result that has the value of one that the ORDER BY names is ordered with it.
-		left = left || unordered(value) && !slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool {
+		left = left || value.Kind == stmt.ExprColumn && !ordered(columnAt(from, value.Column)) || value.Kind != stmt.ExprColumn && reads(value) && !slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool {
 			return o.Result > 0 && s.Results[o.Result-1].Column.Raw == "" && s.Results[o.Result-1].Value.Expression.Equal(value)
 		})
 	}
@@ -524,7 +526,7 @@ func (k bodyKeys) lacks(has func(at int) bool, text func(at int) string) string 
 			}
 			switch lacks := lacked(s); {
 			case s.null && s.held(has) && not == "":
-				not = "; " + strings.Join(names, ", ") + " alone can tie, since several rows can have NULL there"
+				not = "; " + strings.Join(names, ", ") + map[bool]string{true: " do", false: " does"}[len(names) > 1] + " not count, since NULL is allowed there"
 			case i > first && !s.null && does == "" && slices.ContainsFunc(missing, func(name string) bool { return !slices.Contains(lacks, name) }):
 				does = "; " + strings.Join(lacks, ", ") + map[bool]string{true: " do", false: " does"}[len(lacks) > 1] + " in place of " + strings.Join(missing, ", ")
 			}
@@ -582,7 +584,7 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 			shown.all = append(shown.all, slices.IndexFunc(out, func(c bodyColumn) bool { return c.at == k }))
 		}
 	}
-	if s.Distinct {
+	if s.Distinct && (shown.all == nil || slices.Contains(shown.all, -1)) {
 		shown.all = nil
 		for i := range out {
 			shown.all = append(shown.all, i)

@@ -142,18 +142,21 @@ func TestModels_uniqueOrders(t *testing.T) {
 
 	t.Run("should say what an order lacks, for each table of a join and of a body", func(t *testing.T) {
 		for src, want := range map[string]string{
-			"select a.f from a join b on b.k = a.k order by a.g, b.i limit 1":                                                  "LIMIT on a join without ORDER BY on both primary keys; include a.k, b.k; a.h, which is unique and NOT NULL, does in place of a.k; a.g is unique too, but several rows can have NULL there; b.h, which is unique and NOT NULL, does in place of b.k (at offset ",
-			"select a.f from a join b on b.k = a.k order by a.h limit 1":                                                       "LIMIT on a join without ORDER BY on both primary keys; include b.k; b.h, which is unique and NOT NULL, does in place of b.k (at offset ",
-			"select f from (select * from a) as a order by i, g limit 1":                                                       "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by k too; h does in place of k; g alone can tie, since several rows can have NULL there",
-			"select 1 from (select i, j, g, h from a) as a order by i limit 1":                                                 "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by h too; j does in place of h",
-			"select row_number() over (order by n) from (select a.k, a.h, b.k as m, b.g as n from a join b on b.k = a.k) as a": "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by k, m too; h does in place of k; n alone can tie, since several rows can have NULL there",
-			"select h from (select distinct h, f from a) as a order by f limit 1":                                              "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by h too",
-			"select distinct h, f from (select h, f, k from a) as a order by f limit 1":                                        "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ",
-			"select distinct f, f + 1 as g from (select distinct f from a) as a limit 1":                                       "LIMIT on SELECT DISTINCT without ORDER BY; ",
-			"select distinct h, f + 1 as g from (select h, f from a) as a order by h limit 1":                                  "",
-			"select distinct f + 1 as g, f + 1 as h from (select f from a) as a order by g limit 1":                            "",
-			"select distinct f, j from (select h, f, j from a) as a order by j, f limit 1":                                     "",
-			"select distinct f, f + 1 as g from (select distinct f from a) as a order by f limit 1":                            "",
+			"select a.f from a join b on b.k = a.k order by a.g, b.i limit 1":                                                     "LIMIT on a join without ORDER BY on both primary keys; include a.k, b.k; a.h, which is unique and NOT NULL, does in place of a.k; a.g is unique too, but several rows can have NULL there; b.h, which is unique and NOT NULL, does in place of b.k (at offset ",
+			"select a.f from a join b on b.k = a.k order by a.h limit 1":                                                          "LIMIT on a join without ORDER BY on both primary keys; include b.k; b.h, which is unique and NOT NULL, does in place of b.k (at offset ",
+			"select f from (select * from a) as a order by i, g limit 1":                                                          "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by k too; h does in place of k; g does not count, since NULL is allowed there",
+			"select 1 from (select i, j, g, h from a) as a order by i limit 1":                                                    "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by h too; j does in place of h",
+			"select row_number() over (order by n) from (select a.k, a.h, b.k as m, b.g as n from a join b on b.k = a.k) as a":    "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by k, m too; h does in place of k; n does not count, since NULL is allowed there",
+			"select h from (select distinct h, f from a) as a order by f limit 1":                                                 "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by h too",
+			"select distinct h, f from (select h, f, k from a) as a order by f limit 1":                                           "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ",
+			"select distinct f, f + 1 as g from (select distinct f from a) as a limit 1":                                          "LIMIT on SELECT DISTINCT without ORDER BY; ",
+			"select distinct h, f + 1 as g from (select h, f from a) as a order by h limit 1":                                     "",
+			"select distinct *, 1 as o from (select h, f from a) as a order by f limit 1":                                         "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ",
+			"select distinct f, lower(f) as g from (select f from a) as a order by f limit 1":                                     "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ",
+			"select f from (select distinct f, g, g + 1 as n from (select distinct f, g from a) as a) as a order by g, f limit 1": "",
+			"select distinct f + 1 as g, f + 1 as h from (select f from a) as a order by g limit 1":                               "",
+			"select distinct f, j from (select h, f, j from a) as a order by j, f limit 1":                                        "",
+			"select distinct f, f + 1 as g from (select distinct f from a) as a order by f limit 1":                               "",
 		} {
 			is.Equal(t, want, refusal(t, src), src)
 		}

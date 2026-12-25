@@ -553,14 +553,19 @@ func (s *uniqueOrderSequence) subquery(d *orderedDraw) orderedForm {
 	if !form.exec {
 		tail = d.pick("", " order by k limit 2", " order by k")
 	}
-	where := d.where("", &form.args)
-	limit := " limit 1"
+	limit, column, from := " limit 1", "", "people"
+	form.from = []orderedFrom{s.tables[0].all("")}
+	if in == " in " && !form.exec && d.r.IntN(2) == 0 {
+		// [JoinModel] judges the subquery of a select, and nothing the join in one of a write.
+		column = "p."
+		from, form.from = s.joined(d)
+	}
+	where := d.where(column, &form.args)
 	if in == " in " {
 		limit = d.limit(&form.args)
 	}
-	form.from = []orderedFrom{s.tables[0].all("")}
 	form.write = func(by, _ []string) string {
-		return head + in + "(select k from people" + where + orderBy(by) + limit + ")" + tail
+		return head + in + "(select " + column + "k from " + from + where + orderBy(by) + limit + ")" + tail
 	}
 	return form
 }

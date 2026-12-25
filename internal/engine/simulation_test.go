@@ -6414,7 +6414,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// ties are the violations of a bug that takes an order for total that is not.
 	ties := []string{` with "", and the rules with "`, ` with "", and the rules with [`, ` with "", and the advice is "`, `has statement.order.unique "`,
 		// The refusal of an order that lacks more names a set that is none.
-		" do in place of ", " does in place of ", ", since several rows can have NULL there (at offset ", " unique too, but several rows can have NULL there (at offset ",
+		" do in place of ", " does in place of ", " not count, since NULL is allowed there (at offset ", " unique too, but several rows can have NULL there (at offset ",
 		// The write of a subquery of IN.
 		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie; `}
 	// turned are the differences that a wrong direction of the inner table causes: the same rows in

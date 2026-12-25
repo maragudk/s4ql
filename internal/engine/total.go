@@ -230,10 +230,10 @@ func (t tableKeys) beside(holds func(position int) bool, name func(position int)
 		break
 	}
 	if i := slices.IndexFunc(t.nullable, func(s uniqueSet) bool { return s.held(holds) }); i >= 0 {
-		switch names, several := written(t.nullable[i].columns); {
-		case body:
-			text += "; " + names + " alone can tie, since several rows can have NULL there"
-		default:
+		names, several := written(t.nullable[i].columns)
+		if body {
+			text += "; " + names + map[bool]string{true: " do", false: " does"}[several] + " not count, since NULL is allowed there"
+		} else {
 			text += "; " + names + map[bool]string{true: " are", false: " is"}[several] + " unique too, but several rows can have NULL there"
 		}
 	}
