@@ -192,6 +192,7 @@ var allowListExtra = []string{
 	"create table t (v int primary key autoincrement) strict, without rowid",
 	"insert into t (v) default values",
 	"insert or ignore into t (v) values (1)",
+	"with c as (select 1 as k) insert into t (k) select k from c",
 	"select g, j, sum(i) from t group by g, j having count(*) > 1",
 }
 

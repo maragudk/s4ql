@@ -230,3 +230,45 @@ The advice in `recognizer.alterTable`, and `TestEngine_foreignKeyRewrites`, whic
 ### Future work
 
 None.
+
+## Step 6: Fifth review, and what CI found
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same as in step 1, and the lead's later word to push a draft pull request, read its checks, and fix what fails.
+**Interpretation:** Review the fixes since the fourth review and the merge, and make #407 green.
+**Inferred intent:** Nothing that no reviewer read should be merged.
+
+### What I did
+
+`failsBefore` listed five constructs for which SQLite fails before the error of a compound. Both reviewers found more, such as `sum(distinct x) over ()`, so it now lists what is known to raise nothing and takes everything else for a failure. A compound of more than 500 selects, or with a LIMIT before an operator, is refused by name where it has not SQLite's error. `ALTER TABLE RENAME TO` got its own words for the tables that reference it. `FuzzSQL` no longer compares an insert of several selected rows into a table with a foreign key. `test-engine` has a fifth shard.
+
+### Why
+
+SQLite's answer or an error: a wrong error of SQLite's is neither.
+
+### What worked
+
+The two reviewers read different states of the tree, and the OpenAI one caught a fault in the fix for a finding that it shared with the Claude one.
+
+### What didn't work
+
+My first turn of the list let the statement go on to the ordinary recognizer, which took `select k from t where k in (<451 values>) limit 1 union all select 1`, a statement that SQLite refuses. It was never committed. `TestEngine_compoundErrors` failed on it with `Expected "1/1: too many terms in compound SELECT", but got "columns "1 "`. CI failed on `no supported statement of the test has Insert.With`, only under `-short`, and on `panic: test timed out after 20m0s` in `TestSimulation_plantedBugs`.
+
+### What I learned
+
+The recognizer relied on `failedCompound` to stop every such compound, and nothing said so.
+
+### What was tricky
+
+The seed of `FuzzSQL` failed only in some directions of the scan, so it needs several runs.
+
+### What warrants review
+
+`failsBefore`, and the two refusals at the start of `recognizer.compound`.
+
+### Future work
+
+`asan-engine` took up to 1,081 s of its 1,200 on #407, so it needs a shard more soon.

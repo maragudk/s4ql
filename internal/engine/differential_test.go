@@ -7009,6 +7009,9 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select s, (select count(*) from t1 where v1 = max(ts.k)) from ts group by s",
 		"select k as n from ts where exists (select 1 from t1 where v1 = n)",
 		"select k, (select ts.s from t1 where v1 = 1) from ts",
+		"insert into fc (a, b, c) select 9, 9, s from ts where true on conflict (a, b) do nothing returning c",
+		"insert into fc (a, b, p) select 8, k, k from ts where k = 1 returning b",
+		"insert into fp (k, up) select k + 7, 99 from ts where k = 2",
 	} {
 		add(src, false)
 		add(src, true)

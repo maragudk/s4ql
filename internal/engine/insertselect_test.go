@@ -141,7 +141,13 @@ func TestEngine_insertSelect(t *testing.T) {
 			{"insert into n (k, s) select k, k from s where k > 1000", ""},
 			{"delete from s where k = 1001", ""},
 		} {
-			got := d.run(c.src).got
+			var got answer
+			if strings.Contains(c.src, " returning ") {
+				got = d.i.queryValues(c.src, nil)
+				is.Equal(t, d.o.run(t, c.src).String(), got.String(), c.src)
+			} else {
+				got = d.run(c.src).got
+			}
 			is.Equal(t, c.err, got.err, c.src)
 			if c.err == broken {
 				is.True(t, strings.Contains(got.message, "a row with the values must be in the table that is referenced when the statement ends"), got.message)

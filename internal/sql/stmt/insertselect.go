@@ -23,8 +23,8 @@ func selectOfInsert(c *ast.Insert) *ast.Select {
 
 // failedInsert gives the insert c with the error that SQLite gives for its select while it parses, before
 // it looks for the table, and with nothing else of its text but the numbers of its parameters, or nil without
-// that error: the error of [compoundError], or two common table expressions of one name, whichever SQLite reads
-// first.
+// that error, or where [failsBefore] says that another can come first: the error of [compoundError], or two
+// common table expressions of one name, whichever SQLite reads first.
 func (r *recognizer) failedInsert(c *ast.Insert) *Insert {
 	if c.Select == nil {
 		return nil

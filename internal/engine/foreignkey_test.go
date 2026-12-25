@@ -641,6 +641,8 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 			[]string{"create table t (k int primary key, up int not null references t (k)" + tail, "insert into t values (1, 1), (2, 1), (3, 2)", "-delete from t where k = 2"}},
 		{"rebuild a table that references itself", "alter table t rename column up to above", "ALTER TABLE RENAME COLUMN; ", []string{"create table t (k int primary key, up int references t (k)" + tail, "insert into t values (1, 2), (2, null)"}, nil,
 			[]string{"create table t2 (k int primary key, up int" + tail, "insert into t2 select * from t", "drop table t", "create table t (k int primary key, above int references t (k)" + tail, "insert into t select * from t2", "drop table t2"}},
+		{"rename a table that references itself", "alter table t rename to u", "ALTER TABLE RENAME TO; ", []string{"create table t (k int primary key, up int references t (k)" + tail, "insert into t values (1, 2), (2, null)"}, nil,
+			[]string{"create table u (k int primary key, up int references u (k)" + tail, "insert into u select * from t", "drop table t"}},
 		{"replace of a row that others reference", "insert or replace into p values (1, 11)", "INSERT OR REPLACE; ", []string{parent, rows, child("on delete cascade"), children, "create table s (k int primary key, a int references p (id) on delete set null" + tail, "insert into s values (1, 1), (2, 2)"}, nil,
 			[]string{"delete from c where a = 1", "update s set a = null where a = 1", "insert into p values (1, 11) on conflict (id) do update set u = excluded.u"}},
 		{"a key that replaces a row that others reference", "create table p (id int, u int, primary key (id) on conflict replace" + tail, "ON CONFLICT REPLACE in a PRIMARY KEY; ", nil,
@@ -737,7 +739,8 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 			var texts [2][]string
 			for n, state := range []string{o.state(t), i.state()} {
 				for line := range strings.Lines(state) {
-					if !strings.Contains(line, " references ") {
+					// An ALTER TABLE keeps the foreign keys, and the other rewrites change them.
+					if strings.HasPrefix(c.refused, "alter") || !strings.Contains(line, " references ") {
 						texts[n] = append(texts[n], line)
 					}
 				}
@@ -947,7 +950,7 @@ var readsHost = regexp.MustCompile(`(?i)\b(randomblob|strftime|date|time|datetim
 // declares a foreign key, that changes the rows or the schema of a table with one, or that drops an index. It
 // leaves to the other checks a statement that the engine refuses for its types or that fails with an error of
 // evaluation, which the keys do not decide, and does not run one that reads the clock or draws random bytes,
-// whose values would differ between the two.
+// whose values would differ between the two, or that inserts more than one row of a select, whose order would.
 func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	t := p.t
 	t.Helper()
@@ -988,6 +991,13 @@ func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 		is.NotError(t, p.i.c.Rollback(t.Context()))
 		if got.err == "not supported" || got.err == evaluationError {
 			return "", false
+		}
+	}
+	if insertsSelect(s) && p.o.prepare(t, c.Src) == nil && !p.readOnly {
+		plan, err := selectedPlan(t, p.o, c.Src, s.(*stmt.Insert), oracleArgs(c.Args), 0, nil, nil)
+		if err != nil || slices.ContainsFunc(plan.Outcomes, func(o stmttest.SelectedOutcome) bool { return len(o.Rows) > 1 }) {
+			p.y.excused("foreign keys: an insert of the fuzzer of more than one row of a select, whose order can decide")
+			return "", true
 		}
 	}
 	return p.checkKeyed(c), true
