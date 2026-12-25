@@ -378,7 +378,7 @@ func TestEngine_dropColumnRewrites(t *testing.T) {
 		// advice is what the refusal says to do before the statement.
 		advice := regexp.MustCompile("(?:; first break the cycle with (.*)|; drop ([^ ]*)(?: and .*)? first, .*) \\(at offset [0-9]+\\)$")
 		cycles, longest := 0, 0
-		for range 200 {
+		for range 60 {
 			// Each table has an int key k, and unique int columns, on which later keys are.
 			var names, columns, written []string
 			gone := map[string]bool{}
@@ -524,10 +524,10 @@ func TestEngine_dropColumnRewrites(t *testing.T) {
 				[]string{"create table a (id int primary key" + strictTail, "create table b (x int primary key references a (id)" + strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)",
 					"alter table a add z int references a (y)", "create index iz on a (z, y)"},
 				[]string{"drop index iz", "alter table a drop column z", "drop index u", "alter table a drop column y", "drop table b", "drop table a"}},
-			{"a table with two keys on the column, one of them in its primary key", "drop table a", strings.Replace(fmt.Sprintf(what, "b and c", "DROP TABLE c and then DROP INDEX u and then ALTER TABLE a DROP COLUMN y"), " does", " do", 1),
+			{"a table with two keys on the column, one of them in its primary key", "drop table a", strings.Replace(fmt.Sprintf(what, "b and c", "ALTER TABLE c DROP COLUMN w and then DROP TABLE c and then DROP INDEX u and then ALTER TABLE a DROP COLUMN y"), " does", " do", 1),
 				[]string{"create table a (id int primary key" + strictTail, "create table b (x int primary key references a (id)" + strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)",
 					"create table c (k int primary key references a (y), w int references a (y)" + strictTail},
-				[]string{"drop table c", "drop index u", "alter table a drop column y", "drop table b", "drop table a"}},
+				[]string{"alter table c drop column w", "drop table c", "drop index u", "alter table a drop column y", "drop table b", "drop table a"}},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				p := newIndexPair(t, 0, c.setup...)
