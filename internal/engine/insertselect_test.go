@@ -107,6 +107,7 @@ func TestEngine_insertSelect(t *testing.T) {
 			"with y as (select * from z), z as (select * from y) insert into t select * from y",
 			"with y as (select * from z), z as (select * from y) insert into t (zz) select * from y",
 			"with y as (select 1), Y as (select 2) insert into nope select * from y",
+			"with y as (select k from s where k in (1" + strings.Repeat(", 1", 250) + ")), y as (select 2) insert into nope select 1",
 			"insert into nope select 1 limit 1 union select 2",
 			"insert into t (k) select k from s group by zz",
 			"insert into t (k) select k, a from s union select k from s",
@@ -145,6 +146,9 @@ func TestEngine_insertSelect(t *testing.T) {
 			if strings.Contains(c.src, " returning ") {
 				got = d.i.queryValues(c.src, nil)
 				is.Equal(t, d.o.run(t, c.src).String(), got.String(), c.src)
+				is.Equal(t, 0, len(got.before), c.src)
+				changes, _ := d.o.changes(t)
+				is.Equal(t, changes, d.i.changes, c.src)
 			} else {
 				got = d.run(c.src).got
 			}

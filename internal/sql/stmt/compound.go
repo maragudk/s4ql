@@ -90,10 +90,11 @@ func compoundError(sel ast.Node) (*sqlerr.Error, int) {
 
 // failsBefore reports whether SQLite can give another error while it parses the statement sel, for a part that starts
 // before the offset at. It knows the parts for which SQLite gives none there, and takes every other for one that can
-// fail: a row of values, whose length IN and SET check, a window with a frame or on another, DISTINCT in a window
-// function, a join of no known type, and lists and trees near one of SQLite's limits among them.
+// fail: a row of values, whose length IN and SET check, several rows of VALUES, which SQLite compiles as it reads
+// them, a window with a frame or on another, DISTINCT in a window function, a join of no known type, and long lists
+// and deep trees among them, whose limits in SQLite count its own nodes.
 func failsBefore(sel ast.Node, at int) bool {
-	parameters := 0
+	parameters, sources := 0, 0
 	var fails func(n ast.Node, depth int) bool
 	fails = func(n ast.Node, depth int) bool {
 		if n.Bounds().Start >= at {
@@ -102,7 +103,7 @@ func failsBefore(sel ast.Node, at int) bool {
 		sound := true
 		switch n := n.(type) {
 		case *ast.SelectCmd, *ast.Insert, *ast.With, *ast.CTE, *ast.ColumnNames, *ast.Select, *ast.Compound, *ast.ResultColumn,
-			*ast.TargetTable, *ast.IDList, *ast.TableSource, *ast.SubquerySource, *ast.IndexedBy, *ast.JoinOn, *ast.JoinUsing, *ast.FromItem,
+			*ast.TargetTable, *ast.IDList, *ast.TableSource, *ast.SubquerySource, *ast.IndexedBy, *ast.JoinOn, *ast.JoinUsing,
 			*ast.Where, *ast.GroupBy, *ast.Having, *ast.OrderBy, *ast.Limit, *ast.Upsert, *ast.Returning, *ast.ValuesRow,
 			*ast.Literal, *ast.ColumnRef, *ast.Paren, *ast.Subquery, *ast.Exists, *ast.Unary, *ast.Binary, *ast.Is, *ast.NullTest, *ast.Like,
 			*ast.Between, *ast.InList, *ast.InSelect, *ast.Collate, *ast.Cast, *ast.TypeName, *ast.Case, *ast.When, *ast.Over:
@@ -119,11 +120,14 @@ func failsBefore(sel ast.Node, at int) bool {
 		case *ast.Assignment:
 			sound = n.Columns == nil
 		case *ast.Values:
-			sound = !slices.ContainsFunc(n.Rows, func(r *ast.ValuesRow) bool { return len(r.Exprs) != len(n.Rows[0].Exprs) })
+			sound = len(n.Rows) == 1
+		case *ast.FromItem:
+			sources++
+			sound = sources <= 100
 		case *ast.From:
-			sound = soundItems(n.Items)
+			sound = n.Items[0].Constraint == nil
 		case *ast.NestedFrom:
-			sound = soundItems(n.Items)
+			sound = n.Items[0].Constraint == nil
 		case *ast.JoinOp:
 			sided := hasWord(n, "left") || hasWord(n, "right") || hasWord(n, "full")
 			inner := hasWord(n, "inner") || hasWord(n, "cross")
@@ -139,20 +143,13 @@ func failsBefore(sel ast.Node, at int) bool {
 			sound = false
 		}
 		children := ast.Children(n)
-		// SQLite takes expressions of a depth of 1,000 and lists of 2,000, and builds some as more than one node.
 		_, arms := n.(*ast.Select)
-		if !sound || depth > 400 || !arms && len(children) > 400 {
+		if !sound || depth > 200 || !arms && len(children) > 200 {
 			return true
 		}
 		return slices.ContainsFunc(children, func(c ast.Node) bool { return fails(c, depth+1) })
 	}
 	return fails(sel, 0)
-}
-
-// soundItems reports whether SQLite gives no error while it parses the items of a FROM, which are not more than its
-// limit of 200, and of which the first has no ON or USING.
-func soundItems(items []*ast.FromItem) bool {
-	return len(items) == 0 || len(items) <= 200 && items[0].Constraint == nil
 }
 
 func operatorName(c *ast.Compound) string {
@@ -174,13 +171,13 @@ const valuesInCompound = "VALUES in a compound SELECT; write SELECT with the val
 // between them, and an ORDER BY and a LIMIT of them all, whose terms are names or positions.
 func (r *recognizer) compound(sel *ast.Select) *Select {
 	r.accept(sel)
-	// SQLite fails for these two, but perhaps with an error before them, as [failsBefore] says.
+	// SQLite fails for these two, and [recognizer.failedCompound] does not give its error for every statement.
 	if len(sel.Compounds) >= maxArms {
-		r.reject("compound SELECT of more than 500 SELECTs; run it as several statements, each with a part of the SELECTs")
+		r.reject("compound SELECT of more than 500 SELECTs; write parts of it in subqueries in FROM with the same operator between all, as in SELECT * FROM (SELECT ... UNION SELECT ...) UNION SELECT * FROM (SELECT ... UNION SELECT ...)")
 	}
 	for i := range sel.Compounds {
 		if core, ok := coreAt(sel, i).(*ast.SimpleSelect); ok && (core.OrderBy != nil || core.Limit != nil) {
-			r.reject("ORDER BY or LIMIT before the last SELECT of a compound; write that SELECT in a subquery in FROM, as in SELECT * FROM (SELECT ... LIMIT 1) UNION ALL SELECT ...")
+			r.reject("ORDER BY or LIMIT before the last SELECT of a compound; leave out an ORDER BY without LIMIT, and write a SELECT with LIMIT in a subquery in FROM, as in SELECT * FROM (SELECT ... ORDER BY k LIMIT 1) UNION ALL SELECT ...")
 		}
 	}
 	around := r.reading

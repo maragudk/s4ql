@@ -180,6 +180,12 @@ func TestCompound_refusals(t *testing.T) {
 			"select k from t where k in (1" + strings.Repeat(", 1", 450) + ")" + strings.Repeat(" union all select 1", 500):                                             false,
 			"insert into t select k from t where k in (1" + strings.Repeat(", 1", 450) + ")" + strings.Repeat(" union all select 1", 500):                               false,
 			"insert into t select 1" + strings.Repeat(" union all select 1", 500):                                                                                       true,
+			"select * from (values (0x10000000000000000), (1)) limit 1 union select 2":                                                                                  false,
+			"insert into t values (1 = 2 collate nosuch), (2) on conflict (a) do update set c = (select 1 limit 1 union select 2)":                                      false,
+			"insert into t select * from (values (0x10000000000000000), (1)) where 1 in (with a as (select 1), a as (select 2) select 1)":                               false,
+			"select 1 not in (1" + strings.Repeat(" not in (1", 369) + strings.Repeat(")", 370) + " limit 1 union select 2":                                             false,
+			"select 1 from (b" + strings.Repeat(", b", 199) + "), c limit 1 union select 2":                                                                             false,
+			"select ?1 limit 1 union select 2":                                                                                                                          false,
 			"with a as (select 1 from b natural left outer join c)" + compound:                                                                                          true,
 			"select 1 limit 1 union select 2 from b inner left join c":                                                                                                  false,
 			"select 1 where 1 in (select 1 limit 1 union select 2) union select 2 from b inner left join c":                                                             true,
@@ -198,10 +204,17 @@ func TestCompound_refusals(t *testing.T) {
 		}
 	})
 
-	t.Run("should take the rewrites of a LIMIT before an operator", func(t *testing.T) {
-		_, err := stmt.Check("select * from (select k from t order by k limit 1) union all select 1")
-		is.NotError(t, err)
-		verify(t, "select * from (select k from t order by k limit 1) union all select 1")
+	t.Run("should take what it says to write for a LIMIT or an ORDER BY before an operator and for more than 500 selects", func(t *testing.T) {
+		arms := "(select 1" + strings.Repeat(" union select 1", 299) + ")"
+		for _, src := range []string{
+			"select * from (select k from t order by k limit 1) union all select 1",
+			"select k from t union all select 1",
+			"select * from " + arms + " union select * from " + arms,
+		} {
+			_, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			verify(t, src)
+		}
 	})
 
 	t.Run("should refuse more than 1,000 selects, where an arm reads a CTE again", func(t *testing.T) {

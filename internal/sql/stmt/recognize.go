@@ -956,6 +956,8 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 	}
 	if sel != nil {
 		s.Select = r.selectToInsert(c)
+		// SQLite gives this error while it parses, before it looks for the table.
+		s.failed = s.Select.withError != nil && duplicateName(c) != nil
 	} else {
 		r.values(c.Select, s)
 	}
@@ -5678,7 +5680,7 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way"
 	switch a := c.Action.(type) {
 	case *ast.RenameTable:
-		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, also in a FOREIGN KEY to itself, copy the rows there with INSERT INTO ... SELECT, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, first copy the rows of that table to a second table without foreign keys and drop it, and last create it again with the new name in its FOREIGN KEY, copy its rows back, and drop the second table")
+		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, also in a FOREIGN KEY to itself, copy the rows there with INSERT INTO ... SELECT, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, first copy the rows of that table to a second table without foreign keys and drop it, and last create it again with the new name in its FOREIGN KEY, copy its rows back, drop the second table, and create its indexes again, and do the same around it for a table that references that one")
 	case *ast.RenameColumn:
 		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, copy the rows back, drop the second table, and create its indexes again" + children)
 	case *ast.DropColumn:

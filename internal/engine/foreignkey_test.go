@@ -705,8 +705,8 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 			[]string{"drop table c", "create table c (k int primary key, u int unique references p (id)" + tail, "create table d (k int primary key, u int references c (u)" + tail, "insert into c values (1, 1), (2, 2)", "update c set u = null where u = 1", "delete from p where id = 1"}},
 		{"drop a parent", "drop table p", "DROP TABLE of a table that a FOREIGN KEY references; ", []string{parent, child("on delete cascade")},
 			[]string{parent, rows, children}, []string{"drop table c", "drop table p", parent, child("on delete cascade"), rows, children}},
-		{"rename a parent", "alter table p rename to q", "ALTER TABLE RENAME TO; ", []string{parent, child(""), rows, children}, nil,
-			[]string{"create table c2 (k int primary key, a int default 3" + tail, "insert into c2 select * from c", "drop table c", "create table q (id int primary key, u int unique" + tail, "insert into q select * from p", "drop table p", "create table c (k int primary key, a int default 3 references q (id)" + tail, "insert into c select * from c2", "drop table c2"}},
+		{"rename a parent", "alter table p rename to q", "ALTER TABLE RENAME TO; ", []string{parent, child(""), "create unique index ca on c (a, k)", rows, children}, nil,
+			[]string{"create table c2 (k int primary key, a int default 3" + tail, "insert into c2 select * from c", "drop table c", "create table q (id int primary key, u int unique" + tail, "insert into q select * from p", "drop table p", "create table c (k int primary key, a int default 3 references q (id)" + tail, "insert into c select * from c2", "drop table c2", "create unique index ca on c (a, k)"}},
 		{"rename a column of a parent", "alter table p rename column id to pk", "ALTER TABLE RENAME COLUMN; ", []string{parent, child(""), rows, children}, nil,
 			[]string{"create table c2 (k int primary key, a int default 3" + tail, "insert into c2 select * from c", "drop table c", "create table p2 (id int primary key, u int unique" + tail, "insert into p2 select * from p", "drop table p",
 				"create table p (pk int primary key, u int unique" + tail, "insert into p select * from p2", "drop table p2", "create table c (k int primary key, a int default 3 references p (pk)" + tail, "insert into c select * from c2", "drop table c2"}},
@@ -950,7 +950,8 @@ var readsHost = regexp.MustCompile(`(?i)\b(randomblob|strftime|date|time|datetim
 // declares a foreign key, that changes the rows or the schema of a table with one, or that drops an index. It
 // leaves to the other checks a statement that the engine refuses for its types or that fails with an error of
 // evaluation, which the keys do not decide, and does not run one that reads the clock or draws random bytes,
-// whose values would differ between the two, or that inserts more than one row of a select, whose order would.
+// whose values would differ between the two, or that inserts the rows of a select that can
+// give more than one, whose order can decide.
 func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	t := p.t
 	t.Helper()
@@ -995,8 +996,11 @@ func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	}
 	if insertsSelect(s) && p.o.prepare(t, c.Src) == nil && !p.readOnly {
 		plan, err := selectedPlan(t, p.o, c.Src, s.(*stmt.Insert), oracleArgs(c.Args), 0, nil, nil)
+		if err != nil && !errors.Is(err, stmttest.ErrSelectNotHeld) && !errors.Is(err, stmttest.ErrNotHeld) {
+			return fmt.Sprintf("%q: the model of the insert: %v", c.Src, err), true
+		}
 		if err != nil || slices.ContainsFunc(plan.Outcomes, func(o stmttest.SelectedOutcome) bool { return len(o.Rows) > 1 }) {
-			p.y.excused("foreign keys: an insert of the fuzzer of more than one row of a select, whose order can decide")
+			p.y.excused("foreign keys: an insert of the fuzzer of a select that can give more than one row, whose order can decide")
 			return "", true
 		}
 	}
