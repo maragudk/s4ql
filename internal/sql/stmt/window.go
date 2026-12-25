@@ -144,7 +144,7 @@ func windowForm(c *ast.FuncCall, core *ast.SimpleSelect) string {
 	grouped, limited := core != nil && core.GroupBy != nil, core != nil && core.Limit != nil
 	other := func() string {
 		switch {
-		case oneRow(core) && (callsAggregate(c) || readsColumn(c)):
+		case oneRow(core) && (callsAggregate(c) || callReadsColumn(c)):
 			return "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of " + rowOfAggregate + ", each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application"
 		case oneRow(core):
 			return besideAggregate(core)
@@ -220,8 +220,8 @@ func callsAggregate(n ast.Node) bool {
 	return found
 }
 
-// readsColumn reports whether an argument or the FILTER of the call c has a column.
-func readsColumn(c *ast.FuncCall) bool {
+// callReadsColumn reports whether an argument or the FILTER of the call c has a column.
+func callReadsColumn(c *ast.FuncCall) bool {
 	found := false
 	column := func(n ast.Node) bool {
 		_, ok := n.(*ast.ColumnRef)

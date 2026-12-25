@@ -552,7 +552,14 @@ func (s *subqueries) itsNames(ctx context.Context, b build, in *inner) error {
 				}
 			}
 		}
-		return in.by.group(t, in.agg, in.list, s.outer, outerBuild)
+		if err := in.by.group(t, in.agg, in.list, s.outer, outerBuild); err != nil {
+			return err
+		}
+		err := checkResolvedKeys(t, in.agg, in.order)
+		if e, ok := err.(*stmt.NotSupportedError); ok {
+			in.outside, err = e, nil
+		}
+		return err
 	}
 	if in.order != nil {
 		columns, err := orderColumns(t, s.outer, in.order, s, in.project.Results)

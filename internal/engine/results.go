@@ -631,6 +631,12 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 			}
 			continue
 		}
+		if c.Expression.Present() {
+			// The result is the same expression if its names are the same columns.
+			if err := r.orderNames(of, nil, nil, c.Expression); err != nil {
+				return nil, nil, nil, err
+			}
+		}
 		var position int
 		var item *resultItem
 		switch c.Result {
@@ -833,13 +839,19 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 	of := columnPositions(t)
 	var columns map[string]expr.Column
 	if len(r.group) > 0 {
-		columns = make(map[string]expr.Column, len(r.group))
+		// The grouping terms that are columns, by the position of the column in the table.
+		terms := make(map[int]int, len(r.group))
 		for i, e := range agg.GroupBy {
-			if e.Kind != stmt.ExprColumn {
-				continue
+			if e.Kind == stmt.ExprColumn {
+				terms[of[e.Column.Fold()]] = i
 			}
-			pos := of[e.Column.Fold()]
-			columns[e.Column.Fold()] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
+		}
+		// A column has a name with its table and one without, and the statement can write either in each place.
+		columns = make(map[string]expr.Column, len(of))
+		for name, pos := range of {
+			if i, ok := terms[pos]; ok && (!r.bugs.nameOneSpelling || name == agg.GroupBy[i].Column.Fold()) {
+				columns[name] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
+			}
 		}
 	}
 	// SQLite copies the first key into the last matching result, or into the

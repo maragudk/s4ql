@@ -2283,6 +2283,8 @@
 7	reached: cte: advice followed: order by the key of the body
 11	reached: cte: advice followed: run the subquery alone
 6	reached: cte: advice followed: show the key of the body
+8	reached: cte: advice followed: run a body beside another table apart
+8	reached: cte: advice followed: write the table of a body beside another
 12	reached: cte: bodies of both kinds under DISTINCT
 13	reached: cte: bodies of both kinds under DISTINCT and LIMIT
 28	reached: cte: bodies of both kinds under GROUP BY
@@ -2317,7 +2319,6 @@
 1	reached: cte: error over a streamed body: s4ql: integer overflow
 133	reached: cte: list of names that gives a column the name of another
 20	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
-6	reached: cte: refused: join and group
 8	reached: cte: refused: leave out RECURSIVE
 7	reached: cte: refused: leave out the CTE that nothing reads
 7	reached: cte: refused: leave out the hint
@@ -2327,8 +2328,8 @@
 7	reached: cte: refused: run the parts of a compound alone
 11	reached: cte: refused: run the subquery alone
 6	reached: cte: refused: show the key of the body
-7	reached: cte: refused: write the table of the body beside another
-8	reached: cte: refused: write the table of the body in a left join
+8	reached: cte: refused: write the table of a body beside another
+8	reached: cte: refused: run a body beside another table apart
 12	reached: cte: rows that tie in the order of a streamed body
 481	reached: cte: selects in a chain: 2
 323	reached: cte: selects in a chain: 3
@@ -2535,6 +2536,27 @@
 67	reached: like: update with like that changes no row
 8	reached: like: update with like that computes a value
 4	reached: like: update with like that fails
+#
+# One grouping column with its table and without, of the profiles aggregates, selectlist, joins, and
+# joins3, and LIKE and a REAL column in a CASE or a function in RETURNING, of the profile
+# returningexprs, of 2026-12-24: a third of what they reach.
+118	reached: names: the select list a grouping term in another writing for one table
+35	reached: names: HAVING a grouping term in another writing for one table
+72	reached: names: ORDER BY a grouping term in another writing for one table
+43	reached: joins: names: the select list a grouping term in another writing for a join
+15	reached: joins: names: HAVING a grouping term in another writing for a join
+23	reached: joins: names: ORDER BY a grouping term in another writing for a join
+25	reached: joins: chain: names: the select list a grouping term in another writing for a join
+9	reached: joins: chain: names: HAVING a grouping term in another writing for a join
+12	reached: joins: chain: names: ORDER BY a grouping term in another writing for a join
+9	reached: joins: refused: a column of the other table
+21	reached: joins: refused: a term of GROUP BY twice
+8	reached: joins: advice followed: group by the column of each table
+36	reached: returning: result of LIKE
+20	reached: returning: result of NOT LIKE
+16	reached: returning: SQLite's error: ESCAPE expression must be a single character
+15	reached: returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+14	reached: returning: advice followed: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
 
 # The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
 281	reached: functions: a function in an aggregate

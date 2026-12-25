@@ -1226,6 +1226,9 @@ const (
 	// that of the first row that fails in its order, changed one at a time. See
 	// [pair.checkUpdateOrder] and docs/todo/update-order.md.
 	excusedPlannerOrder = "an update whose rows SQLite's planner reads by another access than the rules, checked row by row in each order"
+	// excusedGroupTooBig is a grouped select whose record of a row is longer than the lowered length limit.
+	// See [pair.groupTooBig].
+	excusedGroupTooBig = "a grouped select whose record is longer than the length limit, checked against SQLite and the length of the rows"
 	// excusedUniqueOrder is an update of a unique column whose order of rows decides whether it fails, or
 	// with which error, and which SQLite changes in another order than s4ql, as [pair.runUpdate] says.
 	excusedUniqueOrder = "an update of a unique column that the order of its rows decides, checked row by row in each order"
@@ -1707,6 +1710,7 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // SQLite either, and must be refused as s4ql's rule says, which [checkArguments] checks. A text of
 // several statements through Exec runs as [pair.several] says. step gives what differs, or "".
 //
+// What the refusal of a body beside another table says to do must give SQLite's rows, as [pair.besides] says.
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
@@ -1717,6 +1721,27 @@ func (p *pair) step(c stmttest.Call) string {
 	failure := p.stepAlone(c)
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
+	}
+	return failure
+}
+
+// besides does what the answer got, of the engine to a body beside another table in the call c, says to do, on
+// the engine and on SQLite, and gives what differs from SQLite's rows for the call, or "".
+func (p *pair) besides(c stmttest.Call, got answer) string {
+	p.t.Helper()
+	if c.Besides == nil || got.err != "not supported" {
+		return ""
+	}
+	// The statements of the advice compute subqueries of their own.
+	computed := p.computed
+	defer func() { p.computed = computed }()
+	query := func(src string, args []any) answer { return p.i.queryValues(src, values(args)) }
+	named, failure := followRewrite(p.t, p.o, query, got.message, c.Src, c.Args, c.Besides.Ordered)
+	if !named {
+		failure = followApart(p.t, p.o, query, *c.Besides)
+	}
+	if failure == "" {
+		p.count("cte: advice followed: " + c.Refusal)
 	}
 	return failure
 }
@@ -1799,6 +1824,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
+	if failure := p.besides(c, got); failure != "" {
+		return failure
+	}
 	// [pair.reachForms] judges the advice of the profiles of forms.
 	if stmttest.FormsOf(p.advice) == nil {
 		if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
@@ -4115,6 +4143,10 @@ func accessOf(a engine.Access) stmttest.Access {
 func checkChoice(t testing.TB, o *oracle, s *stmt.Select, args []any, c stmttest.Call, table string, columns []stmttest.TableColumn, count func(string)) {
 	t.Helper()
 	cis, indexes := o.tableIndexes(t, table, columns)
+	if ordersStar(s) {
+		// A column that * gives comes before a later alias of its name.
+		s = o.named(t, s)
+	}
 	want, ok := stmttest.ChosenAccess(columns, indexes, s, args)
 	if !ok {
 		return
@@ -6542,6 +6574,18 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k * 0.0, k * 0.0 as n, max(k), count(*) as c from ts group by 1 order by c, n",
 		"select exists (select * from ts order by k, 1) as e, max(k) from ts group by (k + 1), 9, e",
 		"select k from ts where k = (select max(k) as n from ts group by n, max(n)) and gone = 1",
+		// One column with its table and without, which GROUP BY takes for one term.
+		"select ts.s, s || 'x', count(*) from ts group by s having ts.s > '' order by ts.s",
+		"select x.k, v1 + 1, t1.v1 + 1, max(s) from ts as x join t1 on v1 = x.k group by t1.v1 + 1, k having k > 0 order by x.k",
+		"select ts.k + 1 as n, k from ts group by k, n order by 2, k + 1 desc",
+		"select s, count(*) from ts group by s, ts.s",
+		"select distinct x.k + 1 from ts as x join t1 on v1 = x.k order by k + 1",
+		"select distinct lower(s) from ts order by lower(t1.s) limit 1",
+		// A whole real in RETURNING, and a LIKE without a column.
+		"insert into d1 (k, r) values (5, 3.0) returning coalesce(r, 0.5), r",
+		"update d1 set r = 2.0 returning case when k > 0 then r + 0.0 end, r",
+		"delete from d1 returning iif(k > 0, r, 0.5)",
+		"delete from ts where k = 9 returning 'a' like 'a' escape 'ab'",
 	} {
 		// The models of joins, of DISTINCT, and of compounds judge rows, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct") && !strings.Contains(src, " union "))

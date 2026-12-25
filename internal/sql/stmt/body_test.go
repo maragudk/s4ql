@@ -329,12 +329,6 @@ func TestBody_refusals(t *testing.T) {
 		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"
 		random    = "randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows"
 		unread    = "part of a CTE that nothing reads; leave out the CTE"
-		beside    = "CTE or subquery in FROM beside another table; "
-		plain     = beside + "write its table in its place, with its conditions in WHERE"
-		plainOn   = beside + "write its table in its place, with its conditions in ON"
-		groups    = beside + "join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names"
-		groupsOn  = beside + "run its SELECT and the rest as two statements, and put their rows together in the application"
-		rows      = beside + "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?)"
 		inCTE     = "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 		inFrom    = "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and give its value as an argument, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 		write     = "WITH clause; run its SELECT as a statement of its own and give what it reads as arguments"
@@ -361,24 +355,6 @@ func TestBody_refusals(t *testing.T) {
 		{"update t set v = 1 where k = (select max(k) from (select k from u))", "(select k from u", inFrom},
 		{"with x as (select k from t) update t set v = 1", "with", write},
 		{"select k from t where k = (with x as (select k from t) select k from x)", "with", write},
-		{"with x as (select k, v from t where v > 1) select * from x join u on u.k = x.k", "x join", plain},
-		{"with x as (select k, v from t where v > 1) select * from u join x on u.k = x.k", "x on", plain},
-		{"with x as (select k, v from t where v > 1) select * from x left join u on u.k = x.k", "x left", plain},
-		{"select * from u left join (select k, v from t where v > 1) as x on u.k = x.k", "(select", plainOn},
-		{"with x as (select v, count(*) as n from t group by v) select * from u join x on u.k = x.v", "x on", groups},
-		{"with x as (select v, count(*) as n from t group by v) select sum(n) from u join x on u.k = x.v", "x on", groupsOn},
-		{"with x as (select v, count(*) as n from t group by v) select distinct u.v, n from u join x on u.k = x.v", "x on", groupsOn},
-		{"with x as (select v, count(*) as n from t group by v) select u.v from x join u on u.k = x.v group by u.v", "x join", groupsOn},
-		{"with x as (select v, count(*) as n from t group by v) select * from u left join x on u.k = x.v", "x on", groupsOn},
-		{"with x as (select k from t order by k limit 2) select * from x join u on u.k = x.k", "x join", rows},
-		{"with x as (select distinct v from t) select * from x, u", "x, u", rows},
-		{"with x as (select count(*) as n from t) select * from u join x on u.k > x.n", "x on", rows},
-		{"with x as (select k, count(*) over () as n from t) select * from x join u on u.k = x.k", "x join", groupsOn},
-		{"with x as (select k, row_number() over (order by k) as n from t) select * from u left join x on u.k = x.k", "x on", groupsOn},
-		{"with y as (select k, count(*) over () as n from t), x as (select k from y where n > 1) select * from x join u on u.k = x.k", "x join", groupsOn},
-		{"select * from (select k from (select k, count(*) over () as n from t)) as x join u on u.k = x.k", "(select k from (", groupsOn},
-		{"with x as (select t.k, u.v from t join u on u.k = t.k) select * from x join v on v.k = x.k", "x join", groupsOn},
-		{"with x as (select t.k, count(*) as n from t join u on u.k = t.k group by t.k) select * from x join v on v.k = x.k", "x join", groupsOn},
 		{"with x as (select k from t order by k) select u.k from u join x on x.k = u.k", "order", order},
 		{"with x as (select k from t order by k) select k from u where k = (select max(k) from x)", "order", order},
 		{"with x as (select k from t order by k) select k from u where k in x", "order", order},

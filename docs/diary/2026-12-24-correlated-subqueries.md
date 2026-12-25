@@ -360,8 +360,50 @@ The names of the kinds in `/internal/engine/testdata/reached` hold the start of 
 
 ### What warrants review
 
-`recognizer.inLeftOn` and `noneInLeftOn` in `/internal/sql/stmt/recognize.go`.
+`recognizer.inLeft` and `noneInLeftOn` in `/internal/sql/stmt/recognize.go`.
 
 ### Future work
 
 The profile `correlated` could write window functions and compounds around its subqueries.
+
+## Step 8: The merge with the fixes of the hunt across features
+
+**Author:** correlated subqueries verifier
+
+### Prompt Context
+
+**Verbatim prompt:** The lead's brief: merge `main` with #401, and test where one column in two writings and the advice for bodies beside tables meet correlated subqueries.
+**Interpretation:** One merge, with the two rules held for correlated subqueries too.
+**Inferred intent:** The pull request can land.
+
+### What I did
+
+Merged `main`, and ran 125 written statements where the two meet.
+
+### Why
+
+Both sides had changed what a name in a subquery means.
+
+### What worked
+
+The allow-list of rewrites refuses any select inside the statement, so a correlated subquery in a body or around it never gets a written statement.
+
+### What didn't work
+
+`select k, (select max(u.k) from u where u.t = t.n group by t, u.t) from t` ran, with SQLite's rows, where every other place refuses a column named twice. The scalar subquery with groups now has the same check, `checkResolvedKeys`.
+
+### What I learned
+
+`main` had never let a subquery write the name of its own table, so none of its checks of two writings had run in one.
+
+### What was tricky
+
+Tests of `main` that expect a refusal of a correlated subquery, in `TestEngine_rewrites`, `TestHunt`, and `TestEngine_besidesForms`. They now compare the rows.
+
+### What warrants review
+
+`subqueries.itsNames` of a grouped scalar subquery in `/internal/engine/subquery.go`.
+
+### Future work
+
+None.

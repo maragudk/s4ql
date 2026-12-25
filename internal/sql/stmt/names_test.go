@@ -46,7 +46,7 @@ func TestSelect_ResolveGroups(t *testing.T) {
 		is.Equal(t, `select "g" / 2 as "h", "count"(*) from "t" group by "g" / 2 order by "h"`, resolve(t, src, "g"))
 		is.Equal(t, "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset 55)", resolve(t, src, "g", "h"))
 		is.Equal(t, "s4ql: not supported: column outside GROUP BY (at offset 7)", resolve(t, "select g / 2 as h, count(*) from t group by h", "g", "h"))
-		is.Equal(t, `select "a"."g" as "g", "count"(*) from "t" as "a" group by "a"."g"`, resolve(t, "select a.g as g, count(*) from t as a group by g", "g"))
+		is.Equal(t, `select "a"."g" as "g", "count"(*) from "t" as "a" group by "g"`, resolve(t, "select a.g as g, count(*) from t as a group by g", "g"))
 		is.Equal(t, `select "v" as "g", "g" as "v", "count"(*) from "t" group by "g", "v"`, resolve(t, "select v as g, g as v, count(*) from t group by g, v", "g", "v"))
 	})
 

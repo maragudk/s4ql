@@ -1532,7 +1532,6 @@
 123	cte: a streamed body under ORDER BY and LIMIT
 34	cte: a streamed body under an aggregate
 50	cte: a streamed body under no clause
-8	cte: advice followed: join and group
 3	cte: advice followed: leave out RECURSIVE
 6	cte: advice followed: leave out the hint
 9	cte: advice followed: move the order out of the body
@@ -1540,8 +1539,7 @@
 9	cte: advice followed: order by the key of the body
 8	cte: advice followed: run the subquery alone
 8	cte: advice followed: show the key of the body
-7	cte: advice followed: write the table of the body beside another
-5	cte: advice followed: write the table of the body in a left join
+25	cte: advice followed: write the table of a body beside another
 10	cte: bodies of both kinds under DISTINCT
 13	cte: bodies of both kinds under DISTINCT and LIMIT
 32	cte: bodies of both kinds under GROUP BY
@@ -1571,23 +1569,9 @@
 5	cte: error over a merged body: s4ql: division by zero
 1	cte: error over a merged body: s4ql: integer overflow
 11	cte: error over a streamed body: s4ql: division by zero
-16	cte: inner join
-8	cte: inner join with GROUP BY
-11	cte: inner join: a NULL that supplies the lookup
-16	cte: inner join: lookup by the primary key
-5	cte: left join
-3	cte: left join: a NULL that supplies the lookup
-5	cte: left join: lookup by the primary key
-2	cte: left row with a match
-4	cte: left row without a match
 129	cte: list of names that gives a column the name of another
-2	cte: loops backward and backward
-3	cte: loops backward and forward
-1	cte: loops forward and backward
-2	cte: loops forward and forward
 31	cte: refused by the rules: LIMIT over a body whose rows can tie
 8	cte: refused by the rules: join without a lookup in a body
-13	cte: refused: join and group
 12	cte: refused: leave out RECURSIVE
 16	cte: refused: leave out the CTE that nothing reads
 15	cte: refused: leave out the hint
@@ -1597,8 +1581,8 @@
 17	cte: refused: run the parts of a compound alone
 15	cte: refused: run the subquery alone
 11	cte: refused: show the key of the body
-17	cte: refused: write the table of the body beside another
-11	cte: refused: write the table of the body in a left join
+25	cte: refused: write the table of a body beside another
+32	cte: refused: run a body beside another table apart
 12	cte: rows that tie in the order of a streamed body
 487	cte: selects in a chain: 2
 336	cte: selects in a chain: 3
@@ -1833,6 +1817,26 @@
 110	like: write of its own that changes nothing
 86	like: write of the log
 629	like: write of the log before a transaction
+#
+# One grouping column with its table and without, of the profiles aggregates, selectlist, joins, and
+# joins3, and LIKE and a REAL column in a CASE or a function in RETURNING, of the profile
+# returningexprs, of 2026-12-24: a third of what they reach.
+68	names: the select list a grouping term in another writing for one table
+24	names: HAVING a grouping term in another writing for one table
+41	names: ORDER BY a grouping term in another writing for one table
+43	joins: names: the select list a grouping term in another writing for a join
+20	joins: names: HAVING a grouping term in another writing for a join
+21	joins: names: ORDER BY a grouping term in another writing for a join
+41	joins: chain: names: the select list a grouping term in another writing for a join
+12	joins: chain: names: HAVING a grouping term in another writing for a join
+22	joins: chain: names: ORDER BY a grouping term in another writing for a join
+40	joins: refused: a column of the other table
+41	joins: refused: a term of GROUP BY twice
+18	joins: advice followed: group by the column of each table
+367	returning: result of LIKE
+263	returning: result of NOT LIKE
+24	returning: SQLite's error: ESCAPE expression must be a single character
+25	returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
 
 # The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
 208	functions: a function in an aggregate

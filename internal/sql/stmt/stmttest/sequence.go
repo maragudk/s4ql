@@ -2608,6 +2608,8 @@ type Call struct {
 	Names bool
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
+	// Besides is the statement of the call as [DrawBesides] drew it, whose refusal says what to do instead, or nil.
+	Besides *Besides
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
 	At time.Time
 }
@@ -3001,6 +3003,12 @@ func (q *Sequence) next() Call {
 		}
 		c.Query = r.IntN(2) == 0
 		return c
+	}
+	if p.on(areaSelectList) {
+		// From a stream of its own, so that it moves no other draw of the statement.
+		if r := newStepStream(q.seed, "spelled", &q.step); r.IntN(16) == 0 {
+			return q.spelledSelect(r)
+		}
 	}
 	if p.on(areaRandom) && q.rRandom.IntN(8*p.Random) == 0 {
 		// A text that the statement pass refuses for its randomblob.

@@ -214,6 +214,25 @@ func TestEngine_correlated(t *testing.T) {
 		}
 	})
 
+	t.Run("should read a column with its table and without it as one, inside the subquery and in the groups around it", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		for _, src := range []string{
+			"select n, count(*) from t where exists (select 1 from u where u.t = t.n) group by t.n order by n",
+			"select t.n, count(*) from t where exists (select 1 from u where u.t = n) group by n having t.n > 0 order by t.n",
+			"select t.n * 2, count(*) from t where not exists (select 1 from u where u.t = t.n and u.a > t.a) group by n * 2 order by t.n * 2",
+			"select x.n, (select count(*) from u where t = x.n) from (select t.n from t group by n) as x order by n",
+			"select k from t where n in (select t from u where u.t = t.n group by u.t) order by k",
+			"select k from t where n in (select u.t from u where u.a > t.k group by t having max(u.k) > t.k) order by k",
+			"select k, (select max(u.k) from u where u.t = n and t = t.n group by u.t order by t limit 1) from t order by k",
+			"select k, (select count(*) from u where u.a = n and a = t.n) from t order by t.k",
+		} {
+			d.draws(true, src)
+		}
+		const twice = "column named twice in GROUP BY; leave out the later one"
+		d.refused(twice, "n", "select n, count(*) from t where exists (select 1 from u where u.t = t.n) group by t.n, n")
+		d.refused(twice, "u.t)", "select k, (select max(u.k) from u where u.t = t.n group by t, u.t) from t")
+	})
+
 	t.Run("should keep the order of the statement, which the subqueries do not change", func(t *testing.T) {
 		d := newDuo(t, 0, append(slices.Clone(inSubquerySetUp), "create index u_t on u (t)")...)
 		for _, src := range []string{

@@ -1257,6 +1257,9 @@ type nameBugs struct {
 	nameAmbiguous bool
 	// nameGroupRange gives the error of a position in GROUP BY before those of ORDER BY.
 	nameGroupRange bool
+	// nameOneSpelling takes a column in an expression beside GROUP BY for a term of it only where it is written
+	// as there, with its table or without.
+	nameOneSpelling bool
 }
 
 // returningBugs are the planted bugs of a RETURNING that computes values, which change nothing for one of
@@ -1285,12 +1288,26 @@ type returningBugs struct {
 	returningConstantLate bool
 	// returningPartEarly computes the parts of a constant with a call in RETURNING before the first row.
 	returningPartEarly bool
+	// returningLikeEarly computes a LIKE without a column in RETURNING before the first row, as an operator.
+	returningLikeEarly bool
 	// returningExecBlind computes nothing of a RETURNING through [Conn.Exec].
 	returningExecBlind bool
 	// returningAliasLost names the columns of RETURNING without their aliases.
 	returningAliasLost bool
 	// returningStarLast gives the columns of a * in RETURNING after every other result column.
 	returningStarLast bool
+	// returningWholeReal gives the value of a REAL column that a CASE or a function in RETURNING chose, of an
+	// insert or an update too, where SQLite gives a whole number as an integer.
+	returningWholeReal bool
+}
+
+// calls reports whether SQLite computes e, which has no column, whole with the first row: whether it has a
+// call. The planted bug returningLikeEarly takes LIKE for none.
+func (b returningBugs) calls(e stmt.Expression) bool {
+	if b.returningLikeEarly && e.Kind == stmt.ExprLike {
+		return slices.ContainsFunc(e.Operands, stmt.Expression.Calls)
+	}
+	return e.Calls()
 }
 
 // plantResults gives the result columns of a RETURNING for the planted bugs returningAliasLost and
@@ -1465,6 +1482,9 @@ type bodyBugs struct {
 	bodyUncharged bool
 	// bodyStarts starts a streamed body before anything asks for its first row.
 	bodyStarts bool
+	// adviceComputes makes the refusal of a body beside another table name a rewrite as one statement for a
+	// body that computes a value of its list too, as [stmt.PlantBodyAdvice] says.
+	adviceComputes bool
 	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
 	bodyTiesTaken bool
 	// bodyWindowMerged tests the conditions around a body with a window function on its columns before the
