@@ -3,6 +3,7 @@ package stmttest
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -56,6 +57,9 @@ const (
 	GivenEvaluation = "evaluation error"
 	GivenTooBig     = "18/18: string or blob too big"
 	GivenOverflow   = "1/1: integer overflow"
+
+	givenEscape  = "1/1: ESCAPE expression must be a single character"
+	givenPattern = "1/1: LIKE or GLOB pattern too complex"
 )
 
 // Difference is a known difference between s4ql and SQLite, with what implies it, what records it, and what shows
@@ -146,7 +150,8 @@ func failsWith(what string) func(o Observed) bool {
 // what s4ql computes there and SQLite can leave out.
 func computesFirst(parts ...string) func(o Observed) bool {
 	return func(o Observed) bool {
-		return o.Ours.Err != "" && o.Ours.Err != GivenRefusal && o.Theirs.Err != o.Ours.Err &&
+		ofValue := []string{GivenEvaluation, GivenTooBig, GivenOverflow, givenEscape, givenPattern}
+		return slices.Contains(ofValue, o.Ours.Err) && o.Theirs.Err != o.Ours.Err &&
 			slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(strings.ToLower(o.Src), p) })
 	}
 }
@@ -170,11 +175,14 @@ func otherZero(o Observed) bool {
 	return o.Ours.Err == "" && o.Theirs.Err == "" && !sameRows(o.Ours.Rows, o.Theirs.Rows) && sameRows(unsigned(o.Ours.Rows), unsigned(o.Theirs.Rows))
 }
 
+// negativeZero matches the value of a row that is a zero with a sign, with what comes after it.
+var negativeZero = regexp.MustCompile(`real -0([,"]|$)`)
+
 // unsigned gives rows without the signs of their zeros.
 func unsigned(rows []string) []string {
 	all := make([]string, len(rows))
 	for i, r := range rows {
-		all[i] = strings.ReplaceAll(r, "real -0", "real 0")
+		all[i] = negativeZero.ReplaceAllString(r, "real 0$1")
 	}
 	return all
 }
@@ -689,7 +697,9 @@ func Differences() []Difference {
 			Excuses: []string{
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
-			Holds: failsWith(""),
+			Holds: func(o Observed) bool {
+				return failsWith("text that is not valid UTF-8")(o) || failsWith("real result that is not finite")(o) && strings.Contains(strings.ToLower(o.Src), "cast")
+			},
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select cast(x'ff' as text)",

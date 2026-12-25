@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -5075,7 +5076,8 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	}
 	event("in a select compared with SQLite")
 	if modelled && call.Query && holdsLateral(r.t, o, call, sel) {
-		return judgeJoin(r.t, o, call, sel, got, logged, r.forced(a), nil)
+		o.unknown = ""
+		return cmp.Or(judgeJoin(r.t, o, call, sel, got, logged, r.forced(a), nil), o.unknown)
 	}
 	changes, _ := o.changes(r.t)
 	p := &pair{t: r.t, i: &instance{changes: changes}, o: o}
@@ -5181,7 +5183,8 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	case filtersOf(r.q.Profile()) != "" && stmttest.FormOf(s) == "":
 		prefix = "joins: "
 	}
-	return judge(r.t, o, call, s, a.answer, event, r.forced(a), func(kind string) { r.event(prefix + kind) })
+	o.unknown = ""
+	return cmp.Or(judge(r.t, o, call, s, a.answer, event, r.forced(a), func(kind string) { r.event(prefix + kind) }), o.unknown)
 }
 
 // severalRows reports whether s is an insert of several rows.

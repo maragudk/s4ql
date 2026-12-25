@@ -66,8 +66,8 @@ func TestRaisedForm(t *testing.T) {
 		is.NotError(t, c.Exec(src))
 	}
 	form := stmttest.RaisedForm{
-		Once:   func(src string) bool { return !strings.Contains(src, "t.") },
-		Served: func(column string) bool { return column == "k" },
+		Once: func(src string) bool { return !strings.Contains(src, "t.") },
+		Keys: func(string) [][]string { return [][]string{{"k"}} },
 	}
 	tests := []struct {
 		name, src string
@@ -209,6 +209,8 @@ func TestRaised_Keyed(t *testing.T) {
 		{"should not mark a sum that is the smallest integer", "select sum(-9223372036854775807 - k) from t where k = 1", "-9223372036854775808,0;", 1},
 		{"should give the terms of the ORDER BY, one of them an alias", "select k, a + 1 as n from t order by s desc, n", "2,3,b,3,0;3,,a,,0;1,1,a,1,0;", 3},
 		{"should mark no row for an operator that a CASE can leave out", "select k, case when a > 0 then 6 / a end as n from t where k < 3", "1,,0;2,3,0;", 1},
+		{"should mark a row that a condition fails for", "select k from t where 6 / a is null", "1,1;3,0;", 1},
+		{"should give the result column of a position, and not that of its name as an alias", "select k as a, a as k from t where k < 3 order by 1", "1,0,1,0;2,2,2,0;", 2},
 		{"should mark the error of an aggregate", "select sum(k * 1e308), count(*) from t", "Inf,3,1;", 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -283,7 +285,9 @@ func TestRaised_Demands(t *testing.T) {
 		{"should fail for a value of SET", "update t set a = 6 / a", 1, true},
 		{"should fail for a condition of a row of a join", "select x.k from t x join t y on y.k = x.k where 6 / x.a > 1", 1, true},
 		{"should fail for a condition of a row of a join in groups", "select x.k, count(*) from t x join t y on y.k = x.k where 6 / x.a > 1 group by x.k", 1, true},
-		{"should not fail for a row that a join leaves out", "select x.k from t x join t y on y.k = x.k + 1 and y.k = 3 where 6 / x.a > 1", 1, false},
+		{"should not fail for a row that a join leaves out", "select x.k from t x join t y on y.k = x.k + 1 and y.k = 3 where 6 / x.a > 1", 2, false},
+		{"should fail for a condition of an ON", "select x.k from t x join t y on y.k = x.k and 6 / x.a > 1", 1, true},
+		{"should give nothing for the ON of a left join", "select x.k from t x left join t y on y.k = x.k and 6 / x.a > 1", 0, false},
 		{"should not fail for a condition without a column, which stands before every row", "select x.k from t x join t y on y.k = 9 where 6 / 0 > 1", 0, false},
 		{"should give nothing for a select with a LIMIT", "select 6 / a from t order by k limit 1", 0, false},
 	} {

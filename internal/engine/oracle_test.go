@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -146,6 +147,17 @@ func TestPair_sqliteAnswer(t *testing.T) {
 		{name: "a division by zero of an expression without a column", src: "select k, r from r where 1 / ? = k", args: []any{int64(0)}},
 		{name: "a division by zero before a condition on a later column of an index", src: "select k, r from i where h / g > 0 and h = 2"},
 		{name: "a division by zero under a LIMIT that cuts no row", src: "select k, r from i where h / g > 0 order by k limit 5"},
+		{name: "a division by zero before a condition behind an equality of two columns", src: "select k, r from i where ? = ? and h / g > 0 and g = k and h = 2", args: []any{int64(1), int64(1)}},
+		{name: "a division by zero in a body before a condition behind an equality of two columns", src: "select x.k, x.r from (select k, g, h, r from i) as x where x.h / x.g > 0 and x.g = x.k and x.h = 2"},
+		{name: "a division by zero before a condition behind an equality of another select", src: "select k, r from i where h / g > 0 and h = 2 and k in (select k from i as y where y.g = 1)"},
+		{name: "a division by zero in an ON", src: "select t.k from t join u on u.k = t.k and 1 / (t.k - 1) > 0 where t.s || t.s <> 'z' and t.k < (select sum(k) from u)"},
+		{name: "a division by zero without a column under a LIMIT of 0", src: "select k, r from r where ? = ? and 1 / ? = k order by k limit 0", args: []any{int64(1), int64(1), int64(0)}},
+		{name: "a division by zero of a body without a column under a LIMIT of 0", src: "select x.k, x.r from (select k, r from r) as x where 1 / ? = x.k order by x.k limit 0", args: []any{int64(0)}},
+		{name: "a text that is too long under a LIMIT of 0", src: "select x.k from (select k, r from r) as x where 'a' = lower(? || ?) order by x.k limit 0", args: big},
+		{name: "the order by the position of a column whose alias is another column", src: "select k as h, h as k, r from (select k, h, r from j) order by 1", other: func(a answer) answer {
+			a.rows[1], a.rows[2] = a.rows[2], a.rows[1]
+			return a
+		}},
 		{name: "a row before a refusal", src: "select k, r from r where r = 'a'", other: func(answer) answer {
 			return answer{err: "not supported", message: "s4ql: not supported: a string literal compared with the column r.r of type REAL", before: []string{"1,real 1.5"}}
 		}},
@@ -161,12 +173,6 @@ func TestPair_sqliteAnswer(t *testing.T) {
 			c := stmttest.Call{Src: test.src, Args: test.args, Query: true}
 			step := func(overlay func(p *pair) func(string, answer) answer) string {
 				p := newInventedPair(t)
-				for _, src := range []string{
-					"create table r (k int primary key, r real) strict, without rowid", "insert into r values (1, 1.5), (2, 2.5)",
-					"create table i (k int primary key, g int, h int, r real) strict, without rowid", "create index i_g_h on i (g, h)", "insert into i values (1, 0, 1, 1.5), (2, 1, 2, 2.5)",
-				} {
-					is.Equal(t, "", p.step(stmttest.Call{Src: src}))
-				}
 				p.i.overlay, p.other.overlay = overlay(p), overlay(p)
 				return p.step(c)
 			}
@@ -178,6 +184,30 @@ func TestPair_sqliteAnswer(t *testing.T) {
 				}
 				return func(string, answer) answer { return theirs }
 			}) != "", "the pair takes it")
+		})
+	}
+}
+
+// What the judge must take: the engine's own answers to statements whose error a stricter judge would demand.
+func TestPair_ownAnswer(t *testing.T) {
+	for _, test := range []struct{ name, src string }{
+		{"rows under a LIMIT that stops before a row that fails", "select k, r from i where h / g > 0 order by k desc limit 1"},
+		{"a delete whose subquery reads by an index", "delete from r where k in (select k from i where g = 0 and 1 / (k - 1) > 0 and h = 5)"},
+	} {
+		t.Run("should take "+test.name, func(t *testing.T) {
+			is.Equal(t, "", newInventedPair(t).step(stmttest.Call{Src: test.src, Query: strings.HasPrefix(test.src, "select")}))
+		})
+	}
+}
+
+// A difference that no entry holds is kept until the end of the step, whatever the next instance gives.
+func TestOracle_disagrees(t *testing.T) {
+	for _, src := range []string{"select k from t", "select count(*) from t"} {
+		t.Run("should keep an unknown difference of "+src, func(t *testing.T) {
+			p := newInventedPair(t)
+			textAnswer(t, p.o, src, nil, answer{err: "19/1555: UNIQUE constraint failed: t.k", offset: -1})
+			textAnswer(t, p.o, src, nil, p.o.unlimited(t, src))
+			is.True(t, strings.Contains(p.o.unknown, "UNIQUE"), p.o.unknown)
 		})
 	}
 }
@@ -211,6 +241,9 @@ func newInventedPair(t *testing.T) *pair {
 	for _, src := range []string{
 		"create table t (k int primary key, a int, s text) strict, without rowid", "create table u (k int primary key, a int) strict, without rowid",
 		"insert into t values (1, 1, 'a'), (2, 2, 'b')", "insert into u values (1, 1), (2, 1)",
+		"create table r (k int primary key, r real) strict, without rowid", "insert into r values (1, 1.5), (2, 2.5)",
+		"create table i (k int primary key, g int, h int, r real) strict, without rowid", "create index i_g_h on i (g, h)", "insert into i values (1, 0, 1, 1.5), (2, 1, 2, 2.5)",
+		"create table j (k int primary key, h int, r real) strict, without rowid", "insert into j values (1, 5, 1.0), (2, 4, 1.0), (3, 4, 2.0)",
 	} {
 		is.Equal(t, "", p.step(stmttest.Call{Src: src}))
 	}
@@ -238,11 +271,12 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		return failure
 	}
 	args := oracleArgs(c.Args)
+	readOnly := slices.Equal(o.unlimited(t, "pragma query_only").rows, []string{"1"})
 	if got.err == "not supported" {
 		if len(got.before) > 0 {
 			return fail("the engine refuses it after the rows %q", got.before)
 		}
-		if rules := slices.Concat(ruledRefusals(t, o, s, args, false), ruledRefusals(t, o, s, args, true)); !slices.Contains(rules, got.message) {
+		if rules := ruledRefusals(t, o, s, args, readOnly); !slices.Contains(rules, got.message) {
 			model := modelRefuses(t, o, c, s, got)
 			if model != "" {
 				return fail("the engine refuses it with %q, and the rules with %q, and %v", got.message, rules, model)
@@ -254,7 +288,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	changes, _ := o.changes(t)
 	defer o.setChanges(t, changes)
 	if o.prepare(t, c.Src) == nil {
-		if rules := ruledRefusals(t, o, s, args, strings.HasPrefix(got.err, "8/")); len(rules) > 0 {
+		if rules := ruledRefusals(t, o, s, args, readOnly || strings.HasPrefix(got.err, "8/")); len(rules) > 0 {
 			return fail("the engine gives %v, and the rules refuse it with %q", got, rules)
 		}
 	}
@@ -263,7 +297,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		return fail("%v", err)
 	}
 	ofValue := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" || likeFailed(err) }
-	form := o.guards(t, s, args)
+	form := o.guards(t)
 	want := o.trial(t, c.Src, args, false)
 	theirs := want
 	if o.limit > 0 {
@@ -288,21 +322,32 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		}
 		sel, isSelect := s.(*stmt.Select)
 		if got.String() != want.String() {
-			if !isSelect || !showsOne(sel) || got.columns != want.columns || !sameButZeros(zeroColumns(t, o, sel, args), false, got.rows, want.rows) {
+			if !isSelect || !stmttest.ShowsOne(sel) || got.columns != want.columns || !sameButZeros(zeroColumns(t, o, sel, args), false, got.rows, want.rows) {
 				return fail("the engine gives %v, and SQLite %v", got, want)
 			}
 			o.y.excused(excusedZero)
 		}
 		if isSelect && len(got.rows) > 0 {
-			if failure := o.strays(t, r, args, got.rows, showsOne(sel)); failure != "" {
+			if failure := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel)); failure != "" {
 				return fail("the engine gives the rows %q in order, and SQLite %q: %v", got.rows, want.rows, failure)
 			}
 		}
 		if isSelect && sel.Limited() {
-			// A LIMIT that cuts no row has s4ql read them all.
-			all := form
-			all.Hard, all.Sorted = []int{}, true
-			if rows := o.trial(t, r.Text(all), args, false); rows.err != "" || len(rows.rows) > len(got.rows) || computesNone(s, args) {
+			if computesNone(s, args) {
+				for i, op := range r.Operators {
+					if alone := r.Alone(i); alone != "" && op.First {
+						if raised := o.trial(t, alone, args, false); raised.err != "" {
+							return fail("the engine gives %v, and an expression without a column has the error %q", got, cmp.Or(r.Raised(raised.err), raised.err))
+						}
+					}
+				}
+				if always := failsAlways(t, o, s, args, false); always != "" {
+					return fail("the engine gives %v, without the error %q of a LIKE for every row", got, always)
+				}
+				return ""
+			}
+			// Fewer rows than a LIMIT allows have s4ql read them all.
+			if limit, ok := stmttest.BoundValue(sel.Limit, args).(int64); ok && limit >= 0 && int64(len(got.rows)) >= limit {
 				return ""
 			}
 			form.Sorted = true
@@ -336,7 +381,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			return ""
 		}
 		sel, _ := s.(*stmt.Select)
-		if failure := o.strays(t, r, args, got.before, sel != nil && showsOne(sel)); failure != "" {
+		if failure := o.strays(t, r, args, got.before, sel != nil && stmttest.ShowsOne(sel)); failure != "" {
 			return fail("the engine gives the rows %q before its error, and SQLite no row like that: %v", got.before, failure)
 		}
 		return ""
@@ -352,7 +397,12 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		if got.err != theirs.err || got.offset != theirs.offset {
 			return fail("the engine gives %v (%v) at the offset %v, and SQLite %v at %v", got, got.message, got.offset, theirs, theirs.offset)
 		}
-		return given()
+		if !ofValue(got.err) {
+			return given()
+		}
+	}
+	if got.err != evaluationError && got.offset != -1 {
+		return fail("the engine gives %v at the offset %v, and an error of a value has none", got, got.offset)
 	}
 	if computesNone(s, args) {
 		if message == tooBig && o.tooLong(args) || o.dueAlone(t, r, args, message) || likeFailed(message) && failsAlways(t, o, s, args, false) == message {
@@ -412,87 +462,43 @@ func (o *oracle) trial(t testing.TB, src string, args []any, limited bool) answe
 	return a
 }
 
-// guards gives the form of the text of s that tests first what decides which rows s4ql reads: a subquery that runs
-// alone, and a condition on a column of a key or an index.
-func (o *oracle) guards(t testing.TB, s stmt.Statement, args []any) stmttest.RaisedForm {
+// guards gives the form of a text that tests first what decides which rows s4ql reads: a subquery that runs alone, and a
+// condition on a column of a key or an index.
+func (o *oracle) guards(t testing.TB) stmttest.RaisedForm {
 	t.Helper()
-	// Equalities pin the columns of a key or an index from its first on, and the one behind them serves a range. The
-	// others serve nothing.
-	served, pinned := map[string]bool{}, map[string]bool{}
-	pinnedBy(s, pinned)
-	serve := func(columns []stmttest.TableColumn, key []int) {
-		for _, i := range key {
-			n := strings.ToLower(columns[i].Name)
-			served[n] = true
-			if !pinned[n] {
-				return
+	known := map[string][][]string{}
+	return stmttest.RaisedForm{
+		Any:   true,
+		Likes: true,
+		Once:  func(src string) bool { return o.prepare(t, src) == nil },
+		Keys: func(name string) [][]string {
+			if keys, ok := known[name]; ok || name == "" {
+				return keys
 			}
-		}
-	}
-	for _, name := range tablesOf(s) {
-		table, columns := o.columns(t, name)
-		serve(columns, stmttest.KeyOf(columns))
-		_, indexes := o.tableIndexes(t, table, columns)
-		for _, ix := range indexes {
-			var key []int
-			for _, c := range ix.Columns {
-				if c.Position >= 0 && c.Position < len(columns) {
+			table, columns := o.columns(t, name)
+			var keys [][]string
+			named := func(positions []int) {
+				var key []string
+				for _, i := range positions {
+					if i >= 0 && i < len(columns) {
+						key = append(key, strings.ToLower(columns[i].Name))
+					}
+				}
+				keys = append(keys, key)
+			}
+			named(stmttest.KeyOf(columns))
+			_, indexes := o.tableIndexes(t, table, columns)
+			for _, ix := range indexes {
+				var key []int
+				for _, c := range ix.Columns {
 					key = append(key, c.Position)
 				}
+				named(key)
 			}
-			serve(columns, key)
-		}
+			known[name] = keys
+			return keys
+		},
 	}
-	return stmttest.RaisedForm{
-		Any:    true,
-		Likes:  true,
-		Once:   func(src string) bool { return o.prepare(t, src) == nil },
-		Served: func(column string) bool { return served[strings.ToLower(column)] },
-	}
-}
-
-// pinnedBy sets the names of the columns that a condition of s, or of a select in it, compares for equality.
-func pinnedBy(s stmt.Statement, pinned map[string]bool) {
-	if sel, ok := s.(*stmt.Select); ok {
-		for _, q := range sel.Subqueries {
-			pinnedBy(&q, pinned)
-		}
-		if sel.Body != nil {
-			pinnedBy(sel.Body.Select, pinned)
-			for _, a := range sel.Body.Arms {
-				pinnedBy(a.Select, pinned)
-			}
-		}
-	}
-	for _, c := range onAndWhere(s) {
-		switch c.Operator {
-		case stmt.OpEqual, stmt.OpIn, stmt.OpIsNull:
-			for _, n := range []stmt.Name{c.Column, c.Value.Expression.Column} {
-				pinned[strings.ToLower(n.Value)] = true
-			}
-		}
-	}
-}
-
-// tablesOf names every table that s reads, each once or more.
-func tablesOf(s stmt.Statement) []string {
-	table, _ := tableWhere(s)
-	names := []string{table.Value}
-	if sel, ok := s.(*stmt.Select); ok {
-		for _, j := range sel.Joins {
-			names = append(names, j.Table.Value)
-		}
-		if sel.Body != nil {
-			names = append(names, tablesOf(sel.Body.Select)...)
-			for _, a := range sel.Body.Arms {
-				names = append(names, tablesOf(a.Select)...)
-			}
-		}
-	}
-	for _, q := range subqueriesIn(s) {
-		names = append(names, tablesOf(&q)...)
-	}
-	return names
 }
 
 // dueAlone reports whether an expression without a column has the error of message.
@@ -562,7 +568,7 @@ func textAnswer(t testing.TB, o *oracle, src string, args []any, got answer) ans
 	if got.err == "" && text.err == tooBig {
 		unlimited = o.unlimited(t, src, args...)
 	}
-	o.unknown = o.disagrees(t, src, args, got, text, unlimited)
+	o.unknown = cmp.Or(o.unknown, o.disagrees(t, src, args, got, text, unlimited))
 	return unlimited
 }
 
@@ -617,9 +623,9 @@ func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOn
 func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got answer) string {
 	t.Helper()
 	// A model counts nothing here: the statement is one of [judgeText].
-	y := o.y
+	y, unknown := o.y, o.unknown
 	o.asIntegers, o.y = true, nil
-	defer func() { o.asIntegers, o.y = false, y }()
+	defer func() { o.asIntegers, o.y, o.unknown = false, y, unknown }()
 	sel, ok := s.(*stmt.Select)
 	if !ok {
 		w, err := orWriteOf(t, o, c.Src, oracleArgs(c.Args), s, nil)
@@ -641,12 +647,6 @@ func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, go
 		return judgeJoin(t, o, c, sel, got, nil, nil, nil)
 	}
 	return "no model holds it"
-}
-
-// showsOne reports whether the select s, or one that it reads, shows one of several rows that are equal, so that
-// the sign of a zero is that of the row that the access reads first.
-func showsOne(s *stmt.Select) bool {
-	return s.Distinct || s.GroupBy != nil || s.HasAggregate() || s.HasWindow() || s.Body != nil && (stmttest.Compounds(s) || showsOne(s.Body.Select)) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return showsOne(&q) })
 }
 
 // zeroColumns gives the columns of the rows of s, by their positions, whose zeros can have either sign, or nil for
@@ -813,8 +813,9 @@ func TestPair_excuses(t *testing.T) {
 		t.Run("should excuse the engine's answer, and no other, as "+test.kind, func(t *testing.T) {
 			y, right, failure := step(t, func(a answer) answer { return a })
 			is.Equal(t, "", failure)
-			// Whether SQLite measures every record depends on the allocator of the platform.
-			is.True(t, y["excused: "+test.kind] > 0 || test.kind == excusedRecordSlip || test.kind == excusedRowsSlip, fmt.Sprint(y))
+			// SQLite does not measure every record on every platform.
+			slip := test.kind == excusedRecordSlip || test.kind == excusedRowsSlip
+			is.True(t, y["excused: "+test.kind] > 0 || slip && sqlite.String() == right.String(), fmt.Sprint(y))
 			var taken []string
 			for _, wrong := range inventedAnswers() {
 				same := func(a answer) bool {

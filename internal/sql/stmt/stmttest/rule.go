@@ -2212,6 +2212,10 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		if columns == nil {
 			continue
 		}
+		if q.HasWindow() && TotalWindowOrder(Named(q, columns), []JoinTable{{Columns: columns}}) {
+			// The alias of a row_number can order the rows alone.
+			continue
+		}
 		if rule := orderRuleOf(name, columns, Named(q, columns)); rule != "" {
 			return rule
 		}

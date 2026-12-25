@@ -551,7 +551,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		p.y.reached("crossed: " + stmttest.CrossedForm(s) + ": " + outcome)
 		return ""
 	}
-	_, isSelect := s.(*stmt.Select)
+	sel, isSelect := s.(*stmt.Select)
 	leaves := stmttest.WithLeaves(s)
 	rules := append(p.listedRefusals(src, leaves, args, o), stmttest.MergedRefusals(leaves, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })...)
 	if len(rules) > 0 && !r.notSupported() {
@@ -574,7 +574,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	is.NotError(tb, err, src)
 	if isSelect {
 		// The rows without an error, or those before it.
-		if failure := p.strayRows(raised, c, args, r, o); failure != "" {
+		if failure := p.strayRows(raised, args, r, o, stmttest.ShowsOne(sel)); failure != "" {
 			return failure
 		}
 	}
@@ -592,8 +592,14 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		return count(r.err)
 	}
 	soft := raised.Text(stmttest.RaisedForm{Hard: []int{}})
-	if c != callQueryRow {
-		form := stmttest.RaisedForm{Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
+	limit, limited := int64(0), false
+	if isSelect && sel.Limited() {
+		limit, limited = stmttest.BoundValue(sel.Limit, args).(int64)
+		limited = limited && limit >= 0
+	}
+	// QueryRow reads one row, and a LIMIT can stop s4ql at the last one that it allows.
+	if (c != callQueryRow || r.err == "no rows") && (!limited || int64(len(r.rows)) < limit) {
+		form := stmttest.RaisedForm{Sorted: true, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
 		for _, text := range raised.Demands(form) {
 			if failure := p.trial(o, text, args); failure != "" {
 				return fmt.Sprintf("a value of the text has the error %q", cmp.Or(raised.Raised(failure), failure))
@@ -620,9 +626,10 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 // zeroValue matches a value that is a zero with a sign, in a row whose values have commas between them.
 var zeroValue = regexp.MustCompile(`float64:-0(,|$)`)
 
-// strayRows is [stmttest.Strays] of the rows of r, those of the select of raised in the call c with the arguments args as
-// SQLite binds them, or those before its error, against those of o with NULL for what fails.
-func (p *pair) strayRows(raised *stmttest.Raised, c call, args []any, r outcome, o runner) string {
+// strayRows is [stmttest.Strays] of the rows of r, those of the select of raised with the arguments args as SQLite binds
+// them, or those before its error, against those of o with NULL for what fails. If unsigned, the sign of a zero can
+// differ: the rows of a DISTINCT or a group decide it.
+func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runner, unsigned bool) string {
 	tb := p.tb
 	tb.Helper()
 	if len(r.before) == 0 && len(r.rows) == 0 {
@@ -642,8 +649,7 @@ func (p *pair) strayRows(raised *stmttest.Raised, c call, args []any, r outcome,
 				is.NotError(tb, err, row)
 				value, err := strconv.Unquote(quoted)
 				is.NotError(tb, err, row)
-				// The rows of a group decide the sign of its zero.
-				if value == "float64:-0" {
+				if unsigned && value == "float64:-0" {
 					value = "float64:0"
 				}
 				values, rest = append(values, value), rest[len(quoted):]

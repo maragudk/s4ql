@@ -34,6 +34,17 @@ type Raised struct {
 	around map[*ast.Where]around
 	// bodies has every body in FROM whose columns are columns alone, and that has no LIMIT.
 	bodies map[*ast.SimpleSelect]bool
+	// sources has what each column reads from, where the text says it, and tables every one of the statement.
+	sources map[*ast.ColumnRef]*source
+	tables  []*source
+	// conditions are those that AND joins in a WHERE or an ON.
+	conditionsOf []ast.Expr
+}
+
+// source is a table in a FROM, or that of a write, by its name and by the name that a column has before its dot. A body
+// has no table.
+type source struct {
+	table, name string
 }
 
 // around is the WHERE of a select around a body, and the text of each column of the body that is a column alone.
@@ -51,6 +62,9 @@ type RaisedOperator struct {
 	Aggregate stmt.Aggregate
 	// Constant reports whether it has no column, so that SQLite can compute it before it reads a row.
 	Constant bool
+	// First reports whether s4ql computes it before it reads a row, also for a LIMIT of 0: it has no column, and stands
+	// in no OR and in no select inside the statement.
+	First bool
 
 	node ast.Node
 	// whole is the largest expression that holds it, if that has no column and no subquery, or nil.
@@ -72,10 +86,79 @@ func Raise(src string, limit int) (*Raised, error) {
 	if root == nil {
 		return nil, errors.New("no statement")
 	}
-	r := &Raised{src: src, root: root, limit: limit, number: map[ast.Node]int{}, variables: map[ast.Node]int{}, operands: map[ast.Node]bool{}, around: map[*ast.Where]around{}, bodies: map[*ast.SimpleSelect]bool{}}
+	r := &Raised{src: src, root: root, limit: limit, number: map[ast.Node]int{}, variables: map[ast.Node]int{}, operands: map[ast.Node]bool{}, around: map[*ast.Where]around{}, bodies: map[*ast.SimpleSelect]bool{}, sources: map[*ast.ColumnRef]*source{}}
 	r.collect(root, nil, false, nil)
 	r.bodiesIn()
+	r.locate(root, nil)
+	r.firsts(root, 0, false)
 	return r, nil
+}
+
+// firsts marks the operators below n that are [RaisedOperator.First]. waits is set where n stands in an OR or in a select
+// inside the statement, of which selects are around it.
+func (r *Raised) firsts(n ast.Node, selects int, waits bool) {
+	switch n := n.(type) {
+	case *ast.Select:
+		selects++
+	case *ast.Binary:
+		waits = waits || n.Op.Kind == token.Or
+	}
+	if i, ok := r.number[n]; ok {
+		whole := r.Operators[i].whole
+		r.Operators[i].First = selects < 2 && !waits && whole != nil && !draws(whole)
+	}
+	for _, c := range ast.Children(n) {
+		r.firsts(c, selects, waits)
+	}
+}
+
+// locate finds the sources of the columns below n, whose selects around have the sources around, the innermost last.
+func (r *Raised) locate(n ast.Node, around [][]*source) {
+	within := func(sources ...*source) {
+		r.tables = append(r.tables, sources...)
+		around = append(slices.Clone(around), sources)
+	}
+	switch n := n.(type) {
+	case *ast.SimpleSelect:
+		var sources []*source
+		if n.From != nil {
+			for _, item := range n.From.Items {
+				s := &source{}
+				if t, ok := item.Source.(*ast.TableSource); ok {
+					s.table = unquoted(t.Name.Name.Text)
+				}
+				if s.name = s.table; item.Alias.Present() {
+					s.name = unquoted(item.Alias.Text)
+				}
+				sources = append(sources, s)
+			}
+		}
+		within(sources...)
+	case *ast.Update:
+		within(&source{table: unquoted(n.Table.Name.Name.Text), name: unquoted(n.Table.Name.Name.Text)})
+	case *ast.Delete:
+		within(&source{table: unquoted(n.Table.Name.Name.Text), name: unquoted(n.Table.Name.Name.Text)})
+	case *ast.Where:
+		r.conditionsOf = append(r.conditionsOf, split(n.X)...)
+	case *ast.JoinOn:
+		r.conditionsOf = append(r.conditionsOf, split(n.X)...)
+	case *ast.ColumnRef:
+		for _, sources := range slices.Backward(around) {
+			if !n.Table.Present() {
+				if len(sources) == 1 {
+					r.sources[n] = sources[0]
+				}
+				break
+			}
+			if at := slices.IndexFunc(sources, func(s *source) bool { return s.name == unquoted(n.Table.Text) }); at >= 0 {
+				r.sources[n] = sources[at]
+				break
+			}
+		}
+	}
+	for _, c := range ast.Children(n) {
+		r.locate(c, around)
+	}
 }
 
 // collect the operators below n, those of its operands first, and the parameters. whole is the largest
@@ -343,9 +426,10 @@ type RaisedForm struct {
 	// Once reports whether the text of a select in parentheses runs alone: one that names no column of the select
 	// around it, which s4ql runs once, before the rows. Nil is none.
 	Once func(src string) bool
-	// Served reports whether a column of the name can choose the rows that an access reads, so that a condition
-	// that compares it with one value for the statement guards the conditions before it. Nil is none.
-	Served func(column string) bool
+	// Keys gives the columns of the key of a table and of each of its indexes, in lower case and in their order. A
+	// condition that compares one of them with one value for the statement chooses the rows that an access reads, where
+	// an equality pins each column before it, and so guards the conditions before it. Nil is none.
+	Keys func(table string) [][]string
 	// Any has an EXISTS that a row makes true without an error raise none, since the order in which s4ql reads its
 	// rows says whether it reaches one with an error before that.
 	Any bool
@@ -884,20 +968,74 @@ func (r *Raised) serves(x ast.Expr, f RaisedForm) bool {
 		}
 	}
 	for _, sides := range sides {
-		if c, ok := sides[0].(*ast.ColumnRef); ok && f.Served != nil && f.serves(c) && !r.perRow(sides[1], f) {
+		if c, ok := sides[0].(*ast.ColumnRef); ok && f.Keys != nil && r.chooses(c, f) && !r.perRow(sides[1], f) {
 			return true
 		}
 	}
 	return false
 }
 
-// serves reports whether the column c, or that of a body which it names, can choose the rows that are read.
-func (f RaisedForm) serves(c *ast.ColumnRef) bool {
-	if f.columns == nil {
-		return f.Served(unquoted(c.Column.Text))
+// chooses reports whether the column c, or that of a body which it names, can choose the rows that are read.
+func (r *Raised) chooses(c *ast.ColumnRef, f RaisedForm) bool {
+	column, from := unquoted(c.Column.Text), r.sources[c]
+	if f.columns != nil {
+		// A column of a body is one of a table in it, and the text does not say of which.
+		text := f.columns[column]
+		column, from = unquoted(text[strings.LastIndex(text, ".")+1:]), nil
 	}
-	text := f.columns[unquoted(c.Column.Text)]
-	return text != "" && f.Served(unquoted(text[strings.LastIndex(text, ".")+1:]))
+	tables := r.tables
+	if from != nil && from.table != "" {
+		tables = []*source{from}
+	}
+	for _, t := range tables {
+		for _, key := range f.Keys(t.table) {
+			for _, k := range key {
+				if k == column && column != "" {
+					return true
+				}
+				if !r.pins(t, k, from == nil || from.table == "") {
+					break
+				}
+			}
+		}
+	}
+	return false
+}
+
+// pins reports whether a condition compares the column of from, or of any source if anywhere, for equality with what
+// has one value for each row of it.
+func (r *Raised) pins(from *source, column string, anywhere bool) bool {
+	pinned := func(x ast.Expr, by ...ast.Node) bool {
+		c, ok := x.(*ast.ColumnRef)
+		if !ok || unquoted(c.Column.Text) != column || r.sources[c] != from && !anywhere {
+			return false
+		}
+		return !slices.ContainsFunc(by, func(n ast.Node) bool {
+			same := false
+			ast.Walk(n, func(n ast.Node) bool {
+				if other, ok := n.(*ast.ColumnRef); ok {
+					same = same || r.sources[other] == nil || r.sources[other] == r.sources[c]
+				}
+				return !same
+			})
+			return same
+		})
+	}
+	return slices.ContainsFunc(r.conditionsOf, func(x ast.Expr) bool {
+		switch x := inside(x).(type) {
+		case *ast.Binary:
+			return x.Op.Kind == token.EQ && (pinned(x.X, x.Y) || pinned(x.Y, x.X))
+		case *ast.Is:
+			return !x.Not.Present() && !x.Distinct.Present() && pinned(x.X, x.Y)
+		case *ast.NullTest:
+			return x.Null.Text == "" && x.Op.Kind == token.IsNull && pinned(x.X)
+		case *ast.InSelect:
+			return !x.Not.Present() && pinned(x.X, x.Select)
+		case *ast.InList:
+			return !x.Not.Present() && !slices.ContainsFunc(x.List, func(e ast.Expr) bool { return !pinned(x.X, e) })
+		}
+		return false
+	})
 }
 
 // outer gives the select that is the statement itself, or nil for another statement and for a compound.
@@ -928,8 +1066,9 @@ func (r *Raised) lastColumn() *ast.ResultColumn {
 
 // Demands gives texts of the statement that each fail only where s4ql must fail, whatever the order in which it reads
 // the rows and tests their conditions: one for each condition of its WHERE that can fail, for the rows for which every
-// other condition is true, and one for the result columns of the rows that it gives or the values of its SET, unless the select is limited: it
-// then does not read every row, unless f is Sorted, which leaves out the LIMIT. f is the form of the rest.
+// other condition is true, one for each such condition of an ON where no join is a left one, and one for the result
+// columns of the rows that it gives or the values of its SET. A select that is limited does not read every row, and has
+// none unless f is Sorted, which leaves out the LIMIT. f is the form of the rest.
 func (r *Raised) Demands(f RaisedForm) []string {
 	f.last, f.behind = nil, ""
 	within := func(x ast.Node) []int {
@@ -942,55 +1081,51 @@ func (r *Raised) Demands(f RaisedForm) []string {
 		})
 		return found
 	}
-	var where *ast.Where
+	var tested []ast.Expr
 	var computed []ast.Node
 	joined, grouped := false, false
+	of := func(where *ast.Where) {
+		if where != nil {
+			tested = append(tested, split(where.X)...)
+		}
+	}
 	switch c := r.root.Cmd.(type) {
 	case *ast.SelectCmd:
 		s := r.outer()
 		if s == nil || s.Limit != nil && !f.Sorted {
 			return nil
 		}
-		where, joined, grouped = s.Where, s.From != nil && len(s.From.Items) > 1, s.GroupBy != nil
+		joined, grouped = s.From != nil && len(s.From.Items) > 1, aggregates(s)
+		tested = append(tested, innerOn(s)...)
+		of(s.Where)
 		for _, column := range s.Columns {
 			computed = append(computed, column)
-			ast.Walk(column, func(n ast.Node) bool {
-				if call, ok := n.(*ast.FuncCall); ok && call.Over == nil {
-					_, aggregate := aggregateOf(call)
-					grouped = grouped || aggregate
-				}
-				_, inner := n.(*ast.Subquery)
-				return !inner
-			})
 		}
 	case *ast.Update:
-		where = c.Where
+		of(c.Where)
 		for _, a := range c.Assignments {
 			computed = append(computed, a)
 		}
 	case *ast.Delete:
-		where = c.Where
+		of(c.Where)
 	}
 	var texts []string
-	if where != nil {
-		for _, x := range split(where.X) {
-			// SQLite tests a condition without a column before it reads a row, also one of a join.
-			if f.Hard = within(x); len(f.Hard) > 0 && varies(x) {
-				f.last, f.behind = x, ""
-				if joined {
-					// SQLite tests a condition of a join before it reads the tables that it does not name. The value
-					// behind the result columns is computed for each row of the join.
-					f.behind = ", typeof(" + r.text(x, f) + ")"
-					if grouped {
-						f.behind = ", count(typeof(" + r.text(x, f) + "))"
-					}
+	for _, x := range tested {
+		// SQLite tests a condition without a column before it reads a row, also one of a join.
+		if f.Hard = within(x); len(f.Hard) > 0 && varies(x) {
+			f.last, f.behind = x, ""
+			if joined {
+				// SQLite tests a condition of a join before it reads the tables that it does not name. The value
+				// behind the result columns is computed for each row of the join.
+				f.behind = ", typeof(" + r.text(x, f) + ")"
+				if grouped {
+					f.behind = ", count(typeof(" + r.text(x, f) + "))"
 				}
-				texts = append(texts, r.Text(f))
 			}
+			texts = append(texts, r.Text(f))
 		}
-		f.last, f.behind = nil, ""
 	}
-	f.Hard = nil
+	f.last, f.behind, f.Hard = nil, "", nil
 	for _, c := range computed {
 		f.Hard = append(f.Hard, within(c)...)
 	}
@@ -1000,10 +1135,43 @@ func (r *Raised) Demands(f RaisedForm) []string {
 	return texts
 }
 
+// aggregates reports whether s has one row for several, by a GROUP BY or an aggregate.
+func aggregates(s *ast.SimpleSelect) bool {
+	grouped := s.GroupBy != nil
+	for _, column := range s.Columns {
+		ast.Walk(column, func(n ast.Node) bool {
+			if call, ok := n.(*ast.FuncCall); ok && call.Over == nil {
+				_, aggregate := aggregateOf(call)
+				grouped = grouped || aggregate
+			}
+			_, inner := n.(*ast.Subquery)
+			return !inner
+		})
+	}
+	return grouped
+}
+
+// innerOn gives the conditions of each ON of s, or none where a join is a left one, whose ON leaves no row out.
+func innerOn(s *ast.SimpleSelect) []ast.Expr {
+	if s.From == nil {
+		return nil
+	}
+	var all []ast.Expr
+	for _, item := range s.From.Items {
+		if item.Join != nil && slices.ContainsFunc(item.Join.Words, func(w ast.Token) bool { return strings.EqualFold(w.Text, "left") }) {
+			return nil
+		}
+		if on, ok := item.Constraint.(*ast.JoinOn); ok {
+			all = append(all, split(on.X)...)
+		}
+	}
+	return all
+}
+
 // Keyed gives the text of a select in the form f with more result columns behind its own, and how many: each term of
 // its ORDER BY, and one that is 1 for a row that s4ql fails to compute, and 0 for every other. A result column fails
 // where one of its operators does that SQLite computes for every row, and not in a CASE, an AND, or a function that
-// chooses. The text is "" for a compound and for a statement that is no select.
+// chooses, and so does a condition where a row stands for no other. The text is "" for a compound and for a statement that is no select.
 func (r *Raised) Keyed(f RaisedForm) (text string, columns int) {
 	s := r.outer()
 	if r.lastColumn() == nil {
@@ -1020,7 +1188,8 @@ func (r *Raised) Keyed(f RaisedForm) (text string, columns int) {
 				if err != nil || at < 1 || at > len(s.Columns) || slices.ContainsFunc(s.Columns[:at], func(c *ast.ResultColumn) bool { return c.Expr == nil }) {
 					return "", 0
 				}
-				x = s.Columns[at-1].Expr
+				behind = append(behind, r.text(s.Columns[at-1].Expr, f))
+				continue
 			}
 			if c, ok := x.(*ast.ColumnRef); ok && !strings.Contains(r.src[c.Bounds().Start:c.Bounds().End], ".") {
 				// A name alone is that of a result column first.
@@ -1034,12 +1203,22 @@ func (r *Raised) Keyed(f RaisedForm) (text string, columns int) {
 			behind = append(behind, r.text(x, f))
 		}
 	}
-	failed := "0"
+	var computed []ast.Expr
 	for _, c := range s.Columns {
 		if c.Expr != nil {
-			for _, code := range r.failures(c.Expr, f) {
-				failed += " or (" + code + ") is not null"
-			}
+			computed = append(computed, c.Expr)
+		}
+	}
+	if !aggregates(s) && s.Distinct.Text == "" {
+		computed = append(computed, innerOn(s)...)
+		if s.Where != nil {
+			computed = append(computed, split(s.Where.X)...)
+		}
+	}
+	failed := "0"
+	for _, x := range computed {
+		for _, code := range r.failures(x, f) {
+			failed += " or (" + code + ") is not null"
 		}
 	}
 	behind = append(behind, failed)
@@ -1051,7 +1230,7 @@ func (r *Raised) Keyed(f RaisedForm) (text string, columns int) {
 func (r *Raised) failures(x ast.Node, f RaisedForm) []string {
 	var codes []string
 	switch x := x.(type) {
-	case *ast.Paren, *ast.Unary, *ast.Cast:
+	case *ast.Paren, *ast.Unary, *ast.Cast, *ast.Is, *ast.NullTest:
 	case *ast.Binary:
 		if x.Op.Kind == token.And || x.Op.Kind == token.Or {
 			return nil
@@ -1239,6 +1418,12 @@ func WithLeaves(s stmt.Statement) stmt.Statement {
 		return &all
 	}
 	return s
+}
+
+// ShowsOne reports whether the select s, or one that it reads, shows one of several rows that are equal, so that the
+// sign of a zero is that of the row that the access reads first.
+func ShowsOne(s *stmt.Select) bool {
+	return s.Distinct || s.GroupBy != nil || s.HasAggregate() || s.HasWindow() || s.Body != nil && (Compounds(s) || ShowsOne(s.Body.Select)) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return ShowsOne(&q) })
 }
 
 // Strays says which of the rows that s4ql gave for a select is wrong, or gives "", from all, the rows that SQLite gives
