@@ -146,11 +146,12 @@ Built on 2026-12-25. 8 of 24, by [gaps-2026-12-25.md](../research/gaps-2026-12-2
   - The same with `unique (a)` after the columns: `error in table t after drop column: no such column: a`.
   - With `foreign key (a) references p (id)` after the columns: `error in table t after drop column: unknown column "a" in foreign key definition`.
   - With `create index i on t (a)`: `error in index i after drop column: no such column: a`.
-- **In a read-only transaction,** a drop of a column that a `unique (a)` after the columns holds gives s4ql's refusal, where SQLite gives `attempt to write a readonly database`. For a `unique` on the column SQLite too gives its own error first, and s4ql does not know which it was. For an index and a `foreign key (...)` s4ql gives SQLite's error.
+- **In a read-only transaction,** a drop of a column that a `unique (a)` after the columns holds gives s4ql's refusal, where SQLite gives `attempt to write a readonly database`. For a `unique` on the column SQLite too gives its own error first, and s4ql does not tell the two apart. For an index and a `foreign key (...)` s4ql gives SQLite's error.
 
 ### Open for drop column
 
 - A replay fails for a row of about 1,000,000,000 bytes, with the defaults of its added columns, that the same transaction deleted before the drop ([internal/core/README.md](../../internal/core/README.md)).
+- The way to make a table again does not fit two schemas. Where the table keeps a foreign key to itself through a unique index, that key has to come after the index, with `alter table ... add column`: `t (k int primary key, a int unique, x int)`, `create unique index ux on t (x)`, `alter table t add up int references t (x)`, and then `alter table t drop a`. And where the table that references the column is in a circle with this one, the `drop table` that comes first is refused, and its message names the way out. The rewrites of the other `alter table` forms have the same limits.
 - The profile `alterdrop` draws no foreign key that references a column with a unique index, so the refusal for it is checked by `TestEngine_dropColumnRewrites` and by the search only.
 - Mutation testing of the new code, in the workflow in CI.
 

@@ -370,6 +370,18 @@ func TestEngine_dropColumnRewrites(t *testing.T) {
 		})
 	}
 
+	t.Run("should name each table once to break a cycle of foreign keys, with two keys from each of 40 tables to the one before", func(t *testing.T) {
+		p := newIndexPair(t, 0, "create table a (id int primary key"+strictTail, "create table b (x int primary key references a (id)"+strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)",
+			"create table c0 (k int primary key references a (y)"+strictTail)
+		first := []string{"DROP TABLE c0", "DROP INDEX u", "ALTER TABLE a DROP COLUMN y"}
+		for i := 1; i <= 40; i++ {
+			is.Equal(t, "", p.run(fmt.Sprintf("create table c%v (k int primary key, x int, y int, foreign key (x) references c%v (k), foreign key (y) references c%v (k)"+strictTail, i, i-1, i-1)).err)
+			first = slices.Insert(first, 0, fmt.Sprintf("DROP TABLE c%v", i))
+		}
+		_, err := p.i.c.Exec(t.Context(), "drop table a")
+		is.True(t, strings.HasSuffix(err.Error(), "; first break the cycle with "+strings.Join(first, " and then ")+" (at offset 11)"), err.Error())
+	})
+
 	t.Run("should give SQLite's error in a read-only transaction for a column that an index or a foreign key holds, and refuse one that a UNIQUE holds", func(t *testing.T) {
 		p := newIndexPair(t, 0, parent, "create table t (k int primary key, a int, b int, c int, d int unique, foreign key (b) references p (x)"+strictTail,
 			"create unique index u on t (a)", "create index i on t (c)", "create table d (k int primary key references t (a)"+strictTail)
@@ -422,10 +434,10 @@ func TestEngine_dropColumnRewrites(t *testing.T) {
 				[]string{"create table a (id int primary key" + strictTail, "create table b (x int primary key references a (id)" + strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)",
 					"alter table a add z int references a (y)", "create index iz on a (z, y)"},
 				[]string{"drop index iz", "alter table a drop column z", "drop index u", "alter table a drop column y", "drop table b", "drop table a"}},
-			{"a table with two keys on the column, one of them in its primary key", "drop table a", strings.Replace(fmt.Sprintf(what, "b and c", "ALTER TABLE c DROP COLUMN w and then DROP TABLE c and then DROP INDEX u and then ALTER TABLE a DROP COLUMN y"), " does", " do", 1),
+			{"a table with two keys on the column, one of them in its primary key", "drop table a", strings.Replace(fmt.Sprintf(what, "b and c", "DROP TABLE c and then DROP INDEX u and then ALTER TABLE a DROP COLUMN y"), " does", " do", 1),
 				[]string{"create table a (id int primary key" + strictTail, "create table b (x int primary key references a (id)" + strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)",
 					"create table c (k int primary key references a (y), w int references a (y)" + strictTail},
-				[]string{"alter table c drop column w", "drop table c", "drop index u", "alter table a drop column y", "drop table b", "drop table a"}},
+				[]string{"drop table c", "drop index u", "alter table a drop column y", "drop table b", "drop table a"}},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				p := newIndexPair(t, 0, c.setup...)
