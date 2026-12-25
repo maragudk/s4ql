@@ -1585,8 +1585,12 @@ func (i *insert) complete(ctx context.Context, n int, row []*s4qlpb.Value) ([]*s
 // value is passed over, since [insert.checkTypes] refuses it.
 func (i *insert) checkNotNull(n int, row []*s4qlpb.Value) error {
 	columns := i.table.GetColumns()
-	if len(row) != len(columns) || i.query == nil && len(i.exprs[n]) != len(columns) {
-		return internalError("an insert of the row %v, of %v values, into %v columns", n+1, len(row), len(columns))
+	exprs := len(columns)
+	if i.query == nil {
+		exprs = len(i.exprs[n])
+	}
+	if len(row) != len(columns) || exprs != len(columns) {
+		return internalError("an insert of %v values from %v expressions into %v columns", len(row), exprs, len(columns))
 	}
 	for position, v := range row {
 		if v.HasNull() && (i.keyBugs.checks(i.key, position) || !slices.Contains(i.key, position) && !columns[position].GetNullable()) {

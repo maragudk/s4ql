@@ -2856,17 +2856,17 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `unionLimitPerArm` | 753 of 1,000, 600 of them by its own violation, "a compound select with rows too many: the engine gives" | none, a bug of `union` and `union all` | 0 |
 | `unionOrderFirst` | 804 of 1,000, 692 of them by its own violation, "a compound select with its rows in another order: the engine gives" | none, a bug of `union` and `union all` | 0 |
 | `unionUncharged` | 232 of 1,000, 232 of them by its own violation, "spools of an arm and around it exceeded" | none, a bug of `union` and `union all` | 0 |
-| `selectedReadsOwn` | COUNT of 1,000, COUNT of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | COUNT |
-| `selectedPartial` | COUNT of 1,000, COUNT of them by its own violation, "and the select fails with" | none, a bug of `insert ... select` | COUNT |
+| `selectedReadsOwn` | 772 of 1,000, 738 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
+| `selectedPartial` | 120 of 1,000, each by its own violation, "and the select fails with" | none, a bug of `insert ... select` | 0 |
 | `selectedByName` | COUNT of 1,000, COUNT of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | COUNT |
-| `selectedReversed` | COUNT of 1,000, COUNT of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | COUNT |
-| `selectedReturningTurned` | COUNT of 1,000, COUNT of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | COUNT |
+| `selectedReversed` | 700 of 1,000, 553 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
+| `selectedReturningTurned` | 577 of 1,000, each by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
 | `selectedDefaultNull` | COUNT of 1,000, COUNT of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | COUNT |
-| `selectedUnchecked` | COUNT of 1,000, COUNT of them by its own violation, "the insert gives the error " | none, a bug of `insert ... select` | COUNT |
-| `selectedDeduplicated` | COUNT of 1,000, COUNT of them by its own violation, "the insert gives the error " | none, a bug of `insert ... select` | COUNT |
-| `selectedCounted` | COUNT of 1,000, COUNT of them by its own violation, "the insert counts" | none, a bug of `insert ... select` | COUNT |
-| `selectedUnordered` | COUNT of 1,000, COUNT of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | COUNT |
-| `selectedUncharged` | COUNT of 1,000, COUNT of them by its own violation, "rows of the select of an insert and its groups exceeded" | none, a bug of `insert ... select` | COUNT |
+| `selectedUnchecked` | 253 of 1,000, each by its own violation, "the storage core refused a call that the engine had checked: invalid: NULL in the" | none, a bug of `insert ... select` | 0 |
+| `selectedDeduplicated` | 412 of 1,000, 250 of them by its own violation, "the insert gives the error "" | none, a bug of `insert ... select` | 0 |
+| `selectedCounted` | 552 of 1,000, 474 of them by its own violation, "the insert counts" | none, a bug of `insert ... select` | 0 |
+| `selectedUnordered` | 400 of 1,000, 273 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
+| `selectedUncharged` | 265 of 1,000, each by its own violation, "rows of the select of an insert and its groups exceeded" | none, a bug of `insert ... select` | 0 |
 | `valuesTimePerRow` | 809 of 1,000, 620 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
 | `valuesTimeApart` | 751 of 1,000, 521 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
 | `valuesRandomOnce` | 568 of 1,000, 242 of them by its own violation, "the insert gives the rows [" | none, a bug of expressions in `values` | 0 |
