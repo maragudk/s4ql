@@ -24,6 +24,10 @@ type spooledRows struct {
 	dirs []bool
 	n    int64
 	how  reading
+	// check refuses a row with its keys, or is nil.
+	check func(key, row []*s4qlpb.Value) error
+	// compare the values of a key in Go, or nil for [compareKey].
+	compare func(a, b *s4qlpb.Value) (int, error)
 }
 
 func (b build) spoolRows(src source, s *scan, keys []sortKey, n int64) source {
@@ -64,7 +68,11 @@ func (r *spooledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 		if e == nil || e.newBufferedSpool == nil {
 			return nil, internalError("missing read spool")
 		}
-		return e.newBufferedSpool(ctx, dirs, r.how.usage, e.sortBuffer, compareKey)
+		compare := compareKey
+		if r.compare != nil {
+			compare = r.compare
+		}
+		return e.newBufferedSpool(ctx, dirs, r.how.usage, e.sortBuffer, compare)
 	}
 	// types of the terms, each from its first value that is not NULL.
 	types := make([]expr.Type, len(r.keys))
@@ -80,15 +88,15 @@ func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 		if k.item == nil {
 			key[i] = row[k.position]
 		} else {
-			v, err := k.item.bound.Eval(row)
+			v, err := k.item.compute(row)
 			if err != nil {
 				if r.how.bugs.keyFailsLate {
 					// The planted bug drains the partial spool before the error.
-					return lateKeyError{fromExpr(err)}
+					return lateKeyError{err}
 				}
-				return fromExpr(err)
+				return err
 			}
-			key[i] = v.Proto()
+			key[i] = v
 			body = append(body, key[i])
 		}
 		// [compareKey], [wideRowKey], and SQLite order a term alike only
@@ -102,6 +110,11 @@ func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 		}
 		if types[i] != typ {
 			return internalError("a sort by values of type %v and type %v in one term", types[i], typ)
+		}
+	}
+	if r.check != nil {
+		if err := r.check(key, row); err != nil {
+			return err
 		}
 	}
 	switch {
@@ -223,26 +236,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 		k := groupKey{group: c.Group, descending: c.Descending, result: c.Result}
 		switch {
 		case c.Expression.Present():
-			names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
-				if _, ok := of[n.Fold()]; ok {
-					return nil
-				}
-				if ambiguousColumn(of, n) {
-					return missingColumn(of, n)
-				}
-				if alias, ok := r.aliases[n.Fold()]; ok {
-					if !allowAgg && alias.agg {
-						return misuseAliasedAggregate(alias.name)
-					}
-					r.refuseAlias(n, "ORDER BY")
-					return nil
-				}
-				if _, ok := subs.lookupOuter(outer, n); ok {
-					return nil
-				}
-				return missingScopedColumn(of, outer, n)
-			}}
-			if err := names.all(c.Expression); err != nil {
+			if err := r.orderNames(of, outer, subs, c.Expression); err != nil {
 				return nil, err
 			}
 			if outer != nil {
@@ -251,7 +245,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 			if c.Result == 0 && c.Group == 0 {
 				k.expression = &c.Expression
 			}
-		case c.Result > 0 && (r.items[c.Result-1].plain != nil || r.items[c.Result-1].exists != nil):
+		case c.Result > 0 && (r.items[c.Result-1].plain != nil || r.items[c.Result-1].subquery != nil):
 			// The groups are not what SQLite takes, and have its error.
 			continue
 		case c.Result > 0 && r.items[c.Result-1].arithmetic != nil:
@@ -290,6 +284,38 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 		return nil, tooManyOrderTerms()
 	}
 	return columns, o.beyond()
+}
+
+// orderNames gives SQLite's error for the first name of the expression e of ORDER BY that is neither a
+// column of the table whose columns are of, nor an alias, nor a column of outer.
+func (r *resultList) orderNames(of map[string]int, outer *s4qlpb.CreateTable, subs *subqueries, e stmt.Expression) error {
+	names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
+		if _, ok := of[n.Fold()]; ok {
+			return nil
+		}
+		if ambiguousColumn(of, n) {
+			return missingColumn(of, n)
+		}
+		if alias, ok := r.aliases[n.Fold()]; ok {
+			if !allowAgg && alias.window {
+				return misuseAliasedWindow(alias.name)
+			}
+			if !allowAgg && alias.agg {
+				return misuseAliasedAggregate(alias.name)
+			}
+			if alias.window {
+				r.refuse(&stmt.NotSupportedError{What: stmt.WindowAliasInOrder, Offset: n.Offset})
+				return nil
+			}
+			r.refuseAlias(n, "ORDER BY")
+			return nil
+		}
+		if _, ok := subs.lookupOuter(outer, n); ok {
+			return nil
+		}
+		return missingScopedColumn(of, outer, n)
+	}}
+	return names.all(e)
 }
 
 // spoolGroups reads each group forward. Only the final tie-breakers turn
@@ -481,14 +507,10 @@ func (it *resultItem) groupValue(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 	if it.position >= 0 {
 		return row[it.position], nil
 	}
-	if it.bound == nil {
+	if it.bound == nil && it.lateral() == nil {
 		return it.value, nil
 	}
-	v, err := it.bound.Eval(row)
-	if err != nil {
-		return nil, fromExpr(err)
-	}
-	return v.Proto(), nil
+	return it.compute(row)
 }
 
 // recordLength counts the fields of SQLite's sorter record. The spool's
@@ -589,14 +611,18 @@ type groupInputs struct {
 	sortedResults map[int]bool
 	sortKeys      []groupKey
 	recordOnly    []int
-	extra         []int
-	restore       map[int]int
-	order         []core.KeyColumn
-	dirs          []bool
-	engine        *Engine
-	usage         *core.SpoolUsage
-	limit         int
-	having        []*expr.Bound
+	// computed are the columns of the grouping terms that are no plain column, and longest the most
+	// bytes of their values in a row, which a window function can have beside each group.
+	computed []int
+	longest  int64
+	extra    []int
+	restore  map[int]int
+	order    []core.KeyColumn
+	dirs     []bool
+	engine   *Engine
+	usage    *core.SpoolUsage
+	limit    int
+	having   []*expr.Bound
 }
 
 func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[string]int, r *resultList) error {
@@ -626,6 +652,22 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 		}
 		for _, o := range e.Operands {
 			need(o)
+		}
+	}
+	if r.windowed() {
+		var columns func(stmt.Expression)
+		columns = func(e stmt.Expression) {
+			if e.Kind == stmt.ExprColumn && !slices.Contains(g.computed, of[e.Column.Fold()]) {
+				g.computed = append(g.computed, of[e.Column.Fold()])
+			}
+			for _, o := range e.Operands {
+				columns(o)
+			}
+		}
+		for _, key := range g.keys {
+			if key.Kind != stmt.ExprColumn {
+				columns(key)
+			}
 		}
 	}
 	for _, term := range a.Aggregates {
@@ -760,6 +802,13 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 			return &stmt.NotSupportedError{What: "grouping record over the length limit within SQLite lookaside", Offset: g.keys[0].Span.Start}
 		}
 		return &stepError{err: tooBig()}
+	}
+	if g.computed != nil {
+		var values []*s4qlpb.Value
+		for _, pos := range g.computed {
+			values = append(values, row[pos])
+		}
+		g.longest = max(g.longest, sorterLength(values, nil, nil, false, 0))
 	}
 	key := make([]*s4qlpb.Value, len(g.order))
 	for i, c := range g.order {

@@ -107,6 +107,14 @@ const (
 	// the conditions, of which [attrRows] are left. Only a select with DISTINCT over a table has it.
 	// Its [attrOrder] says how equal rows came together: delivered by a key, or sorted in a spool.
 	attrDistinctRows = "statement.distinct.rows"
+	// attrWindows is the number of window functions of a select, also those of its bodies. Only a select
+	// with one has it.
+	attrWindows = "statement.windows"
+	// attrWindowRows is the number of rows that the window functions of a select see, all of which the
+	// statement reads before it gives the first: those that passed the conditions, or the groups, before
+	// the LIMIT, of which [attrRows] are left. It counts those that each body of the select and each arm of a
+	// compound sees too. Only a select with a window function has it.
+	attrWindowRows = "statement.windows.rows"
 	// attrBodies is how each common table expression and each subquery in FROM of a select ran, merged
 	// into the select around it or streamed, the innermost first, joined by commas. Only a select with
 	// one has it. [attrTable], [attrAccess], [attrIndex], and the attributes of a join are then those of
@@ -182,9 +190,13 @@ const (
 	// one without ORDER BY, for one of EXISTS, whose ORDER BY is not built, and for one of LIMIT 0,
 	// which reads nothing. A statement whose subqueries have no order has none.
 	attrSubqueriesOrder = "statement.subqueries.order"
+	// attrSubqueriesRuns is how often the correlated subqueries of the statement ran, together: once for each
+	// row that reached one. The attributes above then have the access, the index, and the order of the last
+	// run that read something, and the rows of all. A statement without a correlated subquery has none.
+	attrSubqueriesRuns = "statement.subqueries.runs"
 	// attrInValues is the number of distinct values that the subqueries of IN and NOT IN of the statement
-	// gave, together, without NULL, which it keeps until it ends. A statement that computed none has
-	// neither it nor attrInNull.
+	// gave, together, without NULL, which it keeps until it ends. Those of a correlated subquery are gone
+	// after its run and count for nothing. A statement that computed none has neither it nor attrInNull.
 	attrInValues = "statement.in.values"
 	// attrInNull is whether one of those subqueries gave a NULL: a NOT IN of it is true for no row.
 	attrInNull = "statement.in.null"
@@ -312,6 +324,11 @@ type report struct {
 	// its rows.
 	distinct *distinct
 	drawn    bool
+	// windows counts the rows that the window functions of the select that gives the rows see, or is nil.
+	// functions is the number of those of the statement, in its bodies too, and seen the rows of its bodies.
+	windows   *windowCounts
+	functions int
+	seen      int64
 	// bodies says how each body of a select ran, as [attrBodies] says, and source is the scan of the
 	// select that gives the rows, once the access is chosen, which leads to those of the bodies.
 	bodies []string
@@ -420,6 +437,11 @@ func (r *report) ofSelect(s *stmt.Select, counted map[*stmt.Body]bool) string {
 	r.subqueries += len(s.Subqueries)
 	r.count(s.On(), nil, nil)
 	r.count(s.Where, s.Having, s.Subqueries)
+	for _, c := range s.Results {
+		if isWindow(c) {
+			r.functions++
+		}
+	}
 	if s.Body == nil || counted[s.Body] {
 		return s.Table.Value
 	}
@@ -473,6 +495,9 @@ func (r *report) reads(rd reader, built any) {
 	}
 	r.source = s
 	r.join, r.distinct, r.drawn = s.join, s.distinct, s.distinct.drawn(s.access)
+	if r.windows = s.windows; r.windows != nil {
+		r.drawn = r.windows.drawn
+	}
 	r.access, r.index, r.order = s.access.describe()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
@@ -502,7 +527,7 @@ func (r *report) readsBodies() []slog.Attr {
 		rows += body.given
 		s = body.scanned()
 		direction := ""
-		if s != nil && body.how.drawn && (body.grouped || s.access.order != delivered || s.distinct.drawn(s.access)) && (s.distinct == nil || s.distinct.drawn(s.access)) {
+		if s != nil && body.how.drawn && (s.windows == nil || s.windows.drawn) && (body.grouped || s.access.order != delivered || s.distinct.drawn(s.access)) && (s.distinct == nil || s.distinct.drawn(s.access)) {
 			drawn, direction = true, "forward"
 			if body.how.backward {
 				direction = "backward"
@@ -510,6 +535,9 @@ func (r *report) readsBodies() []slog.Attr {
 		}
 		directions = append(directions, direction)
 		if s != nil {
+			if s.windows != nil {
+				r.seen += s.windows.rows
+			}
 			r.read = slices.Concat(s.subqueries, r.read)
 		}
 		r.access, r.index = "none", ""
@@ -542,21 +570,32 @@ func (r *report) readsBodies() []slog.Attr {
 type armsRead struct {
 	tables, accesses, rows []string
 	subqueries             []subqueryRead
+	// windowed is the number of rows that the window functions of the arms and of the bodies around them see.
+	windowed int64
+}
+
+// see adds the rows that the window functions of the scan s, or nil, see.
+func (a *armsRead) see(s *scan) {
+	if s != nil && s.windows != nil {
+		a.windowed += s.windows.rows
+	}
 }
 
 // of adds what the arms under the scan s, or nil, read, if there are any, and reports whether there are. The
-// subqueries of s itself are not among those that it adds.
+// subqueries and the window functions of s itself are not among those that it adds.
 func (a *armsRead) of(s *scan) bool {
 	var around []subqueryRead
 	for s != nil && s.streams {
 		if s.body.arms == nil {
-			if s = s.body.scanned(); s != nil {
+			s = s.body.scanned()
+			if a.see(s); s != nil {
 				around = slices.Concat(s.subqueries, around)
 			}
 			continue
 		}
 		for _, arm := range s.body.arms {
 			in := arm.scanned()
+			a.see(in)
 			if a.of(in) {
 				a.subqueries = append(a.subqueries, in.subqueries...)
 				continue
@@ -596,6 +635,7 @@ func (a *armsRead) of(s *scan) bool {
 // readsArms records what the arms of a compound read, and gives the attributes of it.
 func (r *report) readsArms(read *armsRead) []slog.Attr {
 	r.read, r.access, r.index, r.join = slices.Concat(read.subqueries, r.read), "none", "", nil
+	r.seen += read.windowed
 	for _, access := range []string{"primary_key", "index", "full_scan"} {
 		if slices.Contains(read.accesses, access) {
 			r.access = access
@@ -719,18 +759,19 @@ func (j *nestedLoop) attrs() []slog.Attr {
 
 // subqueryAttrs of what the subqueries of the statement read: [attrSubqueriesFound],
 // [attrSubqueriesRowsRead], [attrSubqueriesAccess], and [attrSubqueriesIndex] and
-// [attrSubqueriesOrder] where a subquery has an index or an order, and [attrInValues] and [attrInNull]
-// where one is of IN.
+// [attrSubqueriesOrder] where a subquery has an index or an order, [attrSubqueriesRuns] where one is
+// correlated, and [attrInValues] and [attrInNull] where another one is of IN.
 func (r *report) subqueryAttrs() []slog.Attr {
 	var found int
-	var rows, values int64
+	var rows, values, runs int64
 	var access, index, order []string
-	indexed, ordered, set, null := false, false, false, false
+	indexed, ordered, set, null, correlated := false, false, false, false, false
 	for _, sub := range r.read {
 		if sub.found {
 			found++
 		}
 		rows += sub.rows
+		correlated, runs = correlated || sub.correlated, runs+sub.runs
 		set, null, values = set || sub.set, null || sub.null, values+sub.values
 		access, index, order = append(access, sub.access), append(index, sub.index), append(order, sub.order)
 		indexed, ordered = indexed || sub.index != "", ordered || sub.order != ""
@@ -741,6 +782,9 @@ func (r *report) subqueryAttrs() []slog.Attr {
 	}
 	if ordered {
 		attrs = append(attrs, slog.String(attrSubqueriesOrder, strings.Join(order, ",")))
+	}
+	if correlated {
+		attrs = append(attrs, slog.Int64(attrSubqueriesRuns, runs))
 	}
 	if set {
 		attrs = append(attrs, slog.Int64(attrInValues, values), slog.Bool(attrInNull, null))
@@ -842,7 +886,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.kind == "create_index" {
 		attrs = append(attrs, slog.Bool(attrIndexUnique, r.unique))
 	}
-	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil || r.drawn) {
+	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil && r.windows == nil || r.drawn) {
 		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {
@@ -850,6 +894,13 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.distinct != nil {
 		attrs = append(attrs, slog.Int64(attrDistinctRows, r.distinct.rows))
+	}
+	if r.functions > 0 && r.source != nil {
+		seen := r.seen
+		if r.windows != nil {
+			seen += r.windows.rows
+		}
+		attrs = append(attrs, slog.Int(attrWindows, r.functions), slog.Int64(attrWindowRows, seen))
 	}
 	if r.access != "" {
 		attrs = append(attrs, slog.Int64(attrRowsRead, r.reader.rowsRead()-r.before))

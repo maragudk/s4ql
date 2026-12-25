@@ -221,7 +221,7 @@ func (e *Engine) levelReading(q *Query, joins int, streams bool) reading {
 		return how
 	}
 	how := e.reading(true)
-	if p, ok := q.Root.(*Project); a == nil && (!ok || !p.Distinct) {
+	if p, ok := q.Root.(*Project); a == nil && (!ok || !p.Distinct && !p.windowed()) {
 		for range joins {
 			how.innerBackward = append(how.innerBackward, e.reading(true).backward)
 		}
@@ -578,6 +578,9 @@ func setsChanges(p Plan) bool {
 func prepare(r *report, src string, args []*s4qlpb.Value) (Plan, string, error) {
 	s, err := check(src)
 	if err != nil {
+		if r.e.bugs.adviceComputes {
+			err = stmt.PlantBodyAdvice(src, err)
+		}
 		return nil, "", err
 	}
 	r.of(s)

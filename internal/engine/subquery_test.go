@@ -849,7 +849,7 @@ func TestEngine_subquery(t *testing.T) {
 		w.same(false, "select exists (select k / ? from u), exists (select * from u order by k limit ?), exists (select * from u order by k limit ?)", int64(0), int64(0), int64(1))
 	})
 
-	t.Run("should give SQLite's errors of the names of EXISTS, in its order, and refuse a correlated name", func(t *testing.T) {
+	t.Run("should give SQLite's errors of the names of EXISTS, in its order, and refuse a correlated ORDER BY and alias", func(t *testing.T) {
 		w := newSelectListTrio(t, 0)
 		for _, src := range []string{
 			"select exists (select * from nope)",
@@ -931,19 +931,18 @@ func TestEngine_subquery(t *testing.T) {
 		} {
 			w.same(false, src)
 		}
-		w.refused("correlated subquery", "s)", "select exists (select * from u where x = s) from t")
-		w.refused("correlated subquery", "s from u", "select exists (select s from u) from t")
-		w.refused("correlated subquery", "s || 'x' from u", "select exists (select s || 'x' from u) from t")
-		w.refused("correlated subquery", "s)", "select k from t where exists (select * from u where x = s)")
-		w.refused("correlated subquery", "i limit", "select k from t where exists (select * from u order by i limit 1)")
-		w.refused("correlated subquery", "n)", "select s as n from t where exists (select * from u where x = n)")
-		// The first correlated name in the text, of the select list before the WHERE.
-		w.refused("correlated subquery", "s)", "select exists (select * from u where x = s) from t where exists (select * from u where x = r)")
-		// Under ValueFirst, the left expression's correlated column comes before the right column.
-		w.refused("correlated subquery", "i + 1", "select k from t where exists (select * from u where i + 1 = r)")
-		w.refused("correlated subquery", "i + 1", "select k from t where k = (select k from u where i + 1 = r)")
-		w.refused("correlated subquery", "i + 1", "select k from t where exists (select * from u where i + 1 = i)")
-		w.refused("correlated subquery", "s ||", "select k from t where exists (select * from u where s || 'a' = s)")
+		for _, src := range []string{
+			"select exists (select * from u where x = s) from t",
+			"select exists (select s from u) from t",
+			"select exists (select s || 'x' from u) from t",
+			"select k from t where exists (select * from u where x = s)",
+			"select k from t where exists (select * from u where i + 1 = i)",
+			"select k from t where exists (select * from u where s || 'a' = s)",
+		} {
+			w.same(false, src)
+		}
+		w.refused("column outside a subquery in its ORDER BY; leave it out, as it orders nothing", "i limit", "select k from t where exists (select * from u order by i limit 1)")
+		w.refused("alias of the select list in a subquery; write the column or the expression that it names in its place", "n)", "select s as n from t where exists (select * from u where x = n)")
 	})
 
 	t.Run("should refuse a value of EXISTS of another type than its column, and its LIMIT, before any value is computed, and give SQLite's errors of lengths", func(t *testing.T) {
@@ -1392,6 +1391,8 @@ func subqueryFound(t testing.TB, o *oracle, src string, q stmt.Select, args []an
 	for _, c := range q.Where {
 		names = append(names, conditionColumns(c)...)
 	}
+	// The positions of ORDER BY are names from here on.
+	q = *stmttest.Named(&q, columns)
 	for _, c := range q.OrderBy {
 		names = append(names, c.Name)
 	}
@@ -1768,7 +1769,7 @@ func wideRule(t testing.TB, o *oracle, s stmt.Statement, err *sqlite.Error) stri
 // in the order in which the engine checks them. For a statement that SQLite does not prepare, it is
 // the refusal of two subqueries of `*` of more than one column of an update or a delete, whose error
 // SQLite gives for one that its plan chooses, and otherwise "". For one that SQLite prepares, it is
-// the refusal of the first correlated name, as the engine looks the names up; then for an update the
+// the refusal of a subquery for a name of the statement, as [stmttest.CorrelatedRefusals] gives it; then for an update the
 // rule of its SET, as [stmttest.UpdateRule] gives it, but in a read-only transaction, where SQLite
 // refuses the write first; and then, condition by condition in the order of the text, the rule of the
 // type of a value as [stmttest.WhereRule] gives it, and for a subquery the rule of its conditions on
@@ -1788,8 +1789,8 @@ func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []
 		return wideRule(t, o, s, err)
 	}
 	name, columns := o.tableOf(t, s)
-	if rule := correlatedRule(t, o, where, subs); rule != "" {
-		return rule
+	if rules := stmttest.CorrelatedRefusals(s, columns, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }); len(rules) > 0 {
+		return rules[0]
 	}
 	if u, ok := s.(*stmt.Update); ok && !readOnly {
 		set := &stmt.Update{Table: u.Table, Set: u.Set}
@@ -1817,7 +1818,12 @@ func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []
 		if sub.Columns != nil {
 			position = stmttest.ColumnOf(inner, sub.Columns[0])
 		}
-		in, out := inner[position], columns[stmttest.ColumnOf(columns, c.Column)]
+		at := stmttest.ColumnOf(columns, c.Column)
+		if position < 0 {
+			// A column of the statement.
+			innerName, inner, position = name, columns, stmttest.ColumnOf(columns, sub.Columns[0])
+		}
+		in, out := inner[position], columns[at]
 		if storageClass(in.Type) != storageClass(out.Type) {
 			return fmt.Sprintf("s4ql: not supported: subquery %v, of the column %v.%v of type %v, compared with the column %v.%v of type %v", q, innerName, in.Name, in.Type, name, out.Name, out.Type)
 		}
@@ -1828,35 +1834,6 @@ func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []
 		}
 	}
 	return orderRule(t, o, s)
-}
-
-// correlatedRule of the conditions where of a statement that SQLite prepares, whose subqueries are
-// subs, on the database of o: s4ql's refusal of the first name of a subquery, in the order in which
-// the engine looks them up, that the table of the subquery does not have, which SQLite takes from the
-// table of the statement, since it prepares the statement; or "".
-func correlatedRule(t testing.TB, o *oracle, where []stmt.Condition, subs []stmt.Select) string {
-	t.Helper()
-	for _, c := range where {
-		q := c.Value.Subquery
-		if q == 0 || subs[q-1].HasAggregate() || len(subs[q-1].GroupBy) > 0 {
-			continue
-		}
-		_, inner := o.columns(t, subs[q-1].Table.Value)
-		var names []stmt.Name
-		names = append(names, subs[q-1].Columns...)
-		for _, c := range subs[q-1].Where {
-			names = append(names, conditionColumns(c)...)
-		}
-		for _, c := range subs[q-1].OrderBy {
-			names = append(names, c.Name)
-		}
-		for _, n := range names {
-			if stmttest.ColumnOf(inner, n) < 0 {
-				return fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset)
-			}
-		}
-	}
-	return ""
 }
 
 // subqueryTerms of the subqueries of the statement s: the values of their conditions and their
@@ -1901,7 +1878,10 @@ func (p *pair) reachSubquery(c stmttest.Call, got answer) {
 	switch {
 	case got.err == "not supported":
 		outcome = "not supported"
-		for _, refusal := range []string{"correlated subquery", "second subquery of * of more than one column", "for LIMIT", "compared with the column", "LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie"} {
+		if stmttest.IsCorrelatedRefusal(got.message) {
+			count(kind + " with a subquery refused: correlated subquery")
+		}
+		for _, refusal := range []string{"second subquery of * of more than one column", "for LIMIT", "compared with the column", "LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie"} {
 			if strings.Contains(got.message, refusal) {
 				count(kind + " with a subquery refused: " + refusal)
 			}

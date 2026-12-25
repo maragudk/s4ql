@@ -694,7 +694,7 @@ func canonical(s stmt.Statement) string {
 	case *stmt.Update:
 		var set []string
 		for _, a := range s.Set {
-			set = append(set, quote(a.Column.Value)+" = "+canonicalTerm(a.Value))
+			set = append(set, quote(a.Column.Value)+" = "+resultTerm(a.Value, s.Subqueries, canonicalExpression))
 		}
 		return fmt.Sprintf("update %v set %v%v%v", quote(s.Table.Value), strings.Join(set, ", "), canonicalWhere(s.Where, s.Subqueries), canonicalReturning(s.Returning, canonicalExpression))
 	case *stmt.Delete:
@@ -770,15 +770,19 @@ func canonicalTerm(v stmt.Term) string {
 	return literal(v.Value)
 }
 
-// resultTerm of the value v of a result column of a statement whose subqueries are subqueries, with
+// resultTerm of the value v of a result column or of an assignment of a statement whose subqueries are subqueries, with
 // each expression as expression writes it: EXISTS and the canonical text of its subquery in
-// parentheses, or as [canonicalTerm] writes it.
+// parentheses, that text alone for a scalar subquery, or as [canonicalTerm] writes it.
 func resultTerm(v stmt.Term, subqueries []stmt.Select, expression func(stmt.Expression) string) string {
 	switch {
 	case v.Expression.Kind == stmt.ExprExists:
 		return "exists (" + canonical(&subqueries[v.Expression.Subquery-1]) + ")"
+	case v.Expression.Kind == stmt.ExprSubquery:
+		return "(" + canonical(&subqueries[v.Expression.Subquery-1]) + ")"
 	case v.Expression.Present():
 		return expression(v.Expression)
+	case v.Subquery > 0:
+		return "(" + canonical(&subqueries[v.Subquery-1]) + ")"
 	}
 	return canonicalTerm(v)
 }
@@ -839,6 +843,8 @@ func canonicalExpression(e stmt.Expression) string {
 			return quote(e.Name.Value) + "(*)"
 		}
 		return quote(e.Name.Value) + "(" + aggregateArguments(e, canonicalExpression) + ")"
+	case stmt.ExprWindow:
+		return windowText(e, canonicalExpression)
 	case stmt.ExprCompare:
 		// The operands of a comparison bind more tightly than it, and are no comparison.
 		return canonicalExpression(e.Operands[0]) + " " + e.Operator.String() + " " + canonicalExpression(e.Operands[1])
@@ -863,10 +869,32 @@ func canonicalExpression(e stmt.Expression) string {
 			list = append(list, text)
 		}
 		return strings.Join(list, " "+e.Kind.String()+" ")
-	case stmt.ExprExists:
-		panic("canonicalExpression of EXISTS, whose subquery resultTerm writes")
+	case stmt.ExprExists, stmt.ExprSubquery:
+		panic("canonicalExpression of a subquery, whose subquery resultTerm writes")
 	}
 	return group(e.Operands[0], true) + " " + e.Kind.String() + " " + group(e.Operands[1], false)
+}
+
+// windowText of a function over a window e, with each term as text gives it.
+func windowText(e stmt.Expression, text func(stmt.Expression) string) string {
+	if e.Window.Function == stmt.WindowCount {
+		return "count(*) over ()"
+	}
+	var partition, order []string
+	for _, x := range e.PartitionBy() {
+		partition = append(partition, text(x))
+	}
+	for i, x := range e.OrderBy() {
+		order = append(order, text(x))
+		if e.Window.Descending[i] {
+			order[i] += " desc"
+		}
+	}
+	b := "row_number() over ("
+	if partition != nil {
+		b += "partition by " + strings.Join(partition, ", ") + " "
+	}
+	return b + "order by " + strings.Join(order, ", ") + ")"
 }
 
 // choiceText of a call, a CASE, or AND e, with each operand as text gives it.
@@ -938,6 +966,8 @@ func parenthesized(e stmt.Expression) string {
 			return quote(e.Name.Value) + "(*)"
 		}
 		return quote(e.Name.Value) + "(" + aggregateArguments(e, parenthesized) + ")"
+	case stmt.ExprWindow:
+		return windowText(e, parenthesized)
 	case stmt.ExprNegate:
 		return "(-" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCall, stmt.ExprCase, stmt.ExprMatch:
@@ -963,8 +993,8 @@ func parenthesized(e stmt.Expression) string {
 			list = append(list, parenthesized(x))
 		}
 		return "(" + strings.Join(list, " "+e.Kind.String()+" ") + ")"
-	case stmt.ExprExists:
-		panic("parenthesized EXISTS, whose subquery resultTerm writes")
+	case stmt.ExprExists, stmt.ExprSubquery:
+		panic("parenthesized subquery, whose subquery resultTerm writes")
 	}
 	return "(" + parenthesized(e.Operands[0]) + " " + e.Kind.String() + " " + parenthesized(e.Operands[1]) + ")"
 }
@@ -1010,7 +1040,11 @@ func conditionsText(where []stmt.Condition, subqueries []stmt.Select, expression
 			continue
 		}
 		if c.Operator == stmt.OpExists {
-			conditions = append(conditions, "exists ("+canonical(&subqueries[c.Value.Subquery-1])+")")
+			not := ""
+			if c.Not {
+				not = "not "
+			}
+			conditions = append(conditions, not+"exists ("+canonical(&subqueries[c.Value.Subquery-1])+")")
 			continue
 		}
 		side := func(v stmt.Term) string {
@@ -1284,9 +1318,10 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		return
 	}
 	if _, _, subqueries := statementParts(s); slices.ContainsFunc(subqueries, func(q stmt.Select) bool {
-		return q.Set && (q.Joins != nil || q.Qualified || q.Alias.Raw != "" || len(q.Columns) > 1 || len(q.Results) > 1)
+		return q.Qualified || q.Alias.Raw != "" || q.Set && (q.Joins != nil || len(q.Columns) > 1 || len(q.Results) > 1)
 	}) {
-		// The same holds for a join in the subquery of IN. SQLite refuses one of several columns.
+		// The same holds for a join in the subquery of IN, and for a subquery that writes a table before a
+		// column, which can be that of the statement. SQLite refuses one of several columns.
 		is.Equal(t, s.Parameters(), c.Parameters(), src)
 		return
 	}
@@ -3584,7 +3619,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 			by = fmt.Sprint(at + 1)
 		} else if r := s.Results[max(c.Result-1, 0)]; isPosition(c) && r.Column.Raw != "" {
 			by = quote(a.name) + "." + quote(r.Column.Value)
-		} else if isPosition(c) && r.Value.Expression.Present() && r.Value.Expression.Kind != stmt.ExprExists && !r.Value.Expression.Random() && r.Value.Expression.PerRow() {
+		} else if isPosition(c) && r.Value.Expression.Present() && r.Value.Expression.Kind != stmt.ExprExists && r.Value.Expression.Kind != stmt.ExprSubquery && !r.Value.Expression.Random() && r.Value.Expression.PerRow() {
 			by = parenthesized(r.Value.Expression)
 		} else if c.Result > 0 {
 			ordinal := 1
@@ -4881,6 +4916,13 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 	}
 	is.Equal(t, len(args), len(offsets), src)
 	spans := make([]stmt.Span, len(subqueries))
+	if u, ok := s.(*stmt.Update); ok {
+		for _, a := range u.Set {
+			if k := a.Value.Subquery; k > 0 {
+				spans[k-1] = a.Value.Span
+			}
+		}
+	}
 	for _, c := range leaves(where) {
 		if k := c.Value.Subquery; k > 0 {
 			spans[k-1] = c.Value.Span
@@ -4917,7 +4959,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 			continue
 		}
 		var v stmt.Value = stmt.Null{}
-		if exists := leaves(where)[slices.IndexFunc(leaves(where), func(c stmt.Condition) bool { return c.Value.Subquery == k+1 })].Operator == stmt.OpExists; exists {
+		if slices.ContainsFunc(leaves(where), func(c stmt.Condition) bool { return c.Value.Subquery == k+1 && c.Operator == stmt.OpExists }) {
 			v = stmt.Integer(min(len(rows), 1))
 		} else if len(rows) > 0 {
 			v = rows[0][0]
@@ -5280,17 +5322,17 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		var columns []stmt.Name
 		parameters := 0
 		end := s.Table.Offset + len(s.Table.Raw)
+		subs := &subqueryState{all: s.Subqueries}
 		for _, a := range s.Set {
 			if a.Column.Offset < end {
 				t.Fatalf("%q: assignment of %q at %v", src, a.Column.Raw, a.Column.Offset)
 			}
 			end = a.Column.Offset + len(a.Column.Raw)
 			columns = append(columns, a.Column)
-			names = append(names, checkTerm(t, src, b, &end, &parameters, a.Value, nil)...)
+			names = append(names, checkTerm(t, src, b, &end, &parameters, a.Value, subs)...)
 		}
 		checkOnce(t, src, columns)
 		names = append(names, columns...)
-		subs := &subqueryState{all: s.Subqueries}
 		names = append(names, checkConditions(t, src, b, end, &parameters, s.Where, subs)...)
 		subs.done(t, src)
 		names = append(names, checkReturning(t, src, b, conditionsEnd(end, s.Where), &parameters, s.Returning)...)
@@ -5534,6 +5576,11 @@ func checkResultList(t testing.TB, src string, b stmt.Span, end, parameters *int
 					t.Fatalf("%q: EXISTS at %v in the term at %v", src, e.Span, r.Value.Span)
 				}
 				names = append(names, checkExists(t, src, b, end, parameters, e.Span, e.Subquery, subs)...)
+			} else if e.Kind == stmt.ExprSubquery {
+				if r.Value.Span != e.Span || r.Value.Value != nil || r.Value.Parameter != 0 || e.Operands != nil || e.Operator != 0 {
+					t.Fatalf("%q: the scalar subquery at %v in the term at %v", src, e.Span, r.Value.Span)
+				}
+				names = append(names, checkTerm(t, src, b, end, parameters, stmt.Term{Subquery: e.Subquery, Span: e.Span}, subs)...)
 			} else {
 				names = append(names, checkTerm(t, src, b, end, parameters, r.Value, nil)...)
 			}
@@ -6106,6 +6153,72 @@ func sameType(typ stmt.Type, v stmt.Value) bool {
 	return false
 }
 
+// checkWindow checks a function over a window e, as [checkExpression] does: the text of its span is the
+// call and the clauses of its window around its terms, with only spaces, comments, and parentheses
+// between the tokens. It gives the names of its columns.
+func checkWindow(t testing.TB, src string, end, parameters *int, e stmt.Expression) []stmt.Name {
+	t.Helper()
+	sp, w := e.Span, e.Window
+	if e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 || w.Partitions > len(e.Operands) || len(e.OrderBy()) != len(w.Descending) {
+		t.Fatalf("%q: the window function %+v", src, e)
+	}
+	// between gives the texts of the tokens of src from start to end.
+	between := func(start, end int) string {
+		var texts []string
+		for _, tk := range token.Tokens(src[start:end]) {
+			if tk.Kind != token.Space && tk.Kind != token.Comment {
+				texts = append(texts, strings.ToLower(tk.Text(src[start:end])))
+			}
+		}
+		return strings.Join(texts, " ")
+	}
+	if w.Function == stmt.WindowCount {
+		if text := strings.Replace(between(sp.Start, sp.End), `"count"`, "count", 1); text != "count ( * ) over ( )" || e.Operands != nil {
+			t.Fatalf("%q: the window function %q with %v terms", src, text, len(e.Operands))
+		}
+		*end = sp.End
+		return nil
+	}
+	if w.Function != stmt.WindowRowNumber || len(w.Descending) == 0 {
+		t.Fatalf("%q: the window function %+v", src, e)
+	}
+	var names []stmt.Name
+	*end = sp.Start
+	var before string
+	for _, x := range e.Operands {
+		before += " " + between(*end, x.Span.Start)
+		names = append(names, checkExpression(t, src, sp, end, parameters, x)...)
+		if !x.HasColumn() || x.Random() || x.HasAggregate() {
+			t.Fatalf("%q: the term %+v of a window", src, x)
+		}
+		before += " ?"
+	}
+	before += " " + between(*end, sp.End)
+	// Parentheses around an operator are in no span, so they are left out on both sides.
+	want := "row_number over"
+	for i := range e.Operands {
+		switch {
+		case i == w.Partitions && i > 0:
+			want += " order by ?"
+		case i == 0 && w.Partitions > 0:
+			want += " partition by ?"
+		case i == 0:
+			want += " order by ?"
+		default:
+			want += " , ?"
+		}
+		if i >= w.Partitions && w.Descending[i-w.Partitions] {
+			want += " desc"
+		}
+	}
+	got := strings.Join(strings.Fields(strings.NewReplacer(" asc", "", "(", "", ")", "", `"row_number"`, "row_number").Replace(before)), " ")
+	if got != want {
+		t.Fatalf("%q: the window function %q, not %q", src, got, want)
+	}
+	*end = sp.End
+	return names
+}
+
 // checkExpression e of a statement of src in the bounds b, after the end of what comes before it and
 // after as many parameters: its span is after end and in b, its operands come in the order of the
 // text inside its span, with only parentheses, spaces, and comments around them and its operator
@@ -6123,13 +6236,16 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	if e.Kind != stmt.ExprAggregate && (e.Aggregate != 0 || e.Name != (stmt.Name{})) {
 		t.Fatalf("%q: the expression %v with the aggregate %v %+v", src, e.Kind, e.Aggregate, e.Name)
 	}
+	if e.Kind != stmt.ExprWindow && (e.Window.Function != 0 || e.Window.Partitions != 0 || e.Window.Descending != nil) {
+		t.Fatalf("%q: the expression %v with the window %+v", src, e.Kind, e.Window)
+	}
 	if e.Kind != stmt.ExprCompare && e.Kind != stmt.ExprIsNull && e.Kind != stmt.ExprIn && e.Kind != stmt.ExprLike && e.Operator != 0 || e.Subquery != 0 {
 		t.Fatalf("%q: the expression %v with the operator %v and the subquery %v", src, e.Kind, e.Operator, e.Subquery)
 	}
 	// operand of a comparison or of a test for NULL: any expression but a condition, or NULL.
 	operand := func(x stmt.Expression) []stmt.Name {
 		switch x.Kind {
-		case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAnd, stmt.ExprLike:
+		case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAnd, stmt.ExprLike, stmt.ExprSubquery:
 			t.Fatalf("%q: the operand %v of %v", src, x.Kind, e.Kind)
 		}
 		if _, ok := x.Value.(stmt.Null); ok && x.Kind == stmt.ExprValue {
@@ -6344,6 +6460,8 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 		*end = sp.Start
 		names = checkExpression(t, src, sp, end, parameters, x)
 		checkPlace(t, src, e.Kind, e.Function, x)
+	case stmt.ExprWindow:
+		names = checkWindow(t, src, end, parameters, e)
 	case stmt.ExprAggregate:
 		if e.Aggregate.String() == "" || e.Name.Offset != sp.Start || src[sp.Start:sp.Start+len(e.Name.Raw)] != e.Name.Raw ||
 			e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 {
@@ -7086,10 +7204,10 @@ func TestExpressionKind_String(t *testing.T) {
 		var got []string
 		for _, k := range []stmt.ExpressionKind{0, stmt.ExprValue, stmt.ExprParameter, stmt.ExprColumn, stmt.ExprNegate, stmt.ExprAdd,
 			stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat, stmt.ExprCall, stmt.ExprExcluded, stmt.ExprCompare,
-			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAggregate, stmt.ExprOr, stmt.ExprAnd, stmt.ExprCase, stmt.ExprMatch, stmt.ExprLike, stmt.ExprLike + 1} {
+			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAggregate, stmt.ExprOr, stmt.ExprAnd, stmt.ExprCase, stmt.ExprMatch, stmt.ExprLike, stmt.ExprSubquery, stmt.ExprWindow, stmt.ExprWindow + 1} {
 			got = append(got, k.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", "aggregate", "OR", "AND", "CASE", "CASE", "LIKE", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", "aggregate", "OR", "AND", "CASE", "CASE", "LIKE", "subquery", "window function", ""}), fmt.Sprint(got))
 		is.True(t, !stmt.Expression{}.Present())
 	})
 }

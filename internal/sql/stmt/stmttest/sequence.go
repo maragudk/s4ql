@@ -187,6 +187,8 @@ type Sequence struct {
 	keys *keySequence
 	// sets draws every call of [InSubquery], on the tables of joins, or is nil.
 	sets *setSequence
+	// correlated draws every call of [CorrelatedSubqueries], on the tables of joins, or is nil.
+	correlated *correlatedSequence
 	// uniques draws the calls of [Profile.Uniques], or is nil.
 	uniques *uniqueSequence
 	// foreigns draws the calls of [Profile.ForeignKeys], or is nil.
@@ -201,6 +203,8 @@ type Sequence struct {
 	likes *likeSequence
 	// textFns draws the calls of [Profile.TextFns], or is nil.
 	textFns *textFnsSequence
+	// windows draws every call of a profile of window functions, or is nil.
+	windows *windowSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -268,6 +272,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.countDistinct != nil {
 		names = append(names, q.countDistinct.indexes...)
+	}
+	if q.windows != nil {
+		names = append(names, q.windows.indexes...)
 	}
 	if q.cte != nil {
 		names = append(names, q.cte.indexes...)
@@ -532,6 +539,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 		q.sets = newSetSequence(q.entity(areaSets, "tables"))
 		q.joins = q.sets.tables
 	}
+	if p.on(areaCorrelated) {
+		q.correlated = newCorrelatedSequence(q.entity(areaCorrelated, "tables"))
+		q.joins = q.correlated.tables
+	}
 	if p.on(areaUniques) {
 		q.uniques = newUniqueSequence(q.entity(areaUniques, "tables"))
 	}
@@ -550,6 +561,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaTextFns) {
 		q.textFns = newTextFnsSequence(q.entity(areaTextFns, "tables"))
+	}
+	if p.on(areaWindows) {
+		q.windows = newWindowSequence(q.entity(areaWindows, "tables"))
 	}
 	return q, nil
 }
@@ -2599,6 +2613,8 @@ type Call struct {
 	Names bool
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
+	// Besides is the statement of the call as [DrawBesides] drew it, whose refusal says what to do instead, or nil.
+	Besides *Besides
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
 	At time.Time
 }
@@ -2666,6 +2682,9 @@ func (q *Sequence) OpeningLen() int {
 	}
 	if q.countDistinct != nil {
 		return len(q.countDistinct.queue)
+	}
+	if q.windows != nil {
+		return len(q.windows.queue)
 	}
 	if q.cte != nil {
 		return len(q.cte.queue)
@@ -2875,6 +2894,9 @@ func (q *Sequence) next() Call {
 	if q.sets != nil {
 		return q.sets.next(q.stream(areaSets))
 	}
+	if q.correlated != nil {
+		return q.correlated.next(q.stream(areaCorrelated))
+	}
 	if q.likes != nil {
 		return q.likes.next(q.stream(areaLikes))
 	}
@@ -2883,6 +2905,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.adds != nil {
 		return q.adds.next(q.stream(areaAddColumns))
+	}
+	if q.windows != nil {
+		return q.windows.next(q.stream(areaWindows))
 	}
 	if q.joins != nil && q.joins.chained {
 		return q.joins.next(q.stream(areaChains))
@@ -2989,6 +3014,12 @@ func (q *Sequence) next() Call {
 		}
 		c.Query = r.IntN(2) == 0
 		return c
+	}
+	if p.on(areaSelectList) {
+		// From a stream of its own, so that it moves no other draw of the statement.
+		if r := newStepStream(q.seed, "spelled", &q.step); r.IntN(16) == 0 {
+			return q.spelledSelect(r)
+		}
 	}
 	if p.on(areaRandom) && q.rRandom.IntN(8*p.Random) == 0 {
 		// A text that the statement pass refuses for its randomblob.

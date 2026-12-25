@@ -748,6 +748,9 @@ func uses(fc Condition, of map[string]int, c condition, in func(int) bool) bool 
 	if in(c.position) || c.paired && in(c.pair) {
 		return true
 	}
+	if c.set != nil && c.set.lateral.uses(in) || c.lateral.uses(in) || c.testedLateral.uses(in) {
+		return true
+	}
 	uses := func(v Expr) bool { a, ok := v.(*Arithmetic); return ok && mentions(a.Expression, of, in) }
 	return mentions(fc.Expression, of, in) || uses(fc.Value) || slices.ContainsFunc(fc.List, uses)
 }
@@ -1124,9 +1127,10 @@ func resolvedExpression(e stmt.Expression, of map[string]int) stmt.Expression {
 }
 
 // checkResolvedKeys repeats the statement pass's duplicate checks when
-// both qualified and bare names can describe one column. SQLite shares
+// both qualified and bare names can describe one column, for the grouping
+// terms, the terms of the ORDER BY o, or nil, and the aggregates. SQLite shares
 // one accumulator for identical aggregate calls, including random draws.
-func checkResolvedKeys(t *s4qlpb.CreateTable, a *Aggregate) error {
+func checkResolvedKeys(t *s4qlpb.CreateTable, a *Aggregate, o *Order) error {
 	if len(t.GetColumns()) == 0 || !strings.ContainsRune(t.GetColumns()[0].GetName(), 0) {
 		return nil
 	}
@@ -1138,9 +1142,30 @@ func checkResolvedKeys(t *s4qlpb.CreateTable, a *Aggregate) error {
 	for i, e := range a.GroupBy {
 		key := resolvedExpression(e, of)
 		if slices.ContainsFunc(groups, key.Equal) {
-			return &stmt.NotSupportedError{What: "column named twice in GROUP BY; write it once, in one spelling throughout the statement", Offset: a.GroupOffsets[i]}
+			what := "column named twice in GROUP BY; leave out the later one"
+			if key.HasSpelledLiteral() {
+				// The statement can have it in two ways, such as 1.0 and 1.00, and a result column is a term only in its own.
+				what += ", and write its literals everywhere as the first one does"
+			}
+			return &stmt.NotSupportedError{What: what, Offset: a.GroupOffsets[i]}
 		}
 		groups = append(groups, key)
+	}
+	if o != nil {
+		ordered := map[int]bool{}
+		for _, c := range o.Columns {
+			if c.Group == 0 {
+				continue
+			}
+			if ordered[c.Group] {
+				at := c.Column.Offset
+				if c.Expression.Present() {
+					at = c.Expression.Span.Start
+				}
+				return &stmt.NotSupportedError{What: "column named twice in ORDER BY; leave out the later one", Offset: at}
+			}
+			ordered[c.Group] = true
+		}
 	}
 	var random []AggregateTerm
 	for _, term := range a.Aggregates {

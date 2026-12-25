@@ -165,8 +165,9 @@ func (r *returning) lengths(b build) error {
 
 // bind the expressions of the list with the arguments of the build b, after [returning.lengths]: "not
 // supported" for a type that its place does not take, as in a select list. It computes nothing. It does
-// nothing on a nil returning.
-func (r *returning) bind(b build) error {
+// nothing on a nil returning. writes reports whether the statement writes the rows, as an insert and an update
+// do, and does not delete them.
+func (r *returning) bind(b build, writes bool) error {
 	if r == nil || r.list == nil {
 		return nil
 	}
@@ -180,12 +181,44 @@ func (r *returning) bind(b build) error {
 		if it.arithmetic == nil {
 			continue
 		}
+		if writes && !r.planted.returningWholeReal {
+			if err := wholeReal(r.table, it.arithmetic.Expression); err != nil {
+				return err
+			}
+		}
 		if err := r.eachEarly(it.arithmetic.Expression, func(e stmt.Expression) error {
 			bound, err := bindExpression(r.table, e, b.args, b.limit, b.env)
 			r.first = append(r.first, bound)
 			return err
 		}); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// wholeReal refuses the value e of a RETURNING of an insert or an update of the table t that is that of a
+// column of type REAL, as a CASE or a function that gives one of its arguments chose it. There SQLite gives a
+// whole number of up to 48 bits as an integer: `returning r` gives 3.0, and `returning coalesce(r, 0.5)` gives
+// 3. A delete gives a real for both, and so does arithmetic.
+func wholeReal(t *s4qlpb.CreateTable, e stmt.Expression) error {
+	if !e.Chooses() {
+		return nil
+	}
+	for _, i := range e.Choices() {
+		o := e.Operands[i]
+		if o.Kind != stmt.ExprColumn {
+			if err := wholeReal(t, o); err != nil {
+				return err
+			}
+			continue
+		}
+		position, ok := columnPositions(t)[o.Column.Fold()]
+		if !ok {
+			return internalError("an expression of the column %v, which the table %v does not have", o.Column.Value, t.GetTable())
+		}
+		if t.GetColumns()[position].GetType() == s4qlpb.Type_TYPE_REAL {
+			return &stmt.NotSupportedError{What: "REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r + 0.0 for a column r, which gives a real", Offset: o.Span.Start}
 		}
 	}
 	return nil
@@ -200,8 +233,8 @@ func (r *returning) bind(b build) error {
 // gives one of its arguments, and conditions joined by AND, only the operands that are computed for every row
 // have such parts, as [stmt.Expression.Always] says, and the conditions joined by AND are none themselves.
 func (r *returning) eachEarly(e stmt.Expression, bind func(stmt.Expression) error) error {
-	if !e.PerRow() && e.Kind != stmt.ExprAnd && (!e.Calls() || !r.planted.returningPartEarly) {
-		if len(e.Operands) == 0 || e.Calls() {
+	if calls := r.planted.calls(e); !e.PerRow() && e.Kind != stmt.ExprAnd && (!calls || !r.planted.returningPartEarly) {
+		if len(e.Operands) == 0 || calls {
 			return nil
 		}
 		return bind(e)

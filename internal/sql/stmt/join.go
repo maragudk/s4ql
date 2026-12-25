@@ -3,9 +3,9 @@ package stmt
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"maragu.dev/s4ql/internal/sql/ast"
-	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // Join reads Table once for each row of the tables before it. On holds
@@ -35,36 +35,53 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 	r.accept(item)
 	var table Name
 	var body *Body
-	alone := func(sel *ast.Select, inner string) {
-		if r.at() != item.Source.Bounds().Start {
+	start := r.at()
+	alone := func(inner string) {
+		if start != item.Source.Bounds().Start {
 			return
 		}
 		if r.inBody {
-			r.reject(inner + "write its values in the list")
+			r.reject(inner + "write its values in the list" + forEachRow)
 		}
 		if r.inner.Present() {
-			r.reject(inner + "give its value as an argument")
+			r.reject(inner + "give its value as an argument" + forEachRow)
 		}
-		if len(items) > 1 {
-			r.reject(bodyInJoin(sel, i > 0 && leftJoin(item.Join), core.GroupBy != nil || core.Distinct.Kind == token.Distinct || aggregatesIn(core)))
+	}
+	// What s4ql does not support in the body itself comes first, since it stays when the body runs alone.
+	// That holds for the later subqueries too, which are read before the refusal.
+	beside := func() {
+		if start == item.Source.Bounds().Start && len(items) > 1 {
+			for _, later := range items[i+1:] {
+				if sub, ok := later.Source.(*ast.SubquerySource); ok {
+					r.accept(later)
+					r.accept(sub)
+					r.next = slices.Index(r.tokens, sub.LParen)
+					r.take(sub.LParen)
+					r.body(sub.Select, sub.RParen, "", &Body{})
+					r.take(sub.RParen)
+				}
+			}
+			panic(stop{&NotSupportedError{What: r.bodyInJoin(core), Offset: start}})
 		}
 	}
 	switch source := item.Source.(type) {
 	case *ast.TableSource:
 		c, _ := r.scope.find(source.Name)
 		if c != nil {
-			alone(c.Select, "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and ")
+			alone("CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and ")
+			beside()
 			body = r.bodies[c]
 		}
 		r.accept(source)
 		table = r.tableName(source.Name)
 	case *ast.SubquerySource:
-		alone(source.Select, "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and ")
+		alone("subquery in FROM of a subquery; run the outer subquery in a statement of its own, and ")
 		r.accept(source)
 		r.take(source.LParen)
 		body = &Body{}
 		r.body(source.Select, source.RParen, "", body)
 		r.take(source.RParen)
+		beside()
 	default:
 		if nested, ok := item.Source.(*ast.NestedFrom); ok && r.isNext(nested.LParen) {
 			r.rejectNested(items)
@@ -72,18 +89,13 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 		r.unexpected()
 	}
 	var alias Name
-	if item.Alias.Present() && !r.inner.Present() {
+	if item.Alias.Present() {
 		if item.As.Present() {
 			r.take(item.As)
 		}
 		alias = r.name(item.Alias)
 	}
 	return table, alias, body
-}
-
-// leftJoin reports whether op is LEFT JOIN, in any order of its words.
-func leftJoin(op *ast.JoinOp) bool {
-	return op != nil && slices.ContainsFunc(op.Words, func(w ast.Token) bool { return asciiLower(w.Text) == "left" })
 }
 
 // joins of the FROM of core after its first table, and the height of each ON as SQLite counts it.
@@ -155,7 +167,10 @@ func (r *recognizer) join(core *ast.SimpleSelect, i int) (Join, int) {
 	case *ast.JoinOn:
 		r.accept(c)
 		r.take(c.On)
+		around := r.inLeft
+		r.inLeft = around || left
 		j.On, depth = r.conditions(c.X)
+		r.inLeft = around
 		r.checkWhereDepth(j.On, depth)
 	default:
 		r.reject("join without ON")
@@ -169,8 +184,11 @@ func hasWord(op *ast.JoinOp, text string) bool {
 
 // rejectJoinIn refuses the subquery core if it reads more than one table. One that names no table of the
 // statement around it gives the same alone. A column of that statement without its table is not told apart
-// here, since the tables are not known: the subquery alone then fails for that name.
-func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect) {
+// here, since the tables are not known: the subquery alone then fails for that name. existsCondition is whether
+// the subquery is that of EXISTS as a condition, in whose place IN can stand, which takes a join, but where the
+// subquery has a function in its list, which can be an aggregate, whose row a 1 in its place loses, or groups or
+// an OFFSET, which take the order and the columns that the subquery then does not have.
+func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect, existsCondition bool) {
 	if core.From == nil {
 		return
 	}
@@ -193,12 +211,29 @@ func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect) {
 	}
 	if r.inDefault {
 		what = "join in DEFAULT"
+	} else if existsCondition && core.GroupBy == nil && core.Having == nil && (core.Limit == nil || !core.Limit.Sep.Present()) &&
+		!slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return calls(c.Expr) }) && namesOutside(core, nil) {
+		what += by + " that names a table outside it; write 1 IN (SELECT 1 FROM ...) in place of EXISTS, and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS, with the rest of the subquery, each alias of its list that is no column of its tables written out, each column with its table before it, and without any ORDER BY and LIMIT above zero"
+	} else if namesOutside(core, nil) && r.inLeft {
+		what = noneInLeftOn
 	} else if namesOutside(core, nil) {
-		what += by + " that names a table outside it; read the keys of the outer rows first by a SELECT of the same transaction that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
+		what += by + " that names a table outside it; read the rows of the statement around it first, in the same transaction, without any LIMIT, DISTINCT, GROUP BY, or aggregate, run the subquery for each of them with the columns of the row as arguments, and decide and compute with its value in the application"
 	} else {
 		what += "; run the subquery first as a SELECT of its own in the same transaction, and write a parameter for the value of its only row, NULL without a row, or ? = 1 for EXISTS"
 	}
 	panic(stop{&NotSupportedError{What: what, Offset: at}})
+}
+
+// calls reports whether the expression has a call of a function, also in a subquery, since an aggregate there can
+// be one of the select around it.
+func calls(e ast.Expr) bool {
+	found := false
+	ast.Walk(e, func(n ast.Node) bool {
+		_, call := n.(*ast.FuncCall)
+		found = found || call
+		return !found
+	})
+	return found
 }
 
 // namesOutside reports whether a column of the select has a table that is neither in its FROM nor among the
@@ -219,16 +254,29 @@ func namesOutside(sel ast.Node, names []string) bool {
 				columns = append(columns, asciiLower(dequote(n.Table)))
 			}
 		case *ast.FromItem:
-			if source, ok := n.Source.(*ast.TableSource); n.Alias.Present() {
-				names = append(names, asciiLower(dequote(n.Alias)))
-			} else if ok {
-				names = append(names, asciiLower(dequote(source.Name.Name)))
-			}
+			names = append(names, tableNames(n)...)
 		}
 		return true
 	})
 	return slices.ContainsFunc(columns, func(table string) bool { return !slices.Contains(names, table) }) ||
 		slices.ContainsFunc(inner, func(n ast.Node) bool { return namesOutside(n, names) })
+}
+
+// tableNames gives the names that the items of a FROM in n go by, each its alias or its table.
+func tableNames(n ast.Node) []string {
+	var names []string
+	ast.Walk(n, func(n ast.Node) bool {
+		if item, ok := n.(*ast.FromItem); ok {
+			if source, ok := item.Source.(*ast.TableSource); item.Alias.Present() {
+				names = append(names, asciiLower(dequote(item.Alias)))
+			} else if ok {
+				names = append(names, asciiLower(dequote(source.Name.Name)))
+			}
+		}
+		_, inner := n.(*ast.Select)
+		return !inner
+	})
+	return names
 }
 
 // unwrap gives the items in the parentheses of nested, without further parentheses around all of them.
@@ -299,8 +347,8 @@ func (r *recognizer) reference(x *ast.ColumnRef) Name {
 		return r.name(x.Column)
 	}
 	// No column of VALUES is one of a table, so SQLite gives `no such column` for it with its table too.
-	if !r.qualified && !r.inValues || r.inner.Present() || x.Schema.Present() {
-		r.reject("column with the name of a table")
+	if !r.qualified && !r.inValues || x.Schema.Present() {
+		r.reject("column with the name of a table" + r.withoutTable(x))
 	}
 	r.hasQualifier = true
 	t := r.name(x.Table)
@@ -310,6 +358,35 @@ func (r *recognizer) reference(x *ast.ColumnRef) Name {
 	n.Raw = r.src[t.Offset:x.Column.End()]
 	n.Offset = t.Offset
 	return n
+}
+
+// withoutTable says to write the column x, which is not supported with the name of its table, without it,
+// where that is the same column: where the table is that of [recognizer.own].
+func (r *recognizer) withoutTable(x *ast.ColumnRef) string {
+	if r.own == "" || x.Schema.Present() || asciiLower(dequote(x.Table)) != r.own {
+		return ""
+	}
+	switch text := asciiLower(x.Column.Text); {
+	case strings.HasPrefix(text, "'"), slices.Contains([]string{"current_date", "current_time", "current_timestamp", "true", "false", "cast", "raise"}, text):
+		// Alone and without double quotes, it is a value, or begins one.
+		return "; write the name of the column alone, in double quotes"
+	}
+	return "; write the name of the column alone"
+}
+
+// tableOf gives the fold of the name by which columns name the only table of from, or "" for another FROM.
+func tableOf(from *ast.From) string {
+	if from == nil || len(from.Items) != 1 {
+		return ""
+	}
+	source, ok := from.Items[0].Source.(*ast.TableSource)
+	switch alias := from.Items[0].Alias; {
+	case alias.Present():
+		return asciiLower(dequote(alias))
+	case !ok:
+		return ""
+	}
+	return asciiLower(dequote(source.Name.Name))
 }
 
 func referenceHeight(x *ast.ColumnRef) int {

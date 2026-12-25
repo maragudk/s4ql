@@ -1,6 +1,7 @@
 package stmttest_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -33,6 +34,10 @@ func TestPlanReturning(t *testing.T) {
 		{"should compute only the operand of a CASE or a function that a row takes", "delete from n returning case when k = 1 then coalesce(s, 1 / (1 - 1)) else 6 / (k - 1) end, nullif(k, 1)", nil, []string{"a,null", "6,2"}, "", false},
 		{"should raise the error of the operand that a row takes", "delete from n returning iif(k = 1, 0, 6 / (k - 2))", nil, nil, "s4ql: division by zero in / (at offset 38)", false},
 		{"should find a part of a CASE that every row computes before the first row, and no other", "delete from n where k = 99 returning case when k = 7 then 1 / (1 - 1) end, case when k = 2 / (1 - 1) and s = 'a' then 1 end", nil, nil, "s4ql: division by zero in / (at offset 89)", true},
+		{"should compute a LIKE without a column with the first row", "delete from n where k = 99 returning 'a' like 'a' escape 'ab'", nil, []string{}, "", false},
+		{"should raise the error of a LIKE with the first row", "delete from n returning 'a' like 'a' escape 'ab'", nil, nil, "sqlite: ESCAPE expression must be a single character (code 1)", false},
+		{"should take the rows that a LIKE of WHERE passes", "delete from n where s like 'B%' returning lower(s)", nil, []string{"b"}, "", false},
+		{"should compute a LIKE of columns and an argument", "delete from n returning s like ?, s not like 'b%', i like null", []any{"A"}, []string{"1,1,null", "0,0,null"}, "", false},
 		{"should compute SET before RETURNING", "update n set i = 1 / (k - k) where k = 1 returning i + 9223372036854775807", nil, nil, "s4ql: division by zero in / (at offset 17)", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -56,6 +61,38 @@ func TestPlanReturning(t *testing.T) {
 			is.Equal(t, strings.Join(test.rows, " "), strings.Join(rows, " "), w.Text)
 		})
 	}
+}
+
+func TestWholeRealRule(t *testing.T) {
+	columns := []stmttest.TableColumn{{Name: "k", Type: "INT"}, {Name: "R", Type: "REAL"}, {Name: "s", Type: "TEXT"}}
+
+	t.Run("should refuse a real column that a CASE or a function gives in RETURNING of an insert and an update, at its first place", func(t *testing.T) {
+		for _, src := range []string{
+			"insert into n (k, r) values (1, 2.0) returning k, coalesce(@r, 0.5)",
+			"insert into n (k, r) values (1, 2.0) on conflict (k) do update set r = 1.0 returning ifnull(null, @n.r), coalesce(r, 0.5)",
+			"update n set k = 2 returning case when r > 1.0 then 0.5 else @r end",
+			"update n set k = 2 returning case r when 1.0 then @r end",
+			"update n set k = 2 returning iif(r > 1.0, coalesce(null, @r), 0.5)",
+			"update n set k = 2 returning nullif(@r, 0.5)",
+		} {
+			at := strings.Index(src, "@")
+			s, err := stmt.Check(strings.Replace(src, "@", "", 1))
+			is.NotError(t, err, src)
+			is.True(t, strings.HasSuffix(stmttest.WholeRealRule(columns, s), fmt.Sprintf("; write r + 0.0 for a column r, which gives a real (at offset %v)", at)), src)
+		}
+	})
+
+	t.Run("should refuse nothing where SQLite gives the real, or no real", func(t *testing.T) {
+		for _, src := range []string{
+			"delete from n returning coalesce(r, 0.5)",
+			"update n set k = 2 returning r, r + 0.0, coalesce(r + 0.0, 0.5), nullif(0.5, r), case when r > 1.0 then 1 end, coalesce(k, 1), r like '1%'",
+			"insert into n (k, r) values (1, coalesce(null, 2.0)) returning *",
+		} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			is.Equal(t, "", stmttest.WholeRealRule(columns, s), src)
+		}
+	})
 }
 
 func TestReturningDraws(t *testing.T) {

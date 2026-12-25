@@ -136,6 +136,9 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	if err != nil {
 		return nil, err
 	}
+	if err := b.refusedNames(); err != nil {
+		return nil, err
+	}
 	if b.level.reached(stageNames, none, list) {
 		return nil, errStage
 	}
@@ -146,6 +149,9 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	}
 	if b.level.reached(stagePrepared, none, list) {
 		return nil, errStage
+	}
+	if err := b.subs.aggregateMisuse(nil, false); err != nil {
+		return nil, err
 	}
 	if err := b.unreadLengths(); err != nil {
 		return nil, err
@@ -162,9 +168,14 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	if b.level.reached(stageChecks, none, list) || b.level.reached(stagePlanned, none, list) {
 		return nil, errStage
 	}
-	for _, it := range list.existsItems() {
+	for _, it := range list.subqueryItems() {
 		var err error
-		if it.value, _, err = b.exists(ctx, it.exists); err != nil {
+		if it.scalar {
+			it.value, _, err = b.value(ctx, it.subquery, it.offset)
+		} else {
+			it.value, _, err = b.exists(ctx, it.subquery)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -274,6 +285,8 @@ type resultList struct {
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
 	predicates []stmt.Expression
+	// windows are the window functions of the list, in the order of the text.
+	windows []*window
 }
 
 // resultAlias records the spelling and scope of an aliased result.
@@ -287,6 +300,8 @@ type resultAlias struct {
 type expressionScope struct {
 	local, outer  bool
 	agg, outerAgg bool
+	// window is set for the alias of a window function.
+	window bool
 }
 
 func (s *expressionScope) include(child expressionScope) {
@@ -325,8 +340,8 @@ func aliasScope(e stmt.Expression, of map[string]int, aliases map[string]resultA
 
 // resultItem gives a column of the rows of a [resultList]: the column of the table at position, or
 // else the value of plain, a literal or a parameter, which the build evaluates, or else the value of
-// arithmetic, which it binds as bound, or else the value of the subquery of EXISTS exists, which the
-// build computes. key is the position in a row of a [spooledRows] of the value of the item, which the
+// arithmetic, which it binds as bound, or else the value of subquery, one of EXISTS or, if scalar, one that
+// stands at the offset, which the build computes, or each row if it is correlated. key is the position in a row of a [spooledRows] of the value of the item, which the
 // sort computes, or -1.
 type resultItem struct {
 	position int
@@ -336,8 +351,12 @@ type resultItem struct {
 	value       *s4qlpb.Value
 	arithmetic  *Arithmetic
 	bound       *expr.Bound
-	exists      *inner
+	subquery    *inner
+	scalar      bool
+	offset      int
 	key         int
+	// window of an item of a window function, whose value is at position, or nil.
+	window *window
 }
 
 // newResultList of the select list of p, on the table t, in the transaction of the build b: SQLite's
@@ -378,9 +397,6 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			continue
 		case c.Value == nil:
-			if b.agg != nil && b.agg.GroupBy == nil && !b.agg.InvalidHaving {
-				return nil, internalError("a column in an aggregate projection")
-			}
 			position, ok := b.subs.lookup(of, outer, c.Column)
 			if !ok && c.FromStar {
 				// SQLite writes the columns of a star of a join with the name of the schema.
@@ -388,6 +404,9 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			if !ok {
 				return nil, missingScopedColumn(of, outer, c.Column)
+			}
+			if position >= 0 && b.agg != nil && b.agg.GroupBy == nil && !b.agg.InvalidHaving {
+				return nil, internalError("a column in an aggregate projection")
 			}
 			var column Column
 			if position >= 0 {
@@ -409,6 +428,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			r.columns = append(r.columns, column)
 		default:
 			item := resultItem{position: -1, key: -1}
+			var declared string
 			switch v := c.Value.(type) {
 			case *Arithmetic:
 				if b.agg == nil && !b.returning && v.Expression.HasAggregate() {
@@ -422,6 +442,12 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 					scope, aliased = aliasScope(v.Expression, of, nil), aliasScope(v.Expression, of, values)
 				}
 				item.arithmetic = v
+				if v.Expression.Kind == stmt.ExprWindow {
+					item.window, scope.window, aliased.window = r.addWindow(v.Expression, t), true, true
+					if b.agg == nil {
+						item.position = item.window.position
+					}
+				}
 			case *Integer, *Real, *Text, *Blob, *Null, *Parameter:
 				item.plain = v
 			case *Exists:
@@ -432,7 +458,18 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				if err := b.subs.names(ctx, b, in); err != nil {
 					return nil, err
 				}
-				item.exists = in
+				item.subquery, item.offset = in, v.Offset
+			case *Subquery:
+				in, err := b.subs.at(v, nil)
+				if err != nil {
+					return nil, err
+				}
+				if err := b.subs.names(ctx, b, in); err != nil {
+					return nil, err
+				}
+				in.value = v
+				item.subquery, item.scalar, item.offset = in, true, v.Offset
+				declared = in.declType(b.subs.outer, func(position int) string { return typeName(b.subs.outer.GetColumns()[position].GetType()) })
 			default:
 				return nil, internalError("a result column of a value of type %T", c.Value)
 			}
@@ -441,7 +478,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				name = c.Text
 			}
 			r.items = append(r.items, item)
-			r.columns = append(r.columns, Column{Name: name})
+			r.columns = append(r.columns, Column{Name: name, DeclType: declared})
 		}
 		r.scope.include(scope)
 		if c.Alias != (stmt.Name{}) {
@@ -472,6 +509,9 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				if !allowAgg && alias.agg {
 					return misuseAliasedAggregate(alias.name)
 				}
+				if alias.window {
+					return misuseAliasedWindow(alias.name)
+				}
 				r.refuseAlias(name, "HAVING")
 				return nil
 			}
@@ -499,14 +539,14 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	return r, nil
 }
 
-// existsItems of the list: the items of EXISTS, in the order of the text, or none for a nil list.
-func (r *resultList) existsItems() []*resultItem {
+// subqueryItems of the list: the items of a subquery, in the order of the text, or none for a nil list.
+func (r *resultList) subqueryItems() []*resultItem {
 	if r == nil {
 		return nil
 	}
 	var items []*resultItem
 	for i := range r.items {
-		if r.items[i].exists != nil {
+		if r.items[i].subquery != nil {
 			items = append(items, &r.items[i])
 		}
 	}
@@ -540,6 +580,9 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 	}
 	if !allowAgg && alias.agg {
 		return -1, misuseAliasedAggregate(alias.name)
+	}
+	if alias.window {
+		return -1, misuseAliasedWindow(alias.name)
 	}
 	r.aggregateAliasMisused = r.aggregateAliasMisused || alias.agg
 	clause := "WHERE"
@@ -579,13 +622,20 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	total = []core.KeyColumn{}
 	// computed is the position in a row of a sort of the value of the next expression, after the
 	// columns of the table.
-	computed := len(t.GetColumns())
+	width := r.sortWidth(t)
+	computed := width
 	for i, c := range o.Columns {
 		if c.Position != 0 {
 			if err := o.misplaced(i); err != nil {
 				return nil, nil, nil, err
 			}
 			continue
+		}
+		if c.Expression.Present() {
+			// The result is the same expression if its names are the same columns.
+			if err := r.orderNames(of, nil, nil, c.Expression); err != nil {
+				return nil, nil, nil, err
+			}
 		}
 		var position int
 		var item *resultItem
@@ -601,9 +651,13 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 				return nil, nil, nil, err
 			}
 			switch it := &r.items[i]; {
+			case it.window != nil && it.window.expression.Window.Function == stmt.WindowCount:
+				// The pass refuses it where no * hides which result column the term is.
+				r.refuse(&stmt.NotSupportedError{What: stmt.WindowCountInOrder, Offset: c.Column.Offset})
+				continue
 			case it.position >= 0:
 				position = it.position
-			case it.arithmetic != nil:
+			case it.arithmetic != nil, it.lateral() != nil:
 				position, item = computed, it
 				computed++
 			default:
@@ -621,7 +675,7 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	if err := o.beyond(); err != nil {
 		return nil, nil, nil, err
 	}
-	if computed == len(t.GetColumns()) {
+	if computed == width && !r.windowed() {
 		if len(total) == 0 {
 			// An ORDER BY of literals and parameters alone orders nothing, so the rows come as
 			// without one.
@@ -671,8 +725,12 @@ func (r *resultList) valueLengths(b build) error {
 			if err := expressionLengths(it.arithmetic.Expression, args, limit); err != nil {
 				return err
 			}
-		case it.exists != nil:
-			if err := b.subs.existsLengths(b, it.exists); err != nil {
+		case it.scalar:
+			if err := b.subs.lengths(b, it.subquery.value); err != nil {
+				return err
+			}
+		case it.subquery != nil:
+			if err := b.subs.existsLengths(b, it.subquery); err != nil {
 				return err
 			}
 		}
@@ -739,8 +797,14 @@ func expressionLengths(e stmt.Expression, args []*s4qlpb.Value, limit int) error
 func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 	for i := range r.items {
 		it := &r.items[i]
-		if it.exists != nil {
-			if err := b.subs.existsTypes(b, it.exists); err != nil {
+		if it.subquery != nil {
+			if err := it.bindSubquery(b); err != nil {
+				return err
+			}
+			continue
+		}
+		if it.window != nil {
+			if err := it.window.bind(b, t); err != nil {
 				return err
 			}
 			continue
@@ -775,13 +839,19 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 	of := columnPositions(t)
 	var columns map[string]expr.Column
 	if len(r.group) > 0 {
-		columns = make(map[string]expr.Column, len(r.group))
+		// The grouping terms that are columns, by the position of the column in the table.
+		terms := make(map[int]int, len(r.group))
 		for i, e := range agg.GroupBy {
-			if e.Kind != stmt.ExprColumn {
-				continue
+			if e.Kind == stmt.ExprColumn {
+				terms[of[e.Column.Fold()]] = i
 			}
-			pos := of[e.Column.Fold()]
-			columns[e.Column.Fold()] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
+		}
+		// A column has a name with its table and one without, and the statement can write either in each place.
+		columns = make(map[string]expr.Column, len(of))
+		for name, pos := range of {
+			if i, ok := terms[pos]; ok && (!r.bugs.nameOneSpelling || name == agg.GroupBy[i].Column.Fold()) {
+				columns[name] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
+			}
 		}
 	}
 	// SQLite copies the first key into the last matching result, or into the
@@ -833,10 +903,17 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 	}
 	for i := range r.items {
 		it := &r.items[i]
-		if it.exists != nil {
-			if err := b.subs.existsTypes(b, it.exists); err != nil {
+		if it.subquery != nil {
+			if err := it.bindSubquery(b); err != nil {
 				return err
 			}
+			continue
+		}
+		if it.window != nil {
+			// The groups are counted in place of the aggregate that holds the place of the window
+			// functions, the last.
+			it.window.position = len(agg.Aggregates) - 1
+			it.position, it.resultClass = it.window.position, columnClass(s4qlpb.Type_TYPE_INTEGER)
 			continue
 		}
 		if it.position >= 0 {
@@ -856,7 +933,9 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			continue
 		}
 		e := it.arithmetic.Expression
-		if e.Group != 0 && last[e.Group] == i && !r.inputs.sortedResults[i+1] {
+		// Beside a window function SQLite computes the terms of GROUP BY again from the columns of the
+		// row that stands for the group.
+		if e.Group != 0 && last[e.Group] == i && !r.inputs.sortedResults[i+1] && !r.windowed() {
 			it.position = len(agg.Aggregates) + e.Group - 1
 			it.resultClass = expressionClass(e, r.inputs.bound[e.Group-1])
 			continue
@@ -1107,10 +1186,74 @@ func (r *resultList) valueOf(it resultItem, row []*s4qlpb.Value) (*s4qlpb.Value,
 			out = truth(false)
 		}
 		return out, nil
+	case it.lateral() != nil:
+		return it.lateral().value(row)
 	case it.value != nil:
 		return it.value, nil
 	}
 	return nil, internalError("a result column without a value")
+}
+
+// lateral of the correlated subquery of the item, or nil.
+func (it *resultItem) lateral() *lateral {
+	if it.subquery == nil {
+		return nil
+	}
+	return it.subquery.lateral
+}
+
+// bindSubquery checks the types of the subquery of the item, as [subqueries.bind] and
+// [subqueries.existsTypes] do.
+func (it *resultItem) bindSubquery(b build) error {
+	if !it.scalar {
+		return b.subs.existsTypes(b, it.subquery)
+	}
+	class, _, err := b.subs.bind(b, it.subquery.value)
+	it.resultClass = class
+	if err == nil && it.key >= 0 && class.several() {
+		return severalIn("ORDER BY", it.offset)
+	}
+	return err
+}
+
+// declType of the value of the scalar subquery, whose names are looked up, in a select list of the table
+// outer, whose columns have the types that of gives: that of its column, or "" for any other value, as SQLite
+// gives it.
+func (in *inner) declType(outer *s4qlpb.CreateTable, of func(position int) string) string {
+	columns, position := in.s.table.GetColumns(), in.position
+	switch {
+	case in.lateral != nil && in.lateral.result >= 0:
+		return of(in.lateral.result)
+	case in.agg != nil:
+		if len(in.project.Results) != 1 || in.project.Results[0].Value != nil {
+			return ""
+		}
+		name := in.project.Results[0].Column.Fold()
+		local, ok := columnPositions(in.s.table)[name]
+		if !ok {
+			if at, ok := columnPositions(outer)[name]; ok {
+				return of(at)
+			}
+			return ""
+		}
+		position = local
+	}
+	if position < 0 || position >= len(columns) {
+		return ""
+	}
+	return typeName(columns[position].GetType())
+}
+
+// compute the value of the item for the row, which a sort takes for its key.
+func (it *resultItem) compute(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
+	if l := it.lateral(); l != nil {
+		return l.value(row)
+	}
+	v, err := it.bound.Eval(row)
+	if err != nil {
+		return nil, fromExpr(err)
+	}
+	return v.Proto(), nil
 }
 
 // sortKey of a [spooledRows]: the column of the row at position, or the expression of item, whose value

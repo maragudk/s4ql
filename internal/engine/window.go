@@ -1,0 +1,857 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"iter"
+	"slices"
+	"strings"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// The window functions count(*) over () and row_number() over (...), each a result column of its own,
+// as the statement pass takes them ([stmt.Window]).
+//
+// They see the rows that the select has after its WHERE, and before its ORDER BY and its LIMIT:
+//
+//   - The rows pass through one spool for each window of row_number, sorted by the terms of PARTITION
+//     BY and then of ORDER BY, and get their number on the way out. Two calls with one window share it.
+//   - A last spool holds the rows in the order of the statement, only the first of them under a LIMIT.
+//     Once it is full, the number of the rows is known, which is the value of count(*) over ().
+//   - So nothing comes out before every row is read, and an error of WHERE or of a term of a window comes
+//     before the first row. The select list is computed as the rows come out, with its errors.
+//     Every spool is charged to the one budget of the statement, in either direction of its draw.
+//   - The spools have NULL for a column that neither the select list nor an order reads, but for one of
+//     the primary key.
+//
+// With GROUP BY, count(*) over () counts the groups that pass HAVING, and a spool holds them all.
+//
+// A row_number whose window can tie would give numbers that depend on the plan. So its PARTITION BY
+// and ORDER BY must hold the primary key of each table as plain columns, by the rule of a LIMIT, which
+// [totalOrder] has. The numbers are then the same on every run, and the draw of the direction decides
+// only the order in which the rows come.
+
+// window is one of the window functions of a [resultList].
+type window struct {
+	expression stmt.Expression
+	// position of its value in a row.
+	position int
+	// keys sort the rows by the terms of PARTITION BY, the first of them, and of ORDER BY.
+	keys []sortKey
+}
+
+// windowCounts counts the rows that the window functions of a select see.
+type windowCounts struct {
+	rows int64
+	// drawn is whether the drawn direction decides the order of the rows.
+	drawn bool
+}
+
+// windowed reports whether the list has a window function.
+func (r *resultList) windowed() bool {
+	return r != nil && len(r.windows) > 0
+}
+
+// sortWidth is the number of values in a row of the table t before those that a sort computes: the
+// columns, and with window functions their values and the number of the row.
+func (r *resultList) sortWidth(t *s4qlpb.CreateTable) int {
+	n := len(t.GetColumns())
+	if len(r.windows) > 0 {
+		n += len(r.windows) + 1
+	}
+	return n
+}
+
+// addWindow gives the list the window function e over the rows of the table t, for its next item.
+func (r *resultList) addWindow(e stmt.Expression, t *s4qlpb.CreateTable) *window {
+	w := &window{expression: e, position: len(t.GetColumns()) + len(r.windows)}
+	r.windows = append(r.windows, w)
+	return w
+}
+
+// bind the terms of w on the table t: "not supported" for a term with values of several types.
+func (w *window) bind(b build, t *s4qlpb.CreateTable) error {
+	of := columnPositions(t)
+	for i, e := range w.expression.Operands {
+		k := sortKey{descending: i >= w.expression.Window.Partitions && w.expression.Window.Descending[i-w.expression.Window.Partitions]}
+		var class class
+		if e.Kind == stmt.ExprColumn {
+			k.position = of[e.Column.Fold()]
+			// A column of a body can have values of several types.
+			class = columnClass(t.GetColumns()[k.position].GetType())
+		} else {
+			bound, err := bindExpression(t, e, b.args, b.limit, b.env)
+			if err != nil {
+				return err
+			}
+			class, k.item = expressionClass(e, bound), &resultItem{bound: bound}
+		}
+		if class.several() {
+			clause := "ORDER BY"
+			if i < w.expression.Window.Partitions {
+				clause = "PARTITION BY"
+			}
+			return severalIn(clause, e.Span.Start)
+		}
+		w.keys = append(w.keys, k)
+	}
+	return nil
+}
+
+// windowTerms gives SQLite's `too many terms in ORDER BY clause` for a window with more than
+// [maxResultColumns] terms, those of PARTITION BY and of ORDER BY together.
+func (r *resultList) windowTerms() error {
+	if r == nil {
+		return nil
+	}
+	for _, w := range r.windows {
+		if len(w.expression.Operands) > maxResultColumns {
+			return tooManyOrderTerms()
+		}
+	}
+	return nil
+}
+
+// orderWindows refuses the first row_number whose window can leave two rows of the scan s tied, which are
+// those of a body where the level l streams them.
+func (r *resultList) orderWindows(s *scan, l *level) error {
+	if r == nil {
+		return nil
+	}
+	t := s.table
+	of := columnPositions(t)
+	for _, w := range r.windows {
+		if w.expression.Window.Function != stmt.WindowRowNumber {
+			continue
+		}
+		if s.streams {
+			if err := l.orderWindow(w.expression.Span.Start, func(k int) bool {
+				return slices.ContainsFunc(w.expression.Operands, func(e stmt.Expression) bool { return e.Kind == stmt.ExprColumn && of[e.Column.Fold()] == k })
+			}); err != nil {
+				return err
+			}
+			continue
+		}
+		var missing []string
+		for _, position := range t.GetPrimaryKey() {
+			if !slices.ContainsFunc(w.expression.Operands, func(e stmt.Expression) bool {
+				return e.Kind == stmt.ExprColumn && of[e.Column.Fold()] == int(position)
+			}) {
+				missing = append(missing, qualifiedColumn(t, int(position)))
+			}
+		}
+		if missing != nil {
+			return &stmt.NotSupportedError{Offset: w.expression.Span.Start,
+				What: fmt.Sprintf("row_number under an ORDER BY that can tie; add %v to the ORDER BY of its window", strings.Join(missing, ", "))}
+		}
+	}
+	return nil
+}
+
+// numbersRows reports whether the ORDER BY o leaves no two rows of the table t tied because it has the
+// alias of a row_number, whose numbers differ within a partition, and each term of its PARTITION BY: a
+// column in total, or an expression that o has too, by an alias or a column of a merged body.
+func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.KeyColumn) bool {
+	if !r.windowed() || o == nil {
+		return false
+	}
+	of := columnPositions(t)
+	return slices.ContainsFunc(o.Columns, func(c OrderColumn) bool {
+		if c.Result == 0 {
+			return false
+		}
+		w := r.items[r.starts[c.Result-1]].window
+		return w != nil && !slices.ContainsFunc(w.expression.PartitionBy(), func(e stmt.Expression) bool {
+			if e.Kind == stmt.ExprColumn {
+				return !slices.ContainsFunc(total, func(k core.KeyColumn) bool { return k.Position == of[e.Column.Fold()] })
+			}
+			return !slices.ContainsFunc(o.Columns, func(c OrderColumn) bool {
+				if c.Result == 0 {
+					return false
+				}
+				a := r.items[r.starts[c.Result-1]].arithmetic
+				return a != nil && a.Expression.Equal(e)
+			})
+		})
+	})
+}
+
+// qualifiedColumn is the name of the column of t at position as a statement can write it, with the
+// name of its table where t is that of a join or of a select that qualifies its columns.
+func qualifiedColumn(t *s4qlpb.CreateTable, position int) string {
+	words := strings.Split(t.GetColumns()[position].GetName(), "\x00")
+	for i, word := range words {
+		words[i] = identifier(word)
+	}
+	return strings.Join(words, ".")
+}
+
+// windowRows gives the rows of src, those of the scan s that pass the conditions, with the value of
+// each window function: in the order of keys, those of the ORDER BY of the statement, and, limited, at
+// most the first n. Without a total order, the rows that tie turn with backward, and so do all of them
+// without keys, but for the rows of a body, which stay in its order.
+func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64, backward bool) source {
+	r := b.list
+	width := len(s.table.GetColumns())
+	at := src.scanned()
+	at.windows = &windowCounts{}
+	how := b.how
+	// apart are the budgets that the planted bug windowUncharged gives the spools, one for each.
+	var apart []*core.SpoolUsage
+	charge := func() reading {
+		if how.bugs.windowUncharged {
+			how.usage = &core.SpoolUsage{}
+			apart = append(apart, how.usage)
+		}
+		return how
+	}
+	used := r.usedColumns(s.table, keys)
+	in := &windowInput{source: src, counts: at.windows, width: width, windows: len(r.windows), used: used}
+	if how.bugs.windowCountUnfiltered && s.join == nil && !s.streams {
+		// The planted bug counts the rows that the scan reads.
+		in.source, in.unfiltered = src, s
+	}
+	src = in
+	length := b.windowLength(limited)
+	columns := func(row []*s4qlpb.Value) []*s4qlpb.Value {
+		var columns []*s4qlpb.Value
+		for i, u := range used {
+			if u {
+				columns = append(columns, row[i])
+			}
+		}
+		return columns
+	}
+	var numbered []*window
+	for _, w := range r.windows {
+		if w.expression.Window.Function != stmt.WindowRowNumber {
+			continue
+		}
+		if i := slices.IndexFunc(numbered, func(o *window) bool {
+			// The planted bug gives every row_number the window of the first.
+			return o.expression.Equal(w.expression) || how.bugs.windowSecondShared
+		}); i >= 0 {
+			src = &windowCopy{source: src, from: numbered[i].position, to: w.position}
+			continue
+		}
+		numbered = append(numbered, w)
+		by, partitions := w.keys, w.expression.Window.Partitions
+		if how.bugs.windowPartitionLost {
+			by, partitions = by[partitions:], 0
+		}
+		if how.bugs.windowStatementOrder && len(keys) > 0 {
+			// The planted bug numbers the rows of a partition in the order of the statement.
+			by = slices.Concat(by[:partitions:partitions], keys)
+		}
+		dirs := make([]bool, len(by))
+		for i, k := range by {
+			// The planted bug takes every term ascending.
+			dirs[i] = k.descending && !how.bugs.windowDescAscends
+		}
+		sorted := &spooledRows{source: src, keys: by, dirs: dirs, how: charge(), check: func(key, row []*s4qlpb.Value) error {
+			return length.columns(key, columns(row))
+		}}
+		if how.bugs.windowNullsLast {
+			sorted.compare = compareNullsLast
+		}
+		src = &windowNumbers{source: sorted, keys: by[:partitions], width: width + len(r.windows) + 1, position: w.position, bugs: how.bugs}
+	}
+	at.access.order = 0
+	if len(keys) > 0 {
+		at.access.order = sorted
+	}
+	last := slices.Clip(keys)
+	// The rows of a body keep its order where they tie.
+	at.windows.drawn = !total && !s.streams
+	switch {
+	case s.streams:
+		last = append(last, sortKey{position: width + len(r.windows)})
+	case !at.windows.drawn:
+	case len(keys) == 0:
+		last = []sortKey{{position: width + len(r.windows), descending: backward}}
+	default:
+		for _, position := range s.table.GetPrimaryKey() {
+			last = append(last, sortKey{position: int(position), descending: backward})
+		}
+	}
+	dirs := make([]bool, len(last))
+	for i, k := range last {
+		// The planted bug descAscends takes descending keys ascending.
+		dirs[i] = k.descending && !how.bugs.descAscends
+	}
+	totals := &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: n, how: charge(), check: func(key, row []*s4qlpb.Value) error {
+		return length.results(key, columns(row), row, 0)
+	}}, list: r, counts: at.windows, limited: limited, n: n}
+	if b.level != nil {
+		totals.counted = b.level.counted
+	}
+	src = totals
+	if apart != nil {
+		return &windowUncharged{source: src, apart: apart, usage: b.how.usage}
+	}
+	return src
+}
+
+// usedColumns of the table t: whether the select list, a window, or an ORDER BY of keys reads each, or it is
+// one of the primary key, which breaks ties.
+func (r *resultList) usedColumns(t *s4qlpb.CreateTable, keys []sortKey) []bool {
+	used := make([]bool, len(t.GetColumns()))
+	of := columnPositions(t)
+	for _, it := range r.items {
+		if it.position >= 0 && it.position < len(used) {
+			used[it.position] = true
+		}
+		if it.arithmetic != nil {
+			for _, position := range expressionPositions(it.arithmetic.Expression, of) {
+				used[position] = true
+			}
+		}
+		if l := it.lateral(); l != nil {
+			for _, position := range l.columns {
+				used[position] = true
+			}
+		}
+	}
+	for _, k := range keys {
+		if k.item == nil && k.position < len(used) {
+			used[k.position] = true
+		}
+	}
+	for _, position := range t.GetPrimaryKey() {
+		used[position] = true
+	}
+	return used
+}
+
+// windowLength refuses a row whose longest record in a sort of SQLite, in some plan, can be over the
+// length limit.
+type windowLength struct {
+	list *resultList
+	// limit is the length limit, and beside the most bytes of the numbers and other values beside a row.
+	limit, beside int64
+	// growths bounds each result column, and growth all of them.
+	growths []windowGrowth
+	growth  windowGrowth
+	// limited reports whether the statement has a LIMIT, which can drop a row that SQLite computed the
+	// select list of.
+	limited bool
+}
+
+// windowGrowth bounds the bytes of a value, with every value that is computed for it, by those of the
+// columns that it is computed from: times as many, and more.
+type windowGrowth struct {
+	times, more int64
+}
+
+// of bounds the value for columns of size bytes.
+func (g windowGrowth) of(size int64) int64 {
+	return size*g.times + g.more
+}
+
+func (b build) windowLength(limited bool) *windowLength {
+	// A number takes at most nine bytes, for each function and for the sequence of the row.
+	l := &windowLength{list: b.list, limit: int64(b.limit), beside: int64(9 * (len(b.list.windows) + 1)), limited: limited}
+	for _, it := range b.list.items {
+		g := windowGrowth{times: 1}
+		switch {
+		case it.plain != nil:
+			// A field has at most nine bytes in the header, and a number eight in the body.
+			g = windowGrowth{more: 17 + int64(len(it.value.GetText())+len(it.value.GetBlob()))}
+		case it.arithmetic != nil:
+			g = b.windowGrowth(it.arithmetic.Expression)
+		}
+		l.growths = append(l.growths, g)
+		l.growth.times = min(l.growth.times+g.times, 1<<30)
+		l.growth.more = min(l.growth.more+g.more, 1<<30)
+	}
+	return l
+}
+
+// columns refuses a row by the record of the terms key of a sort with columns, which SQLite can have the
+// same terms among.
+func (l *windowLength) columns(key, columns []*s4qlpb.Value) error {
+	if l.size(slices.Concat(key, key), columns) > l.limit {
+		return l.refusal()
+	}
+	return nil
+}
+
+// results refuses a row by the record of columns, as [windowLength.columns] does, and by that of key with
+// the select list of row. unknown bounds the bytes of the terms of the sort that key leaves out. It computes
+// the list, without the bytes of a randomblob, only for a row that is long enough. Two kinds of values
+// count as the longest that they can be: one whose length the random bytes can decide, and one that s4ql
+// has no answer for.
+func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64) error {
+	if err := l.columns(key, columns); err != nil {
+		return err
+	}
+	size := l.size(slices.Concat(key, key), columns)
+	if size+l.growth.of(size)+unknown <= l.limit {
+		return nil
+	}
+	var list []*s4qlpb.Value
+	for i, it := range l.list.items {
+		if it.arithmetic != nil && !fixedLength(it.arithmetic.Expression) {
+			if unknown += l.growths[i].of(size); l.size(key, list)+unknown > l.limit {
+				return l.refusal()
+			}
+			continue
+		}
+		v, err := it.withoutRandom().groupValue(row)
+		switch {
+		case err == nil:
+			list = append(list, v)
+		case l.limited && isTooBig(err):
+			// SQLite computes the list of a row that a later one can drop.
+			return l.refusal()
+		case l.limited:
+			// SQLite can go on after an error of s4ql, such as a division by zero, which gives NULL.
+			unknown += l.growths[i].of(size)
+		default:
+			// The error comes with the row.
+		}
+		if l.size(key, list)+unknown > l.limit {
+			return l.refusal()
+		}
+	}
+	return nil
+}
+
+func (l *windowLength) size(key, columns []*s4qlpb.Value) int64 {
+	return sorterLength(key, columns, nil, false, 0) + l.beside
+}
+
+// withoutRandom gives a copy of the result column with zeros for the bytes of a randomblob, so that it
+// can be computed without a draw.
+func (it *resultItem) withoutRandom() *resultItem {
+	if it.bound == nil {
+		return it
+	}
+	other := *it
+	other.bound = new(it.bound.WithRandom(func([]byte) {}))
+	return &other
+}
+
+func (l *windowLength) refusal() error {
+	return &stmt.NotSupportedError{What: "window function over a row over the length limit; leave out a long column", Offset: l.list.windows[0].expression.Span.Start}
+}
+
+// fixedLength reports whether the length of the value of e is the same with other bytes of its randomblobs.
+func fixedLength(e stmt.Expression) bool {
+	switch {
+	case !e.Random(), e.Kind == stmt.ExprAggregate:
+		// A row has the value of an aggregate.
+		return true
+	case e.Function == stmt.FuncNullif, e.Function == stmt.FuncMin, e.Function == stmt.FuncMax:
+		// The random bytes choose.
+		return false
+	case e.Chooses():
+		// Such a value is never NULL by its random bytes, so they do not choose.
+		choices := e.Choices()
+		for i, o := range e.Operands {
+			if o.Random() && (!slices.Contains(choices, i) || !fixedLength(o)) {
+				return false
+			}
+		}
+		return true
+	case slices.Contains([]stmt.ExpressionKind{stmt.ExprConcat, stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprAnd, stmt.ExprOr}, e.Kind), e.Function == stmt.FuncHex, e.Function == stmt.FuncLower:
+		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !fixedLength(o) })
+	}
+	return e.Function == stmt.FuncRandomblob && !e.Operands[0].Random()
+}
+
+// windowGrowth bounds the value of e, and what SQLite allocates to compute it.
+func (b build) windowGrowth(e stmt.Expression) windowGrowth {
+	// number is the most bytes of the text of a number, and of what a function of date and time or a
+	// specifier of strftime gives.
+	const most, number = 1 << 30, 64
+	value := func(e stmt.Expression) *s4qlpb.Value {
+		if e.Kind != stmt.ExprValue && e.Kind != stmt.ExprParameter {
+			return nil
+		}
+		v, err := eval(term(stmt.Term{Value: e.Value, Parameter: e.Parameter}), b.args)
+		if err != nil {
+			return nil
+		}
+		return v
+	}
+	g := windowGrowth{more: number}
+	if v := value(e); v != nil {
+		g.more += int64(len(v.GetText()) + len(v.GetBlob()))
+	}
+	if e.Kind == stmt.ExprColumn || e.Kind == stmt.ExprAggregate {
+		g.times = 1
+		return g
+	}
+	var last windowGrowth
+	for _, o := range e.Operands {
+		of := b.windowGrowth(o)
+		last = of
+		g.times += of.times
+		g.more += of.more
+	}
+	factor := int64(1)
+	switch e.Function {
+	case stmt.FuncHex:
+		factor = 2
+	case stmt.FuncStrftime:
+		factor = number
+	case stmt.FuncReplace:
+		// Each byte of the first operand can become all of the third.
+		if factor = most; last.times == 0 {
+			factor = min(1+last.more, most)
+		}
+	case stmt.FuncTrim, stmt.FuncLtrim, stmt.FuncRtrim:
+		// SQLite allocates 12 bytes for each character of the set.
+		factor = 12
+	case stmt.FuncRandomblob:
+		n := int64(most)
+		if v := value(e.Operands[0]); v != nil && v.HasInteger() {
+			n = min(max(v.GetInteger(), 0), most)
+		}
+		g.more += n
+	}
+	return windowGrowth{times: min(g.times*factor, most), more: min(g.more*factor, most)}
+}
+
+// windowInput counts the rows of its source, and gives each with room for the values of the window
+// functions, and its number in the order of the source.
+type windowInput struct {
+	source
+	counts         *windowCounts
+	width, windows int
+	used           []bool
+	// unfiltered are the rows that the planted bug windowCountUnfiltered counts, or nil.
+	unfiltered source
+}
+
+func (w *windowInput) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		for row, err := range w.source.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			w.counts.rows++
+			wide := make([]*s4qlpb.Value, w.width+w.windows+1)
+			for i := range wide {
+				if i < w.width && w.used[i] {
+					wide[i] = row[i]
+				} else {
+					wide[i] = null()
+				}
+			}
+			wide[w.width+w.windows] = integerValue(w.counts.rows)
+			if !yield(wide, nil) {
+				return
+			}
+		}
+		if w.unfiltered == nil {
+			return
+		}
+		w.counts.rows = 0
+		for _, err := range w.unfiltered.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			w.counts.rows++
+		}
+	}
+}
+
+// integerValue of n.
+func integerValue(n int64) *s4qlpb.Value {
+	return s4qlpb.Value_builder{Integer: new(n)}.Build()
+}
+
+// windowNumbers numbers the rows of its source from 1 in each partition, whose rows have equal keys and
+// come together, and drops the values that the sort computed, which are those from width.
+type windowNumbers struct {
+	source
+	keys            []sortKey
+	width, position int
+	bugs            bugs
+}
+
+func (w *windowNumbers) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var number int64
+		var before []*s4qlpb.Value
+		for row, err := range w.source.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			partition := make([]*s4qlpb.Value, len(w.keys))
+			computed := w.width
+			for i, k := range w.keys {
+				if k.item == nil {
+					partition[i] = row[k.position]
+					continue
+				}
+				partition[i] = row[computed]
+				computed++
+			}
+			same := before != nil && !w.bugs.windowRestartAlways
+			for i := 0; same && i < len(partition); i++ {
+				c, err := compareKey(before[i], partition[i])
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+				// The planted bug starts a partition at each NULL.
+				same = c == 0 && (!w.bugs.windowPartitionNull || !partition[i].HasNull())
+			}
+			if !same {
+				number = 0
+			}
+			number++
+			before = partition
+			row = row[:w.width]
+			row[w.position] = integerValue(number)
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// windowCopy gives the rows of its source with the value at from also at to.
+type windowCopy struct {
+	source
+	from, to int
+}
+
+func (w *windowCopy) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		for row, err := range w.source.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			row[w.to] = row[w.from]
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// windowTotals gives the rows of its source, which reads every row before it gives one, with the
+// number of all of them as each count(*) over ().
+type windowTotals struct {
+	source
+	list   *resultList
+	counts *windowCounts
+	// limited and n are the LIMIT, for the planted bugs.
+	limited bool
+	n       int64
+	// counted is that of the [level], or nil.
+	counted *int64
+}
+
+func (w *windowTotals) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var given int64
+		for row, err := range w.source.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			given++
+			count := w.counts.rows
+			switch {
+			case w.list.bugs.windowCountAfterLimit && w.limited:
+				// The planted bug counts the rows that the LIMIT leaves.
+				count = min(count, w.n)
+			case w.list.bugs.windowCountRunning:
+				// The planted bug counts the rows up to this one.
+				count = given
+			}
+			if w.counted != nil {
+				count = min(count, *w.counted)
+			}
+			for _, f := range w.list.windows {
+				switch {
+				case f.expression.Window.Function == stmt.WindowCount:
+					row[f.position] = integerValue(count)
+				case w.list.bugs.windowOutputOrder:
+					// The planted bug numbers the rows as they come.
+					row[f.position] = integerValue(given)
+				}
+			}
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// windowUncharged gives usage only the numbers of the spools apart, whose budgets are their own: the
+// planted bug windowUncharged.
+type windowUncharged struct {
+	source
+	apart []*core.SpoolUsage
+	usage *core.SpoolUsage
+}
+
+func (w *windowUncharged) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		name := func() {
+			w.usage.Used, w.usage.Rows, w.usage.Bytes = false, 0, 0
+			for _, u := range w.apart {
+				w.usage.Used, w.usage.Rows, w.usage.Bytes = w.usage.Used || u.Used, w.usage.Rows+u.Rows, w.usage.Bytes+u.Bytes
+			}
+		}
+		w.source.rows(ctx)(func(row []*s4qlpb.Value, err error) bool {
+			name()
+			return yield(row, err)
+		})
+		name()
+	}
+}
+
+// compareNullsLast is [compareKey] with NULL after every value, for the planted bug windowNullsLast.
+func compareNullsLast(a, b *s4qlpb.Value) (int, error) {
+	c, err := compareKey(a, b)
+	if a.HasNull() != b.HasNull() {
+		c = -c
+	}
+	return c, err
+}
+
+// windowGroups gives the groups of src, in its order, with the number of all of them as each
+// count(*) over ().
+type windowGroups struct {
+	source
+	list   *resultList
+	counts *windowCounts
+	// copies are the positions of the aggregates in the select list and in ORDER BY, each as often as it
+	// stands there: SQLite takes a value for each.
+	copies []int
+	length *windowLength
+	// drawn bounds each term of ORDER BY whose length random bytes can decide, and is nil for the others. The
+	// terms that break ties, which are columns, come after them.
+	drawn []*windowGrowth
+	how   reading
+}
+
+// sortKeys that a plan of SQLite can hold beside the row of a group: the terms of GROUP BY, and those of
+// ORDER BY, each of which it copies for itself also where the select list has the same expression. unknown
+// bounds the bytes of those whose length random bytes can decide.
+func (w *windowGroups) sortKeys(row []*s4qlpb.Value) (keys []*s4qlpb.Value, unknown int64) {
+	keys = slices.Clone(row[len(w.list.aggTerms):])
+	for i, k := range w.list.keys {
+		// An error comes with the sort of the groups.
+		switch {
+		case i < len(w.drawn) && w.drawn[i] != nil:
+			unknown += w.drawn[i].of(w.length.size(row, nil))
+		case k.result > 0:
+			if v, err := w.list.items[k.result-1].withoutRandom().groupValue(row); err == nil {
+				keys = append(keys, v)
+			}
+		case k.bound != nil:
+			if v, err := k.bound.WithRandom(func([]byte) {}).Eval(row); err == nil {
+				keys = append(keys, v.Proto())
+			}
+		default:
+			keys = append(keys, row[k.position])
+		}
+	}
+	return keys, unknown
+}
+
+// countGroups counts the groups of src for the window functions of the select list, if it has any.
+func (b build) countGroups(src source, limited bool) source {
+	if !b.list.windowed() {
+		return src
+	}
+	at := src.scanned()
+	at.windows = &windowCounts{drawn: true}
+	w := &windowGroups{source: src, list: b.list, counts: at.windows, length: b.windowLength(limited), how: b.how}
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate {
+			if i := aggregateTermIndex(b.agg.Aggregates, aggregateTermOf(e)); i >= 0 {
+				w.copies = append(w.copies, i)
+			}
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, it := range b.list.items {
+		if it.arithmetic != nil {
+			walk(it.arithmetic.Expression)
+		}
+	}
+	for _, k := range b.list.keys {
+		e := k.expression
+		if k.result > 0 && b.list.items[k.result-1].arithmetic != nil {
+			e = &b.list.items[k.result-1].arithmetic.Expression
+		}
+		var drawn *windowGrowth
+		if e != nil && !fixedLength(*e) {
+			drawn = new(b.windowGrowth(*e))
+		}
+		w.drawn = append(w.drawn, drawn)
+		switch {
+		case k.result > 0 && b.list.items[k.result-1].arithmetic != nil:
+			walk(b.list.items[k.result-1].arithmetic.Expression)
+		case k.expression != nil:
+			walk(*k.expression)
+		}
+	}
+	return w
+}
+
+func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	position, numbers := w.list.windows[0].position, w.length.beside
+	open := func() (*core.ReadSpool, error) {
+		e := w.how.e
+		if e == nil || e.newBufferedSpool == nil {
+			return nil, internalError("missing read spool")
+		}
+		return e.newBufferedSpool(ctx, []bool{false}, w.how.usage, e.sortBuffer, compareKey)
+	}
+	var total int64
+	put := func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
+		w.counts.rows++
+		total += row[position].GetInteger()
+		columns := slices.Clone(row)
+		for _, i := range w.copies {
+			columns = append(columns, row[i])
+		}
+		if in := w.list.inputs; in != nil {
+			// Every row is grouped by now.
+			w.length.beside = numbers + in.longest
+		}
+		keys, unknown := w.sortKeys(row)
+		if err := w.length.results(keys, columns, row, unknown); err != nil {
+			return err
+		}
+		return s.Put(ctx, []*s4qlpb.Value{integerValue(w.counts.rows)}, row)
+	}
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		for row, err := range readSpoolFrom(ctx, w.source, open, put) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			count := w.counts.rows
+			if w.list.bugs.windowCountGroupRows {
+				// The planted bug counts the rows of the groups.
+				count = total
+			}
+			row[position] = integerValue(count)
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}

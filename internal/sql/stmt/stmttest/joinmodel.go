@@ -74,6 +74,8 @@ type JoinModel struct {
 	// forced reports whether the outer table is scanned whole, whatever the rules choose, where an EXISTS
 	// that finds nothing counts at its place in the text.
 	forced bool
+	// path is the access that is forced, also for a correlated subquery, or nil.
+	path *Access
 	// none reports whether a condition between values leaves the outer access nothing to read.
 	none bool
 	// one reports whether the select reads one table, which is the outer one.
@@ -88,11 +90,21 @@ type JoinModel struct {
 	ranks bool
 	// reals is set where a value may be a real.
 	reals bool
+	// values are the texts of the scalar subqueries, by their number from 0.
+	values []*string
+	// soft is set to write the error of a correlated subquery in the select list as a value.
+	soft bool
 	// sets are the subqueries of IN, by their number from 0, or nil for one that is not of IN.
 	sets []*joinSet
 	// planned are the models of those subqueries, and refusals the refusals of them, in the order of the text.
 	planned  []setModel
 	refusals []string
+	// laterals are the correlated subqueries, by their number from 0, or nil for one that is not, and
+	// correlated is set where there is one.
+	laterals   []*joinLateral
+	correlated bool
+	// used reports for each subquery whether the select has it: that of a write has the conditions alone.
+	used []bool
 	// wide is set where one of them has several columns, which is the error in Failed.
 	wide bool
 	// likes is set where a table may have a column of REAL or BLOB, which only a LIKE and the select list
@@ -134,6 +146,9 @@ type joinCondition struct {
 	outcome string
 	// text of the condition for SQLite, which raises the errors of s4ql.
 	text string
+	// first is the text of the side of a comparison with a correlated subquery that is computed first; the
+	// subquery on the other side runs only where it is not NULL. "" for any other condition.
+	first string
 	// sides of an OR, each the conditions that AND joins.
 	sides [][]joinCondition
 	// settled is set once the outcome of a condition between values is known.
@@ -171,6 +186,11 @@ func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, qu
 // planJoin is [PlanJoin] for a statement whose tables can have columns of every type if likes, as one with
 // a LIKE can.
 func planJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery, likes bool) (*JoinModel, error) {
+	return planJoinBy(q, args, tables, forced, forced, query, likes)
+}
+
+// planJoinBy is [planJoin] with path as the access that the correlated subqueries of q are forced to.
+func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Access, query JoinQuery, likes bool) (*JoinModel, error) {
 	// The alias of a value ties every row, and no sort reads it.
 	ordered := *q
 	ordered.OrderBy = slices.DeleteFunc(slices.Clone(q.OrderBy), func(o stmt.OrderColumn) bool {
@@ -178,11 +198,11 @@ func planJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, qu
 			return false
 		}
 		r := q.Results[o.Result-1]
-		return r.Column.Raw == "" && !r.Value.Expression.Present()
+		return r.Column.Raw == "" && !r.Value.Expression.Present() && subqueryOf(r.Value) == 0
 	})
 	q = &ordered
 	m := newJoinModel(q, tables)
-	m.args, m.query, m.forced, m.likes = args, query, forced != nil && forced.Full, likes
+	m.args, m.query, m.forced, m.path, m.likes = args, query, forced != nil && forced.Full, path, likes
 	if q.Limited() {
 		n, ok := BoundValue(q.Limit, args).(int64)
 		if !ok {
@@ -193,7 +213,7 @@ func planJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, qu
 	if err := m.plans(); err != nil {
 		return nil, err
 	}
-	if m.wide || slices.Contains(m.refusals, refusedCorrelated) {
+	if m.wide || m.correlated && m.refusals != nil {
 		return m, nil
 	}
 	if err := m.holds(); err != nil {
@@ -286,7 +306,7 @@ func (m *JoinModel) holds() error {
 	}
 	term := func(t stmt.Term) error {
 		switch {
-		case t.Subquery > 0:
+		case t.Subquery > 0, t.Expression.Kind == stmt.ExprSubquery, m.lateralOf(t) != nil:
 			return nil
 		case t.Expression.Present():
 			return expression(t.Expression)
@@ -315,8 +335,8 @@ func (m *JoinModel) holds() error {
 	for _, o := range m.q.OrderBy {
 		failed = errors.Join(failed, expression(o.Expression))
 	}
-	for _, sub := range m.q.Subqueries {
-		if !sub.Set {
+	for i, sub := range m.q.Subqueries {
+		if !sub.Set && m.has(i) && m.lateralAt(i) == nil {
 			failed = errors.Join(failed, holdsSubquery(sub))
 		}
 	}
@@ -468,6 +488,12 @@ func (m *JoinModel) conditions() error {
 			names(c.Expression)
 			for _, t := range append([]stmt.Term{c.Tested, c.Value}, c.List...) {
 				names(t.Expression)
+				if l := m.lateralOf(t); l != nil {
+					for _, n := range l.names {
+						j.named[n.side], j.last = true, max(j.last, n.side)
+					}
+					continue
+				}
 				j.subquery = j.subquery || t.Subquery > 0
 			}
 			all = append(all, j)
@@ -554,7 +580,7 @@ func (m *JoinModel) lookupOf(inner int) error {
 		if c.match != loop.Left || c.match && c.join != inner || c.last != inner {
 			continue
 		}
-		if c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) {
+		if c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) || m.ofLateral(c.Condition) {
 			continue
 		}
 		side, position, err := m.resolve(c.Column)
@@ -662,17 +688,14 @@ func (m *JoinModel) repeats() error {
 	for i, e := range m.q.GroupBy {
 		term := located(m.q, e, ColumnsOf(m.tables)...)
 		if slices.ContainsFunc(terms, term.Equal) {
-			advice := "write it once, in one spelling throughout the statement"
-			if slices.ContainsFunc(m.q.GroupBy[:i], e.Equal) {
-				advice = "leave out the later one"
-			}
-			m.twice = fmt.Sprintf("column named twice in GROUP BY; %v (at offset %v)", advice, m.q.GroupOffsets[i])
+			m.twice = fmt.Sprintf("column named twice in GROUP BY; leave out the later one%v (at offset %v)", oneSpelling(term), m.q.GroupOffsets[i])
 			return nil
 		}
 		terms = append(terms, term)
 	}
 	if m.aggregated() {
-		// The statement pass says which terms repeat another there, unless GROUP BY names an alias.
+		// The statement pass says which terms repeat another there, unless GROUP BY names an alias or two
+		// terms write a column in two ways.
 		groups := map[int]bool{}
 		for _, o := range m.q.OrderBy {
 			if o.Group > 0 && groups[o.Group] {
@@ -809,6 +832,15 @@ func (m *JoinModel) compute() error {
 	})
 	m.sets = make([]*joinSet, len(m.q.Subqueries))
 	for i, sub := range m.q.Subqueries {
+		if !m.has(i) {
+			continue
+		}
+		if m.lateralAt(i) != nil {
+			if err := m.computeLateral(i, values); err != nil {
+				return err
+			}
+			continue
+		}
 		if sub.Set {
 			if err := m.set(i, later, values); err != nil || m.Failed != "" {
 				return err
@@ -874,6 +906,11 @@ func (m *JoinModel) compute() error {
 					}
 				}
 			}
+			for _, r := range m.q.Results {
+				if subqueryOf(r.Value) == i+1 {
+					m.Failed = fmt.Sprintf("%v (at offset %v)", JoinTwoRows, r.Value.Span.Start)
+				}
+			}
 			return nil
 		}
 	}
@@ -892,6 +929,7 @@ func (m *JoinModel) compute() error {
 			}
 		}
 	}
+	m.values = values
 	return all(func(c *joinCondition) error { return m.settle(c, values) })
 }
 
@@ -1106,7 +1144,9 @@ func (m *JoinModel) write(c *joinCondition) error {
 	case c.sides != nil:
 		return m.writeSides(c)
 	case c.Operator == stmt.OpExists:
-		c.text = *c.value
+		if c.text = *c.value; c.Not {
+			c.text = "not " + c.text
+		}
 		return nil
 	case c.Column.Raw != "":
 		side, position, err := m.resolve(c.Column)
@@ -1122,6 +1162,8 @@ func (m *JoinModel) write(c *joinCondition) error {
 	switch {
 	case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull:
 		c.text = left + " " + c.Operator.String()
+	case m.lateralOf(c.Value) != nil && isIn(c.Condition):
+		c.text = m.lateralIn(m.lateralOf(c.Value), left, c.Operator)
 	case c.value != nil && isIn(c.Condition):
 		c.text = left + " " + c.Operator.String() + " " + *c.value
 	case isIn(c.Condition), isLike(c.Operator):
@@ -1139,6 +1181,12 @@ func (m *JoinModel) write(c *joinCondition) error {
 	default:
 		c.text = left + " " + c.Operator.String() + " " + term(c.Value, c.value)
 	}
+	if m.ofLateral(c.Condition) && !isIn(c.Condition) && !isLike(c.Operator) && c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull {
+		if c.first = left; m.lateralOf(c.Tested) != nil && subqueryOf(c.Value) == 0 {
+			c.first = term(c.Value, c.value)
+		}
+		c.text = fmt.Sprintf("case when (%v) is null then null else %v end", c.first, c.text)
+	}
 	return nil
 }
 
@@ -1147,7 +1195,7 @@ func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 	columns := m.tables[0].Columns
 	var terms []stmt.Condition
 	for c := range m.each() {
-		if c.match || c.last > 0 || c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) || c.Value.Expression.PerRow() {
+		if c.match || c.last > 0 || c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) || c.Value.Expression.PerRow() || m.ofLateral(c.Condition) {
 			continue
 		}
 		_, position, err := m.resolve(c.Column)
@@ -1464,6 +1512,8 @@ func (m *JoinModel) list() (string, error) {
 				if err := named(r.Column); err != nil {
 					return "", err
 				}
+			case subqueryOf(r.Value) > 0:
+				out = append(out, fmt.Sprintf(`%v as "r%v"`, m.result(r), len(out)))
 			case r.Value.Expression.Present():
 				// Without an alias, SQLite names the column by the text, which can be over a limit on its length.
 				out = append(out, fmt.Sprintf(`%v as "r%v"`, m.expression(r.Value.Expression), len(out)))
@@ -1481,6 +1531,20 @@ func (m *JoinModel) list() (string, error) {
 		}
 	}
 	return strings.Join(out, ", "), nil
+}
+
+// result writes the value of the result column r, a computed one or a scalar subquery.
+func (m *JoinModel) result(r stmt.ResultColumn) string {
+	n := subqueryOf(r.Value)
+	if n == 0 {
+		return m.expression(r.Value.Expression)
+	}
+	// The value of one that is not correlated is a literal, and SQLite takes a number alone in ORDER BY for a position.
+	text := *m.values[n-1]
+	if m.soft {
+		text = strings.ReplaceAll(text, raises, "(")
+	}
+	return "coalesce(" + text + ", null)"
 }
 
 // sorts gives a bare column with a + before it, so that SQLite does not take the order of the
@@ -1540,7 +1604,9 @@ func (m *JoinModel) Query(drawn []bool) (string, []any, error) {
 			case ok:
 				by = append(by, m.sorts(side, position)+down[o.Descending])
 			case o.Result > 0:
-				by = append(by, m.expression(m.q.Results[o.Result-1].Value.Expression)+down[o.Descending])
+				hard := *m
+				hard.soft = false
+				by = append(by, hard.result(m.q.Results[o.Result-1])+down[o.Descending])
 			default:
 				by = append(by, m.expression(o.Expression)+down[o.Descending])
 			}
@@ -1642,11 +1708,12 @@ func (m *JoinModel) Outcome(drawn []bool) (JoinOutcome, error) {
 
 // The starts of the messages of [JoinModel.Refusal].
 const (
+	refusedUnordered  = "LIMIT without ORDER BY; "
+	refusedTie        = "LIMIT under an ORDER BY that can tie; "
 	refusedGroupLimit = "LIMIT without ORDER BY on every GROUP BY column"
 	refusedLimit      = "LIMIT on a join without ORDER BY on both primary keys; include "
 	refusedLimits     = "LIMIT on a join without ORDER BY on all primary keys; include "
 	refusedLookup     = "join without a lookup on "
-	refusedCorrelated = "correlated subquery in "
 	refusedLater      = "ON that names "
 	refusedLeftLater  = "ON of a left join that names "
 )
@@ -1667,9 +1734,9 @@ func (m *JoinModel) Refusal() string {
 	case !m.Keyed && m.aggregated():
 		return refusedGroupLimit
 	case !m.Keyed && m.one && m.q.OrderBy == nil:
-		return "LIMIT without ORDER BY; "
+		return refusedUnordered
 	case !m.Keyed && m.one:
-		return "LIMIT under an ORDER BY that can tie; "
+		return refusedTie
 	case !m.Keyed && len(m.tables) > 2:
 		return refusedLimits
 	case !m.Keyed:
@@ -1722,6 +1789,11 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 			return "", err
 		}
 	}
+	if m.correlated && m.one && m.Order == "sorted" && want.Err != "" {
+		if want, err = m.sortedBefore(drawn); err != nil {
+			return "", err
+		}
+	}
 	if got.First && len(want.Rows) > 0 {
 		want.Rows, want.Err = want.Rows[:1], ""
 	}
@@ -1746,6 +1818,9 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	if got.First {
 		count("first row of a join")
 		return "", nil
+	}
+	if m.correlated {
+		return "", m.lateralKinds(want, count)
 	}
 	if HasSet(m.q) {
 		return "", m.setKinds(want, count)
@@ -2062,6 +2137,9 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 			want["statement.spool_rows"] = ""
 		}
 		m.setEvent(want)
+		if err := m.lateralEvent(want); err != nil {
+			return "", err
+		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
 		if !sameWords(got.Event[k], want[k]) {

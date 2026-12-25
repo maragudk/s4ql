@@ -1483,6 +1483,23 @@ func TestProgram_Bind(t *testing.T) {
 	})
 }
 
+func TestBound_WithRandom(t *testing.T) {
+	t.Run("should take the random bytes of the copy alone from the function", func(t *testing.T) {
+		e, _, err := parse("hex(randomblob(2))")
+		is.NotError(t, err)
+		x, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		b, err := x.Bind(nil, maxLength, expr.Env{Random: func(p []byte) { p[0] = 1 }})
+		is.NotError(t, err)
+		v, err := b.WithRandom(func([]byte) {}).Eval(nil)
+		is.NotError(t, err)
+		is.Equal(t, expr.TextValue("0000"), v)
+		v, err = b.Eval(nil)
+		is.NotError(t, err)
+		is.Equal(t, expr.TextValue("0100"), v)
+	})
+}
+
 // fixed blob of n bytes, as [fixedrandom.Fill] gives them, and the oracle's randomblob(n).
 func fixed(n int) expr.Value {
 	b := make([]byte, n)

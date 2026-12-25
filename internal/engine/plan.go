@@ -213,8 +213,8 @@ type Query struct {
 	// [Query.resolved] resolves before the query is built, or nil.
 	aliased *stmt.Select
 
-	// Body is what the scan of the query reads in place of a table, or nil. The query of a body, and a
-	// query with one, has the Select that it is planned from.
+	// Body is what the scan of the query reads in place of a table, or nil. The query of a body, a
+	// query with one, and a subquery have the Select that they are planned from.
 	Body   *Body
 	Select *stmt.Select
 	// Unread holds the numbers of the parameters of the common table expressions that nothing reads,
@@ -312,11 +312,16 @@ type AggregateTerm struct {
 	Aggregate stmt.Aggregate
 	Argument  stmt.Expression
 	Span      stmt.Span
+	// Windowed is set for the place of count(*) over (), which counts the groups.
+	Windowed bool
 }
 
 // String of the aggregate term as [Format] prints it: count(*), count(x), count(distinct x), min(x), max(x), sum(x), or avg(x).
 func (a AggregateTerm) String() string {
-	if a.Aggregate == stmt.AggCountStar {
+	switch {
+	case a.Windowed:
+		return stmt.WindowCount.String()
+	case a.Aggregate == stmt.AggCountStar:
 		return "count(*)"
 	}
 	return a.Aggregate.Call(formatArithmetic(a.Argument))
@@ -362,6 +367,8 @@ type Condition struct {
 	// [stmt.Condition.Grouped] says, or of an ON after a WHERE or another ON, where SQLite ends the walk over the
 	// names at the operator that joins them if a name before it is missing.
 	Grouped bool
+	// Not reports whether the condition is NOT EXISTS, for [stmt.OpExists] alone.
+	Not bool
 }
 
 // leaves of the conditions, in the order of the text: each condition that is not [stmt.OpOr], and in
@@ -470,6 +477,9 @@ type Null struct{}
 // which counts from 1.
 type Parameter struct {
 	Number int
+	// column names, in a message, the column of the statement whose value the parameter of a [lateral]
+	// is, or is empty.
+	column string
 }
 
 // Arithmetic is the value of an arithmetic expression of the statement pass: an operator with its
@@ -484,7 +494,7 @@ type Arithmetic struct {
 
 // Subquery is the value of the scalar subquery of the number Number, which counts from 1, in the
 // Subqueries of the statement, whose opening parenthesis is at Offset in the text. [Format] does not
-// print the offset.
+// print the offset. It is the value of a condition, of an assignment, or of a result column.
 type Subquery struct {
 	Number int
 	Offset int
@@ -644,6 +654,9 @@ func rootOf(s *stmt.Select) Node {
 	if s.HasAggregate() || s.GroupBy != nil || s.Having != nil {
 		terms := collectAggregates(s.Results, s.Having, s.OrderBy)
 		extremum := aggregateTermIndex(terms, aggregateTermOf(s.GroupExtremum)) + 1
+		if i := slices.IndexFunc(s.Results, isWindow); i >= 0 {
+			terms = append(terms, AggregateTerm{Aggregate: stmt.AggCountStar, Span: s.Results[i].Value.Span, Windowed: true})
+		}
 		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
@@ -660,6 +673,19 @@ func rootOf(s *stmt.Select) Node {
 		return &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 	}
 	return &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
+}
+
+// isWindow reports whether the result column c is a window function.
+func isWindow(c stmt.ResultColumn) bool {
+	return c.Value.Expression.Kind == stmt.ExprWindow
+}
+
+// windowed reports whether the select list of p has a window function.
+func (p *Project) windowed() bool {
+	return slices.ContainsFunc(p.Results, func(c ResultColumn) bool {
+		a, ok := c.Value.(*Arithmetic)
+		return ok && a.Expression.Kind == stmt.ExprWindow
+	})
 }
 
 // aggregate of the query, or nil for a plain select, and the number
@@ -741,7 +767,7 @@ func aggregateTermIndex(terms []AggregateTerm, t AggregateTerm) int {
 
 // sameAggregateTerm reports whether a and b compute the same aggregate.
 func sameAggregateTerm(a, b AggregateTerm) bool {
-	if a.Aggregate != b.Aggregate {
+	if a.Aggregate != b.Aggregate || a.Windowed != b.Windowed {
 		return false
 	}
 	if a.Aggregate == stmt.AggCountStar {
@@ -759,7 +785,7 @@ func subqueriesOf(ss []stmt.Select) []*Query {
 			panic("engine: a subquery with subqueries")
 		}
 		q := queryOf(&ss[i])
-		q.Set = ss[i].Set
+		q.Set, q.Select = ss[i].Set, &ss[i]
 		qs = append(qs, q)
 	}
 	return qs
@@ -800,7 +826,7 @@ func rowsOf(table stmt.Name, where []stmt.Condition) Node {
 func conditionsOf(where []stmt.Condition) []Condition {
 	var conditions []Condition
 	for _, c := range where {
-		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst, Grouped: c.Grouped}
+		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst, Grouped: c.Grouped, Not: c.Not}
 		switch {
 		case !c.TestsValue():
 		case c.Tested.Expression.Random():
@@ -846,6 +872,9 @@ func assignmentsOf(set []stmt.Assignment) []Assignment {
 func term(t stmt.Term) Expr {
 	if t.Expression.Kind == stmt.ExprExists {
 		return &Exists{Number: t.Expression.Subquery, Offset: t.Expression.Span.Start}
+	}
+	if t.Expression.Kind == stmt.ExprSubquery {
+		return &Subquery{Number: t.Expression.Subquery, Offset: t.Expression.Span.Start}
 	}
 	if t.Expression.Present() {
 		return &Arithmetic{Expression: t.Expression}
@@ -1157,7 +1186,7 @@ func formatConditions(conditions []Condition) string {
 		}
 		switch c.Operator {
 		case stmt.OpExists:
-			b.WriteString(formatExpr(c.Value))
+			b.WriteString(ifClause(c.Not, "not ") + formatExpr(c.Value))
 			continue
 		case stmt.OpOr:
 			sides := make([]string, len(c.Sides))
@@ -1348,6 +1377,24 @@ func formatArithmetic(e stmt.Expression) string {
 			return fmt.Sprint(e.Name.Raw, "(distinct ", strings.Join(args, ", "), ")")
 		}
 		return fmt.Sprint(e.Name.Raw, "(", formatArithmetic(e.Operands[0]), ")")
+	case stmt.ExprWindow:
+		if e.Window.Function == stmt.WindowCount {
+			return e.Window.Function.String()
+		}
+		over := "order by "
+		if by := e.PartitionBy(); len(by) > 0 {
+			over = "partition by " + list(by, ", ") + " " + over
+		}
+		for i, o := range e.OrderBy() {
+			if i > 0 {
+				over += ", "
+			}
+			over += formatArithmetic(o)
+			if e.Window.Descending[i] {
+				over += " desc"
+			}
+		}
+		return fmt.Sprint(e.Window.Function, "() over (", over, ")")
 	case stmt.ExprCompare:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprIsNull:

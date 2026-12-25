@@ -55,8 +55,10 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [date-functions.md](todo/date-functions.md): the piece of work date functions, `strftime`, `current_timestamp`, `date()`, and the others of the current time, read from the host's clock once for each statement.
 - [randomness.md](todo/randomness.md): the piece of work randomness, `randomblob` with the host's random bytes, computed anew for each row and each call.
 - [in-list.md](todo/in-list.md): the piece of work IN of a list, `x in (a, b, ...)` and `x not in (...)` in a `where` and as a value, and then IN of a subquery, `x in (select ...)`, as a condition.
-- [aggregates.md](todo/aggregates.md): the piece of work aggregates, `count`, `min`, `max`, `sum`, and `avg`, and then `group by` with `having`.
+- [subqueries.md](todo/subqueries.md): the piece of work correlated subqueries, subqueries that name columns of the statement around them, in `where`, `on`, the select list, and `set`.
+- [aggregates.md](todo/aggregates.md): the piece of work aggregates, `count`, `min`, `max`, `sum`, and `avg`, then `group by` with `having`, and the window functions `count(*) over ()` and `row_number()`.
 - [joins.md](todo/joins.md) covers inner and left joins of two to eight tables, the order of the loops, and the index required for the inner lookup.
+- [names.md](todo/names.md): what a name stands for: one column with its table and without, a whole `real` in `returning`, and the refusals of names, subqueries, and parentheses with their rewrites.
 - [agent-skill.md](todo/agent-skill.md): an agent skill for s4ql's dialect, the forms it supports and the rewrites of those it refuses, agreed and not built.
 - [or.md](todo/or.md): the piece of work `or`, `or` and parentheses around conditions in `where`, `on`, and `having`, a filter that serves no access.
 - [distinct.md](todo/distinct.md): the piece of work `select distinct`, its refusals with their rewrites, its known differences from SQLite, and `count(distinct x)`.

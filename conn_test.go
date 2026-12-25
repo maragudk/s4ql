@@ -5308,7 +5308,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
 			{"select total(n) from items", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select distinct n from items order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(k) (at offset 38)"},
-			{"delete from items returning (select k from items)", "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 28)"},
+			{"delete from items returning (select k from items)", "subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row (at offset 28)"},
 		} {
 			_, err := db.QueryContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)
@@ -5421,7 +5421,7 @@ func TestSelectList(t *testing.T) {
 			{"select 1 limit ?", "LIMIT without FROM (at offset 9)"},
 			{"select count(*)", "aggregate without FROM (at offset 15)"},
 			{"select 1 n", "alias without AS (at offset 9)"},
-			{"select (1 = 1)", "parentheses (at offset 7)"},
+			{"select (1 = 1)", "parentheses; leave them out, which gives the same value (at offset 7)"},
 			{"select exists (select 1)", "SELECT without FROM (at offset 23)"},
 			{"select * from items where k = (select k)", "SELECT without FROM (at offset 39)"},
 		} {
@@ -5539,7 +5539,7 @@ func TestSelectList(t *testing.T) {
 		}{
 			{"select not exists (select * from items)", nil, "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1 (at offset 7)"},
 			{"select n = 1 and s = 'a' from items", nil, "AND as a value (at offset 7)"},
-			{"select k in (select k from items) from items", nil, "IN of a subquery as a value; run the subquery as a statement of its own first, and write its values in the list (at offset 7)"},
+			{"select k in (select k from items) from items", nil, "IN of a subquery as a value; run the subquery as a statement of its own first, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset 7)"},
 			{"select n = 'a' from items", nil, "an integer compared with text (at offset 7)"},
 			{"select ? = n from items", []any{"a"}, "text compared with an integer (at offset 7)"},
 			{"select exists (select * from items where n = s)", nil, "the column items.s of type TEXT compared with the column items.n of type INT"},
@@ -5948,7 +5948,6 @@ func TestIn(t *testing.T) {
 
 		for _, c := range []struct{ src, want string }{
 			{"select id from users where id in ()", "empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1 (at offset 34)"},
-			{"select id from users u where id in (select id from users where name = u.name)", "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list (at offset 70)"},
 			{"select id from users where id in users", "IN of a table; write IN (SELECT ... FROM ...) with the column of the table (at offset 27)"},
 			{"select id from users where (id, name) in ((1, 'ada'))", "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 27)"},
 			{"select id from users where id in (1) = 1", "IN as an operand (at offset 27)"},
@@ -6070,6 +6069,13 @@ func TestCountStar(t *testing.T) {
 		}
 	})
 
+	t.Run("should count and number the rows beside a page of them", func(t *testing.T) {
+		db := newWorld(t).serve(t, "a")
+		exec(t, db, setUp...)
+		is.Equal(t, "id INT, total , n : 1 4 2; 2 4 1", rowsText(t, db,
+			"select id, count(*) over () as total, row_number() over (partition by grp order by id desc) as n from users order by id limit ?", 2))
+	})
+
 	t.Run("should count in write and read-only transactions, after rollback, after restart on cache, and after replay into empty cache", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
@@ -6151,7 +6157,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(id, grp) from users", "wrong number of arguments (at offset 15)"},
 			{"select sum(distinct id) from users", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application (at offset 11)"},
 			{"select count(*) filter (where id > 0) from users", "FILTER clause (at offset 16)"},
-			{"select count(*) over () from users", "OVER clause (at offset 16)"},
+			{"select count(*) over (partition by grp) from users", "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY (at offset 7)"},
 			{"select total(id) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select group_concat(name) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select string_agg(name, ',') from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},

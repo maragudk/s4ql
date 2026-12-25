@@ -79,7 +79,7 @@ The set starts as a map in Go. The value that passes the limit opens the tempora
 
 ## Temporary space per statement
 
-`Options.SpoolLimit` defaults to 1 GiB. Each application statement gets one `SpoolUsage`. The engine passes it to `DB.NewReadSpool` and carries it in the context of scans and writes, including subqueries. The cache connection and the spool connections share one [`sqlite.TempBudget`](../sqlite/README.md#temporary-files-of-a-statement). Concurrent statements have separate budgets.
+`Options.SpoolLimit` defaults to 1 GiB. Each application statement gets one `SpoolUsage`. The engine passes it to `DB.NewReadSpool` and carries it in the context of scans and writes, including subqueries. `SpoolUsage.Repeated` gives a usage for a part of the statement that runs again and again, such as a correlated subquery: its spools share the budget, a spool that closes gives its bytes back, and `EndRun` after each run makes the statement's usage count the run that retained the most. The cache connection and the spool connections share one [`sqlite.TempBudget`](../sqlite/README.md#temporary-files-of-a-statement). Concurrent statements have separate budgets.
 
 The budget counts the logical bytes of read and RETURNING spools together with the current sizes of SQLite's sorter files and transient tables and indexes. For example, a scan can still hold its sort files while a spool takes the first groups from that scan. A file keeps its budget when the scan yields. Truncating or closing the file frees the corresponding bytes. `SpoolUsage.SortBytes` reports the peak combined size of those files alone.
 

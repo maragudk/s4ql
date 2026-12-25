@@ -61,7 +61,7 @@ func TestArithmeticRefusals(t *testing.T) {
 		{"select * from t where k + 0 = 1 limit ?", []any{"x"}, false, []string{"s4ql: not supported: argument 1, which is text, for LIMIT, which takes an integer from 0",
 			"s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 38)"}},
 		{"select * from t where k = (select k from u where k + 1 = 2 order by r limit 1)", nil, false, []string{"s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of u to the ORDER BY, such as its primary key k (at offset 76)"}},
-		{"select * from t where k = (select k from u where x + 1 = 2)", nil, false, []string{"s4ql: not supported: correlated subquery (at offset 49)"}},
+		{"select * from t where k = (select k from u where x + 1 = 2)", nil, false, nil},
 		{"select * from t where k = -s", nil, false, []string{"s4ql: not supported: column of type TEXT in arithmetic (at offset 27)"}},
 		{"select * from t where r = s + 1", nil, false, []string{"s4ql: not supported: column of type TEXT in arithmetic (at offset 26)"}},
 		{"select * from t where -b < 1", nil, false, []string{"s4ql: not supported: column of type BLOB in arithmetic (at offset 23)"}},
@@ -216,7 +216,7 @@ func TestLimitRefusal(t *testing.T) {
 	}
 }
 
-func TestCorrelatedRefusal(t *testing.T) {
+func TestCorrelatedRefusals(t *testing.T) {
 	tests := []struct {
 		name string
 		src  string
@@ -225,14 +225,17 @@ func TestCorrelatedRefusal(t *testing.T) {
 		{name: "should skip OpExists on missing table", src: "select * from t where exists (select k from missing)", want: ""},
 		{name: "should skip scalar subquery on missing table", src: "select * from t where k = (select k from missing)", want: ""},
 		{name: "should ignore an inner alias in an aggregate order expression", src: "select k from t where k = (select max(k) as n from u group by i order by sum(N), i limit 1)", want: ""},
-		{name: "should report correlated scalar subquery", src: "select * from t where k = (select k from u where x = 1)", want: "s4ql: not supported: correlated subquery (at offset 49)"},
+		{name: "should not report a column of the statement", src: "select * from t where k = (select k from u where x = 1)", want: ""},
+		{name: "should report an alias of the statement", src: "select x as z from t where k = (select k from u where z = 1)", want: "s4ql: not supported: alias of the select list in a subquery; write the column or the expression that it names in its place (at offset 54)"},
+		{name: "should report a column of the statement in ORDER BY", src: "select * from t where k = (select k from u order by x limit 1)", want: "s4ql: not supported: column outside a subquery in its ORDER BY; leave it out, as it orders nothing (at offset 52)"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err, test.src)
 			sel := s.(*stmt.Select)
-			is.Equal(t, test.want, stmttest.CorrelatedRefusal(sel.Where, sel.Subqueries, arithmeticColumnsOf), test.src)
+			_, columns := arithmeticColumnsOf(sel.Table.Value)
+			is.Equal(t, test.want, strings.Join(stmttest.CorrelatedRefusals(sel, columns, arithmeticColumnsOf), "\n"), test.src)
 		})
 	}
 }

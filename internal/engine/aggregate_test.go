@@ -428,8 +428,7 @@ func TestEngine_countStar(t *testing.T) {
 			{"select min(a order by k) from t", "ORDER BY clause"},
 			{"select count(*) filter (where a > 0) from t", "FILTER clause"},
 			{"select min(a) filter (where a > 0) from t", "FILTER clause"},
-			{"select count(*) over () from t", "OVER clause"},
-			{"select max(a) over () from t", "OVER clause"},
+			{"select max(a) over () from t", "aggregate over a window"},
 			{"select total(a) from t", "aggregate other than count, min, max, sum, or avg"},
 			{"select group_concat(s) from t", "aggregate other than count, min, max, sum, or avg"},
 			{"select string_agg(s, ',') from t", "aggregate other than count, min, max, sum, or avg"},
@@ -1830,7 +1829,6 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 			"select k from t where i = (select max(a) from u where count(*) > 0) and k = (select max(a) from u where min(a) > 0)",
 			"update t set i = 2 where k = (select max(a) from u where count(*) > 0) and i = (select * from u)",
 			"delete from t where i = (select * from u) and k = (select max(a) from u where count(*) > 0)",
-			"select k from t where i = (select max(a) from u where i > 0)",
 			"select k as m from t where i = (select max(m) from u)",
 			"select k from t where i = (select max(a) as m from u where m = 1)",
 			"select k from t where s = (select min(a) from e)",
@@ -1849,55 +1847,55 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 		is.Equal(t, "not supported", got.err)
 		is.Equal(t, fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %d)", strings.Index(src, "m = 0")), got.message)
 	})
-	t.Run("should refuse correlated aggregate subqueries before aggregate misuse and keep independent errors", func(t *testing.T) {
+	t.Run("should refuse an aggregate of outer columns alone before aggregate misuse and keep independent errors", func(t *testing.T) {
 		d := newDuo(t, 0, setup...)
-		// Correlated name in an aggregate subquery's select list can change SQLite's aggregate
-		// scope, so s4ql refuses instead of returning any SQLite aggregate misuse error or a later
-		// error that depends on that scope.
+		// SQLite takes the aggregate for one of the statement around the subquery, and an aggregate in the WHERE
+		// of the subquery with it.
+		const aggregate = "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application"
 		for _, tc := range []struct {
 			src, what, at string
 		}{
-			{"select i from t where i < (select max(i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
-			{"select count(*) from t where i < (select max(i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
-			{"update t set i = 1 where i < (select max(i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
-			{"delete from t where i < (select max(i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
-			{"select i from t where i < (select count(i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
-			{"select i from t where i < (select max(i) from u where min(a) > 0)", "correlated subquery", "i) from u"},
-			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0)", "correlated subquery", "i) from u"},
-			{"delete from t where i < (select max(i) from u where min(a) > 0)", "correlated subquery", "i) from u"},
-			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0) returning nope", "correlated subquery", "i) from u"},
-			{"delete from t where i < (select max(i) from u where min(a) > 0) returning nope", "correlated subquery", "i) from u"},
-			{"update t set i = 1 where i < (select max(i) from u) returning nope", "correlated subquery", "i) from u"},
-			{"delete from t where i < (select max(i) from u) returning nope", "correlated subquery", "i) from u"},
-			{"select i from t where i < (select max(i) from u where min(a + max(a)) > 0)", "correlated subquery", "i) from u"},
-			{"select i from t where i < (select max(i) as m from u where min(nope + m) is not null)", "correlated subquery", "i) as m"},
-			{"select i from t where i < (select max(i) from u where min(a) > 0 and nope = 1)", "correlated subquery", "i) from u"},
-			{"select i from t where i < (select max(i) from u where nope is null and min(a) is not null)", "correlated subquery", "i) from u"},
-			{"select i from t where i < (select max(i) from u where min(a) > 0) and nope = 1", "correlated subquery", "i) from u"},
-			{"select i from t where i < (select max(i) from u where min(a) > 0) order by nope", "correlated subquery", "i) from u"},
-			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0) and i < (select a from absent)", "correlated subquery", "i) from u"},
-			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0) and i < (select * from u)", "correlated subquery", "i) from u"},
-			{"update t set i = 1 where i < (select max(a) from u where i = 1 and min(a) > 0)", "correlated subquery", "i = 1 and"},
-			{"update t set i = 1 where i < (select max(a) from u where min(i) > 0) returning nope", "correlated subquery", "i) > 0"},
-			{"update t set i = 1 where i < (select max(a) as m from u where m is not null) returning nope", "alias in WHERE", "m is not null"},
-			{"delete from t where i < (select max(a) as m from u where m is not null) returning nope", "alias in WHERE", "m is not null"},
+			{"select i from t where i < (select max(i) as m from u where min(m) is not null)", aggregate, "i) as m from"},
+			{"select count(*) from t where i < (select max(i) as m from u where min(m) is not null)", aggregate, "i) as m from"},
+			{"update t set i = 1 where i < (select max(i) as m from u where min(m) is not null)", aggregate, "i) as m from"},
+			{"delete from t where i < (select max(i) as m from u where min(m) is not null)", aggregate, "i) as m from"},
+			{"select i from t where i < (select count(i) as m from u where min(m) is not null)", aggregate, "i) as m from"},
+			{"select i from t where i < (select max(i) from u where min(a) > 0)", aggregate, "i) from u wh"},
+			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0)", aggregate, "i) from u wh"},
+			{"delete from t where i < (select max(i) from u where min(a) > 0)", aggregate, "i) from u wh"},
+			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0) returning nope", aggregate, "i) from u wh"},
+			{"delete from t where i < (select max(i) from u where min(a) > 0) returning nope", aggregate, "i) from u wh"},
+			{"update t set i = 1 where i < (select max(i) from u) returning nope", aggregate, "i) from u) r"},
+			{"delete from t where i < (select max(i) from u) returning nope", aggregate, "i) from u) r"},
+			{"select i from t where i < (select max(i) from u where min(a + max(a)) > 0)", aggregate, "i) from u wh"},
+			{"select i from t where i < (select max(i) as m from u where min(nope + m) is not null)", aggregate, "i) as m from"},
+			{"select i from t where i < (select max(i) from u where min(a) > 0 and nope = 1)", aggregate, "i) from u wh"},
+			{"select i from t where i < (select max(i) from u where nope is null and min(a) is not null)", aggregate, "i) from u wh"},
+			{"select i from t where i < (select max(i) from u where min(a) > 0) and nope = 1", aggregate, "i) from u wh"},
+			{"select i from t where i < (select max(i) from u where min(a) > 0) order by nope", aggregate, "i) from u wh"},
+			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0) and i < (select a from absent)", aggregate, "i) from u wh"},
+			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0) and i < (select * from u)", aggregate, "i) from u wh"},
+			{"update t set i = 1 where i < (select max(a) as m from u where m is not null) returning nope", "alias in WHERE", "m is not nul"},
+			{"delete from t where i < (select max(a) as m from u where m is not null) returning nope", "alias in WHERE", "m is not nul"},
 			{"update t set i = 1 where i < (select max(a) as m from u where m is not null) and i < (select * from u) returning nope", "competing subquery errors in WHERE", "(select * from u)"},
-			{"update t set i = 1 where i < (select * from u) and i < (select max(a) as m from u where m is not null)", "competing subquery errors in WHERE", "(select max(a)"},
-			{"update t set i = 1 where i < (select * from u) and i < (select max(a) from u where i = 1 and min(a) > 0)", "competing subquery errors in WHERE", "(select max(a)"},
-			{"select i from t where i < (select max(a + i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
-			{"update t set i = 1 where i < (select max(a + i) from u) returning nope", "correlated subquery", "i) from u"},
-			{"select i from t where i < (select max(i) from u where lower(nope) || hex(min(a)) = 'x')", "correlated subquery", "i) from u"},
-			{"select max(i) as z from t where i < (select max(z) as m from u where min(m) is not null)", "correlated subquery", "z) as m"},
-			{"select i as z from t where z = 1 and i < (select max(i) as m from u where min(m) is not null)", "alias in WHERE", "z = 1"},
+			{"update t set i = 1 where i < (select * from u) and i < (select max(a) as m from u where m is not null)", "competing subquery errors in WHERE", "(select max("},
+			{"update t set i = 1 where i < (select * from u) and i < (select max(a) from u where i = 1 and min(a) > 0)", "competing subquery errors in WHERE", "(select max("},
+			{"select i from t where i < (select max(i) from u where lower(nope) || hex(min(a)) = 'x')", aggregate, "i) from u wh"},
+			{"select max(i) as z from t where i < (select max(z) as m from u where min(m) is not null)", aggregate, "z) as m from"},
+			{"select i as z from t where z = 1 and i < (select max(i) as m from u where min(m) is not null)", aggregate, "i) as m from"},
+			{"update t set i = 1 where i < (select max(i) from u) and i < (select * from u) returning nope", aggregate, "i) from u) a"},
 		} {
 			got := d.run(tc.src).got
 			is.Equal(t, "not supported", got.err, tc.src)
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: %s (at offset %d)", tc.what, strings.Index(tc.src, tc.at)), got.message, tc.src)
 		}
-		// Errors independent of SQLite's aggregate scope keep their place before the refusal.
 		for _, tc := range []struct {
 			src, want string
 		}{
+			{"update t set i = 1 where i < (select max(a) from u where i = 1 and min(a) > 0)", "1/1: misuse of aggregate: min()"},
+			{"update t set i = 1 where i < (select max(a) from u where min(i) > 0) returning nope", "1/1: misuse of aggregate: min()"},
+			{"select i from t where i < (select max(a + i) as m from u where min(m) is not null)", "1/1: misuse of aliased aggregate m"},
+			{"update t set i = 1 where i < (select max(a + i) from u) returning nope", "1/1: no such column: nope"},
 			{"select i from t where i < (select max(i) as m from u where nope = 1 and min(m) is not null)", "1/1: no such column: nope"},
 			{"select i from t where i < (select max(i) from u where nope = 1)", "1/1: no such column: nope"},
 			{"select i from t where i < (select max(i) from u where nope is null and min(a) > 0)", "1/1: no such column: nope"},
@@ -1906,7 +1904,6 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 			{"select i from t where nope = 1 and i < (select max(i) as m from u where min(m) is not null)", "1/1: no such column: nope"},
 			{"select i from t where i < (select max(i) from u where min(a) > 0) and i < (select a from absent)", "1/1: no such table: absent"},
 			{"update t set i = 1 where i < (select max(i) from u) and i < (select a from absent)", "1/1: no such table: absent"},
-			{"update t set i = 1 where i < (select max(i) from u) and i < (select * from u) returning nope", "1/1: sub-select returns 2 columns - expected 1"},
 			{"update t set i = 1 where i < (select max(a) from u where i = 1) returning nope", "1/1: no such column: nope"},
 			{"update t set i = 1 where i < (select i from u) returning nope", "1/1: no such column: nope"},
 		} {
@@ -2004,6 +2001,7 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 		checked := 0
 		refused := 0
 		matched := 0
+		ran := 0
 		for _, o := range outers {
 			for _, s := range selects {
 				if s.needZ && !o.z {
@@ -2014,6 +2012,10 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 						continue
 					}
 					sub := "(select " + s.expr + " from u" + w.clause + ")"
+					if s.expr == "i" || s.expr == "z" {
+						// It has a row for each of u, which is an error of s4ql alone without LIMIT.
+						sub = strings.TrimSuffix(sub, ")") + " limit 1)"
+					}
 					// Test every outer statement with the bare subquery, and also test outer wraps
 					// on a representative subset of outer shapes.
 					wraps := outerWraps[:1]
@@ -2029,9 +2031,20 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 						src := o.head + wr.pre + sub + wr.post + o.tail
 						got := d.run(src).got
 						checked++
-						if got.err == "not supported" {
+						switch got.err {
+						case "not supported":
 							refused++
-						} else {
+						case "":
+							// A correlated subquery runs. The table has its rows again for the next statement.
+							if !strings.HasPrefix(o.head, "select") {
+								d.same()
+								d.run("delete from t").ok()
+								for _, insert := range setup[3:7] {
+									d.run(insert).ok()
+								}
+							}
+							ran++
+						default:
 							is.True(t, strings.HasPrefix(got.err, "1/1:"), src+" -> "+got.err+" "+got.message)
 							matched++
 						}
@@ -2040,7 +2053,7 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 			}
 		}
 		is.True(t, checked > 1000, fmt.Sprintf("checked %d statements", checked))
-		is.True(t, refused > 0 && matched > 0, fmt.Sprintf("refused=%d matched=%d", refused, matched))
+		is.True(t, refused > 0 && matched > 0 && ran > 0, fmt.Sprintf("refused=%d matched=%d ran=%d", refused, matched, ran))
 	})
 	t.Run("should check aggregate misuse before binding parameters", func(t *testing.T) {
 		d := newDuo(t, 1000, setup...)
@@ -2576,10 +2589,9 @@ func TestEngine_groupByRefusals(t *testing.T) {
 		{"select g as c from t where c=1 group by g having min(c) is null", "alias in WHERE", "c=1"},
 		{"select g as c from t group by g having min(c) is null", "alias in HAVING", "c)"},
 		{"select 1 as n from t group by n", "value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "n"},
-		{"select k from t where k=(select 1 as n from u group by n) and g=0", "value in GROUP BY; read the value in a statement of its own, and bind it", "n)"},
-		{"delete from t where k=(select k as a from u group by k having sum(a)>0) returning bad", "correlated subquery", "k as a"},
-		{"delete from t where k=(select count(k)+sum(j) from u group by j) returning bad", "correlated subquery", "k)+"},
-		{"select k from t where k=(select count(*) from u group by g order by g)", "correlated subquery", "g order"},
+		{"select k from t where k=(select 1 as n from u group by n) and g=0", "value in GROUP BY; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "n)"},
+		{"delete from t where k=(select count(k)+sum(j) from u group by j) returning bad", "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application", "k)+"},
+		{"select k from t where k=(select count(*) from u group by g order by g)", "column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", "g order"},
 	} {
 		got := d.i.query(tc.src)
 		is.Equal(t, "not supported", got.err, tc.src)

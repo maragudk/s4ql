@@ -800,6 +800,8 @@ func TermText(t stmt.Term, subs []stmt.Select, args []any) (string, []any) {
 	case t.Expression.Kind == stmt.ExprExists:
 		text, bound := subqueryText(subs[t.Expression.Subquery-1], args)
 		return "exists " + text, bound
+	case t.Expression.Kind == stmt.ExprSubquery:
+		return subqueryText(subs[t.Expression.Subquery-1], args)
 	case t.Expression.Present():
 		return ExpressionText(t.Expression, args)
 	case t.Subquery > 0:
@@ -852,6 +854,29 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 		}
 		text, bound := ExpressionText(e.Operands[0], args)
 		return e.Aggregate.Call(text), bound
+	case stmt.ExprWindow:
+		if e.Window.Function == stmt.WindowCount {
+			return e.Window.Function.String(), nil
+		}
+		var partitions, orders []string
+		var bound []any
+		for i, o := range e.Operands {
+			term, termArgs := ExpressionText(o, args)
+			bound = append(bound, termArgs...)
+			if i < e.Window.Partitions {
+				partitions = append(partitions, term)
+				continue
+			}
+			if e.Window.Descending[i-e.Window.Partitions] {
+				term += " desc"
+			}
+			orders = append(orders, term)
+		}
+		text := "order by " + strings.Join(orders, ", ")
+		if partitions != nil {
+			text = "partition by " + strings.Join(partitions, ", ") + " " + text
+		}
+		return "row_number() over (" + text + ")", bound
 	case stmt.ExprValue:
 		return "?", []any{BoundValue(stmt.Term{Value: e.Value}, args)}
 	case stmt.ExprParameter:
@@ -2080,8 +2105,28 @@ func ExistsRule(tables map[string][]TableColumn, indexes map[string]bool, s stmt
 	return ""
 }
 
+// oneSpelling is what the refusal of a repeated term of GROUP BY adds where SQLite tells two spellings of
+// one of its literals apart, such as 1.0 and 1.00, and 0 and -0, or "".
+func oneSpelling(term stmt.Expression) string {
+	const why = ", and write its literals everywhere as the first one does"
+	switch v := term.Value.(type) {
+	case stmt.Real, stmt.Blob:
+		return why
+	case stmt.Integer:
+		if v == 0 || v != stmt.Integer(int32(v)) || v == math.MinInt32 {
+			return why
+		}
+	}
+	for _, o := range term.Operands {
+		if oneSpelling(o) != "" {
+			return why
+		}
+	}
+	return ""
+}
+
 // TwiceRule of the select q, which SQLite prepares, of one table of the columns: s4ql's "not supported"
-// for a column of ORDER BY, or a term of GROUP BY, that an earlier one of the clause is too, where one is
+// for a term of ORDER BY or of GROUP BY that an earlier one of the clause is too, where one is
 // written with its table and one is not, or only the table tells what one stands for; or "". The statement
 // pass refuses the other repetitions.
 func TwiceRule(columns []TableColumn, q *stmt.Select) string {
@@ -2114,12 +2159,20 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 	for i, e := range named.GroupBy {
 		term := bare(e)
 		if slices.ContainsFunc(terms, term.Equal) {
-			if !slices.ContainsFunc(named.GroupBy[:i], e.Equal) {
-				return fmt.Sprintf(twice, "GROUP BY; write it once, in one spelling throughout the statement", q.GroupOffsets[i])
-			}
-			return fmt.Sprintf(twice, "GROUP BY; leave out the later one", q.GroupOffsets[i])
+			return fmt.Sprintf(twice, "GROUP BY; leave out the later one"+oneSpelling(term), q.GroupOffsets[i])
 		}
 		terms = append(terms, term)
+	}
+	groups := map[int]bool{}
+	for _, o := range named.OrderBy {
+		at := o.Name.Offset
+		if o.Expression.Present() {
+			at = o.Expression.Span.Start
+		}
+		if o.Group > 0 && groups[o.Group] {
+			return fmt.Sprintf(twice, "ORDER BY; leave out the later one", at)
+		}
+		groups[o.Group] = true
 	}
 	return ""
 }

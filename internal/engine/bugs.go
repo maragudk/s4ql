@@ -546,6 +546,32 @@ type bugs struct {
 	distinctNulls bool
 	// distinctTiesForward orders the rows of a DISTINCT that tie forward whatever the draw.
 	distinctTiesForward bool
+	// windowCountAfterLimit has count(*) over () count the rows that the LIMIT leaves.
+	windowCountAfterLimit bool
+	// windowCountUnfiltered has count(*) over () count the rows of the table before the WHERE.
+	windowCountUnfiltered bool
+	// windowCountRunning has count(*) over () count the rows up to each row.
+	windowCountRunning bool
+	// windowCountGroupRows has count(*) over () count the rows of the groups, and not the groups.
+	windowCountGroupRows bool
+	// windowPartitionLost numbers the rows through all partitions.
+	windowPartitionLost bool
+	// windowPartitionNull starts a partition at each NULL in its terms.
+	windowPartitionNull bool
+	// windowRestartAlways starts the numbers of row_number again at every row.
+	windowRestartAlways bool
+	// windowStatementOrder numbers the rows in the order of the ORDER BY of the statement.
+	windowStatementOrder bool
+	// windowOutputOrder numbers the rows in the order that they come in.
+	windowOutputOrder bool
+	// windowDescAscends takes the descending terms of a window ascending.
+	windowDescAscends bool
+	// windowNullsLast puts NULL after every value in the order of a window.
+	windowNullsLast bool
+	// windowSecondShared gives every row_number of a statement the window of the first.
+	windowSecondShared bool
+	// windowUncharged leaves the rows that window functions hold out of the budget of the statement.
+	windowUncharged bool
 	// countDistinctNull counts NULL as a value of count(distinct x).
 	countDistinctNull bool
 	// countDistinctIgnored ignores the DISTINCT of count(distinct x).
@@ -650,6 +676,7 @@ type bugs struct {
 	bodyBugs
 	compoundBugs
 	setBugs
+	lateralBugs
 	returningBugs
 	valueBugs
 	uniqueBugs
@@ -1134,6 +1161,161 @@ type setBugs struct {
 	inHavingEarly bool
 }
 
+// lateralBugs are the planted bugs of correlated subqueries.
+type lateralBugs struct {
+	// lateralOnce runs the subquery with the values of the first row for every row.
+	lateralOnce bool
+	// lateralPrevious runs the subquery with the values of the row before.
+	lateralPrevious bool
+	// lateralNullMatches makes a column of the subquery that is NULL equal to a NULL of the statement.
+	lateralNullMatches bool
+	// lateralNullExists makes NOT EXISTS not true where a column of the statement that the subquery names is
+	// NULL, as NOT IN is.
+	lateralNullExists bool
+	// lateralTurned turns the direction of the first term of the ORDER BY of a scalar subquery.
+	lateralTurned bool
+	// lateralOutward takes a name of a condition of the subquery that both have for a column of the statement.
+	lateralOutward bool
+	// lateralCommitted reads the rows of the subquery as they are outside the transaction of the statement.
+	lateralCommitted bool
+	// lateralUncharged keeps the spools of the runs outside the budget of the statement.
+	lateralUncharged bool
+	// lateralKeepsCharge gives nothing back to the budget after a run.
+	lateralKeepsCharge bool
+	// lateralRowKept gives the value of the run before for a run without a row, which gives NULL.
+	lateralRowKept bool
+	// lateralFirstTaken gives the first of several rows, as SQLite does, and not the error of s4ql.
+	lateralFirstTaken bool
+	// lateralEager runs the subquery before the conditions that stand before it.
+	lateralEager bool
+}
+
+// lateralRow gives the row whose values the subquery runs with for one of the planted bugs, or row, and keeps
+// it for the next run.
+func (l *lateral) lateralRow(row []*s4qlpb.Value) []*s4qlpb.Value {
+	b, kept := l.checked.how.bugs, l.kept
+	if !b.lateralOnce && !b.lateralPrevious {
+		return row
+	}
+	if kept == nil || b.lateralPrevious {
+		l.kept = slices.Clone(row)
+	}
+	if kept == nil {
+		return row
+	}
+	return kept
+}
+
+// nullArgument reports whether a column of the statement that the subquery names is NULL in the row.
+func (l *lateral) nullArgument(row []*s4qlpb.Value) bool {
+	return l.uses(func(position int) bool { return position >= 0 && row[position].HasNull() })
+}
+
+// nullMatched is the query with IS NULL in place of = beside each of the arguments args that is NULL, for the
+// planted bug lateralNullMatches.
+func nullMatched(q *Query, args []*s4qlpb.Value) *Query {
+	selected := new(*q.Select)
+	selected.Where = slices.Clone(selected.Where)
+	for i, c := range selected.Where {
+		if c.Operator == stmt.OpEqual && c.Value.Parameter > 0 && args[c.Value.Parameter-1].HasNull() {
+			selected.Where[i].Operator, selected.Where[i].Value = stmt.OpIsNull, stmt.Term{}
+		}
+	}
+	changed := queryOf(selected)
+	changed.Set, changed.Select = q.Set, selected
+	return changed
+}
+
+// outward reports whether the name n, which the table of the subquery has, is one of the statement for the
+// planted bug lateralOutward: one without a table that only the WHERE of the subquery has, and that is not of the
+// key, which [subqueries.correlate] can select.
+func (b bugs) outward(in *inner, n stmt.Name, outer map[string]int) bool {
+	if _, found := outer[n.Fold()]; !b.lateralOutward || !found || n.Qualifier != "" {
+		return false
+	}
+	only := !slices.ContainsFunc(primaryKey(in.s.table), func(i int) bool { return fold(displayName(in.s.table.GetColumns()[i].GetName())) == n.Fold() })
+	namesOf(in.query, func(o stmt.Name, at clause) { only = only && (o.Fold() != n.Fold() || at == inConditions) })
+	return only
+}
+
+// eagerly gives the conditions with those that have a correlated subquery first, for the planted bug lateralEager.
+func (b bugs) eagerly(conditions []condition) []condition {
+	if !b.lateralEager {
+		return conditions
+	}
+	var first, rest []condition
+	for _, c := range conditions {
+		if c.correlated() {
+			first = append(first, c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+	return append(first, rest...)
+}
+
+// committedReader gives the schema of a write transaction, and the rows as they are outside it, for the planted
+// bug lateralCommitted.
+type committedReader struct {
+	reader
+	db database
+}
+
+// outside calls f with a read transaction beside the write transaction.
+func (r committedReader) outside(ctx context.Context, name string, f func(readTx) error) error {
+	c, err := r.db.reader(ctx)
+	if err != nil {
+		return err
+	}
+	tx, err := c.read(ctx)
+	if err == nil {
+		var t *s4qlpb.CreateTable
+		if t, err = tx.table(ctx, name); err == nil && t != nil {
+			err = f(tx)
+		}
+		err = errors.Join(err, tx.end(ctx))
+	}
+	return errors.Join(err, c.close(ctx))
+}
+
+func (r committedReader) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var rows [][]*s4qlpb.Value
+		err := r.outside(ctx, name, func(tx readTx) error {
+			if s.Index != "" {
+				// An index that the transaction made serves no row outside it.
+				if ix, err := tx.index(ctx, s.Index); err != nil || ix == nil {
+					return err
+				}
+			}
+			for row, err := range tx.scan(ctx, name, s) {
+				if err != nil {
+					return err
+				}
+				rows = append(rows, slices.Clone(row))
+			}
+			return nil
+		})
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+		for _, row := range rows {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+func (r committedReader) get(ctx context.Context, name string, key []*s4qlpb.Value) (row []*s4qlpb.Value, err error) {
+	err = r.outside(ctx, name, func(tx readTx) error {
+		row, err = tx.get(ctx, name, key)
+		return err
+	})
+	return row, err
+}
+
 // valueBugs are the planted bugs of the expressions of VALUES, which change nothing for an insert of
 // literals and arguments alone.
 type valueBugs struct {
@@ -1252,6 +1434,9 @@ type nameBugs struct {
 	nameAmbiguous bool
 	// nameGroupRange gives the error of a position in GROUP BY before those of ORDER BY.
 	nameGroupRange bool
+	// nameOneSpelling takes a column in an expression beside GROUP BY for a term of it only where it is written
+	// as there, with its table or without.
+	nameOneSpelling bool
 }
 
 // returningBugs are the planted bugs of a RETURNING that computes values, which change nothing for one of
@@ -1280,12 +1465,26 @@ type returningBugs struct {
 	returningConstantLate bool
 	// returningPartEarly computes the parts of a constant with a call in RETURNING before the first row.
 	returningPartEarly bool
+	// returningLikeEarly computes a LIKE without a column in RETURNING before the first row, as an operator.
+	returningLikeEarly bool
 	// returningExecBlind computes nothing of a RETURNING through [Conn.Exec].
 	returningExecBlind bool
 	// returningAliasLost names the columns of RETURNING without their aliases.
 	returningAliasLost bool
 	// returningStarLast gives the columns of a * in RETURNING after every other result column.
 	returningStarLast bool
+	// returningWholeReal gives the value of a REAL column that a CASE or a function in RETURNING chose, of an
+	// insert or an update too, where SQLite gives a whole number as an integer.
+	returningWholeReal bool
+}
+
+// calls reports whether SQLite computes e, which has no column, whole with the first row: whether it has a
+// call. The planted bug returningLikeEarly takes LIKE for none.
+func (b returningBugs) calls(e stmt.Expression) bool {
+	if b.returningLikeEarly && e.Kind == stmt.ExprLike {
+		return slices.ContainsFunc(e.Operands, stmt.Expression.Calls)
+	}
+	return e.Calls()
 }
 
 // plantResults gives the result columns of a RETURNING for the planted bugs returningAliasLost and
@@ -1460,8 +1659,19 @@ type bodyBugs struct {
 	bodyUncharged bool
 	// bodyStarts starts a streamed body before anything asks for its first row.
 	bodyStarts bool
+	// adviceComputes makes the refusal of a body beside another table name a rewrite as one statement for a
+	// body that computes a value of its list too, as [stmt.PlantBodyAdvice] says.
+	adviceComputes bool
 	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
 	bodyTiesTaken bool
+	// bodyWindowMerged tests the conditions around a body with a window function on its columns before the
+	// window sees the rows, as a merge of the body would.
+	bodyWindowMerged bool
+	// bodyNumberOnce numbers the rows of a body through all partitions where a condition around it tests the
+	// number, so that one row of the statement has the number 1.
+	bodyNumberOnce bool
+	// bodyTotalLimited has the count(*) over () of a body count no more rows than the LIMIT around it takes.
+	bodyTotalLimited bool
 }
 
 // compoundBugs are the planted bugs of UNION ALL and UNION.
@@ -1632,13 +1842,15 @@ func (l *level) replanned(s *stmt.Select) *level {
 }
 
 // plantBodies of the segments in and around root moves the LIMIT of a body, or a condition around one, for the planted bugs
-// bodyConditionBeforeLimit, bodyLimitLate, and bodyConditionInGroup.
+// bodyConditionBeforeLimit, bodyLimitLate, and bodyConditionInGroup, and changes a body with a window function for
+// bodyWindowMerged, bodyNumberOnce, and bodyTotalLimited.
 func plantBodies(root *level, bugs bugs) {
 	for _, l := range root.each() {
 		if len(l.in) != 1 {
 			continue
 		}
 		in := l.in[0]
+		plantWindowBody(in, l, bugs)
 		body, around := *in.query.Select, *l.query.Select
 		if around.Where == nil {
 			continue
@@ -1674,6 +1886,42 @@ func plantBodies(root *level, bugs bugs) {
 			*l = *l.replanned(&around)
 		}
 	}
+}
+
+// plantWindowBody plants the bugs of the window functions of the segment in, a body, for the segment l around it.
+func plantWindowBody(in, l *level, bugs bugs) {
+	body, around := *in.query.Select, *l.query.Select
+	if !body.HasWindow() {
+		return
+	}
+	if n, ok := around.Limit.Value.(stmt.Integer); ok && around.Limited() && around.Limit.Parameter == 0 && bugs.bodyTotalLimited {
+		in.counted = new(int64(n))
+	}
+	if !bugs.bodyWindowMerged && !bugs.bodyNumberOnce {
+		return
+	}
+	results := in.expanded(bugs.nameBugs).Results
+	of := columnPositions(l.from)
+	body.Results = slices.Clone(results)
+	where, kept := slices.Clone(body.Where), []stmt.Condition(nil)
+	for _, c := range around.Where {
+		if c.Column != (stmt.Name{}) {
+			at := of[fold(c.Column.Value)]
+			switch w := results[at].Value.Expression; {
+			case bugs.bodyWindowMerged && results[at].Column != (stmt.Name{}) && c.Value.Subquery == 0 && !c.Value.Expression.Present() && body.GroupBy == nil:
+				c.Column = results[at].Column
+				where = append(where, c)
+				continue
+			case bugs.bodyNumberOnce && w.Kind == stmt.ExprWindow && w.Window.Partitions > 0:
+				w.Window.Descending = append(make([]bool, w.Window.Partitions), w.Window.Descending...)
+				w.Window.Partitions = 0
+				body.Results[at].Value.Expression = w
+			}
+		}
+		kept = append(kept, c)
+	}
+	body.Where, around.Where = where, kept
+	*in, *l = *in.replanned(&body), *l.replanned(&around)
 }
 
 // unshadow has each level in and around l whose body has the name of a table read that, for the planted bug

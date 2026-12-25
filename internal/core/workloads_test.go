@@ -1198,6 +1198,8 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"which the log does not hold"},
 	},
 	{
+		// The commit that the read missed can be one of unknown outcome, as in seed 493: the instance reads
+		// through a wall clock that stands, 40 seconds after another instance took the lease and committed.
 		bug:  "wallOnly",
 		name: "a read that checks the lease against the wall clock only",
 		workload: plant(competing(func(w *workload) {
@@ -1206,7 +1208,7 @@ var plantedBugs = []plantedBug{
 		control: new(plant(competing(func(w *workload) {
 			w.clocks, w.unmoved = wallBackward|stopWall, true
 		}), "wallOnly")),
-		symptoms: []string{stale},
+		symptoms: []string{stale, unsettled},
 	},
 	{
 		bug:  "monotonicOnly",
@@ -1451,8 +1453,9 @@ var plantedBugs = []plantedBug{
 		// 301 since the random value of 2026-11-29 moved the draws: a catch-up skips the commit object
 		// 2b00a386, whose download is damaged and which upserts r-1.5,"ÿ" into t0, and a transaction
 		// then gets the row as the commit before it left it, r-1.5,"é". Without the bug the seed
-		// finds nothing.
-		symptoms: []string{"the cache of", "a read saw at commit", "the instance stopped", "began at the position", "the replay of the whole log", "a transaction scanned", "a transaction read the row"},
+		// finds nothing. In seed 380 the commit object that it skips, e2dd46f9, adds a column to t0, so the
+		// cache refuses a row with a value for it.
+		symptoms: []string{"the cache of", "a read saw at commit", "the instance stopped", "began at the position", "the replay of the whole log", "a transaction scanned", "a transaction read the row", "upsert: invalid: a row of "},
 	},
 	{
 		// A take is sent from a manifest without a lease entry, whose version comes back whenever a
@@ -1531,18 +1534,22 @@ var plantedBugs = []plantedBug{
 		// the first 194 seeds found the bug then, and 4 of the first 41 with a small page cache on
 		// half of the nodes. A small page cache spills pages to the write-ahead log inside a replay,
 		// and its syncs fail there too: a control that failed syncs found the bug in 10 of 1,000
-		// seeds. The control fails only spool files, which no change of a replay touches.
+		// seeds. The control fails only spool files, which no change of a replay touches. Where the download
+		// of the commit object breaks off too, as in seed 115, the bug takes the failure for one of the
+		// download and reads the commit object again, so the instance goes on.
 		bug:        "localAsBroken",
 		name:       "a local failure in replay that is reported as a broken log",
 		workload:   plant(disking("read", "write", "full-disk write"), "localAsBroken"),
 		control:    new(plant(disking("spool read", "spool write"), "localAsBroken")),
-		symptoms:   []string{"stopped for a broken log after its disk failed"},
+		symptoms:   []string{"stopped for a broken log after its disk failed", "writes, and the instance did not stop for it: <nil>"},
 		smallCache: true,
 	},
 	{
 		// A statement writes to the cache only when SQLite's page cache is full, which a small page
 		// cache makes common; the commit, the checkpoint, and a catch-up write through cacheError
-		// and stop the instance. The control has no small page cache.
+		// and stop the instance. The control has no small page cache. In seed 444 the statement adds a column
+		// that the table's rows have no value for, and its error of the disk, without a stop, takes the place
+		// of the refusal.
 		bug:      "writeFailsTxOnly",
 		name:     "a failed write of the cache in a statement that fails the transaction and does not stop the instance",
 		workload: plant(disking("write"), "writeFailsTxOnly"),
@@ -1551,7 +1558,7 @@ var plantedBugs = []plantedBug{
 			w.smallCaches = false
 			return w
 		}(), "writeFailsTxOnly")),
-		symptoms:   []string{"the instance went on serving after a failed write:"},
+		symptoms:   []string{"the instance went on serving after a failed write:", "local I/O failure: add column: sqlite: disk I/O error (code 778), and the model: "},
 		smallCache: true,
 	},
 	{
@@ -1596,12 +1603,14 @@ var plantedBugs = []plantedBug{
 	{
 		// A write transaction meets a stop with its transaction of the cache intact only when it sits
 		// idle while another connection stops the instance, and rolls back before the instance is
-		// closed: a statement of its own that fails for the disk makes SQLite roll the transaction of
-		// the cache back. The control has no idle callers.
+		// closed, or when a read fails: its own that SQLite does not report, or one of a read transaction
+		// while the caller is between two statements. A write of its own that fails for the disk makes SQLite
+		// roll the transaction of the cache back. The control has no idle callers and fails no read: with
+		// failed reads it found the bug in 7 of 1,000 seeds, each time after one.
 		bug:      "rollbackIgnoresStop",
 		name:     "a rollback after a stop that returns nil while the transaction of the cache is intact",
 		workload: plant(diskIdleWorkload, "rollbackIgnoresStop"),
-		control:  new(plant(diskWorkload, "rollbackIgnoresStop")),
+		control:  new(plant(disking("write", "full-disk write", "sync", "spool read", "spool write"), "rollbackIgnoresStop")),
 		symptoms: []string{"rollback of an idle write transaction after a stop gave <nil>", "a rollback after a stop gave <nil>"},
 	},
 	{

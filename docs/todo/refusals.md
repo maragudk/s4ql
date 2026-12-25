@@ -15,7 +15,7 @@ Every other refusal of the engine already came before anything was computed, whi
 
 - An argument that no column holds (`checkArguments`), before the statement is built.
 - The types of the `where` of a `select`, an `update`, a `delete`, a subquery, and `do update` (`build.types`, `subqueries` in `subquery.go`), and the type of an argument in its place in an expression (`expr.Program.Bind`), all when the statement is built.
-- A subquery of `*` of more than one column, a correlated subquery, and a `limit` of a subquery without a total order, when the statement is built.
+- A subquery of `*` of more than one column, a [correlated subquery](subqueries.md#refusals-of-correlated-subqueries) of a form that does not run, and a `limit` of a subquery without a total order, when the statement is built.
 - A `limit` without `order by` and the argument of a `limit` (`totalOrder`, `limitCount`), before `build.compute`.
 - The type of a value of `set` and of `where` of `do update` (`build.doUpdate`), before `build.parts`.
 - A table or an index whose statement is too long for the cache, and an index of more than `core.MaxIndexColumns` columns: these statements compute nothing.

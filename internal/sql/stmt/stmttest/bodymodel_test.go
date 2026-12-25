@@ -62,6 +62,14 @@ func TestBodyModel_Outcome(t *testing.T) {
 		{name: "should not compute the second side of an OR of a merged body where the first is true", src: "select k from (select k, 6 / h as n from a) as x where k = 2 or n = 6", rows: "1 2"},
 		{name: "should read a body whole for the ORDER BY of a DISTINCT of values alone", src: "select distinct 1 as g from (select k, 6 / h as n from a order by k limit 4) as x order by g limit 1", err: stmttest.JoinDivision},
 		{name: "should give the error of a body before the rows of a DISTINCT of its columns", src: "select distinct k from (select k, 6 / h as n from a order by k limit 4) as x", err: stmttest.JoinDivision},
+		{name: "should give the first row of each partition of a body", src: "select k, g from (select k, g, row_number() over (partition by g order by h desc, k desc) as rn from a) as x where rn = 1 order by k", rows: "2,7 3,null 4,1"},
+		{name: "should not merge a condition into a body with a window function", src: "select k, rn from (select k, h, row_number() over (order by k) as rn from a) as x where h = 2 order by k", rows: "3,3"},
+		{name: "should count the rows of a body before the LIMIT around it", src: "select k, total from (select k, count(*) over () as total from a where k > 1) as x order by k limit 1", rows: "2,3"},
+		{name: "should count the rows of a body that the conditions around it leave", src: "select k, count(*) over () as total from (select k, h from a order by k limit 3) as x where h > 0 order by k", rows: "1,2 3,2"},
+		{name: "should number the groups of a body", src: "select g, row_number() over (order by n desc, g) as pos from (select g, count(*) as n from a group by g) as x order by pos", rows: "1,1 null,2 7,3"},
+		{name: "should count the groups over a body", src: "select g, count(*) over () from (select k, g from a order by k limit 4) as x group by g order by g limit 1", rows: "null,3"},
+		{name: "should give the error of a body before the first number around it", src: "select k, row_number() over (order by k) from (select k, 6 / h as n from a order by k limit 4) as x", err: stmttest.JoinDivision},
+		{name: "should compute a term of a window for every row before it gives one", src: "select k from (select k, row_number() over (order by 6 / h, k) as rn from a) as x where rn = 1", err: stmttest.JoinDivision},
 		{name: "should run a body under a comparison with NULL", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x where k = null", err: stmttest.JoinDivision},
 	}
 	for _, test := range tests {
@@ -126,6 +134,10 @@ func TestBodyModel_Refusal(t *testing.T) {
 		{"should take a LIMIT ordered by the terms of the groups", "select n from (select g, h, count(*) as n from a group by g, h) as x order by h, g limit 1", ""},
 		{"should take a LIMIT over one row", "select n from (select count(*) as n from a) as x limit 1", ""},
 		{"should refuse a LIMIT that misses a term", "select n from (select g, h, count(*) as n from a group by g, h) as x order by h limit 1", ties},
+		{"should take a LIMIT ordered by a number of the select itself", "select k, row_number() over (order by g, k) as n from (select k, g from a order by k limit 3) as x order by n limit 1", ""},
+		{"should refuse a LIMIT ordered by the number of a body", "select k from (select k, row_number() over (partition by g order by k) as rn from a) as x order by rn limit 1", ties},
+		{"should refuse a window whose order misses a term", "select n, row_number() over (order by n) from (select g, count(*) as n from a group by g) as x", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; "},
+		{"should take a window whose partition is the key", "select n, row_number() over (partition by g order by n) from (select g, count(*) as n from a group by g) as x", ""},
 		{"should refuse a LIMIT over a body that does not show its key", "select h from (select h from a) as x order by h limit 1", ties},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -202,6 +214,20 @@ func TestBodyModel_Judge(t *testing.T) {
 		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: []string{"6"}, First: true, Event: e}, nil)
 		is.NotError(t, err)
 		is.Equal(t, `the event of the select over a body has statement.bodies.rows "2", and the model "3"`, got)
+	})
+
+	t.Run("should know the numbers of the rows that the window functions of a body and around it see", func(t *testing.T) {
+		const src = "select k, count(*) over () as n from (select k, h, row_number() over (order by k desc) as rn from a) as x where rn < 3 order by k"
+		e := map[string]string{"statement.access": "full_scan", "statement.order": "sorted", "statement.bodies": "streamed", "statement.bodies.rows": "4", "statement.bodies.direction": "backward", "statement.windows": "2", "statement.windows.rows": "6"}
+		counts := map[string]int{}
+		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: []string{"3,2", "4,2"}, Event: e}, func(kind string) { counts[kind]++ })
+		is.NotError(t, err)
+		is.Equal(t, "", got)
+		is.Equal(t, 1, counts["streamed body with a window function"], fmt.Sprint(counts))
+		e["statement.windows.rows"] = "8"
+		got, err = planBody(t, src).Judge(stmttest.JoinOutcome{Rows: []string{"3,2", "4,2"}, Event: e}, nil)
+		is.NotError(t, err)
+		is.Equal(t, `the event of the select over a body has statement.windows.rows "8", and the model "6"`, got)
 	})
 
 	t.Run("should count what a statement reached", func(t *testing.T) {

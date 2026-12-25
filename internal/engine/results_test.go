@@ -235,12 +235,11 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("alias in WHERE", "n > 5", "select i + 1 as n from t where k > 0 and n > 5 order by k")
 		w.refused("alias in WHERE", "n = 3", "select i + 1 as n from t where 3 = k and n = 3")
 		w.refused("alias in WHERE", "n + 1", "select i + 1 as n, i + 2 as m from t where n + 1 < m")
-		// In a subquery, an alias is correlated.
-		w.refused("correlated subquery", "n)", "select s || 'x' as n from t where s = (select x from u where x = n)")
-		w.refused("correlated subquery", "n from u", "select s || 'x' as n from t where s = (select n from u)")
-		// The first in the text of an alias and a correlated name.
+		const inside = "alias of the select list in a subquery; write the column or the expression that it names in its place"
+		w.refused(inside, "n)", "select s || 'x' as n from t where s = (select x from u where x = n)")
+		w.refused(inside, "n from u", "select s || 'x' as n from t where s = (select n from u)")
 		w.refused("alias in WHERE", "n > 1", "select i + 1 as n from t where n > 1 and k = (select k from u where x = s)")
-		w.refused("correlated subquery", "s)", "select i + 1 as n from t where k = (select k from u where x = s) and n > 1")
+		w.refused("alias in WHERE", "n > 1", "select i + 1 as n from t where k = (select k from u where x = s) and n > 1")
 	})
 
 	t.Run("should refuse an expression of a type that its place does not take, after the errors of the names and the lengths, the select list before the WHERE", func(t *testing.T) {
@@ -529,10 +528,10 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("function that s4ql does not have; compute the value in the application and pass it as a ?", "quote", "select 1, quote(-1) where 1")
 		w.refused("alias without AS", "n", "select 1 n")
 		w.same(true, "select distinct 1, 1")
-		w.refused("parentheses", "(1 = 1)", "select (1 = 1) + 1")
+		w.refused("value of a condition in parentheses; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place", "(1 = 1)", "select (1 = 1) + 1")
 		w.refused("comparison as an operand", "1 = 1 =", "select 1 = 1 = 1")
 		w.refused("NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites", "not", "select not null is null")
-		w.refused("parentheses", "(1)", "select (1)")
+		w.refused("parentheses; leave them out, which gives the same value", "(1)", "select (1)")
 		w.refused("SELECT without FROM", ")", "select exists (select 1)")
 		w.refused("GROUP BY clause", "group", "select 1 group by 1")
 		// The refusal names the first refused clause in the text.
@@ -540,7 +539,7 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("WINDOW clause", "window", "select 1 window w as () order by 1 limit 1")
 		w.refused("ORDER BY without FROM", "order", "select 1 order by 1 limit 1")
 		w.refused("SELECT without FROM", ")", "select * from t where k = (select k)")
-		w.refused("result column other than a column or *", "1)", "select * from t where k = (select 1)")
+		w.refused("result column other than a column or *; write the value in place of the subquery", "1)", "select * from t where k = (select 1)")
 		w.refused("TRUE or FALSE", "true", "select true")
 		w.refused("string in arithmetic", "'a'", "select 'a' + 1")
 		// SQLite's syntax error comes before any refusal.

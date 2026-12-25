@@ -630,7 +630,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 	})
 
 	t.Run("should refuse a subquery, * of a table, and a type that an operator does not take, with a message whose advice gives SQLite's rows for the refused statement", func(t *testing.T) {
-		const after = "run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ?"
+		const after = "return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row"
 		for _, c := range []struct {
 			src, message string
 			// The statements that the message says to run instead, whose values together, each row's
@@ -1286,20 +1286,24 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 		}
 		return failure
 	}
-	if got.err == "not supported" && answers[len(answers)-1].message == got.message && !p.returnings {
-		if refusals := returningRefusals(t, o, c.Src, s, args, p.readOnly); !slices.Contains(refusals, got.message) {
+	if got.err == "not supported" && answers[len(answers)-1].message == got.message {
+		refusals := returningRefusals(t, o, c.Src, s, args, p.readOnly)
+		if p.returnings {
+			// The profile writes no value of a type that its place does not take.
+			refusals = []string{wholeRealRule(t, o, s)}
+		}
+		if !slices.Contains(refusals, got.message) {
 			return fail("the engine refuses it with %q, and the rules have %q", got.message, refusals)
+		}
+		if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
+			return fail("%v", failure)
 		}
 		p.count("returning: refused for its types")
 		return ""
 	}
 	if got.err == "" {
 		// The statement ran, so the rules refuse none of the types of its RETURNING.
-		table := stmttest.OrTable(s)
-		if insert, ok := s.(*stmt.Insert); ok {
-			table = insert.Table
-		}
-		_, columns := o.columns(t, table.Value)
+		_, columns := o.columns(t, writtenTable(s).Value)
 		if refusals := stmttest.ReturningRefusals(columns, s, args); len(refusals) > 0 {
 			return fail("the engine runs it, and the rules refuse it with one of %q", refusals)
 		}
@@ -1362,11 +1366,7 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 // the rules of a select list for its RETURNING.
 func returningRefusals(t testing.TB, o *oracle, src string, s stmt.Statement, args []any, readOnly bool) []string {
 	t.Helper()
-	name := stmttest.OrTable(s)
-	if insert, ok := s.(*stmt.Insert); ok {
-		name = insert.Table
-	}
-	table, columns := o.columns(t, name.Value)
+	table, columns := o.columns(t, writtenTable(s).Value)
 	refusals := append(arithmeticRefusals(t, o, s, args, readOnly), stmttest.ReturningRefusals(columns, s, args)...)
 	if insert, ok := s.(*stmt.Insert); ok {
 		refusals = append(refusals, stmttest.UpsertRefusals(table, columns, insert, args, readOnly)...)
@@ -1381,6 +1381,21 @@ func returningRefusals(t testing.TB, o *oracle, src string, s stmt.Statement, ar
 		}
 	}
 	return append(refusals, typeRule(t, o, src, args))
+}
+
+// writtenTable of the insert, the update, or the delete s.
+func writtenTable(s stmt.Statement) stmt.Name {
+	if insert, ok := s.(*stmt.Insert); ok {
+		return insert.Table
+	}
+	return stmttest.OrTable(s)
+}
+
+// wholeRealRule is [stmttest.WholeRealRule] of the write s on the database of o.
+func wholeRealRule(t testing.TB, o *oracle, s stmt.Statement) string {
+	t.Helper()
+	_, columns := o.columns(t, writtenTable(s).Value)
+	return stmttest.WholeRealRule(columns, s)
 }
 
 // tooLong reports whether SQLite refuses to bind one of args for its length limit.
@@ -1441,7 +1456,7 @@ func TestCheck_returning(t *testing.T) {
 		}
 		err := engine.Check("delete from t returning (select v from t)", 0)
 		is.Error(t, stmt.ErrNotSupported, err)
-		is.Equal(t, "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 24)", err.Error())
+		is.Equal(t, "s4ql: not supported: subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row (at offset 24)", err.Error())
 	})
 }
 

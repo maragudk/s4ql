@@ -26,6 +26,9 @@ func (r *recognizer) distinct(core *ast.SimpleSelect, exists bool) (bool, int) {
 			if core.GroupBy == nil && aggregateResult(c.Expr) {
 				refuse("DISTINCT with an aggregate; leave out DISTINCT")
 			}
+			if what := distinctWindow(core, c.Expr); what != "" && !r.inSubquery() {
+				refuse(what)
+			}
 			if callsRandomblob(c.Expr) {
 				if r.inSubquery() {
 					refuse("DISTINCT with randomblob; " + r.readAlone())
@@ -59,7 +62,7 @@ func callsRandomblob(e ast.Expr) bool {
 }
 
 // distinctGroups refuses DISTINCT beside GROUP BY, with what to write instead. A list that holds every
-// grouping term has no two equal rows, so DISTINCT does nothing. Without an aggregate and HAVING, the
+// grouping term has no two equal rows, so DISTINCT does nothing. Without an aggregate, a window function, and HAVING, the
 // groups are the rows of DISTINCT, split further by the terms that the list leaves out.
 func (r *recognizer) distinctGroups(s *Select, limited bool) {
 	var listed []Expression
@@ -79,7 +82,7 @@ func (r *recognizer) distinctGroups(s *Select, limited bool) {
 			continue
 		}
 		switch {
-		case bare && !s.HasAggregate() && s.Having == nil && !slices.ContainsFunc(s.OrderBy, func(c OrderColumn) bool { return c.Expression.HasAggregate() }):
+		case bare && !s.HasAggregate() && !slices.ContainsFunc(s.Results, func(c ResultColumn) bool { return c.Value.Expression.Kind == ExprWindow }) && s.Having == nil && !slices.ContainsFunc(s.OrderBy, func(c OrderColumn) bool { return c.Expression.HasAggregate() }):
 			what = "DISTINCT with GROUP BY; leave out GROUP BY"
 		case r.inBody && !limited:
 			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, which decides nothing in a subquery of IN without LIMIT"
@@ -118,7 +121,7 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		case *ast.Unary:
 			_, _, literal = integerLiteral(x.X)
 			literal = literal && x.Op.Kind == token.Minus
-		case *ast.ColumnRef, *ast.Collate, *ast.Paren, *ast.Literal, *ast.Variable:
+		case *ast.ColumnRef, *ast.Collate, *ast.Paren, *ast.Literal, *ast.Variable, *ast.Subquery, *ast.Exists:
 			literal = true
 		}
 		if literal || positionInDisguise(term.X) {
@@ -129,6 +132,9 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		r.accept(term)
 		if aggregateResult(term.X) {
 			r.reject("ORDER BY an aggregate with DISTINCT; write GROUP BY in place of DISTINCT")
+		}
+		if c := windowIn(term.X); c != nil && !r.inSubquery() && !oneRow(r.core) && windowForm(c, r.core) == "" {
+			r.reject(distinctByWindow)
 		}
 		e, h := r.sortExpression(term.X)
 		height = max(height, h)
@@ -200,7 +206,7 @@ func distinctInCall(t ast.Token, name string) string {
 // readAlone says what to write in place of the subquery that is read.
 func (r *recognizer) readAlone() string {
 	if r.inBody {
-		return "read the values in a statement of its own, and write them in the list"
+		return "read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 	}
-	return "read the value in a statement of its own, and bind it"
+	return "read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 }

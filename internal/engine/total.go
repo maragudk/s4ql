@@ -103,6 +103,12 @@ func (s *subqueries) total() error {
 			// The build of the subquery of IN has checked it.
 			continue
 		}
+		if in.lateral != nil {
+			if err := in.lateral.checked.subs.total(); err != nil {
+				return err
+			}
+			continue
+		}
 		if d := in.by.distinct; d != nil {
 			if err := d.total(in.limit); err != nil {
 				return err
@@ -149,6 +155,13 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		if err := misplacedGroup(e, i, len(list.results)); err != nil {
 			return err
 		}
+		if e.Kind == stmt.ExprWindow && a.GroupResults[i] == 0 {
+			for _, c := range list.results {
+				if v, ok := c.Value.(*Arithmetic); ok && v.Expression.Span == e.Span {
+					return misuseAliasedWindow(c.Alias.Value)
+				}
+			}
+		}
 		names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
 			if _, ok := of[n.Fold()]; ok {
 				return nil
@@ -157,6 +170,9 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 				return missingColumn(of, n)
 			}
 			if alias, ok := list.aliases[n.Fold()]; ok && !a.copied(i) {
+				if alias.window {
+					return misuseAliasedWindow(alias.name)
+				}
 				if !allowAgg && alias.agg {
 					return misuseAliasedAggregate(alias.name)
 				}
