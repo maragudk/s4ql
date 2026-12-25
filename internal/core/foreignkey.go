@@ -365,12 +365,13 @@ func (tx *Tx) References(ctx context.Context, name string) ([]Reference, error) 
 }
 
 // Children of the reference r that have the given values in the child columns, one row after another. The
-// table can change between two rows, since no cursor is open then, but the transaction must not end or
-// be rolled back to a savepoint in between, and a savepoint set in between must not outlast the sequence. Each row must be gone, or have the values
-// no more, before the next is asked for, and a row that lost the values earlier is left out. The rows come in
-// the order of an index of the child, or its primary key, that finds them alone, as [table.leadsWith] says,
-// and in the order of the primary key where there is none. The values are one for each column, and one that is NULL
-// has no child. Each row counts as read. The sequence ends with an error that wraps [ErrNoTable] if there is
+// table can change between two rows, since no cursor is open then. But the transaction must not end or be
+// rolled back to a savepoint in between, and a savepoint set in between must not outlast the sequence, since
+// a rollback to it would bring the [KeySet] back. Each row must be gone, or have the values no more, before
+// the next is asked for, and a row that lost the values earlier is left out. The rows come in the order of an
+// index of the child, or its primary key, that finds them alone, as [table.leadsWith] says, and in the order
+// of the primary key where there is none. The values are one for each column, and one that is NULL has no
+// child. Each row counts as read. The sequence ends with an error that wraps [ErrNoTable] if there is
 // no such table, with one that wraps [ErrInvalid] for columns or values that the table does not have, and
 // where an index gives a row twice, and with the error of ctx once ctx has ended.
 //

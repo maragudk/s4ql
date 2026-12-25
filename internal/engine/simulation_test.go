@@ -6657,8 +6657,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		childRefused  = "gives 19/787: FOREIGN KEY constraint failed"
 	)
 	const toldOther = " rows in SQLite, and its caller was told "
-	// The last two are of a later statement of a transaction that has such a row, which SQLite does not have.
-	orphaned := []string{childAccepted, "a commit with a row whose foreign key has no parent", "fails in SQLite: 19/787: FOREIGN KEY constraint failed", childRefused, toldOther}
+	const orphanCommitted = "fails in SQLite: 19/787: FOREIGN KEY constraint failed"
+	orphaned := []string{childAccepted, "a commit with a row whose foreign key has no parent", orphanCommitted}
 	// foundNone is of a delete that finds no row after an earlier one left other rows than SQLite.
 	const foundNone = " changes no row, is in no commit, and changes "
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
@@ -7628,9 +7628,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"uniqueForgotten", defaultWorkload, "default", stmttest.Unique, append([]string{"the replay of the log holds", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},
 		// The bugs of foreign keys. The first four, foreignFirstColumn, and keysForgotten let a row lack its
 		// parent, and the storage core refuses to commit one.
-		{"foreignInsertBlind", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
-		{"foreignChildBlind", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
-		{"foreignParentBlind", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
+		// A later statement of the transaction can fail for the row, or delete it, where SQLite does not have it.
+		{"foreignInsertBlind", defaultWorkload, "default", stmttest.ForeignKeys, append(slices.Clone(orphaned), childRefused)},
+		{"foreignChildBlind", defaultWorkload, "default", stmttest.ForeignKeys, append(slices.Clone(orphaned), toldOther)},
+		{"foreignParentBlind", defaultWorkload, "default", stmttest.ForeignKeys, append(slices.Clone(orphaned), childRefused)},
 		{"foreignDeleteBlind", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
 		{"foreignFirstColumn", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
 		{"foreignNullRefused", defaultWorkload, "default", stmttest.ForeignKeys, []string{childRefused}},
@@ -7645,7 +7646,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The next two change no row that they should not.
 		{"foreignActionsCounted", defaultWorkload, "default", stmttest.ForeignKeys, []string{toldOther}},
 		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
-		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, append([]string{"the replay of the log holds", "it upserts the row "}, orphaned...)},
+		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
 	// affect: its form in the statement, or a table that the profile writes with one.
