@@ -2,6 +2,7 @@ package stmt
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -69,7 +70,8 @@ func (r *respeller) repeated(e ast.Expr) {
 	})
 }
 
-// within gives what spell gives with the select list that it reads as one whose names something reads, or not.
+// within gives what spell gives with the select list that it reads as one whose names nothing reads if inner, and
+// else as one whose names something reads.
 func (r *respeller) within(inner bool, spell func() spelled) spelled {
 	before, target, merged := r.inner, r.target, r.merged
 	r.inner, r.target, r.merged = inner, "", nil
@@ -81,6 +83,9 @@ func (r *respeller) within(inner bool, spell func() spelled) spelled {
 // value of the expression e. top is that it is a result column, where a condition can stand as a value, and
 // textual that an operator of texts reads it.
 func (r *respeller) value(e ast.Expr, top, textual bool) spelled {
+	if r.stops() {
+		return spelled{}
+	}
 	if isLogic(e) {
 		return r.logicValue(e, top, textual)
 	}
@@ -274,13 +279,15 @@ func (r *respeller) logicValue(e ast.Expr, top, textual bool) spelled {
 
 // alternatives of f: conditions without an OR, one of which is true where f is.
 func (r *respeller) alternatives(f formula) []spelled {
+	// Each is a WHEN of its own.
+	const most = 12
 	switch f.op {
 	case token.Or:
 		var all []spelled
 		for _, s := range f.sides {
 			all = append(all, r.alternatives(s)...)
 		}
-		if len(all) > maxAlternatives {
+		if len(all) > most {
 			r.fail()
 			return all[:1]
 		}
@@ -297,7 +304,7 @@ func (r *respeller) alternatives(f formula) []spelled {
 					next = append(next, b)
 				}
 			}
-			if len(next) > maxAlternatives {
+			if len(next) > most {
 				r.fail()
 				return next[:1]
 			}
@@ -343,6 +350,9 @@ func (f formula) under(op token.Kind) spelled {
 
 // condition gives a formula that is true for the rows for which e is true, or false if not want.
 func (r *respeller) condition(e ast.Expr, want bool) formula {
+	if r.stops() {
+		return formula{}
+	}
 	switch e := e.(type) {
 	case *ast.Paren:
 		f := r.condition(e.X, want)
@@ -433,13 +443,42 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 		}
 		return leaf(true, r.copied(e, nil))
 	}
+	if givesText(e) {
+		// SQLite reads a number from the start of a text that stands as a condition, and compares none with one.
+		r.fail()
+	}
 	if _, ok := withoutParentheses(e).(*ast.Variable); ok {
-		r.given(ifNumber)
+		r.given("where an argument that stands alone as a condition is an integer, a real, or NULL")
 	}
 	if want {
 		return leaf(false, r.value(e, false, false), " <> 0")
 	}
 	return leaf(true, r.value(e, false, false), " = 0")
+}
+
+// givesText reports whether the text of e tells that its value is a text or NULL.
+func givesText(e ast.Expr) bool {
+	switch e := withoutParentheses(e).(type) {
+	case *ast.Literal:
+		return e.Value.Kind == token.String
+	case *ast.Unary:
+		return e.Op.Kind == token.Plus && givesText(e.X)
+	case *ast.Collate:
+		return givesText(e.X)
+	case *ast.Binary:
+		return e.Op.Kind == token.Concat
+	case *ast.Case:
+		return slices.ContainsFunc(e.Whens, func(w *ast.When) bool { return givesText(w.Result) }) || e.ElseX != nil && givesText(e.ElseX)
+	case *ast.FuncCall:
+		switch asciiLower(dequote(e.Name)) {
+		case "lower", "upper", "trim", "ltrim", "rtrim", "substr", "substring", "replace", "hex", "char", "typeof", "quote", "format", "printf",
+			"date", "time", "datetime", "strftime", "group_concat", "string_agg":
+			return true
+		case "min", "max", "coalesce", "ifnull", "nullif", "iif", "if":
+			return slices.ContainsFunc(e.Args, givesText)
+		}
+	}
+	return false
 }
 
 // in gives the operator IN, or NOT IN.
@@ -638,13 +677,17 @@ func (r *respeller) inList(e *ast.InList, want bool) formula {
 func (r *respeller) is(e *ast.Is, want bool) formula {
 	same := (e.Not.Present() == e.Distinct.Present()) == want
 	x, y := e.X, e.Y
+	if _, ok := withoutParentheses(x).(*ast.Row); ok {
+		r.fail()
+		return formula{}
+	}
 	if isNull(x) {
 		x, y = y, x
 	}
 	if isNull(y) {
 		return leaf(true, r.nullTest(x, same))
 	}
-	if ref, ok := y.(*ast.ColumnRef); ok && isTrueOrFalse(ref) && !e.Distinct.Present() {
+	if ref, ok := withoutParentheses(withoutCollate(withoutParentheses(y))).(*ast.ColumnRef); ok && isTrueOrFalse(ref) {
 		return r.truthTest(x, isWord(ref.Column, "true"), same)
 	}
 	if constant(x) {
@@ -708,7 +751,7 @@ func (r *respeller) exists(e *ast.Exists, want bool) formula {
 		return leaf(true, r.within(true, func() spelled { return r.copied(e, nil) }))
 	}
 	core, ok := e.Select.First.(*ast.SimpleSelect)
-	if !ok || len(e.Select.Compounds) > 0 || e.Select.With != nil || core.GroupBy != nil || core.Having != nil || limitsToNone(core.Limit) || oneRow(core) || core.From == nil {
+	if !ok || len(e.Select.Compounds) > 0 || e.Select.With != nil || core.GroupBy != nil || core.Having != nil || limitsToNone(core.Limit) || gathers(core) || core.From == nil {
 		r.fail()
 		return formula{}
 	}

@@ -277,7 +277,7 @@ delete from posts where rating is null and views < (select max(views) from posts
   `insert into tags (id, post_id, tag) select id + 100, id, title from posts where views > 5` → `select id + 100 as n, id, title from posts where views > 5` and `insert into tags (id, post_id, tag) values (101, 1, 'One'), (103, 3, 'Three')`
 - **DEFAULT VALUES**: depends on the statement; here, name one column and give its default in VALUES, and leave the others out.
   `insert into tags default values`
-- **UPDATE OR**: no rewrite as one statement is known to give these rows; read the rows with a SELECT and update each by its primary key, in one transaction, and leave out the ones that would break a key.
+- **UPDATE OR**: leave out OR ABORT, which an UPDATE does anyway; no rewrite as one statement is known to give these rows; read the rows with a SELECT and update each by its primary key, in one transaction: leave out the ones that would break a key for OR IGNORE, first delete the rows in their way for OR REPLACE, stop at the first that fails for OR FAIL, and roll back then for OR ROLLBACK.
   `update or ignore tags set post_id = 5 where id = 1` → `select id from tags where id = 1` and `update tags set post_id = 5 where id = 1`
 - **FROM clause**: no rewrite as one statement is known to give these rows; read the keys and the values with a SELECT that joins the tables, and update each row by its primary key, in one transaction, or test the key with IN of a subquery.
   `update posts set views = 0 from users where users.id = posts.user_id and users.active = 1` → `update posts set views = 0 where user_id in (select id from users where active = 1)`
@@ -601,7 +601,7 @@ select u.id, u.name, count(p.id) as posts from users as u left join posts as p o
   `select user_id, group_concat(title) from posts group by user_id` → `select user_id, title from posts order by user_id, id` and `select user_id, count(*) as n from posts group by user_id`
 - **FILTER clause**: write count(CASE WHEN c THEN 1 END) for count(\*) FILTER (WHERE c), and sum(CASE WHEN c THEN v END) for sum(v) FILTER (WHERE c).
   `select count(*) filter (where active = 1) as n from users` → `select count(case when active = 1 then 1 end) as n from users`
-- **column beside an aggregate**: group by the column, or read it in a statement of its own: SQLite gives it from an arbitrary row, or for one min or max from the row that has it, which ORDER BY with the primary key and LIMIT 1 gives.
+- **column beside an aggregate**: group by the column, or read it in a statement of its own: SQLite gives it from an arbitrary row, or for one min or max from the row that has it, which ORDER BY with the primary key and LIMIT 1 gives, without a row where there is none to read.
   `select id, max(views) from posts` → `select id, views from posts where views is not null order by views desc, id limit 1`
 - **column outside GROUP BY**: add the column to GROUP BY where the others decide it, read its min or max, or write the value of an alias in place of the alias in HAVING.
   `select user_id, count(*) as n from posts group by user_id having n > 1` → `select user_id, count(*) as n from posts group by user_id having count(*) > 1`
@@ -613,7 +613,7 @@ select u.id, u.name, count(p.id) as posts from users as u left join posts as p o
   `select count() as n from users` → `select count(*) as n from users`
 - **value in GROUP BY**: depends on the statement; here, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(\*) > 0 to HAVING.
   `select count(*) as n from users group by 'x'`
-- **ORDER BY clause**: leave it out of a call; the order changes no aggregate that s4ql has.
+- **ORDER BY clause**: leave it out of a call; the order changes no aggregate that s4ql has, but for the last digits of a sum or avg of reals.
   `select max(views order by id) as n from posts` → `select max(views) as n from posts`
 - **DISTINCT in …**, **ALL in a call**: the message says what to write.
 - **duplicate aggregate with randomblob**: write the aggregate once, and read its value twice in the application.
@@ -657,7 +657,7 @@ select id, title, views from posts where views <= ? and (views < ? or id > ?) or
   `select id from users order by name, id, name` → `select id from users order by name, id`
 - **ORDER BY other than a GROUP BY column**: order by a column of GROUP BY, an aggregate, or the alias of a value of the select list.
   `select user_id, count(*) as n from posts group by user_id order by n + 1, user_id` → `select user_id, count(*) as n from posts group by user_id order by n, user_id`
-- **ORDER BY with an aggregate**: leave it out; an aggregate without GROUP BY gives one row.
+- **ORDER BY with an aggregate**: leave it out; an aggregate without GROUP BY gives one row, and none under LIMIT 0 or an OFFSET of 1 or more, for which no statement is needed.
   `select count(*) as n from users order by id` → `select count(*) as n from users`
 - **ORDER BY an aggregate …**: add LIMIT 1 to the scalar subquery, and the column of GROUP BY to its ORDER BY; SQLite takes its first row.
   `select id from users where id = (select user_id from posts group by user_id order by count(*) desc)` → `select id from users where id = (select user_id from posts group by user_id order by count(*) desc, user_id limit 1)`
@@ -673,9 +673,9 @@ select id, title, views from posts where views <= ? and (views < ? or id > ?) or
   `select id from users order by age asc nulls last, id` → `select id from (select id, age as key1, age is null as key2 from users) as sorted order by key2 asc, key1 asc, id`
 - **OFFSET**: read the page after the last row that the application has, as in WHERE id > ? ORDER BY id LIMIT 10 with its key, or number the rows with row\_number() in a subquery in FROM.
   `select id from users order by id limit 2 offset 1` → `select id from (select id, row_number() over (order by id) as place from users) as page where place > 1 order by id limit 2`
-- **LIMIT with an aggregate**: leave it out; an aggregate without GROUP BY gives one row.
+- **LIMIT with an aggregate**: leave it out; an aggregate without GROUP BY gives one row, and none under LIMIT 0 or an OFFSET of 1 or more, for which no statement is needed.
   `select count(*) as n from users limit 1` → `select count(*) as n from users`
-- **LIMIT without FROM**: leave it out; there is one row.
+- **LIMIT without FROM**: leave it out; there is one row, and none under LIMIT 0 or an OFFSET of 1 or more, for which no statement is needed.
   `select 1 as n limit 1` → `select 1 as n`
 - **LIMIT without ORDER BY on every GROUP BY column**: add the columns of GROUP BY to the ORDER BY, so that no two groups tie.
   `select user_id, count(*) as n from posts group by user_id order by n desc limit 1` → `select user_id, count(*) as n from posts group by user_id order by n desc, user_id limit 1`
@@ -799,7 +799,7 @@ select id from users where substr(created, 1, 7) = strftime('%Y-%m', 'now');
   `select ~views as v from posts` → `select -views - 1 as v from posts`
 - **+ sign**: leave it out; the value is the same.
   `select id from posts where +views = 10` → `select id from posts where views = 10`
-- **second sign**: leave both out.
+- **second sign**: leave both out, or keep the minus of - and +.
   `select id from posts where views = - -10` → `select id from posts where views = 10`
 - **… after a sign**: write the number itself, as in -10, or CAST(v AS INTEGER) in parentheses; -NULL is NULL.
   `select id from posts where views = -'10'` → `select id from posts where views = -10`

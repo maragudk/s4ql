@@ -669,7 +669,7 @@ A sequence of `refusals` does not go through the `Generator` either. `refusedSeq
 
 No model holds these statements, which mix the forms of every area, so the checks compare their rows with SQLite's alone. A rule of a rewrite cannot follow an error of evaluation, so the sequence divides by nothing and its numbers are small.
 
-`TestDrawRefused` checks that each of the 39 forms comes, and `TestSequence_refusals` the words and the calls after a refusal. To add a form, draw it in `refusedDraw` with `form`, which notes its name.
+`TestDrawRefused` checks that each of the 40 forms comes, and `TestSequence_refusals` the words and the calls after a refusal. To add a form, draw it in `refusedDraw` with `form`, which notes its name.
 
 ### Each profile runs on seeds of its own
 

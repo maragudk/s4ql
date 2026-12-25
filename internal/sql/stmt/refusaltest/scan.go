@@ -26,12 +26,6 @@ import (
 // Hole stands in a message of [Scan] for a part that the code computes, such as the name of a column.
 const Hole = "…"
 
-// maxMessages of one expression, after which [Scan] fails: far more than any place in the code gives.
-const maxMessages = 4000
-
-// maxParts is the number of texts of one format after which a part of it is a [Hole].
-const maxParts = 60
-
 // Message of a refusal.
 type Message struct {
 	// Text without "s4ql: not supported: " and the offset, with a [Hole] for each part that is computed. The
@@ -404,8 +398,10 @@ func (s *scanner) all(lists ...[]string) []string {
 	}
 	slices.Sort(texts)
 	texts = slices.Compact(texts)
-	if len(texts) > maxMessages && s.err == nil {
-		s.err = fmt.Errorf("a text that can be more than %v messages, such as %q", maxMessages, texts[len(texts)/2])
+	// Far more than any place in the code gives.
+	const most = 4000
+	if len(texts) > most && s.err == nil {
+		s.err = fmt.Errorf("a text that can be more than %v messages, such as %q", most, texts[len(texts)/2])
 	}
 	return texts
 }
@@ -674,7 +670,7 @@ func (s *scanner) format(x *ast.CallExpr) []string {
 				continue
 			}
 			part := s.printed(x.Args[at])
-			if len(made)*len(part) > maxParts {
+			if len(made)*len(part) > 60 {
 				part = summary(part)
 			}
 			made = s.join(made, part)

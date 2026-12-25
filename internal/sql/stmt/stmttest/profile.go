@@ -546,7 +546,7 @@ var (
 	// two tables of its own: in WHERE, the select list, aggregates, GROUP BY, HAVING, ORDER BY with LIMIT and
 	// OFFSET, joins, compounds, updates, deletes, and inserts, with NULL, with texts that differ in case and in
 	// spaces, and with parameters by name, by number, and by position; each followed by the statement that its
-	// message holds. Its test compares that one with what SQLite gives for the refused one.
+	// message holds.
 	Refusals = &Profile{Name: "refusals", slot: 44, Weights: weights(1, 4, 16, 0, 3, 2, 0, 0), Transactions: 4, Parameters: 1, Refusals: true}
 )
 

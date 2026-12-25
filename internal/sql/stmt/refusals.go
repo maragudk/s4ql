@@ -7,20 +7,19 @@ import (
 
 // Refusal is an entry of [Refusals]: a form that s4ql does not support, and what to write instead of it.
 type Refusal struct {
-	// Name of the form, as [NotSupportedError.What] or the message of the engine or the driver has it before
-	// the first "; ", with … for a part that comes from the statement or its tables. A name matches the first
-	// entry that has it.
+	// Name of the form, as [NotSupportedError.What] has it before the first "; ", with … for a part that comes
+	// from the statement or its tables. A name matches the first entry that has it.
 	Name string
 
-	// Clause of a statement that the form belongs to, a heading of the page of the dialect.
+	// Clause of a statement that the form belongs to, one of [Clauses].
 	Clause string
 
 	// Advice says what to write instead, or that no rewrite as one statement is known and what to do then. It is
 	// "" where every message of the name goes on with advice of its own, which depends on the statement.
 	Advice string
 
-	// Example is a statement that is refused with the name, over the tables of the page, or "" where none is
-	// that a page can show.
+	// Example is a statement that is refused with the name, over tables of users, posts, and tags, or "" where
+	// none is short enough to read.
 	Example string
 
 	// Write holds what the advice for the example leads to: one statement that gives the same rows, or several
@@ -29,7 +28,7 @@ type Refusal struct {
 	Write []string
 }
 
-// The clauses of [Refusal.Clause], in the order of the page.
+// The clauses of [Refusal.Clause].
 const (
 	ClauseStatements  = "Statements"
 	ClauseTables      = "Tables and indexes"
@@ -48,7 +47,7 @@ const (
 	ClauseLimits      = "Limits"
 )
 
-// Clauses in the order of the page.
+// Clauses in the order in which a reader meets them.
 var Clauses = []string{ClauseStatements, ClauseTables, ClauseWrites, ClauseSelect, ClauseFrom, ClauseWhere, ClauseSubqueries, ClauseGroup,
 	ClauseOrder, ClauseWith, ClauseWindows, ClauseExpressions, ClauseParameters, ClauseTypes, ClauseLimits}
 
@@ -56,20 +55,16 @@ var Clauses = []string{ClauseStatements, ClauseTables, ClauseWrites, ClauseSelec
 const (
 	inTransaction  = "in one transaction"
 	noneKnown      = "no rewrite as one statement is known to give these rows; "
-	compute        = "compute the value in the application, from the columns or before the statement, and pass it as a ?"
 	runFirst       = "run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?"
-	readRows       = "read the rows and compute it in the application"
 	useTransaction = "use a transaction of the driver: BeginTx, Commit, and Rollback of database/sql"
-	keepSchema     = "leave it out; s4ql has none, and the application keeps it"
-	oneType        = "give both sides one type: 3.0 for 3 beside a REAL, a number without quotes beside a number, a text in quotes beside a TEXT, an argument of the column's type, or CAST(c AS REAL) or CAST(c AS TEXT) for a column of another type"
 	rebuild        = "create a table as it is to be, read the rows of the old one, insert them, and drop it, in one transaction"
 	storedType     = "give a value of the column's type: 3.0 for 3 for a REAL, a number without quotes for an INT, a text in quotes for a TEXT, an argument of that type, or a CAST to it for an expression"
 	mistake        = "correct the statement; SQLite gives an error for it too, or a value that no application wants"
 	shorter        = "make it smaller, or run it as several statements in one transaction"
 )
 
-// Refusals holds each form that s4ql refuses, with what to write instead. A test finds every message that the
-// code can give, and fails for one that has no advice of its own and none here.
+// Refusals holds each form that s4ql refuses, with what to write instead. A message of a name
+// that is not here must have advice of its own.
 var Refusals = []Refusal{
 	// Statements.
 	{Name: "BEGIN", Clause: ClauseStatements, Advice: useTransaction, Example: "begin immediate"},
@@ -107,7 +102,7 @@ var Refusals = []Refusal{
 	{Name: "REFERENCES", Clause: ClauseTables, Advice: "leave it out, check with a SELECT in the transaction of the write that the row is there, and delete the rows that name it in the transaction that deletes it", Example: "create table notes (id int primary key, u text references users (id)) strict, without rowid", Write: []string{"create table notes (id int primary key, u text) strict, without rowid"}},
 	{Name: "table constraint", Clause: ClauseTables, Advice: "leave a FOREIGN KEY or a CHECK out, and check it in the application in the transaction of the write", Example: "create table notes (id int primary key, u text, foreign key (u) references users (id)) strict, without rowid", Write: []string{"create table notes (id int primary key, u text) strict, without rowid"}},
 	{Name: "foreign key action", Clause: ClauseTables, Advice: "leave it out, and do it in the transaction that deletes or updates the row"},
-	{Name: "DEFERRABLE", Clause: ClauseTables, Advice: keepSchema, Example: "create table notes (id int primary key not deferrable) strict, without rowid", Write: []string{"create table notes (id int primary key) strict, without rowid"}},
+	{Name: "DEFERRABLE", Clause: ClauseTables, Advice: "leave it out; s4ql has none, and the application keeps it", Example: "create table notes (id int primary key not deferrable) strict, without rowid", Write: []string{"create table notes (id int primary key) strict, without rowid"}},
 	{Name: "COLLATE", Clause: ClauseWhere, Advice: "write lower(v) for v COLLATE NOCASE and rtrim(v) for v COLLATE RTRIM, on both sides of a comparison, leave COLLATE BINARY out, and in a table leave COLLATE out and write lower(c) in the queries", Example: "select id from users where name = 'ann' collate nocase"},
 	{Name: "CONSTRAINT name", Clause: ClauseTables, Advice: "leave the name out", Example: "create table notes (id int constraint pk primary key) strict, without rowid", Write: []string{"create table notes (id int primary key) strict, without rowid"}},
 	{Name: "NULL constraint", Clause: ClauseTables, Advice: "leave it out; a column without NOT NULL takes NULL", Example: "create table notes (id int primary key, s text null) strict, without rowid", Write: []string{"create table notes (id int primary key, s text) strict, without rowid"}},
@@ -175,7 +170,7 @@ var Refusals = []Refusal{
 	{Name: "REPLACE with ON CONFLICT", Clause: ClauseWrites},
 	{Name: "INSERT with SELECT", Clause: ClauseWrites, Example: "insert into tags (id, post_id, tag) select id + 100, id, title from posts where views > 5", Write: []string{"select id + 100 as n, id, title from posts where views > 5", "insert into tags (id, post_id, tag) values (101, 1, 'One'), (103, 3, 'Three')"}},
 	{Name: "DEFAULT VALUES", Clause: ClauseWrites, Example: "insert into tags default values"},
-	{Name: "UPDATE OR", Clause: ClauseWrites, Advice: noneKnown + "read the rows with a SELECT and update each by its primary key, in one transaction, and leave out the ones that would break a key", Example: "update or ignore tags set post_id = 5 where id = 1", Write: []string{"select id from tags where id = 1", "update tags set post_id = 5 where id = 1"}},
+	{Name: "UPDATE OR", Clause: ClauseWrites, Advice: "leave out OR ABORT, which an UPDATE does anyway; " + noneKnown + "read the rows with a SELECT and update each by its primary key, in one transaction: leave out the ones that would break a key for OR IGNORE, first delete the rows in their way for OR REPLACE, stop at the first that fails for OR FAIL, and roll back then for OR ROLLBACK", Example: "update or ignore tags set post_id = 5 where id = 1", Write: []string{"select id from tags where id = 1", "update tags set post_id = 5 where id = 1"}},
 	{Name: "FROM clause", Clause: ClauseWrites, Advice: noneKnown + "read the keys and the values with a SELECT that joins the tables, and update each row by its primary key, in one transaction, or test the key with IN of a subquery", Example: "update posts set views = 0 from users where users.id = posts.user_id and users.active = 1", Write: []string{"update posts set views = 0 where user_id in (select id from users where active = 1)"}},
 	{Name: "WITH clause", Clause: ClauseWrites, Example: "with x as (select id from users where active = 0) delete from posts where user_id in (select id from x)", Write: []string{"delete from posts where user_id in (select id from users where active = 0)"}},
 	{Name: "SET of a list of columns", Clause: ClauseWrites, Advice: "write a = 1, b = 2 for (a, b) = (1, 2)", Example: "update posts set (views, title) = (1, 'x') where id = 1"},
@@ -326,7 +321,7 @@ var Refusals = []Refusal{
 	{Name: "aggregate other than count, min, max, sum, or avg", Clause: ClauseGroup, Advice: noneKnown + "read the rows, ordered by the columns of GROUP BY, and compute group_concat, total, or another aggregate in the application", Example: "select user_id, group_concat(title) from posts group by user_id", Write: []string{"select user_id, title from posts order by user_id, id", "select user_id, count(*) as n from posts group by user_id"}},
 	{Name: "FILTER clause", Clause: ClauseGroup, Advice: "write count(CASE WHEN c THEN 1 END) for count(*) FILTER (WHERE c), and sum(CASE WHEN c THEN v END) for sum(v) FILTER (WHERE c)", Example: "select count(*) filter (where active = 1) as n from users"},
 	{Name: "FILTER beside …", Clause: ClauseWindows},
-	{Name: "column beside an aggregate", Clause: ClauseGroup, Advice: "group by the column, or read it in a statement of its own: SQLite gives it from an arbitrary row, or for one min or max from the row that has it, which ORDER BY with the primary key and LIMIT 1 gives", Example: "select id, max(views) from posts", Write: []string{"select id, views from posts where views is not null order by views desc, id limit 1"}},
+	{Name: "column beside an aggregate", Clause: ClauseGroup, Advice: "group by the column, or read it in a statement of its own: SQLite gives it from an arbitrary row, or for one min or max from the row that has it, which ORDER BY with the primary key and LIMIT 1 gives, without a row where there is none to read", Example: "select id, max(views) from posts", Write: []string{"select id, views from posts where views is not null order by views desc, id limit 1"}},
 	{Name: "column outside GROUP BY", Clause: ClauseGroup, Advice: "add the column to GROUP BY where the others decide it, read its min or max, or write the value of an alias in place of the alias in HAVING", Example: "select user_id, count(*) as n from posts group by user_id having n > 1", Write: []string{"select user_id, count(*) as n from posts group by user_id having count(*) > 1"}},
 	{Name: "aggregate without FROM", Clause: ClauseGroup, Advice: "write its value, which is that of one row: 1 for count(*), and v for max(v)", Example: "select count(*) as n", Write: []string{"select 1 as n"}},
 	{Name: "second aggregate …", Clause: ClauseGroup, Advice: mistake, Example: "select min(age) from users where min(age) = 1 and min(age) = 2"},
@@ -336,7 +331,7 @@ var Refusals = []Refusal{
 	{Name: "values of several types beside …", Clause: ClauseTypes},
 	{Name: "integers and reals in …", Clause: ClauseTypes},
 	{Name: "ORDER BY other than a GROUP BY column", Clause: ClauseOrder, Advice: "order by a column of GROUP BY, an aggregate, or the alias of a value of the select list", Example: "select user_id, count(*) as n from posts group by user_id order by n + 1, user_id", Write: []string{"select user_id, count(*) as n from posts group by user_id order by n, user_id"}},
-	{Name: "ORDER BY with an aggregate", Clause: ClauseOrder, Advice: "leave it out; an aggregate without GROUP BY gives one row", Example: "select count(*) as n from users order by id"},
+	{Name: "ORDER BY with an aggregate", Clause: ClauseOrder, Advice: "leave it out; an aggregate without GROUP BY gives one row, and none under LIMIT 0 or an OFFSET of 1 or more, for which no statement is needed", Example: "select count(*) as n from users order by id"},
 	{Name: "ORDER BY an aggregate …", Clause: ClauseOrder, Advice: "add LIMIT 1 to the scalar subquery, and the column of GROUP BY to its ORDER BY; SQLite takes its first row", Example: "select id from users where id = (select user_id from posts group by user_id order by count(*) desc)", Write: []string{"select id from users where id = (select user_id from posts group by user_id order by count(*) desc, user_id limit 1)"}},
 	{Name: "value in GROUP BY", Clause: ClauseGroup, Example: "select count(*) as n from users group by 'x'"},
 	{Name: "randomblob in …", Clause: ClauseExpressions},
@@ -348,15 +343,15 @@ var Refusals = []Refusal{
 	{Name: "value in ORDER BY", Clause: ClauseOrder},
 	{Name: "ORDER BY without FROM", Clause: ClauseOrder, Advice: "leave it out; there is one row", Example: "select 1 as n order by n"},
 	{Name: "ORDER BY without LIMIT in …", Clause: ClauseOrder},
-	{Name: "ORDER BY clause", Clause: ClauseGroup, Advice: "leave it out of a call; the order changes no aggregate that s4ql has", Example: "select max(views order by id) as n from posts", Write: []string{"select max(views) as n from posts"}},
+	{Name: "ORDER BY clause", Clause: ClauseGroup, Advice: "leave it out of a call; the order changes no aggregate that s4ql has, but for the last digits of a sum or avg of reals", Example: "select max(views order by id) as n from posts", Write: []string{"select max(views) as n from posts"}},
 	{Name: "ORDER BY record over the length limit …", Clause: ClauseLimits, Advice: "leave a long column out of the ORDER BY and the select list, and read it by the primary key"},
 	{Name: "ORDER BY …", Clause: ClauseOrder, Example: "select distinct name from users order by created"},
 	{Name: "ordering term", Clause: ClauseOrder, Advice: "order by a column of the select list"},
 	{Name: "NULLS FIRST or NULLS LAST", Clause: ClauseOrder, Advice: "leave out ASC NULLS FIRST and DESC NULLS LAST, which SQLite's order has already, and order by whether the value is NULL first for the other two", Example: "select id from users order by age asc nulls last, id"},
 	{Name: "NULLS FIRST or NULLS LAST in a window", Clause: ClauseWindows},
 	{Name: "OFFSET", Clause: ClauseOrder, Advice: "read the page after the last row that the application has, as in WHERE id > ? ORDER BY id LIMIT 10 with its key, or number the rows with row_number() in a subquery in FROM", Example: "select id from users order by id limit 2 offset 1"},
-	{Name: "LIMIT with an aggregate", Clause: ClauseOrder, Advice: "leave it out; an aggregate without GROUP BY gives one row", Example: "select count(*) as n from users limit 1"},
-	{Name: "LIMIT without FROM", Clause: ClauseOrder, Advice: "leave it out; there is one row", Example: "select 1 as n limit 1"},
+	{Name: "LIMIT with an aggregate", Clause: ClauseOrder, Advice: "leave it out; an aggregate without GROUP BY gives one row, and none under LIMIT 0 or an OFFSET of 1 or more, for which no statement is needed", Example: "select count(*) as n from users limit 1"},
+	{Name: "LIMIT without FROM", Clause: ClauseOrder, Advice: "leave it out; there is one row, and none under LIMIT 0 or an OFFSET of 1 or more, for which no statement is needed", Example: "select 1 as n limit 1"},
 	{Name: "LIMIT without ORDER BY on every GROUP BY column", Clause: ClauseOrder, Advice: "add the columns of GROUP BY to the ORDER BY, so that no two groups tie", Example: "select user_id, count(*) as n from posts group by user_id order by n desc limit 1", Write: []string{"select user_id, count(*) as n from posts group by user_id order by n desc, user_id limit 1"}},
 	{Name: "LIMIT without ORDER BY", Clause: ClauseOrder, Example: "select id from users limit 2", Write: []string{"select id from users order by id limit 2"}},
 	{Name: "LIMIT under an ORDER BY that can tie", Clause: ClauseOrder, Example: "select id from posts order by views desc limit 2", Write: []string{"select id from posts order by views desc, id limit 2"}},
@@ -408,7 +403,7 @@ var Refusals = []Refusal{
 	{Name: "binary operator", Clause: ClauseExpressions, Advice: "write CASE WHEN a = b THEN 1 WHEN a <> b THEN 0 END for a comparison as a value, and a - a / b * b for a % b of integers, and compute &, |, <<, >>, ->, and ->> in the application", Example: "select id from posts where id % 2 = 0", Write: []string{"select id from posts where id - id / 2 * 2 = 0"}},
 	{Name: "~ operator", Clause: ClauseExpressions, Advice: "write -v - 1 for ~v", Example: "select ~views as v from posts", Write: []string{"select -views - 1 as v from posts"}},
 	{Name: "+ sign", Clause: ClauseExpressions, Advice: "leave it out; the value is the same", Example: "select id from posts where +views = 10"},
-	{Name: "second sign", Clause: ClauseExpressions, Advice: "leave both out", Example: "select id from posts where views = - -10", Write: []string{"select id from posts where views = 10"}},
+	{Name: "second sign", Clause: ClauseExpressions, Advice: "leave both out, or keep the minus of - and +", Example: "select id from posts where views = - -10", Write: []string{"select id from posts where views = 10"}},
 	{Name: "… after a sign", Clause: ClauseExpressions, Advice: "write the number itself, as in -10, or CAST(v AS INTEGER) in parentheses; -NULL is NULL", Example: "select id from posts where views = -'10'", Write: []string{"select id from posts where views = -10"}},
 	{Name: "… in arithmetic", Clause: ClauseTypes, Advice: "write a number without quotes, CAST(v AS INTEGER) or CAST(v AS REAL) for a text or a blob, or NULL in place of an operation with NULL, which gives NULL", Example: "select id from posts where views + '1' = 11", Write: []string{"select id from posts where views + 1 = 11"}},
 	{Name: "… in a concatenation", Clause: ClauseTypes, Advice: "write the text in quotes, or CAST(v AS TEXT), or NULL in place of a concatenation with NULL, which gives NULL", Example: "select title || views as v from posts", Write: []string{"select title || cast(views as text) as v from posts"}},
@@ -461,7 +456,7 @@ var Refusals = []Refusal{
 	{Name: "argument …, which is …, for …", Clause: ClauseTypes, Advice: storedType},
 	{Name: "argument …, which …", Clause: ClauseTypes, Advice: "pass a value of the type that the place takes"},
 	{Name: "argument … of type …", Clause: ClauseTypes, Advice: "pass an integer, a float64, a string, a []byte, or nil"},
-	{Name: "… compared with …", Clause: ClauseTypes, Advice: oneType, Example: "select id from posts where rating > 3", Write: []string{"select id from posts where rating > 3.0"}},
+	{Name: "… compared with …", Clause: ClauseTypes, Advice: "give both sides one type: 3.0 for 3 beside a REAL, a number without quotes beside a number, a text in quotes beside a TEXT, an argument of the column's type, or CAST(c AS REAL) or CAST(c AS TEXT) for a column of another type", Example: "select id from posts where rating > 3", Write: []string{"select id from posts where rating > 3.0"}},
 	{Name: "… in a call of …", Clause: ClauseTypes, Advice: "give each argument the type that the function takes: CAST(v AS TEXT) for a number or a blob in a function of texts, and CAST(v AS INTEGER) or CAST(v AS REAL) for a text in one of numbers", Example: "select lower(views) as v from posts", Write: []string{"select lower(cast(views as text)) as v from posts"}},
 	{Name: "the …, whose statement in the cache is longer than the length limit", Clause: ClauseLimits, Advice: "make the statement that creates it smaller"},
 	{Name: "the column … of the table …, for which …", Clause: ClauseLimits, Advice: "make the statement that adds the column smaller, such as its DEFAULT"},

@@ -47,6 +47,21 @@ func TestCheck_rewrite(t *testing.T) {
 		is.Equal(t, "select k , s\n, n from t where k = ?", rewriteOf(t, "select k , s\n, n from t where k = :id").SQL)
 	})
 
+	t.Run("should give no statement where a term of ORDER BY would name an alias in place of a column", func(t *testing.T) {
+		for _, src := range []string{
+			"select k, n * -1 as n from t order by +n, k limit 2",
+			"select k from t where not k in (select u.k as n from u order by u.n limit 1)",
+		} {
+			is.Equal(t, stmt.Rewrite{}, rewriteOf(t, src))
+		}
+		is.Equal(t, "select k, n from (select k, n as n from t) as sorted order by n, k limit 2", rewriteOf(t, "select k, n as n from t order by +n, k limit 2").SQL)
+	})
+
+	t.Run("should give no statement for an EXISTS that skips rows", func(t *testing.T) {
+		is.Equal(t, stmt.Rewrite{}, rewriteOf(t, "select k from t where not exists (select 1 from u limit 1 offset 1)"))
+		is.Equal(t, stmt.Rewrite{}, rewriteOf(t, "select k from t where exists (select 1 from u where u.k = t.k limit 1 offset 1)"))
+	})
+
 	t.Run("should give a statement that parses, for drawn statements and for the example of every refusal", func(t *testing.T) {
 		check := func(src string) {
 			_, err := stmt.Check(src)
@@ -60,6 +75,42 @@ func TestCheck_rewrite(t *testing.T) {
 		r := rand.New(rand.NewPCG(1, 0x4ef05a1))
 		for range 5000 {
 			check(stmttest.DrawRefused(r).Src)
+		}
+	})
+
+	for _, test := range []struct{ name, src, want string }{
+		{"should keep two signs apart, which start a comment without a space", "delete from t where k > 0-+-1 and k=2", "delete from t where k > 0- -1 and k=2"},
+		{"should keep the ORDER BY and the LIMIT of a compound select whose last arm gives one row", "select +1 as n union all select 2 order by n desc limit 1", "select 1 as n union all select 2 order by n desc limit 1"},
+		{"should order a compound select by the names of its columns", "select +a.k as k from a join b using (k) union all select b.k from a join b using (k) order by k",
+			"select a.k as k from a join b on a.k = b.k union all select b.k from a join b on a.k = b.k order by k"},
+		{"should keep every condition where it cannot write a join after one that it can", "select +a.k as n from a, b join c using (x) where a.k = b.k", "select a.k as n from a, b join c using (x) where a.k = b.k"},
+		{"should read a number with a + in ORDER BY as a position", "select k from t order by +1 desc, g", "select k from t order by 1 desc, g"},
+		{"should give the name with its comment to a value that a subquery computes", "select k + 1 /* USD */ from t order by lower(s), k",
+			`select "k + 1 /* USD */" from (select k + 1 as "k + 1 /* USD */", lower(s) as key1, k as key2 from t) as sorted order by key1, key2`},
+		{"should give no statement that loses a limit of no row", "select k from t order by k limit -0 offset 1", ""},
+		{"should order by the alias before the column of the same name", "select k, n, n * -1 as n from t order by n, k limit 1 offset 1",
+			"select k, value1 as n, value2 as n from (select k, n as value1, n * -1 as value2, row_number() over (order by n * -1, k) as place from t) as page where place > 1 order by value2, k limit 1"},
+		{"should keep a condition over a subquery without a table around it", "select ? where not exists (select 1 from t where t.k = 1)", `select ? from (select 1 as x) as one where (select count(*) from t where k = 1) = 0`},
+		{"should read a value named true by another name in a subquery", "select true, k from t order by lower(s), k", `select value1 as "true", k from (select 1 as value1, k, lower(s) as key1 from t) as sorted order by key1, k`},
+		{"should give no statement for a text as a condition", "select n from t group by n having min(lower(s) || 'x')", ""},
+		{"should read a TRUE with a collation as a test of truth", "select k from t where n is true collate nocase", "select k from t where n <> 0"},
+		{"should read a TRUE in parentheses as a test of truth", "select k from t where n is ((true) collate nocase)", "select k from t where n <> 0"},
+		{"should give no statement for an IS of rows", "select k from t where (k, n) is (1, 2)", ""},
+		{"should give no statement for an EXISTS of another aggregate", "delete from t where not exists (select json_group_array(k) from u)", ""},
+		{"should give no statement where TRUE in ORDER BY would be a position", "select g from t order by true, k", ""},
+		{"should give no statement where TRUE in GROUP BY would be a position", "select count(*) from t group by true", ""},
+		{"should give no statement where the name of a subquery for one row could hide an alias", "select 0 as x where x = 1", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			is.Equal(t, test.want, rewriteOf(t, test.src).SQL)
+		})
+	}
+
+	t.Run("should give up on conditions nested so deeply that the statement would grow without end", func(t *testing.T) {
+		for _, around := range [][2]string{{"(", ") is h"}, {"(", ") between 1 and 2"}, {"(", ") = true"}, {"(", ") is not true"}, {"(", ") in (1)"},
+			{"(", ") collate nocase = 'x'"}, {"not exists (select 1 from t where ", ")"}} {
+			src := "select k from t where " + strings.Repeat(around[0], 60) + "g" + strings.Repeat(around[1], 60)
+			is.Equal(t, "", rewriteOf(t, src).SQL)
 		}
 	})
 

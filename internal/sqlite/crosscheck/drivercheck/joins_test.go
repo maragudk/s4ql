@@ -503,29 +503,36 @@ func (p *pair) unorderedOutcome(src string, c call, args, raw []any, r outcome, 
 // joinQuery gives the [stmttest.JoinQuery] of o.
 func (p *pair) joinQuery(o runner) stmttest.JoinQuery {
 	return func(src string, args []any) ([]string, error) {
-		tb := p.tb
-		tb.Helper()
-		rows, err := o.QueryContext(tb.Context(), src, args...)
-		if err != nil {
-			return nil, errors.New(mattnText(tb, err))
-		}
-		defer func() { is.NotError(tb, rows.Close()) }()
-		names, err := rows.Columns()
-		is.NotError(tb, err)
-		var texts []string
-		for rows.Next() {
-			values, dest := make([]any, len(names)), make([]any, len(names))
-			for i := range values {
-				dest[i] = &values[i]
-			}
-			is.NotError(tb, rows.Scan(dest...))
-			texts = append(texts, rowText(values))
-		}
-		if err := rows.Err(); err != nil {
-			return joinTexts(tb, texts), errors.New(mattnText(tb, err))
-		}
-		return joinTexts(tb, texts), nil
+		p.tb.Helper()
+		_, rows, err := p.namedRows(o, src, args)
+		return rows, err
 	}
+}
+
+// namedRows gives the names of the columns and the rows of o for src, and its error.
+func (p *pair) namedRows(o runner, src string, args []any) ([]string, []string, error) {
+	tb := p.tb
+	tb.Helper()
+	rows, err := o.QueryContext(tb.Context(), src, args...)
+	if err != nil {
+		return nil, nil, errors.New(mattnText(tb, err))
+	}
+	defer func() { is.NotError(tb, rows.Close()) }()
+	names, err := rows.Columns()
+	is.NotError(tb, err)
+	var texts []string
+	for rows.Next() {
+		values, dest := make([]any, len(names)), make([]any, len(names))
+		for i := range values {
+			dest[i] = &values[i]
+		}
+		is.NotError(tb, rows.Scan(dest...))
+		texts = append(texts, rowText(values))
+	}
+	if err := rows.Err(); err != nil {
+		return names, joinTexts(tb, texts), errors.New(mattnText(tb, err))
+	}
+	return names, joinTexts(tb, texts), nil
 }
 
 // joinTexts gives rows, each a [rowText] or a [pairText], as a [stmttest.JoinQuery] writes them.

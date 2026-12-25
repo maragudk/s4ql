@@ -118,11 +118,12 @@ func (p *pair) countRefused(outcome string) {
 	}
 }
 
-// answer of SQLite on o to src, with the names of its columns as the first row, and its error, or "".
+// answer of SQLite on o to src, with the names of its columns as a row of their own, and its error, or "".
 func (p *pair) answer(o runner, src string, args []any) ([]string, string) {
-	rows, err := p.joinQuery(o)(src, args)
+	p.tb.Helper()
+	names, rows, err := p.namedRows(o, src, args)
 	if err != nil {
 		return nil, err.Error()
 	}
-	return rows, ""
+	return append(rows, "names: "+strings.Join(names, ", ")), ""
 }

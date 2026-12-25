@@ -32,19 +32,8 @@ type Rewrite struct {
 // rewriteStart is how the text of a [Rewrite] starts.
 const rewriteStart = "write this statement, which gives the same rows"
 
-// maxRewrite is the most bytes of a statement that a message holds.
-const maxRewrite = 20_000
-
-// maxAlternatives is the most sides of an OR that a condition of CASE is written as, each a WHEN of its own.
-const maxAlternatives = 12
-
-// What must hold for a rewrite to give the same rows.
-const (
-	ifNoTrue  = "if no table of it has a column named true or false"
-	ifNoFail  = "where a row that breaks NOT NULL is an error instead of being left out"
-	ifNumber  = "where an argument that stands alone as a condition is an integer, a real, or NULL"
-	ifRowOnly = "if no row with another primary key has a unique value of the new one and no NOT NULL column with a default is given NULL, with the columns of the primary key in place of <primary key>, SET without those and with each column of the table that is not in the list too, and DO NOTHING if SET has none"
-)
+// ifNoTrue must hold for a rewrite that reads TRUE or FALSE as a number.
+const ifNoTrue = "if no table of it has a column named true or false"
 
 // respell gives a statement that means the same as the one of src, without the forms that are other
 // spellings of supported ones, for the refusal of it, or the zero Rewrite if it knows none. Each rule of the
@@ -61,7 +50,9 @@ func respellWith(src string, refused *NotSupportedError, bug RewriteBug) (Rewrit
 		// It names a statement of its own.
 		return Rewrite{}, nil
 	}
-	if len(src) > maxRewrite {
+	// The most bytes of a statement that a message holds.
+	const most = 20_000
+	if len(src) > most {
 		return Rewrite{}, nil
 	}
 	tree, tail, err := parser.ParseAt(src, 0, len(src))
@@ -87,7 +78,7 @@ func respellWith(src string, refused *NotSupportedError, bug RewriteBug) (Rewrit
 		return true
 	})
 	out := r.node(tree.Cmd)
-	if r.failed || len(out.sql) > maxRewrite || out.sql == src[tree.Cmd.Bounds().Start:tree.Cmd.Bounds().End] {
+	if r.failed || len(out.sql) > most || out.sql == src[tree.Cmd.Bounds().Start:tree.Cmd.Bounds().End] {
 		return Rewrite{}, nil
 	}
 	w := Rewrite{SQL: out.sql, Arguments: r.order(out.arguments), If: strings.Join(r.conditions, ", and ")}
@@ -152,8 +143,9 @@ type respeller struct {
 	dropped string
 	// merged are the keys of the columns that USING merges, each with the name of the table whose it is.
 	merged map[string]string
-	// aliases are the keys of those of the select list being read, by which ORDER BY names its columns.
-	aliases map[string]bool
+	// aliases of the select list being read, by which ORDER BY names its columns: the expression of each by its
+	// key, the first of several.
+	aliases map[string]ast.Expr
 	// inner is that the select list being read is one whose names nothing reads.
 	inner bool
 
@@ -161,9 +153,21 @@ type respeller struct {
 	conditions  []string
 	placeholder bool
 	failed      bool
+	// visits of expressions.
+	visits int
 }
 
-// RewriteBug is a planted bug of the rewrites, for the checks that must find it.
+// stops counts a visit of an expression, and reports whether the rules are to give up: each reads some
+// expressions more than once, which doubles the text and the time for each level of nesting.
+func (r *respeller) stops() bool {
+	r.visits++
+	if r.visits > 20_000 {
+		r.failed = true
+	}
+	return r.failed
+}
+
+// RewriteBug is a planted bug of the rewrites, to give a wrong one on purpose.
 type RewriteBug int
 
 // The planted bugs.
@@ -376,8 +380,11 @@ func (r *respeller) copiedWithout(n ast.Node, with map[ast.Node]spelled, leave f
 			continue
 		}
 		gap := r.source(at, p.from)
-		if gap == "" && out.sql != "" && p.text.sql != "" && inWord(out.sql[len(out.sql)-1]) && inWord(p.text.sql[0]) {
-			gap = " "
+		if gap == "" && out.sql != "" && p.text.sql != "" {
+			// Without a space two names are one, and two signs start a comment.
+			if last, next := out.sql[len(out.sql)-1], p.text.sql[0]; inWord(last) && inWord(next) || last == '-' && next == '-' {
+				gap = " "
+			}
 		}
 		if out.sql == "" {
 			gap = ""
@@ -433,6 +440,12 @@ func (r *respeller) node(n ast.Node) spelled {
 		return r.within(false, func() spelled { return r.copied(n, nil) })
 	case *ast.Assignment:
 		return r.assignment(n)
+	case *ast.GroupBy:
+		for _, x := range n.Exprs {
+			if turnsPosition(x, r.value(x, false, false).sql) {
+				return r.fail()
+			}
+		}
 	case *ast.Limit:
 		if n.Sep.Kind == token.Comma {
 			return join(n.Limit.Text, " ", r.node(n.Y), " ", r.word("offset"), " ", r.node(n.X))
@@ -486,6 +499,16 @@ func (r *respeller) resultColumn(c *ast.ResultColumn) spelled {
 	if _, column := withoutParentheses(c.Expr).(*ast.ColumnRef); column && !isTrueOrFalse(withoutParentheses(c.Expr).(*ast.ColumnRef)) || r.inner {
 		return value
 	}
+	name := r.textName(c)
+	if value.sql == name {
+		return value
+	}
+	return join(value, " ", r.word("as"), " ", quoteName(name))
+}
+
+// textName is the name in SQLite of the result column c without an alias, a value: its text up to the token after
+// it, with a comment there.
+func (r *respeller) textName(c *ast.ResultColumn) string {
 	start := c.Expr.Bounds().Start
 	end := len(r.src)
 	for _, t := range r.tokens {
@@ -494,11 +517,7 @@ func (r *respeller) resultColumn(c *ast.ResultColumn) spelled {
 			break
 		}
 	}
-	name := strings.TrimRight(r.src[start:end], " \t\n\v\f\r")
-	if value.sql == name {
-		return value
-	}
-	return join(value, " ", r.word("as"), " ", quoteName(name))
+	return strings.TrimRight(r.src[start:end], " \t\n\v\f\r")
 }
 
 // fromItem i of FROM with the operator before it and the constraint after it.
@@ -562,14 +581,16 @@ func (r *respeller) insert(c *ast.Insert) spelled {
 	}
 	out = join(out, " ", r.node(c.Select))
 	if ignore {
-		r.given(ifNoFail)
+		r.given("where a row that breaks NOT NULL is an error instead of being left out")
 		out = join(out, " ", r.word("on conflict do nothing"))
 	} else {
 		if _, ok := c.Select.First.(*ast.Values); ok && len(c.Select.First.(*ast.Values).Rows) > 1 {
 			// A row can conflict with one before it by another key.
 			return r.copied(c, nil)
 		}
-		r.given(ifRowOnly)
+		r.given("if no row with another primary key has a unique value of the new one and no NOT NULL column with a default is given NULL, " +
+			"with the columns of the primary key in place of <primary key>, SET without those and with each column of the table that is not in the list too, " +
+			"and DO NOTHING, which counts and returns no row, if SET has none")
 		r.placeholder = true
 		var set []string
 		for _, n := range c.Columns.Names {

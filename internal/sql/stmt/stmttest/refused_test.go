@@ -24,6 +24,8 @@ func TestFollowStatement(t *testing.T) {
 			want: "select ?, ?, ?", args: []any{"a", "b"}, wantArgs: []any{"b", "a", "b"}},
 		{name: "should put named arguments in the order of the message", message: "x" + same + ", with the arguments in the order :b, @a:\nselect ?, ?\n (at offset 3)",
 			src: "select @a, :b", want: "select ?, ?", args: []any{"a", "b"}, wantArgs: []any{"b", "a"}},
+		{name: "should number a name after the parameters before it", message: "x" + same + ", with the arguments in the order :x, 2:\nselect ?, ?\n (at offset 3)",
+			src: "select ?, ?3, :x, :x", want: "select ?, ?", args: []any{"a", "b", "c", "d"}, wantArgs: []any{"d", "b"}},
 		{name: "should give no arguments where the message says none", message: "x" + same + ", with the arguments in the order none:\nselect 1\n (at offset 3)", want: "select 1", args: []any{"a"}},
 		{name: "should give nothing for an argument that there is not", message: "x" + same + ", with the arguments in the order 3:\nselect ?\n (at offset 3)", args: []any{"a"}, none: true},
 		{name: "should name the primary key, and set every other column", message: "x" + same + ", with the columns of the primary key in place of <primary key>:\ninsert into people (p) values (1) on conflict (<primary key>) do update set p = excluded.p returning p\n (at offset 3)",
@@ -53,6 +55,6 @@ func TestDrawRefused(t *testing.T) {
 		for form, n := range forms {
 			is.True(t, n >= 10, fmt.Sprintf("%v: %v", form, n))
 		}
-		is.Equal(t, 39, len(forms))
+		is.Equal(t, 40, len(forms))
 	})
 }

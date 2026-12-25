@@ -22,13 +22,6 @@ type Refused struct {
 	Table string
 }
 
-// refusedKeys are the columns of the primary key of each table of [DrawRefused] and of the examples of
-// [stmt.Refusals].
-var refusedKeys = map[string][]string{"jobs": {"k"}, "people": {"p"}, "tags": {"id"}}
-
-// refusedColumns are the columns of each table of refusedKeys.
-var refusedColumns = map[string][]string{"jobs": {"k", "g", "h", "s", "r", "done"}, "people": {"p", "k", "name", `"order"`}, "tags": {"id", "post_id", "tag"}}
-
 // FollowStatement reads the message of a refusal of src with the arguments args as an application does: the
 // statement that it says to write instead, and its arguments. It gives false for a message that names none.
 func FollowStatement(message, src string, args []any) (string, []any, bool) {
@@ -63,16 +56,26 @@ func FollowStatement(message, src string, args []any) (string, []any, bool) {
 	return rest, ordered, true
 }
 
-// numberOf the parameter of the name in src, or 0.
+// numberOf the parameter of the name in src, or 0: SQLite gives a ? and a new name the number after the highest one
+// before it, and ?5 its own.
 func numberOf(src, name string) int {
-	var names []string
+	highest := 0
+	numbers := map[string]int{}
 	for _, t := range token.Tokens(src) {
 		text := t.Text(src)
-		if t.Kind != token.Variable || slices.Contains(names, text) {
+		if t.Kind != token.Variable || numbers[text] != 0 {
 			continue
 		}
-		if names = append(names, text); text == name {
-			return len(names)
+		n := highest + 1
+		if i, err := strconv.Atoi(text[1:]); err == nil && text[0] == '?' {
+			n = i
+		}
+		highest = max(highest, n)
+		if text == name {
+			return n
+		}
+		if text != "?" {
+			numbers[text] = n
 		}
 	}
 	return 0
@@ -80,16 +83,19 @@ func numberOf(src, name string) int {
 
 // withKey puts the primary key of the table in place of <primary key> in the statement src, and sets every other column.
 func withKey(src string) string {
+	// Of the tables of [DrawRefused], and of the examples of [stmt.Refusals].
+	keys := map[string][]string{"jobs": {"k"}, "people": {"p"}, "tags": {"id"}}
+	columns := map[string][]string{"jobs": {"k", "g", "h", "s", "r", "done"}, "people": {"p", "k", "name", `"order"`}, "tags": {"id", "post_id", "tag"}}
 	before, after, _ := strings.Cut(src, " (<primary key>) ")
 	table, _, _ := strings.Cut(strings.TrimPrefix(before, "insert into "), " ")
 	_, returning, returns := strings.Cut(after, " returning ")
 	var set []string
-	for _, c := range refusedColumns[table] {
-		if !slices.Contains(refusedKeys[table], c) {
+	for _, c := range columns[table] {
+		if !slices.Contains(keys[table], c) {
 			set = append(set, c+" = excluded."+c)
 		}
 	}
-	src = before + " (" + strings.Join(refusedKeys[table], ", ") + ") do update set " + strings.Join(set, ", ")
+	src = before + " (" + strings.Join(keys[table], ", ") + ") do update set " + strings.Join(set, ", ")
 	if returns {
 		src += " returning " + returning
 	}
@@ -268,6 +274,9 @@ func (d *refusedDraw) condition(depth int) string {
 	case 11:
 		return d.form("a value as a condition") + d.pick(d.column(d.jobs, "done"), d.integer(0))
 	case 12:
+		if d.r.IntN(2) == 0 {
+			return d.form("TRUE or FALSE") + d.integer(0) + d.pick(" is ", " is not ", " is distinct from ", " is not distinct from ") + d.pick("true", "FALSE", "(true)", "(false)")
+		}
 		return d.form("TRUE or FALSE") + d.column(d.jobs, "done") + d.pick(" = ", " <> ", " is ", " is not ") + d.pick("true", "FALSE")
 	case 13, 14:
 		switch d.r.IntN(4) {
@@ -300,6 +309,10 @@ func (d *refusedDraw) condition(depth int) string {
 		}
 		return exists
 	case 21:
+		if d.plain == 0 && d.r.IntN(2) == 0 {
+			// The list can give a column the name of another one, by which ORDER BY has the table's name before it.
+			return d.form("subquery with the name of its table") + d.column(d.jobs, "k") + d.pick(" in ", " not in ") + "(select o." + d.pick("p", "p as k", "k as p") + " from people as o where o.k > 0 order by o." + d.pick("p", "k desc, o.p") + " limit 3)"
+		}
 		return d.form("NOT EXISTS") + "not exists (select 1 from people where p = " + d.number(true) + ")"
 	}
 	if d.r.IntN(2) == 0 {
@@ -374,7 +387,7 @@ func (d *refusedDraw) from() (from, where string) {
 	case 2:
 		return d.form("RIGHT JOIN") + " from " + names[1] + " right join " + names[0] + " on " + d.jobs + "k = " + d.people + "k", ""
 	}
-	return d.form("join without ON") + " from " + names[0] + d.pick(" cross join ", " join ") + names[1], d.people + "k = " + d.jobs + d.pick("k", "g")
+	return d.form("join without ON") + " from " + names[0] + d.pick(" cross join ", " join ", " left join ", " LEFT OUTER JOIN ") + names[1], d.people + "k = " + d.jobs + d.pick("k", "g")
 }
 
 // DrawRefused draws a statement with refused forms over the tables of [RefusedSetup].
@@ -422,6 +435,19 @@ func (d *refusedDraw) selects(s *Refused) {
 	if d.both && d.using && !total && d.r.IntN(2) == 0 {
 		list = append(list, "k")
 	}
+	// A result column can have the name of a column of the tables, and ORDER BY can compute one of the list with
+	// another argument.
+	shadow, computes := "", ""
+	if !total && d.r.IntN(4) == 0 {
+		shadow = "g"
+		if d.using && d.r.IntN(2) == 0 {
+			shadow = "k"
+		}
+		list = append(list, d.integer(0)+" * -1 as "+shadow)
+	} else if !total && d.r.IntN(4) == 0 {
+		computes = "coalesce(" + d.jobs + "g, "
+		list = append(list, computes+d.number(false)+") as c")
+	}
 	src := "select " + strings.Join(list, d.pick(", ", ", ", ",", " , ")) + from
 	if d.r.IntN(5) > 0 {
 		c := d.condition(2)
@@ -460,6 +486,11 @@ func (d *refusedDraw) selects(s *Refused) {
 		terms = d.form("expression in ORDER BY") + d.pick("length("+d.word(0)+")", "coalesce("+d.integer(0)+", 2)") + d.pick("", " desc", " asc") + ", "
 	case 2:
 		terms = d.jobs + d.pick("g", "s") + d.pick(" desc, ", ", ")
+	}
+	if shadow != "" {
+		terms = d.pick(shadow, d.form("unary plus")+"+"+d.jobs+"g") + d.pick(" desc, ", ", ")
+	} else if computes != "" {
+		terms = d.form("expression in ORDER BY") + computes + d.number(false) + ")" + d.pick(" desc, ", ", ")
 	}
 	src += " order by " + terms + keys
 	switch d.r.IntN(5) {
