@@ -210,7 +210,7 @@ Mutation testing in the workflow in CI.
 
 ### What I did
 
-The panel read the branch at `e3df3a25`, and then each diff that its findings led to: `21d74b40`, `1adbf489`, `de139020`, and `16da7f43`. I counted the generated checks again with `S4QL_RECOUNT=1`, and compared the files of counts with those of `main` by a script: no row of another profile moved.
+The panel read the branch at `e3df3a25`, and then each diff that its findings led to: `21d74b40`, `1adbf489`, `de139020`, and `16da7f43`. Two small changes came after it: `4d2dc8cf`, which ends the rows of an action with the error of the context, and `dbc34c2e`. I counted the generated checks again with `S4QL_RECOUNT=1`, and compared the files of counts with those of `main` by a script: no row of another profile moved.
 
 ### Why
 
@@ -231,6 +231,10 @@ Finding one referencing row after another took five versions.
 - The version that stayed names the index, or the index of the primary key, with `indexed by`, and reads the keys once where there is none.
 
 The first run of codex was refused by its provider: `This content was flagged for possible cybersecurity risk`. A second run with a narrower diff and a plain description went through.
+
+The short suite of the engine failed once it ran in full: `Expected "[table t]", but got "[table t table t]"`. Every `delete` looked its table up a second time to find the keys that reference it. `dbc34c2e` gives the table that the statement has.
+
+At 1,000 seeds, nine of the fifteen planted bugs failed with `finds the bug by another violation`, on one to seven seeds each, where 100 seeds had met none. Each seed was clean without the bug. I ran the nine with every such violation logged, and widened their lists by what they showed, such as a later statement of a transaction that still has the row without a parent.
 
 ### What I learned
 
