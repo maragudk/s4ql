@@ -312,8 +312,8 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 		{"create table c (k int primary key, a int references c (a))" + tail, "FOREIGN KEY to columns of the table c that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them", "c (a)"},
 		{"create table c (k int primary key, a text references p (id))" + tail, "FOREIGN KEY from the column a of the type TEXT to id of the type INT; give the two the same type", "id)"},
 		{"create table c (k int primary key, a int references p (r))" + tail, "FOREIGN KEY from the column a of the type INT to r of the type REAL; give the two the same type", "r))"},
-		{"create table c (k int primary key, a int references q (z))" + tail, "FOREIGN KEY to the column z, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before a DELETE that does not read the columns of that FOREIGN KEY, in the same transaction, set them to NULL with an UPDATE", "q (z)"},
-		{"create table c (k int primary key, a int unique references p (id) on delete set null, b int references c (a))" + tail, "FOREIGN KEY to the column a, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before a DELETE that does not read the columns of that FOREIGN KEY, in the same transaction, set them to NULL with an UPDATE", "c (a)"},
+		{"create table c (k int primary key, a int references q (z))" + tail, "FOREIGN KEY to the column z, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before a DELETE that does not read the columns of that FOREIGN KEY, in the same transaction, set them to NULL in the rows that reference a deleted row, with an UPDATE", "q (z)"},
+		{"create table c (k int primary key, a int unique references p (id) on delete set null, b int references c (a))" + tail, "FOREIGN KEY to the column a, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before a DELETE that does not read the columns of that FOREIGN KEY, in the same transaction, set them to NULL in the rows that reference a deleted row, with an UPDATE", "c (a)"},
 		{"drop table p", "DROP TABLE of a table that a FOREIGN KEY references; drop q first, and to make this table again and keep the rows, in one transaction read those of both, drop q and then this table, create this table with its indexes and then q, and insert the rows in that order", "p"},
 	} {
 		t.Run("should refuse "+c.src, func(t *testing.T) {
@@ -675,7 +675,8 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 		{"on update cascade of an update that reads the columns", "create table t (k int primary key, up int references t (k) on update cascade" + tail, "ON UPDATE CASCADE; leave it out, and to change a value that rows reference, with an UPDATE that neither sets nor reads the referencing columns itself, ", nil,
 			[]string{"insert into t values (1, 1), (2, 1)", "update t set k = 9 where up = 1 and k = 1"},
 			[]string{"create table t (k int primary key, up int references t (k)" + tail, "insert into t values (1, 1), (2, 1)", "update t set up = null where up = 1", "update t set k = 9 where k = 1", "update t set up = 9 where k in (9, 2)"}},
-		// The message leaves this update out: by its last step the row 9 would reference itself.
+		// The advice does not hold for this update, as the message says: its last step would make the row 9
+		// reference itself, so the statements here change the row 2 alone.
 		{"on update cascade of an update that sets the column", "create table t (k int primary key, up int references t (k) on update cascade" + tail, "ON UPDATE CASCADE; leave it out, and to change a value that rows reference, with an UPDATE that neither sets nor reads the referencing columns itself, ", nil,
 			[]string{"insert into t values (1, 1), (2, 1)", "update t set k = 9, up = null where k = 1"},
 			[]string{"create table t (k int primary key, up int references t (k)" + tail, "insert into t values (1, 1), (2, 1)", "update t set up = null where up = 1", "update t set k = 9, up = null where k = 1", "update t set up = 9 where k = 2"}},
@@ -714,7 +715,7 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 		{"set null of a column that is not null", "create table c (k int primary key, a int not null references p (id) on delete set null" + tail, "ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY; ", []string{parent, rows},
 			[]string{"insert into c values (1, 1), (2, 2)", "delete from p where id = 1", "delete from p where id = 3"},
 			[]string{"create table c (k int primary key, a int not null references p (id)" + tail, "insert into c values (1, 1), (2, 2)", "-delete from p where id = 1", "delete from p where id = 3"}},
-		{"two actions on one column", "create table c (k int primary key, a int references p (id) on delete cascade references q (id) on delete set null" + tail, "ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column; ",
+		{"two actions on one column", "create table c (k int primary key, a int references p (id) on delete cascade references q (id) on delete set null" + tail, "ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column; leave ON DELETE SET NULL out, and if no DELETE reaches a row by both, before a DELETE that does not read its columns, in the same transaction, set them to NULL in the rows that reference a deleted row, with an UPDATE",
 			[]string{parent, rows, "create table q (id int primary key" + tail, "insert into q values (1), (2), (3)"},
 			[]string{children, "delete from q where id = 1", "delete from p where id = 2"},
 			[]string{"create table c (k int primary key, a int references p (id) on delete cascade references q (id)" + tail, children, "update c set a = null where a = 1", "delete from q where id = 1", "delete from p where id = 2"}},

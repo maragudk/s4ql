@@ -673,6 +673,8 @@ func (d *foreignDraw) refused() Call {
 		{"leave the name of a FOREIGN KEY out", "leave it out, since a name changes nothing", "y int, constraint one foreign key (y) references others (k)", "y int, foreign key (y) references others (k)"},
 		{"name the columns of the parent", "name them, as in REFERENCES p (id)", "y int references others", "y int references others (k)"},
 		{"leave SET NULL out for a NOT NULL column", "leave it out, since a row that others reference then stays too", "y int not null references others (k) on delete set null", "y int not null references others (k)"},
+		// The advice leaves ON DELETE SET NULL out, and does not hold here, where a DELETE reaches a row by both
+		// keys. So what follows leaves the other action out.
 		{"leave one of two actions on a column out", "leave ON DELETE SET NULL out", "y int references others (k) on delete set null references others (k) on delete cascade", "y int references others (k) on delete set null references others (k)"},
 	}
 	f := refusals[d.r.IntN(len(refusals))]
