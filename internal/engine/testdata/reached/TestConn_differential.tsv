@@ -1618,9 +1618,9 @@ inserts	28	9	reached: rows: refused: INSERT OR FAIL
 inserts	35	11	reached: rows: refused: INSERT OR IGNORE
 inserts	28	9	reached: rows: refused: INSERT OR REPLACE
 inserts	31	10	reached: rows: refused: INSERT OR ROLLBACK
-inserts	32	10	reached: rows: refused: INSERT with SELECT
 inserts	27	9	reached: rows: refused: REPLACE
 inserts	32	10	reached: rows: refused: VALUES
+inserts	32	10	reached: rows: refused: VALUES in a compound SELECT
 inserts	23	7	reached: rows: refused: WITH
 inserts	68	22	reached: rows: table read back in a write transaction after a later row failed: NOT NULL constraint failed
 inserts	164	54	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
@@ -4523,3 +4523,130 @@ union	425	141	reached: upsert in a read-only transaction attempt to write a read
 union	1689	563	reached: upsert on a conflict ok
 union	1682	560	reached: upsert without a conflict ok
 union	38	12	update with a parameter attempt to write a readonly database
+insertselect	698	232	delete attempt to write a readonly database
+insertselect	258	86	reached: WHERE run by every path on a table with an index
+insertselect	334	111	reached: changed both ways
+insertselect	95	31	reached: changed both ways in a read-only transaction
+insertselect	85	28	reached: commit of a transaction whose statement with RETURNING gave rows
+insertselect	95	31	reached: commit of a transaction whose update or delete changed rows
+insertselect	34	11	reached: commit of a transaction with a create index or a drop index
+insertselect	15	5	reached: commit of a transaction with an evaluation error
+insertselect	49	16	reached: create index attempt to write a readonly database
+insertselect	49	16	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+insertselect	135	45	reached: create index if not exists did its work in a write transaction
+insertselect	52	17	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+insertselect	86	28	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+insertselect	102	34	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+insertselect	136	45	reached: create table if not exists did its work in a write transaction
+insertselect	96	32	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+insertselect	152	50	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+insertselect	59	19	reached: insertselect: DO UPDATE of some rows beside inserted ones
+insertselect	256	85	reached: insertselect: a column left out with a default
+insertselect	225	75	reached: insertselect: a column left out with a default that is an expression
+insertselect	7	2	reached: insertselect: a later row fails: NOT NULL constraint failed
+insertselect	101	33	reached: insertselect: a later row fails: UNIQUE constraint failed
+insertselect	746	248	reached: insertselect: a read-only transaction
+insertselect	144	48	reached: insertselect: a result column with the name of another column
+insertselect	20	6	reached: insertselect: advice followed: cast a number for a column of text
+insertselect	23	7	reached: insertselect: advice followed: cast in the list around a window function
+insertselect	15	5	reached: insertselect: advice followed: move the order out of the body
+insertselect	17	5	reached: insertselect: advice followed: order the rows of a LIMIT
+insertselect	18	6	reached: insertselect: advice followed: write ON CONFLICT DO NOTHING for OR IGNORE
+insertselect	15	5	reached: insertselect: advice followed: write VALUES in a compound as SELECT
+insertselect	17	5	reached: insertselect: an order of the rows that the engine draws decides
+insertselect	1870	623	reached: insertselect: as SQLite does the text
+insertselect	384	128	reached: insertselect: columns in another order
+insertselect	10	3	reached: insertselect: do nothing with RETURNING: a row meets one of the statement
+insertselect	61	20	reached: insertselect: do nothing with RETURNING: no row
+insertselect	69	23	reached: insertselect: do nothing with RETURNING: ok
+insertselect	6	2	reached: insertselect: do nothing: UNIQUE constraint failed
+insertselect	17	5	reached: insertselect: do nothing: a row meets one of the statement
+insertselect	7	2	reached: insertselect: do nothing: an evaluation error of the select
+insertselect	61	20	reached: insertselect: do nothing: no row
+insertselect	148	49	reached: insertselect: do nothing: ok
+insertselect	8	2	reached: insertselect: do update with RETURNING: NOT NULL constraint failed
+insertselect	10	3	reached: insertselect: do update with RETURNING: UNIQUE constraint failed
+insertselect	11	3	reached: insertselect: do update with RETURNING: a row meets one of the statement
+insertselect	6	2	reached: insertselect: do update with RETURNING: an evaluation error of the select
+insertselect	135	45	reached: insertselect: do update with RETURNING: no row
+insertselect	150	50	reached: insertselect: do update with RETURNING: ok
+insertselect	7	2	reached: insertselect: do update: NOT NULL constraint failed
+insertselect	16	5	reached: insertselect: do update: UNIQUE constraint failed
+insertselect	21	7	reached: insertselect: do update: a row meets one of the statement
+insertselect	8	2	reached: insertselect: do update: an evaluation error of the select
+insertselect	119	39	reached: insertselect: do update: no row
+insertselect	136	45	reached: insertselect: do update: ok
+insertselect	229	76	reached: insertselect: insert in a write transaction: fails
+insertselect	879	293	reached: insertselect: insert in a write transaction: ok
+insertselect	13	4	reached: insertselect: insert with RETURNING: NOT NULL constraint failed
+insertselect	96	32	reached: insertselect: insert with RETURNING: UNIQUE constraint failed
+insertselect	14	4	reached: insertselect: insert with RETURNING: an evaluation error of the select
+insertselect	206	68	reached: insertselect: insert with RETURNING: no row
+insertselect	136	45	reached: insertselect: insert with RETURNING: ok
+insertselect	7	2	reached: insertselect: insert: NOT NULL constraint failed
+insertselect	102	34	reached: insertselect: insert: UNIQUE constraint failed
+insertselect	7	2	reached: insertselect: insert: an evaluation error of the select
+insertselect	196	65	reached: insertselect: insert: no row
+insertselect	150	50	reached: insertselect: insert: ok
+insertselect	800	266	reached: insertselect: names: no such table
+insertselect	43	14	reached: insertselect: not held by a model
+insertselect	175	58	reached: insertselect: order: ORDER BY
+insertselect	78	26	reached: insertselect: order: ORDER BY and LIMIT
+insertselect	276	92	reached: insertselect: order: none
+insertselect	18	6	reached: insertselect: refused: cast a number for a column of text
+insertselect	24	8	reached: insertselect: refused: cast in the list around a window function
+insertselect	22	7	reached: insertselect: refused: move the order out of the body
+insertselect	17	5	reached: insertselect: refused: order the rows of a LIMIT
+insertselect	32	10	reached: insertselect: refused: write ON CONFLICT DO NOTHING for OR IGNORE
+insertselect	30	10	reached: insertselect: refused: write VALUES in a compound as SELECT
+insertselect	148	49	reached: insertselect: rows of the table that the insert writes, read in FROM
+insertselect	100	33	reached: insertselect: rows of the table that the insert writes, read in a body
+insertselect	68	22	reached: insertselect: rows of the table that the insert writes, read in a join
+insertselect	59	19	reached: insertselect: rows of the table that the insert writes, read in a subquery
+insertselect	90	30	reached: insertselect: rows of the table that the insert writes, read in an arm
+insertselect	260	86	reached: insertselect: rows: one
+insertselect	529	176	reached: insertselect: rows: several
+insertselect	49	16	reached: insertselect: select: DISTINCT: fails
+insertselect	149	49	reached: insertselect: select: DISTINCT: ok
+insertselect	32	10	reached: insertselect: select: GROUP BY: fails
+insertselect	139	46	reached: insertselect: select: GROUP BY: ok
+insertselect	33	11	reached: insertselect: select: UNION ALL: fails
+insertselect	109	36	reached: insertselect: select: UNION ALL: ok
+insertselect	16	5	reached: insertselect: select: UNION: fails
+insertselect	50	16	reached: insertselect: select: UNION: ok
+insertselect	30	10	reached: insertselect: select: a common table expression: fails
+insertselect	157	52	reached: insertselect: select: a common table expression: ok
+insertselect	22	7	reached: insertselect: select: a join: fails
+insertselect	130	43	reached: insertselect: select: a join: ok
+insertselect	13	4	reached: insertselect: select: a subquery in FROM: fails
+insertselect	92	30	reached: insertselect: select: a subquery in FROM: ok
+insertselect	23	7	reached: insertselect: select: a subquery in WHERE: fails
+insertselect	206	68	reached: insertselect: select: a subquery in WHERE: ok
+insertselect	74	24	reached: insertselect: select: a table: fails
+insertselect	388	129	reached: insertselect: select: a table: ok
+insertselect	15	5	reached: insertselect: select: a window function: fails
+insertselect	71	23	reached: insertselect: select: a window function: ok
+insertselect	18	6	reached: insertselect: select: no table: fails
+insertselect	76	25	reached: insertselect: select: no table: ok
+insertselect	33	11	reached: insertselect: the error of the select, where SQLite gives that of a row before it
+insertselect	16	5	reached: insertselect: the select fails after a row
+insertselect	46	15	reached: roll back of a transaction whose statement with RETURNING gave rows
+insertselect	57	19	reached: roll back of a transaction whose update or delete changed rows
+insertselect	21	7	reached: roll back of a transaction with a create index or a drop index
+insertselect	9	3	reached: roll back of a transaction with an evaluation error
+insertselect	29	9	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+insertselect	1007	335	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+insertselect	277	92	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+insertselect	41	13	reached: several statements: a text in a read-only transaction
+insertselect	61	20	reached: several statements: a text in a write transaction
+insertselect	22	7	reached: several statements: commit of a read-only transaction in which a text failed
+insertselect	5	1	reached: several statements: one commit of a text outside a transaction
+insertselect	14	4	reached: several statements: roll back of a read-only transaction in which a text failed
+insertselect	37	12	reached: several statements: stopped after a statement ran, in a read-only transaction
+insertselect	37	12	reached: several statements: stopped at a middle statement: SQLite's error
+insertselect	4	1	reached: several statements: stopped at the first statement: SQLite's error
+insertselect	42	14	reached: upsert do update on a conflict in a write transaction ok
+insertselect	330	110	reached: upsert in a read-only transaction attempt to write a readonly database
+insertselect	791	263	reached: upsert on a conflict ok
+insertselect	1212	404	reached: upsert without a conflict ok
+insertselect	14	4	update with a parameter attempt to write a readonly database
