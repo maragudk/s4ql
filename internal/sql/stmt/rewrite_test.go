@@ -15,7 +15,7 @@ func TestBody_beside(t *testing.T) {
 		beside = "CTE or subquery in FROM beside another table; "
 		same   = beside + "write this statement, which gives the same rows, with each column named as its table spells it"
 		index  = "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table"
-		limit  = "; LIMIT needs the primary key of each table in ORDER BY"
+		limit  = "; LIMIT needs the primary key, or the columns of a unique index that are all NOT NULL, of each table in ORDER BY"
 		apart  = beside + "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON is k = v, or k = v and further conditions joined to it by AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
 	)
 	refusal := func(t *testing.T, sql, at string) string {

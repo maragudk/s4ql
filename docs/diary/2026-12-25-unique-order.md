@@ -102,3 +102,66 @@ SQLite's shell on this machine is 3.54.0, and the pinned build is 3.54.1, so eve
 The DISTINCT. It asks each column that the order leaves out for the key of its own table, so a unique set of one table says nothing of a column of another.
 
 The indexes of the oracle can differ from those that the generator remembers: a roll back brings an index back. So a statement that needs a dropped index carries an advice that tolerates that it runs, and the models read the indexes from the database.
+
+### What warrants review
+
+`rowKeys.apart` and `tableKeys.shownBy` in `/internal/engine/total.go`, and `level.describe` in `/internal/engine/body.go`: whether a set that a body shows tells its rows apart. `BodyModel` in `/internal/sql/stmt/stmttest/bodymodel.go` answers the same question on its own. `TestEngine_uniqueOrder` in `/internal/engine/unique_test.go` has the statements of each kind, and the event against a `drop index` of every index.
+
+### Future work
+
+A `where` that pins a column of a set, or excludes its `null`, could make more orders total from the text alone. An order with columns after a set that decides it sorts, though an index gives the order. Both are in `/docs/todo/schema.md`.
+
+## Step 2: What the review found
+
+**Author:** unique-order builder
+
+### Prompt Context
+
+**Verbatim prompt:** none; this is the self-review that the brief of step 1 asks for: "Use the `fabrik:code-review` skill".
+
+**Interpretation:** Two reviewers, Claude on Opus and codex, read the commit b6b51525. Fix what is right, with a test that fails first, and run the panel again on the result.
+
+**Inferred intent:** What an event or a refusal says must be true, as the rows are.
+
+### What I did
+
+Neither reviewer found an order that is accepted and can tie. Both found, each on its own, that two of the texts were untrue:
+
+- **The event named an index that the statement does not need.** `select k from p order by e, f limit 2` with two unique sets named the first, and ran on without it. `rowKeys.apart` now names an index only where the order has no other set of its table, `numbersRows` is asked before the keys, and a `distinct` body counts as told apart by all its columns.
+- **The refusal of a join offered alternatives that tie.** `include u.k, v.k, or u.email, which is unique and NOT NULL, or v.code, …` read as if `v.code` alone would do. It now says what each set stands in for: `include u.k, v.k; u.email, which is unique and NOT NULL, does in place of u.k; v.code, which is unique and NOT NULL, does in place of v.k`.
+
+Both also found why the checks had let the second one through: the models compared the start of the refusal of a join and of a body alone. `JoinModel` and `BodyModel` now build the whole text. `CompoundModel` compares `statement.order.unique`, which it had left out, and so does `BodyModel` for a `distinct` with a `limit` over a table.
+
+Smaller ones: the refusal of a body beside a table (`/internal/sql/stmt/rewrite.go`) still asked for primary keys alone, and the generator counted a refusal after a `drop index` of a set that had never made the order total. It now draws the statement before the drop too, and only for a set without `null`.
+
+I left two as they are. A comma in the name of an index makes the event's list ambiguous, which no real name does. A body that shows one column under two names passes on the first alone, as it does for the primary key; that is in `/docs/todo/schema.md`.
+
+### Why
+
+An agent reads the refusal and writes what it says. If one of three offers ties, it gets a second refusal, or stops trusting the text.
+
+### What worked
+
+A second search, `TestAdvice`, also uncommitted. It takes a refusal at its word: for each subset of the alternatives in the message it writes the order that the message describes, and runs it. For each statement that runs, it drops each unique index in turn, and compares whether the statement is refused with whether its event named the index. 4,859 orders from advice ran, 1,221 of them with an alternative, and 11,159 drops agreed with the event.
+
+### What didn't work
+
+- `PlanDistinct` inside `planBody` panicked for `cte-121` of `TestGenerated` in `JoinModel.conditions`, on the conditions of a select whose subqueries the plan of a body holds elsewhere. `distinctNeeds` asks for the order alone.
+- The full text in `BodyModel` first took a set that takes `null` as the key: `and the rules with "… order by  too; e, which is unique and NOT NULL, does in place of "`.
+- A recount of the four count files ended with exit code 144 in the middle, with two of the four written. I ran the other two again.
+
+### What I learned
+
+A check that compares the start of a message says nothing of its end. The planted bugs had not shown it, because each of them changes whether a statement runs.
+
+### What was tricky
+
+What "needs an index" means where there is a choice. With two unique sets in an order, each can go alone, and not both. The event names neither, since it answers what one `drop index` breaks.
+
+### What warrants review
+
+The wording of the refusals, in `tableKeys.beside` of `/internal/engine/total.go`, and `bodyKeys.lacks` in `/internal/sql/stmt/stmttest/bodymodel.go`, which writes the same on its own.
+
+### Future work
+
+None beyond step 1.

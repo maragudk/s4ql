@@ -712,7 +712,7 @@ A sequence of `uniqueorder` does not go through the `Generator` either. `uniqueO
 - **`orderedDraw.ordered` follows the advice.** An order that can tie comes as a call with `Refusal` and `Advice`, and then with the key, or with a unique set without NULL that no DROP INDEX takes away.
 - **A unique index is dropped, made again, and made without UNIQUE.** A statement that needs it comes before and after with `adviceDropped`. A roll back can bring the index back, so that one may run as well.
 
-`JoinModel`, `DistinctModel`, `WindowModel`, `BodyModel`, and `CompoundModel` judge the queries. They take the unique indexes from the database of the oracle (`TableIndex.Unique`) and ask `TellsApart` whether an order is total. Each compares the refusal, and what it says of a unique set, with that of the engine, and gives the indexes that the event must name.
+`JoinModel`, `DistinctModel`, `WindowModel`, `BodyModel`, and `CompoundModel` judge the queries. They take the unique indexes from the database of the oracle (`TableIndex.Unique`) and ask `TellsApart` whether an order is total. `JoinModel`, `WindowModel`, and `BodyModel` compare every column and unique set that a refusal names with those of the rules, and the other two models its kind alone. Each gives the indexes that the event must name: those without any one of which the order can tie.
 
 ### CASE and its functions
 

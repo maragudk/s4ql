@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +29,8 @@ type BodyModel struct {
 	merged   []bool
 	segments []*bodySegment
 	refusal  string
+	// lacks is the rest of the refusal of an order that can tie, as [bodyLacks] compares it, or "" where the model does not say.
+	lacks string
 	// needs are the names of the unique indexes that tell the rows of a body apart in the select around it, as
 	// [JoinModel.Needs], and unasked is whether an order of the statement can need others, which the model does not say.
 	needs   string
@@ -144,7 +147,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 				}
 				from = append(from, bodyColumn{name: name, value: columnOf("", fmt.Sprint("c", c))})
 				// No column of a compound tells its rows apart but all of them together.
-				key = append(key, []UniqueSet{{Columns: []int{c}}})
+				key.tables = append(key.tables, []bodySet{{UniqueSet: UniqueSet{Columns: []int{c}}}})
 			}
 			b.segments = append(b.segments, g)
 		case i == 0:
@@ -182,7 +185,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			b.merged = append(b.merged, merged)
 			if !merged {
 				g := stagedSegment(len(from))
-				g.one = key == nil && !hidden
+				g.one = key.tables == nil && !hidden
 				from = slices.Clone(from)
 				for c := range from {
 					from[c].value, from[c].constant, from[c].test = columnOf("", fmt.Sprint("c", c)), false, false
@@ -218,7 +221,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			return nil, err
 		}
 		if b.refusal == "" {
-			b.windowTies(s, i, func(n stmt.Name) int { return columnAt(from, n) }, key, hidden)
+			b.windowTies(s, i, from, key, hidden)
 		}
 		if (i > 0 || given != nil) && !s.Distinct && s.GroupBy == nil && !s.HasAggregate() && s.Limited() && b.refusal == "" {
 			ordered := func(at int) bool {
@@ -246,16 +249,27 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 				})
 			})
 			needs, apart := key.apart(ordered)
-			if !hidden && apart {
+			switch {
+			case numbered:
+			case !hidden && apart:
 				b.needs = addNeeds(b.needs, needs)
-			} else if !numbered {
+			default:
 				b.refusal, b.refusedAt = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ", s.Limit.Span.Start
+				if !hidden {
+					b.lacks = "order by " + key.lacks(ordered, func(at int) string { return from[at].name })
+				}
 			}
 		}
-		b.unasked = b.unasked || s.Limited() && s.Distinct
+		if s.Limited() && s.Distinct {
+			needs, ok := "", i == 0 && given == nil
+			if ok {
+				needs, ok = distinctNeeds(s, b.segments[0].tables)
+			}
+			b.needs, b.unasked = addNeeds(b.needs, needs), b.unasked || !ok
+		}
 		if i == 0 && given == nil {
 			g := b.segments[0]
-			b.needs = orderNeeds(s, g.tables)
+			b.needs = addNeeds(b.needs, orderNeeds(s, g.tables))
 			if !g.joined() && s.HasTable() && s.Limited() && !s.Distinct && s.GroupBy == nil && !s.HasAggregate() && !HasWindow(s) && !TotalJoinOrder(s, g.tables) {
 				b.refusal, b.refusedAt = "LIMIT under an ORDER BY that can tie; ", s.Limit.Span.Start
 				if s.OrderBy == nil {
@@ -306,19 +320,23 @@ func stagedSegment(columns int) *bodySegment {
 }
 
 // windowTies refuses the first row_number of the select s at the level i whose window lacks what key says that it needs
-// to tell the rows of its FROM apart, unless the FROM has them hidden. place gives the place of a
-// column in the FROM. The windows over a table are those of [PlanWindow].
-func (b *BodyModel) windowTies(s *stmt.Select, i int, place func(n stmt.Name) int, key bodyKeys, hidden bool) {
+// to tell the rows of its FROM apart, whose columns are from, unless the FROM has them hidden.
+// The windows over a table are those of [PlanWindow].
+func (b *BodyModel) windowTies(s *stmt.Select, i int, from []bodyColumn, key bodyKeys, hidden bool) {
 	for _, r := range s.Results {
 		e := r.Value.Expression
 		if i == 0 || e.Window.Function != stmt.WindowRowNumber {
 			continue
 		}
-		needs, ok := key.apart(func(at int) bool {
-			return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return o.Kind == stmt.ExprColumn && place(o.Column) == at })
-		})
+		has := func(at int) bool {
+			return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return o.Kind == stmt.ExprColumn && columnAt(from, o.Column) == at })
+		}
+		needs, ok := key.apart(has)
 		if b.needs = addNeeds(b.needs, needs); hidden || !ok {
 			b.refusal, b.refusedAt = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", e.Span.Start
+			if !hidden {
+				b.lacks = "order its window by " + key.lacks(has, func(at int) string { return from[at].name })
+			}
 			return
 		}
 	}
@@ -373,27 +391,34 @@ func (g *bodySegment) place(c int) (side, position int) {
 }
 
 // bodyKeys are what tells the rows of a select apart: for each of its tables, the sets of columns of which each
-// does, by their places, the primary key first if there is one. A set has the name of its unique index.
-type bodyKeys [][]UniqueSet
+// does, by their places, the primary key first if there is one, and those that would but for their NULLs. A set has the
+// name of its unique index. all are the columns of a DISTINCT, which do too, or nil.
+type bodyKeys struct {
+	tables [][]bodySet
+	all    []int
+}
+
+// bodySet is a unique set of [bodyKeys], and whether one of its columns takes NULL.
+type bodySet struct {
+	UniqueSet
+	null bool
+}
 
 // keysOf the rows of the tables, whose columns follow each other.
 func keysOf(tables []JoinTable) bodyKeys {
 	var keys bodyKeys
 	before := 0
 	for _, t := range tables {
-		var sets []UniqueSet
+		var sets []bodySet
 		for _, set := range append([]UniqueSet{{Columns: KeyOf(t.Columns)}}, t.uniqueSets()...) {
-			if _, ok := TellsApart(t.Columns, []UniqueSet{set}, func(position int) bool { return slices.Contains(set.Columns, position) }); !ok {
-				// It takes NULL.
-				continue
-			}
-			at := UniqueSet{Index: set.Index}
+			_, ok := TellsApart(t.Columns, []UniqueSet{set}, func(position int) bool { return slices.Contains(set.Columns, position) })
+			at := bodySet{UniqueSet: UniqueSet{Index: set.Index}, null: !ok}
 			for _, position := range set.Columns {
 				at.Columns = append(at.Columns, before+position)
 			}
 			sets = append(sets, at)
 		}
-		keys, before = append(keys, sets), before+len(t.Columns)
+		keys.tables, before = append(keys.tables, sets), before+len(t.Columns)
 	}
 	return keys
 }
@@ -401,16 +426,62 @@ func keysOf(tables []JoinTable) bodyKeys {
 // apart reports whether the columns at the places of which has is true tell the rows apart, and gives the unique
 // indexes that they need for it, as [JoinModel.Needs].
 func (k bodyKeys) apart(has func(at int) bool) (needs string, ok bool) {
-	for _, sets := range k {
-		i := slices.IndexFunc(sets, func(s UniqueSet) bool {
-			return !slices.ContainsFunc(s.Columns, func(at int) bool { return !has(at) })
-		})
-		if i < 0 {
+	if k.all != nil && !slices.ContainsFunc(k.all, func(at int) bool { return !has(at) }) {
+		return "", true
+	}
+	for _, sets := range k.tables {
+		held := slices.DeleteFunc(slices.Clone(sets), func(s bodySet) bool { return s.null || !s.held(has) })
+		if len(held) == 0 {
 			return "", false
 		}
-		needs = addNeed(needs, sets[i].Index)
+		if len(held) == 1 {
+			needs = addNeed(needs, held[0].Index)
+		}
 	}
 	return needs, true
+}
+
+// held reports whether has is true of every column of the set.
+func (s bodySet) held(has func(at int) bool) bool {
+	return !slices.ContainsFunc(s.Columns, func(at int) bool { return !has(at) })
+}
+
+// lacks is what the refusal of an order that has the columns of which has is true names: what it lacks of the first set of
+// each table, and as [besideKey] says, the first other one that does in place of that, and one that takes NULL. text
+// gives the name of a column.
+func (k bodyKeys) lacks(has func(at int) bool, text func(at int) string) string {
+	var all []string
+	beside := ""
+	for _, sets := range k.tables {
+		if slices.ContainsFunc(sets, func(s bodySet) bool { return !s.null && s.held(has) }) {
+			continue
+		}
+		first := slices.IndexFunc(sets, func(s bodySet) bool { return !s.null })
+		var missing []string
+		for _, at := range sets[first].Columns {
+			if !has(at) {
+				missing = append(missing, text(at))
+			}
+		}
+		all = append(all, missing...)
+		does, not := "", ""
+		for i, s := range sets {
+			var names []string
+			for _, at := range s.Columns {
+				names = append(names, text(at))
+			}
+			several := len(names) > 1
+			whole := !slices.ContainsFunc(sets[first].Columns, func(at int) bool { return !slices.Contains(s.Columns, at) })
+			switch {
+			case s.null && s.held(has) && not == "":
+				not = "; " + strings.Join(names, ", ") + map[bool]string{true: " are", false: " is"}[several] + " unique too, but several rows can have NULL there"
+			case i > first && !s.null && !whole && does == "":
+				does = "; " + strings.Join(names, ", ") + map[bool]string{true: ", which are unique and NOT NULL, do", false: ", which is unique and NOT NULL, does"}[several] + " in place of " + strings.Join(missing, ", ")
+			}
+		}
+		beside += does + not
+	}
+	return strings.Join(all, ", ") + " too" + beside
 }
 
 // bodyKey of the rows of the select s, where position gives the place of a column in its FROM, whose rows come apart by key, unless hidden: what
@@ -420,11 +491,11 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 	show := func(is func(c bodyColumn) bool) {
 		at := slices.IndexFunc(out, is)
 		hidden = hidden || at < 0
-		shown = append(shown, []UniqueSet{{Columns: []int{at}}})
+		shown.tables = append(shown.tables, []bodySet{{UniqueSet: UniqueSet{Columns: []int{at}}}})
 	}
 	switch {
 	case !s.HasTable() && s.Body == nil, s.GroupBy == nil && s.HasAggregate():
-		return nil, false
+		return bodyKeys{}, false
 	case s.GroupBy != nil:
 		hidden = false
 		for _, e := range s.GroupBy {
@@ -441,10 +512,10 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 		}
 		return shown, hidden
 	}
-	for _, sets := range key {
-		var left []UniqueSet
+	for _, sets := range key.tables {
+		var left []bodySet
 		for _, set := range sets {
-			to := UniqueSet{Index: set.Index}
+			to := bodySet{UniqueSet: UniqueSet{Index: set.Index}, null: set.null}
 			for _, k := range set.Columns {
 				to.Columns = append(to.Columns, slices.IndexFunc(out, func(c bodyColumn) bool { return c.at == k }))
 			}
@@ -452,12 +523,25 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 				left = append(left, to)
 			}
 		}
-		hidden, shown = hidden || left == nil, append(shown, left)
+		hidden = hidden || !slices.ContainsFunc(left, func(s bodySet) bool { return !s.null })
+		shown.tables = append(shown.tables, left)
+	}
+	if key.all != nil {
+		shown.all = []int{}
+		for _, k := range key.all {
+			shown.all = append(shown.all, slices.IndexFunc(out, func(c bodyColumn) bool { return c.at == k }))
+		}
+	}
+	if s.Distinct {
+		shown.all = nil
+		for i := range out {
+			shown.all = append(shown.all, i)
+		}
 	}
 	if hidden && s.Distinct {
-		shown, hidden = nil, false
+		shown.tables, hidden = nil, false
 		for i := range out {
-			shown = append(shown, []UniqueSet{{Columns: []int{i}}})
+			shown.tables = append(shown.tables, []bodySet{{UniqueSet: UniqueSet{Columns: []int{i}}}})
 		}
 	}
 	return shown, hidden
@@ -750,8 +834,9 @@ func resultOf(e stmt.Expression) stmt.ResultColumn {
 	return stmt.ResultColumn{Value: stmt.Term{Expression: e, Span: e.Span}}
 }
 
-// Refusal is the start of the message with which s4ql refuses the statement, or "".
-func (b *BodyModel) Refusal() string { return b.refusal }
+// Refusal is the start of the message with which s4ql refuses the statement, but for the quotes and the tables of the names in
+// it, or "".
+func (b *BodyModel) Refusal() string { return b.refusal + b.lacks }
 
 // model of the conditions and the constants of the segment, without its DISTINCT, order, and limit.
 func (b *BodyModel) model(g *bodySegment) (*JoinModel, error) {
@@ -1615,6 +1700,19 @@ func (b *BodyModel) Result(event map[string]string) (JoinOutcome, bool, error) {
 	return want, last.none && last.err != "", nil
 }
 
+// qualified is a name with the table before it that an ORDER BY needs beside an alias of its select.
+var qualified = regexp.MustCompile(`("[^"]*"|\w+)\.`)
+
+// bodyLacks reports whether the refusal got is want, but for its offset, the case and the quotes of the names, and the table
+// before a name.
+func bodyLacks(got, want string) bool {
+	plain := func(s string) string {
+		return asciiFold(strings.ReplaceAll(qualified.ReplaceAllString(s, ""), `"`, ""))
+	}
+	got, _, _ = strings.Cut(got, " (at offset ")
+	return plain(strings.Replace(got, ", with x as the alias of the subquery", "", 1)) == plain(want)
+}
+
 // Judge compares the outcome got and its event with the model, as [JoinModel.Judge]
 // does, and counts what the statement reached.
 func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, error) {
@@ -1623,8 +1721,8 @@ func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	}
 	if b.refusal != "" || got.Refused != "" {
 		switch {
-		case b.refusal == "" || !strings.HasPrefix(got.Refused, b.refusal) || b.refusedAt >= 0 && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", b.refusedAt)):
-			return fmt.Sprintf("the engine refuses the select with %q, and the rules with %q at offset %v", got.Refused, b.refusal, b.refusedAt), nil
+		case b.refusal == "" || !strings.HasPrefix(got.Refused, b.refusal) || b.lacks != "" && !bodyLacks(got.Refused, b.refusal+b.lacks) || b.refusedAt >= 0 && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", b.refusedAt)):
+			return fmt.Sprintf("the engine refuses the select with %q, and the rules with %q at offset %v", got.Refused, b.refusal+b.lacks, b.refusedAt), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the select after the rows %v", got.Rows), nil
 		}

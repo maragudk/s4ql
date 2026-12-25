@@ -2667,9 +2667,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	} else if err := b.orderWindows(ctx, s); err != nil {
 		return nil, err
-	} else if s.streams && !b.order.grouped {
-		if err := b.level.total(b.how, total, l); err != nil && !b.list.numbersRows(s.table, o, total) {
-			return nil, err
+	} else if numbered := b.list.numbersRows(s.table, o, total); s.streams && !b.order.grouped {
+		if !numbered {
+			if err := b.level.total(b.how, total, l); err != nil {
+				return nil, err
+			}
 		}
 		if max(len(keys), len(b.order.columns)) > core.MaxSpoolKeys {
 			return nil, &stmt.NotSupportedError{What: "more than 999 sort keys over a CTE or a subquery in FROM", Offset: 0}
@@ -2679,8 +2681,10 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if b.list != nil {
 			results = b.list.results
 		}
-		if err := b.total(ctx, b.order, s, total, l, results); err != nil && !b.list.numbersRows(s.table, o, total) {
-			return nil, err
+		if !numbered {
+			if err := b.total(ctx, b.order, s, total, l, results); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if b.level.compound() {

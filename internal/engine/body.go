@@ -295,10 +295,13 @@ type level struct {
 	from *s4qlpb.CreateTable
 	// keys are what tells the rows apart that the level reads, those of its tables or of its body, or nil where
 	// the primary key of from alone does, as for the groups of a body.
-	keys    rowKeys
-	unkeyed []keyName
-	shown   []uint32
-	deep    bool
+	keys rowKeys
+	// distinct are the columns that the DISTINCT of a body lists, which together tell the rows apart too, or nil
+	// where there is none or the rows lack one of them.
+	distinct []int
+	unkeyed  []keyName
+	shown    []uint32
+	deep     bool
 	// body gives the rows of from, or nil while the level is checked.
 	body *lazy
 	// in are the levels whose rows the level reads: none for one with a table, that of its body, or, for
@@ -546,7 +549,7 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q := queryOf(s)
 	q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
 	// The merged level has the table of the level that it holds, by whose names it is written.
-	return &level{query: q, from: inner.from, keys: inner.keys, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden}
+	return &level{query: q, from: inner.from, keys: inner.keys, distinct: inner.distinct, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden}
 }
 
 // stream the rows of the segment l, which reads those of the segments in it as they come.
@@ -825,7 +828,7 @@ func (q *Query) order() *Order {
 //   - none for one row, of an aggregate without GROUP BY or a select without FROM,
 //   - each grouping term,
 //   - the primary key of each table of l, or the first set of its other unique columns that l shows, and
-//   - every column of a DISTINCT that does not show the primary key.
+//   - every column of a DISTINCT that does not show such a key of each table.
 func (l *level) describe(around *level) {
 	t := around.from
 	r := l.list
@@ -904,6 +907,13 @@ func (l *level) describe(around *level) {
 		}
 		if hidden == nil {
 			around.keys = keys
+		}
+		if l.query.Root.(*Project).Distinct {
+			for i := range r.items {
+				around.distinct = append(around.distinct, i)
+			}
+		} else if shown := (tableKeys{sets: []uniqueSet{{columns: l.distinct}}}).shownBy(at, len(r.items), around.bugs).sets; l.distinct != nil && shown != nil {
+			around.distinct = shown[0].columns
 		}
 		if hidden != nil && l.query.Root.(*Project).Distinct {
 			key, hidden = nil, nil
@@ -1043,6 +1053,9 @@ func (l *level) apart(holds func(position int) bool) (indexes []string, ok bool)
 	if l.keys == nil {
 		return nil, l.unkeyed == nil && (uniqueSet{columns: primaryKey(l.from)}).held(holds)
 	}
+	if l.distinct != nil && (uniqueSet{columns: l.distinct}).held(holds) {
+		return nil, true
+	}
 	return l.keys.apart(holds)
 }
 
@@ -1108,7 +1121,7 @@ func (l *level) tie(how reading, what, order string, offset int, hides func(name
 		}
 		return &stmt.NotSupportedError{Offset: offset, What: what + " too" + named}
 	case rest != nil:
-		return &stmt.NotSupportedError{Offset: offset, What: what + order + " " + strings.Join(rest, ", ") + " too" + beside + named}
+		return &stmt.NotSupportedError{Offset: offset, What: what + order + " " + strings.Join(rest, ", ") + " too" + named + beside}
 	}
 	return nil
 }

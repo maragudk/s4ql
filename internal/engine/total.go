@@ -97,21 +97,23 @@ func keysOfTables(ctx context.Context, r reader, bugs bugs, tables ...*s4qlpb.Cr
 }
 
 // apart reports whether columns tell the rows of every table apart, where holds reports whether the column at a
-// position is one of them, and gives the names of the unique indexes that it needs for that.
+// position is one of them, and gives the names of the unique indexes that it needs for that: not one of a table
+// of which they have another set too.
 func (k rowKeys) apart(holds func(position int) bool) (indexes []string, ok bool) {
 	for _, t := range k {
-		set, ok := t.held(holds)
-		if !ok {
+		held := slices.DeleteFunc(slices.Clone(t.sets), func(s uniqueSet) bool { return !s.held(holds) })
+		if len(held) == 0 {
 			return nil, false
 		}
-		if set.index != "" {
-			indexes = append(indexes, set.index)
+		if len(held) == 1 && held[0].index != "" {
+			indexes = append(indexes, held[0].index)
 		}
 	}
 	return indexes, len(k) > 0
 }
 
-// needs keeps the names of the unique indexes for the event of the statement, which is refused without them.
+// needs keeps the names of the unique indexes for the event of the statement, which is refused without any one
+// of them.
 func (r reading) needs(indexes []string) {
 	if r.ordered == nil {
 		return
@@ -195,9 +197,10 @@ func (t tableKeys) shownBy(at func(position int) int, width int, bugs bugs) tabl
 }
 
 // beside is what the advice for an order that can tie, which holds the columns that holds reports, says of the
-// unique columns of the table beside its primary key, whose names name gives: the first set that would do in
-// place of the key, unless it has the whole key, and why a set that the order has does not.
-func (t tableKeys) beside(holds func(position int) bool, name func(position int) string) string {
+// unique columns of the table beside its primary key, whose names name gives: the first set that does in place of
+// missing, the columns of the key that the order lacks, unless the set has the whole key, and why a set that the
+// order has does not.
+func (t tableKeys) beside(holds func(position int) bool, name func(position int) string, missing []string) string {
 	written := func(s uniqueSet) (string, bool) {
 		var names []string
 		for _, position := range s.columns {
@@ -210,7 +213,7 @@ func (t tableKeys) beside(holds func(position int) bool, name func(position int)
 		return s.index != "" && !t.sets[0].held(func(position int) bool { return slices.Contains(s.columns, position) })
 	}); i > 0 {
 		names, several := written(t.sets[i])
-		text = ", or " + names + ", which " + map[bool]string{true: "are", false: "is"}[several] + " unique and NOT NULL"
+		text = "; " + names + map[bool]string{true: ", which are unique and NOT NULL, do", false: ", which is unique and NOT NULL, does"}[several] + " in place of " + strings.Join(missing, ", ")
 	}
 	if i := slices.IndexFunc(t.nullable, func(s uniqueSet) bool { return s.held(holds) }); i >= 0 {
 		names, several := written(t.nullable[i])
@@ -228,14 +231,15 @@ func (k rowKeys) lacking(holds func(position int) bool, name func(position int) 
 		if ok && set.index != "" {
 			continue
 		}
+		var of []string
 		for _, position := range t.sets[0].columns {
 			key = append(key, name(position))
 			if !holds(position) {
-				missing = append(missing, name(position))
+				of = append(of, name(position))
 			}
 		}
-		if !ok {
-			beside += t.beside(holds, name)
+		if missing = append(missing, of...); !ok {
+			beside += t.beside(holds, name, of)
 		}
 	}
 	return key, missing, beside

@@ -3,8 +3,8 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-default	10009	3336	NULL values in the log
-default	40616	13538	SQLite's error
+default	9976	3325	NULL values in the log
+default	40605	13535	SQLite's error
 default	15	5	addcolumn: advice followed: add the column without UNIQUE
 default	12	4	addcolumn: advice followed: give the column a constant default
 default	8	2	addcolumn: advice followed: put the comment after a semicolon
@@ -378,12 +378,12 @@ default	4	1	case: refused: a condition beside the operand of CASE
 default	16	5	case: refused: a condition without a comparison
 default	14	4	case: refused: a literal before IS in CASE
 default	10	3	case: refused: a subquery in a function
-default	1382	460	close and open
-default	13138	4379	commits
+default	1380	460	close and open
+default	13109	4369	commits
 default	1206	402	commits of an insert that computed a default expression
-default	2506	835	commits of more than one statement
-default	4108	1369	commits with a parameter
-default	30083	10027	committed writes
+default	2503	834	commits of more than one statement
+default	4110	1370	commits with a parameter
+default	30079	10026	committed writes
 default	307	102	compound selects in a read-only transaction compared with SQLite
 default	987	329	compound selects in a write transaction compared with SQLite
 default	885	295	compound selects of their own compared with SQLite
@@ -449,15 +449,15 @@ default	14	4	countdistinct: rows before the error of a count(distinct x)
 default	196	65	countdistinct: several count(distinct x)
 default	43	14	countdistinct: value of another count(distinct x)
 default	228	76	countdistinct: value of the group before
-default	507	169	crash, then a copy of the cache
-default	519	173	crash, then an empty cache
-default	236	78	crash, then an empty cache, of a log with an index
+default	509	169	crash, then a copy of the cache
+default	517	172	crash, then an empty cache
+default	235	78	crash, then an empty cache, of a log with an index
 default	272	90	create index: 1/1: index … already exists
 default	79	26	create index: 1/1: no such column: …
-default	1543	514	create index: 1/1: no such table: …
+default	1514	504	create index: 1/1: no such table: …
 default	229	76	create index: 1/1: there is already a table named …
-default	299	99	create index: 8/8: attempt to write a readonly database
-default	4933	1644	create index: ok
+default	300	100	create index: 8/8: attempt to write a readonly database
+default	4904	1634	create index: ok
 default	343	114	create tables with a default expression in the log
 default	495	165	create tables with a default in the log
 default	103	34	cte: CTE that shadows a table for a later one
@@ -543,20 +543,20 @@ default	369	123	cte: streamed body with ORDER BY and LIMIT
 default	111	37	cte: streamed body with an aggregate
 default	72	24	cte: streamed body with no clause
 default	109	36	cte: streamed body with no table
-default	254	84	deletes read by an index
+default	255	85	deletes read by an index
 default	29	9	deletes with arithmetic that changed rows in a transaction
 default	26	8	deletes with arithmetic that changed rows of their own
 default	164	54	deletes with arithmetic that succeeded in a transaction
 default	109	36	deletes with arithmetic that succeeded of their own
-default	11	3	deletes with subqueries that changed rows in a transaction
+default	10	3	deletes with subqueries that changed rows in a transaction
 default	12	4	deletes with subqueries that changed rows of their own
 default	4	1	deletes with subqueries that failed with ErrSubqueryRows
-default	183	61	deletes with subqueries that succeeded
-default	98	32	deletes with subqueries that succeeded in a transaction
-default	85	28	deletes with subqueries that succeeded of their own
-default	62	20	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-default	47	15	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-default	173	57	deletes with subqueries with SQLite's error
+default	185	61	deletes with subqueries that succeeded
+default	99	33	deletes with subqueries that succeeded in a transaction
+default	86	28	deletes with subqueries that succeeded of their own
+default	63	21	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+default	49	16	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+default	175	58	deletes with subqueries with SQLite's error
 default	41	13	distinct: DISTINCT in EXISTS
 default	199	66	distinct: DISTINCT in a scalar subquery
 default	115	38	distinct: DISTINCT over a left join
@@ -612,23 +612,23 @@ default	112	37	distinct: sorted order with LIMIT
 default	5	1	distinct: ties backward
 default	6	2	distinct: ties forward
 default	499	166	drop index: 1/1: no such index: …
-default	29	9	drop index: 8/8: attempt to write a readonly database
-default	983	327	drop index: ok
+default	23	7	drop index: 8/8: attempt to write a readonly database
+default	933	311	drop index: ok
 default	94	31	evaluation errors that SQLite's result of their operator justifies
-default	3523	1174	failed: no lease
-default	210	70	failed: stopped
-default	1257	419	failed: timeout
-default	1126	375	fault: broken read
-default	359	119	fault: conflict
-default	553	184	fault: cut-off
-default	1993	664	fault: lost request
-default	1943	647	fault: lost response
-default	1687	562	fault: no answer
-default	207	69	fault: outage
+default	3524	1174	failed: no lease
+default	206	68	failed: stopped
+default	1251	417	failed: timeout
+default	1114	371	fault: broken read
+default	364	121	fault: conflict
+default	552	184	fault: cut-off
+default	1987	662	fault: lost request
+default	1947	649	fault: lost response
+default	1686	562	fault: no answer
+default	204	68	fault: outage
 default	4074	1358	fault: slow way
 default	140	46	fault: write applied after a crash
-default	425	141	fault: write applied after its caller gave up
-default	1246	415	fault: write stuck in the network
+default	422	140	fault: write applied after its caller gave up
+default	1237	412	fault: write stuck in the network
 default	333	111	functions: a function in DEFAULT
 default	83	27	functions: a function in DO UPDATE
 default	149	49	functions: a function in GROUP BY
@@ -1269,7 +1269,7 @@ default	72	24	names: ORDER BY an alias before a column
 default	4	1	names: error: a position out of range in GROUP BY
 default	27	9	names: error: a position out of range in ORDER BY
 default	55	18	names: the select list a grouping term in another writing for one table
-default	12059	4019	not run
+default	12148	4049	not run
 default	7	2	or: advice followed: count the rows of NOT EXISTS
 default	7	2	or: advice followed: write OR as a condition of its own
 default	11	3	or: advice followed: write the opposite operator
@@ -1336,10 +1336,10 @@ default	11	3	or: write of its own that fails
 default	98	32	or: write of the log
 default	433	144	or: write of the log before a transaction
 default	1302	434	pending
-default	6535	2178	query not read to its end
-default	4361	1453	read-only transactions
-default	3517	1172	refused for the type
-default	681	227	replays of a log with an index
+default	6530	2176	query not read to its end
+default	4346	1448	read-only transactions
+default	3483	1161	refused for the type
+default	677	225	replays of a log with an index
 default	533	177	returning: * beside other result columns
 default	24	8	returning: SQLite's error: ESCAPE expression must be a single character
 default	63	21	returning: SQLite's error: NOT NULL constraint failed
@@ -1424,7 +1424,7 @@ default	802	267	returning: write of its own that changes nothing
 default	52	17	returning: write of its own that fails
 default	706	235	returning: write of the log
 default	3350	1116	returning: write of the log before a transaction
-default	15706	5235	rows of several columns
+default	15700	5233	rows of several columns
 default	43	14	rows: RETURNING in the order of the text
 default	29	9	rows: RETURNING in the reverse of the order of the text
 default	52	17	rows: a default with randomblob for each row
@@ -1499,15 +1499,15 @@ default	18	6	rows: refused: REPLACE
 default	16	5	rows: refused: VALUES
 default	7	2	rows: refused: WITH
 default	436	145	selects over a body in a read-only transaction compared with SQLite
-default	1039	346	selects over a body in a write transaction compared with SQLite
-default	1051	350	selects over a body of their own compared with SQLite
-default	78	26	selects over a body of their own refused or failed, checked by the rules
-default	2264	754	selects read by an index
-default	191	63	selects refused for a LIMIT whose ORDER BY can tie
+default	1033	344	selects over a body in a write transaction compared with SQLite
+default	1076	358	selects over a body of their own compared with SQLite
+default	80	26	selects over a body of their own refused or failed, checked by the rules
+default	2260	753	selects read by an index
+default	172	57	selects refused for a LIMIT whose ORDER BY can tie
 default	46	15	selects with LIMIT and without ORDER BY with SQLite's error
-default	4242	1414	selects with LIMIT that succeeded
-default	3290	1096	selects with ORDER BY that gave rows
-default	6102	2034	selects with ORDER BY with SQLite's error
+default	4266	1422	selects with LIMIT that succeeded
+default	3289	1096	selects with ORDER BY that gave rows
+default	6091	2030	selects with ORDER BY with SQLite's error
 default	3672	1224	selects with WHERE in a transaction compared with SQLite
 default	516	172	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default	892	297	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
@@ -1521,18 +1521,18 @@ default	373	124	selects with WHERE of their own that give rows, compared with SQ
 default	1652	550	selects with arithmetic that succeeded in a transaction
 default	1007	335	selects with arithmetic that succeeded of their own
 default	75	25	selects with subqueries that failed with ErrSubqueryRows
-default	458	152	selects with subqueries that gave rows
-default	1360	453	selects with subqueries that succeeded
-default	829	276	selects with subqueries that succeeded in a transaction
-default	531	177	selects with subqueries that succeeded of their own
-default	244	81	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+default	465	155	selects with subqueries that gave rows
+default	1370	456	selects with subqueries that succeeded
+default	836	278	selects with subqueries that succeeded in a transaction
+default	534	178	selects with subqueries that succeeded of their own
+default	245	81	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	143	47	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-default	1058	352	selects with subqueries with SQLite's error
-default	10542	3514	skipped
-default	80881	26960	statements in a transaction
-default	5702	1900	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	4723	1574	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	1702	567	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	1055	351	selects with subqueries with SQLite's error
+default	10508	3502	skipped
+default	80941	26980	statements in a transaction
+default	5640	1880	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	4703	1567	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	1672	557	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	214	71	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	12	4	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	128	42	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -1551,10 +1551,10 @@ default	879	293	statements of the select list judged by the rules, select read b
 default	53	17	statements of the select list of their own in the log, checked by the rules
 default	184	61	statements of the select list of their own refused or failed, checked by the rules
 default	567	189	statements of the select list refused or failed in a transaction, checked by the rules
-default	16870	5623	statements on an engine that forces an index path
-default	720	240	statements read by the index that their engine forces
-default	3442	1147	statements that do nothing in a transaction, compared with SQLite
-default	2260	753	statements that do nothing, compared with SQLite
+default	16573	5524	statements on an engine that forces an index path
+default	719	239	statements read by the index that their engine forces
+default	3402	1134	statements that do nothing in a transaction, compared with SQLite
+default	2238	746	statements that do nothing, compared with SQLite
 default	8998	2999	statements with RETURNING
 default	555	185	statements with RETURNING in a transaction whose rows are compared with SQLite
 default	539	179	statements with RETURNING of their own that gave rows
@@ -1590,40 +1590,40 @@ default	29	9	statements with randomblob in WHERE refused for the type
 default	5	1	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 default	42	14	statements with randomblob in WHERE that found no row
 default	22	7	statements with randomblob in WHERE that found rows
-default	4082	1360	statements with subqueries
+default	4099	1366	statements with subqueries
 default	26	8	statements with subqueries and an argument of LIMIT that s4ql refuses
-default	212	70	statements with subqueries in a transaction whose values are checked against SQLite's
-default	93	31	statements with subqueries of the log whose values are checked against SQLite's
-default	108	36	statements with subqueries of their own whose values are checked against SQLite's
-default	93	31	statements with subqueries that failed: no lease
-default	24	8	statements with subqueries that failed: timeout
-default	1198	399	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default	211	70	statements with subqueries in a transaction whose values are checked against SQLite's
+default	94	31	statements with subqueries of the log whose values are checked against SQLite's
+default	111	37	statements with subqueries of their own whose values are checked against SQLite's
+default	94	31	statements with subqueries that failed: no lease
+default	23	7	statements with subqueries that failed: timeout
+default	1207	402	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default	394	131	statements with two subqueries or more that succeeded
 default	14	4	subqueries in a transaction: subquery that gave ErrSubqueryRows
 default	116	38	subqueries in a transaction: subquery whose value was NULL
-default	123	41	subqueries in a transaction: subquery whose value was that of its one row
+default	122	40	subqueries in a transaction: subquery whose value was that of its one row
 default	39	13	subqueries of the log: subquery whose value was NULL
-default	66	22	subqueries of the log: subquery whose value was that of its one row
+default	67	22	subqueries of the log: subquery whose value was that of its one row
 default	4	1	subqueries of their own: subquery that gave ErrSubqueryRows
-default	68	22	subqueries of their own: subquery whose value was NULL
-default	47	15	subqueries of their own: subquery whose value was that of its one row
-default	65999	21999	succeeded
-default	2063	687	texts of several statements in a transaction
-default	1307	435	texts of several statements of their own
+default	69	23	subqueries of their own: subquery whose value was NULL
+default	49	16	subqueries of their own: subquery whose value was that of its one row
+default	65977	21992	succeeded
+default	2068	689	texts of several statements in a transaction
+default	1305	435	texts of several statements of their own
 default	134	44	texts of several statements refused before any statement ran
 default	399	133	texts of several statements that failed after a statement succeeded in a transaction
-default	479	159	texts of several statements that failed after a statement succeeded of their own
-default	414	138	texts of several statements that failed after a statement succeeded, as SQLite's error
-default	221	73	texts of several statements that failed after a statement succeeded, as failed
+default	476	158	texts of several statements that failed after a statement succeeded of their own
+default	413	137	texts of several statements that failed after a statement succeeded, as SQLite's error
+default	222	74	texts of several statements that failed after a statement succeeded, as failed
 default	98	32	texts of several statements that failed after a statement succeeded, as skipped
-default	145	48	texts of several statements that failed after a statement succeeded, as unknown
-default	705	235	texts of several statements that failed at their first statement in a transaction
-default	406	135	texts of several statements that failed at their first statement of their own
-default	878	292	texts of several statements that ran to their end in a transaction
-default	325	108	texts of several statements that ran to their end of their own
+default	142	47	texts of several statements that failed after a statement succeeded, as unknown
+default	708	236	texts of several statements that failed at their first statement in a transaction
+default	408	136	texts of several statements that failed at their first statement of their own
+default	880	293	texts of several statements that ran to their end in a transaction
+default	324	108	texts of several statements that ran to their end of their own
 default	18	6	texts of several statements whose call did not return after a statement succeeded
-default	427	142	texts of several statements with a commit of each of two statements or more
-default	198	66	texts of several statements with one commit
+default	424	141	texts of several statements with a commit of each of two statements or more
+default	197	65	texts of several statements with one commit
 default	337	112	texts with aggregate that s4ql does not support
 default	11	3	time: advice followed: leave the column out of an insert
 default	16	5	time: advice followed: leave the modifier out
@@ -1691,10 +1691,10 @@ default	39	13	time: unixepoch in a subquery
 default	49	16	time: unixepoch in the WHERE of DO UPDATE
 default	99	33	time: unixepoch in the argument of an aggregate
 default	116	38	time: unixepoch in the select list
-default	10728	3576	transactions committed
+default	10734	3578	transactions committed
 default	342	114	transactions not committed
-default	3893	1297	transactions rolled back
-default	279	93	transactions unknown
+default	3870	1290	transactions rolled back
+default	281	93	transactions unknown
 default	111	37	union: LIMIT that cuts a compound
 default	38	12	union: ORDER BY of a name of a later arm
 default	50	16	union: ORDER BY of a name with its table
@@ -1878,171 +1878,177 @@ default	18	6	unique: update of the key that changes no row
 default	40	13	unique: update of the key that changes rows
 default	16	5	unique: update of the key that fails: UNIQUE constraint failed of the key
 default	12	4	unique: update of the key that fails: attempt to write a readonly database
-default	11	3	uniqueorder: DISTINCT over a left join
-default	43	14	uniqueorder: DISTINCT over a table
-default	5	1	uniqueorder: DISTINCT over an inner join
-default	7	2	uniqueorder: IN in WHERE
-default	11	3	uniqueorder: LIMIT 0
-default	8	2	uniqueorder: LIMIT that cuts a compound
-default	31	10	uniqueorder: NULL in the ORDER BY of a window
-default	48	16	uniqueorder: SQLite's error of a compound: no such
+default	8	2	uniqueorder: DISTINCT over a left join
+default	48	16	uniqueorder: DISTINCT over a table
+default	4	1	uniqueorder: DISTINCT over a table: duplicates dropped
+default	7	2	uniqueorder: DISTINCT over an inner join
+default	15	5	uniqueorder: IN in WHERE
+default	21	7	uniqueorder: LIMIT 0
+default	5	1	uniqueorder: LIMIT that cuts a compound
+default	32	10	uniqueorder: NULL in the ORDER BY of a window
+default	44	14	uniqueorder: SQLite's error of a compound: no such
 default	12	4	uniqueorder: UNION ALL as a statement
-default	12	4	uniqueorder: UNION as a statement
-default	48	16	uniqueorder: a merged body under ORDER BY and LIMIT
-default	40	13	uniqueorder: a streamed body under ORDER BY and LIMIT
-default	3	1	uniqueorder: a streamed body under a window function
-default	51	17	uniqueorder: a subquery with ORDER BY and LIMIT
-default	3	1	uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
-default	14	4	uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
-default	12	4	uniqueorder: advice followed: body: add the primary key to the order
-default	12	4	uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
-default	4	1	uniqueorder: advice followed: distinct: add the primary key to the order
-default	5	1	uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
-default	14	4	uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
-default	12	4	uniqueorder: advice followed: join: add the primary key to the order
-default	26	8	uniqueorder: advice followed: name the primary key once a unique index is dropped
-default	10	3	uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
+default	9	3	uniqueorder: UNION as a statement
+default	50	16	uniqueorder: a merged body under ORDER BY and LIMIT
+default	4	1	uniqueorder: a merged body under a window function
+default	44	14	uniqueorder: a streamed body under ORDER BY and LIMIT
+default	5	1	uniqueorder: a streamed body under a window function
+default	48	16	uniqueorder: a subquery with ORDER BY and LIMIT
+default	16	5	uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
+default	14	4	uniqueorder: advice followed: body: add the primary key to the order
+default	13	4	uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
+default	3	1	uniqueorder: advice followed: distinct: add the primary key after a unique column that takes NULL
+default	7	2	uniqueorder: advice followed: distinct: add the primary key to the order
+default	4	1	uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
+default	12	4	uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
+default	11	3	uniqueorder: advice followed: join: add the primary key to the order
+default	15	5	uniqueorder: advice followed: name the primary key once a unique index is dropped
+default	8	2	uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
 default	11	3	uniqueorder: advice followed: select: add the primary key after a unique column that takes NULL
-default	8	2	uniqueorder: advice followed: select: add the primary key to the order
+default	11	3	uniqueorder: advice followed: select: add the primary key to the order
+default	3	1	uniqueorder: advice followed: subquery: add the primary key after a unique column that takes NULL
 default	3	1	uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
-default	10	3	uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
-default	5	1	uniqueorder: advice followed: window: add the primary key to the order
-default	10	3	uniqueorder: an order of a DISTINCT that needs a unique index
-default	35	11	uniqueorder: an order of a join that needs a unique index
-default	7	2	uniqueorder: an order of a join that needs several unique indexes
-default	24	8	uniqueorder: an order of a select over a body that needs a unique index
-default	4	1	uniqueorder: an order of a select over a body that needs several unique indexes
-default	54	18	uniqueorder: an order of a select that needs a unique index
-default	34	11	uniqueorder: an order of a window function that needs a unique index
-default	48	16	uniqueorder: arm with a body
-default	49	16	uniqueorder: body merged
-default	43	14	uniqueorder: body streamed
-default	24	8	uniqueorder: compound of 2 arms
-default	3	1	uniqueorder: compound whose rows can come in several orders
-default	8	2	uniqueorder: compound with ORDER BY
-default	11	3	uniqueorder: compound with ORDER BY and LIMIT
-default	5	1	uniqueorder: compound with no ORDER BY
-default	20	6	uniqueorder: delete with in
-default	3	1	uniqueorder: delete with in that the rules refuse
-default	3	1	uniqueorder: duplicates that a UNION drops: none
+default	14	4	uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
+default	7	2	uniqueorder: advice followed: window: add the primary key to the order
+default	14	4	uniqueorder: an order of a DISTINCT that needs a unique index
+default	31	10	uniqueorder: an order of a join that needs a unique index
+default	4	1	uniqueorder: an order of a join that needs several unique indexes
+default	29	9	uniqueorder: an order of a select over a body that needs a unique index
+default	66	22	uniqueorder: an order of a select that needs a unique index
+default	39	13	uniqueorder: an order of a window function that needs a unique index
+default	42	14	uniqueorder: arm with a body
+default	54	18	uniqueorder: body merged
+default	49	16	uniqueorder: body streamed
+default	21	7	uniqueorder: compound of 2 arms
+default	10	3	uniqueorder: compound with ORDER BY
+default	7	2	uniqueorder: compound with ORDER BY and LIMIT
+default	4	1	uniqueorder: compound with no ORDER BY
+default	11	3	uniqueorder: delete with in
+default	5	1	uniqueorder: duplicate apart from its first row
+default	4	1	uniqueorder: duplicate in sorted order after as many rows as the LIMIT
+default	3	1	uniqueorder: duplicate with a NULL
+default	3	1	uniqueorder: duplicate with a NULL beside a value
 default	4	1	uniqueorder: duplicates that a UNION drops: within an arm, with NULL
-default	15	5	uniqueorder: in in a select of one table
-default	22	7	uniqueorder: inner join
+default	21	7	uniqueorder: in in a select of one table
+default	17	5	uniqueorder: inner join
 default	6	2	uniqueorder: inner join in sorted order with LIMIT
 default	8	2	uniqueorder: inner join of a table with itself
-default	5	1	uniqueorder: inner join that is empty before it reads
+default	6	2	uniqueorder: inner join that is empty before it reads
 default	9	3	uniqueorder: inner join that looks up by 1 of 2 columns of the key
 default	9	3	uniqueorder: inner join that looks up by an index
-default	6	2	uniqueorder: inner join with rows
-default	6	2	uniqueorder: inner join without a row
-default	6	2	uniqueorder: inner join: a NULL that supplies the lookup
-default	11	3	uniqueorder: inner join: lookup by an index
-default	11	3	uniqueorder: inner join: lookup by the primary key
-default	5	1	uniqueorder: inner join: several matches of one row
-default	19	6	uniqueorder: left join
-default	7	2	uniqueorder: left join in sorted order with LIMIT
-default	3	1	uniqueorder: left join of a table with itself
-default	3	1	uniqueorder: left join that looks up by 1 of 2 columns of the key
-default	8	2	uniqueorder: left join that looks up by an index
-default	11	3	uniqueorder: left join: lookup by an index
-default	8	2	uniqueorder: left join: lookup by the primary key
-default	11	3	uniqueorder: left row with a match
-default	15	5	uniqueorder: left row without a match
-default	10	3	uniqueorder: partition of NULL with several rows
-default	21	7	uniqueorder: partitions of several rows
-default	45	15	uniqueorder: refused by the rules: LIMIT
-default	29	9	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
-default	53	17	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
-default	97	32	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
+default	8	2	uniqueorder: inner join without a row
+default	4	1	uniqueorder: inner join: a NULL that supplies the lookup
+default	8	2	uniqueorder: inner join: lookup by an index
+default	9	3	uniqueorder: inner join: lookup by the primary key
+default	3	1	uniqueorder: inner join: several matches of one row
+default	21	7	uniqueorder: left join
+default	10	3	uniqueorder: left join in sorted order with LIMIT
+default	8	2	uniqueorder: left join of a table with itself
+default	6	2	uniqueorder: left join that looks up by 1 of 2 columns of the key
+default	7	2	uniqueorder: left join that looks up by an index
+default	3	1	uniqueorder: left join with rows
+default	3	1	uniqueorder: left join: a NULL that supplies the lookup
+default	10	3	uniqueorder: left join: lookup by an index
+default	11	3	uniqueorder: left join: lookup by the primary key
+default	7	2	uniqueorder: left row with a match
+default	10	3	uniqueorder: left row without a match
+default	14	4	uniqueorder: partition of NULL with several rows
+default	30	10	uniqueorder: partitions of several rows
+default	43	14	uniqueorder: refused by the rules: LIMIT
+default	33	11	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+default	47	15	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
+default	75	25	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
 default	6	2	uniqueorder: refused by the rules: row_number over a body whose rows can tie
-default	61	20	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
-default	4	1	uniqueorder: refused: body: add the columns of a unique set without NULL to the order
-default	22	7	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
-default	17	5	uniqueorder: refused: body: add the primary key to the order
-default	17	5	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
-default	7	2	uniqueorder: refused: distinct: add the primary key to the order
+default	50	16	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
+default	21	7	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
+default	16	5	uniqueorder: refused: body: add the primary key to the order
+default	18	6	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+default	3	1	uniqueorder: refused: distinct: add the primary key after a unique column that takes NULL
+default	9	3	uniqueorder: refused: distinct: add the primary key to the order
 default	6	2	uniqueorder: refused: join: add the columns of a unique set without NULL to the order
-default	19	6	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
-default	17	5	uniqueorder: refused: join: add the primary key to the order
-default	36	12	uniqueorder: refused: name the primary key once a unique index is dropped
-default	10	3	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
-default	13	4	uniqueorder: refused: select: add the primary key after a unique column that takes NULL
-default	10	3	uniqueorder: refused: select: add the primary key to the order
+default	18	6	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
+default	16	5	uniqueorder: refused: join: add the primary key to the order
+default	20	6	uniqueorder: refused: name the primary key once a unique index is dropped
+default	8	2	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
+default	14	4	uniqueorder: refused: select: add the primary key after a unique column that takes NULL
+default	13	4	uniqueorder: refused: select: add the primary key to the order
+default	3	1	uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
+default	3	1	uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
 default	3	1	uniqueorder: refused: window: add the columns of a unique set without NULL to the order
-default	21	7	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
-default	11	3	uniqueorder: refused: window: add the primary key to the order
-default	3	1	uniqueorder: row that IN beside no value leaves out
-default	4	1	uniqueorder: row that IN beside values leaves out
-default	4	1	uniqueorder: row that IN beside values lets through
-default	4	1	uniqueorder: row_number over a left join
-default	69	23	uniqueorder: row_number over a table
-default	8	2	uniqueorder: row_number over an inner join
-default	12	4	uniqueorder: rows that differ in the last column alone
-default	66	22	uniqueorder: rows without an ORDER BY
-default	62	20	uniqueorder: select by a key of one column
-default	37	12	uniqueorder: select by an index
+default	19	6	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
+default	10	3	uniqueorder: refused: window: add the primary key to the order
+default	5	1	uniqueorder: row that IN beside no value leaves out
+default	8	2	uniqueorder: row that IN beside values leaves out
+default	9	3	uniqueorder: row that IN beside values lets through
+default	5	1	uniqueorder: row_number over a left join
+default	73	24	uniqueorder: row_number over a table
+default	11	3	uniqueorder: row_number over an inner join
+default	11	3	uniqueorder: rows that differ in the last column alone
+default	78	26	uniqueorder: rows without an ORDER BY
+default	66	22	uniqueorder: select by a key of one column
+default	40	13	uniqueorder: select by an index
 default	5	1	uniqueorder: select by an index and a range
-default	17	5	uniqueorder: select by every row
-default	9	3	uniqueorder: select in delivered order backward with LIMIT
-default	19	6	uniqueorder: select in delivered order with LIMIT
-default	63	21	uniqueorder: select in sorted order with LIMIT
-default	10	3	uniqueorder: select that is empty before it reads
-default	20	6	uniqueorder: select with rows
-default	12	4	uniqueorder: select without a row
-default	92	30	uniqueorder: selects in a chain: 2
-default	22	7	uniqueorder: sorted order with LIMIT
-default	21	7	uniqueorder: streamed body in a drawn direction
-default	6	2	uniqueorder: streamed body that is not run
-default	21	7	uniqueorder: streamed body with ORDER BY and LIMIT
+default	20	6	uniqueorder: select by every row
+default	12	4	uniqueorder: select in delivered order backward with LIMIT
+default	20	6	uniqueorder: select in delivered order with LIMIT
+default	71	23	uniqueorder: select in sorted order with LIMIT
+default	18	6	uniqueorder: select that is empty before it reads
+default	15	5	uniqueorder: select with rows
+default	13	4	uniqueorder: select without a row
+default	103	34	uniqueorder: selects in a chain: 2
+default	15	5	uniqueorder: sorted order with LIMIT
+default	22	7	uniqueorder: streamed body in a drawn direction
+default	5	1	uniqueorder: streamed body that is not run
+default	27	9	uniqueorder: streamed body with ORDER BY and LIMIT
 default	22	7	uniqueorder: streamed body with a window function
-default	7	2	uniqueorder: subquery without a row
+default	10	3	uniqueorder: subquery without a row
 default	13	4	uniqueorder: total of a body whose rows a LIMIT leaves out
 default	7	2	uniqueorder: update with in
-default	7	2	uniqueorder: update with in that changes no row
-default	5	1	uniqueorder: window function over no row
-default	15	5	uniqueorder: window function with LIMIT
-default	60	20	uniqueorder: window in another order than that of the scan
-default	36	12	uniqueorder: window whose first term ties
-default	32	10	uniqueorder: window with a descending term
+default	8	2	uniqueorder: update with in that changes no row
+default	11	3	uniqueorder: window function over no row
+default	11	3	uniqueorder: window function with LIMIT
+default	67	22	uniqueorder: window in another order than that of the scan
+default	37	12	uniqueorder: window whose first term ties
+default	34	11	uniqueorder: window with a descending term
 default	11	3	uniqueorder: write in a write transaction
-default	6	2	uniqueorder: write of its own that changes nothing
+default	5	1	uniqueorder: write of its own that changes nothing
 default	6	2	uniqueorder: write of the log
-default	16	5	uniqueorder: write of the log before a transaction
-default	674	224	unknown
-default	16306	5435	updates and deletes
+default	9	3	uniqueorder: write of the log before a transaction
+default	669	223	unknown
+default	16336	5445	updates and deletes
 default	3440	1146	updates and deletes in a transaction whose count of changes is compared with SQLite
-default	961	320	updates and deletes of their own whose count of changes is compared with SQLite
-default	1202	400	updates and deletes that change no row, compared with SQLite
-default	3273	1091	updates and deletes that succeeded and changed rows
-default	6231	2077	updates and deletes with SQLite's error
-default	511	170	updates read by an index
+default	966	322	updates and deletes of their own whose count of changes is compared with SQLite
+default	1203	401	updates and deletes that change no row, compared with SQLite
+default	3276	1092	updates and deletes that succeeded and changed rows
+default	6251	2083	updates and deletes with SQLite's error
+default	509	169	updates read by an index
 default	769	256	updates with arithmetic that changed rows in a transaction
 default	431	143	updates with arithmetic that changed rows of their own
 default	1229	409	updates with arithmetic that succeeded in a transaction
 default	783	261	updates with arithmetic that succeeded of their own
 default	20	6	updates with subqueries and RETURNING that gave rows
-default	58	19	updates with subqueries that changed rows in a transaction
-default	43	14	updates with subqueries that changed rows of their own
+default	56	18	updates with subqueries that changed rows in a transaction
+default	45	15	updates with subqueries that changed rows of their own
 default	6	2	updates with subqueries that failed with ErrSubqueryRows
 default	307	102	updates with subqueries that succeeded
-default	172	57	updates with subqueries that succeeded in a transaction
-default	135	45	updates with subqueries that succeeded of their own
-default	86	28	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-default	70	23	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-default	299	99	updates with subqueries with SQLite's error
-default	39572	13190	upserts
-default	12508	4169	upserts in a transaction whose count of changes is compared with SQLite
+default	169	56	updates with subqueries that succeeded in a transaction
+default	138	46	updates with subqueries that succeeded of their own
+default	84	28	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+default	71	23	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+default	302	100	updates with subqueries with SQLite's error
+default	39659	13219	upserts
+default	12558	4186	upserts in a transaction whose count of changes is compared with SQLite
 default	85	28	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	22	7	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	3133	1044	upserts of their own in the log, checked by the rules
-default	3032	1010	upserts of their own whose count of changes is compared with SQLite
+default	3116	1038	upserts of their own in the log, checked by the rules
+default	3017	1005	upserts of their own whose count of changes is compared with SQLite
 default	174	58	upserts refused by s4ql's rules
-default	3649	1216	upserts that change no row, compared with SQLite
-default	9667	3222	upserts with DO NOTHING that succeeded and changed a row
-default	9358	3119	upserts with DO NOTHING that succeeded and changed no row
+default	3626	1208	upserts that change no row, compared with SQLite
+default	9722	3240	upserts with DO NOTHING that succeeded and changed a row
+default	9315	3105	upserts with DO NOTHING that succeeded and changed no row
 default	1059	353	upserts with DO UPDATE that succeeded and changed a row
 default	65	21	upserts with DO UPDATE that succeeded and changed no row
-default	9040	3013	upserts with SQLite's error
+default	9049	3016	upserts with SQLite's error
 default	168	56	upserts with an evaluation error
 default	1373	457	values of a default in the log
 default	211	70	values: NULL of an expression for a column with a default
@@ -8308,257 +8314,259 @@ default/union	208	69	upserts that change no row, compared with SQLite
 default/union	413	137	upserts with DO NOTHING that succeeded and changed a row
 default/union	481	160	upserts with DO NOTHING that succeeded and changed no row
 default/union	288	96	upserts with SQLite's error
-default/uniqueorder	577	192	NULL values in the log
-default/uniqueorder	1676	558	SQLite's error
-default/uniqueorder	54	18	close and open
-default/uniqueorder	405	135	commits
-default/uniqueorder	49	16	commits of more than one statement
-default/uniqueorder	805	268	committed writes
-default/uniqueorder	20	6	crash, then a copy of the cache
-default/uniqueorder	20	6	crash, then an empty cache
-default/uniqueorder	13	4	crash, then an empty cache, of a log with an index
-default/uniqueorder	106	35	create index: 1/1: no such table: …
-default/uniqueorder	5	1	create index: 8/8: attempt to write a readonly database
-default/uniqueorder	172	57	create index: ok
-default/uniqueorder	6	2	deletes read by an index
-default/uniqueorder	3	1	deletes with subqueries that changed rows in a transaction
-default/uniqueorder	12	4	deletes with subqueries that succeeded
-default/uniqueorder	5	1	deletes with subqueries that succeeded in a transaction
-default/uniqueorder	7	2	deletes with subqueries that succeeded of their own
-default/uniqueorder	3	1	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-default/uniqueorder	3	1	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-default/uniqueorder	21	7	deletes with subqueries with SQLite's error
-default/uniqueorder	6	2	drop index: 8/8: attempt to write a readonly database
-default/uniqueorder	115	38	drop index: ok
-default/uniqueorder	139	46	failed: no lease
-default/uniqueorder	17	5	failed: stopped
-default/uniqueorder	56	18	failed: timeout
-default/uniqueorder	36	12	fault: broken read
-default/uniqueorder	5	1	fault: conflict
-default/uniqueorder	23	7	fault: cut-off
-default/uniqueorder	75	25	fault: lost request
-default/uniqueorder	83	27	fault: lost response
-default/uniqueorder	63	21	fault: no answer
-default/uniqueorder	11	3	fault: outage
+default/uniqueorder	544	181	NULL values in the log
+default/uniqueorder	1665	555	SQLite's error
+default/uniqueorder	52	17	close and open
+default/uniqueorder	376	125	commits
+default/uniqueorder	46	15	commits of more than one statement
+default/uniqueorder	4	1	commits with a parameter
+default/uniqueorder	801	267	committed writes
+default/uniqueorder	22	7	crash, then a copy of the cache
+default/uniqueorder	18	6	crash, then an empty cache
+default/uniqueorder	12	4	crash, then an empty cache, of a log with an index
+default/uniqueorder	77	25	create index: 1/1: no such table: …
+default/uniqueorder	6	2	create index: 8/8: attempt to write a readonly database
+default/uniqueorder	143	47	create index: ok
+default/uniqueorder	7	2	deletes read by an index
+default/uniqueorder	14	4	deletes with subqueries that succeeded
+default/uniqueorder	6	2	deletes with subqueries that succeeded in a transaction
+default/uniqueorder	8	2	deletes with subqueries that succeeded of their own
+default/uniqueorder	4	1	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+default/uniqueorder	5	1	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+default/uniqueorder	23	7	deletes with subqueries with SQLite's error
+default/uniqueorder	65	21	drop index: ok
+default/uniqueorder	140	46	failed: no lease
+default/uniqueorder	13	4	failed: stopped
+default/uniqueorder	50	16	failed: timeout
+default/uniqueorder	24	8	fault: broken read
+default/uniqueorder	10	3	fault: conflict
+default/uniqueorder	22	7	fault: cut-off
+default/uniqueorder	69	23	fault: lost request
+default/uniqueorder	87	29	fault: lost response
+default/uniqueorder	62	20	fault: no answer
+default/uniqueorder	8	2	fault: outage
 default/uniqueorder	149	49	fault: slow way
 default/uniqueorder	4	1	fault: write applied after a crash
-default/uniqueorder	18	6	fault: write applied after its caller gave up
-default/uniqueorder	50	16	fault: write stuck in the network
+default/uniqueorder	15	5	fault: write applied after its caller gave up
+default/uniqueorder	41	13	fault: write stuck in the network
 default/uniqueorder	14	4	indexes dropped while the rows of a query that read by them were open
 default/uniqueorder	40	=	integrity checks after a crash
 default/uniqueorder	40	=	integrity checks after the replay
 default/uniqueorder	80	=	integrity checks at the end
-default/uniqueorder	469	156	not run
+default/uniqueorder	558	186	not run
 default/uniqueorder	32	10	pending
-default/uniqueorder	163	54	query not read to its end
-default/uniqueorder	135	45	read-only transactions
-default/uniqueorder	309	103	refused for the type
-default/uniqueorder	29	9	replays of a log with an index
-default/uniqueorder	418	139	rows of several columns
+default/uniqueorder	158	52	query not read to its end
+default/uniqueorder	120	40	read-only transactions
+default/uniqueorder	275	91	refused for the type
+default/uniqueorder	25	8	replays of a log with an index
+default/uniqueorder	412	137	rows of several columns
 default/uniqueorder	49	16	selects over a body in a read-only transaction compared with SQLite
-default/uniqueorder	161	53	selects over a body in a write transaction compared with SQLite
-default/uniqueorder	130	43	selects over a body of their own compared with SQLite
-default/uniqueorder	25	8	selects over a body of their own refused or failed, checked by the rules
-default/uniqueorder	131	43	selects read by an index
-default/uniqueorder	104	34	selects refused for a LIMIT whose ORDER BY can tie
+default/uniqueorder	155	51	selects over a body in a write transaction compared with SQLite
+default/uniqueorder	155	51	selects over a body of their own compared with SQLite
+default/uniqueorder	27	9	selects over a body of their own refused or failed, checked by the rules
+default/uniqueorder	127	42	selects read by an index
+default/uniqueorder	85	28	selects refused for a LIMIT whose ORDER BY can tie
 default/uniqueorder	3	1	selects with LIMIT and without ORDER BY with SQLite's error
-default/uniqueorder	507	169	selects with LIMIT that succeeded
-default/uniqueorder	244	81	selects with ORDER BY that gave rows
-default/uniqueorder	738	246	selects with ORDER BY with SQLite's error
-default/uniqueorder	6	2	selects with subqueries that gave rows
-default/uniqueorder	26	8	selects with subqueries that succeeded
-default/uniqueorder	18	6	selects with subqueries that succeeded in a transaction
-default/uniqueorder	8	2	selects with subqueries that succeeded of their own
-default/uniqueorder	4	1	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+default/uniqueorder	531	177	selects with LIMIT that succeeded
+default/uniqueorder	243	81	selects with ORDER BY that gave rows
+default/uniqueorder	727	242	selects with ORDER BY with SQLite's error
+default/uniqueorder	13	4	selects with subqueries that gave rows
+default/uniqueorder	36	12	selects with subqueries that succeeded
+default/uniqueorder	25	8	selects with subqueries that succeeded in a transaction
+default/uniqueorder	11	3	selects with subqueries that succeeded of their own
+default/uniqueorder	5	1	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default/uniqueorder	5	1	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-default/uniqueorder	90	30	selects with subqueries with SQLite's error
-default/uniqueorder	309	103	skipped
-default/uniqueorder	2356	785	statements in a transaction
-default/uniqueorder	173	57	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default/uniqueorder	202	67	statements of IF NOT EXISTS or IF EXISTS that did their work
-default/uniqueorder	136	45	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-default/uniqueorder	977	325	statements on an engine that forces an index path
-default/uniqueorder	31	10	statements read by the index that their engine forces
-default/uniqueorder	101	33	statements that do nothing in a transaction, compared with SQLite
-default/uniqueorder	72	24	statements that do nothing, compared with SQLite
-default/uniqueorder	203	67	statements with subqueries
-default/uniqueorder	6	2	statements with subqueries in a transaction whose values are checked against SQLite's
-default/uniqueorder	3	1	statements with subqueries of the log whose values are checked against SQLite's
-default/uniqueorder	5	1	statements with subqueries of their own whose values are checked against SQLite's
-default/uniqueorder	33	11	statements with subqueries that succeeded, whose subqueries the engine did not compute
-default/uniqueorder	6	2	subqueries in a transaction: subquery whose value was that of its one row
-default/uniqueorder	3	1	subqueries of the log: subquery whose value was that of its one row
-default/uniqueorder	5	1	subqueries of their own: subquery whose value was that of its one row
-default/uniqueorder	1867	622	succeeded
-default/uniqueorder	18	6	texts of several statements in a transaction
-default/uniqueorder	21	7	texts of several statements of their own
+default/uniqueorder	87	29	selects with subqueries with SQLite's error
+default/uniqueorder	275	91	skipped
+default/uniqueorder	2416	805	statements in a transaction
+default/uniqueorder	111	37	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/uniqueorder	182	60	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/uniqueorder	106	35	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/uniqueorder	680	226	statements on an engine that forces an index path
+default/uniqueorder	30	10	statements read by the index that their engine forces
+default/uniqueorder	61	20	statements that do nothing in a transaction, compared with SQLite
+default/uniqueorder	50	16	statements that do nothing, compared with SQLite
+default/uniqueorder	220	73	statements with subqueries
+default/uniqueorder	5	1	statements with subqueries in a transaction whose values are checked against SQLite's
+default/uniqueorder	4	1	statements with subqueries of the log whose values are checked against SQLite's
+default/uniqueorder	8	2	statements with subqueries of their own whose values are checked against SQLite's
+default/uniqueorder	42	14	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default/uniqueorder	5	1	subqueries in a transaction: subquery whose value was that of its one row
+default/uniqueorder	4	1	subqueries of the log: subquery whose value was that of its one row
+default/uniqueorder	7	2	subqueries of their own: subquery whose value was that of its one row
+default/uniqueorder	1845	615	succeeded
+default/uniqueorder	23	7	texts of several statements in a transaction
+default/uniqueorder	19	6	texts of several statements of their own
 default/uniqueorder	4	1	texts of several statements that failed after a statement succeeded in a transaction
-default/uniqueorder	15	5	texts of several statements that failed after a statement succeeded of their own
-default/uniqueorder	8	2	texts of several statements that failed after a statement succeeded, as SQLite's error
-default/uniqueorder	6	2	texts of several statements that failed after a statement succeeded, as failed
-default/uniqueorder	5	1	texts of several statements that failed after a statement succeeded, as unknown
-default/uniqueorder	3	1	texts of several statements that failed at their first statement of their own
-default/uniqueorder	13	4	texts of several statements that ran to their end in a transaction
-default/uniqueorder	3	1	texts of several statements that ran to their end of their own
-default/uniqueorder	11	3	texts of several statements with a commit of each of two statements or more
-default/uniqueorder	3	1	texts of several statements with one commit
-default/uniqueorder	339	113	transactions committed
+default/uniqueorder	12	4	texts of several statements that failed after a statement succeeded of their own
+default/uniqueorder	7	2	texts of several statements that failed after a statement succeeded, as SQLite's error
+default/uniqueorder	7	2	texts of several statements that failed after a statement succeeded, as failed
+default/uniqueorder	4	1	texts of several statements that failed at their first statement in a transaction
+default/uniqueorder	5	1	texts of several statements that failed at their first statement of their own
+default/uniqueorder	15	5	texts of several statements that ran to their end in a transaction
+default/uniqueorder	8	2	texts of several statements with a commit of each of two statements or more
+default/uniqueorder	345	115	transactions committed
 default/uniqueorder	4	1	transactions not committed
-default/uniqueorder	123	41	transactions rolled back
-default/uniqueorder	6	2	transactions unknown
-default/uniqueorder	11	3	uniqueorder: DISTINCT over a left join
-default/uniqueorder	43	14	uniqueorder: DISTINCT over a table
-default/uniqueorder	5	1	uniqueorder: DISTINCT over an inner join
-default/uniqueorder	7	2	uniqueorder: IN in WHERE
-default/uniqueorder	11	3	uniqueorder: LIMIT 0
-default/uniqueorder	8	2	uniqueorder: LIMIT that cuts a compound
-default/uniqueorder	31	10	uniqueorder: NULL in the ORDER BY of a window
-default/uniqueorder	48	16	uniqueorder: SQLite's error of a compound: no such
+default/uniqueorder	100	33	transactions rolled back
+default/uniqueorder	8	2	transactions unknown
+default/uniqueorder	8	2	uniqueorder: DISTINCT over a left join
+default/uniqueorder	48	16	uniqueorder: DISTINCT over a table
+default/uniqueorder	4	1	uniqueorder: DISTINCT over a table: duplicates dropped
+default/uniqueorder	7	2	uniqueorder: DISTINCT over an inner join
+default/uniqueorder	15	5	uniqueorder: IN in WHERE
+default/uniqueorder	21	7	uniqueorder: LIMIT 0
+default/uniqueorder	5	1	uniqueorder: LIMIT that cuts a compound
+default/uniqueorder	32	10	uniqueorder: NULL in the ORDER BY of a window
+default/uniqueorder	44	14	uniqueorder: SQLite's error of a compound: no such
 default/uniqueorder	12	4	uniqueorder: UNION ALL as a statement
-default/uniqueorder	12	4	uniqueorder: UNION as a statement
-default/uniqueorder	48	16	uniqueorder: a merged body under ORDER BY and LIMIT
-default/uniqueorder	40	13	uniqueorder: a streamed body under ORDER BY and LIMIT
-default/uniqueorder	3	1	uniqueorder: a streamed body under a window function
-default/uniqueorder	51	17	uniqueorder: a subquery with ORDER BY and LIMIT
-default/uniqueorder	3	1	uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
-default/uniqueorder	14	4	uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
-default/uniqueorder	12	4	uniqueorder: advice followed: body: add the primary key to the order
-default/uniqueorder	12	4	uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
-default/uniqueorder	4	1	uniqueorder: advice followed: distinct: add the primary key to the order
-default/uniqueorder	5	1	uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
-default/uniqueorder	14	4	uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
-default/uniqueorder	12	4	uniqueorder: advice followed: join: add the primary key to the order
-default/uniqueorder	26	8	uniqueorder: advice followed: name the primary key once a unique index is dropped
-default/uniqueorder	10	3	uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
+default/uniqueorder	9	3	uniqueorder: UNION as a statement
+default/uniqueorder	50	16	uniqueorder: a merged body under ORDER BY and LIMIT
+default/uniqueorder	4	1	uniqueorder: a merged body under a window function
+default/uniqueorder	44	14	uniqueorder: a streamed body under ORDER BY and LIMIT
+default/uniqueorder	5	1	uniqueorder: a streamed body under a window function
+default/uniqueorder	48	16	uniqueorder: a subquery with ORDER BY and LIMIT
+default/uniqueorder	16	5	uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
+default/uniqueorder	14	4	uniqueorder: advice followed: body: add the primary key to the order
+default/uniqueorder	13	4	uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
+default/uniqueorder	3	1	uniqueorder: advice followed: distinct: add the primary key after a unique column that takes NULL
+default/uniqueorder	7	2	uniqueorder: advice followed: distinct: add the primary key to the order
+default/uniqueorder	4	1	uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
+default/uniqueorder	12	4	uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
+default/uniqueorder	11	3	uniqueorder: advice followed: join: add the primary key to the order
+default/uniqueorder	15	5	uniqueorder: advice followed: name the primary key once a unique index is dropped
+default/uniqueorder	8	2	uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
 default/uniqueorder	11	3	uniqueorder: advice followed: select: add the primary key after a unique column that takes NULL
-default/uniqueorder	8	2	uniqueorder: advice followed: select: add the primary key to the order
+default/uniqueorder	11	3	uniqueorder: advice followed: select: add the primary key to the order
+default/uniqueorder	3	1	uniqueorder: advice followed: subquery: add the primary key after a unique column that takes NULL
 default/uniqueorder	3	1	uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
-default/uniqueorder	10	3	uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
-default/uniqueorder	5	1	uniqueorder: advice followed: window: add the primary key to the order
-default/uniqueorder	10	3	uniqueorder: an order of a DISTINCT that needs a unique index
-default/uniqueorder	35	11	uniqueorder: an order of a join that needs a unique index
-default/uniqueorder	7	2	uniqueorder: an order of a join that needs several unique indexes
-default/uniqueorder	24	8	uniqueorder: an order of a select over a body that needs a unique index
-default/uniqueorder	4	1	uniqueorder: an order of a select over a body that needs several unique indexes
-default/uniqueorder	54	18	uniqueorder: an order of a select that needs a unique index
-default/uniqueorder	34	11	uniqueorder: an order of a window function that needs a unique index
-default/uniqueorder	48	16	uniqueorder: arm with a body
-default/uniqueorder	49	16	uniqueorder: body merged
-default/uniqueorder	43	14	uniqueorder: body streamed
-default/uniqueorder	24	8	uniqueorder: compound of 2 arms
-default/uniqueorder	3	1	uniqueorder: compound whose rows can come in several orders
-default/uniqueorder	8	2	uniqueorder: compound with ORDER BY
-default/uniqueorder	11	3	uniqueorder: compound with ORDER BY and LIMIT
-default/uniqueorder	5	1	uniqueorder: compound with no ORDER BY
-default/uniqueorder	20	6	uniqueorder: delete with in
-default/uniqueorder	3	1	uniqueorder: delete with in that the rules refuse
-default/uniqueorder	3	1	uniqueorder: duplicates that a UNION drops: none
+default/uniqueorder	14	4	uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
+default/uniqueorder	7	2	uniqueorder: advice followed: window: add the primary key to the order
+default/uniqueorder	14	4	uniqueorder: an order of a DISTINCT that needs a unique index
+default/uniqueorder	31	10	uniqueorder: an order of a join that needs a unique index
+default/uniqueorder	4	1	uniqueorder: an order of a join that needs several unique indexes
+default/uniqueorder	29	9	uniqueorder: an order of a select over a body that needs a unique index
+default/uniqueorder	66	22	uniqueorder: an order of a select that needs a unique index
+default/uniqueorder	39	13	uniqueorder: an order of a window function that needs a unique index
+default/uniqueorder	42	14	uniqueorder: arm with a body
+default/uniqueorder	54	18	uniqueorder: body merged
+default/uniqueorder	49	16	uniqueorder: body streamed
+default/uniqueorder	21	7	uniqueorder: compound of 2 arms
+default/uniqueorder	10	3	uniqueorder: compound with ORDER BY
+default/uniqueorder	7	2	uniqueorder: compound with ORDER BY and LIMIT
+default/uniqueorder	4	1	uniqueorder: compound with no ORDER BY
+default/uniqueorder	11	3	uniqueorder: delete with in
+default/uniqueorder	5	1	uniqueorder: duplicate apart from its first row
+default/uniqueorder	4	1	uniqueorder: duplicate in sorted order after as many rows as the LIMIT
+default/uniqueorder	3	1	uniqueorder: duplicate with a NULL
+default/uniqueorder	3	1	uniqueorder: duplicate with a NULL beside a value
 default/uniqueorder	4	1	uniqueorder: duplicates that a UNION drops: within an arm, with NULL
-default/uniqueorder	15	5	uniqueorder: in in a select of one table
-default/uniqueorder	22	7	uniqueorder: inner join
+default/uniqueorder	21	7	uniqueorder: in in a select of one table
+default/uniqueorder	17	5	uniqueorder: inner join
 default/uniqueorder	6	2	uniqueorder: inner join in sorted order with LIMIT
 default/uniqueorder	8	2	uniqueorder: inner join of a table with itself
-default/uniqueorder	5	1	uniqueorder: inner join that is empty before it reads
+default/uniqueorder	6	2	uniqueorder: inner join that is empty before it reads
 default/uniqueorder	9	3	uniqueorder: inner join that looks up by 1 of 2 columns of the key
 default/uniqueorder	9	3	uniqueorder: inner join that looks up by an index
-default/uniqueorder	6	2	uniqueorder: inner join with rows
-default/uniqueorder	6	2	uniqueorder: inner join without a row
-default/uniqueorder	6	2	uniqueorder: inner join: a NULL that supplies the lookup
-default/uniqueorder	11	3	uniqueorder: inner join: lookup by an index
-default/uniqueorder	11	3	uniqueorder: inner join: lookup by the primary key
-default/uniqueorder	5	1	uniqueorder: inner join: several matches of one row
-default/uniqueorder	19	6	uniqueorder: left join
-default/uniqueorder	7	2	uniqueorder: left join in sorted order with LIMIT
-default/uniqueorder	3	1	uniqueorder: left join of a table with itself
-default/uniqueorder	3	1	uniqueorder: left join that looks up by 1 of 2 columns of the key
-default/uniqueorder	8	2	uniqueorder: left join that looks up by an index
-default/uniqueorder	11	3	uniqueorder: left join: lookup by an index
-default/uniqueorder	8	2	uniqueorder: left join: lookup by the primary key
-default/uniqueorder	11	3	uniqueorder: left row with a match
-default/uniqueorder	15	5	uniqueorder: left row without a match
-default/uniqueorder	10	3	uniqueorder: partition of NULL with several rows
-default/uniqueorder	21	7	uniqueorder: partitions of several rows
-default/uniqueorder	45	15	uniqueorder: refused by the rules: LIMIT
-default/uniqueorder	29	9	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
-default/uniqueorder	53	17	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
-default/uniqueorder	97	32	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
+default/uniqueorder	8	2	uniqueorder: inner join without a row
+default/uniqueorder	4	1	uniqueorder: inner join: a NULL that supplies the lookup
+default/uniqueorder	8	2	uniqueorder: inner join: lookup by an index
+default/uniqueorder	9	3	uniqueorder: inner join: lookup by the primary key
+default/uniqueorder	3	1	uniqueorder: inner join: several matches of one row
+default/uniqueorder	21	7	uniqueorder: left join
+default/uniqueorder	10	3	uniqueorder: left join in sorted order with LIMIT
+default/uniqueorder	8	2	uniqueorder: left join of a table with itself
+default/uniqueorder	6	2	uniqueorder: left join that looks up by 1 of 2 columns of the key
+default/uniqueorder	7	2	uniqueorder: left join that looks up by an index
+default/uniqueorder	3	1	uniqueorder: left join with rows
+default/uniqueorder	3	1	uniqueorder: left join: a NULL that supplies the lookup
+default/uniqueorder	10	3	uniqueorder: left join: lookup by an index
+default/uniqueorder	11	3	uniqueorder: left join: lookup by the primary key
+default/uniqueorder	7	2	uniqueorder: left row with a match
+default/uniqueorder	10	3	uniqueorder: left row without a match
+default/uniqueorder	14	4	uniqueorder: partition of NULL with several rows
+default/uniqueorder	30	10	uniqueorder: partitions of several rows
+default/uniqueorder	43	14	uniqueorder: refused by the rules: LIMIT
+default/uniqueorder	33	11	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+default/uniqueorder	47	15	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
+default/uniqueorder	75	25	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
 default/uniqueorder	6	2	uniqueorder: refused by the rules: row_number over a body whose rows can tie
-default/uniqueorder	61	20	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
-default/uniqueorder	4	1	uniqueorder: refused: body: add the columns of a unique set without NULL to the order
-default/uniqueorder	22	7	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
-default/uniqueorder	17	5	uniqueorder: refused: body: add the primary key to the order
-default/uniqueorder	17	5	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
-default/uniqueorder	7	2	uniqueorder: refused: distinct: add the primary key to the order
+default/uniqueorder	50	16	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
+default/uniqueorder	21	7	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
+default/uniqueorder	16	5	uniqueorder: refused: body: add the primary key to the order
+default/uniqueorder	18	6	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+default/uniqueorder	3	1	uniqueorder: refused: distinct: add the primary key after a unique column that takes NULL
+default/uniqueorder	9	3	uniqueorder: refused: distinct: add the primary key to the order
 default/uniqueorder	6	2	uniqueorder: refused: join: add the columns of a unique set without NULL to the order
-default/uniqueorder	19	6	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
-default/uniqueorder	17	5	uniqueorder: refused: join: add the primary key to the order
-default/uniqueorder	36	12	uniqueorder: refused: name the primary key once a unique index is dropped
-default/uniqueorder	10	3	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
-default/uniqueorder	13	4	uniqueorder: refused: select: add the primary key after a unique column that takes NULL
-default/uniqueorder	10	3	uniqueorder: refused: select: add the primary key to the order
+default/uniqueorder	18	6	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
+default/uniqueorder	16	5	uniqueorder: refused: join: add the primary key to the order
+default/uniqueorder	20	6	uniqueorder: refused: name the primary key once a unique index is dropped
+default/uniqueorder	8	2	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
+default/uniqueorder	14	4	uniqueorder: refused: select: add the primary key after a unique column that takes NULL
+default/uniqueorder	13	4	uniqueorder: refused: select: add the primary key to the order
+default/uniqueorder	3	1	uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
+default/uniqueorder	3	1	uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
 default/uniqueorder	3	1	uniqueorder: refused: window: add the columns of a unique set without NULL to the order
-default/uniqueorder	21	7	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
-default/uniqueorder	11	3	uniqueorder: refused: window: add the primary key to the order
-default/uniqueorder	3	1	uniqueorder: row that IN beside no value leaves out
-default/uniqueorder	4	1	uniqueorder: row that IN beside values leaves out
-default/uniqueorder	4	1	uniqueorder: row that IN beside values lets through
-default/uniqueorder	4	1	uniqueorder: row_number over a left join
-default/uniqueorder	69	23	uniqueorder: row_number over a table
-default/uniqueorder	8	2	uniqueorder: row_number over an inner join
-default/uniqueorder	12	4	uniqueorder: rows that differ in the last column alone
-default/uniqueorder	66	22	uniqueorder: rows without an ORDER BY
-default/uniqueorder	62	20	uniqueorder: select by a key of one column
-default/uniqueorder	37	12	uniqueorder: select by an index
+default/uniqueorder	19	6	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
+default/uniqueorder	10	3	uniqueorder: refused: window: add the primary key to the order
+default/uniqueorder	5	1	uniqueorder: row that IN beside no value leaves out
+default/uniqueorder	8	2	uniqueorder: row that IN beside values leaves out
+default/uniqueorder	9	3	uniqueorder: row that IN beside values lets through
+default/uniqueorder	5	1	uniqueorder: row_number over a left join
+default/uniqueorder	73	24	uniqueorder: row_number over a table
+default/uniqueorder	11	3	uniqueorder: row_number over an inner join
+default/uniqueorder	11	3	uniqueorder: rows that differ in the last column alone
+default/uniqueorder	78	26	uniqueorder: rows without an ORDER BY
+default/uniqueorder	66	22	uniqueorder: select by a key of one column
+default/uniqueorder	40	13	uniqueorder: select by an index
 default/uniqueorder	5	1	uniqueorder: select by an index and a range
-default/uniqueorder	17	5	uniqueorder: select by every row
-default/uniqueorder	9	3	uniqueorder: select in delivered order backward with LIMIT
-default/uniqueorder	19	6	uniqueorder: select in delivered order with LIMIT
-default/uniqueorder	63	21	uniqueorder: select in sorted order with LIMIT
-default/uniqueorder	10	3	uniqueorder: select that is empty before it reads
-default/uniqueorder	20	6	uniqueorder: select with rows
-default/uniqueorder	12	4	uniqueorder: select without a row
-default/uniqueorder	92	30	uniqueorder: selects in a chain: 2
-default/uniqueorder	22	7	uniqueorder: sorted order with LIMIT
-default/uniqueorder	21	7	uniqueorder: streamed body in a drawn direction
-default/uniqueorder	6	2	uniqueorder: streamed body that is not run
-default/uniqueorder	21	7	uniqueorder: streamed body with ORDER BY and LIMIT
+default/uniqueorder	20	6	uniqueorder: select by every row
+default/uniqueorder	12	4	uniqueorder: select in delivered order backward with LIMIT
+default/uniqueorder	20	6	uniqueorder: select in delivered order with LIMIT
+default/uniqueorder	71	23	uniqueorder: select in sorted order with LIMIT
+default/uniqueorder	18	6	uniqueorder: select that is empty before it reads
+default/uniqueorder	15	5	uniqueorder: select with rows
+default/uniqueorder	13	4	uniqueorder: select without a row
+default/uniqueorder	103	34	uniqueorder: selects in a chain: 2
+default/uniqueorder	15	5	uniqueorder: sorted order with LIMIT
+default/uniqueorder	22	7	uniqueorder: streamed body in a drawn direction
+default/uniqueorder	5	1	uniqueorder: streamed body that is not run
+default/uniqueorder	27	9	uniqueorder: streamed body with ORDER BY and LIMIT
 default/uniqueorder	22	7	uniqueorder: streamed body with a window function
-default/uniqueorder	7	2	uniqueorder: subquery without a row
+default/uniqueorder	10	3	uniqueorder: subquery without a row
 default/uniqueorder	13	4	uniqueorder: total of a body whose rows a LIMIT leaves out
 default/uniqueorder	7	2	uniqueorder: update with in
-default/uniqueorder	7	2	uniqueorder: update with in that changes no row
-default/uniqueorder	5	1	uniqueorder: window function over no row
-default/uniqueorder	15	5	uniqueorder: window function with LIMIT
-default/uniqueorder	60	20	uniqueorder: window in another order than that of the scan
-default/uniqueorder	36	12	uniqueorder: window whose first term ties
-default/uniqueorder	32	10	uniqueorder: window with a descending term
+default/uniqueorder	8	2	uniqueorder: update with in that changes no row
+default/uniqueorder	11	3	uniqueorder: window function over no row
+default/uniqueorder	11	3	uniqueorder: window function with LIMIT
+default/uniqueorder	67	22	uniqueorder: window in another order than that of the scan
+default/uniqueorder	37	12	uniqueorder: window whose first term ties
+default/uniqueorder	34	11	uniqueorder: window with a descending term
 default/uniqueorder	11	3	uniqueorder: write in a write transaction
-default/uniqueorder	6	2	uniqueorder: write of its own that changes nothing
+default/uniqueorder	5	1	uniqueorder: write of its own that changes nothing
 default/uniqueorder	6	2	uniqueorder: write of the log
-default/uniqueorder	16	5	uniqueorder: write of the log before a transaction
-default/uniqueorder	28	9	unknown
-default/uniqueorder	135	45	updates and deletes
+default/uniqueorder	9	3	uniqueorder: write of the log before a transaction
+default/uniqueorder	23	7	unknown
+default/uniqueorder	165	55	updates and deletes
 default/uniqueorder	18	6	updates and deletes in a transaction whose count of changes is compared with SQLite
-default/uniqueorder	12	4	updates and deletes of their own whose count of changes is compared with SQLite
-default/uniqueorder	9	3	updates and deletes that change no row, compared with SQLite
-default/uniqueorder	31	10	updates and deletes that succeeded and changed rows
-default/uniqueorder	66	22	updates and deletes with SQLite's error
-default/uniqueorder	7	2	updates read by an index
-default/uniqueorder	4	1	updates with subqueries that changed rows in a transaction
+default/uniqueorder	17	5	updates and deletes of their own whose count of changes is compared with SQLite
+default/uniqueorder	10	3	updates and deletes that change no row, compared with SQLite
+default/uniqueorder	34	11	updates and deletes that succeeded and changed rows
+default/uniqueorder	86	28	updates and deletes with SQLite's error
+default/uniqueorder	5	1	updates read by an index
+default/uniqueorder	3	1	updates with subqueries that changed rows of their own
 default/uniqueorder	16	5	updates with subqueries that succeeded
-default/uniqueorder	9	3	updates with subqueries that succeeded in a transaction
-default/uniqueorder	7	2	updates with subqueries that succeeded of their own
-default/uniqueorder	3	1	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-default/uniqueorder	3	1	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-default/uniqueorder	20	6	updates with subqueries with SQLite's error
-default/uniqueorder	1816	605	upserts
-default/uniqueorder	468	156	upserts in a transaction whose count of changes is compared with SQLite
-default/uniqueorder	201	67	upserts of their own in the log, checked by the rules
-default/uniqueorder	193	64	upserts of their own whose count of changes is compared with SQLite
-default/uniqueorder	111	37	upserts that change no row, compared with SQLite
-default/uniqueorder	440	146	upserts with DO NOTHING that succeeded and changed a row
-default/uniqueorder	332	110	upserts with DO NOTHING that succeeded and changed no row
-default/uniqueorder	505	168	upserts with SQLite's error
+default/uniqueorder	6	2	updates with subqueries that succeeded in a transaction
+default/uniqueorder	10	3	updates with subqueries that succeeded of their own
+default/uniqueorder	4	1	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+default/uniqueorder	23	7	updates with subqueries with SQLite's error
+default/uniqueorder	1903	634	upserts
+default/uniqueorder	518	172	upserts in a transaction whose count of changes is compared with SQLite
+default/uniqueorder	184	61	upserts of their own in the log, checked by the rules
+default/uniqueorder	178	59	upserts of their own whose count of changes is compared with SQLite
+default/uniqueorder	88	29	upserts that change no row, compared with SQLite
+default/uniqueorder	495	165	upserts with DO NOTHING that succeeded and changed a row
+default/uniqueorder	289	96	upserts with DO NOTHING that succeeded and changed no row
+default/uniqueorder	514	171	upserts with SQLite's error
 idle	10	3	NULL values in the log
 idle	1803	601	SQLite's error
 idle	95	31	close and open
@@ -8991,8 +8999,8 @@ idle/transactions	5	1	updates and deletes that change no row, compared with SQLi
 idle/transactions	17	5	updates and deletes that succeeded and changed rows
 idle/transactions	105	35	updates and deletes with SQLite's error
 idle/transactions	5	1	updates read by an index
-hammer	16592	5530	NULL values in the log
-hammer	99125	33041	SQLite's error
+hammer	16677	5559	NULL values in the log
+hammer	99155	33051	SQLite's error
 hammer	8	2	addcolumn: advice followed: add the column without UNIQUE
 hammer	19	6	addcolumn: advice followed: give the column a constant default
 hammer	14	4	addcolumn: advice followed: put the comment after a semicolon
@@ -9372,11 +9380,11 @@ hammer	29	9	case: refused: a condition beside the operand of CASE
 hammer	15	5	case: refused: a condition without a comparison
 hammer	26	8	case: refused: a literal before IS in CASE
 hammer	22	7	case: refused: a subquery in a function
-hammer	19944	6648	commits
+hammer	19918	6639	commits
 hammer	1913	637	commits of an insert that computed a default expression
 hammer	4274	1424	commits of more than one statement
-hammer	8587	2862	commits with a parameter
-hammer	49981	16660	committed writes
+hammer	8588	2862	commits with a parameter
+hammer	49958	16652	committed writes
 hammer	741	247	compound selects in a read-only transaction compared with SQLite
 hammer	1734	578	compound selects in a write transaction compared with SQLite
 hammer	2034	678	compound selects of their own compared with SQLite
@@ -9444,10 +9452,10 @@ hammer	94	31	countdistinct: value of another count(distinct x)
 hammer	423	141	countdistinct: value of the group before
 hammer	940	313	create index: 1/1: index … already exists
 hammer	168	56	create index: 1/1: no such column: …
-hammer	3431	1143	create index: 1/1: no such table: …
+hammer	3408	1136	create index: 1/1: no such table: …
 hammer	581	193	create index: 1/1: there is already a table named …
-hammer	606	202	create index: 8/8: attempt to write a readonly database
-hammer	8622	2874	create index: ok
+hammer	600	200	create index: 8/8: attempt to write a readonly database
+hammer	8532	2844	create index: ok
 hammer	424	141	create tables with a default expression in the log
 hammer	641	213	create tables with a default in the log
 hammer	219	73	cte: CTE that shadows a table for a later one
@@ -9537,21 +9545,21 @@ hammer	893	297	cte: streamed body with ORDER BY and LIMIT
 hammer	210	70	cte: streamed body with an aggregate
 hammer	149	49	cte: streamed body with no clause
 hammer	236	78	cte: streamed body with no table
-hammer	548	182	deletes read by an index
+hammer	552	184	deletes read by an index
 hammer	80	26	deletes with arithmetic that changed rows in a transaction
 hammer	60	20	deletes with arithmetic that changed rows of their own
 hammer	297	99	deletes with arithmetic that succeeded in a transaction
 hammer	211	70	deletes with arithmetic that succeeded of their own
 hammer	21	7	deletes with subqueries and RETURNING that gave rows
-hammer	61	20	deletes with subqueries that changed rows in a transaction
-hammer	27	9	deletes with subqueries that changed rows of their own
+hammer	56	18	deletes with subqueries that changed rows in a transaction
+hammer	31	10	deletes with subqueries that changed rows of their own
 hammer	23	7	deletes with subqueries that failed with ErrSubqueryRows
-hammer	546	182	deletes with subqueries that succeeded
+hammer	554	184	deletes with subqueries that succeeded
 hammer	338	112	deletes with subqueries that succeeded in a transaction
-hammer	208	69	deletes with subqueries that succeeded of their own
-hammer	219	73	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer	128	42	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	660	220	deletes with subqueries with SQLite's error
+hammer	216	72	deletes with subqueries that succeeded of their own
+hammer	220	73	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer	130	43	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer	659	219	deletes with subqueries with SQLite's error
 hammer	129	43	distinct: DISTINCT in EXISTS
 hammer	424	141	distinct: DISTINCT in a scalar subquery
 hammer	276	92	distinct: DISTINCT over a left join
@@ -9606,22 +9614,22 @@ hammer	560	186	distinct: sorted order
 hammer	180	60	distinct: sorted order with LIMIT
 hammer	21	7	distinct: ties backward
 hammer	9	3	distinct: ties forward
-hammer	1393	464	drop index: 1/1: no such index: …
+hammer	1396	465	drop index: 1/1: no such index: …
 hammer	98	32	drop index: 8/8: attempt to write a readonly database
-hammer	1968	656	drop index: ok
+hammer	1867	622	drop index: ok
 hammer	234	78	evaluation errors that SQLite's result of their operator justifies
-hammer	5153	1717	failed: no lease
-hammer	13069	4356	failed: timeout
-hammer	85	28	fault: broken read
-hammer	712	237	fault: conflict
-hammer	275	91	fault: cut-off
-hammer	1049	349	fault: lost request
-hammer	1018	339	fault: lost response
-hammer	1176	392	fault: no answer
-hammer	111	37	fault: outage
-hammer	2138	712	fault: slow way
-hammer	440	146	fault: write applied after its caller gave up
-hammer	1994	664	fault: write stuck in the network
+hammer	5157	1719	failed: no lease
+hammer	13089	4363	failed: timeout
+hammer	83	27	fault: broken read
+hammer	708	236	fault: conflict
+hammer	278	92	fault: cut-off
+hammer	1051	350	fault: lost request
+hammer	1020	340	fault: lost response
+hammer	1179	393	fault: no answer
+hammer	112	37	fault: outage
+hammer	2128	709	fault: slow way
+hammer	438	146	fault: write applied after its caller gave up
+hammer	1990	663	fault: write stuck in the network
 hammer	959	319	functions: a function in DEFAULT
 hammer	153	51	functions: a function in DO UPDATE
 hammer	218	72	functions: a function in GROUP BY
@@ -9890,7 +9898,7 @@ hammer	178	59	in: write of its own that changes nothing
 hammer	44	14	in: write of its own that fails
 hammer	261	87	in: write of the log
 hammer	2572	857	in: write of the log before a transaction
-hammer	910	303	indexes dropped while the rows of a query that read by them were open
+hammer	907	302	indexes dropped while the rows of a query that read by them were open
 hammer	63	21	inserts that compute a default judged by the rules
 hammer	25	8	inserts with an evaluation error of a default: s4ql: division by zero
 hammer	115	38	inserts with an evaluation error of a default: s4ql: integer overflow
@@ -10309,7 +10317,7 @@ hammer	16	5	names: error: a position out of range in GROUP BY
 hammer	36	12	names: error: a position out of range in ORDER BY
 hammer	7	2	names: error: an aggregate in GROUP BY
 hammer	150	50	names: the select list a grouping term in another writing for one table
-hammer	33540	11180	not run
+hammer	33695	11231	not run
 hammer	17	5	or: advice followed: count the rows of NOT EXISTS
 hammer	22	7	or: advice followed: write OR as a condition of its own
 hammer	20	6	or: advice followed: write the opposite operator
@@ -10375,10 +10383,10 @@ hammer	132	44	or: write of its own that changes nothing
 hammer	18	6	or: write of its own that fails
 hammer	163	54	or: write of the log
 hammer	1319	439	or: write of the log before a transaction
-hammer	14693	4897	query not read to its end
-hammer	11054	3684	read-only transactions
-hammer	8894	2964	refused for the type
-hammer	811	270	replays of a log with an index
+hammer	14772	4924	query not read to its end
+hammer	11050	3683	read-only transactions
+hammer	8825	2941	refused for the type
+hammer	807	269	replays of a log with an index
 hammer	1936	645	returning: * beside other result columns
 hammer	48	16	returning: SQLite's error: ESCAPE expression must be a single character
 hammer	133	44	returning: SQLite's error: NOT NULL constraint failed
@@ -10466,7 +10474,7 @@ hammer	1215	405	returning: write of its own that changes nothing
 hammer	107	35	returning: write of its own that fails
 hammer	1463	487	returning: write of the log
 hammer	13858	4619	returning: write of the log before a transaction
-hammer	26012	8670	rows of several columns
+hammer	26053	8684	rows of several columns
 hammer	79	26	rows: RETURNING in the order of the text
 hammer	64	21	rows: RETURNING in the reverse of the order of the text
 hammer	53	17	rows: a default with randomblob for each row
@@ -10540,16 +10548,16 @@ hammer	23	7	rows: refused: INSERT with SELECT
 hammer	20	6	rows: refused: REPLACE
 hammer	28	9	rows: refused: VALUES
 hammer	34	11	rows: refused: WITH
-hammer	1115	371	selects over a body in a read-only transaction compared with SQLite
-hammer	2536	845	selects over a body in a write transaction compared with SQLite
-hammer	3039	1013	selects over a body of their own compared with SQLite
-hammer	219	73	selects over a body of their own refused or failed, checked by the rules
-hammer	5197	1732	selects read by an index
-hammer	558	186	selects refused for a LIMIT whose ORDER BY can tie
-hammer	188	62	selects with LIMIT and without ORDER BY with SQLite's error
-hammer	10014	3338	selects with LIMIT that succeeded
-hammer	6723	2241	selects with ORDER BY that gave rows
-hammer	16502	5500	selects with ORDER BY with SQLite's error
+hammer	1079	359	selects over a body in a read-only transaction compared with SQLite
+hammer	2565	855	selects over a body in a write transaction compared with SQLite
+hammer	3067	1022	selects over a body of their own compared with SQLite
+hammer	231	77	selects over a body of their own refused or failed, checked by the rules
+hammer	5281	1760	selects read by an index
+hammer	513	171	selects refused for a LIMIT whose ORDER BY can tie
+hammer	189	63	selects with LIMIT and without ORDER BY with SQLite's error
+hammer	10112	3370	selects with LIMIT that succeeded
+hammer	6831	2277	selects with ORDER BY that gave rows
+hammer	16485	5495	selects with ORDER BY with SQLite's error
 hammer	10722	3574	selects with WHERE in a transaction compared with SQLite
 hammer	424	141	selects with WHERE in a transaction compared with SQLite, read by an index
 hammer	2131	710	selects with WHERE in a transaction that give rows, compared with SQLite
@@ -10559,20 +10567,20 @@ hammer	1048	349	selects with WHERE of their own that give rows, compared with SQ
 hammer	3733	1244	selects with arithmetic that succeeded in a transaction
 hammer	2644	881	selects with arithmetic that succeeded of their own
 hammer	173	57	selects with subqueries that failed with ErrSubqueryRows
-hammer	1077	359	selects with subqueries that gave rows
-hammer	24	8	selects with subqueries that gave rows in a read-only transaction after a write was committed
-hammer	3566	1188	selects with subqueries that succeeded
-hammer	2094	698	selects with subqueries that succeeded in a transaction
-hammer	1472	490	selects with subqueries that succeeded of their own
-hammer	727	242	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer	454	151	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	77	25	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-hammer	2826	942	selects with subqueries with SQLite's error
-hammer	26745	8915	skipped
-hammer	176630	58876	statements in a transaction
-hammer	12144	4048	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	6058	2019	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer	2771	923	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer	1086	362	selects with subqueries that gave rows
+hammer	25	8	selects with subqueries that gave rows in a read-only transaction after a write was committed
+hammer	3577	1192	selects with subqueries that succeeded
+hammer	2109	703	selects with subqueries that succeeded in a transaction
+hammer	1468	489	selects with subqueries that succeeded of their own
+hammer	734	244	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer	446	148	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer	78	26	selects with subqueries that the engine computed in a read-only transaction after a write was committed
+hammer	2824	941	selects with subqueries with SQLite's error
+hammer	26676	8892	skipped
+hammer	176668	58889	statements in a transaction
+hammer	12049	4016	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	5961	1987	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	2747	915	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 hammer	882	294	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	63	21	statements of the select list judged by the rules, listed: EXISTS failed before any row
 hammer	500	166	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -10591,8 +10599,8 @@ hammer	3635	1211	statements of the select list judged by the rules, select read 
 hammer	105	35	statements of the select list of their own in the log, checked by the rules
 hammer	666	222	statements of the select list of their own refused or failed, checked by the rules
 hammer	1749	583	statements of the select list refused or failed in a transaction, checked by the rules
-hammer	6713	2237	statements that do nothing in a transaction, compared with SQLite
-hammer	5431	1810	statements that do nothing, compared with SQLite
+hammer	6662	2220	statements that do nothing in a transaction, compared with SQLite
+hammer	5387	1795	statements that do nothing, compared with SQLite
 hammer	19352	6450	statements with RETURNING
 hammer	1232	410	statements with RETURNING in a transaction whose rows are compared with SQLite
 hammer	1050	350	statements with RETURNING of their own that gave rows
@@ -10628,39 +10636,39 @@ hammer	122	40	statements with randomblob in WHERE refused for the type
 hammer	12	4	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	173	57	statements with randomblob in WHERE that found no row
 hammer	63	21	statements with randomblob in WHERE that found rows
-hammer	11823	3941	statements with subqueries
+hammer	11857	3952	statements with subqueries
 hammer	104	34	statements with subqueries and an argument of LIMIT that s4ql refuses
-hammer	854	284	statements with subqueries in a transaction whose values are checked against SQLite's
-hammer	295	98	statements with subqueries of the log whose values are checked against SQLite's
-hammer	398	132	statements with subqueries of their own whose values are checked against SQLite's
-hammer	145	48	statements with subqueries that failed: no lease
-hammer	426	142	statements with subqueries that failed: timeout
-hammer	2888	962	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer	856	285	statements with subqueries in a transaction whose values are checked against SQLite's
+hammer	294	98	statements with subqueries of the log whose values are checked against SQLite's
+hammer	400	133	statements with subqueries of their own whose values are checked against SQLite's
+hammer	146	48	statements with subqueries that failed: no lease
+hammer	428	142	statements with subqueries that failed: timeout
+hammer	2908	969	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer	919	306	statements with two subqueries or more that succeeded
 hammer	42	14	subqueries in a transaction: subquery that gave ErrSubqueryRows
-hammer	534	178	subqueries in a transaction: subquery whose value was NULL
-hammer	387	129	subqueries in a transaction: subquery whose value was that of its one row
-hammer	150	50	subqueries of the log: subquery whose value was NULL
-hammer	165	55	subqueries of the log: subquery whose value was that of its one row
+hammer	532	177	subqueries in a transaction: subquery whose value was NULL
+hammer	391	130	subqueries in a transaction: subquery whose value was that of its one row
+hammer	151	50	subqueries of the log: subquery whose value was NULL
+hammer	163	54	subqueries of the log: subquery whose value was that of its one row
 hammer	34	11	subqueries of their own: subquery that gave ErrSubqueryRows
-hammer	297	99	subqueries of their own: subquery whose value was NULL
-hammer	136	45	subqueries of their own: subquery whose value was that of its one row
-hammer	128198	42732	succeeded
-hammer	3058	1019	texts of several statements in a transaction
-hammer	2282	760	texts of several statements of their own
+hammer	295	98	subqueries of their own: subquery whose value was NULL
+hammer	140	46	subqueries of their own: subquery whose value was that of its one row
+hammer	128075	42691	succeeded
+hammer	3062	1020	texts of several statements in a transaction
+hammer	2279	759	texts of several statements of their own
 hammer	134	44	texts of several statements refused before any statement ran
-hammer	586	195	texts of several statements that failed after a statement succeeded in a transaction
-hammer	1307	435	texts of several statements that failed after a statement succeeded of their own
-hammer	628	209	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer	1069	356	texts of several statements that failed after a statement succeeded, as failed
+hammer	591	197	texts of several statements that failed after a statement succeeded in a transaction
+hammer	1300	433	texts of several statements that failed after a statement succeeded of their own
+hammer	634	211	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer	1060	353	texts of several statements that failed after a statement succeeded, as failed
 hammer	55	18	texts of several statements that failed after a statement succeeded, as skipped
-hammer	141	47	texts of several statements that failed after a statement succeeded, as unknown
-hammer	857	285	texts of several statements that failed at their first statement in a transaction
-hammer	616	205	texts of several statements that failed at their first statement of their own
-hammer	1538	512	texts of several statements that ran to their end in a transaction
-hammer	302	100	texts of several statements that ran to their end of their own
-hammer	487	162	texts of several statements with a commit of each of two statements or more
-hammer	441	147	texts of several statements with one commit
+hammer	142	47	texts of several statements that failed after a statement succeeded, as unknown
+hammer	858	286	texts of several statements that failed at their first statement in a transaction
+hammer	622	207	texts of several statements that failed at their first statement of their own
+hammer	1536	512	texts of several statements that ran to their end in a transaction
+hammer	300	100	texts of several statements that ran to their end of their own
+hammer	488	162	texts of several statements with a commit of each of two statements or more
+hammer	435	145	texts of several statements with one commit
 hammer	1448	482	texts with aggregate that s4ql does not support
 hammer	6	2	time: advice followed: leave the column out of an insert
 hammer	25	8	time: advice followed: leave the modifier out
@@ -10728,10 +10736,10 @@ hammer	63	21	time: unixepoch in a subquery
 hammer	82	27	time: unixepoch in the WHERE of DO UPDATE
 hammer	255	85	time: unixepoch in the argument of an aggregate
 hammer	225	75	time: unixepoch in the select list
-hammer	24521	8173	transactions committed
-hammer	824	274	transactions not committed
-hammer	8616	2872	transactions rolled back
-hammer	511	170	transactions unknown
+hammer	24514	8171	transactions committed
+hammer	825	275	transactions not committed
+hammer	8625	2875	transactions rolled back
+hammer	504	168	transactions unknown
 hammer	244	81	union: LIMIT that cuts a compound
 hammer	61	20	union: ORDER BY of a name of a later arm
 hammer	109	36	union: ORDER BY of a name with its table
@@ -10936,189 +10944,197 @@ hammer	50	16	unique: update of the key that changes no row
 hammer	66	22	unique: update of the key that changes rows
 hammer	39	13	unique: update of the key that fails: UNIQUE constraint failed of the key
 hammer	37	12	unique: update of the key that fails: attempt to write a readonly database
-hammer	21	7	uniqueorder: DISTINCT over a left join
-hammer	125	41	uniqueorder: DISTINCT over a table
-hammer	17	5	uniqueorder: DISTINCT over an inner join
-hammer	38	12	uniqueorder: IN in WHERE
-hammer	39	13	uniqueorder: LIMIT 0
-hammer	7	2	uniqueorder: LIMIT that cuts a compound
-hammer	46	15	uniqueorder: NULL in the ORDER BY of a window
-hammer	114	38	uniqueorder: SQLite's error of a compound: no such
-hammer	22	7	uniqueorder: UNION ALL as a statement
-hammer	48	16	uniqueorder: UNION as a statement
-hammer	128	42	uniqueorder: a merged body under ORDER BY and LIMIT
-hammer	20	6	uniqueorder: a merged body under a window function
-hammer	123	41	uniqueorder: a streamed body under ORDER BY and LIMIT
-hammer	25	8	uniqueorder: a streamed body under a window function
-hammer	148	49	uniqueorder: a subquery with ORDER BY and LIMIT
-hammer	14	4	uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
-hammer	33	11	uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
-hammer	46	15	uniqueorder: advice followed: body: add the primary key to the order
-hammer	30	10	uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
-hammer	5	1	uniqueorder: advice followed: distinct: add the primary key after a unique column that takes NULL
-hammer	9	3	uniqueorder: advice followed: distinct: add the primary key to the order
+hammer	25	8	uniqueorder: DISTINCT over a left join
+hammer	121	40	uniqueorder: DISTINCT over a table
+hammer	7	2	uniqueorder: DISTINCT over a table: duplicates dropped
+hammer	19	6	uniqueorder: DISTINCT over an inner join
+hammer	40	13	uniqueorder: IN in WHERE
+hammer	42	14	uniqueorder: LIMIT 0
+hammer	8	2	uniqueorder: LIMIT that cuts a compound
+hammer	44	14	uniqueorder: NULL in the ORDER BY of a window
+hammer	100	33	uniqueorder: SQLite's error of a compound: no such
+hammer	20	6	uniqueorder: UNION ALL as a statement
+hammer	43	14	uniqueorder: UNION as a statement
+hammer	137	45	uniqueorder: a merged body under ORDER BY and LIMIT
+hammer	22	7	uniqueorder: a merged body under a window function
+hammer	125	41	uniqueorder: a streamed body under ORDER BY and LIMIT
+hammer	22	7	uniqueorder: a streamed body under a window function
+hammer	220	73	uniqueorder: a subquery with ORDER BY and LIMIT
+hammer	9	3	uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
+hammer	37	12	uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
+hammer	39	13	uniqueorder: advice followed: body: add the primary key to the order
+hammer	3	1	uniqueorder: advice followed: distinct: add the columns of a unique set without NULL to the order
+hammer	33	11	uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
+hammer	7	2	uniqueorder: advice followed: distinct: add the primary key after a unique column that takes NULL
+hammer	14	4	uniqueorder: advice followed: distinct: add the primary key to the order
 hammer	14	4	uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
-hammer	43	14	uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
-hammer	24	8	uniqueorder: advice followed: join: add the primary key to the order
-hammer	74	24	uniqueorder: advice followed: name the primary key once a unique index is dropped
-hammer	10	3	uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
-hammer	32	10	uniqueorder: advice followed: select: add the primary key after a unique column that takes NULL
-hammer	16	5	uniqueorder: advice followed: select: add the primary key to the order
+hammer	46	15	uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
+hammer	29	9	uniqueorder: advice followed: join: add the primary key to the order
+hammer	31	10	uniqueorder: advice followed: name the primary key once a unique index is dropped
+hammer	9	3	uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
+hammer	38	12	uniqueorder: advice followed: select: add the primary key after a unique column that takes NULL
+hammer	22	7	uniqueorder: advice followed: select: add the primary key to the order
 hammer	5	1	uniqueorder: advice followed: subquery: add the columns of a unique set without NULL to the order
-hammer	12	4	uniqueorder: advice followed: subquery: add the primary key after a unique column that takes NULL
-hammer	9	3	uniqueorder: advice followed: subquery: add the primary key to the order
-hammer	7	2	uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
-hammer	26	8	uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
-hammer	18	6	uniqueorder: advice followed: window: add the primary key to the order
-hammer	42	14	uniqueorder: an order of a DISTINCT that needs a unique index
-hammer	105	35	uniqueorder: an order of a join that needs a unique index
-hammer	49	16	uniqueorder: an order of a join that needs several unique indexes
-hammer	111	37	uniqueorder: an order of a select over a body that needs a unique index
-hammer	5	1	uniqueorder: an order of a select over a body that needs several unique indexes
-hammer	167	55	uniqueorder: an order of a select that needs a unique index
-hammer	73	24	uniqueorder: an order of a window function that needs a unique index
-hammer	7	2	uniqueorder: an order of a window function that needs several unique indexes
-hammer	140	46	uniqueorder: arm with a body
-hammer	148	49	uniqueorder: body merged
-hammer	148	49	uniqueorder: body streamed
-hammer	70	23	uniqueorder: compound of 2 arms
-hammer	19	6	uniqueorder: compound whose rows can come in several orders
-hammer	18	6	uniqueorder: compound with ORDER BY
-hammer	18	6	uniqueorder: compound with ORDER BY and LIMIT
-hammer	34	11	uniqueorder: compound with no ORDER BY
-hammer	54	18	uniqueorder: delete with in
-hammer	11	3	uniqueorder: delete with in that changes no row
+hammer	18	6	uniqueorder: advice followed: subquery: add the primary key after a unique column that takes NULL
+hammer	10	3	uniqueorder: advice followed: subquery: add the primary key to the order
+hammer	8	2	uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
+hammer	31	10	uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
+hammer	11	3	uniqueorder: advice followed: window: add the primary key to the order
+hammer	30	10	uniqueorder: an order of a DISTINCT that needs a unique index
+hammer	120	40	uniqueorder: an order of a join that needs a unique index
+hammer	36	12	uniqueorder: an order of a join that needs several unique indexes
+hammer	97	32	uniqueorder: an order of a select over a body that needs a unique index
+hammer	6	2	uniqueorder: an order of a select over a body that needs several unique indexes
+hammer	164	54	uniqueorder: an order of a select that needs a unique index
+hammer	69	23	uniqueorder: an order of a window function that needs a unique index
+hammer	6	2	uniqueorder: an order of a window function that needs several unique indexes
+hammer	126	42	uniqueorder: arm with a body
+hammer	159	53	uniqueorder: body merged
+hammer	147	49	uniqueorder: body streamed
+hammer	63	21	uniqueorder: compound of 2 arms
+hammer	12	4	uniqueorder: compound whose rows can come in several orders
+hammer	24	8	uniqueorder: compound with ORDER BY
+hammer	16	5	uniqueorder: compound with ORDER BY and LIMIT
+hammer	23	7	uniqueorder: compound with no ORDER BY
+hammer	45	15	uniqueorder: delete with in
+hammer	30	10	uniqueorder: delete with in that changes no row
 hammer	8	2	uniqueorder: delete with in that the rules refuse
-hammer	22	7	uniqueorder: duplicates that a UNION drops: none
-hammer	14	4	uniqueorder: duplicates that a UNION drops: within an arm, with NULL
-hammer	53	17	uniqueorder: in in a select of one table
-hammer	86	28	uniqueorder: inner join
-hammer	13	4	uniqueorder: inner join in sorted order with LIMIT
-hammer	13	4	uniqueorder: inner join of a table with itself
+hammer	9	3	uniqueorder: duplicate apart from its first row
+hammer	9	3	uniqueorder: duplicate in sorted order after as many rows as the LIMIT
+hammer	9	3	uniqueorder: duplicate with a NULL
+hammer	8	2	uniqueorder: duplicate with a NULL beside a value
+hammer	27	9	uniqueorder: duplicates that a UNION drops: none
+hammer	11	3	uniqueorder: duplicates that a UNION drops: within an arm, with NULL
+hammer	62	20	uniqueorder: in in a select of one table
+hammer	8	2	uniqueorder: in in delivered order
+hammer	93	31	uniqueorder: inner join
+hammer	10	3	uniqueorder: inner join in sorted order with LIMIT
+hammer	17	5	uniqueorder: inner join of a table with itself
 hammer	6	2	uniqueorder: inner join that is empty before it reads
-hammer	9	3	uniqueorder: inner join that looks up by 1 of 2 columns of the key
+hammer	8	2	uniqueorder: inner join that looks up by 1 of 2 columns of the key
 hammer	19	6	uniqueorder: inner join that looks up by an index
-hammer	3	1	uniqueorder: inner join with rows
 hammer	12	4	uniqueorder: inner join without a row
-hammer	8	2	uniqueorder: inner join: a NULL that supplies the lookup
-hammer	56	18	uniqueorder: inner join: lookup by an index
-hammer	30	10	uniqueorder: inner join: lookup by the primary key
-hammer	8	2	uniqueorder: inner join: several matches of one row
-hammer	83	27	uniqueorder: left join
-hammer	21	7	uniqueorder: left join in sorted order with LIMIT
-hammer	16	5	uniqueorder: left join of a table with itself
-hammer	6	2	uniqueorder: left join that is empty before it reads
-hammer	18	6	uniqueorder: left join that looks up by 1 of 2 columns of the key
-hammer	13	4	uniqueorder: left join that looks up by an index
+hammer	11	3	uniqueorder: inner join: a NULL that supplies the lookup
+hammer	57	19	uniqueorder: inner join: lookup by an index
+hammer	36	12	uniqueorder: inner join: lookup by the primary key
+hammer	17	5	uniqueorder: inner join: several matches of one row
+hammer	90	30	uniqueorder: left join
+hammer	18	6	uniqueorder: left join in sorted order with LIMIT
+hammer	21	7	uniqueorder: left join of a table with itself
+hammer	17	5	uniqueorder: left join that looks up by 1 of 2 columns of the key
+hammer	14	4	uniqueorder: left join that looks up by an index
+hammer	6	2	uniqueorder: left join with rows
 hammer	7	2	uniqueorder: left join without a row
-hammer	8	2	uniqueorder: left join: a NULL that supplies the lookup
+hammer	13	4	uniqueorder: left join: a NULL that supplies the lookup
 hammer	48	16	uniqueorder: left join: lookup by an index
-hammer	35	11	uniqueorder: left join: lookup by the primary key
-hammer	42	14	uniqueorder: left row with a match
-hammer	51	17	uniqueorder: left row without a match
-hammer	17	5	uniqueorder: partition of NULL with several rows
-hammer	27	9	uniqueorder: partitions of several rows
-hammer	127	42	uniqueorder: refused by the rules: LIMIT
-hammer	69	23	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
-hammer	127	42	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
-hammer	226	75	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
+hammer	42	14	uniqueorder: left join: lookup by the primary key
+hammer	8	2	uniqueorder: left join: several matches of one row
+hammer	44	14	uniqueorder: left row with a match
+hammer	65	21	uniqueorder: left row without a match
+hammer	16	5	uniqueorder: partition of NULL with several rows
+hammer	32	10	uniqueorder: partitions of several rows
+hammer	135	45	uniqueorder: refused by the rules: LIMIT
+hammer	75	25	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+hammer	132	44	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
+hammer	171	57	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
 hammer	6	2	uniqueorder: refused by the rules: LIMIT without ORDER BY
-hammer	23	7	uniqueorder: refused by the rules: row_number over a body whose rows can tie
-hammer	143	47	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
+hammer	25	8	uniqueorder: refused by the rules: row_number over a body whose rows can tie
+hammer	102	34	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
 hammer	15	5	uniqueorder: refused: body: add the columns of a unique set without NULL to the order
-hammer	47	15	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
-hammer	55	18	uniqueorder: refused: body: add the primary key to the order
-hammer	3	1	uniqueorder: refused: distinct: add the columns of a unique set without NULL to the order
-hammer	43	14	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
-hammer	6	2	uniqueorder: refused: distinct: add the primary key after a unique column that takes NULL
-hammer	13	4	uniqueorder: refused: distinct: add the primary key to the order
-hammer	21	7	uniqueorder: refused: join: add the columns of a unique set without NULL to the order
-hammer	57	19	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
-hammer	32	10	uniqueorder: refused: join: add the primary key to the order
-hammer	97	32	uniqueorder: refused: name the primary key once a unique index is dropped
-hammer	11	3	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
-hammer	39	13	uniqueorder: refused: select: add the primary key after a unique column that takes NULL
-hammer	31	10	uniqueorder: refused: select: add the primary key to the order
-hammer	5	1	uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
-hammer	21	7	uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
-hammer	10	3	uniqueorder: refused: subquery: add the primary key to the order
+hammer	56	18	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
+hammer	51	17	uniqueorder: refused: body: add the primary key to the order
+hammer	4	1	uniqueorder: refused: distinct: add the columns of a unique set without NULL to the order
+hammer	42	14	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+hammer	7	2	uniqueorder: refused: distinct: add the primary key after a unique column that takes NULL
+hammer	17	5	uniqueorder: refused: distinct: add the primary key to the order
+hammer	24	8	uniqueorder: refused: join: add the columns of a unique set without NULL to the order
+hammer	60	20	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
+hammer	40	13	uniqueorder: refused: join: add the primary key to the order
+hammer	27	9	uniqueorder: refused: name the primary key once a unique index is dropped
+hammer	12	4	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
+hammer	50	16	uniqueorder: refused: select: add the primary key after a unique column that takes NULL
+hammer	35	11	uniqueorder: refused: select: add the primary key to the order
+hammer	6	2	uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
+hammer	23	7	uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
+hammer	12	4	uniqueorder: refused: subquery: add the primary key to the order
 hammer	10	3	uniqueorder: refused: window: add the columns of a unique set without NULL to the order
-hammer	38	12	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
-hammer	22	7	uniqueorder: refused: window: add the primary key to the order
+hammer	42	14	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
+hammer	23	7	uniqueorder: refused: window: add the primary key to the order
+hammer	6	2	uniqueorder: row of NULLs that WHERE rejects
 hammer	8	2	uniqueorder: row that IN beside no value leaves out
-hammer	22	7	uniqueorder: row that IN beside values leaves out
-hammer	12	4	uniqueorder: row that IN beside values lets through
+hammer	24	8	uniqueorder: row that IN beside values leaves out
+hammer	14	4	uniqueorder: row that IN beside values lets through
 hammer	19	6	uniqueorder: row_number over a left join
-hammer	149	49	uniqueorder: row_number over a table
-hammer	17	5	uniqueorder: row_number over an inner join
-hammer	8	2	uniqueorder: rows that differ in the last column alone
-hammer	164	54	uniqueorder: rows without an ORDER BY
-hammer	167	55	uniqueorder: select by a key of one column
-hammer	97	32	uniqueorder: select by an index
-hammer	16	5	uniqueorder: select by an index and a range
-hammer	31	10	uniqueorder: select by every row
-hammer	8	2	uniqueorder: select by no row
-hammer	18	6	uniqueorder: select in delivered order backward with LIMIT
-hammer	42	14	uniqueorder: select in delivered order with LIMIT
-hammer	109	36	uniqueorder: select in sorted order with LIMIT
+hammer	135	45	uniqueorder: row_number over a table
+hammer	19	6	uniqueorder: row_number over an inner join
+hammer	15	5	uniqueorder: rows that differ in the last column alone
+hammer	153	51	uniqueorder: rows without an ORDER BY
+hammer	148	49	uniqueorder: select by a key of one column
+hammer	121	40	uniqueorder: select by an index
+hammer	17	5	uniqueorder: select by an index and a range
+hammer	45	15	uniqueorder: select by every row
+hammer	7	2	uniqueorder: select by no row
+hammer	33	11	uniqueorder: select in delivered order backward with LIMIT
+hammer	43	14	uniqueorder: select in delivered order with LIMIT
+hammer	117	39	uniqueorder: select in sorted order with LIMIT
 hammer	37	12	uniqueorder: select that is empty before it reads
-hammer	55	18	uniqueorder: select with rows
-hammer	93	31	uniqueorder: select without a row
-hammer	296	98	uniqueorder: selects in a chain: 2
-hammer	59	19	uniqueorder: sorted order with LIMIT
-hammer	34	11	uniqueorder: streamed body in a drawn direction
-hammer	20	6	uniqueorder: streamed body that is not run
-hammer	74	24	uniqueorder: streamed body with ORDER BY and LIMIT
-hammer	74	24	uniqueorder: streamed body with a window function
-hammer	29	9	uniqueorder: subquery without a row
-hammer	17	5	uniqueorder: total of a body whose rows a LIMIT leaves out
-hammer	18	6	uniqueorder: update with in
-hammer	12	4	uniqueorder: update with in that changes no row
-hammer	56	18	uniqueorder: window function over no row
-hammer	21	7	uniqueorder: window function with LIMIT
-hammer	92	30	uniqueorder: window in another order than that of the scan
-hammer	59	19	uniqueorder: window whose first term ties
-hammer	48	16	uniqueorder: window with a descending term
+hammer	63	21	uniqueorder: select with rows
+hammer	80	26	uniqueorder: select without a row
+hammer	306	102	uniqueorder: selects in a chain: 2
+hammer	88	29	uniqueorder: sorted order with LIMIT
+hammer	53	17	uniqueorder: streamed body in a drawn direction
+hammer	14	4	uniqueorder: streamed body that is not run
+hammer	69	23	uniqueorder: streamed body with ORDER BY and LIMIT
+hammer	78	26	uniqueorder: streamed body with a window function
+hammer	47	15	uniqueorder: subquery without a row
+hammer	30	10	uniqueorder: total of a body whose rows a LIMIT leaves out
+hammer	55	18	uniqueorder: update with in
+hammer	28	9	uniqueorder: update with in that changes no row
+hammer	38	12	uniqueorder: window function over no row
+hammer	20	6	uniqueorder: window function with LIMIT
+hammer	96	32	uniqueorder: window in another order than that of the scan
+hammer	70	23	uniqueorder: window whose first term ties
+hammer	51	17	uniqueorder: window with a descending term
 hammer	22	7	uniqueorder: write in a write transaction
-hammer	12	4	uniqueorder: write of its own that changes nothing
-hammer	7	2	uniqueorder: write of its own that fails
-hammer	7	2	uniqueorder: write of the log
-hammer	57	19	uniqueorder: write of the log before a transaction
-hammer	1001	333	unknown
-hammer	39360	13120	updates and deletes
-hammer	7081	2360	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer	1707	569	updates and deletes of their own whose count of changes is compared with SQLite
-hammer	2470	823	updates and deletes that change no row, compared with SQLite
-hammer	6336	2112	updates and deletes that succeeded and changed rows
-hammer	15918	5306	updates and deletes with SQLite's error
-hammer	964	321	updates read by an index
+hammer	14	4	uniqueorder: write of its own that changes nothing
+hammer	8	2	uniqueorder: write of its own that fails
+hammer	14	4	uniqueorder: write of the log
+hammer	110	36	uniqueorder: write of the log before a transaction
+hammer	1005	335	unknown
+hammer	39421	13140	updates and deletes
+hammer	7088	2362	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer	1721	573	updates and deletes of their own whose count of changes is compared with SQLite
+hammer	2481	827	updates and deletes that change no row, compared with SQLite
+hammer	6359	2119	updates and deletes that succeeded and changed rows
+hammer	15920	5306	updates and deletes with SQLite's error
+hammer	968	322	updates read by an index
 hammer	1536	512	updates with arithmetic that changed rows in a transaction
 hammer	712	237	updates with arithmetic that changed rows of their own
 hammer	2535	845	updates with arithmetic that succeeded in a transaction
 hammer	1405	468	updates with arithmetic that succeeded of their own
 hammer	74	24	updates with subqueries and RETURNING that gave rows
-hammer	128	42	updates with subqueries that changed rows in a transaction
-hammer	76	25	updates with subqueries that changed rows of their own
+hammer	131	43	updates with subqueries that changed rows in a transaction
+hammer	78	26	updates with subqueries that changed rows of their own
 hammer	26	8	updates with subqueries that failed with ErrSubqueryRows
-hammer	833	277	updates with subqueries that succeeded
-hammer	497	165	updates with subqueries that succeeded in a transaction
-hammer	336	112	updates with subqueries that succeeded of their own
-hammer	328	109	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer	201	67	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	1170	390	updates with subqueries with SQLite's error
-hammer	77081	25693	upserts
-hammer	22222	7407	upserts in a transaction whose count of changes is compared with SQLite
+hammer	838	279	updates with subqueries that succeeded
+hammer	500	166	updates with subqueries that succeeded in a transaction
+hammer	338	112	updates with subqueries that succeeded of their own
+hammer	329	109	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer	202	67	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer	1175	391	updates with subqueries with SQLite's error
+hammer	77145	25715	upserts
+hammer	22198	7399	upserts in a transaction whose count of changes is compared with SQLite
 hammer	231	77	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 hammer	32	10	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-hammer	2374	791	upserts of their own in the log, checked by the rules
-hammer	2284	761	upserts of their own whose count of changes is compared with SQLite
+hammer	2386	795	upserts of their own in the log, checked by the rules
+hammer	2292	764	upserts of their own whose count of changes is compared with SQLite
 hammer	407	135	upserts refused by s4ql's rules
-hammer	5302	1767	upserts that change no row, compared with SQLite
-hammer	13452	4484	upserts with DO NOTHING that succeeded and changed a row
-hammer	15922	5307	upserts with DO NOTHING that succeeded and changed no row
+hammer	5232	1744	upserts that change no row, compared with SQLite
+hammer	13420	4473	upserts with DO NOTHING that succeeded and changed a row
+hammer	15868	5289	upserts with DO NOTHING that succeeded and changed no row
 hammer	1933	644	upserts with DO UPDATE that succeeded and changed a row
 hammer	108	36	upserts with DO UPDATE that succeeded and changed no row
-hammer	14485	4828	upserts with SQLite's error
+hammer	14498	4832	upserts with SQLite's error
 hammer	352	117	upserts with an evaluation error
 hammer	2532	844	values of a default in the log
 hammer	524	174	values: NULL of an expression for a column with a default
@@ -17531,269 +17547,275 @@ hammer/union	420	140	upserts that change no row, compared with SQLite
 hammer/union	504	168	upserts with DO NOTHING that succeeded and changed a row
 hammer/union	1018	339	upserts with DO NOTHING that succeeded and changed no row
 hammer/union	418	139	upserts with SQLite's error
-hammer/uniqueorder	758	252	NULL values in the log
-hammer/uniqueorder	3577	1192	SQLite's error
-hammer/uniqueorder	504	168	commits
+hammer/uniqueorder	843	281	NULL values in the log
+hammer/uniqueorder	3607	1202	SQLite's error
+hammer/uniqueorder	478	159	commits
 hammer/uniqueorder	62	20	commits of more than one statement
-hammer/uniqueorder	3	1	commits with a parameter
-hammer/uniqueorder	1367	455	committed writes
-hammer/uniqueorder	167	55	create index: 1/1: no such table: …
-hammer/uniqueorder	19	6	create index: 8/8: attempt to write a readonly database
-hammer/uniqueorder	369	123	create index: ok
-hammer/uniqueorder	12	4	deletes read by an index
-hammer/uniqueorder	10	3	deletes with subqueries that changed rows in a transaction
-hammer/uniqueorder	33	11	deletes with subqueries that succeeded
+hammer/uniqueorder	4	1	commits with a parameter
+hammer/uniqueorder	1344	448	committed writes
+hammer/uniqueorder	144	48	create index: 1/1: no such table: …
+hammer/uniqueorder	13	4	create index: 8/8: attempt to write a readonly database
+hammer/uniqueorder	279	93	create index: ok
+hammer/uniqueorder	16	5	deletes read by an index
+hammer/uniqueorder	5	1	deletes with subqueries that changed rows in a transaction
+hammer/uniqueorder	6	2	deletes with subqueries that changed rows of their own
+hammer/uniqueorder	41	13	deletes with subqueries that succeeded
 hammer/uniqueorder	21	7	deletes with subqueries that succeeded in a transaction
-hammer/uniqueorder	12	4	deletes with subqueries that succeeded of their own
-hammer/uniqueorder	9	3	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/uniqueorder	6	2	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/uniqueorder	49	16	deletes with subqueries with SQLite's error
-hammer/uniqueorder	11	3	drop index: 1/1: no such index: …
+hammer/uniqueorder	20	6	deletes with subqueries that succeeded of their own
+hammer/uniqueorder	10	3	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/uniqueorder	8	2	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer/uniqueorder	48	16	deletes with subqueries with SQLite's error
+hammer/uniqueorder	14	4	drop index: 1/1: no such index: …
 hammer/uniqueorder	10	3	drop index: 8/8: attempt to write a readonly database
-hammer/uniqueorder	291	97	drop index: ok
-hammer/uniqueorder	128	42	failed: no lease
-hammer/uniqueorder	341	113	failed: timeout
-hammer/uniqueorder	16	5	fault: conflict
-hammer/uniqueorder	5	1	fault: cut-off
-hammer/uniqueorder	24	8	fault: lost request
-hammer/uniqueorder	15	5	fault: lost response
-hammer/uniqueorder	18	6	fault: no answer
-hammer/uniqueorder	54	18	fault: slow way
-hammer/uniqueorder	9	3	fault: write applied after its caller gave up
-hammer/uniqueorder	51	17	fault: write stuck in the network
-hammer/uniqueorder	31	10	indexes dropped while the rows of a query that read by them were open
+hammer/uniqueorder	190	63	drop index: ok
+hammer/uniqueorder	132	44	failed: no lease
+hammer/uniqueorder	361	120	failed: timeout
+hammer/uniqueorder	12	4	fault: conflict
+hammer/uniqueorder	8	2	fault: cut-off
+hammer/uniqueorder	26	8	fault: lost request
+hammer/uniqueorder	17	5	fault: lost response
+hammer/uniqueorder	21	7	fault: no answer
+hammer/uniqueorder	44	14	fault: slow way
+hammer/uniqueorder	7	2	fault: write applied after its caller gave up
+hammer/uniqueorder	47	15	fault: write stuck in the network
+hammer/uniqueorder	28	9	indexes dropped while the rows of a query that read by them were open
 hammer/uniqueorder	40	=	integrity checks after the replay
 hammer/uniqueorder	40	=	integrity checks at the end
-hammer/uniqueorder	1500	500	not run
-hammer/uniqueorder	458	152	query not read to its end
-hammer/uniqueorder	290	96	read-only transactions
-hammer/uniqueorder	788	262	refused for the type
-hammer/uniqueorder	32	10	replays of a log with an index
-hammer/uniqueorder	573	191	rows of several columns
-hammer/uniqueorder	200	66	selects over a body in a read-only transaction compared with SQLite
-hammer/uniqueorder	394	131	selects over a body in a write transaction compared with SQLite
-hammer/uniqueorder	444	148	selects over a body of their own compared with SQLite
-hammer/uniqueorder	67	22	selects over a body of their own refused or failed, checked by the rules
-hammer/uniqueorder	393	131	selects read by an index
-hammer/uniqueorder	257	85	selects refused for a LIMIT whose ORDER BY can tie
-hammer/uniqueorder	7	2	selects with LIMIT and without ORDER BY with SQLite's error
-hammer/uniqueorder	1389	463	selects with LIMIT that succeeded
-hammer/uniqueorder	476	158	selects with ORDER BY that gave rows
-hammer/uniqueorder	1876	625	selects with ORDER BY with SQLite's error
-hammer/uniqueorder	23	7	selects with subqueries that gave rows
-hammer/uniqueorder	121	40	selects with subqueries that succeeded
-hammer/uniqueorder	58	19	selects with subqueries that succeeded in a transaction
-hammer/uniqueorder	63	21	selects with subqueries that succeeded of their own
-hammer/uniqueorder	21	7	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/uniqueorder	24	8	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/uniqueorder	171	57	selects with subqueries with SQLite's error
-hammer/uniqueorder	788	262	skipped
-hammer/uniqueorder	5349	1783	statements in a transaction
-hammer/uniqueorder	500	166	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer/uniqueorder	343	114	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer/uniqueorder	210	70	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-hammer/uniqueorder	267	89	statements that do nothing in a transaction, compared with SQLite
-hammer/uniqueorder	233	77	statements that do nothing, compared with SQLite
-hammer/uniqueorder	535	178	statements with subqueries
-hammer/uniqueorder	14	4	statements with subqueries in a transaction whose values are checked against SQLite's
-hammer/uniqueorder	9	3	statements with subqueries of the log whose values are checked against SQLite's
-hammer/uniqueorder	6	2	statements with subqueries of their own whose values are checked against SQLite's
-hammer/uniqueorder	6	2	statements with subqueries that failed: no lease
-hammer/uniqueorder	20	6	statements with subqueries that failed: timeout
-hammer/uniqueorder	108	36	statements with subqueries that succeeded, whose subqueries the engine did not compute
-hammer/uniqueorder	3	1	subqueries in a transaction: subquery whose value was NULL
-hammer/uniqueorder	11	3	subqueries in a transaction: subquery whose value was that of its one row
-hammer/uniqueorder	9	3	subqueries of the log: subquery whose value was that of its one row
-hammer/uniqueorder	3	1	subqueries of their own: subquery whose value was NULL
-hammer/uniqueorder	3	1	subqueries of their own: subquery whose value was that of its one row
-hammer/uniqueorder	4253	1417	succeeded
-hammer/uniqueorder	59	19	texts of several statements in a transaction
-hammer/uniqueorder	57	19	texts of several statements of their own
-hammer/uniqueorder	11	3	texts of several statements that failed after a statement succeeded in a transaction
-hammer/uniqueorder	48	16	texts of several statements that failed after a statement succeeded of their own
-hammer/uniqueorder	11	3	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer/uniqueorder	42	14	texts of several statements that failed after a statement succeeded, as failed
-hammer/uniqueorder	6	2	texts of several statements that failed after a statement succeeded, as unknown
-hammer/uniqueorder	7	2	texts of several statements that failed at their first statement in a transaction
-hammer/uniqueorder	5	1	texts of several statements that failed at their first statement of their own
-hammer/uniqueorder	41	13	texts of several statements that ran to their end in a transaction
-hammer/uniqueorder	4	1	texts of several statements that ran to their end of their own
-hammer/uniqueorder	23	7	texts of several statements with a commit of each of two statements or more
-hammer/uniqueorder	14	4	texts of several statements with one commit
-hammer/uniqueorder	702	234	transactions committed
-hammer/uniqueorder	9	3	transactions not committed
-hammer/uniqueorder	230	76	transactions rolled back
-hammer/uniqueorder	14	4	transactions unknown
-hammer/uniqueorder	21	7	uniqueorder: DISTINCT over a left join
-hammer/uniqueorder	125	41	uniqueorder: DISTINCT over a table
-hammer/uniqueorder	17	5	uniqueorder: DISTINCT over an inner join
-hammer/uniqueorder	38	12	uniqueorder: IN in WHERE
-hammer/uniqueorder	39	13	uniqueorder: LIMIT 0
-hammer/uniqueorder	7	2	uniqueorder: LIMIT that cuts a compound
-hammer/uniqueorder	46	15	uniqueorder: NULL in the ORDER BY of a window
-hammer/uniqueorder	114	38	uniqueorder: SQLite's error of a compound: no such
-hammer/uniqueorder	22	7	uniqueorder: UNION ALL as a statement
-hammer/uniqueorder	48	16	uniqueorder: UNION as a statement
-hammer/uniqueorder	128	42	uniqueorder: a merged body under ORDER BY and LIMIT
-hammer/uniqueorder	20	6	uniqueorder: a merged body under a window function
-hammer/uniqueorder	123	41	uniqueorder: a streamed body under ORDER BY and LIMIT
-hammer/uniqueorder	25	8	uniqueorder: a streamed body under a window function
-hammer/uniqueorder	148	49	uniqueorder: a subquery with ORDER BY and LIMIT
-hammer/uniqueorder	14	4	uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
-hammer/uniqueorder	33	11	uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	46	15	uniqueorder: advice followed: body: add the primary key to the order
-hammer/uniqueorder	30	10	uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
-hammer/uniqueorder	5	1	uniqueorder: advice followed: distinct: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	9	3	uniqueorder: advice followed: distinct: add the primary key to the order
+hammer/uniqueorder	1655	551	not run
+hammer/uniqueorder	537	179	query not read to its end
+hammer/uniqueorder	286	95	read-only transactions
+hammer/uniqueorder	719	239	refused for the type
+hammer/uniqueorder	28	9	replays of a log with an index
+hammer/uniqueorder	614	204	rows of several columns
+hammer/uniqueorder	164	54	selects over a body in a read-only transaction compared with SQLite
+hammer/uniqueorder	423	141	selects over a body in a write transaction compared with SQLite
+hammer/uniqueorder	472	157	selects over a body of their own compared with SQLite
+hammer/uniqueorder	79	26	selects over a body of their own refused or failed, checked by the rules
+hammer/uniqueorder	477	159	selects read by an index
+hammer/uniqueorder	212	70	selects refused for a LIMIT whose ORDER BY can tie
+hammer/uniqueorder	8	2	selects with LIMIT and without ORDER BY with SQLite's error
+hammer/uniqueorder	1487	495	selects with LIMIT that succeeded
+hammer/uniqueorder	584	194	selects with ORDER BY that gave rows
+hammer/uniqueorder	1859	619	selects with ORDER BY with SQLite's error
+hammer/uniqueorder	32	10	selects with subqueries that gave rows
+hammer/uniqueorder	132	44	selects with subqueries that succeeded
+hammer/uniqueorder	73	24	selects with subqueries that succeeded in a transaction
+hammer/uniqueorder	59	19	selects with subqueries that succeeded of their own
+hammer/uniqueorder	28	9	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/uniqueorder	16	5	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer/uniqueorder	169	56	selects with subqueries with SQLite's error
+hammer/uniqueorder	719	239	skipped
+hammer/uniqueorder	5387	1795	statements in a transaction
+hammer/uniqueorder	405	135	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/uniqueorder	246	82	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/uniqueorder	186	62	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/uniqueorder	216	72	statements that do nothing in a transaction, compared with SQLite
+hammer/uniqueorder	189	63	statements that do nothing, compared with SQLite
+hammer/uniqueorder	569	189	statements with subqueries
+hammer/uniqueorder	16	5	statements with subqueries in a transaction whose values are checked against SQLite's
+hammer/uniqueorder	8	2	statements with subqueries of the log whose values are checked against SQLite's
+hammer/uniqueorder	8	2	statements with subqueries of their own whose values are checked against SQLite's
+hammer/uniqueorder	7	2	statements with subqueries that failed: no lease
+hammer/uniqueorder	22	7	statements with subqueries that failed: timeout
+hammer/uniqueorder	128	42	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer/uniqueorder	15	5	subqueries in a transaction: subquery whose value was that of its one row
+hammer/uniqueorder	7	2	subqueries of the log: subquery whose value was that of its one row
+hammer/uniqueorder	7	2	subqueries of their own: subquery whose value was that of its one row
+hammer/uniqueorder	4130	1376	succeeded
+hammer/uniqueorder	63	21	texts of several statements in a transaction
+hammer/uniqueorder	54	18	texts of several statements of their own
+hammer/uniqueorder	16	5	texts of several statements that failed after a statement succeeded in a transaction
+hammer/uniqueorder	41	13	texts of several statements that failed after a statement succeeded of their own
+hammer/uniqueorder	17	5	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/uniqueorder	33	11	texts of several statements that failed after a statement succeeded, as failed
+hammer/uniqueorder	7	2	texts of several statements that failed after a statement succeeded, as unknown
+hammer/uniqueorder	8	2	texts of several statements that failed at their first statement in a transaction
+hammer/uniqueorder	11	3	texts of several statements that failed at their first statement of their own
+hammer/uniqueorder	39	13	texts of several statements that ran to their end in a transaction
+hammer/uniqueorder	24	8	texts of several statements with a commit of each of two statements or more
+hammer/uniqueorder	8	2	texts of several statements with one commit
+hammer/uniqueorder	695	231	transactions committed
+hammer/uniqueorder	10	3	transactions not committed
+hammer/uniqueorder	239	79	transactions rolled back
+hammer/uniqueorder	7	2	transactions unknown
+hammer/uniqueorder	25	8	uniqueorder: DISTINCT over a left join
+hammer/uniqueorder	121	40	uniqueorder: DISTINCT over a table
+hammer/uniqueorder	7	2	uniqueorder: DISTINCT over a table: duplicates dropped
+hammer/uniqueorder	19	6	uniqueorder: DISTINCT over an inner join
+hammer/uniqueorder	40	13	uniqueorder: IN in WHERE
+hammer/uniqueorder	42	14	uniqueorder: LIMIT 0
+hammer/uniqueorder	8	2	uniqueorder: LIMIT that cuts a compound
+hammer/uniqueorder	44	14	uniqueorder: NULL in the ORDER BY of a window
+hammer/uniqueorder	100	33	uniqueorder: SQLite's error of a compound: no such
+hammer/uniqueorder	20	6	uniqueorder: UNION ALL as a statement
+hammer/uniqueorder	43	14	uniqueorder: UNION as a statement
+hammer/uniqueorder	137	45	uniqueorder: a merged body under ORDER BY and LIMIT
+hammer/uniqueorder	22	7	uniqueorder: a merged body under a window function
+hammer/uniqueorder	125	41	uniqueorder: a streamed body under ORDER BY and LIMIT
+hammer/uniqueorder	22	7	uniqueorder: a streamed body under a window function
+hammer/uniqueorder	220	73	uniqueorder: a subquery with ORDER BY and LIMIT
+hammer/uniqueorder	9	3	uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
+hammer/uniqueorder	37	12	uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	39	13	uniqueorder: advice followed: body: add the primary key to the order
+hammer/uniqueorder	3	1	uniqueorder: advice followed: distinct: add the columns of a unique set without NULL to the order
+hammer/uniqueorder	33	11	uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
+hammer/uniqueorder	7	2	uniqueorder: advice followed: distinct: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	14	4	uniqueorder: advice followed: distinct: add the primary key to the order
 hammer/uniqueorder	14	4	uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
-hammer/uniqueorder	43	14	uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	24	8	uniqueorder: advice followed: join: add the primary key to the order
-hammer/uniqueorder	74	24	uniqueorder: advice followed: name the primary key once a unique index is dropped
-hammer/uniqueorder	10	3	uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
-hammer/uniqueorder	32	10	uniqueorder: advice followed: select: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	16	5	uniqueorder: advice followed: select: add the primary key to the order
+hammer/uniqueorder	46	15	uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	29	9	uniqueorder: advice followed: join: add the primary key to the order
+hammer/uniqueorder	31	10	uniqueorder: advice followed: name the primary key once a unique index is dropped
+hammer/uniqueorder	9	3	uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
+hammer/uniqueorder	38	12	uniqueorder: advice followed: select: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	22	7	uniqueorder: advice followed: select: add the primary key to the order
 hammer/uniqueorder	5	1	uniqueorder: advice followed: subquery: add the columns of a unique set without NULL to the order
-hammer/uniqueorder	12	4	uniqueorder: advice followed: subquery: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	9	3	uniqueorder: advice followed: subquery: add the primary key to the order
-hammer/uniqueorder	7	2	uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
-hammer/uniqueorder	26	8	uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	18	6	uniqueorder: advice followed: window: add the primary key to the order
-hammer/uniqueorder	42	14	uniqueorder: an order of a DISTINCT that needs a unique index
-hammer/uniqueorder	105	35	uniqueorder: an order of a join that needs a unique index
-hammer/uniqueorder	49	16	uniqueorder: an order of a join that needs several unique indexes
-hammer/uniqueorder	111	37	uniqueorder: an order of a select over a body that needs a unique index
-hammer/uniqueorder	5	1	uniqueorder: an order of a select over a body that needs several unique indexes
-hammer/uniqueorder	167	55	uniqueorder: an order of a select that needs a unique index
-hammer/uniqueorder	73	24	uniqueorder: an order of a window function that needs a unique index
-hammer/uniqueorder	7	2	uniqueorder: an order of a window function that needs several unique indexes
-hammer/uniqueorder	140	46	uniqueorder: arm with a body
-hammer/uniqueorder	148	49	uniqueorder: body merged
-hammer/uniqueorder	148	49	uniqueorder: body streamed
-hammer/uniqueorder	70	23	uniqueorder: compound of 2 arms
-hammer/uniqueorder	19	6	uniqueorder: compound whose rows can come in several orders
-hammer/uniqueorder	18	6	uniqueorder: compound with ORDER BY
-hammer/uniqueorder	18	6	uniqueorder: compound with ORDER BY and LIMIT
-hammer/uniqueorder	34	11	uniqueorder: compound with no ORDER BY
-hammer/uniqueorder	54	18	uniqueorder: delete with in
-hammer/uniqueorder	11	3	uniqueorder: delete with in that changes no row
+hammer/uniqueorder	18	6	uniqueorder: advice followed: subquery: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	10	3	uniqueorder: advice followed: subquery: add the primary key to the order
+hammer/uniqueorder	8	2	uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
+hammer/uniqueorder	31	10	uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	11	3	uniqueorder: advice followed: window: add the primary key to the order
+hammer/uniqueorder	30	10	uniqueorder: an order of a DISTINCT that needs a unique index
+hammer/uniqueorder	120	40	uniqueorder: an order of a join that needs a unique index
+hammer/uniqueorder	36	12	uniqueorder: an order of a join that needs several unique indexes
+hammer/uniqueorder	97	32	uniqueorder: an order of a select over a body that needs a unique index
+hammer/uniqueorder	6	2	uniqueorder: an order of a select over a body that needs several unique indexes
+hammer/uniqueorder	164	54	uniqueorder: an order of a select that needs a unique index
+hammer/uniqueorder	69	23	uniqueorder: an order of a window function that needs a unique index
+hammer/uniqueorder	6	2	uniqueorder: an order of a window function that needs several unique indexes
+hammer/uniqueorder	126	42	uniqueorder: arm with a body
+hammer/uniqueorder	159	53	uniqueorder: body merged
+hammer/uniqueorder	147	49	uniqueorder: body streamed
+hammer/uniqueorder	63	21	uniqueorder: compound of 2 arms
+hammer/uniqueorder	12	4	uniqueorder: compound whose rows can come in several orders
+hammer/uniqueorder	24	8	uniqueorder: compound with ORDER BY
+hammer/uniqueorder	16	5	uniqueorder: compound with ORDER BY and LIMIT
+hammer/uniqueorder	23	7	uniqueorder: compound with no ORDER BY
+hammer/uniqueorder	45	15	uniqueorder: delete with in
+hammer/uniqueorder	30	10	uniqueorder: delete with in that changes no row
 hammer/uniqueorder	8	2	uniqueorder: delete with in that the rules refuse
-hammer/uniqueorder	22	7	uniqueorder: duplicates that a UNION drops: none
-hammer/uniqueorder	14	4	uniqueorder: duplicates that a UNION drops: within an arm, with NULL
-hammer/uniqueorder	53	17	uniqueorder: in in a select of one table
-hammer/uniqueorder	86	28	uniqueorder: inner join
-hammer/uniqueorder	13	4	uniqueorder: inner join in sorted order with LIMIT
-hammer/uniqueorder	13	4	uniqueorder: inner join of a table with itself
+hammer/uniqueorder	9	3	uniqueorder: duplicate apart from its first row
+hammer/uniqueorder	9	3	uniqueorder: duplicate in sorted order after as many rows as the LIMIT
+hammer/uniqueorder	9	3	uniqueorder: duplicate with a NULL
+hammer/uniqueorder	8	2	uniqueorder: duplicate with a NULL beside a value
+hammer/uniqueorder	27	9	uniqueorder: duplicates that a UNION drops: none
+hammer/uniqueorder	11	3	uniqueorder: duplicates that a UNION drops: within an arm, with NULL
+hammer/uniqueorder	62	20	uniqueorder: in in a select of one table
+hammer/uniqueorder	8	2	uniqueorder: in in delivered order
+hammer/uniqueorder	93	31	uniqueorder: inner join
+hammer/uniqueorder	10	3	uniqueorder: inner join in sorted order with LIMIT
+hammer/uniqueorder	17	5	uniqueorder: inner join of a table with itself
 hammer/uniqueorder	6	2	uniqueorder: inner join that is empty before it reads
-hammer/uniqueorder	9	3	uniqueorder: inner join that looks up by 1 of 2 columns of the key
+hammer/uniqueorder	8	2	uniqueorder: inner join that looks up by 1 of 2 columns of the key
 hammer/uniqueorder	19	6	uniqueorder: inner join that looks up by an index
-hammer/uniqueorder	3	1	uniqueorder: inner join with rows
 hammer/uniqueorder	12	4	uniqueorder: inner join without a row
-hammer/uniqueorder	8	2	uniqueorder: inner join: a NULL that supplies the lookup
-hammer/uniqueorder	56	18	uniqueorder: inner join: lookup by an index
-hammer/uniqueorder	30	10	uniqueorder: inner join: lookup by the primary key
-hammer/uniqueorder	8	2	uniqueorder: inner join: several matches of one row
-hammer/uniqueorder	83	27	uniqueorder: left join
-hammer/uniqueorder	21	7	uniqueorder: left join in sorted order with LIMIT
-hammer/uniqueorder	16	5	uniqueorder: left join of a table with itself
-hammer/uniqueorder	6	2	uniqueorder: left join that is empty before it reads
-hammer/uniqueorder	18	6	uniqueorder: left join that looks up by 1 of 2 columns of the key
-hammer/uniqueorder	13	4	uniqueorder: left join that looks up by an index
+hammer/uniqueorder	11	3	uniqueorder: inner join: a NULL that supplies the lookup
+hammer/uniqueorder	57	19	uniqueorder: inner join: lookup by an index
+hammer/uniqueorder	36	12	uniqueorder: inner join: lookup by the primary key
+hammer/uniqueorder	17	5	uniqueorder: inner join: several matches of one row
+hammer/uniqueorder	90	30	uniqueorder: left join
+hammer/uniqueorder	18	6	uniqueorder: left join in sorted order with LIMIT
+hammer/uniqueorder	21	7	uniqueorder: left join of a table with itself
+hammer/uniqueorder	17	5	uniqueorder: left join that looks up by 1 of 2 columns of the key
+hammer/uniqueorder	14	4	uniqueorder: left join that looks up by an index
+hammer/uniqueorder	6	2	uniqueorder: left join with rows
 hammer/uniqueorder	7	2	uniqueorder: left join without a row
-hammer/uniqueorder	8	2	uniqueorder: left join: a NULL that supplies the lookup
+hammer/uniqueorder	13	4	uniqueorder: left join: a NULL that supplies the lookup
 hammer/uniqueorder	48	16	uniqueorder: left join: lookup by an index
-hammer/uniqueorder	35	11	uniqueorder: left join: lookup by the primary key
-hammer/uniqueorder	42	14	uniqueorder: left row with a match
-hammer/uniqueorder	51	17	uniqueorder: left row without a match
-hammer/uniqueorder	17	5	uniqueorder: partition of NULL with several rows
-hammer/uniqueorder	27	9	uniqueorder: partitions of several rows
-hammer/uniqueorder	127	42	uniqueorder: refused by the rules: LIMIT
-hammer/uniqueorder	69	23	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
-hammer/uniqueorder	127	42	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
-hammer/uniqueorder	226	75	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
+hammer/uniqueorder	42	14	uniqueorder: left join: lookup by the primary key
+hammer/uniqueorder	8	2	uniqueorder: left join: several matches of one row
+hammer/uniqueorder	44	14	uniqueorder: left row with a match
+hammer/uniqueorder	65	21	uniqueorder: left row without a match
+hammer/uniqueorder	16	5	uniqueorder: partition of NULL with several rows
+hammer/uniqueorder	32	10	uniqueorder: partitions of several rows
+hammer/uniqueorder	135	45	uniqueorder: refused by the rules: LIMIT
+hammer/uniqueorder	75	25	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+hammer/uniqueorder	132	44	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
+hammer/uniqueorder	171	57	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
 hammer/uniqueorder	6	2	uniqueorder: refused by the rules: LIMIT without ORDER BY
-hammer/uniqueorder	23	7	uniqueorder: refused by the rules: row_number over a body whose rows can tie
-hammer/uniqueorder	143	47	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
+hammer/uniqueorder	25	8	uniqueorder: refused by the rules: row_number over a body whose rows can tie
+hammer/uniqueorder	102	34	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
 hammer/uniqueorder	15	5	uniqueorder: refused: body: add the columns of a unique set without NULL to the order
-hammer/uniqueorder	47	15	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	55	18	uniqueorder: refused: body: add the primary key to the order
-hammer/uniqueorder	3	1	uniqueorder: refused: distinct: add the columns of a unique set without NULL to the order
-hammer/uniqueorder	43	14	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
-hammer/uniqueorder	6	2	uniqueorder: refused: distinct: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	13	4	uniqueorder: refused: distinct: add the primary key to the order
-hammer/uniqueorder	21	7	uniqueorder: refused: join: add the columns of a unique set without NULL to the order
-hammer/uniqueorder	57	19	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	32	10	uniqueorder: refused: join: add the primary key to the order
-hammer/uniqueorder	97	32	uniqueorder: refused: name the primary key once a unique index is dropped
-hammer/uniqueorder	11	3	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
-hammer/uniqueorder	39	13	uniqueorder: refused: select: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	31	10	uniqueorder: refused: select: add the primary key to the order
-hammer/uniqueorder	5	1	uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
-hammer/uniqueorder	21	7	uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	10	3	uniqueorder: refused: subquery: add the primary key to the order
+hammer/uniqueorder	56	18	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	51	17	uniqueorder: refused: body: add the primary key to the order
+hammer/uniqueorder	4	1	uniqueorder: refused: distinct: add the columns of a unique set without NULL to the order
+hammer/uniqueorder	42	14	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+hammer/uniqueorder	7	2	uniqueorder: refused: distinct: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	17	5	uniqueorder: refused: distinct: add the primary key to the order
+hammer/uniqueorder	24	8	uniqueorder: refused: join: add the columns of a unique set without NULL to the order
+hammer/uniqueorder	60	20	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	40	13	uniqueorder: refused: join: add the primary key to the order
+hammer/uniqueorder	27	9	uniqueorder: refused: name the primary key once a unique index is dropped
+hammer/uniqueorder	12	4	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
+hammer/uniqueorder	50	16	uniqueorder: refused: select: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	35	11	uniqueorder: refused: select: add the primary key to the order
+hammer/uniqueorder	6	2	uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
+hammer/uniqueorder	23	7	uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	12	4	uniqueorder: refused: subquery: add the primary key to the order
 hammer/uniqueorder	10	3	uniqueorder: refused: window: add the columns of a unique set without NULL to the order
-hammer/uniqueorder	38	12	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
-hammer/uniqueorder	22	7	uniqueorder: refused: window: add the primary key to the order
+hammer/uniqueorder	42	14	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
+hammer/uniqueorder	23	7	uniqueorder: refused: window: add the primary key to the order
+hammer/uniqueorder	6	2	uniqueorder: row of NULLs that WHERE rejects
 hammer/uniqueorder	8	2	uniqueorder: row that IN beside no value leaves out
-hammer/uniqueorder	22	7	uniqueorder: row that IN beside values leaves out
-hammer/uniqueorder	12	4	uniqueorder: row that IN beside values lets through
+hammer/uniqueorder	24	8	uniqueorder: row that IN beside values leaves out
+hammer/uniqueorder	14	4	uniqueorder: row that IN beside values lets through
 hammer/uniqueorder	19	6	uniqueorder: row_number over a left join
-hammer/uniqueorder	149	49	uniqueorder: row_number over a table
-hammer/uniqueorder	17	5	uniqueorder: row_number over an inner join
-hammer/uniqueorder	8	2	uniqueorder: rows that differ in the last column alone
-hammer/uniqueorder	164	54	uniqueorder: rows without an ORDER BY
-hammer/uniqueorder	167	55	uniqueorder: select by a key of one column
-hammer/uniqueorder	97	32	uniqueorder: select by an index
-hammer/uniqueorder	16	5	uniqueorder: select by an index and a range
-hammer/uniqueorder	31	10	uniqueorder: select by every row
-hammer/uniqueorder	8	2	uniqueorder: select by no row
-hammer/uniqueorder	18	6	uniqueorder: select in delivered order backward with LIMIT
-hammer/uniqueorder	42	14	uniqueorder: select in delivered order with LIMIT
-hammer/uniqueorder	109	36	uniqueorder: select in sorted order with LIMIT
+hammer/uniqueorder	135	45	uniqueorder: row_number over a table
+hammer/uniqueorder	19	6	uniqueorder: row_number over an inner join
+hammer/uniqueorder	15	5	uniqueorder: rows that differ in the last column alone
+hammer/uniqueorder	153	51	uniqueorder: rows without an ORDER BY
+hammer/uniqueorder	148	49	uniqueorder: select by a key of one column
+hammer/uniqueorder	121	40	uniqueorder: select by an index
+hammer/uniqueorder	17	5	uniqueorder: select by an index and a range
+hammer/uniqueorder	45	15	uniqueorder: select by every row
+hammer/uniqueorder	7	2	uniqueorder: select by no row
+hammer/uniqueorder	33	11	uniqueorder: select in delivered order backward with LIMIT
+hammer/uniqueorder	43	14	uniqueorder: select in delivered order with LIMIT
+hammer/uniqueorder	117	39	uniqueorder: select in sorted order with LIMIT
 hammer/uniqueorder	37	12	uniqueorder: select that is empty before it reads
-hammer/uniqueorder	55	18	uniqueorder: select with rows
-hammer/uniqueorder	93	31	uniqueorder: select without a row
-hammer/uniqueorder	296	98	uniqueorder: selects in a chain: 2
-hammer/uniqueorder	59	19	uniqueorder: sorted order with LIMIT
-hammer/uniqueorder	34	11	uniqueorder: streamed body in a drawn direction
-hammer/uniqueorder	20	6	uniqueorder: streamed body that is not run
-hammer/uniqueorder	74	24	uniqueorder: streamed body with ORDER BY and LIMIT
-hammer/uniqueorder	74	24	uniqueorder: streamed body with a window function
-hammer/uniqueorder	29	9	uniqueorder: subquery without a row
-hammer/uniqueorder	17	5	uniqueorder: total of a body whose rows a LIMIT leaves out
-hammer/uniqueorder	18	6	uniqueorder: update with in
-hammer/uniqueorder	12	4	uniqueorder: update with in that changes no row
-hammer/uniqueorder	56	18	uniqueorder: window function over no row
-hammer/uniqueorder	21	7	uniqueorder: window function with LIMIT
-hammer/uniqueorder	92	30	uniqueorder: window in another order than that of the scan
-hammer/uniqueorder	59	19	uniqueorder: window whose first term ties
-hammer/uniqueorder	48	16	uniqueorder: window with a descending term
+hammer/uniqueorder	63	21	uniqueorder: select with rows
+hammer/uniqueorder	80	26	uniqueorder: select without a row
+hammer/uniqueorder	306	102	uniqueorder: selects in a chain: 2
+hammer/uniqueorder	88	29	uniqueorder: sorted order with LIMIT
+hammer/uniqueorder	53	17	uniqueorder: streamed body in a drawn direction
+hammer/uniqueorder	14	4	uniqueorder: streamed body that is not run
+hammer/uniqueorder	69	23	uniqueorder: streamed body with ORDER BY and LIMIT
+hammer/uniqueorder	78	26	uniqueorder: streamed body with a window function
+hammer/uniqueorder	47	15	uniqueorder: subquery without a row
+hammer/uniqueorder	30	10	uniqueorder: total of a body whose rows a LIMIT leaves out
+hammer/uniqueorder	55	18	uniqueorder: update with in
+hammer/uniqueorder	28	9	uniqueorder: update with in that changes no row
+hammer/uniqueorder	38	12	uniqueorder: window function over no row
+hammer/uniqueorder	20	6	uniqueorder: window function with LIMIT
+hammer/uniqueorder	96	32	uniqueorder: window in another order than that of the scan
+hammer/uniqueorder	70	23	uniqueorder: window whose first term ties
+hammer/uniqueorder	51	17	uniqueorder: window with a descending term
 hammer/uniqueorder	22	7	uniqueorder: write in a write transaction
-hammer/uniqueorder	12	4	uniqueorder: write of its own that changes nothing
-hammer/uniqueorder	7	2	uniqueorder: write of its own that fails
-hammer/uniqueorder	7	2	uniqueorder: write of the log
-hammer/uniqueorder	57	19	uniqueorder: write of the log before a transaction
-hammer/uniqueorder	16	5	unknown
-hammer/uniqueorder	372	124	updates and deletes
-hammer/uniqueorder	57	19	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer/uniqueorder	26	8	updates and deletes of their own whose count of changes is compared with SQLite
-hammer/uniqueorder	18	6	updates and deletes that change no row, compared with SQLite
-hammer/uniqueorder	72	24	updates and deletes that succeeded and changed rows
-hammer/uniqueorder	176	58	updates and deletes with SQLite's error
-hammer/uniqueorder	4	1	updates read by an index
-hammer/uniqueorder	4	1	updates with subqueries that changed rows in a transaction
-hammer/uniqueorder	20	6	updates with subqueries that succeeded
-hammer/uniqueorder	12	4	updates with subqueries that succeeded in a transaction
-hammer/uniqueorder	8	2	updates with subqueries that succeeded of their own
-hammer/uniqueorder	5	1	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/uniqueorder	49	16	updates with subqueries with SQLite's error
-hammer/uniqueorder	3639	1213	upserts
-hammer/uniqueorder	1051	350	upserts in a transaction whose count of changes is compared with SQLite
-hammer/uniqueorder	143	47	upserts of their own in the log, checked by the rules
-hammer/uniqueorder	141	47	upserts of their own whose count of changes is compared with SQLite
-hammer/uniqueorder	209	69	upserts that change no row, compared with SQLite
-hammer/uniqueorder	691	230	upserts with DO NOTHING that succeeded and changed a row
-hammer/uniqueorder	710	236	upserts with DO NOTHING that succeeded and changed no row
-hammer/uniqueorder	699	233	upserts with SQLite's error
+hammer/uniqueorder	14	4	uniqueorder: write of its own that changes nothing
+hammer/uniqueorder	8	2	uniqueorder: write of its own that fails
+hammer/uniqueorder	14	4	uniqueorder: write of the log
+hammer/uniqueorder	110	36	uniqueorder: write of the log before a transaction
+hammer/uniqueorder	20	6	unknown
+hammer/uniqueorder	433	144	updates and deletes
+hammer/uniqueorder	64	21	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/uniqueorder	40	13	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/uniqueorder	29	9	updates and deletes that change no row, compared with SQLite
+hammer/uniqueorder	95	31	updates and deletes that succeeded and changed rows
+hammer/uniqueorder	178	59	updates and deletes with SQLite's error
+hammer/uniqueorder	8	2	updates read by an index
+hammer/uniqueorder	7	2	updates with subqueries that changed rows in a transaction
+hammer/uniqueorder	25	8	updates with subqueries that succeeded
+hammer/uniqueorder	15	5	updates with subqueries that succeeded in a transaction
+hammer/uniqueorder	10	3	updates with subqueries that succeeded of their own
+hammer/uniqueorder	6	2	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/uniqueorder	54	18	updates with subqueries with SQLite's error
+hammer/uniqueorder	3703	1234	upserts
+hammer/uniqueorder	1027	342	upserts in a transaction whose count of changes is compared with SQLite
+hammer/uniqueorder	155	51	upserts of their own in the log, checked by the rules
+hammer/uniqueorder	149	49	upserts of their own whose count of changes is compared with SQLite
+hammer/uniqueorder	139	46	upserts that change no row, compared with SQLite
+hammer/uniqueorder	659	219	upserts with DO NOTHING that succeeded and changed a row
+hammer/uniqueorder	656	218	upserts with DO NOTHING that succeeded and changed no row
+hammer/uniqueorder	712	237	upserts with SQLite's error
 turns	1980	660	NULL values in the log
 turns	651	217	SQLite's error
 turns	5	1	addcolumn: advice followed: put the comment after a semicolon

@@ -259,7 +259,7 @@ func vocabulary(t testing.TB) map[string]bool {
 
 // besideParts of the name of a refusal that writes a statement: what it can say of the arguments and of LIMIT,
 // and the statement.
-var besideParts = regexp.MustCompile(`(?s)(, with the arguments in the order [0-9, ]+|; LIMIT needs the primary key of each table in ORDER BY|:\n.*)`)
+var besideParts = regexp.MustCompile(`(?s)(, with the arguments in the order [0-9, ]+|; LIMIT needs the primary key, or the columns of a unique index that are all NOT NULL, of each table in ORDER BY|:\n.*)`)
 
 // inVocabulary reports whether the README has the name what of a refusal, or has it and, after it, what
 // it says that a refusal in VALUES adds. The README has the name of one that writes a statement without

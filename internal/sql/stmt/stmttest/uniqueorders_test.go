@@ -136,6 +136,19 @@ func TestModels_uniqueOrders(t *testing.T) {
 		is.Equal(t, "", refusal(t, "select i from (select i, j from a) as a order by i, j limit 1"))
 	})
 
+	t.Run("should say what an order lacks, for each table of a join and of a body", func(t *testing.T) {
+		for src, want := range map[string]string{
+			"select a.f from a join b on b.k = a.k order by a.g, b.i limit 1":                                                  "LIMIT on a join without ORDER BY on both primary keys; include a.k, b.k; a.h, which is unique and NOT NULL, does in place of a.k; a.g is unique too, but several rows can have NULL there; b.h, which is unique and NOT NULL, does in place of b.k (at offset ",
+			"select a.f from a join b on b.k = a.k order by a.h limit 1":                                                       "LIMIT on a join without ORDER BY on both primary keys; include b.k; b.h, which is unique and NOT NULL, does in place of b.k (at offset ",
+			"select f from (select * from a) as a order by i, g limit 1":                                                       "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by k too; h, which is unique and NOT NULL, does in place of k; g is unique too, but several rows can have NULL there",
+			"select 1 from (select i, j, g, h from a) as a order by i limit 1":                                                 "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by h too; i, j, which are unique and NOT NULL, do in place of h",
+			"select row_number() over (order by n) from (select a.k, a.h, b.k as m, b.g as n from a join b on b.k = a.k) as a": "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by k, m too; h, which is unique and NOT NULL, does in place of k; n is unique too, but several rows can have NULL there",
+			"select h from (select distinct h, f from a) as a order by f limit 1":                                              "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by h too",
+		} {
+			is.Equal(t, want, refusal(t, src), src)
+		}
+	})
+
 	t.Run("should count the terms of PARTITION BY", func(t *testing.T) {
 		is.Equal(t, "", refusal(t, "select f, row_number() over (partition by j order by i) from a"))
 		is.True(t, refusal(t, "select f, row_number() over (partition by f order by i) from a") != "")

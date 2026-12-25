@@ -84,7 +84,7 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	}
 	what += "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table"
 	if w.core.Limit != nil {
-		what += "; LIMIT needs the primary key of each table in ORDER BY"
+		what += "; LIMIT needs the primary key, or the columns of a unique index that are all NOT NULL, of each table in ORDER BY"
 	}
 	return what + ":\n" + sql + "\n"
 }

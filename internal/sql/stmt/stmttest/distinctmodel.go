@@ -131,6 +131,20 @@ func PlanDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access
 	return d, d.choose(forced)
 }
 
+// distinctNeeds gives the unique indexes that the LIMIT of the SELECT DISTINCT q of the tables needs, as
+// [JoinModel.Needs], or false where the model does not say.
+func distinctNeeds(q *stmt.Select, tables []JoinTable) (needs string, ok bool) {
+	q = Named(q, ColumnsOf(tables)...)
+	plain := *q
+	plain.Distinct, plain.OrderBy, plain.Limit = false, nil, stmt.Term{}
+	d := &DistinctModel{q: q, visits: newJoinModel(&plain, tables)}
+	if q.HasAggregate() || q.GroupBy != nil || d.result() != nil {
+		return "", false
+	}
+	d.refuse()
+	return d.needs, d.refusal == ""
+}
+
 // result gives the result columns, and the terms of the ORDER BY as columns of the result.
 func (d *DistinctModel) result() error {
 	m := d.visits

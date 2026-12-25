@@ -80,10 +80,11 @@ const (
 	// of rows or groups, or the storage sorted the whole access first.
 	// A delivered order of groups can still sort within each group.
 	attrOrder = "statement.order"
-	// attrOrderUnique holds the names of the unique indexes whose columns tie no two rows in an order of the
-	// statement that has to be total, of a LIMIT or of the window of a row_number, where the primary key is not in that order, sorted and joined
-	// by commas. The statement is refused without them, also where it does not read by them, so it tells who needs an index before
-	// it is dropped. A statement that needs none has none.
+	// attrOrderUnique holds the names of the unique indexes without any one of which the statement is refused,
+	// sorted and joined by commas: an order of it that has to be total, of a LIMIT or of the window of a
+	// row_number, holds the columns of the index, and nothing else that tells the rows apart. It need not be
+	// what the statement reads by, so the attribute tells who needs an index before it is dropped. A statement
+	// that needs none does not have it.
 	attrOrderUnique = "statement.order.unique"
 	// attrJoinKind is the kind of a join, inner or left. A statement with several joins has the word of
 	// each in this attribute and in the other texts beside it here, in the order of the text, joined by

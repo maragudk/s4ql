@@ -1417,7 +1417,7 @@ func (o *oracle) outcome(t testing.TB, s *stmt.Select, got answer, event map[str
 
 // countNeeds counts, for the select what that runs, how many unique indexes its orders need by the event.
 func countNeeds(what string, got answer, event map[string]string, count func(string)) {
-	needs := event["statement.order.unique"]
+	needs := event[engine.AttrOrderUnique]
 	if count == nil || needs == "" || got.err != "" {
 		return
 	}

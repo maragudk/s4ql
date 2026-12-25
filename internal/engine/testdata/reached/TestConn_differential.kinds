@@ -2269,131 +2269,131 @@
 205	reached: windows: window whose first term ties
 204	reached: windows: window with a descending term
 # Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
-5	reached: distinct: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
+6	reached: distinct: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
 1	reached: distinct: advice followed: distinct: add the primary key after a unique column that takes NULL
 2	reached: distinct: advice followed: distinct: add the primary key to the order
 12	reached: distinct: an order of a DISTINCT that needs a unique index
-5	reached: distinct: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+6	reached: distinct: refused: distinct: add the other columns of a SELECT DISTINCT to the order
 1	reached: distinct: refused: distinct: add the primary key after a unique column that takes NULL
 2	reached: distinct: refused: distinct: add the primary key to the order
-3	reached: in: advice followed: subquery: add the primary key after a unique column that takes NULL
+2	reached: in: advice followed: subquery: add the primary key after a unique column that takes NULL
 2	reached: in: advice followed: subquery: add the primary key to the order
-10	reached: in: an order of a select that needs a unique index
-7	reached: uniqueorder: LIMIT 0
+9	reached: in: an order of a select that needs a unique index
+8	reached: uniqueorder: LIMIT 0
 2	reached: uniqueorder: LIMIT that cuts a compound
-20	reached: uniqueorder: NULL in the ORDER BY of a window
+18	reached: uniqueorder: NULL in the ORDER BY of a window
 10	reached: uniqueorder: SQLite's error of a compound: no such
-13	reached: uniqueorder: UNION ALL as a statement
-9	reached: uniqueorder: UNION as a statement
-40	reached: uniqueorder: a merged body under ORDER BY and LIMIT
-5	reached: uniqueorder: a merged body under a window function
-42	reached: uniqueorder: a streamed body under ORDER BY and LIMIT
-7	reached: uniqueorder: a streamed body under a window function
+14	reached: uniqueorder: UNION ALL as a statement
+10	reached: uniqueorder: UNION as a statement
+41	reached: uniqueorder: a merged body under ORDER BY and LIMIT
+6	reached: uniqueorder: a merged body under a window function
+43	reached: uniqueorder: a streamed body under ORDER BY and LIMIT
+8	reached: uniqueorder: a streamed body under a window function
 4	reached: uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
 8	reached: uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
 12	reached: uniqueorder: advice followed: body: add the primary key to the order
 1	reached: uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
 10	reached: uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
 6	reached: uniqueorder: advice followed: join: add the primary key to the order
-16	reached: uniqueorder: advice followed: name the primary key once a unique index is dropped
-3	reached: uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
+10	reached: uniqueorder: advice followed: name the primary key once a unique index is dropped
+4	reached: uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
 8	reached: uniqueorder: advice followed: select: add the primary key after a unique column that takes NULL
 5	reached: uniqueorder: advice followed: select: add the primary key to the order
 3	reached: uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
 9	reached: uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
 4	reached: uniqueorder: advice followed: window: add the primary key to the order
-26	reached: uniqueorder: an order of a join that needs a unique index
-10	reached: uniqueorder: an order of a join that needs several unique indexes
-36	reached: uniqueorder: an order of a select over a body that needs a unique index
-2	reached: uniqueorder: an order of a select over a body that needs several unique indexes
+24	reached: uniqueorder: an order of a join that needs a unique index
+9	reached: uniqueorder: an order of a join that needs several unique indexes
+34	reached: uniqueorder: an order of a select over a body that needs a unique index
+3	reached: uniqueorder: an order of a select over a body that needs several unique indexes
 47	reached: uniqueorder: an order of a select that needs a unique index
-26	reached: uniqueorder: an order of a window function that needs a unique index
+25	reached: uniqueorder: an order of a window function that needs a unique index
 1	reached: uniqueorder: an order of a window function that needs several unique indexes
-45	reached: uniqueorder: arm with a body
-46	reached: uniqueorder: body merged
-49	reached: uniqueorder: body streamed
-22	reached: uniqueorder: compound of 2 arms
+48	reached: uniqueorder: arm with a body
+47	reached: uniqueorder: body merged
+51	reached: uniqueorder: body streamed
+24	reached: uniqueorder: compound of 2 arms
 5	reached: uniqueorder: compound select in a read-only transaction
 5	reached: uniqueorder: compound select in a write transaction
 4	reached: uniqueorder: compound select in a write transaction after a change of rows
-3	reached: uniqueorder: compound whose rows can come in several orders
+4	reached: uniqueorder: compound whose rows can come in several orders
 7	reached: uniqueorder: compound with ORDER BY
 5	reached: uniqueorder: compound with ORDER BY and LIMIT
-10	reached: uniqueorder: compound with no ORDER BY
+11	reached: uniqueorder: compound with no ORDER BY
 4	reached: uniqueorder: duplicates that a UNION drops: none
 3	reached: uniqueorder: duplicates that a UNION drops: within an arm, with NULL
-25	reached: uniqueorder: inner join
+26	reached: uniqueorder: inner join
 4	reached: uniqueorder: inner join of a table with itself
 3	reached: uniqueorder: inner join that looks up by 1 of 2 columns of the key
 3	reached: uniqueorder: inner join that looks up by an index
 2	reached: uniqueorder: inner join with rows
-2	reached: uniqueorder: inner join: a NULL that supplies the lookup
 17	reached: uniqueorder: inner join: lookup by an index
 8	reached: uniqueorder: inner join: lookup by the primary key
 5	reached: uniqueorder: inner join: several matches of one row
 23	reached: uniqueorder: left join
-4	reached: uniqueorder: left join in sorted order with LIMIT
+3	reached: uniqueorder: left join in sorted order with LIMIT
 3	reached: uniqueorder: left join of a table with itself
 3	reached: uniqueorder: left join that looks up by 1 of 2 columns of the key
 2	reached: uniqueorder: left join that looks up by an index
 16	reached: uniqueorder: left join: lookup by an index
-6	reached: uniqueorder: left join: lookup by the primary key
+7	reached: uniqueorder: left join: lookup by the primary key
 4	reached: uniqueorder: left join: several matches of one row
 14	reached: uniqueorder: left row with a match
 18	reached: uniqueorder: left row without a match
 7	reached: uniqueorder: partition of NULL with several rows
 15	reached: uniqueorder: partitions of several rows
-19	reached: uniqueorder: refused by the rules: LIMIT
-26	reached: uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
-32	reached: uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
+20	reached: uniqueorder: refused by the rules: LIMIT
+27	reached: uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
+24	reached: uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
 1	reached: uniqueorder: refused by the rules: LIMIT without ORDER BY
 5	reached: uniqueorder: refused by the rules: row_number over a body whose rows can tie
-21	reached: uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
+17	reached: uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
 4	reached: uniqueorder: refused: body: add the columns of a unique set without NULL to the order
 8	reached: uniqueorder: refused: body: add the primary key after a unique column that takes NULL
 13	reached: uniqueorder: refused: body: add the primary key to the order
 1	reached: uniqueorder: refused: join: add the columns of a unique set without NULL to the order
 10	reached: uniqueorder: refused: join: add the primary key after a unique column that takes NULL
 6	reached: uniqueorder: refused: join: add the primary key to the order
-14	reached: uniqueorder: refused: name the primary key once a unique index is dropped
-3	reached: uniqueorder: refused: select: add the columns of a unique set without NULL to the order
+7	reached: uniqueorder: refused: name the primary key once a unique index is dropped
+4	reached: uniqueorder: refused: select: add the columns of a unique set without NULL to the order
 8	reached: uniqueorder: refused: select: add the primary key after a unique column that takes NULL
 5	reached: uniqueorder: refused: select: add the primary key to the order
+1	reached: uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
 3	reached: uniqueorder: refused: window: add the columns of a unique set without NULL to the order
 10	reached: uniqueorder: refused: window: add the primary key after a unique column that takes NULL
 4	reached: uniqueorder: refused: window: add the primary key to the order
 6	reached: uniqueorder: row_number over a left join
-43	reached: uniqueorder: row_number over a table
+47	reached: uniqueorder: row_number over a table
 4	reached: uniqueorder: row_number over an inner join
-47	reached: uniqueorder: rows without an ORDER BY
+51	reached: uniqueorder: rows without an ORDER BY
 36	reached: uniqueorder: select by a key of one column
-43	reached: uniqueorder: select by an index
+50	reached: uniqueorder: select by an index
 5	reached: uniqueorder: select by an index and a range
-11	reached: uniqueorder: select by every row
-42	reached: uniqueorder: select in a read-only transaction
-39	reached: uniqueorder: select in a write transaction
-29	reached: uniqueorder: select in a write transaction after a change of rows
-8	reached: uniqueorder: select in delivered order backward with LIMIT
-22	reached: uniqueorder: select in delivered order with LIMIT
+12	reached: uniqueorder: select by every row
+46	reached: uniqueorder: select in a read-only transaction
+42	reached: uniqueorder: select in a write transaction
+30	reached: uniqueorder: select in a write transaction after a change of rows
+9	reached: uniqueorder: select in delivered order backward with LIMIT
+28	reached: uniqueorder: select in delivered order with LIMIT
 37	reached: uniqueorder: select in sorted order with LIMIT
-23	reached: uniqueorder: select over a body in a read-only transaction
-25	reached: uniqueorder: select over a body in a write transaction
+24	reached: uniqueorder: select over a body in a read-only transaction
+27	reached: uniqueorder: select over a body in a write transaction
 16	reached: uniqueorder: select over a body in a write transaction after a change of rows
-6	reached: uniqueorder: select that is empty before it reads
-15	reached: uniqueorder: select with rows
+7	reached: uniqueorder: select that is empty before it reads
+16	reached: uniqueorder: select with rows
 12	reached: uniqueorder: select without a row
-95	reached: uniqueorder: selects in a chain: 2
+99	reached: uniqueorder: selects in a chain: 2
 20	reached: uniqueorder: sorted order with LIMIT
-21	reached: uniqueorder: streamed body in a drawn direction
+23	reached: uniqueorder: streamed body in a drawn direction
 5	reached: uniqueorder: streamed body that is not run
 21	reached: uniqueorder: streamed body with ORDER BY and LIMIT
-28	reached: uniqueorder: streamed body with a window function
-13	reached: uniqueorder: total of a body whose rows a LIMIT leaves out
+30	reached: uniqueorder: streamed body with a window function
+14	reached: uniqueorder: total of a body whose rows a LIMIT leaves out
 15	reached: uniqueorder: window function in a read-only transaction
-13	reached: uniqueorder: window function in a write transaction
-12	reached: uniqueorder: window function in a write transaction after a change of rows
-4	reached: uniqueorder: window function over no row
+14	reached: uniqueorder: window function in a write transaction
+13	reached: uniqueorder: window function in a write transaction after a change of rows
+3	reached: uniqueorder: window function over no row
 6	reached: uniqueorder: window function with LIMIT
-37	reached: uniqueorder: window in another order than that of the scan
-26	reached: uniqueorder: window whose first term ties
-21	reached: uniqueorder: window with a descending term
+40	reached: uniqueorder: window in another order than that of the scan
+29	reached: uniqueorder: window whose first term ties
+22	reached: uniqueorder: window with a descending term

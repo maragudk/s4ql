@@ -733,14 +733,14 @@ func (d *orderedDraw) compound() Call {
 	return c
 }
 
-// dropped draws a DROP INDEX of a unique set without NULL, a statement whose order needs the set, the same with the
+// dropped draws a statement whose order holds a unique set without NULL, the DROP INDEX of the set, the statement again, the same with the
 // key, which runs, and the CREATE INDEX that brings it back, now and then with an index that is not unique in between.
 func (d *orderedDraw) dropped() Call {
 	i := d.r.IntN(2)
 	t := d.s.tables[i]
 	var sets []orderedSet
 	for _, set := range t.sets {
-		if set.index != "" {
+		if set.index != "" && t.whole(set) {
 			sets = append(sets, set)
 		}
 	}
@@ -754,6 +754,7 @@ func (d *orderedDraw) dropped() Call {
 	}
 	drop := Call{Src: "drop index if exists " + set.index, Supported: true}
 	again := d.r.IntN(3) == 0
+	queue(drop)
 	if again {
 		queue(Call{Src: strings.Replace(set.create, "create unique index", "create index", 1)})
 	}
@@ -783,11 +784,11 @@ func (d *orderedDraw) dropped() Call {
 		queue(Call{Src: write(with), Query: true, Follows: adviceDropped})
 	}
 	if again {
-		queue(Call{Src: drop.Src})
+		queue(drop)
 	}
 	queue(Call{Src: set.create})
 	queue(Call{Src: write(by), Query: true})
-	return drop
+	return Call{Src: write(by), Query: true, Supported: true}
 }
 
 // write draws a write of a table, which can meet a unique set, or a DELETE of some rows with the setup after it.

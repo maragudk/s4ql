@@ -94,7 +94,7 @@ func TestTotalOrder(t *testing.T) {
 			{name: "the column after another", columns: []string{"k int", "a int", "b int?"}, index: []string{"a"}, by: by(2, 1)},
 			{name: "a pair in another order", columns: []string{"k int", "a int", "b int"}, index: []string{"a", "b desc"}, by: by(2, ^1)},
 			{name: "half of a pair", columns: []string{"k int", "a int", "b int"}, index: []string{"a", "b"}, by: by(1),
-				want: tie + key + ", or a, b, which are unique and NOT NULL (at offset 42)"},
+				want: tie + key + "; a, b, which are unique and NOT NULL, do in place of k (at offset 42)"},
 			{name: "a column that takes NULL", columns: []string{"k int", "a int?"}, index: []string{"a"}, by: by(1),
 				want: tie + key + "; a is unique too, but several rows can have NULL there (at offset 42)"},
 			{name: "a pair of which one takes NULL", columns: []string{"k int", "a int", "b int?"}, index: []string{"a", "b"}, by: by(1, 2),
@@ -103,11 +103,11 @@ func TestTotalOrder(t *testing.T) {
 			{name: "an index that is not unique", columns: []string{"k int", "a int"}, index: []string{"a"}, plain: true, by: by(1),
 				want: tie + key + " (at offset 42)"},
 			{name: "another column", columns: []string{"k int", "a int", "b int"}, index: []string{"b"}, by: by(1),
-				want: tie + key + ", or b, which is unique and NOT NULL (at offset 42)"},
+				want: tie + key + "; b, which is unique and NOT NULL, does in place of k (at offset 42)"},
 			{name: "an index with the key in it", columns: []string{"k int", "a int", "b int"}, index: []string{"b", "k"}, by: by(1),
 				want: tie + key + " (at offset 42)"},
 			{name: "no ORDER BY", columns: []string{"k int", "a int"}, index: []string{"a"},
-				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k, or a, which is unique and NOT NULL (at offset 42)"},
+				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k; a, which is unique and NOT NULL, does in place of k (at offset 42)"},
 		} {
 			ct := accessTable([]uint32{0}, test.columns...)
 			ix := accessIndex(ct, "i", test.index...)

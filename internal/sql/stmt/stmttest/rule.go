@@ -2182,10 +2182,10 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 // supported" for the first LIMIT, of a scalar subquery of s in the order of the text and then of the
 // select itself, whose ORDER BY does not hold every column of the primary key of its table, or of another
 // unique set of which no column takes NULL, as uniqueOf gives those of a table, or that
-// has no ORDER BY; or "". A nil uniqueOf is for tables without another. The engine gives it after every other refusal of the statement that it
-// makes before the statement reads a row: those of the types of its values and of the argument of
-// a LIMIT. A table that columnsOf does not give, with nil columns, decides nothing, as SQLite does
-// not prepare such a statement.
+// has no ORDER BY; or "". A nil uniqueOf is for tables without another. It comes after
+// every other refusal of the statement before the statement reads a row: those of the types of its values and
+// of the argument of a LIMIT. A table that columnsOf does not give, with nil columns, decides nothing, as
+// SQLite does not prepare such a statement, and neither does a join, which [JoinModel] judges.
 func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableColumn), uniqueOf func(table string, columns []TableColumn) []UniqueSet) string {
 	var limited []*stmt.Select
 	switch s := s.(type) {
@@ -2205,7 +2205,7 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 	}
 	exists := existsOf(s)
 	for i, q := range limited {
-		if !q.Limited() || q.Distinct && slices.Contains(exists, i+1) {
+		if !q.Limited() || len(q.Joins) > 0 || q.Distinct && slices.Contains(exists, i+1) {
 			// The order of the rows of a DISTINCT does not decide whether there is one.
 			continue
 		}
@@ -2299,8 +2299,9 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 
 // TellsApart reports whether columns, those at the positions of which has is true, tell the rows of the table of
 // the columns apart: whether they hold its primary key, or all columns of one of its unique sets, none of which takes
-// NULL. index is the name of the first such set, and "" for the primary key.
+// NULL. index is the name of that set, and "" where they hold more than one, or the primary key, and need no index.
 func TellsApart(columns []TableColumn, sets []UniqueSet, has func(position int) bool) (index string, ok bool) {
+	held := 0
 	for _, set := range append([]UniqueSet{{Columns: KeyOf(columns)}}, sets...) {
 		n := 0
 		for _, position := range set.Columns {
@@ -2309,17 +2310,26 @@ func TellsApart(columns []TableColumn, sets []UniqueSet, has func(position int) 
 			}
 		}
 		if n == len(set.Columns) {
-			return set.Index, true
+			held, index = held+1, set.Index
 		}
 	}
-	return "", false
+	if held != 1 {
+		index = ""
+	}
+	return index, held > 0
 }
 
 // besideKey is what a refusal says after the primary key of a table: the first unique set without NULL that
-// does as well, unless it has the key in it, and the first that the order has and that takes NULL. text gives the
-// name of the column at a position.
+// does in place of what the order lacks of the key, unless it has the key in it, and the first that the order has
+// and that takes NULL. text gives the name of the column at a position.
 func besideKey(columns []TableColumn, sets []UniqueSet, has func(position int) bool, text func(position int) string) string {
 	var does, not string
+	var missing []string
+	for _, position := range KeyOf(columns) {
+		if !has(position) {
+			missing = append(missing, text(position))
+		}
+	}
 	for _, set := range sets {
 		var names []string
 		holds, null := true, false
@@ -2333,7 +2343,7 @@ func besideKey(columns []TableColumn, sets []UniqueSet, has func(position int) b
 		case null && holds && not == "":
 			not = "; " + strings.Join(names, ", ") + " " + are + " unique too, but several rows can have NULL there"
 		case !null && !inKey && does == "":
-			does = ", or " + strings.Join(names, ", ") + ", which " + are + " unique and NOT NULL"
+			does = "; " + strings.Join(names, ", ") + ", which " + are + " unique and NOT NULL, " + map[bool]string{true: "do", false: "does"}[len(names) > 1] + " in place of " + strings.Join(missing, ", ")
 		}
 	}
 	return does + not

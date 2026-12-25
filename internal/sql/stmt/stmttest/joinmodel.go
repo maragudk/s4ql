@@ -65,6 +65,9 @@ type JoinModel struct {
 	Keyed bool
 	// Needs are the names of the unique indexes that tell the rows apart under a LIMIT, joined by commas.
 	Needs string
+	// lacks is what the refusal of a LIMIT on a join names: the key of each table that its order lacks, and what
+	// [besideKey] says of its unique sets.
+	lacks string
 	// twice refuses a term of ORDER BY or GROUP BY that an earlier one of the clause is too, or is "".
 	twice string
 	// Outer is the access to the first table.
@@ -181,6 +184,9 @@ func SubqueryNeeds(q *stmt.Select, table func(n stmt.Name) JoinTable) string {
 	}
 	if q.Body != nil {
 		needs = addNeeds(needs, SubqueryNeeds(q.Body.Select, table))
+		for _, arm := range q.Body.Arms {
+			needs = addNeeds(needs, SubqueryNeeds(arm.Select, table))
+		}
 	}
 	return needs
 }
@@ -733,14 +739,30 @@ func (m *JoinModel) order() error {
 		}
 	}
 	m.Keyed = true
+	var keys []string
+	beside := ""
 	for side, t := range m.tables {
 		if m.limit < 0 {
 			break
 		}
-		index, ok := t.tellsApart(func(position int) bool { return named[joinColumn{side, position}] })
+		has := func(position int) bool { return named[joinColumn{side, position}] }
+		index, ok := t.tellsApart(has)
 		m.Keyed = m.Keyed && ok
 		m.Needs = addNeed(m.Needs, index)
+		text := func(position int) string {
+			return nameInAdvice(m.names[side]) + "." + nameInAdvice(t.Columns[position].Name)
+		}
+		if !ok {
+			beside += besideKey(t.Columns, t.uniqueSets(), has, text)
+		} else if slices.ContainsFunc(KeyOf(t.Columns), func(position int) bool { return !has(position) }) {
+			// A unique set does for the table.
+			continue
+		}
+		for _, position := range KeyOf(t.Columns) {
+			keys = append(keys, text(position))
+		}
 	}
+	m.lacks = strings.Join(keys, ", ") + beside + " (at offset "
 	return nil
 }
 
@@ -1759,10 +1781,8 @@ func (m *JoinModel) Refusal() string {
 		return refusedUnordered
 	case !m.Keyed && m.one:
 		return refusedTie
-	case !m.Keyed && len(m.tables) > 2:
-		return refusedLimits
 	case !m.Keyed:
-		return refusedLimit
+		return map[bool]string{true: refusedLimits, false: refusedLimit}[len(m.tables) > 2] + m.lacks
 	}
 	for _, l := range m.loops {
 		if len(l.access.Pins) == 0 {

@@ -325,7 +325,7 @@ func TestEngine_besidesForms(t *testing.T) {
 		d := distinctDuo(t, 0)
 		const refused = "with x as (select k, p, v from c) select p.k, x.v from p join x on x.k = p.a order by x.v limit 3"
 		message := d.i.query(refused).message
-		is.True(t, strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table; LIMIT needs the primary key of each table in ORDER BY:\n"), message)
+		is.True(t, strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table; LIMIT needs the primary key, or the columns of a unique index that are all NOT NULL, of each table in ORDER BY:\n"), message)
 		rewrite, _, _ := stmttest.FollowRewrite(message, nil)
 		full := func(src string) string { return strings.Replace(src, " limit ", ", p.k, x.k limit ", 1) }
 		got := d.run(full(rewrite))

@@ -378,17 +378,17 @@ func (w *WindowModel) order() error {
 		}
 		w.by, es = append(w.by, t), append(es, t.expression)
 	}
-	needs, keyed := w.keyed(es)
-	if keyed && w.limit >= 0 {
-		w.needs = needs
-	}
-	w.total = keyed || slices.ContainsFunc(es, func(n stmt.Expression) bool {
+	numbered := slices.ContainsFunc(es, func(n stmt.Expression) bool {
 		return n.Kind == stmt.ExprWindow && !slices.ContainsFunc(n.PartitionBy(), func(p stmt.Expression) bool {
 			return !slices.ContainsFunc(w.by, func(t windowTerm) bool {
 				return w.column(p) >= 0 && w.column(t.expression) == w.column(p) || p.Kind != stmt.ExprColumn && t.expression.Equal(p)
 			})
 		})
 	})
+	needs, keyed := w.keyed(es)
+	if w.total = keyed || numbered; keyed && !numbered && w.limit >= 0 {
+		w.needs = needs
+	}
 	return err
 }
 
