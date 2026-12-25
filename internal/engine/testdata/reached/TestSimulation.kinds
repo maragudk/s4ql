@@ -2410,7 +2410,7 @@
 90	correlated: delete with a correlated subquery and RETURNING
 191	correlated: delete with a correlated subquery that changes no row
 7	correlated: order by the value of a correlated subquery
-7	correlated: refused by the rules: correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM
+7	correlated: refused by the rules: correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM
 12	correlated: refused by the rules: join without a lookup
 11	correlated: refused by the rules: left join without a lookup
 15	correlated: refused: compute in the subquery of SET
