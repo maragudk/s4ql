@@ -8,6 +8,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"hash/fnv"
+	"io"
 	"log/slog"
 	"maps"
 	"math"
@@ -979,18 +981,10 @@ func newInstanceDirected(t testing.TB, options engine.Options, limit int, seed u
 func (i *instance) open(empty bool, options engine.Options) {
 	i.t.Helper()
 	if empty || i.path == "" {
-		i.caches++
-		i.path = filepath.Join(i.dir, fmt.Sprint("cache", i.caches, ".db"))
+		i.newCache()
 	}
 	ctx := context.WithoutCancel(i.t.Context())
-	// A slow machine must not make the cache busy or the lease run out: the waits for both are far
-	// longer than any statement takes. No sync fails and no crash loses what the operating system
-	// holds, so syncs of the cache would check nothing.
-	coreOptions := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit, SpoolLimit: i.spoolLimit})
-	for _, bug := range i.coreBugs {
-		is.True(i.t, coretest.PlantHandover(&coreOptions, bug), bug)
-	}
-	d, err := core.Open(ctx, i.host, i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil), i.path, "db", coreOptions)
+	d, err := core.Open(ctx, i.host, i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil), i.path, "db", i.coreOptions())
 	is.NotError(i.t, err)
 	is.NotError(i.t, d.Wait(ctx))
 	// The connection of the instance that was closed before, if there was one, is closed after its
@@ -1002,6 +996,24 @@ func (i *instance) open(empty bool, options engine.Options) {
 	i.e.SetSortBuffer(engine.SortBufferOf(i.seed + i.opens))
 	i.e.SetReturningMemory(engine.ReturningMemoryOf(i.seed + i.opens))
 	i.c = i.e.Conn()
+}
+
+// newCache gives the instance the path of a cache that is not there, for its next open.
+func (i *instance) newCache() {
+	i.caches++
+	i.path = filepath.Join(i.dir, fmt.Sprint("cache", i.caches, ".db"))
+}
+
+// coreOptions of the core of the instance.
+func (i *instance) coreOptions() core.Options {
+	// A slow machine must not make the cache busy or the lease run out: the waits for both are far
+	// longer than any statement takes. No sync fails and no crash loses what the operating system
+	// holds, so syncs of the cache would check nothing.
+	options := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit, SpoolLimit: i.spoolLimit})
+	for _, bug := range i.coreBugs {
+		is.True(i.t, coretest.PlantHandover(&options, bug), bug)
+	}
+	return options
 }
 
 // close the instance, which releases the lease. Its connection stays, for the statements that a
@@ -1140,7 +1152,7 @@ func (i *instance) state() string {
 		}
 		fmt.Fprintf(&b, "%v (%v): %v\n", ct.GetTable(), strings.Join(columns, ", "), strings.Join(rows, " "))
 	}
-	indexes, err := indexesText(ctx, r, tables)
+	indexes, err := indexesText(tables, func(table string) ([]*s4qlpb.CreateIndex, error) { return r.Indexes(ctx, table) })
 	is.NotError(i.t, err)
 	b.WriteString(indexes)
 	for _, ct := range tables {
@@ -1377,6 +1389,12 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.addsColumns(q.Profile())
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
+	// A sequence of the profile of snapshots writes them of its cache, and starts from one of the last at every
+	// second restart.
+	var snaps *snapshots
+	if q.Profile() == stmttest.Snapshots && i.memory == nil {
+		snaps = newSnapshots(r.Uint64())
+	}
 	var log []string
 	fail := func(format string, args ...any) string {
 		return fmt.Sprintf("seed %v, after\n%v\n%v", seed, strings.Join(log, "\n"), fmt.Sprintf(format, args...))
@@ -1387,6 +1405,23 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		n = max(n, q.OpeningLen())
 	}
 	for range n {
+		if snaps != nil && r.IntN(12) == 0 {
+			log = append(log, "-- write a snapshot")
+			if _, failure := p.takeSnapshot(snaps, "the instance"); failure != "" {
+				return fail("%v", failure)
+			}
+		}
+		if snaps != nil && restarts && len(snaps.taken) > 0 && r.IntN(15) == 0 {
+			taken := snaps.taken[len(snaps.taken)-1-r.IntN(min(3, len(snaps.taken)))].name
+			log = append(log, fmt.Sprint("-- restart from the snapshot ", taken))
+			if failure := p.restartFromSnapshot(snaps, taken, options, r.Uint64()); failure != "" {
+				return fail("%v", failure)
+			}
+			p.count("snapshots: restart from a snapshot")
+			if got, want := i.state(), p.o.state(t); got != want {
+				return fail("after the restart from a snapshot the engine holds\n%v\nand SQLite\n%v", got, want)
+			}
+		}
 		if restarts && r.IntN(10) == 0 {
 			empty := r.IntN(2) == 0
 			log = append(log, fmt.Sprint("-- restart, with an empty cache: ", empty))
@@ -1413,6 +1448,11 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	}
 	if got := p.other.state(); got != want {
 		return fail("at the end the other engine, which reads the rows the other way, holds\n%v\nand SQLite\n%v", got, want)
+	}
+	if snaps != nil {
+		if failure := p.replaysAlike(snaps, options); failure != "" {
+			return fail("%v", failure)
+		}
 	}
 	return ""
 }
@@ -1547,7 +1587,7 @@ type pair struct {
 	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], each select of which a model
 	// judges, and uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite.
 	keys, uniques bool
-	// foreigns is set for a sequence of [stmttest.ForeignKeys], whose statements other than selects
+	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys], whose statements other than selects
 	// [pair.checkKeyed] judges.
 	foreigns bool
 	// fuzzed is set for the texts of [FuzzSQL], which meet tables with foreign keys in no profile.
@@ -1715,8 +1755,8 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
-	p.foreigns = profile == stmttest.ForeignKeys
-	p.keys = profile == stmttest.Keys || p.uniques || p.foreigns
+	p.foreigns = profile.HasForeignKeys()
+	p.keys = profile == stmttest.Keys || p.uniques || profile == stmttest.ForeignKeys
 	p.unions = profile == stmttest.Union
 }
 
@@ -5317,8 +5357,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
-		// Include each advice that is followed.
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Snapshots:
+		// Include each advice that is followed, and a snapshot of each form of a schema.
 		n *= 3
 	}
 	return uint64(n)
@@ -6290,7 +6330,8 @@ func FuzzSQL(f *testing.F) {
 	fuzzSQL(f, newMemoryInstance)
 }
 
-// FuzzSQL_core is [FuzzSQL] on the storage core, with a store in memory.
+// FuzzSQL_core is [FuzzSQL] on the storage core, with a store in memory. After the text it also writes a
+// snapshot, and starts from it again.
 func FuzzSQL_core(f *testing.F) {
 	fuzzSQL(f, func(t testing.TB) *instance { return newInstance(t, engine.Options{}) })
 }
@@ -6983,6 +7024,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		add(src, false)
 		add(src, true)
 	}
+	// The forms of a schema that a snapshot holds, which [FuzzSQL_core] writes after each text.
+	for _, src := range []string{
+		"create table d (a text default ('x' || 'y'), b int unique, c real default 0.5, e blob, k integer, unique (e, c), primary key (k, a), unique (c, b)) strict, without rowid",
+		"create table d (k int primary key, up int references d (k) on delete set null, v int, foreign key (v) references fp (u) on delete cascade) strict, without rowid",
+		"alter table ts add column x text not null default 'it''s'; create index b1 on ts (x desc, k); create unique index a1 on ts (k, x); insert into ts (k) values (77)",
+		"alter table m2 add column x real default 1e300; alter table m2 add column y blob default x''; delete from m2 where a = 1",
+		"drop index if exists u2k; create unique index u2k on u2 (e, k); drop table fc",
+	} {
+		add(src, false)
+		add(src, true)
+	}
 	f.Fuzz(func(t *testing.T, src string, exec bool) {
 		i := newInstance(t)
 		i.clock.moveWithin()
@@ -6998,6 +7050,22 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		}
 		if got, want := i.state(), p.o.state(t); got != want {
 			t.Fatalf("%q: the engine holds\n%v\nand SQLite\n%v", src, got, want)
+		}
+		if i.memory != nil {
+			return
+		}
+		draw := fnv.New64a()
+		_, _ = io.WriteString(draw, src)
+		snaps := newSnapshots(draw.Sum64())
+		name, failure := p.takeSnapshot(snaps, "the instance")
+		if failure == "" {
+			failure = p.restartFromSnapshot(snaps, name, engine.Options{}, draw.Sum64())
+		}
+		if failure != "" {
+			t.Fatalf("%q: %v", src, failure)
+		}
+		if got, want := i.state(), p.o.state(t); got != want {
+			t.Fatalf("%q: after a restart from a snapshot the engine holds\n%v\nand SQLite\n%v", src, got, want)
 		}
 	})
 }

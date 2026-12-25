@@ -1,6 +1,6 @@
 # Snapshots
 
-Status: agreed and not built. The plan of 2026-12-25, from the code of `main` at ee366010 and of the branches `cold-open` and `foreign-keys`, which both land first. The study behind it is [research/snapshots-2026-12-25.md](../research/snapshots-2026-12-25.md); its digest, its listing, and its extra pointers are rejected. Nothing here is measured, except where a number names its source.
+Status: steps 1 and 2 of the [steps](#steps) are built: the format, and the write and the load that only tests can call. What they decided is in [Steps 1 and 2](#steps-1-and-2-the-format-the-write-and-the-load-2026-12-25). Nothing writes a snapshot in production, names one, or opens from one: that is agreed and not built. The plan of 2026-12-25, from the code of `main` at ee366010 and of the branches `cold-open` and `foreign-keys`, which both landed before it. The study behind it is [research/snapshots-2026-12-25.md](../research/snapshots-2026-12-25.md); its digest, its listing, and its extra pointers are rejected. Nothing here is measured, except where a number names its source.
 
 ## Decided with Markus
 
@@ -160,24 +160,15 @@ Only `DB.catchUp` changes, and only when the position of the cache is `EmptyLog`
 
 Each in `bugs.go`, run by `TestSimulation_plantedBugs` with a control that writes no snapshots, unless the last column says otherwise. The numbers of seeds are the builder's to set and record.
 
+The bugs of what a snapshot says and of the load are built: `snapshotBugs` in `internal/core/snapshot.go` lists them, `TestSnapshot_replay` finds all of them, and `TestSimulation_plantedBugs` of the engine ten of them. These wait for their steps:
+
 | Bug | What is wrong | Found by |
 | --- | --- | --- |
-| `snapshotStale` | the state of the commit before | the decoder, b |
-| `snapshotNoTable`, `snapshotNoIndex` | a table or an index is left out | the decoder |
-| `snapshotNoUnique`, `snapshotNoDefault`, `snapshotNoForeignKey` | a unique set, a default, or a foreign key is left out | the decoder; bytes do not find them |
-| `snapshotNoColumn`, `snapshotIntInteger` | the last column is left out; `int` is written as `integer` | the decoder |
-| `snapshotIndexOrder` | the indexes of a table are written in the order of their names | the decoder; in the engine, ties under `order by` |
-| `snapshotPartCut` | the first row of each part but the first is dropped, and not counted | the decoder |
-| `snapshotAddedNull` | rows from before an added column get NULL, not its default | the decoder, b |
-| `loadPositionBefore`, `loadPositionAfter` | the position is set one commit back, or one ahead | `cacheDump` against the model |
 | `loadThenAll` | the commits before the snapshot are applied again | no instance serves in time, or the log is called broken |
 | `loadPartTwice` | after a download that broke off, the savepoint is not rolled back | f: a row is there already |
-| `loadUnchecked` | a part whose bytes do not match its name is accepted | `cacheDump`, on damaged downloads |
-| `loadCommitsEarly` | each part is committed alone, with the position | `cacheDump` after a crash |
 | `namedEarly` | the manifest names the snapshot before its last part is there | `run.verifyHistory` |
 | `namedOverOther` | the base is not compared | `run.verifyHistory`: an older snapshot replaces a newer one |
 | `snapshotUnpinned` | each table is read in a transaction of its own | the decoder |
-| `commitsMiscounted` | replay does not count a commit | b: the heads differ |
 
 ### On a real log
 
@@ -196,14 +187,41 @@ Each lands alone, with its checks, after `cold-open` and `foreign-keys`. The sto
 
 **The study's order is kept: snapshots are written and compared before any instance opens from one.** A fault in writing then harms nobody, and real logs can show it. One change: the code of the load comes in step 2, used by tests alone, because "load, write, same bytes" is the cheapest strong check of both.
 
-1. **The format.** `snapshot.proto`; a writer and a reader of heads and of parts in `internal/format`, sharing `batch` and the checks of commit objects; `Manifest.Snapshot`. *Checks:* round trips, a refusal for each rule above, samples, a fuzz test for the reader and one for the writer as for commit objects, and the fields list by reflection. A manifest without the field gives the bytes that it gave before. *Uptime:* sees nothing.
-2. **Write and load, for tests.** Two functions in `internal/core`: a snapshot from a read transaction to a sink of objects, and a load into an empty cache. The columns `commits` and `log_bytes`, layout 8. *Checks:* invariants b, c, and d on generated and old logs, the planted bugs of the content, and no scan that holds a table in memory. *Uptime:* its cache is refused with `ErrCacheVersion`. Its directory must be emptied, and one open walks the whole log. The log and the manifest stay readable.
-3. **The holder writes and names.** The task, the rule of when, `SnapshotCommits` with none as the default, `DB.Snapshot`, the renewal that carries the name, and the event `snapshot`. *Checks:* invariant e, the cells of the simulation with every fault, the first half of `TestSnapshot_faults`, `namedEarly`, `namedOverOther`, `snapshotUnpinned`, a test of the rule at its edges, `TestSpans`, and a benchmark of commits while a snapshot is written. *Uptime:* nothing, until it sets the option. Its manifest then has one field more, and an older build still opens the database.
+1. **The format.** Built, but for `Manifest.Snapshot`, which moved to step 3: nothing could have set or read it.
+2. **Write and load, for tests.** Built.
+3. **The holder writes and names.** `Manifest.Snapshot`, where a manifest without the field gives the bytes that it gave before; the key of an object in the store; the task, the rule of when, `SnapshotCommits` with none as the default, `DB.Snapshot`, the renewal that carries the name, and the event `snapshot`. *Checks:* invariant e, the cells of the simulation with every fault, the first half of `TestSnapshot_faults`, `namedEarly`, `namedOverOther`, `snapshotUnpinned`, a test of the rule at its edges, `TestSpans`, and a benchmark of commits while a snapshot is written. *Uptime:* nothing, until it sets the option. Its manifest then has one field more, and an older build still opens the database.
 4. **The check of a real log.** `internal/snapshotcheck`. *Checks:* against logs with each planted bug of the content, and one clean one. *Uptime:* turn the option on, and run the check on its log. A difference here stops the rest.
 5. **Opening from a snapshot.** `DB.catchUp`, the fallback, and the events. *Checks:* invariants a and f, the rest of the planted bugs and of `TestSnapshot_faults`, the engine's share, and the nightly's sizes of both simulations and of `TestDifferential`. Measure an open of 2,000 commits at 10 ms, which `cold-open` measured at 20 s, and one of a large database. *Uptime:* an open on an empty cache starts from the snapshot. One with its cache is as before.
 6. **On by default.** 1,000 commits, after step 4 has run on a real log and step 5 has passed some nights. *Checks:* the numbers of the simulations that move. *Uptime:* its log grows by a snapshot for each 1,000 commits or more. The status in the README, and the sentence "there are no snapshots" in the README of the core, change here.
 
-Formats still break freely, but no step needs it: every step reads the log and the manifest that were there. Tell Markus of the layout in step 2.
+Formats still break freely, but no step needs it: every step reads the log and the manifest that were there.
+
+## Steps 1 and 2: the format, the write, and the load, 2026-12-25
+
+**What there is.** `proto/s4ql/v1/snapshot.proto`; `WriteSnapshot`, `ReadSnapshot`, `SnapshotPartWriter`, and `SnapshotPartReader` in `internal/format`; `ReadTx.writeSnapshot` and `loadSnapshot` in `internal/core/snapshot.go`, which other packages reach through `coretest` alone, since the exported functions take a `testonly.Key`. The cache has layout 8.
+
+**The rule.** The bytes of a snapshot are a function of the log up to its commit. Every cache at one commit gives the same head name, however it got there: by writing the commits, by a replay, by several catch-ups, or by a load and the commits after it.
+
+### Decided while building
+
+- **`Manifest.Snapshot` is not in step 1.** It comes with the step that sets it.
+- **The head refuses more than the plan lists,** each with `ErrMalformed`: 0 commits, fewer bytes of log than commits, bytes of log above 63 bits (the cache keeps them in an `INTEGER`), tables that are not in the order of their names as bytes, and two tables or two indexes whose names differ only in the case of ASCII letters, which are one name.
+- **A batch is never larger than the part size.** This matters in tests alone, whose parts are as small as a byte, so that each row is a part.
+- **A part is written to a spool file first,** a file without a name, since its name is the checksum of its bytes. The write holds one batch in memory, and so does the load (`TestSnapshot_memory`, which counts what is allocated and measures no time).
+- **A damaged part is told from a broken snapshot.** When a row of a part is refused, the load reads the part to its end first. If the bytes do not match the name, that is the error. Only a snapshot whose objects are whole and that does not fit together gives `ErrSnapshotBroken`.
+- **The load is one transaction of the cache,** and it refuses a cache that is not at the empty log. So a missing, short, or damaged object, a canceled context, and a crash all leave the cache empty, and a later load into it works. Rows go in by a plain `insert`, so one that is there twice fails. The indexes are built after the rows. SQLite does not enforce the foreign keys meanwhile, and they are resolved at the end.
+- **There is no second download, no savepoint per part, and no renewal of the lease during a load.** They come with opening, in step 5, where an instance waits for the load.
+- **The writer checks the context before each table,** since a scan of a few rows ends before it would.
+- **Layout 8** adds `commits` and `log_bytes` to `s4ql_cache`. Whatever moves the position counts the commit object in the same statement. A cache of layout 7 is refused with `ErrCacheVersion`, whose message says to open with a new cache or to delete this one. The next open then walks the whole log.
+- **No telemetry.** Nothing in production writes or loads a snapshot, so an event would never be sent. The events of the plan come with steps 3 and 5.
+
+### How it is checked
+
+- `TestSnapshot_replay` in the core makes a log of random changes over every form that a commit object can hold, which it checks by reflection over the messages, and compares the snapshots of the writer, of a replay, of a cache that caught up in pieces, and of loads that go on with the log.
+- `coretest.SnapshotObjects.Decode` is a reader of its own, which shares no code with `format`'s or with the load. The core compares it with the log, and the engine with SQLite.
+- The profile `snapshots` of the generated statements brings SQLite in: [the README of `stmttest`](../../internal/sql/stmt/stmttest/README.md#snapshots). In `TestDifferential` and `TestSimulation`, instances write snapshots while the statements run, and go on from caches that one was loaded into. `FuzzSQL_core` writes and loads one after each text.
+
+There is no difference from SQLite to list: a snapshot adds no statement, and changes none.
 
 ## Open, for the lead
 
@@ -219,10 +237,6 @@ Nothing. One reading of the spec he may want to hear: a snapshot is trusted as a
 
 ## From the review of the formats, 2026-12-25
 
-A review of `internal/format` as an adversary of its reader found three things for the load of a snapshot, each to be built in with its step:
-
-- Resolve the foreign keys at the end of a load (replay of a commit does not: `internal/core/replay.go`, where `resolveForeignKeys` is never called; a key that does not resolve makes every write to its table fail with a raw SQLite error).
-- Read a part record by record, never whole.
-- Refuse a batch whose columns are permuted against the table's.
+A review of `internal/format` as an adversary of its reader found three things for the load of a snapshot, which are built in: the load resolves the foreign keys at its end, reads a part record by record, and refuses a batch whose columns are permuted.
 
 Not built on purpose: a guard in replay against commit objects that no writer of s4ql produces. Markus on 2026-12-24: "How would it get into the log in the first place? Let's not build features around handling that while we're still building heavily. Maybe once everything is more stable." The same holds for the allocation of about 25 times a record's size before a check refuses it (`internal/format/check.go`, `make(map, len(columns))`).

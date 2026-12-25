@@ -69,8 +69,9 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 39 | `correlated` | [Correlated subqueries](#correlated-subqueries), scalar, of EXISTS, and of IN, in WHERE, ON, the select list, and SET, alone and inside an OR, on the tables of `joins`: selects of one table, of a join, and of a body in FROM, updates, and deletes. Its subqueries find no row, one, and several, meet NULL on either side, and some fail. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `correlated` |
 | 40 | `union` | [UNION ALL and UNION](#compounds) between two to four selects of two tables of its own, with NULL and with rows that repeat within an arm and across arms. An arm is plain or has DISTINCT, GROUP BY, or an aggregate, and reads a table, a join, a body, or nothing. The compound is the statement, a CTE, or a subquery in FROM under a select of any form, with and without ORDER BY and LIMIT. Also errors of an arm behind the rows of another, the errors that SQLite gives for the columns and the ORDER BY, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `union` |
 | 41 | `foreignkeys` | [Foreign keys](#foreign-keys) of three tables that reference each other, themselves, and now and then in a circle, by one column and by several, to the primary key and to other unique columns, with each action of ON DELETE. Inserts, upserts, updates, and deletes that break a key and that do not, chains of rows, and joins of a child and its parent. Also the parents that s4ql refuses, and ten refusals with advice, each followed by the statement that the advice leads to. | `foreignkeys` |
+| 62 | `snapshots` | [Every form of a schema at once](#snapshots), for the snapshots of a database: keys of several columns, constraints of uniqueness before and after the key, indexes whose order is not that of their names, constant and computed defaults, columns added to tables with rows, foreign keys on a column and after the columns, a table without rows, and one with many. Inserts, upserts, updates, deletes, drops, and queries of these. |
 
-No profile has the slot 38, which is kept for a branch to come.
+No profile has the slot 38 or one from 42 to 61, which are kept for branches to come.
 
 ### The fields of a profile
 
@@ -124,6 +125,7 @@ No profile has the slot 38, which is kept for a branch to come.
 | `CTE` | With `true`, every call of the sequence comes from `cteSequence`, as [A CTE or a subquery in FROM](#a-cte-or-a-subquery-in-from) says, and the sequence draws from the area `cte` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Union` | With `true`, every call of the sequence comes from `unionSequence`, as [Compounds](#compounds) says, and the sequence draws from the area `union` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `ForeignKeys` | With `true`, every call of the sequence comes from `foreignSequence`, as [Foreign keys](#foreign-keys) says, and the sequence draws from the area `foreignkeys` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
+| `Snapshots` | With `true`, every call of the sequence comes from `snapshotSequence`, as [Snapshots](#snapshots) says, and the sequence draws from the area `snapshots` alone. As with `ForeignKeys`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Rows` | One insert in `Rows` has several rows, as [Inserts of several rows](#inserts-of-several-rows) says, and one call in `16*Rows` is a text of `InsertRefused`, which the statement pass refuses. The area `rows` is off with 0, as it is in every profile but `inserts`, `mixed` among them. |
 | `Ors` | With `true`, every call of the sequence comes from `orSequence`, as [OR](#or) says, and the sequence draws from the area `ors` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 | `ReturningExprs` | With `true`, every call of the sequence comes from `returningSequence`, as [Expressions in RETURNING](#expressions-in-returning) says, and the sequence draws from the area `returningexprs` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
@@ -710,7 +712,7 @@ The same four tests use it. `HasLike`, `HasFilter`, and `FilterWord` are the hel
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, `TextFns`, `Windows`, `AddColumns`, `Unique`, `CorrelatedSubqueries`, `Union`, and `ForeignKeys` set their own, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40, and 41, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
+A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, `TextFns`, `Windows`, `AddColumns`, `Unique`, `CorrelatedSubqueries`, `Union`, `ForeignKeys`, and `Snapshots` set their own, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40, 41, and 62, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 
@@ -763,6 +765,19 @@ A sequence of `foreignkeys` does not go through the `Generator` either. `foreign
 - **`foreignDraw.refused` draws a form that s4ql refuses** and queues what the message says to write.
 
 `KeyRefusal` is the rule for the statements on the schema. It reads the tables through `ForeignSchema`, which each check implements on SQLite. SQLite judges the writes, but for one fault. It miscounts the broken keys of some updates of a table that references itself, and so refuses a statement that breaks no key or accepts one that does. `CountedRight` writes such an update so that SQLite counts right.
+
+### Snapshots
+
+A sequence of `snapshots` does not go through the `Generator` either. `snapshotSequence` in `snapshots.go` writes each call as text. It aims at what a database holds, not at what a statement can say, so its statements are plain and its tables are not.
+
+- **`stock` has ten columns,** two of each type, in an order that each sequence shuffles. Its key has one to three of them, in another order than the table's. Up to four constraints of uniqueness come before or after the key, and any column can have `not null` and a default, constant or computed.
+- **`moves` references `bins`,** by its key and by a unique column, and itself, with each action of ON DELETE.
+- **`bulk` gets 10 to 39 rows at a time,** so that a snapshot with small parts has many of them. `blank` rarely has a row.
+- **`snapshotDraw.addColumn` adds columns to tables with rows,** mostly with a default, which the rows there read from then on.
+- **The values are edges of their types,** such as the largest integer, an empty blob, and a text with a quote.
+- **The setup comes again now and then,** since a table can be dropped, and a transaction rolled back.
+
+SQLite judges the writes as for `foreignkeys`. What makes the profile one of snapshots is in the checks: see [the README of the engine](../../../engine/README.md).
 
 ### CASE and its functions
 

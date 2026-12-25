@@ -230,6 +230,9 @@ type Profile struct {
 	// ForeignKeys makes every call one of [foreignSequence]: a statement on tables whose foreign keys
 	// reference each other.
 	ForeignKeys bool
+	// Snapshots makes every call one of [snapshotSequence]: a statement on tables of every form that a
+	// snapshot of a database has to say.
+	Snapshots bool
 	// ReturningExprs makes every call one of [returningSequence]: a write whose RETURNING computes a
 	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
 	// RETURNING is off without it.
@@ -560,6 +563,13 @@ var (
 	// which s4ql refuses; joins of a child and its parent; and the forms of a key that s4ql refuses with
 	// advice, each followed by the statement that the advice leads to.
 	ForeignKeys = &Profile{Name: "foreignkeys", slot: 41, Weights: weights(2, 10, 8, 1, 7, 8, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, ForeignKeys: true}
+	// Snapshots writes every statement on tables that hold together every form of a schema and every kind of
+	// value: keys of several columns, constraints of uniqueness before and after the key, indexes whose order
+	// is not that of their names, defaults that are constants and that are computed, columns that are added to
+	// tables with rows, foreign keys on a column and after the columns, tables without rows, a table with many,
+	// and drops of all these. What runs a sequence of it writes snapshots of the database, and goes on from a
+	// cache that one was loaded into.
+	Snapshots = &Profile{Name: "snapshots", slot: 62, Weights: weights(2, 12, 8, 1, 4, 4, 2, 1), Indexes: 1, Transactions: 3, Parameters: 1, Snapshots: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -569,6 +579,10 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 func (p *Profile) DrawsJoins() bool {
 	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.ForeignKeys || p.TextFns
 }
+
+// HasForeignKeys reports whether p draws tables with foreign keys, whose writes need SQLite to enforce them:
+// [ForeignKeys] and [Snapshots].
+func (p *Profile) HasForeignKeys() bool { return p.ForeignKeys || p.Snapshots }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
 // [Call.JudgeAdvice] counts them.
@@ -604,11 +618,11 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slot 38 is reserved. A
-// profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
-// of each profile are those of its slot: see [Profile.Seed].
+// that it names, which leaves the slots before it to profiles to come: slot 38 and those from 42 to 61
+// are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved,
+// since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, Snapshots}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -741,6 +755,8 @@ const (
 	areaUniques = "uniques"
 	// areaForeignKeys draws the tables and the calls of [foreignSequence].
 	areaForeignKeys = "foreignkeys"
+	// areaSnapshots draws the tables and the calls of [snapshotSequence].
+	areaSnapshots = "snapshots"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
@@ -831,6 +847,8 @@ func (p *Profile) on(area string) bool {
 		return p.Uniques
 	case areaForeignKeys:
 		return p.ForeignKeys
+	case areaSnapshots:
+		return p.Snapshots
 	case areaReturningExprs:
 		return p.ReturningExprs
 	case areaValuesExprs:

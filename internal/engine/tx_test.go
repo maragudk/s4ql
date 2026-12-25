@@ -534,7 +534,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Time, stmttest.ReturningExprs:
 			// Include each form in each place in both kinds of transactions, or each error of each statement.
 			times = 4
-		case stmttest.Conditional, stmttest.Keys, stmttest.TextFns, stmttest.Unique, stmttest.ForeignKeys:
+		case stmttest.Conditional, stmttest.Keys, stmttest.TextFns, stmttest.Unique, stmttest.ForeignKeys, stmttest.Snapshots:
 			// Include an upsert that chooses, and each advice that is followed.
 			times = 6
 		}
@@ -601,6 +601,11 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	open, changed, indexed, returned, evaluated := "", false, false, false, false
 	// read is the time that the last statement of the transaction with a form of the time read.
 	var read time.Time
+	// A sequence of the profile of snapshots writes one after each transaction, and one of a replay at its end.
+	var snaps *snapshots
+	if q.Profile() == stmttest.Snapshots {
+		snaps = newSnapshots(r.Uint64())
+	}
 	end := func() {
 		t.Helper()
 		commit := r.IntN(3) > 0
@@ -632,6 +637,11 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 		}
 		if got := p.other.state(); got != want {
 			fail("after the end of the transaction the other engine, which reads the rows the other way, holds\n%v\nand SQLite\n%v", got, want)
+		}
+		if snaps != nil {
+			if _, failure := p.takeSnapshot(snaps, "the instance"); failure != "" {
+				fail("after the end of the transaction, %v", failure)
+			}
 		}
 	}
 	// Keep the full aggregate opening, including its grouped scalars.
@@ -694,7 +704,11 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	if open != "" {
 		end()
 	}
-	i.restart(true, engine.Options{})
+	if snaps == nil {
+		i.restart(true, engine.Options{})
+	} else if failure := p.replaysAlike(snaps, engine.Options{}); failure != "" {
+		fail("%v", failure)
+	}
 	if got, want := i.state(), p.o.state(t); got != want {
 		fail("after a replay of the log the engine holds\n%v\nand SQLite\n%v", got, want)
 	}

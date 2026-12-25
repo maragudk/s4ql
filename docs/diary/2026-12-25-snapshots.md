@@ -103,3 +103,129 @@ Nothing yet.
 ### Future work
 
 Steps 3 to 6 of the plan.
+
+## Step 2: The format
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief in step 1.
+**Interpretation:** The head and the parts, with a writer that streams and a reader that reads record by record, sharing the batches and the checks of commit objects.
+**Inferred intent:** One encoding of a row and of a schema to trust, not two.
+
+### What I did
+
+Added `/proto/s4ql/v1/snapshot.proto` and `/internal/format/snapshot.go`, with hand-written tests for each rule, samples in `/internal/format/testdata`, and two fuzz tests. In `/internal/format/reader.go`, `CommitReader` now embeds a `recordReader` that the reader of parts uses too, and in `/internal/format/writer.go` the append of a record to a batch is a method of its own.
+
+### Why
+
+`UpsertRows` and its checks were bound to `CommitWriter` and `CommitReader`.
+
+### What worked
+
+Samples written once and pinned as files. `FuzzReadSnapshot` and `FuzzSnapshotPartWriter` ran 40 s each and found nothing.
+
+### What didn't work
+
+The first samples had their tables out of the order of their names, and the new check refused them.
+
+### What I learned
+
+The cache keeps `log_bytes` in an `INTEGER`, so a head with more than 63 bits has to be refused in `format`, or the load would fail with an error that names nothing.
+
+### What was tricky
+
+The order of the refusals. A damaged object must give `ErrNameMismatch` before any other error, also when the damage makes a record malformed, so the reader reads the rest of the object before it gives another error.
+
+### What warrants review
+
+`/internal/format/reader.go`, since every commit object goes through it.
+
+### Future work
+
+`Manifest.Snapshot`, in the step that sets it.
+
+## Step 3: The write, the load, and layout 8
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief in step 1.
+**Interpretation:** Two functions in `/internal/core` that only tests can call, and the two counts in the cache that the head says.
+**Inferred intent:** A write and a load that are right before anything uses them.
+
+### What I did
+
+Wrote `/internal/core/snapshot.go`, gave `s4ql_cache` the columns `commits` and `log_bytes`, and wrote `/internal/core/snapshot_test.go` and the decoder in `/internal/core/coretest/snapshot.go`. `TestSnapshot_replay` runs 60 seeds: 476 commits, 307 columns added to tables with rows, and up to 82 parts. It finds each of 19 planted bugs.
+
+### Why
+
+The plan's invariants b, c, and d.
+
+### What worked
+
+Checking by reflection that the random logs reach every field of the messages. A form that is added to the commit format later fails the test until the generator draws it.
+
+### What didn't work
+
+`TestOpen_cache_foreign` failed, because it makes the table `s4ql_cache` by hand and lacked the two columns. A canceled context did not stop the write of a small database, because the scan of a few rows ends before it looks, so the writer now looks before each table. `go build` in one command with a commit ran for more than ten minutes at a load of 140, and I stopped it.
+
+### What I learned
+
+The load must see the parts in their order, and no state shows the order. The test compares the order of the downloads.
+
+### What was tricky
+
+What to count when. The position and the counts have to move in one statement, for a commit of the instance's own, for one replayed, and for a commit whose outcome was unknown.
+
+### What warrants review
+
+The end of `loadSnapshot`: `resolveForeignKeys` and the checks of the head against the cache.
+
+### Future work
+
+The savepoint for each part, the second download, and the renewal of the lease in a load, with step 5 of the plan.
+
+## Step 4: SQLite as the judge
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief in step 1.
+**Interpretation:** A profile `snapshots` in slot 62, whose sequences write snapshots and go on from loaded caches, in all the generated checks, and planted bugs in the engine's simulation.
+**Inferred intent:** The core's check compares s4ql with itself and with the log. SQLite is a judge from outside.
+
+### What I did
+
+Added `/internal/sql/stmt/stmttest/snapshots.go` and `/internal/engine/snapshot_test.go`, and wired them into `TestDifferential`, `TestConn_differential`, `TestSimulation`, and `FuzzSQL_core`. The driver's `TestGenerated` draws the statements and writes no snapshot. The state of a snapshot goes through the decoder of the tests and becomes the text that `oracle.state` writes for SQLite.
+
+### Why
+
+Rows, defaults, and the order of the indexes are compared with a database that s4ql did not make.
+
+### What worked
+
+The first comparison failed at once, on the unique sets: SQLite lists an index for each, and a snapshot does not. The names of these indexes give the place of the set among the constraints, so the text also checks `unique_before_primary_key`.
+
+### What didn't work
+
+Three faults of my own tests, and none of the code. The generator wrote `default (-(7))`, which s4ql refuses with "parentheses; leave them out, which gives the same value". The test that damages a byte shifted a bit by up to 15 and so changed nothing half of the time: "the snapshot … loads although its object … is damaged". And the simulation took "a cannot write a snapshot: no valid lease: not_holder" for a fault, while a read needs the lease.
+
+### What I learned
+
+Only the holder of the lease can write a snapshot, by the rule of every read. The plan has the holder write it anyway.
+
+### What was tricky
+
+`loadReversed` gives the same cache and the same rows, so SQLite cannot see it. It stays a bug of the core's check alone.
+
+### What warrants review
+
+`snapshots.check` and `run.checkSnapshots`.
+
+### Future work
+
+An instance that opens from a snapshot by itself, in place of the test that loads one for it.
