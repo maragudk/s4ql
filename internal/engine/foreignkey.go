@@ -123,14 +123,18 @@ func keyText(t *s4qlpb.CreateTable, k *s4qlpb.ForeignKey) string {
 
 // keysOfUpdate are the keys that an update of the columns sets of the table t can break through the rows that
 // reference its rows: given holds those of the tables that a cascade gives new values, other than the one
-// that cascades, and left those to a table whose values change that do not cascade. Where there is neither, a
-// cascade can only break the keys that cascade, by moving a row that another is to change, and given holds those.
+// that cascades, and left those to a table whose values change that do not cascade. A cascade
+// can also give another primary key to a row that the cascade of another key is to change, which then leaves the
+// row out, so given holds the keys that cascade to a table where two do and one changes the primary key.
 func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []int) (given, left []string, err error) {
 	type change struct {
 		table *s4qlpb.CreateTable
 		sets  []int
 	}
-	var cascading []string
+	// cascading are the keys that cascade to each table, by its folded name, and moved the tables of which one
+	// changes the primary key, in the order in which they are found.
+	cascading := map[string][]string{}
+	var moved []string
 	seen := map[string]bool{}
 	for next := []change{{t, sets}}; len(next) > 0; next = next[1:] {
 		p := next[0]
@@ -159,17 +163,28 @@ func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []i
 				}
 				continue
 			}
-			cascading = append(cascading, text)
+			child := fold(r.Child)
+			cascading[child] = append(cascading[child], text)
+			if !slices.Contains(moved, child) && slices.ContainsFunc(c.GetPrimaryKey(), func(p uint32) bool { return slices.Contains(r.Columns, int(p)) }) {
+				moved = append(moved, child)
+			}
 			for _, k := range c.GetForeignKeys() {
-				if other := keyText(c, k); other != text && !slices.Contains(given, other) && slices.ContainsFunc(k.GetColumns(), func(p uint32) bool { return slices.Contains(r.Columns, int(p)) }) {
+				if other := keyText(c, k); !sameKeyAs(c, k, p.table, r) && !slices.Contains(given, other) && slices.ContainsFunc(k.GetColumns(), func(p uint32) bool { return slices.Contains(r.Columns, int(p)) }) {
 					given = append(given, other)
 				}
 			}
 			next = append(next, change{c, r.Columns})
 		}
 	}
-	if given == nil && left == nil {
-		given = cascading
+	for _, child := range moved {
+		if len(cascading[child]) < 2 {
+			continue
+		}
+		for _, k := range cascading[child] {
+			if !slices.Contains(given, k) {
+				given = append(given, k)
+			}
+		}
 	}
 	return given, left, nil
 }
@@ -183,9 +198,32 @@ func childOf(ctx context.Context, w writer, r core.Reference, parent *s4qlpb.Cre
 	return c, err
 }
 
-// sameColumnsAs reports whether a and b, two references to one table, have the same columns of the same child.
+// sameColumnsAs reports whether a and b, two references to one table, are of one child and pair its columns with
+// the same columns of the parent, in any order.
 func sameColumnsAs(a, b core.Reference) bool {
-	return fold(a.Child) == fold(b.Child) && slices.Equal(a.Columns, b.Columns) && slices.Equal(a.Parent, b.Parent)
+	if fold(a.Child) != fold(b.Child) || len(a.Columns) != len(b.Columns) {
+		return false
+	}
+	for i, column := range a.Columns {
+		if j := slices.Index(b.Columns, column); j < 0 || a.Parent[i] != b.Parent[j] {
+			return false
+		}
+	}
+	return true
+}
+
+// sameKeyAs is [sameColumnsAs] for the foreign key k of the table t and the reference r to the table parent.
+func sameKeyAs(t *s4qlpb.CreateTable, k *s4qlpb.ForeignKey, parent *s4qlpb.CreateTable, r core.Reference) bool {
+	if fold(k.GetParent()) != fold(parent.GetTable()) {
+		return false
+	}
+	of := core.Reference{Child: t.GetTable()}
+	positions := columnPositions(parent)
+	for i, column := range k.GetColumns() {
+		of.Columns = append(of.Columns, int(column))
+		of.Parent = append(of.Parent, positions[fold(k.GetParentColumns()[i])])
+	}
+	return sameColumnsAs(of, r)
 }
 
 // meet reports whether a and b have a position in common.
