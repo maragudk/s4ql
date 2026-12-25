@@ -143,6 +143,11 @@ func (r *resultList) orderWindows(s *scan, l *level) error {
 				missing = append(missing, qualifiedColumn(t, int(position)))
 			}
 		}
+		if s.join != nil && l != nil && l.unkeyed != nil {
+			return l.tieJoin("row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", "order its window by", w.expression.Span.Start, func(k int) bool {
+				return slices.ContainsFunc(w.expression.Operands, func(e stmt.Expression) bool { return e.Kind == stmt.ExprColumn && of[e.Column.Fold()] == k })
+			})
+		}
 		if missing != nil {
 			return &stmt.NotSupportedError{Offset: w.expression.Span.Start,
 				What: fmt.Sprintf("row_number under an ORDER BY that can tie; add %v to the ORDER BY of its window", strings.Join(missing, ", "))}

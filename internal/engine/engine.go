@@ -103,8 +103,10 @@ type Engine struct {
 	// newValueSet makes the set of the values that a count(distinct x) has counted, or of those of a
 	// subquery of IN, with up to limit bytes of them in Go.
 	newValueSet func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error)
+	// newRowTable makes the table of the rows of a body that a join finds, in Go up to a limit of bytes.
+	newRowTable func(usage *core.SpoolUsage, limit int64) (*core.RowTable, error)
 	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression, and of
-	// newValueSet.
+	// newValueSet and newRowTable.
 	sortBuffer int64
 	// newReturning makes the spool of the rows of a RETURNING, or of the values that an insert computes
 	// before it writes its first row. The spool holds up to returningMemory bytes of them in memory, as
@@ -139,7 +141,7 @@ type Engine struct {
 func New(d *core.DB, h host.Host, options Options) *Engine {
 	e := newEngine(coreDB{d: d}, h, options)
 	e.newSpool, e.newBufferedSpool = d.NewReadSpool, d.NewBufferedReadSpool
-	e.newValueSet = d.NewValueSet
+	e.newValueSet, e.newRowTable = d.NewValueSet, d.NewRowTable
 	e.newReturning, e.returningMemory = d.NewReturningSpool, defaultReturningMemory
 	return e
 }
@@ -197,6 +199,13 @@ func (e *Engine) queryReading(q *Query) reading {
 		base = base.Body.Query
 	}
 	how := e.levelReading(q, base.Joins, base.Body != nil)
+	if base.Items != nil {
+		for _, b := range base.Items {
+			if b != nil && !b.Merged {
+				how.items = append(how.items, e.queryReading(b.Query))
+			}
+		}
+	}
 	if base.Body != nil {
 		how.body = new(e.queryReading(base.Body.Query))
 		for _, a := range base.Body.Arms {
@@ -578,9 +587,6 @@ func setsChanges(p Plan) bool {
 func prepare(r *report, src string, args []*s4qlpb.Value) (Plan, string, error) {
 	s, err := check(src)
 	if err != nil {
-		if r.e.bugs.adviceComputes {
-			err = stmt.PlantBodyAdvice(src, err)
-		}
 		return nil, "", err
 	}
 	r.of(s)

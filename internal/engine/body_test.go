@@ -819,13 +819,6 @@ func TestEngine_bodyRefusals(t *testing.T) {
 		})
 	}
 
-	t.Run("should write no statement for a body with a window function beside another table", func(t *testing.T) {
-		d := distinctDuo(t, 0)
-		got := d.i.query("select p.k, x.k from p join (select k, p, row_number() over (partition by p order by k desc) as n from c) as x on x.p = p.k where x.n = 1")
-		is.Equal(t, "not supported", got.err)
-		is.True(t, strings.Contains(got.message, "beside another table; no rewrite as one statement is known"), got.message)
-	})
-
 	t.Run("should say to read a tree level by level", func(t *testing.T) {
 		d := newDuo(t, 0, "create table n (k int primary key, parent int) strict, without rowid", "create index np on n (parent)",
 			"insert into n values (1, null)", "insert into n values (2, 1)", "insert into n values (3, 1)", "insert into n values (4, 3)", "insert into n values (5, 4)", "insert into n values (6, null)")

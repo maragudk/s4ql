@@ -96,8 +96,13 @@ type scan struct {
 	// are only checked. The scan has no access then but one of no row.
 	streams bool
 	body    *lazy
-	r       reader
-	table   *s4qlpb.CreateTable
+	// held are the rows of a body that is computed once, in place of body, by the positions of the columns by which the
+	// scan finds rows of it, and found the reader that does.
+	held  *heldBody
+	by    []int
+	found *core.RowReader
+	r     reader
+	table *s4qlpb.CreateTable
 	// name of the table in the statement: its alias, or the name that it was created with.
 	name string
 	// access is how the scan reads the rows of the table.
@@ -136,6 +141,12 @@ func (s *scan) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 		name, a := s.table.GetTable(), s.access
 		switch {
 		case a.none:
+			if err := s.begin(ctx); err != nil {
+				yield(nil, err)
+			}
+			return
+		case s.held != nil:
+			s.held.find(ctx, s)(yield)
 			return
 		case s.streams:
 			s.body.rows(ctx)(yield)
@@ -1204,6 +1215,9 @@ func (l *limit) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 			return
 		}
 		if l.n <= 0 {
+			if err := l.src.scanned().begin(ctx); err != nil {
+				yield(nil, err)
+			}
 			return
 		}
 		var given int64
@@ -2256,7 +2270,7 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	}
 	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries), unread: q.Unread}
 	b.env.Set = b.boundSet
-	if q.Body != nil {
+	if q.bodies() != nil {
 		return b.buildBodies(ctx, q)
 	}
 	return b.node(ctx, q.Root)
@@ -2270,9 +2284,13 @@ type build struct {
 	// [Query.Unread].
 	level  *level
 	unread []int
-	r      reader
-	args   []*s4qlpb.Value
-	limit  int
+	// item is the number of the item of FROM that is built, from 0, of a level that joins bodies, and held are the bodies
+	// of the statement that it reads in more than one place.
+	item  int
+	held  map[*stmt.Body]*heldBody
+	r     reader
+	args  []*s4qlpb.Value
+	limit int
 	// env of the statement: its time, which every call of strftime of it reads, and the host's
 	// random bytes, which every call of randomblob reads.
 	env expr.Env
@@ -2307,8 +2325,8 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 	switch n := n.(type) {
 	case *Scan:
 		s := &scan{r: b.r}
-		if b.level != nil && b.level.from != nil {
-			s.table, s.body, s.streams = b.level.from, b.level.body, true
+		if from := b.level.reading(b.item); from != nil && from.from != nil {
+			s.table, s.body, s.held, s.streams = from.from, from.body, from.held, true
 		} else {
 			t, err := b.r.table(ctx, n.Table.Value)
 			if err != nil {
@@ -2318,6 +2336,9 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 				return nil, noSuchTable(n.Table.Value)
 			}
 			s.table, s.access = t, access{backward: b.how.backward}
+			if from != nil && b.level.items != nil {
+				from.table = t
+			}
 		}
 		s.name = s.table.GetTable()
 		if n.Alias.Raw != "" {
@@ -2674,6 +2695,10 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if max(len(keys), len(b.order.columns)) > core.MaxSpoolKeys {
 			return nil, &stmt.NotSupportedError{What: "more than 999 sort keys over a CTE or a subquery in FROM", Offset: 0}
 		}
+	} else if s.join != nil && !b.order.grouped && b.level != nil && b.level.unkeyed != nil {
+		if err := b.level.totalJoin(total, l); err != nil && !b.list.numbersRows(s.table, o, total) {
+			return nil, err
+		}
 	} else {
 		var results []ResultColumn
 		if b.list != nil {
@@ -2731,7 +2756,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		keys = nil
 	} else if s.streams {
 		var err error
-		if src, err = b.bodyRows(s, conditions, keys, n); err != nil {
+		if src, err = b.passing(s, conditions, keys, n); err != nil {
 			return nil, err
 		}
 		keys = nil

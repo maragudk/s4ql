@@ -208,7 +208,10 @@ type Query struct {
 
 	// Body is what the scan of the query reads in place of a table, or nil. The query of a body, and a
 	// query with one, has the Select that it is planned from.
-	Body   *Body
+	Body *Body
+	// Items are what a query that joins a body reads for each item of its FROM, in the order of the text: a body, or
+	// nil for a table. It is nil for any other query, and Body is nil for one with it.
+	Items  []*Body
 	Select *stmt.Select
 	// Unread holds the numbers of the parameters of the common table expressions that nothing reads,
 	// and WithError is SQLite's error for the names of those of the statement, or nil.
@@ -592,10 +595,21 @@ func selectOf(s *stmt.Select) *Query {
 	q := queryOf(s)
 	q.Joins = len(s.Joins)
 	q.Subqueries = subqueriesOf(s.Subqueries)
-	if s.Body != nil {
+	switch {
+	case s.JoinsBody():
+		q.Items, q.Select = itemsOf(s), s
+	case s.Body != nil:
 		q.Body, q.Select = bodyOf(s), s
 	}
 	return q
+}
+
+// bodies of the query, in the order of the text: that which its scan reads, or those that it joins.
+func (q *Query) bodies() []*Body {
+	if q.Body != nil {
+		return []*Body{q.Body}
+	}
+	return slices.DeleteFunc(slices.Clone(q.Items), func(b *Body) bool { return b == nil })
 }
 
 // queryOf the select s, without its subqueries. A select without FROM projects one row of no values,

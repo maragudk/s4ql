@@ -1,0 +1,411 @@
+package engine_test
+
+import (
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/engine"
+)
+
+func TestEngine_joinedBody(t *testing.T) {
+	d := distinctDuo(t, 0)
+	each := func(t *testing.T, srcs ...string) {
+		d.t = t
+		for _, src := range srcs {
+			d.draws(strings.LastIndex(src, "order by") > strings.LastIndex(src, ")"), src)
+		}
+	}
+
+	t.Run("should give the rows of SQLite over a body that is merged into the join", func(t *testing.T) {
+		each(t,
+			"with x as (select k, a from p where a = 1) select x.k, c.v from x join c on c.p = x.k",
+			"select p.k, x.v from p left join (select p, v from c where v = 'x' or v is null) as x on x.p = p.k",
+			"with x as (select k, a from p where a = 1 and s = 'x') select x.k, c.v from x left join c on c.p = x.k where v is null or x.k > 1",
+			"select * from p join (select v, p from c) as x on x.p = p.k",
+			"with x as (select k, p from c where v = 'x') select x.k, y.k from x join x as y on y.p = x.p",
+			"select p.k from p join (select p, v = 'x' as big from c) as x on x.p = p.k where x.big = 1",
+			"with x as (select p, lower(v) as l from c) select x.l, max(p.k) from p join x on x.p = p.k group by x.l order by x.l",
+			"with x as (select k, a from p), y as (select k as j, a as b from x where a > 0) select y.*, c.v from c join y on y.j = c.p",
+			"with x(q, w) as (select k, p from c where v = 'x') select q, w, p.k from p join x on w = p.k",
+			"with p as (select k, a from p) select p.k, c.k from p join c on c.p = p.k order by c.k desc, p.k limit 3",
+			"select a.k, b.k from (select k, a from p) as a cross join (select k from c) as b on b.k = a.k",
+		)
+	})
+
+	t.Run("should give the rows of SQLite over a body that is computed once, on either side of a join", func(t *testing.T) {
+		each(t,
+			"with x as (select p, count(*) as n from c group by p) select p.k, p.a, n from p join x on x.p = p.k",
+			"with x as (select p, count(*) as n from c group by p) select x.n, max(x.p) from x join p on p.k = x.p group by x.n having x.n > 1",
+			"select p.k, x.n from p left join (select p, count(*) as n from c group by p) as x on x.p = p.k",
+			"select p.k, x.n from (select p, count(*) as n from c group by p) as x left join p on p.k = x.p and x.n > 1",
+			"select p.k, x.p from p join (select p from c union select k from c) as x on x.p = p.k",
+			"with x as (select k, p from c union all select k, a from p) select p.k, x.p from p left join x on x.k = p.k",
+			"with x as (select distinct p, v from c) select p.k, x.v from p join x on x.p = p.k order by p.k, x.p, x.v limit 3",
+			"select p.k, x.k from p left join (select k, p from c order by k limit 2) as x on x.p = p.k",
+			"with x as (select p, count(*) as n from c group by p), y as (select a, count(*) as m from p group by a) select x.p, x.n, y.m from x join y on y.a = x.p",
+			"with x as (select a, count(*) as n from p group by a) select x.a, c.k, one.n from x join one on one.n = x.a left join c on c.p = x.n order by x.a, one.n, c.k limit 5",
+			"select x.r, p.k from p join (select r, count(*) as n from p group by r) as x on x.r = p.r",
+			"select x.b, p.k from p join (select b, count(*) as n from p group by b) as x on x.b = p.b",
+			"select distinct x.n from p join (select p, count(*) as n from c group by p) as x on x.p = p.k order by x.n",
+			"select row_number() over (order by p.k, x.p), p.k from p join (select p, count(*) as n from c group by p) as x on x.p = p.k",
+			"with x as (select p, count(*) as n from c group by p) select n from x union all select k from p join x on x.p = p.k",
+			"select x.k from p join (select k, p from c order by k desc limit 4) as x on x.p = p.k and x.p = 1",
+			"select x.k from p join (select k, p from c order by k desc limit 4) as x on x.p = p.k and x.p = p.a",
+			"select p.k, x.g from p left join (select k, coalesce(v, '-') as g from c) as x on x.k = p.k",
+			"select p.k, x.g from p left join (select k, 1 as g from c) as x on x.k = p.k",
+			"with y as (select p, coalesce(v, '-') as g from c), x as (select p as q, g from y) select p.k, x.g from p left join x on x.q = p.k",
+		)
+	})
+
+	t.Run("should join the first row of each partition to its parent, which numbers the rows before the join", func(t *testing.T) {
+		each(t,
+			"with x as (select k, p, row_number() over (partition by p order by k desc) as rn from c) select p.k, x.k from p join x on x.p = p.k where x.rn = 1",
+			"with x as (select k, p, row_number() over (partition by p order by k desc) as rn from c) select p.k, x.k from p left join x on x.p = p.k and x.rn = 1 order by p.k",
+			"with x as (select k, p, row_number() over (partition by p order by k desc) as rn from c), y as (select k, p from x where rn = 1) select p.k, y.k from p left join y on y.p = p.k",
+			"with x as (select k, p, count(*) over () as n from c) select p.k, x.k, x.n from p join x on x.p = p.k where p.a = 1",
+			"with x as (select k, a, row_number() over (partition by a order by k) as rn from p) select x.k, c.v from x join c on c.p = x.k where x.rn = 1",
+		)
+	})
+
+	t.Run("should join a body of one row without a condition that finds it", func(t *testing.T) {
+		each(t,
+			"with x as (select count(*) as n from p) select p.k, x.n from p join x on 1 = 1",
+			"with x as (select count(*) as n from p) select p.k, x.n from p left join x on x.n > p.k",
+			"select p.k, x.k from p join (select k, p from c order by k limit 1) as x on x.k < p.k order by p.k, x.k limit 2",
+			"select p.k, x.o from p join (select 1 as o) as x on x.o < p.k",
+		)
+	})
+
+	t.Run("should give the unmatched rows of a left join once, with NULL for each column of the body", func(t *testing.T) {
+		each(t,
+			"select p.k, x.* from p left join (select k, p, v from c where k > 100) as x on x.p = p.k order by p.k",
+			"select p.k, x.* from p left join (select p, count(*) as n from c where k > 100 group by p) as x on x.p = p.k order by p.k",
+			"select p.k, x.k from p left join (select k, p, v from c where v = 'x') as x on x.p = p.k where x.k is null order by p.k",
+			"select p.k from p left join (select k, p, v from c order by k limit 3) as x on x.p = p.k and x.v = 'x' and p.a = 1 order by p.k",
+			"select p.k, y.k, x.n from p left join c as y on y.p = p.k left join (select p, count(*) as n from c group by p) as x on x.p = y.k",
+		)
+	})
+
+	t.Run("should keep the names of the text, and look them up as SQLite does", func(t *testing.T) {
+		each(t,
+			"with x as (select k, a from p), y as (select x.k, c.v from x join c on c.p = x.k) select * from y",
+			"select * from (select k as \"a b\", p from c) as x join p on p.k = x.p where x.\"a b\" > 1",
+			"select count(*) from p join (select v, count(*) as n from c group by v) on v = s",
+			"select k from (select b as q, count(*) as n from p group by b) join one on n = q",
+			"select * from (select K, a + 1, a as \"true\" from p) as x join c on c.p = x.k",
+			"with x as (select k, p from c), y as (select k as p, count(*) as k from x group by k) select x.k, y.* from x join y on y.p = x.k",
+		)
+		for _, src := range []string{
+			"select p.k, nope.k from p join (select k from c) as x on x.k = p.k",
+			"select p.k from p join (select nope from c) as x on x.k = p.k",
+			"select p.k from p join (select k from nope) as x on x.k = p.k join nope2 on nope2.k = 1",
+			"select k from p join (select k from c) as x on x.k = p.k",
+			"select p.k from p join (select k from c where c.p = p.k) as x on x.k = p.k",
+			"select p.k from p join (select k from c) as x on x.j = p.k",
+			"with x as (select k from y), y as (select k from x) select p.k from p join x on x.k = p.k",
+			"with x(a, b) as (select k from c) select p.k from p join x on x.a = p.k",
+		} {
+			got, want := d.i.query(src), d.o.run(t, src)
+			is.True(t, want.err != "", src)
+			is.Equal(t, want.String(), got.String(), src)
+		}
+	})
+}
+
+// joinedLines is a table of values that sort unlike their keys, and a parent that finds them.
+func joinedLines(t *testing.T) *duo {
+	d, _ := joinedEvents(t)
+	return d
+}
+
+// joinedEvents is [joinedLines] with a function that runs a statement and gives the attributes of its event.
+func joinedEvents(t *testing.T) (*duo, func(src string) map[string]string) {
+	t.Helper()
+	h := &events{}
+	d := &duo{t: t, i: newInstance(t, engine.Options{Logger: slog.New(h)}), o: newOracle(t)}
+	for _, src := range []string{
+		"create table g (k int primary key, a int, s text) strict, without rowid",
+		"create table l (k int primary key, g int, n int, s text) strict, without rowid",
+		"create index l_g on l (g, n desc)",
+		"insert into g values (1, 7, 'a'), (2, 8, 'b'), (3, 9, null)",
+		"insert into l values (1, 2, 5, 'x'), (2, 1, 4, 'y'), (3, 2, 9, 'x'), (4, 1, 6, 'z'), (5, 2, 7, null)",
+	} {
+		d.run(src).ok()
+	}
+	return d, func(src string) map[string]string {
+		t.Helper()
+		got := d.i.query(src)
+		is.Equal(t, "", got.err, src+": "+got.message)
+		event, _ := h.last(t)
+		return event
+	}
+}
+
+func TestEngine_joinedBodyOrder(t *testing.T) {
+	orders := func(d *duo, src string) []string {
+		var all []string
+		for _, draw := range joinDraws {
+			d.i.e.SetSeed(draw.seed)
+			got := d.i.query(src)
+			is.Equal(d.t, "", got.err, src+": "+got.message)
+			all = append(all, strings.Join(got.rows, " "))
+		}
+		slices.Sort(all)
+		return slices.Compact(all)
+	}
+
+	t.Run("should keep the order of a body for each row of the table before it, which has a draw of its own", func(t *testing.T) {
+		d := joinedLines(t)
+		got := orders(d, "with x as (select k, g, n from l order by n desc, k limit 5) select g.k, x.n from g join x on x.g = g.k")
+		is.EqualSlice(t, []string{"1,6 1,4 2,9 2,7 2,5", "2,9 2,7 2,5 1,6 1,4"}, got)
+	})
+
+	t.Run("should keep the order of a body that the join reads first", func(t *testing.T) {
+		d := joinedLines(t)
+		got := orders(d, "with x as (select k, g, n from l order by n desc, k limit 5) select x.n, g.k from x join g on g.k = x.g")
+		is.EqualSlice(t, []string{"9,2 7,2 6,1 5,2 4,1"}, got)
+	})
+
+	t.Run("should keep the order of the loops for pairs that tie in the ORDER BY", func(t *testing.T) {
+		d := joinedLines(t)
+		got := orders(d, "with x as (select k, g, n from l order by n desc, k limit 5) select g.k, x.n, g.k > 5 as late from g join x on x.g = g.k order by late")
+		is.EqualSlice(t, []string{"1,6,0 1,4,0 2,9,0 2,7,0 2,5,0", "2,9,0 2,7,0 2,5,0 1,6,0 1,4,0"}, got)
+	})
+
+	t.Run("should limit the rows of the body before the join, and those of the join after it", func(t *testing.T) {
+		d := joinedLines(t)
+		d.draws(true, "with x as (select k, g from l order by k limit 2) select g.k, x.k from g join x on x.g = g.k order by g.k, x.k")
+		d.draws(true, "with x as (select k, g from l order by k limit 3) select g.k, x.k from g join x on x.g = g.k order by g.k desc, x.k desc limit 2")
+		d.draws(true, "with x as (select k, g from l where k > 1) select g.k, x.k from g join x on x.g = g.k order by g.k desc, x.k desc limit 2")
+	})
+}
+
+func TestEngine_joinedBodyErrors(t *testing.T) {
+	// fails runs src, which the engine must refuse to go on with after the rows given, with the error at the first at.
+	fails := func(d *duo, src, what, at string, rows ...string) {
+		d.t.Helper()
+		got := d.i.query(src)
+		is.Equal(d.t, fmt.Sprintf("s4ql: %v (at offset %v)", what, strings.Index(src, at)), got.message, src)
+		is.EqualSlice(d.t, rows, got.before, src)
+	}
+	const big = "9223372036854775807"
+
+	t.Run("should give the error of a body that is held before the first row, whatever the table before it holds", func(t *testing.T) {
+		d := joinedLines(t)
+		fails(d, "with x as (select k, g, n + "+big+" as m from l order by k limit 5) select g.k, x.m from g join x on x.g = g.k", "integer overflow in +", "n + ")
+		fails(d, "with x as (select g, max(n + "+big+") as m from l group by g) select g.k from g join x on x.g = g.k where g.k > 100", "integer overflow in +", "n + ")
+		fails(d, "with x as (select g, max(n / (n - n)) as m from l group by g) select g.k from g left join x on x.g = g.k and 1 = 0", "division by zero in /", "n / ")
+	})
+
+	t.Run("should give the error of a body that the join reads first after the rows before it", func(t *testing.T) {
+		d := joinedLines(t)
+		fails(d, "with x as (select k, g, 6 / (n - 6) as m from l order by k limit 5) select x.k, g.k from x join g on g.k = x.g", "division by zero in /", "6 / ", "1,2", "2,1", "3,2")
+		fails(d, "with x as (select k, g, 6 / (n - 6) as m from l order by k limit 5) select x.k, g.k from x join g on g.k = x.g order by x.k desc", "division by zero in /", "6 / ")
+	})
+
+	t.Run("should compute a body only for a join that reads rows, but one that several places read always, as SQLite does", func(t *testing.T) {
+		d := joinedLines(t)
+		const x = "with x as (select g, sum(" + big + ") as m from l group by g) "
+		for _, src := range []string{
+			x + "select g.k from g join x on x.g = g.k where 1 = 0",
+			x + "select g.k from g join x on x.g = g.k and 'a' = 'b'",
+			x + "select g.k from g left join x on x.g = g.k order by g.k, x.g limit 0",
+			x + "select x.m from x join g on g.k = x.g where 2 < 1",
+		} {
+			is.Equal(t, "", d.o.run(t, src).err, src)
+			d.draws(false, src)
+		}
+		for _, src := range []string{
+			x + "select y.m from x join x as y on x.g = y.g where 1 = 0",
+			x + "select y.m from x join x as y on x.g = y.g order by x.g, y.g limit 0",
+			"with x as (select sum(" + big + ") as m from l) select g.k, x.m from g left join x on x.m = g.k and 2 < 1",
+			x + "select x.m from x where 2 < 1 union all select y.m from g join x as y on y.g = g.k where 1 = 0",
+		} {
+			is.Equal(t, "1/1: integer overflow", d.o.run(t, src).err, src)
+			d.draws(false, src)
+		}
+	})
+
+	t.Run("should compute a value of a merged body only where the join names it, after the conditions of the body", func(t *testing.T) {
+		d := joinedLines(t)
+		d.draws(false, "with x as (select k, g, n + "+big+" as m from l) select g.k, x.k from g join x on x.g = g.k")
+		fails(d, "with x as (select k, g, 6 / (n - 6) as m from l where n > 5) select g.k, x.m from g join x on x.g = g.k where g.k = 1", "division by zero in /", "6 / ")
+		d.draws(false, "with x as (select k, g, 6 / (n - 6) as m from l where n <> 6) select g.k, x.m from g join x on x.g = g.k")
+	})
+}
+
+func TestEngine_joinedBodyOnce(t *testing.T) {
+	const twice = "with x as (select g, count(*) as c, max(n) as m from l group by g) select x.g, x.c, y.m, z.c from x join x as y on y.g = x.g left join x as z on z.g = y.c"
+
+	t.Run("should read the table of a common table expression that a statement reads in several places once", func(t *testing.T) {
+		d, record := joinedEvents(t)
+		d.i.e.SetSortBuffer(sortBuffers[0])
+		d.draws(false, twice)
+		event := record(twice)
+		is.Equal(t, "materialized", event["statement.bodies"])
+		is.Equal(t, "2", event["statement.bodies.held_rows"])
+		is.Equal(t, "false", event["statement.bodies.spilled"])
+	})
+
+	t.Run("should not merge a common table expression that several places read and that computes", func(t *testing.T) {
+		d, record := joinedEvents(t)
+		for src, want := range map[string]string{
+			"with x as (select k, g from l where n > 4) select x.k, y.k from x join x as y on y.g = x.g":                                                      "merged,merged",
+			"with x as (select k, g from l where n + 1 > 5) select x.k, y.k from x join x as y on y.g = x.g":                                                  "materialized",
+			"with x as (select k, g, n + 1 as m from l) select x.k, y.m from x join x as y on y.g = x.g":                                                      "materialized",
+			"with x as (select k, g, n + 1 as m from l) select g.k, x.m from g join x on x.g = g.k":                                                           "merged",
+			"with x as (select k, g, n + 1 as m from l) select g.k, x.m from g left join x on x.g = g.k":                                                      "materialized",
+			"with x as (select k, g, n + 1 as m from l) select x.m, g.k from x join g on g.k = x.m":                                                           "streamed",
+			"with x as (select g, count(*) as m from l group by g) select x.m, y.m from x join (select g, count(*) as m from l group by g) as y on y.g = x.g": "streamed,materialized",
+		} {
+			d.draws(false, src)
+			is.Equal(t, want, record(src)["statement.bodies"], src)
+		}
+	})
+}
+
+func TestEngine_joinedBodyAccess(t *testing.T) {
+	t.Run("should find the rows of the table of a merged body by a key and those of a held one by its rows", func(t *testing.T) {
+		_, record := joinedEvents(t)
+		event := record("with x as (select k, g, n from l where n > 4) select g.k, x.n from g join x on x.g = g.k")
+		is.Equal(t, "index", event["statement.join.access"])
+		is.Equal(t, "l_g", event["statement.join.index"])
+		event = record("with x as (select g, count(*) as c from l group by g) select g.k, x.c from g join x on x.g = g.k join l on l.k = x.c")
+		is.Equal(t, "materialized,primary_key", event["statement.join.access"])
+		is.Equal(t, "2", event["statement.bodies.held_rows"])
+	})
+
+	t.Run("should say nothing of held rows for a join without them", func(t *testing.T) {
+		_, record := joinedEvents(t)
+		event := record("with x as (select g, count(*) as c from l group by g) select x.c, g.k from x join g on g.k = x.g")
+		is.Equal(t, "streamed", event["statement.bodies"])
+		_, held := event["statement.bodies.held_rows"]
+		_, spilled := event["statement.bodies.spilled"]
+		is.True(t, !held && !spilled)
+	})
+}
+
+func TestEngine_joinedBodySpool(t *testing.T) {
+	const src = "with x as (select k, g, n from l order by n desc, k limit 200) select g.k, x.n from g join x on x.g = g.k order by g.k, x.n desc, x.k limit 7"
+	var values []string
+	for k := range 200 {
+		values = append(values, fmt.Sprintf("(%v, %v, %v, 'n')", k+10, k%3+1, k*7919%101))
+	}
+
+	t.Run("should give the same rows of a body with all of them in a file, and say so", func(t *testing.T) {
+		d, record := joinedEvents(t)
+		d.run("insert into l values " + strings.Join(values, ", ")).ok()
+		for _, buffer := range sortBuffers {
+			d.i.e.SetSortBuffer(buffer)
+			event := record(src)
+			is.Equal(t, fmt.Sprint(buffer == 0), event["statement.bodies.spilled"])
+			is.Equal(t, "200", event["statement.bodies.held_rows"])
+			d.draws(true, src)
+			d.draws(false, "with x as (select g, max(n) as m, count(*) as c from l group by g) select g.k, x.m, y.c from g left join x on x.g = g.k left join x as y on y.m = x.m")
+		}
+	})
+
+	t.Run("should give the error of the limit before the first row where the rows of a body pass it", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		i.close()
+		i.spoolLimit = 3000
+		i.open(true, engine.Options{})
+		for _, src := range []string{"create table g (k int primary key) strict, without rowid", "create table l (k int primary key, g int, n int, s text) strict, without rowid",
+			"insert into g values (1), (2), (3)", "insert into l values " + strings.Join(values, ", ")} {
+			is.Equal(t, "", i.exec(src).err)
+		}
+		_, err := givenRows(t, i, "with x as (select k, g, n from l order by k limit 10) select g.k, x.n from g join x on x.g = g.k")
+		is.NotError(t, err)
+		rows, err := givenRows(t, i, "with x as (select k, g, n from l order by k limit 200) select g.k, x.n from g join x on x.g = g.k")
+		is.Error(t, core.ErrSpoolLimit, err)
+		is.Equal(t, 0, len(rows))
+	})
+}
+
+func TestEngine_joinedBodyTransaction(t *testing.T) {
+	t.Run("should read a body and the tables beside it from one state, with the writes of the transaction", func(t *testing.T) {
+		d := joinedLines(t)
+		const src = "with x as (select g, count(*) as c from l group by g) select g.k, x.c, y.c from g left join x on x.g = g.k left join x as y on y.g = g.k order by g.k"
+		is.NotError(t, d.i.c.Begin(t.Context()))
+		d.o.run(t, "begin")
+		d.run("insert into l values (6, 3, 1, 'n'), (7, 3, 2, 'n')").ok()
+		d.run("delete from l where k = 2").ok()
+		d.draws(true, src)
+		is.NotError(t, d.i.c.Rollback(t.Context()))
+		d.o.run(t, "rollback")
+		d.draws(true, src)
+	})
+}
+
+func TestEngine_joinedBodyRefusals(t *testing.T) {
+	const (
+		held  = "; a CTE or a subquery in FROM of more than one row needs an equality of one of its columns with a column of the outer table or a constant"
+		ties  = "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY; add "
+		limit = "LIMIT on a join without ORDER BY on both primary keys; include "
+	)
+	whole := func(rows []string) []string { return rows }
+	first := func(rows []string) []string {
+		var cut []string
+		for _, r := range rows {
+			cut = append(cut, r[:strings.LastIndexByte(r, ',')])
+		}
+		return cut
+	}
+	for _, tc := range []struct {
+		src, what, at string
+		// after is how many bytes after the last at the offset is.
+		after int
+		// rewrite follows the message, and its rows, after apply, are those of SQLite for src. It is "" where the message
+		// names no way to the same rows.
+		rewrite string
+		apply   func([]string) []string
+	}{
+		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g join x on x.c > g.k", what: "join without a lookup on x" + held, at: "x on",
+			// An equality with a constant that every row of the body meets.
+			rewrite: "with x as (select g, count(*) as c, 1 as one from l group by g) select g.k, x.c from g join x on x.one = 1 and x.c > g.k", apply: whole},
+		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g left join x on x.c > g.k",
+			what: "left join without a lookup on x; a CTE or a subquery in FROM of more than one row needs an equality in ON of one of its columns with a column of the left table or a constant", at: "x on",
+			rewrite: "with x as (select g, count(*) as c, 1 as one from l group by g) select g.k, x.c from g left join x on x.one = 1 and x.c > g.k", apply: whole},
+		{src: "select g.k, c from g join (select g, count(*) as c from l group by g) on c > k", what: "join without a lookup on x" + held + ", with x as the alias of the subquery", at: "select g, count",
+			rewrite: "select g.k, c from g join (select g, count(*) as c, 1 as one from l group by g) as x on x.one = 1 and c > k", apply: whole},
+		{src: "with x as (select g, max(k) as m from l group by g) select l.s, g.k from x join l on l.k = x.m join g on g.s = l.s", what: "join without a lookup on g; create an index on g(s)", at: "g on"},
+		{src: "with x as (select g, n from l) select g.k, x.n from g join x on x.g = g.k order by x.n, g.k limit 2", what: ties + "k to the list of x, under a name of its own, and order by it too", at: "limit", after: 6,
+			rewrite: "with x as (select g, n, k as k2 from l) select g.k, x.n, x.k2 from g join x on x.g = g.k order by x.n, g.k, x.k2 limit 2", apply: first},
+		{src: "with x as (select g, count(*) as c from l group by g) select x.c, g.k from g join x on x.g = g.k order by g.k limit 1", what: limit + "g.k, x.g", at: "limit", after: 6,
+			rewrite: "with x as (select g, count(*) as c from l group by g) select x.c, g.k from g join x on x.g = g.k order by g.k, x.g limit 1", apply: whole},
+		{src: "with x as (select g, n from l) select g.k, x.n, row_number() over (order by x.n) from g join x on x.g = g.k",
+			what: "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; add k to the list of x, under a name of its own, and order its window by it and g.k too", at: "row_number",
+			rewrite: "with x as (select g, n, k as k2 from l) select g.k, x.n, row_number() over (order by x.n, x.k2, g.k) from g join x on x.g = g.k", apply: whole},
+		{src: "with x as (select max(k) as m from l) select g.k, x.m from x join g", what: "join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1", at: "join g", after: 6,
+			rewrite: "with x as (select max(k) as m from l) select g.k, x.m from g join x on 1 = 1", apply: whole},
+		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from x right join g on g.k = x.g", what: "RIGHT join; swap the tables and write LEFT JOIN", at: "right",
+			rewrite: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g left join x on g.k = x.g", apply: whole},
+	} {
+		t.Run(tc.src, func(t *testing.T) {
+			d := joinedLines(t)
+			got, at := d.i.query(tc.src), strings.LastIndex(tc.src, tc.at)+tc.after
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", tc.what, at), got.message)
+			if tc.rewrite == "" {
+				return
+			}
+			follow := d.run(tc.rewrite)
+			follow.ok()
+			rows, want := tc.apply(follow.got.rows), d.o.run(t, tc.src).rows
+			slices.Sort(rows)
+			slices.Sort(want)
+			is.EqualSlice(t, want, rows)
+		})
+	}
+
+	t.Run("should follow the advice to create an index for a table after a body", func(t *testing.T) {
+		d := joinedLines(t)
+		d.run("create index g_s on g (s)").ok()
+		d.draws(false, "with x as (select g, max(k) as m from l group by g) select l.s, g.k from x join l on l.k = x.m join g on g.s = l.s")
+	})
+}

@@ -14,14 +14,125 @@ import "slices"
 // select, whose joins then have an empty On. The names of the result columns are lost. The last hidden result columns are not of s: they only
 // sort the rows.
 func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int) {
-	m := &merge{body: body, columns: map[string]int{}, groups: map[string]int{}, places: make([]int, len(s.GroupBy))}
+	return s.merge(body, names, "", 0)
+}
+
+// MergeItem is [Select.Merge] for a select that joins its body, the item of the number of its FROM, from 0, to
+// others. Every name in s has the name of its item as its Qualifier, which no two items share, and body reads one table and
+// no body. The merged select reads that table under the name of the item. Its conditions come before those of the
+// WHERE of s, or, for the right table of a left join, before those of its ON.
+func (s *Select) MergeItem(item int, body *Select, names []string) (merged *Select, hidden int) {
+	as := s.itemName(item)
+	return s.merge(body.Renamed(func(n Name) Name {
+		n.Qualifier = as.Value
+		return n
+	}), names, as.Value, item)
+}
+
+// itemName is the name by which the select knows the item of the number of its FROM, from 0: its alias, or the
+// name of its table.
+func (s *Select) itemName(item int) Name {
+	table, alias := s.Table, s.Alias
+	if item > 0 {
+		table, alias = s.Joins[item-1].Table, s.Joins[item-1].Alias
+	}
+	if alias != (Name{}) {
+		return alias
+	}
+	return table
+}
+
+// Renamed is the select with f of each name of a column in place of the name. The names in its subqueries are
+// those of their own tables, and stay.
+func (s *Select) Renamed(f func(Name) Name) *Select {
+	name := func(n Name) Name {
+		if n == (Name{}) {
+			return n
+		}
+		return f(n)
+	}
+	var expression func(e Expression) Expression
+	expression = func(e Expression) Expression {
+		if e.Kind == ExprColumn {
+			e.Column = name(e.Column)
+		}
+		e.Operands = slices.Clone(e.Operands)
+		for i, o := range e.Operands {
+			e.Operands[i] = expression(o)
+		}
+		return e
+	}
+	var conditions func(cs []Condition) []Condition
+	conditions = func(cs []Condition) []Condition {
+		cs = slices.Clone(cs)
+		for i := range cs {
+			c := &cs[i]
+			c.Column, c.Expression = name(c.Column), expression(c.Expression)
+			c.Tested.Expression, c.Value.Expression = expression(c.Tested.Expression), expression(c.Value.Expression)
+			c.List = slices.Clone(c.List)
+			for j := range c.List {
+				c.List[j].Expression = expression(c.List[j].Expression)
+			}
+			c.Sides = slices.Clone(c.Sides)
+			for j, side := range c.Sides {
+				c.Sides[j] = conditions(side)
+			}
+		}
+		return cs
+	}
+	out := *s
+	out.Columns = slices.Clone(s.Columns)
+	for i, n := range out.Columns {
+		out.Columns[i] = name(n)
+	}
+	out.Results = slices.Clone(s.Results)
+	for i := range out.Results {
+		r := &out.Results[i]
+		r.Column, r.Value.Expression = name(r.Column), expression(r.Value.Expression)
+	}
+	out.Joins = slices.Clone(s.Joins)
+	for i := range out.Joins {
+		out.Joins[i].On = conditions(out.Joins[i].On)
+	}
+	out.Where = conditions(s.Where)
+	out.GroupBy, out.Having = slices.Clone(s.GroupBy), slices.Clone(s.Having)
+	for i, e := range out.GroupBy {
+		out.GroupBy[i] = expression(e)
+	}
+	for i, e := range out.Having {
+		out.Having[i] = expression(e)
+	}
+	out.OrderBy = slices.Clone(s.OrderBy)
+	for i := range out.OrderBy {
+		c := &out.OrderBy[i]
+		c.Expression = expression(c.Expression)
+		if c.Result == 0 && c.Position == 0 {
+			c.Name = name(c.Name)
+		}
+	}
+	out.GroupExtremum = expression(s.GroupExtremum)
+	return &out
+}
+
+// merge is [Select.Merge], or, for the name as of an item of the number, [Select.MergeItem].
+func (s *Select) merge(body *Select, names []string, as string, item int) (merged *Select, hidden int) {
+	m := &merge{body: body, item: asciiLower(as), columns: map[string]int{}, groups: map[string]int{}, places: make([]int, len(s.GroupBy))}
 	for i, name := range names {
 		if _, ok := m.columns[asciiLower(name)]; !ok {
 			m.columns[asciiLower(name)] = i
 		}
 	}
 	out := *s
-	out.Table, out.Alias, out.Body, out.Qualified = body.Table, body.Alias, body.Body, body.Qualified
+	switch {
+	case as == "":
+		out.Table, out.Alias, out.Body, out.Qualified = body.Table, body.Alias, body.Body, body.Qualified
+	case item == 0:
+		out.Table, out.Alias, out.Body = body.Table, s.itemName(0), nil
+	default:
+		out.Joins = slices.Clone(s.Joins)
+		j := &out.Joins[item-1]
+		j.Table, j.Alias, j.Body = body.Table, s.itemName(item), nil
+	}
 	out.GroupBy, out.GroupOffsets, out.GroupResults = nil, nil, nil
 	for i, e := range s.GroupBy {
 		key := m.expression(e, true)
@@ -37,21 +148,23 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 		}
 		m.places[i] = at + 1
 		if e.Kind == ExprColumn {
-			m.groups[asciiLower(e.Column.Value)] = at + 1
+			m.groups[m.key(e.Column)] = at + 1
 		}
 	}
 
 	out.Results = nil
 	for _, r := range s.Results {
 		c := ResultColumn{Value: r.Value}
+		from, ok := m.from(r.Column)
 		switch {
+		case r.Column != (Name{}) && !ok:
+			c.Column = r.Column
 		case r.Column != (Name{}):
-			from := body.Results[m.columns[asciiLower(r.Column.Value)]]
 			c.Column, c.Value = from.Column, from.Value
 			if e := &c.Value.Expression; e.Kind == ExprExists {
 				e.Subquery = m.subquery(body, e.Subquery)
 			} else if e.Present() {
-				e.Group = m.groups[asciiLower(r.Column.Value)]
+				e.Group = m.groups[m.key(r.Column)]
 			}
 		case r.Value.Expression.Kind == ExprExists:
 			c.Value.Expression.Subquery = m.subquery(s, r.Value.Expression.Subquery)
@@ -61,22 +174,10 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 		out.Results = append(out.Results, c)
 	}
 
-	conditions := m.numbered(body, slices.Concat(body.Where, body.On()))
-	out.Where = conditions[:len(body.Where):len(body.Where)]
-	out.Joins = slices.Clone(body.Joins)
-	conditions = conditions[len(body.Where):]
-	for i, j := range body.Joins {
-		on := conditions[:len(j.On):len(j.On)]
-		if conditions = conditions[len(j.On):]; j.Left {
-			out.Joins[i].On = on
-			continue
-		}
-		// The conditions of an inner join filter as those of a WHERE do.
-		out.Joins[i].On = nil
-		out.Where = append(out.Where, on...)
-	}
-	for _, c := range m.numbered(s, s.Where) {
-		out.Where = append(out.Where, m.condition(c))
+	if as == "" {
+		m.conditions(s, &out)
+	} else {
+		m.joined(s, &out, item)
 	}
 
 	out.Having = nil
@@ -90,8 +191,7 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 		if c.Group > 0 {
 			c.Group = m.places[c.Group-1]
 		}
-		if c.Result == 0 && !c.Expression.Present() {
-			from := body.Results[m.columns[asciiLower(c.Name.Value)]]
+		if from, ok := m.from(c.Name); ok && c.Result == 0 && !c.Expression.Present() {
 			if c.Name = from.Column; c.Name == (Name{}) {
 				e := from.Value.Expression
 				e.Group = c.Group
@@ -117,6 +217,48 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 	out.GroupExtremum = m.extremum(s, &out)
 	out.Subqueries = m.subqueries
 	return &out, hidden
+}
+
+// conditions of the merged select out, of s and of the body in place of its table.
+func (m *merge) conditions(s, out *Select) {
+	body := m.body
+	conditions := m.numbered(body, slices.Concat(body.Where, body.On()))
+	out.Where = conditions[:len(body.Where):len(body.Where)]
+	out.Joins = slices.Clone(body.Joins)
+	conditions = conditions[len(body.Where):]
+	for i, j := range body.Joins {
+		on := conditions[:len(j.On):len(j.On)]
+		if conditions = conditions[len(j.On):]; j.Left {
+			out.Joins[i].On = on
+			continue
+		}
+		// The conditions of an inner join filter as those of a WHERE do.
+		out.Joins[i].On = nil
+		out.Where = append(out.Where, on...)
+	}
+	for _, c := range m.numbered(s, s.Where) {
+		out.Where = append(out.Where, m.condition(c))
+	}
+}
+
+// joined is [merge.conditions] for the body that is the item of the number of the FROM of s.
+func (m *merge) joined(s, out *Select, item int) {
+	before := m.numbered(m.body, m.body.Where)
+	on := s.On()
+	conditions := m.numbered(s, slices.Concat(on, s.Where))
+	for i, c := range conditions {
+		conditions[i] = m.condition(c)
+	}
+	out.Joins, out.Where = slices.Clone(out.Joins), conditions[len(on):]
+	for i, j := range s.Joins {
+		out.Joins[i].On = conditions[:len(j.On):len(j.On)]
+		conditions = conditions[len(j.On):]
+	}
+	if item > 0 && s.Joins[item-1].Left {
+		out.Joins[item-1].On = slices.Concat(before, out.Joins[item-1].On)
+		return
+	}
+	out.Where = slices.Concat(before, out.Where)
 }
 
 // sortKey is the value that the term c of the ORDER BY of s orders by.
@@ -151,6 +293,9 @@ func resultWith(results []ResultColumn, e Expression) int {
 // merge of a select and its body, as [Select.Merge] says.
 type merge struct {
 	body *Select
+	// item is the name, in lower case, of the item of the FROM of the select that the body is, or "" for a body
+	// alone, whose columns every name of the select is one of.
+	item string
 	// columns are the indexes of the result columns of body, by their names in lower case, without the
 	// name of the body, which the select can write before them.
 	columns map[string]int
@@ -160,6 +305,22 @@ type merge struct {
 	places []int
 	// subqueries of the merged select, each numbered where a value or a condition names it.
 	subqueries []Select
+}
+
+// from gives the result column of the body that the name n of the select is, or false for a column of another item.
+func (m *merge) from(n Name) (ResultColumn, bool) {
+	if n == (Name{}) || m.item != "" && asciiLower(n.Qualifier) != m.item {
+		return ResultColumn{}, false
+	}
+	return m.body.Results[m.columns[asciiLower(n.Value)]], true
+}
+
+// key of the name n of the select in [merge.groups].
+func (m *merge) key(n Name) string {
+	if m.item == "" {
+		return asciiLower(n.Value)
+	}
+	return n.Fold()
 }
 
 // subquery of the number k of the select s: its number in the merged select, which has one of its own
@@ -186,14 +347,17 @@ func (m *merge) sets(s *Select, e Expression) Expression {
 // it is a grouping term or inside an aggregate, where nothing refers to a grouping term.
 func (m *merge) expression(e Expression, key bool) Expression {
 	if e.Kind == ExprColumn {
-		from := m.body.Results[m.columns[asciiLower(e.Column.Value)]]
+		from, ok := m.from(e.Column)
+		if !ok {
+			return e
+		}
 		if from.Column != (Name{}) {
 			e.Column = from.Column
 			return e
 		}
 		v := from.Value.Expression
 		if !key {
-			v.Group = m.groups[asciiLower(e.Column.Value)]
+			v.Group = m.groups[m.key(e.Column)]
 		}
 		return v
 	}

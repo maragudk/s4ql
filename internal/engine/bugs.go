@@ -1326,9 +1326,6 @@ type bodyBugs struct {
 	bodyUncharged bool
 	// bodyStarts starts a streamed body before anything asks for its first row.
 	bodyStarts bool
-	// adviceComputes makes the refusal of a body beside another table name a rewrite as one statement for a
-	// body that computes a value of its list too, as [stmt.PlantBodyAdvice] says.
-	adviceComputes bool
 	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
 	bodyTiesTaken bool
 	// bodyWindowMerged tests the conditions around a body with a window function on its columns before the
@@ -1513,7 +1510,7 @@ func (l *level) replanned(s *stmt.Select) *level {
 // bodyWindowMerged, bodyNumberOnce, and bodyTotalLimited.
 func plantBodies(root *level, bugs bugs) {
 	for _, l := range root.each() {
-		if len(l.in) != 1 {
+		if len(l.in) != 1 || l.items != nil {
 			continue
 		}
 		in := l.in[0]
@@ -1597,7 +1594,7 @@ func (b build) unshadow(ctx context.Context, l *level) error {
 	if !b.how.bugs.bodyShadowIgnored {
 		return nil
 	}
-	if l.in != nil && l.query.Body.Name.Raw != "" {
+	if l.in != nil && l.items == nil && l.query.Body.Name.Raw != "" {
 		if t, err := b.r.table(ctx, l.query.Body.Name.Value); err != nil {
 			return err
 		} else if t != nil {
@@ -2224,7 +2221,7 @@ func (j *nestedLoop) holds(f *filter, row []*s4qlpb.Value) (bool, error) {
 
 // nullsBefore reports whether the outer row of the loop has the row of NULLs of the join before it.
 func (j *nestedLoop) nullsBefore(outer []*s4qlpb.Value) bool {
-	return j.before != nil && outer[j.before.width()+primaryKey(j.before.inner.table)[0]].HasNull()
+	return j.before != nil && len(primaryKey(j.before.inner.table)) > 0 && outer[j.before.width()+primaryKey(j.before.inner.table)[0]].HasNull()
 }
 
 // shifted gives the position of the outer column that supplies a lookup of the loop j. With the planted

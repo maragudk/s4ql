@@ -710,7 +710,6 @@ func TestEngine_windowAdvice(t *testing.T) {
 		aggregate   = "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY"
 		filter      = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
 		inFrom      = "in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and "
-		besides     = "CTE or subquery in FROM beside another table; no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON is k = v, or k = v and further conditions joined to it by AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
 		apart       = "put the SELECT, without DISTINCT, ORDER BY, and LIMIT, " + inFrom
 		around      = ", with those clauses, in a SELECT around it, whose ORDER BY ends with that key if it has a LIMIT"
 		sorted      = "put the SELECT, without ORDER BY and LIMIT, " + inFrom + "in a SELECT around it select the expression with an alias, order by the alias and then by that key, and write any LIMIT"
@@ -992,17 +991,6 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select max(k), 1 + 1 from p"},
 		{refused: "select k, row_number() over (order by n, k) * 10 from p order by n, k limit 4", what: operand, at: "row",
 			rewrite: "select k, rn * 10 from (select k, n, row_number() over (order by n, k) as rn from p) order by n, k limit 4"},
-		{refused: "select r.k, r.total from (select k, count(*) over () as total from p) as r join c on c.p = r.k order by r.k, c.k",
-			what: besides, at: "(select",
-			rewrite: "select p.k from p join c on c.p = p.k order by p.k, c.k", apply: func(rows []string) []string {
-				total := follow("select count(*) over () from p order by k limit 1").rows[0]
-				return each(func(_ int, row []string) []string { return append(row, total) })(rows)
-			}},
-		{refused: "with ranked as (select k, g, row_number() over (partition by g order by n desc, k) as rn from p), latest as (select k, g from ranked where rn = 1) select latest.k, c.v from latest join c on c.p = latest.k order by c.k",
-			what: besides, at: "latest join",
-			rewrite: "with ranked as (select k, g, row_number() over (partition by g order by n desc, k) as rn from p) select k from ranked where rn = 1", apply: func(rows []string) []string {
-				return follow("select p, v from c where p in (" + strings.Join(rows, ", ") + ") order by k").rows
-			}},
 		{refused: "select distinct row_number() over (partition by g order by k) * 2 as x from p order by x limit 2", what: "window function in an expression; " + apart + "compute the expression, with those clauses, in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT", at: "row",
 			rewrite: "select distinct rn * 2 as x from (select k, row_number() over (partition by g order by k) as rn from p) order by x limit 2"},
 		{refused: "select distinct g from p order by 0 - row_number() over (order by k)", what: byNumber, at: "0 - row",

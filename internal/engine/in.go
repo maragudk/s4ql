@@ -720,6 +720,11 @@ func (s *valueSet) find(x scalar) (found, null, empty bool, err error) {
 	return found, null, empty, err
 }
 
+// closer is what a statement holds open until it ends.
+type closer interface {
+	close(ctx context.Context) error
+}
+
 // close the values, which nothing looks up after that.
 func (s *valueSet) close(ctx context.Context) error {
 	return s.held.Close(ctx)

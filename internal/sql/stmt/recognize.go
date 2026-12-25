@@ -44,7 +44,9 @@ type recognizer struct {
 	// bodies of the common table expressions that the statement reads, and withError, as
 	// [recognizer.resolveBodies] finds them, unreadParameters of those that it does not read, and the
 	// scope of the select that the recognizer reads.
-	bodies           map[*ast.CTE]*Body
+	bodies map[*ast.CTE]*Body
+	// joinsBody is whether a select of the statement joins a body.
+	joinsBody        bool
 	withError        *sqlerr.Error
 	unreadParameters []int
 	scope            *scope
@@ -1596,6 +1598,9 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 		}
 		return s
 	}
+	for _, b := range r.bodies {
+		b.Shared, b.reads = r.joinsBody && len(b.reads) > 1, nil
+	}
 	if s.bodiesDeep() > 100 {
 		// SQLite fails for about 1,000 of them.
 		panic(stop{&NotSupportedError{What: "more than 100 CTEs and subqueries in FROM, each read by the next", Offset: r.tokens[0].Offset}})
@@ -1704,6 +1709,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	var onDepths []int
 	s.Joins, onDepths = r.joins(core)
+	r.joinsBody = r.joinsBody || s.JoinsBody()
 	r.whereHeight = 0
 	if len(onDepths) > 0 {
 		r.whereHeight = onDepths[0]

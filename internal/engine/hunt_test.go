@@ -428,8 +428,7 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "delete from u where id in (select max(id) from u group by team) and id not in (select boss from u where boss is not null) returning id"},
 		)},
 		{name: "a value that is not NULL without its row, of a body after a left join", steps: hunted(
-			huntStep{src: "with x as (select id, coalesce(title, '-') as title from p) select u.id, x.title from u left join x on x.id = u.id",
-				refused: "CTE or subquery in FROM beside another table; no rewrite as one statement is known"},
+			huntStep{src: "with x as (select id, coalesce(title, '-') as title from p) select u.id, x.title from u left join x on x.id = u.id"},
 		)},
 		{name: "columns added between the statements of a transaction, read by rows older and newer than each, and rolled back", steps: hunted(
 			huntStep{src: "begin"},

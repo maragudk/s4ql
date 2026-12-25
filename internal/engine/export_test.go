@@ -731,7 +731,6 @@ var plantable = map[string]func(b *bugs){
 	"bodyTurned":               func(b *bugs) { b.bodyTurned = true },
 	"bodyUncharged":            func(b *bugs) { b.bodyUncharged = true },
 	"bodyStarts":               func(b *bugs) { b.bodyStarts = true },
-	"adviceComputes":           func(b *bugs) { b.adviceComputes = true },
 	"bodyTiesTaken":            func(b *bugs) { b.bodyTiesTaken = true },
 	"unionKeeps":               func(b *bugs) { b.unionKeeps = true },
 	"unionWithinArms":          func(b *bugs) { b.unionWithinArms = true },

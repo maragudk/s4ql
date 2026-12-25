@@ -52,8 +52,7 @@ var ErrNotSupported = errors.New("s4ql: not supported")
 // It carries no result code of SQLite.
 type NotSupportedError struct {
 	// What is not supported: a short description from the vocabulary in the README, such as
-	// "WHERE clause". For a CTE or a subquery in FROM beside another table, it can go on with the text of a
-	// statement to write instead, on lines of its own and with the literals of the refused one.
+	// "WHERE clause".
 	What string
 
 	// Offset in bytes from the start of the text: of the first token that is not part of a supported
@@ -1392,7 +1391,7 @@ type Select struct {
 	Table Name
 	// Body that the select reads in place of a table, or nil. Table is then the name of the common
 	// table expression, or the zero Name for a subquery in FROM, and Alias the name after either. A
-	// select with a body has no Join, and is no subquery of a condition or of EXISTS.
+	// select with a body is no subquery of a condition or of EXISTS.
 	Body *Body
 	// Compound reports whether the select stands for a compound, UNION or UNION ALL, whose selects are the
 	// arms of its Body. The text has no select list and no FROM for it: it gives every column of the body,
@@ -2055,7 +2054,7 @@ func (s *Insert) Parameters() int {
 // Parameters of the statement: the number of the parameters of its select list, with those of the
 // subqueries of its EXISTS, then of the values of its conditions that are a parameter, with those of
 // its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter; and
-// those of its [Select.Body], once for one that several arms read, and of the common table expressions that
+// those of its [Select.Bodies], once for one that is read more than once, and of the common table expressions that
 // nothing reads.
 func (s *Select) Parameters() int {
 	return s.parameters(map[*Body]bool{})
@@ -2086,10 +2085,13 @@ func (s *Select) parameters(counted map[*Body]bool) int {
 		n++
 	}
 	n += len(s.Unread)
-	if s.Body != nil && !counted[s.Body] {
-		counted[s.Body] = true
-		n += s.Body.Select.parameters(counted)
-		for _, a := range s.Body.Arms {
+	for _, b := range s.Bodies() {
+		if b == nil || counted[b] {
+			continue
+		}
+		counted[b] = true
+		n += b.Select.parameters(counted)
+		for _, a := range b.Arms {
 			n += a.Select.parameters(counted)
 		}
 	}

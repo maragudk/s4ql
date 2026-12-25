@@ -3800,18 +3800,6 @@ func (r *run) verify(ctx context.Context) {
 			o.filled = nil
 		}
 	}
-	for _, a := range r.order {
-		// The advice holds for any rows, so also for those of the newest state.
-		if a.call.Besides == nil || a.answer.err != "not supported" {
-			continue
-		}
-		named, failure := followRewrite(r.t, o, nil, a.answer.message, a.src, a.call.Args, a.call.Besides.Ordered)
-		if failure != "" {
-			r.violate(ctx, "the statement %v: %v", a.id, failure)
-		} else if named {
-			r.event("cte: advice followed: " + a.call.Refusal)
-		}
-	}
 	nothing := r.verifyTxs(ctx, log, index, inLog)
 	for _, id := range r.committed {
 		// An update, a delete, or an upsert that changed no row changes nothing, and is in the log only if
@@ -7554,7 +7542,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A body that computes a value of its list taken for one that its table can replace.
 		// In the hammer environment, as for turnMixed: in the default one without crashes 10 of 1,000 seeds find it by
 		// its own violation, and in this one 41.
-		{"adviceComputes", hammerWorkload, "hammer", stmttest.CTE, []string{" says to write ", `the engine refuses the statement with "s4ql: not supported: CTE or subquery in FROM beside another table; write this statement`}},
 		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the advice is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie; `}},
 		{"unionKeeps", defaultWorkload, "default", stmttest.Union, compoundRows},
@@ -7692,9 +7679,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
 	// nameFromZero is found by its own violation in 64 of 1,000, and in one of the first 100.
-	// adviceComputes is found by its own violation in 6 to 11 of each 200 of the first 1,000, chainOrderCrossed
-	// in 10 to 22, groupScalarDraw in 5 to 16, and subqueriesReversed in 5 to 15.
-	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200, "groupScalarDraw": 200, "subqueriesReversed": 200}
+	// chainOrderCrossed is found by its own violation in 10 to 22 of each 200 of the first 1,000, groupScalarDraw
+	// in 5 to 16, and subqueriesReversed in 5 to 15.
+	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "chainOrderCrossed": 200, "groupScalarDraw": 200, "subqueriesReversed": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{

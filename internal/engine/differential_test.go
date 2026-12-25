@@ -1705,7 +1705,6 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // SQLite either, and must be refused as s4ql's rule says, which [checkArguments] checks. A text of
 // several statements through Exec runs as [pair.several] says. step gives what differs, or "".
 //
-// What the refusal of a body beside another table says to do must give SQLite's rows, as [pair.besides] says.
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
@@ -1716,27 +1715,6 @@ func (p *pair) step(c stmttest.Call) string {
 	failure := p.stepAlone(c)
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
-	}
-	return failure
-}
-
-// besides does what the answer got, of the engine to a body beside another table in the call c, says to do, on
-// the engine and on SQLite, and gives what differs from SQLite's rows for the call, or "".
-func (p *pair) besides(c stmttest.Call, got answer) string {
-	p.t.Helper()
-	if c.Besides == nil || got.err != "not supported" {
-		return ""
-	}
-	// The statements of the advice compute subqueries of their own.
-	computed := p.computed
-	defer func() { p.computed = computed }()
-	query := func(src string, args []any) answer { return p.i.queryValues(src, values(args)) }
-	named, failure := followRewrite(p.t, p.o, query, got.message, c.Src, c.Args, c.Besides.Ordered)
-	if !named {
-		failure = followApart(p.t, p.o, query, *c.Besides)
-	}
-	if failure == "" {
-		p.count("cte: advice followed: " + c.Refusal)
 	}
 	return failure
 }
@@ -1816,9 +1794,6 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	if failure := p.besides(c, got); failure != "" {
-		return failure
-	}
 	// [pair.reachForms] judges the advice of the profiles of forms.
 	if stmttest.FormsOf(p.advice) == nil {
 		if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {

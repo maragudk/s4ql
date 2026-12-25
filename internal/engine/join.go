@@ -32,8 +32,13 @@ func (b build) scope(ctx context.Context, n *Scan, s *scan) error {
 		}
 	}
 	add(n, s.table)
-	outer := s.table
+	outer, first := s.table, *s
+	if n.Inner != nil {
+		// The rows of a body are those of the first scan of the loops.
+		s.streams, s.body, s.held = false, nil, nil
+	}
 	for in := n.Inner; in != nil; in = in.Inner {
+		b.item++
 		alone := *in
 		alone.Inner = nil
 		src, err := b.node(ctx, &alone)
@@ -41,9 +46,15 @@ func (b build) scope(ctx context.Context, n *Scan, s *scan) error {
 			return err
 		}
 		inner := src.(*scan)
-		s.join = &nestedLoop{before: s.join, number: s.join.count() + 1, outer: scan{r: b.r, table: outer}, inner: *inner, offset: in.Table.Offset, leftJoin: in.Left, bugs: b.how.bugs}
+		s.join = &nestedLoop{before: s.join, number: s.join.count() + 1, outer: scan{r: b.r, table: outer, streams: first.streams, body: first.body, held: first.held}, inner: *inner, offset: in.Table.Offset, leftJoin: in.Left, bugs: b.how.bugs}
+		if b.level != nil && b.level.items != nil {
+			s.join.one = b.level.items[b.item].one
+			if in.Table.Raw == "" && s.join.inner.streams {
+				s.join.offset = b.level.query.Items[b.item].Offset
+			}
+		}
 		add(in, inner.table)
-		outer = schema.Build()
+		outer, first = schema.Build(), scan{}
 	}
 	s.table = schema.Build()
 	return nil
@@ -196,6 +207,8 @@ type nestedLoop struct {
 	left, right          filter
 
 	leftJoin bool
+	// one is whether the inner table is a body of at most one row.
+	one bool
 	// match holds the conditions of ON of a left join. left holds those of the outer row alone, which only
 	// the first loop has, and right the others.
 	match filter
@@ -204,6 +217,10 @@ type nestedLoop struct {
 	// star is set on the last loop of a select list with a * without a table, whose columns follow the
 	// order of the tables.
 	star bool
+	// chain holds every loop, which the first one has where the statement joins a body, and empty is whether a condition between
+	// values leaves the join no row, whatever the rows are.
+	chain []*nestedLoop
+	empty bool
 	// bugs planted in the loops, for the tests of this package.
 	bugs bugs
 }
@@ -305,7 +322,7 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	// finds gives the index that a lookup of the table by an equality with a column of others lacks, or "", and
 	// whether there is such an equality. The conditions in the ON of the join moved count for the table too.
 	finds := func(l *nestedLoop, others func(int) bool, moved int) (index string, ok bool, err error) {
-		indexes, err := l.inner.r.indexes(ctx, l.inner.table.GetTable())
+		indexes, err := l.inner.indexes(ctx)
 		if err != nil {
 			return "", false, err
 		}
@@ -317,7 +334,7 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 			position, pins := l.pins(fc, of, c, others)
 			switch {
 			case !pins:
-			case leadsKey(l.inner.table, indexes, position):
+			case l.inner.leads(indexes, position):
 				return "", true, nil
 			case !ok:
 				index, ok = fmt.Sprintf("%v(%v)", identifier(l.inner.table.GetTable()), identifier(l.inner.table.GetColumns()[position].GetName())), true
@@ -360,14 +377,14 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	// named is that [nestedLoop.withoutLookup] names an equality that the left join of the later table does not use.
 	named := false
 	if !foundLast && later.leftJoin {
-		indexes, err := later.inner.r.indexes(ctx, later.inner.table.GetTable())
+		indexes, err := later.inner.indexes(ctx)
 		if err != nil {
 			return "", err
 		}
 		for i, c := range cs {
 			fc := fcs[i]
 			position, pins := later.pins(fc, of, c, func(position int) bool { return position < later.width() })
-			named = named || pins && c.op == stmt.OpEqual && leadsKey(later.inner.table, indexes, position) && (!fc.On || !loops[fc.Join-1].leftJoin)
+			named = named || pins && c.op == stmt.OpEqual && later.inner.leads(indexes, position) && (!fc.On || !loops[fc.Join-1].leftJoin)
 		}
 	}
 
@@ -528,7 +545,10 @@ func (j *nestedLoop) planLookup(ctx context.Context, together *s4qlpb.CreateTabl
 		}
 	}
 	t := j.inner.table
-	indexes, err := j.inner.r.indexes(ctx, t.GetTable())
+	if j.inner.streams {
+		return j.planHeld(ctx, together, fcs, cs, places, of)
+	}
+	indexes, err := j.inner.indexes(ctx)
 	if err != nil {
 		return err
 	}
@@ -600,7 +620,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 				continue
 			}
 			// An equality is not true of NULL, so the inner join gives the same rows.
-			if by, _, ok := j.lookupBy(c); ok && by.op == stmt.OpEqual && leadsKey(t, indexes, by.position) {
+			if by, _, ok := j.lookupBy(c); ok && by.op == stmt.OpEqual && j.inner.leads(indexes, by.position) {
 				clause, into := "WHERE", "ON"
 				if fcs[i].On {
 					clause, into = "the ON of a later join", "its own ON"
@@ -618,7 +638,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 	swaps := !j.leftJoin && j.before == nil
 	if swaps {
 		var err error
-		if outerIndexes, err = j.outer.r.indexes(ctx, j.outer.table.GetTable()); err != nil {
+		if outerIndexes, err = j.outer.indexes(ctx); err != nil {
 			return err
 		}
 	}
@@ -630,10 +650,10 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 		if c.op != stmt.OpEqual && c.op != stmt.OpIsNull {
 			continue
 		}
-		if advice == "" {
+		if advice == "" && !j.inner.streams {
 			advice = fmt.Sprintf("create an index on %s(%s)", identifier(t.GetTable()), identifier(t.GetColumns()[c.position].GetName()))
 		}
-		if swaps && leadsKey(j.outer.table, outerIndexes, j.probes[i].outer) {
+		if swaps && advice != "" && j.outer.leads(outerIndexes, j.probes[i].outer) {
 			return refuse(advice + swap)
 		}
 	}
@@ -643,7 +663,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 	for i, c := range cs {
 		value, ok := fcs[i].Value.(*Arithmetic)
 		// A column of the outer table gives a negative position, which leads no key.
-		if !ok || c.op != stmt.OpEqual || !leadsKey(t, indexes, c.position-width) || places[i] != (place{loop: j.number, match: j.leftJoin}) {
+		if !ok || c.op != stmt.OpEqual || !j.inner.leads(indexes, c.position-width) || places[i] != (place{loop: j.number, match: j.leftJoin}) {
 			continue
 		}
 		outer := func(position int) bool { return position < width }
@@ -661,6 +681,9 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 		}
 		return refuse("an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once")
 	}
+	if j.inner.streams {
+		return refuse(fmt.Sprintf("a CTE or a subquery in FROM of more than one row needs an equality%s of one of its columns with a column of %s table or a constant", in, outerName))
+	}
 	return refuse(fmt.Sprintf("pin the first column of a key or index by equality%s with a column of %s table or a constant", in, outerName))
 }
 
@@ -668,7 +691,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 func (j *nestedLoop) finds(side []condition, indexes []*s4qlpb.CreateIndex) bool {
 	return slices.ContainsFunc(side, func(c condition) bool {
 		by, _, ok := j.lookupBy(c)
-		return ok && (by.op == stmt.OpEqual || by.op == stmt.OpIsNull) && leadsKey(j.inner.table, indexes, by.position)
+		return ok && (by.op == stmt.OpEqual || by.op == stmt.OpIsNull) && j.inner.leads(indexes, by.position)
 	})
 }
 
@@ -690,6 +713,42 @@ func leadsKey(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, position int
 	return primaryKey(t)[0] == position || slices.ContainsFunc(indexes, func(ix *s4qlpb.CreateIndex) bool {
 		return indexKey(t, ix)[0] == position
 	})
+}
+
+// indexes of the table of the scan. A body has none.
+func (s *scan) indexes(ctx context.Context) ([]*s4qlpb.CreateIndex, error) {
+	if s.streams {
+		return nil, nil
+	}
+	return s.r.indexes(ctx, s.table.GetTable())
+}
+
+// leads reports whether an equality of the column at the position alone gives a lookup of the scan: one that
+// [leadsKey] accepts, or any column of a body, whose rows are held.
+func (s *scan) leads(indexes []*s4qlpb.CreateIndex, position int) bool {
+	if s.streams {
+		return position >= 0 && position < len(s.table.GetColumns())
+	}
+	return leadsKey(s.table, indexes, position)
+}
+
+// planHeld is the lookup of a loop whose inner table is a body: by the columns that a condition compares with =. A body of at most one row needs
+// none.
+func (j *nestedLoop) planHeld(ctx context.Context, together *s4qlpb.CreateTable, fcs []Condition, cs []condition, places []place, of map[string]int) error {
+	j.inner.by = nil
+	var constraints []condition
+	var probes []probe
+	for i, c := range j.constraints {
+		if c.op == stmt.OpEqual && !slices.Contains(j.inner.by, c.position) {
+			j.inner.by = append(j.inner.by, c.position)
+			constraints, probes = append(constraints, c), append(probes, j.probes[i])
+		}
+	}
+	j.constraints, j.probes = constraints, probes
+	if probes == nil && !j.one {
+		return j.withoutLookup(ctx, together, fcs, cs, places, of, nil)
+	}
+	return nil
 }
 
 // keepBounds keeps only the first pin of each leading key column
@@ -780,12 +839,47 @@ func (j *nestedLoop) lookup(row []*s4qlpb.Value) (access, error) {
 		}
 	}
 	t, a := j.inner.table, j.inner.access
+	if j.inner.streams {
+		a.equal = nil
+		for _, c := range j.constraints {
+			a.equal = append(a.equal, c.value)
+		}
+		return a, nil
+	}
 	if a.point != nil {
 		return access{point: pointOf(t, j.constraints)}, nil
 	}
 	scan, err := fit(t, a.index, j.key, j.constraints, bugs{})
 	scan.backward = a.backward
 	return scan, err
+}
+
+// fill computes the bodies that the loops hold, in the order of the text, before the first row of any of them. Of a join
+// that needs no row, it computes only those that another place reads too, as SQLite does.
+func (j *nestedLoop) fill(ctx context.Context, needed bool) error {
+	held := []*heldBody{j.outer.held}
+	for _, l := range j.chain {
+		held = append(held, l.inner.held)
+	}
+	for _, h := range held {
+		if h != nil && (needed || h.shared) {
+			if err := h.fill(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// open the reader of the held rows of the inner table, if it is a body.
+func (j *nestedLoop) open(ctx context.Context) error {
+	if h := j.inner.held; h != nil && j.inner.found == nil {
+		var err error
+		if j.inner.found, err = h.table.Reader(ctx, j.inner.by); err != nil {
+			return fromCore(err)
+		}
+	}
+	return nil
 }
 
 func (j *nestedLoop) scanned() *scan { return &j.first().outer }
@@ -810,6 +904,12 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 			before.access.backward = !before.access.backward
 			defer func() { before.access.backward = !before.access.backward }()
 		}
+		if j.before == nil {
+			if err := j.fill(ctx, !j.empty); err != nil {
+				yield(nil, err)
+				return
+			}
+		}
 		var last []*s4qlpb.Value
 		for outer, err := range rows(ctx) {
 			if err != nil {
@@ -831,6 +931,10 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 			}
 			if !ok {
 				continue
+			}
+			if err := j.open(ctx); err != nil {
+				yield(nil, err)
+				return
 			}
 			inner := j.inner
 			inner.access, err = j.lookup(outer)
@@ -982,11 +1086,16 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, places []p
 		}
 		at.conditions = append(at.conditions, c)
 	}
-	physical := b
-	physical.order = orderBy{}
-	a, err := physical.access(ctx, outer.table, loops[0].left.conditions)
-	if err != nil {
-		return nil, err
+	loops[0].chain = loops
+	loops[0].empty = slices.ContainsFunc(loops[0].left.conditions, func(c condition) bool { return c.once && !c.outcome && !c.inLoop })
+	a := access{none: loops[0].empty}
+	if !outer.streams {
+		physical := b
+		physical.order = orderBy{}
+		var err error
+		if a, err = physical.access(ctx, outer.table, loops[0].left.conditions); err != nil {
+			return nil, err
+		}
 	}
 	if empty {
 		a = access{none: true}
@@ -1003,6 +1112,9 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, places []p
 	}
 	outer.access.backward = b.how.backward
 	for i, l := range loops {
+		if l.inner.streams {
+			continue
+		}
 		l.drawn = b.how.drawn
 		l.inner.access.backward = i < len(b.how.innerBackward) && b.how.innerBackward[i]
 	}
@@ -1060,7 +1172,8 @@ func (r *resultList) keyBy(keys []sortKey) {
 func (j *nestedLoop) delivers(by []core.KeyColumn) bool {
 	loops := j.loops()
 	first := &loops[0].outer.access
-	if first.index != "" {
+	if first.index != "" || loops[0].outer.streams {
+		// A body gives its rows in an order of its own.
 		return false
 	}
 	outer := primaryKey(loops[0].outer.table)
@@ -1079,6 +1192,17 @@ func (j *nestedLoop) delivers(by []core.KeyColumn) bool {
 			break
 		}
 		key := primaryKey(l.inner.table)
+		if l.inner.streams {
+			if !l.one && (len(key) == 0 || slices.ContainsFunc(key, func(k int) bool { return !slices.Contains(l.inner.by, k) })) {
+				return false
+			}
+			// It has at most one row for each outer row, whose columns order nothing.
+			for len(rest) > 0 && rest[0].Position >= l.width() && rest[0].Position < l.width()+len(l.inner.table.GetColumns()) {
+				rest = rest[1:]
+			}
+			backward = append(backward, false)
+			continue
+		}
 		if len(rest) < len(key) {
 			return false
 		}

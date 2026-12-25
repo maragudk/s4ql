@@ -632,16 +632,26 @@ func canonical(s stmt.Statement) string {
 		if !s.HasTable() {
 			return "select " + list
 		}
-		from, with := quote(s.Table.Value), ""
-		if b := s.Body; b != nil && s.Table.Raw == "" {
-			from = "(" + canonical(b.Select) + ")"
-		} else if b != nil {
-			with = "with " + from
-			if b.Columns != nil {
-				with += "(" + quoteNames(b.Columns) + ")"
+		var ctes []string
+		item := func(table stmt.Name, b *stmt.Body) string {
+			text := quote(table.Value)
+			switch {
+			case b == nil:
+				return text
+			case table.Raw == "":
+				return "(" + canonical(b.Select) + ")"
 			}
-			with += " as (" + canonical(b.Select) + ") "
+			cte := quote(b.Name.Value)
+			if b.Columns != nil {
+				cte += "(" + quoteNames(b.Columns) + ")"
+			}
+			// Two tables of a join can read one common table expression.
+			if cte += " as (" + canonical(b.Select) + ")"; !slices.Contains(ctes, cte) {
+				ctes = append(ctes, cte)
+			}
+			return text
 		}
+		from, with := item(s.Table, s.Body), ""
 		if s.Alias.Raw != "" {
 			from += " as " + quote(s.Alias.Value)
 		}
@@ -649,11 +659,14 @@ func canonical(s stmt.Statement) string {
 			if j.Left {
 				from += " left"
 			}
-			from += " join " + quote(j.Table.Value)
+			from += " join " + item(j.Table, j.Body)
 			if j.Alias.Raw != "" {
 				from += " as " + quote(j.Alias.Value)
 			}
 			from += " on " + strings.TrimPrefix(canonicalWhere(j.On, s.Subqueries), " where ")
+		}
+		if ctes != nil {
+			with = "with " + strings.Join(ctes, ", ") + " "
 		}
 		return with + fmt.Sprintf("select %v from %v%v%v", list, from, canonicalWhere(s.Where, s.Subqueries)+groupText(s, canonicalExpression), canonicalOrder(s))
 	case *stmt.Update:
@@ -1243,7 +1256,7 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		opened = append(opened, d)
 		return d
 	}
-	if sel, ok := s.(*stmt.Select); ok && (sel.Body != nil || sel.Unread != nil || sel.WithError() != nil) {
+	if sel, ok := s.(*stmt.Select); ok && (sel.Body != nil || sel.JoinsBody() || sel.Unread != nil || sel.WithError() != nil) {
 		checkBodies(t, open, src, sel)
 		return
 	}

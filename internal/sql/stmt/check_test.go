@@ -66,7 +66,9 @@ func (o outcome) String() string {
 func aliasedGroups(s stmt.Statement) bool {
 	var within func(s *stmt.Select) bool
 	within = func(s *stmt.Select) bool {
-		return s.AliasedGroups() || s.Body != nil && (within(s.Body.Select) || slices.ContainsFunc(s.Body.Arms, func(a stmt.Arm) bool { return within(a.Select) })) || slices.ContainsFunc(s.Subqueries, func(s stmt.Select) bool { return within(&s) })
+		return s.AliasedGroups() || slices.ContainsFunc(s.Bodies(), func(b *stmt.Body) bool {
+			return b != nil && (within(b.Select) || slices.ContainsFunc(b.Arms, func(a stmt.Arm) bool { return within(a.Select) }))
+		}) || slices.ContainsFunc(s.Subqueries, func(s stmt.Select) bool { return within(&s) })
 	}
 	switch s := s.(type) {
 	case *stmt.Select:
@@ -257,19 +259,11 @@ func vocabulary(t testing.TB) map[string]bool {
 	return names
 }
 
-// besideParts of the name of a refusal that writes a statement: what it can say of the arguments and of LIMIT,
-// and the statement.
-var besideParts = regexp.MustCompile(`(?s)(, with the arguments in the order [0-9, ]+|; LIMIT needs the primary key of each table in ORDER BY|:\n.*)`)
-
 // inVocabulary reports whether the README has the name what of a refusal, or has it and, after it, what
-// it says that a refusal in VALUES adds. The README has the name of one that writes a statement without
-// its [besideParts].
+// it says that a refusal in VALUES adds.
 func inVocabulary(t testing.TB, what string) bool {
 	t.Helper()
 	names := vocabulary(t)
-	if strings.Contains(what, "beside another table; write this statement") {
-		what = besideParts.ReplaceAllString(what, "")
-	}
 	what, instead, _ := strings.Cut(what, "; ")
 	return names[what+"; "+instead] || names[what] && (instead == "" || names["; "+instead])
 }

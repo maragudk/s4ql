@@ -64,6 +64,12 @@ func (l *level) declaringArm() *level {
 // textTables has the name of the table of each arm in the level, the first of a join, and "" for one without
 // FROM. An arm that reads a compound stands for the arms of that, and a level without a compound has one name.
 func (l *level) textTables() []string {
+	if l.items != nil {
+		if len(l.in) > 0 && l.in[0].item == 0 {
+			return l.in[0].textTables()[:1]
+		}
+		return []string{l.items[0].table.GetTable()}
+	}
 	if l.in == nil {
 		if name := l.table.GetTable(); name != "" {
 			return []string{name}

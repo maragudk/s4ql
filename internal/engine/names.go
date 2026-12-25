@@ -23,7 +23,7 @@ import (
 // supported then in [Aggregate.Refused]. A query of a table that does not exist stays as it is, since SQLite's `no such table`
 // comes before every name.
 func (q *Query) resolved(ctx context.Context, r reader, b nameBugs) (*Query, error) {
-	if q.Body != nil {
+	if q.bodies() != nil {
 		return q.resolvedBodies(ctx, r, b)
 	}
 	subqueries, err := resolvedSubqueries(ctx, r, q.Subqueries, b)
@@ -57,19 +57,38 @@ func (q *Query) resolvedBodies(ctx context.Context, r reader, b nameBugs) (*Quer
 	if slices.ContainsFunc(levels, func(l *level) bool { return l.query.aliased != nil }) {
 		// selects holds that of each level, resolved.
 		selects := map[*level]*stmt.Select{}
+		// bodies are those of the levels, resolved, so that two reads of one stay two reads of one.
+		bodies := map[*stmt.Body]*stmt.Body{}
 		for _, l := range levels {
 			if err := (build{r: r}).check(ctx, l, stageTables); err != nil {
 				// The build of the query gives the error.
 				return q, nil
 			}
 			s := *l.query.Select
-			if l.in != nil {
-				body := *s.Body
-				body.Select, body.Arms = selects[l.in[0]], slices.Clone(body.Arms)
-				for i := range body.Arms {
-					body.Arms[i].Select = selects[l.in[i+1]]
+			if l.items != nil {
+				s.Joins = slices.Clone(s.Joins)
+				for _, in := range l.in {
+					of := &s.Body
+					if in.item > 0 {
+						of = &s.Joins[in.item-1].Body
+					}
+					if bodies[*of] == nil {
+						body := **of
+						body.Select = selects[in]
+						bodies[*of] = &body
+					}
+					*of = bodies[*of]
 				}
-				s.Body = &body
+			} else if l.in != nil {
+				if bodies[s.Body] == nil {
+					body := *s.Body
+					body.Select, body.Arms = selects[l.in[0]], slices.Clone(body.Arms)
+					for i := range body.Arms {
+						body.Arms[i].Select = selects[l.in[i+1]]
+					}
+					bodies[s.Body] = &body
+				}
+				s.Body = bodies[s.Body]
 			}
 			of := columnPositions(l.table)
 			resolved, err := s.ResolveGroups(func(name stmt.Name) int {
@@ -91,7 +110,7 @@ func (q *Query) resolvedBodies(ctx context.Context, r reader, b nameBugs) (*Quer
 				selects[l] = &s
 			}
 			if l.first {
-				if err := l.show(l.around); err != nil {
+				if err := l.show(); err != nil {
 					return q, nil
 				}
 			}
@@ -114,6 +133,16 @@ func (q *Query) resolvedLevel(ctx context.Context, r reader, l *level, b nameBug
 	if resolved.aliased = nil; l.refused != nil {
 		a, _ := resolved.aggregate()
 		a.Refused = l.refused
+	}
+	if q.Items != nil {
+		resolved.Items = slices.Clone(q.Items)
+		for _, in := range l.in {
+			body := *q.Items[in.item]
+			if body.Query, err = body.Query.resolvedLevel(ctx, r, in, b); err != nil {
+				return nil, err
+			}
+			resolved.Items[in.item] = &body
+		}
 	}
 	if q.Body == nil {
 		return &resolved, nil
