@@ -6492,6 +6492,13 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x left join ts y on x.k > 0 join ts z on z.k = x.k and y.k = x.k",
 		"select x.k from ts x join (ts y join ts z on z.k = y.k) on y.k = x.k",
 		"select a.v1, b.v1, c.v1, d.v1 from t1 a join t1 b on b.v1 = a.v1 left join t1 c on c.v1 = b.v1 + 0 and c.v1 = a.v1 cross join t1 d on d.v1 = c.v1 order by d.v1, a.v1, b.v1, c.v1",
+		// Two features in one statement, which the pair judges by its text, as [judgeText] says.
+		"select b.k from (select k, s from ts where k > 0) as b left join t1 on t1.v1 = b.k and 6 / (b.k - 2) < 0 where b.s || ? <> 'x'",
+		"select distinct s from ts where exists (select 1 from t1 where t1.v1 = ts.k) or 6 / (k - 2) > 0",
+		"select s, row_number() over (order by k) from ts where s like ? escape ? or k in (select v1 from t1 where v1 <> ts.k)",
+		"select s, count(*), max(k + 9223372036854775806) from ts where (select count(*) from t1 where t1.v1 = ts.k) >= 0 group by s having max(k) > 0 or s like '%'",
+		"update ts set s = s || ? where k in (select v1 from t1) or 6 / (k - 2) > 0 returning k, s || s",
+		"delete from ts where not exists (select 1 from t1 where t1.v1 = ts.k) and (s like 'a%' or 1 / ? = 1)",
 		// ALTER TABLE, whose ADD COLUMN the pair judges by [stmttest.RuleOfAdd].
 		"alter table ts add column n int not null default 7",
 		"alter table t1 add \"a \"\"b\" real default (-0.5) not null;",
