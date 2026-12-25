@@ -7355,7 +7355,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			"for its key after the statements of the commit", "for it after the statements of the commit", "the replay of the log holds", "by the rules of order the select fails nowhere",
 			"before its failure, and the rules", "fails in SQLite", "is in no commit, and changes", ", and the engine computes ", "the engine reports no access of a query that failed on no subquery",
 			"by the rules of order the first failure is", "by the rules of order subquery", "is not in the log", "gives the subquery", "by the rules of order a key of the sort fails first",
-			"the engine computed no scalar subquery"}},
+			"the engine computed no scalar subquery",
+			// In seed 5617 NOT EXISTS over an empty table is false, so the engine does not read the table of the select.
+			`the event of the join has statement.access "none", and the model "full_scan"`}},
 		// EXISTS that computes its select list on the row that it finds: 228 seeds, 125 of them by its own
 		// violation, by a statement that fails where the rules fail nowhere or later, at a subquery that
 		// EXISTS precedes.
@@ -7481,8 +7483,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// multiplication in SET overflows on the seventh visit.
 		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery ", `gives evaluation error ("s4ql: integer overflow in - (at offset `, `gives evaluation error ("s4ql: integer overflow in + (at offset `,
 			`gives evaluation error ("s4ql: integer overflow in * (at offset N)"), and by the rules of order the statement fails nowhere`}},
-		// Integer aggregate scalar subquery returning 0 in place of NULL.
-		{"aggSubqueryNullZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes 0 for subquery "}},
+		// Integer aggregate scalar subquery returning 0 in place of NULL. In seed 13939 the subquery is correlated,
+		// so its values are not listed, and a delete takes rows that a comparison with NULL leaves.
+		{"aggSubqueryNullZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes 0 for subquery ", " changes, and SQLite 0"}},
 		// A rounded sum can change either the row or a scalar subquery.
 		{"sumPlain", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
 		// Reversing the inputs can also hide or introduce a running overflow.
@@ -7506,8 +7509,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In one seed truncating the divisor to zero makes 1.0 / avg(x) fail.
 		{"avgInteger", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real ", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
 		{"avgCountsNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
-		// The zero also makes division by an empty sum fail.
-		{"sumEmptyZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [null]", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
+		// The zero also makes division by an empty sum fail. In seed 19475 the select has a correlated subquery,
+		// so its rows are judged as those of a join are.
+		{"sumEmptyZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [null]", `gives evaluation error ("s4ql: division by zero in / (at offset `,
+			`select of one table with aggregates with other rows: the engine gives the error ""`}},
 		// The sign of zero reveals which tied value max kept.
 		{"maxLastReal", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order"}},
 		// Keep the longer searches for a trimmed blob, a pinned suffix,
