@@ -267,7 +267,7 @@ The seed of `FuzzSQL` failed only in some directions of the scan, so it needs se
 
 ### What warrants review
 
-`failsBefore`, and the two refusals at the start of `recognizer.compound`.
+`failsBefore`, and the two refusals at the start of `recognizer.compound`. Two more rounds of review narrowed the list: SQLite compiles the second row of VALUES while it parses, takes three levels of depth for a `not in` of one value, and counts the items of a FROM in parentheses with those around it. In the last round codex had no quota left, so two Claude reviewers read it, and one ran 200,000 random texts against SQLite without a difference.
 
 ### Future work
 

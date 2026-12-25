@@ -448,7 +448,7 @@ func TestEngine_alterRewrites(t *testing.T) {
 		texts []string
 	}{
 		{"rename the table", "alter table t rename to u",
-			"ALTER TABLE RENAME TO; in one transaction, create the table under the new name, also in a FOREIGN KEY to itself, copy the rows there with INSERT INTO ... SELECT, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, first copy the rows of that table to a second table without foreign keys and drop it, and last create it again with the new name in its FOREIGN KEY, copy its rows back, drop the second table, and create its indexes again, and do the same around it for a table that references that one",
+			"ALTER TABLE RENAME TO; in one transaction, create the table under the new name, also in a FOREIGN KEY to itself, copy the rows there with INSERT INTO ... SELECT, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, first copy the rows of that table to a second table without foreign keys and drop it, and last create it again with the new name in its FOREIGN KEY, copy its rows back, drop the second table, and create its indexes again, and for a table that references that one, do all this around it with its FOREIGN KEY unchanged",
 			[]string{"create table u (k int primary key, a int not null default 5, b text) strict, without rowid", "insert into u select * from t", "drop table t", "create index i on u (a desc, b)"}},
 		{"rename a column", "alter table t rename column a to c",
 			"ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, copy the rows back, drop the second table, and create its indexes again" + children,

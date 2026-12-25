@@ -94,7 +94,7 @@ func compoundError(sel ast.Node) (*sqlerr.Error, int) {
 // them, a window with a frame or on another, DISTINCT in a window function, a join of no known type, and long lists
 // and deep trees among them, whose limits in SQLite count its own nodes.
 func failsBefore(sel ast.Node, at int) bool {
-	parameters, sources := 0, 0
+	parameters := 0
 	var fails func(n ast.Node, depth int) bool
 	fails = func(n ast.Node, depth int) bool {
 		if n.Bounds().Start >= at {
@@ -103,7 +103,7 @@ func failsBefore(sel ast.Node, at int) bool {
 		sound := true
 		switch n := n.(type) {
 		case *ast.SelectCmd, *ast.Insert, *ast.With, *ast.CTE, *ast.ColumnNames, *ast.Select, *ast.Compound, *ast.ResultColumn,
-			*ast.TargetTable, *ast.IDList, *ast.TableSource, *ast.SubquerySource, *ast.IndexedBy, *ast.JoinOn, *ast.JoinUsing,
+			*ast.TargetTable, *ast.IDList, *ast.TableSource, *ast.SubquerySource, *ast.IndexedBy, *ast.JoinOn, *ast.JoinUsing, *ast.FromItem,
 			*ast.Where, *ast.GroupBy, *ast.Having, *ast.OrderBy, *ast.Limit, *ast.Upsert, *ast.Returning, *ast.ValuesRow,
 			*ast.Literal, *ast.ColumnRef, *ast.Paren, *ast.Subquery, *ast.Exists, *ast.Unary, *ast.Binary, *ast.Is, *ast.NullTest, *ast.Like,
 			*ast.Between, *ast.InList, *ast.InSelect, *ast.Collate, *ast.Cast, *ast.TypeName, *ast.Case, *ast.When, *ast.Over:
@@ -121,11 +121,9 @@ func failsBefore(sel ast.Node, at int) bool {
 			sound = n.Columns == nil
 		case *ast.Values:
 			sound = len(n.Rows) == 1
-		case *ast.FromItem:
-			sources++
-			sound = sources <= 100
 		case *ast.From:
-			sound = n.Items[0].Constraint == nil
+			// SQLite takes 200 items, and those of a list in parentheses can count.
+			sound = n.Items[0].Constraint == nil && itemsIn(n.Items) <= 200
 		case *ast.NestedFrom:
 			sound = n.Items[0].Constraint == nil
 		case *ast.JoinOp:
@@ -143,6 +141,7 @@ func failsBefore(sel ast.Node, at int) bool {
 			sound = false
 		}
 		children := ast.Children(n)
+		// SQLite takes expressions of a depth of 1,000, of which NOT IN of one value is three, and lists of 2,000.
 		_, arms := n.(*ast.Select)
 		if !sound || depth > 200 || !arms && len(children) > 200 {
 			return true
@@ -150,6 +149,17 @@ func failsBefore(sel ast.Node, at int) bool {
 		return slices.ContainsFunc(children, func(c ast.Node) bool { return fails(c, depth+1) })
 	}
 	return fails(sel, 0)
+}
+
+// itemsIn is the number of the items of a FROM, those of lists in parentheses among them.
+func itemsIn(items []*ast.FromItem) int {
+	n := len(items)
+	for _, item := range items {
+		if nested, ok := item.Source.(*ast.NestedFrom); ok {
+			n += itemsIn(nested.Items)
+		}
+	}
+	return n
 }
 
 func operatorName(c *ast.Compound) string {
@@ -171,9 +181,10 @@ const valuesInCompound = "VALUES in a compound SELECT; write SELECT with the val
 // between them, and an ORDER BY and a LIMIT of them all, whose terms are names or positions.
 func (r *recognizer) compound(sel *ast.Select) *Select {
 	r.accept(sel)
-	// SQLite fails for these two, and [recognizer.failedCompound] does not give its error for every statement.
+	// SQLite fails for these two, and [recognizer.failedCompound] and
+	// [recognizer.failedInsert] do not give its error for every statement.
 	if len(sel.Compounds) >= maxArms {
-		r.reject("compound SELECT of more than 500 SELECTs; write parts of it in subqueries in FROM with the same operator between all, as in SELECT * FROM (SELECT ... UNION SELECT ...) UNION SELECT * FROM (SELECT ... UNION SELECT ...)")
+		r.reject("compound SELECT of more than 500 SELECTs; write parts of it in subqueries in FROM with the same operator between all, as in SELECT * FROM (SELECT ... UNION SELECT ...) UNION SELECT * FROM (SELECT ... UNION SELECT ...), or, with UNION ALL, run it as several statements")
 	}
 	for i := range sel.Compounds {
 		if core, ok := coreAt(sel, i).(*ast.SimpleSelect); ok && (core.OrderBy != nil || core.Limit != nil) {
@@ -319,13 +330,13 @@ func (r *recognizer) rejectCompound(sel *ast.Select, exists bool) {
 
 // failedCompound gives the statement sel with the error of [compoundError] and with nothing else of its text but the
 // numbers of its parameters, or nil without that error, or where [failsBefore] says that another can come
-// first. Two common table expressions of one name that SQLite reads before have their own.
+// first. The error of two common table expressions of one name that SQLite reads before stands in its place.
 func (r *recognizer) failedCompound(sel *ast.Select) *Select {
 	err, at := compoundError(sel)
-	if err == nil || r.tokens[0].Offset != sel.Bounds().Start || failsBefore(sel, at) {
-		return nil
+	if d, end := duplicateNameAt(sel); err != nil && d != nil && end < at {
+		err, at = d, end
 	}
-	if d, end := duplicateNameAt(sel); d != nil && end < at {
+	if err == nil || r.tokens[0].Offset != sel.Bounds().Start || failsBefore(sel, at) {
 		return nil
 	}
 	span := Span{Start: sel.Bounds().Start, End: sel.Bounds().End}
