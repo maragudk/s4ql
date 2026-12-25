@@ -145,10 +145,10 @@ func (b *Body) computed(of *stmt.Body) (names map[string]bool, random, sure bool
 	return names, random, !star || of.Columns == nil || len(names) == 0
 }
 
-// computes reports whether the select s computes a value in its list or in a condition, which can fail, or can be another each
-// time that it is computed.
+// computes reports whether the select s, or a body in it, computes a value in its list or in a condition, which can fail, or can
+// be another each time that it is computed.
 func computes(s *stmt.Select) bool {
-	if len(s.Subqueries) > 0 || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column == (stmt.Name{}) }) {
+	if len(s.Subqueries) > 0 || s.Body != nil && computes(s.Body.Select) || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column == (stmt.Name{}) }) {
 		return true
 	}
 	computed := func(t stmt.Term) bool { return t.Expression.Present() && t.Expression.Kind != stmt.ExprColumn }

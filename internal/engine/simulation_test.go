@@ -605,7 +605,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.BodyJoins || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows {
 		event = map[string]string{}
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -2550,7 +2550,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.Union, stmttest.Windows:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.Union, stmttest.Windows, stmttest.BodyJoins:
 		// The probes of these have no use for the sample of the sorter. A sort of their rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
@@ -2793,6 +2793,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		checkBodySpools(check)
 	} else if r.q.Profile() == stmttest.Union {
 		checkCompoundSpools(check)
+	} else if r.q.Profile() == stmttest.BodyJoins {
+		checkBodyJoinSpools(check)
 	} else if s.sorter {
 		// The cache sorts g while the rank spool keeps one copy
 		// of g as a tie-breaker. An index removes only the sort.
@@ -2975,6 +2977,15 @@ func checkCompoundSpools(check func(src, kind string, refuse bool)) {
 	check("select count(*) from ("+groups+")", "input spool of an arm", false)
 	check("select k from (select k, g from spool_probe union all select k + 1, g from spool_probe where k < 0) order by g, k", "sort around the arms", false)
 	check("select k from ("+groups+") order by g, k", "spools of an arm and around it", true)
+}
+
+// checkBodyJoinSpools probes the rows of the bodies of a join, which count with the spools of the select around them.
+func checkBodyJoinSpools(check func(src, kind string, refuse bool)) {
+	const all = "(select k, g from spool_probe union all select k, g from spool_probe where k < 0) as "
+	check("select a.k from spool_probe as a join "+all+"x on x.k = a.k where a.k < 0", "held body of a join", false)
+	check("select a.k from "+all+"x join "+all+"y on y.k = x.k join "+all+"z on z.k = y.k", "two held bodies of a join", true)
+	check("with x as (select k, g from spool_probe union all select k, g from spool_probe where k < 0) select x.k from x join x as y on y.k = x.k", "held body that a join reads twice", false)
+	check("select a.k from spool_probe as a join "+all+"x on x.k = a.k order by x.g, a.k", "held body and the sort of its join", true)
 }
 
 // readsFree requires of each live instance that no statement of the workload left a read
@@ -4566,7 +4577,7 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 // modelled reports whether s is a join of a profile whose joins have a model, a select of the profile of joins
 // that [ordersStar] knows, a select with an OR or a LIKE of the profiles of OR and LIKE, a SELECT DISTINCT of the profile of
 // DISTINCT, a count(distinct x) of its own or a SELECT DISTINCT beside those, a select over a body or a join
-// of that of common table expressions, a select with a window function of its own or a SELECT DISTINCT beside
+// of that of common table expressions, a join of a body of the profile of those, a select with a window function of its own or a SELECT DISTINCT beside
 // those, a join or a select with a condition between values of that of the time, or a select of a table of
 // that of keys of several columns or of that of uniqueness, which
 // [run.model] judges.
@@ -4595,6 +4606,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 	case stmttest.Union:
 		// Its advice leads to a SELECT DISTINCT with IN and to an OR.
 		return ok && (sel.Body != nil || sel.Distinct || stmttest.FormOf(sel) != "")
+	case stmttest.BodyJoins:
+		return joinsBodies(s)
 	}
 	return false
 }
@@ -4863,6 +4876,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 			return modelNames{"count(distinct x)", "count(distinct x)s", "countdistinct: "}
 		}
 		return modelNames{"select", "selects", r.q.Profile().AdviceKind()}
+	case stmttest.BodyJoins:
+		return modelNames{"join of a body", "joins of a body", "bodyjoins: "}
 	case stmttest.CTE:
 		return modelNames{"select over a body", "selects over a body", "cte: "}
 	case stmttest.Union:
@@ -4905,6 +4920,8 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	}
 	judge, prefix := judgeJoin, r.modelNames(s).prefix
 	switch {
+	case joinsBodies(s):
+		judge = judgeBodyJoin
 	case s.Body != nil:
 		judge = judgeBody
 	case s.Distinct:
@@ -5887,11 +5904,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.BodyJoins, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.BodyJoins, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 

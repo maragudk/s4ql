@@ -11,6 +11,8 @@ import (
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 func TestEngine_joinedBody(t *testing.T) {
@@ -35,6 +37,14 @@ func TestEngine_joinedBody(t *testing.T) {
 			"with x(q, w) as (select k, p from c where v = 'x') select q, w, p.k from p join x on w = p.k",
 			"with p as (select k, a from p) select p.k, c.k from p join c on c.p = p.k order by c.k desc, p.k limit 3",
 			"select a.k, b.k from (select k, a from p) as a cross join (select k from c) as b on b.k = a.k",
+		)
+	})
+
+	t.Run("should need no equality for a body that has one row, also one over another", func(t *testing.T) {
+		each(t,
+			"select p.k, n from p join (select n from (select max(k) as m, count(*) as n from c) as y) as x on 1 = 1",
+			"select p.k, x.n from p left join (select n + 1 as n from (select count(*) as n from c) as y where n > 1) as x on x.n > p.k",
+			"select p.k, x.k from p join (select k from (select k from c order by k limit 1) as y) as x on x.k <> p.k",
 		)
 	})
 
@@ -263,6 +273,7 @@ func TestEngine_joinedBodyOnce(t *testing.T) {
 			"with x as (select k, g, n + 1 as m from l) select g.k, x.m from g left join x on x.g = g.k":                                                      "materialized",
 			"with x as (select k, g, n + 1 as m from l) select x.m, g.k from x join g on g.k = x.m":                                                           "streamed",
 			"with x as (select g, count(*) as m from l group by g) select x.m, y.m from x join (select g, count(*) as m from l group by g) as y on y.g = x.g": "streamed,materialized",
+			"with x as (select * from (select k, g, n + 1 as m from l) as y) select x.k, y.m from x join x as y on y.g = x.g":                                 "merged,materialized",
 		} {
 			d.draws(false, src)
 			is.Equal(t, want, record(src)["statement.bodies"], src)
@@ -407,5 +418,81 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		d := joinedLines(t)
 		d.run("create index g_s on g (s)").ok()
 		d.draws(false, "with x as (select g, max(k) as m from l group by g) select l.s, g.k from x join l on l.k = x.m join g on g.s = l.s")
+	})
+}
+
+// joinsBodies reports whether s is a select that joins a common table expression or a subquery in FROM, or over one that
+// does.
+func joinsBodies(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return ok && stmttest.JoinsBodies(sel)
+}
+
+// judgeBodyJoin compares the answer got of the engine to the call c of the join of a body s, and the event of the
+// statement, or nil, with [stmttest.BodyJoinModel] on the database of o, as [judgeJoin] does, and its rows with those
+// that SQLite gives for the text. An error of the names is SQLite's own, with its offset. A statement that the model does not
+// hold is compared with SQLite's rows alone.
+func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+	t.Helper()
+	if count == nil {
+		count = func(string) {}
+	}
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
+	}
+	if se := o.prepare(t, c.Src); se != nil {
+		want := sqliteAnswer(t, se)
+		if got.err != want.err || got.offset != se.Offset {
+			return fail("the engine gives %v at the offset %v, and SQLite %v at %v", got, got.offset, want, se.Offset)
+		}
+		count("SQLite's error of a join of a body")
+		return ""
+	}
+	if failure := judgeAdvice(c, got, count); failure != "" {
+		return fail("%v", failure)
+	}
+	args := oracleArgs(c.Args)
+	table := func(n stmt.Name) stmttest.JoinTable {
+		if _, columns := o.columns(t, n.Value); columns == nil {
+			return stmttest.JoinTable{}
+		}
+		return o.joinTable(t, n)
+	}
+	m, err := stmttest.PlanBodyJoin(s, args, table, forced, o.joinRows(t))
+	failure := ""
+	if err == nil {
+		if failure, err = m.Judge(joinOutcome(got, event), count); failure != "" {
+			return fail("%v", failure)
+		}
+	}
+	modelled := err == nil
+	text := o.run(t, c.Src, args...)
+	switch {
+	case !modelled:
+		count("compared with SQLite's rows alone")
+		switch {
+		case got.err == "not supported", got.eval != nil && strings.ContainsAny(c.Src, "/+*"):
+		case got.err != text.err, got.err == "" && c.Query && unsigned(got) != unsigned(text):
+			return fail("the engine gives %v, and SQLite %v", got, text)
+		}
+	case got.err == "" && c.Query && (text.err != "" || unsigned(text) != unsigned(got)):
+		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+	}
+	if got.err != "not supported" && c.Follows != "" {
+		count("advice followed: " + c.Follows)
+	}
+	return ""
+}
+
+// checkBodyJoin runs the call c of the join of a body s on both instances of the pair and compares each with SQLite, as
+// [judgeBodyJoin] says: the other instance reads every row of the first table.
+func (p *pair) checkBodyJoin(c stmttest.Call, s *stmt.Select) string {
+	p.t.Helper()
+	return p.checkModel(c, p.adviceOf(c), "join of a body", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+		if !p.bodyJoins {
+			// The kinds of the model are those of its own profile.
+			count = nil
+		}
+		return judgeBodyJoin(p.t, p.o, c, s, got, event, forced, count)
 	})
 }

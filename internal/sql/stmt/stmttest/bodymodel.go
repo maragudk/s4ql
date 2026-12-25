@@ -38,6 +38,10 @@ type BodyModel struct {
 	// names of the result columns.
 	given   *bodyRows
 	columns []string
+	// out are the result columns, and key and hidden say what tells the rows apart, as [bodyKey] does.
+	out    []bodyColumn
+	key    []int
+	hidden bool
 }
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
@@ -267,7 +271,8 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	for _, c := range columns {
 		b.columns = append(b.columns, c.name)
 	}
-	if g := b.segments[0]; g.windowed() && b.refusal == "" {
+	b.out, b.key, b.hidden = columns, key, hidden
+	if g := b.segments[0]; g.windowed() && g.staged < 0 && b.refusal == "" {
 		if w, err := PlanWindow(g.sel, args, g.tables, forced, query); err == nil && w.refusal != "" {
 			b.refusal, b.refusedAt = w.refusal, -1
 		}
@@ -299,7 +304,7 @@ func stagedSegment(columns int) *bodySegment {
 func (b *BodyModel) windowTies(s *stmt.Select, i int, place func(n stmt.Name) int, key []int, hidden bool) {
 	for _, r := range s.Results {
 		e := r.Value.Expression
-		if i == 0 || e.Window.Function != stmt.WindowRowNumber {
+		if i == 0 && b.given == nil || e.Window.Function != stmt.WindowRowNumber {
 			continue
 		}
 		if hidden || slices.ContainsFunc(key, func(at int) bool {
@@ -548,6 +553,9 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 	} else {
 		sel.Where = append(sel.Where, conditions(s.Where)...)
 		g.around += len(s.Where)
+		for i, j := range s.Joins {
+			sel.Joins[i].On = append(sel.Joins[i].On, conditions(j.On)...)
+		}
 	}
 	sel.Subqueries = append(sel.Subqueries, s.Subqueries...)
 	g.offset = len(sel.Subqueries)

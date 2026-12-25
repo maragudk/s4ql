@@ -50,9 +50,9 @@ func TestSequence_ctes(t *testing.T) {
 				is.True(t, bodies[form+more] >= 500, form+more)
 			}
 		}
-		is.Equal(t, 11, len(refused))
+		is.Equal(t, 9, len(refused))
 		// Three that name the column of the groups, and one for each other refusal.
-		is.Equal(t, 13, len(advice))
+		is.Equal(t, 11, len(advice))
 		// The call that follows the advice comes next, but for a body beside another table, whose message the
 		// checks follow as it is, and for each part of a compound alone.
 		is.Equal(t, 8, len(followed))

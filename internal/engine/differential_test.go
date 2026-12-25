@@ -1503,6 +1503,8 @@ type pair struct {
 	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
 	// for one of [stmttest.Union].
 	bodies, unions bool
+	// bodyJoins is set for a sequence of [stmttest.BodyJoins].
+	bodyJoins bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
 	// adds is set for a sequence of [stmttest.AddColumns], whose statements SQLite runs on a twin too, as
@@ -1663,7 +1665,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
 	p.keys = profile == stmttest.Keys || p.uniques
-	p.unions = profile == stmttest.Union
+	p.unions, p.bodyJoins = profile == stmttest.Union, profile == stmttest.BodyJoins
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1675,6 +1677,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "countdistinct: "
 	case p.unions:
 		return "union: "
+	case p.bodyJoins:
+		return "bodyjoins: "
 	case p.bodies:
 		return "cte: "
 	case p.returnings:
@@ -1731,6 +1735,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		if add, ok := s.(*stmt.AddColumn); ok {
 			return p.checkAddColumn(c, add)
 		}
+	}
+	if s, err := stmt.Check(src); err == nil && joinsBodies(s) {
+		return p.checkBodyJoin(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && bodies(s) {
 		if p.bodies || p.windows {
@@ -5227,7 +5234,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
 		n *= 2
-	case stmttest.CTE, stmttest.Union:
+	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins:
 		// Include each form of a body, and of an arm, under each form of select.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:

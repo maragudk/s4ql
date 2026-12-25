@@ -1064,6 +1064,8 @@ func (l *level) describe() {
 	if n, ok := l.query.Select.Limit.Value.(stmt.Integer); ok && l.query.Select.Limited() && l.query.Select.Limit.Parameter == 0 && n <= 1 {
 		around.one = true
 	}
+	// Every other select gives no more rows than the one row that it reads.
+	around.one = around.one || l.items == nil && l.one
 }
 
 // keyName is the name of a column that tells the rows of a level apart: as it is, or "" for an

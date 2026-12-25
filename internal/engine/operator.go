@@ -2435,7 +2435,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		}
 		b.subs.called(table)
 		if table.Inner == nil && !aggregated && !n.Distinct && !src.(*scan).streams {
-			// No join reads a body beside another table.
+			// The rows of a body have no key to find them by.
 			b.subs.joining(conditions)
 		}
 		for in := table.Inner; in != nil; in = in.Inner {

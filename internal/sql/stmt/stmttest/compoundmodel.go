@@ -35,6 +35,9 @@ type CompoundModel struct {
 type compoundAnswer struct {
 	names    []string
 	outcomes []compoundRows
+	// key and hidden say what tells the rows apart, as [bodyKey] does, of a select that is no compound.
+	key    []int
+	hidden bool
 }
 
 // compoundRows are the rows of a select up to its error.
@@ -106,7 +109,7 @@ func (m *CompoundModel) of(s *stmt.Select) (compoundAnswer, error) {
 			if err != nil {
 				return a, err
 			}
-			a.names = o.names
+			a.names, a.key, a.hidden = o.names, o.key, o.hidden
 			a.add(o.outcomes...)
 		}
 	}
@@ -149,7 +152,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows)
 	if err != nil {
 		return compoundAnswer{}, err
 	}
-	a := compoundAnswer{names: b.columns}
+	a := compoundAnswer{names: b.columns, key: b.key, hidden: b.hidden}
 	if b.refusal != "" {
 		m.refusals = append(m.refusals, b.refusal)
 		return a, nil
