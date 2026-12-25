@@ -1218,6 +1218,7 @@ func Differences() []Difference {
 			ID: "clock", Class: OtherRows,
 			When:   "a statement reads the clock more than once",
 			Record: "todo/date-functions.md", Words: "SQLite reads its clock at each step",
+			Excuses: []string{"foreign keys: a statement of the fuzzer that reads the clock or draws random bytes"},
 			Test:    "engine.TestDifference_clock",
 			Decided: "the spec",
 		},
@@ -1272,6 +1273,68 @@ func Differences() []Difference {
 				Theirs: "[2; 1]",
 				Near:   "select distinct a from o order by a",
 			},
+		},
+		{
+			ID: "foreign-key", Class: ErrorForAnswer,
+			When:   "a foreign key whose parent is not there, not unique, or of another type, or a DROP that takes the parent of one away",
+			Record: "todo/schema.md", Words: "is refused, as are a key to columns that are not unique together",
+			Excuses: []string{"a statement that s4ql refuses for a foreign key, checked against its rule"},
+			Driver:  []string{"a statement refused for a foreign key, checked against s4ql's rule"},
+			Holds:   refusedFor("FOREIGN KEY"),
+			Shown: Shown{
+				Setup:  []string{"create table p (k int primary key, u int) strict, without rowid"},
+				Src:    "create table c (k int primary key, a int references p (u)) strict, without rowid",
+				Ours:   "s4ql: not supported: FOREIGN KEY to columns of the table p that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them (at offset 52)",
+				Theirs: "[]",
+				Near:   "create table c (k int primary key, a int references p (k)) strict, without rowid",
+			},
+		},
+		{
+			ID: "foreign-key-missed", Class: ErrorForAnswer,
+			When:   "an update of a referenced column of a table that references itself, and of no column that references, breaks a key",
+			Record: "todo/schema.md", Words: "It takes one that breaks a key",
+			Excuses: []string{"foreign keys: SQLite's count of broken keys misses a row without its parent, which its own check finds"},
+			Planted: "foreignParentBlind foreignChildBlind",
+			Holds: func(o Observed) bool {
+				return o.Theirs.Err == "" && o.Ours.Err == "19/787: FOREIGN KEY constraint failed"
+			},
+			Shown: Shown{
+				Setup: []string{"create table t (k int primary key, u int, a int, unique (k, u), foreign key (a, k) references t (u, k)) strict, without rowid",
+					"insert into t values (3, 1, 1), (4, 0, 0)"},
+				Src:    "update t set u = 0",
+				Ours:   "19/787: FOREIGN KEY constraint failed",
+				Theirs: "[]",
+				Near:   "update t set u = 0, a = a",
+			},
+		},
+		{
+			ID: "foreign-key-mended", Class: AnswerForError,
+			When:   "an update of a referenced column of a table that references itself, and of no column that references, leaves every row its parent",
+			Record: "todo/schema.md", Words: "It refuses a statement that breaks nothing",
+			Excuses: []string{"foreign keys: SQLite's count of broken keys refuses an update after which every row has its parent"},
+			Holds: func(o Observed) bool {
+				return o.Ours.Err == "" && o.Theirs.Err == "19/787: FOREIGN KEY constraint failed"
+			},
+			Shown: Shown{
+				Setup: []string{"create table t (k int primary key, a int, b int unique, d int references t (b)) strict, without rowid",
+					"insert into t values (1, 1, 1, 1), (2, 2, 2, 1)"},
+				Src:    "update t set b = a",
+				Ours:   "[]",
+				Theirs: "19/787: FOREIGN KEY constraint failed",
+				Near:   "update t set b = a, d = d",
+			},
+			Open: "a fault of SQLite 3.54.1, which 3.55.0 does not have: the difference goes when the pin moves",
+		},
+		{
+			ID: "foreign-key-recount", Class: OtherRows,
+			When:   "changes() after DROP TABLE of a table that references itself",
+			Record: "todo/schema.md", Words: "SQLite gives the number of its rows",
+			Excuses: []string{"foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows"},
+			Holds: func(o Observed) bool {
+				return o.Ours.Err == "" && o.Theirs.Err == "" && o.Ours.String() != o.Theirs.String()
+			},
+			Test: "engine.TestDifference_dropCounted",
+			Open: "nobody has decided whether changes() counts the rows of a dropped table",
 		},
 		{
 			ID: "later-syntax-error", Class: OtherMessage,

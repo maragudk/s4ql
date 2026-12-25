@@ -585,6 +585,21 @@ func (c *Conn) Autocommit() bool {
 	return C.sqlite3_get_autocommit(c.db) != 0
 }
 
+// BrokenForeignKeys reports whether a deferred foreign key is broken in the transaction that is open: a
+// row that a statement of it wrote or left has no parent, as sqlite3_db_status counts them with
+// SQLITE_DBSTATUS_DEFERRED_FKS. SQLite refuses to commit then. It reads one counter, and no table. It
+// panics on a closed connection.
+func (c *Conn) BrokenForeignKeys() bool {
+	if c.db == nil {
+		panic("sqlite: connection is closed")
+	}
+	var cur, hi C.int
+	if C.sqlite3_db_status(c.db, C.SQLITE_DBSTATUS_DEFERRED_FKS, &cur, &hi, 0) != C.SQLITE_OK {
+		panic("sqlite: sqlite3_db_status refused SQLITE_DBSTATUS_DEFERRED_FKS")
+	}
+	return cur != 0
+}
+
 // SetProgressPeriod of the connection: the number of instructions of SQLite's virtual machine
 // between two looks of [Stmt.StepContext] at its context, which is 10,000 from the open on. A period
 // of 1 looks at every jump of the program and once more at the end of each step. It panics for a

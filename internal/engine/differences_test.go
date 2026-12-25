@@ -276,6 +276,18 @@ func TestDifference_clock(t *testing.T) {
 	})
 }
 
+func TestDifference_dropCounted(t *testing.T) {
+	t.Run("should count no row of a dropped table that references itself, where SQLite counts them", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, up int references t (k)) strict, without rowid", "create table u (k int primary key) strict, without rowid",
+			"insert into t values (1, null), (2, 1), (3, 1)", "insert into u values (1)")
+		is.Equal(t, "", d.i.exec("drop table t").err)
+		is.Equal(t, "", d.o.run(t, "drop table t").err)
+		theirs, _ := d.o.changes(t)
+		is.Equal(t, 1, d.i.changes)
+		is.Equal(t, 3, theirs)
+	})
+}
+
 func TestDifference_drawnBody(t *testing.T) {
 	t.Run("should add the reals of a body in the direction drawn for it, so that two runs give two sums and SQLite one", func(t *testing.T) {
 		d := newDuo(t, 0, "create table f (k int primary key, x real) strict, without rowid",
