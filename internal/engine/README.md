@@ -2049,7 +2049,7 @@ The layers:
    | `chainEarlierRow` | The pairs of a join after the first are tested with the outer row before theirs. | Default, `joins3` |
    | `chainProbeShifted` | A lookup takes its key from the table right before it, where its ON names an earlier one. | Default, `joins3` |
    | `chainMiddleBackward` | Each table between the first and the last is read against its direction. | Default, `joins3` |
-   | `chainOrderCrossed` | The directions of a delivered order go to the tables after the first in the wrong order. | Default, `joins3` |
+   | `chainOrderCrossed` | The directions of a delivered order go to the tables after the first in the wrong order. | Hammer, as `chainOnFilters`; `joins3` |
    | `chainUnmatchedTwice` | A row of NULLs comes twice where the next left join has no match for it either. | Default, `joins3` |
    | `chainMatchShared` | A match of a left join counts as one of the left join after it. | Default, `joins3` |
    | `chainOnFilters` | A condition in the ON of a later left join that names only an earlier inner table filters the rows of that table. | Hammer, which has no crashes for the address sanitizer to leave out; `joins3` |
@@ -2662,7 +2662,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `chainEarlierRow` | 635 of 1,000, 324 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
 | `chainProbeShifted` | 623 of 1,000, 211 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
 | `chainMiddleBackward` | 365 of 1,000, 262 of them by its own violation, "chain of joins in the drawn order with its rows in another order" | none, a bug of joins | 0 |
-| `chainOrderCrossed` | 58 of 1,000, 48 of them by its own violation, "chain of joins in delivered order with its rows in another order" | none, a bug of joins | 0 |
+| `chainOrderCrossed` | 108 of 1,000, 89 of them by its own violation, "chain of joins in delivered order with its rows in another order" | none, a bug of joins | 0 |
 | `chainUnmatchedTwice` | 468 of 1,000, 246 of them by its own violation, "chain of joins in the drawn order with rows too many" | none, a bug of joins | 0 |
 | `chainMatchShared` | 504 of 1,000, 208 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
 | `chainOnFilters` | 545 of 1,000, 177 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |

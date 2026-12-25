@@ -7388,7 +7388,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			"chain of joins in sorted order with its rows in another order: the engine gives", "chain of joins in delivered order with other rows: the engine gives",
 			"chain of joins in the drawn order with other rows before its error: the engine gives", "chain of joins in delivered order with other rows before its error: the engine gives",
 			"chain of joins in the drawn order with another error: the engine gives", "chain of joins in delivered order with another error: the engine gives", "chain of joins in sorted order with another error: the engine gives", "chain of joins with aggregates with another error: the engine gives"}},
-		{"chainOrderCrossed", defaultWorkload, "default", stmttest.Joins3, []string{
+		// In the hammer environment, as for turnMixed: in the default one without crashes, as under the address
+		// sanitizer, 15 of 1,000 seeds find it by its own violation, 1 of them in the first 100. In this one, 89 do,
+		// 3 to 15 of each 100, so it has 200 seeds to be found in.
+		{"chainOrderCrossed", hammerWorkload, "hammer", stmttest.Joins3, []string{
 			"chain of joins in delivered order with its rows in another order: the engine gives", "chain of joins in delivered order with other rows: the engine gives",
 			"chain of joins in delivered order with other rows before its error: the engine gives", "chain of joins in delivered order with another error: the engine gives"}},
 		{"chainUnmatchedTwice", defaultWorkload, "default", stmttest.Joins3, chainFinds("with rows too many")},
@@ -7597,7 +7600,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// tiesForward needs seeds 8 and 111 of its profile.
 	// nameFromZero is found by its own violation in 64 of 1,000, and in one of the first 100.
 	// adviceComputes is found by its own violation in 13 of 1,000.
-	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400}
+	// chainOrderCrossed is found by its own violation in 10 to 22 of each 200 of the first 1,000.
+	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
