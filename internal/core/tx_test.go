@@ -2689,7 +2689,7 @@ func TestTx_types(t *testing.T) {
 		})
 		is.EqualSlice(t, []string{"upsert t [0 1] r-0,r-0"}, w.commits(t)[1])
 		transact(t, d, remove("t", true, negative))
-		is.EqualSlice(t, []string{"delete t r-0"}, w.commits(t)[2])
+		is.EqualSlice(t, []string{"delete t r0"}, w.commits(t)[2])
 		transact(t, d, upsert("t", negative, 2.0))
 		is.Equal(t, "t(c0*0:real,c1:real): r-0,r2", read(t, d))
 		is.NotError(t, d.Close(t.Context()))

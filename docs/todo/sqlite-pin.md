@@ -65,7 +65,7 @@ The file format is the same: https://sqlite.org/fileformat2.html names no change
 
 Of the other differences in that study, these changed:
 
-- Rows 48, 49, and 50, on which zero of two equal ones a `union`, a `distinct`, a `group by`, `min`, and `max` show, now hold for plain `real` columns too. A column held no -0.0 before. The rule is unchanged: the first row that the access reads. Around a body or the arms of a compound, that row follows the direction that the engine draws for them, so the sign can differ between two runs, as [cte.md](cte.md) says.
+- Rows 48, 49, and 50, on which zero of two equal ones a `union`, a `distinct`, a `group by`, `min`, and `max` show, now hold for plain `real` columns too. A column held no -0.0 before. The rule is unchanged: the first row that the access reads, in the order of its key where no `order by` decides the direction. Around a body or the arms of a compound, that row follows the direction that the engine draws for them, so the sign can differ between two runs, as [cte.md](cte.md) says.
 - Row 9, a default of `cast('12' as int)` on a table with rows, also covers `cast(null as int)` with `references`, as the table above says.
 - No other row changed. 63 statements after the examples of the study, at two length limits each, give the same rows, errors, and states on both versions.
 

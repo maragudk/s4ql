@@ -557,7 +557,8 @@ func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditi
 }
 
 // signed reports whether equal rows can differ in a column of the table t, which they do in the sign of a
-// zero of a REAL column. The row that shows is then the first in the order of the key, whatever the direction.
+// zero of a REAL column. Where the engine draws the direction, the row that shows is then the first in the
+// order of the key all the same, and where the ORDER BY decides it, the first that the scan visits.
 func (d *distinct) signed(t *s4qlpb.CreateTable) bool {
 	return slices.ContainsFunc(d.keys, func(k distinctKey) bool {
 		return k.position >= 0 && t.GetColumns()[k.position].GetType() == s4qlpb.Type_TYPE_REAL
@@ -630,7 +631,7 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 		return r, nil
 	}
 	a := &aggregate{src: r, group: group, firstRow: true, bugs: b.how.bugs}
-	a.lastRow = s.access.turns && s.access.backward && d.signed(s.table)
+	a.shownLast = s.access.turns && s.access.backward && d.signed(s.table)
 	if d.union && b.how.bugs.unionNulls {
 		r.bugs.distinctNulls, a.bugs.distinctNulls = true, true
 	}
@@ -772,7 +773,7 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 }
 
 // firstRows gives the first row of each group as soon as it arrives, so that a LIMIT stops the source
-// there, or, with lastRow, the last row of each once the group has ended.
+// there, or, with shownLast, the last row of each once the group has ended.
 func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		first, found := []*s4qlpb.Value{}, false
@@ -781,10 +782,15 @@ func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, er
 			if err == nil && found {
 				same, err = a.sameGroup(first, row)
 			}
-			if a.lastRow && found && (err != nil || !same) && !yield(first, nil) {
+			if a.shownLast && found && !same && !yield(first, nil) {
 				return
 			}
-			if same && !a.lastRow {
+			if same {
+				for i, v := range row {
+					if a.shownLast && v.HasReal() {
+						first[i] = cloneValue(v)
+					}
+				}
 				continue
 			}
 			if err != nil {
@@ -795,11 +801,11 @@ func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, er
 			for _, v := range row {
 				first = append(first, cloneValue(v))
 			}
-			if !a.lastRow && !yield(row, nil) {
+			if !a.shownLast && !yield(row, nil) {
 				return
 			}
 		}
-		if a.lastRow && found {
+		if a.shownLast && found {
 			yield(first, nil)
 		}
 	}

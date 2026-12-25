@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/format"
@@ -480,7 +481,10 @@ func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows, out *displaced) (int, error
 				return 0, brokenf("it changes some columns of rows of the table %q without the primary-key column %q", t.name, c.name)
 			case t.inKey[position]:
 				conditions = append(conditions, fmt.Sprint(quote(c.name), " = ?", parameter[position]))
-				if c.typ == s4qlpb.Type_TYPE_REAL {
+				if slices.ContainsFunc(ur.GetRows(), func(row *s4qlpb.Row) bool {
+					v := row.GetValues()[parameter[position]-1]
+					return v.HasReal() && v.GetReal() == 0
+				}) {
 					// 0.0 and -0.0 are one key, and the row takes the sign that is listed.
 					sets = append(sets, fmt.Sprint(quote(c.name), " = ?", parameter[position]))
 				}
@@ -489,7 +493,7 @@ func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows, out *displaced) (int, error
 			}
 		}
 		if len(sets) == 0 {
-			// Only a primary key without a real is listed, so nothing changes, and the row must still be there.
+			// Only a primary key without a zero is listed, so nothing changes, and the row must still be there.
 			sql = fmt.Sprint("select 1 from main.", quote(t.name), " where ", strings.Join(conditions, " and "))
 		} else {
 			sql = fmt.Sprint("update main.", quote(t.name), " set ", strings.Join(sets, ", "), " where ", strings.Join(conditions, " and "), " returning 1")

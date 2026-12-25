@@ -2953,8 +2953,8 @@ func TestDefault_vectorsOfSQLite(t *testing.T) {
 				o = newOracleLimited(t, v.limit)
 				oracles[v.limit] = o
 			}
-			o.vfs.Set(vInstant(v.now))
-			unlimited.vfs.Set(vInstant(v.now))
+			o.setClock(vInstant(v.now))
+			unlimited.setClock(vInstant(v.now))
 			line := vectorLine(t, v)
 			result := line[strings.LastIndex(line, "\t")+1:]
 			if why := vectorOfSQLite(t, v, result, o, walk); why != "" {

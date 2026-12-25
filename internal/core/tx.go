@@ -657,8 +657,8 @@ func (tx *Tx) recording(t *table) bool {
 // SQLite refuses leaves no record. A temporary table holds the key alone, and SQLite's record of a
 // key is never larger than the record of a row with that key, so SQLite takes the key whenever it
 // took the change, and does not refuse it as too big where a row of SQLite's own table would fit. For
-// that, a zero is recorded without its sign, which the key of a delete can have where the row has none:
-// SQLite writes 0.0 in no byte, and -0.0 in eight.
+// that, a zero is recorded without its sign, which the key of a delete can have where the row has none,
+// since SQLite's record of -0.0 is the longer one.
 func (tx *Tx) touch(t *table, key []*s4qlpb.Value, existed bool) error {
 	e := tx.changed(t.name)
 	if e.created != nil {

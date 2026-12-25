@@ -759,10 +759,16 @@ func (m *mtx) upsert(name string, row []*s4qlpb.Value) bool {
 	return true
 }
 
-// touch the row of the key: a table that existed when the transaction began keeps the key as the first
-// change of the row gave it, which is how a delete in the commit object names the row.
+// touch the row of the key: a table that existed when the transaction began keeps the key, with 0.0 for
+// -0.0, which is how a delete in the commit object names the row.
 func (m *mtx) touch(name string, key []*s4qlpb.Value) {
-	if c := m.change(name); !c.created && c.touched[keyText(key)] == nil {
+	if c := m.change(name); !c.created {
+		key = slices.Clone(key)
+		for i, v := range key {
+			if v.HasReal() && v.GetReal() == 0 {
+				key[i] = row(0.0)[0]
+			}
+		}
 		c.touched[keyText(key)] = key
 	}
 }

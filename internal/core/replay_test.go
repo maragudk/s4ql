@@ -233,6 +233,24 @@ func TestReplay(t *testing.T) {
 		is.Equal(t, "t1(k*0,v): 1,10 | 2,20\nt2(a*0,b*1,c): 1,1,7", read(t, d))
 	})
 
+	t.Run("should only look for the row where the primary key alone is listed, also for one that an added column has made too long to write", func(t *testing.T) {
+		w := newWorld(t)
+		l := newHandLog(t, w)
+		l.commit(func(cw *format.CommitWriter) {
+			is.NotError(t, cw.CreateTable(typedTable("r", s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_TEXT)))
+			is.NotError(t, cw.UpsertRow("r", []uint32{0, 1}, row(1.0, strings.Repeat("x", 600))))
+		})
+		l.raw(nil, []*s4qlpb.Change{addColumnChange("r", s4qlpb.Column_builder{Name: new("w"), Type: new(s4qlpb.Type_TYPE_TEXT), Default: s4qlpb.Expression_builder{Literal: row(strings.Repeat("d", 500))[0]}.Build()}.Build()), upsertRows("r", []uint32{0}, row(1.0))}, nil)
+		l.publish()
+		d := w.serve(t, "a", core.Options{LengthLimit: 1000})
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		got, err := r.Get(t.Context(), "r", row(1.0))
+		is.NotError(t, err)
+		is.Equal(t, 500, len(got[2].GetText()))
+		is.NotError(t, r.Close(t.Context()))
+	})
+
 	t.Run("should take the sign of a zero in the key of a row that lists only some columns", func(t *testing.T) {
 		negative := math.Copysign(0, -1)
 		for _, columns := range [][]uint32{{0, 1}, {0}} {

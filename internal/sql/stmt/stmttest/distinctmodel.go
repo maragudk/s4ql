@@ -413,8 +413,8 @@ func (d *DistinctModel) delivers(key []IndexKeyColumn, pinned func(position int)
 			return false, false, false
 		}
 	}
-	// The row that shows is the first in the order of the key, also for a scan backward, which a LIMIT does
-	// not let read a group to its end.
+	// The row that shows is the first in the order of the key, also where the draw turns the scan backward,
+	// which a LIMIT does not let read a group to its end.
 	return true, backward, turns && !(d.q.Limited() && d.signed())
 }
 
