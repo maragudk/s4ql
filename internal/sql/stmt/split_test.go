@@ -136,7 +136,7 @@ func TestSplit(t *testing.T) {
 			parts, err := stmt.Split(test.src)
 			is.Equal(t, test.parts, len(parts), test.src)
 			is.True(t, err != nil, test.src)
-			is.Equal(t, test.err, err.Error(), test.src)
+			is.Equal(t, test.err, stmt.Plain(err.Error()), test.src)
 		}
 		_, err := stmt.Split("drop table t; selec * from t")
 		var se *sqlerr.Error
@@ -149,7 +149,7 @@ func TestSplit(t *testing.T) {
 			parts, err := stmt.Split(src)
 			is.Equal(t, 0, len(parts))
 			is.True(t, err != nil)
-			is.Equal(t, want, err.Error())
+			is.Equal(t, want, stmt.Plain(err.Error()))
 		}
 	})
 
@@ -158,7 +158,7 @@ func TestSplit(t *testing.T) {
 			parts, err := stmt.Split(src)
 			is.Equal(t, 0, len(parts), src)
 			is.True(t, err != nil, src)
-			is.Equal(t, want, err.Error(), src)
+			is.Equal(t, want, stmt.Plain(err.Error()), src)
 		}
 	})
 
@@ -167,7 +167,7 @@ func TestSplit(t *testing.T) {
 			parts, err := stmt.Split(src)
 			is.Equal(t, 0, len(parts), src)
 			is.True(t, err != nil, src)
-			is.Equal(t, want, err.Error(), src)
+			is.Equal(t, want, stmt.Plain(err.Error()), src)
 		}
 	})
 
@@ -197,7 +197,7 @@ func TestSplit(t *testing.T) {
 	t.Run("should name its refusals of spaces by names of the vocabulary", func(t *testing.T) {
 		for _, src := range []string{"drop table t;\u00a0drop table u", "drop table t;\u00a0"} {
 			_, err := stmt.Split(src)
-			m := messageForm.FindStringSubmatch(err.Error())
+			m := messageForm.FindStringSubmatch(stmt.Plain(err.Error()))
 			is.True(t, m != nil, err.Error())
 			is.True(t, vocabulary(t)[m[1]], m[1])
 		}
@@ -538,7 +538,7 @@ func checkSplit(t testing.TB, src string, parts []stmt.Part, err error) string {
 	switch {
 	case errors.As(err, &ne) && ne.What == spaceAtEnd:
 		// The offset may be inside a token that the trim cuts, such as a string without its end.
-		if m := messageForm.FindStringSubmatch(err.Error()); !errors.Is(err, stmt.ErrNotSupported) || m == nil || m[1] != ne.What || m[2] != fmt.Sprint(ne.Offset) || !vocabulary(t)[ne.What] {
+		if m := messageForm.FindStringSubmatch(stmt.Plain(err.Error())); !errors.Is(err, stmt.ErrNotSupported) || m == nil || m[1] != plainWhat(ne.What) || m[2] != fmt.Sprint(ne.Offset) || !vocabulary(t)[ne.What] {
 			t.Fatalf("%q: the error %q does not have the form of not supported", src, err)
 		}
 	case ne != nil:

@@ -156,6 +156,6 @@ func TestCompound_refusals(t *testing.T) {
 		_, err := stmt.Check(src + " select * from x7")
 		is.NotError(t, err)
 		_, err = stmt.Check(src + " select * from x10")
-		is.Equal(t, "s4ql: not supported: more than 1000 SELECTs, each CTE counted once for every SELECT that reads it (at offset 0)", err.Error())
+		is.Equal(t, "s4ql: not supported: more than 1000 SELECTs, each CTE counted once for every SELECT that reads it (at offset 0)", stmt.Plain(err.Error()))
 	})
 }

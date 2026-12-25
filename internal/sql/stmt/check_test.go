@@ -207,8 +207,8 @@ var messageForm = regexp.MustCompile(`(?s)^s4ql: not supported: (.+) \(at offset
 // README, its name is in the README's vocabulary, and its offset is where a token starts or ends.
 func checkNotSupported(t testing.TB, src string, err error, ne *stmt.NotSupportedError) {
 	t.Helper()
-	m := messageForm.FindStringSubmatch(err.Error())
-	if !errors.Is(err, stmt.ErrNotSupported) || m == nil || m[1] != ne.What || m[2] != fmt.Sprint(ne.Offset) {
+	m := messageForm.FindStringSubmatch(stmt.Plain(err.Error()))
+	if !errors.Is(err, stmt.ErrNotSupported) || m == nil || m[1] != plainWhat(ne.What) || m[2] != fmt.Sprint(ne.Offset) {
 		t.Fatalf("%q: the error %q does not have the form of not supported", src, err)
 	}
 	if !inVocabulary(t, ne.What) {
@@ -226,6 +226,11 @@ func checkNotSupported(t testing.TB, src string, err error, ne *stmt.NotSupporte
 		}
 	}
 	t.Fatalf("%q: the offset %v is neither the start nor the end of a token", src, ne.Offset)
+}
+
+// plainWhat is the What of a refusal as [stmt.Plain] gives it.
+func plainWhat(what string) string {
+	return strings.TrimPrefix(stmt.Plain("s4ql: not supported: "+what), "s4ql: not supported: ")
 }
 
 // readVocabulary of the "not supported" errors: the names in the first column of the tables of the
@@ -4324,7 +4329,7 @@ func TestCheck(t *testing.T) {
 			s, err := stmt.Check(c.src)
 			if c.err != "" {
 				is.True(t, err != nil, "want an error")
-				is.Equal(t, c.err, err.Error())
+				is.Equal(t, c.err, stmt.Plain(err.Error()))
 			} else {
 				is.NotError(t, err)
 			}
@@ -4439,7 +4444,7 @@ func TestCheck(t *testing.T) {
 
 		src = values(32767)
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit; insert the rows in several statements, in one transaction (at offset %v)", len(src)-2), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit; insert the rows in several statements, in one transaction (at offset %v)", len(src)-2), stmt.Plain(err.Error()))
 		v := oracle.Judge(src)
 		is.Equal(t, "too many SQL variables", v.Message)
 		o, _ := verify(t, src)
@@ -4458,7 +4463,7 @@ func TestCheck(t *testing.T) {
 
 		src = in(32767)
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit (at offset %v)", len(src)-2), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit (at offset %v)", len(src)-2), stmt.Plain(err.Error()))
 		is.Equal(t, "too many SQL variables", oracle.Judge(src).Message)
 	})
 
@@ -4477,7 +4482,7 @@ func TestCheck(t *testing.T) {
 
 		src += ", (1, 2, ?)"
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit; insert the rows in several statements, in one transaction (at offset %v)", len(src)-2), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit; insert the rows in several statements, in one transaction (at offset %v)", len(src)-2), stmt.Plain(err.Error()))
 		is.Equal(t, "too many SQL variables", oracle.Judge(src).Message)
 
 		// SQLITE_MAX_COMPOUND_SELECT is 500.
@@ -5236,7 +5241,7 @@ func TestCheck(t *testing.T) {
 
 		src = index(2001)
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: index beyond SQLite's limit (at offset %v)", strings.LastIndex(src, "c2000")), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: index beyond SQLite's limit (at offset %v)", strings.LastIndex(src, "c2000")), stmt.Plain(err.Error()))
 		d = open(t)
 		d.must(createColumns("t", columns))
 		sqliteError(t, src, d.exec(src), 1, "too many columns in index")
@@ -5266,7 +5271,7 @@ func TestCheck(t *testing.T) {
 
 		src = update(2001)
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: SET beyond SQLite's limit (at offset %v)", strings.LastIndex(src, "c2000")), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: SET beyond SQLite's limit (at offset %v)", strings.LastIndex(src, "c2000")), stmt.Plain(err.Error()))
 		is.Equal(t, "too many columns in set list", oracle.Judge(src).Message)
 		verify(t, src)
 
@@ -5300,7 +5305,7 @@ func TestCheck(t *testing.T) {
 			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
 			src = where(1000)
 			_, err = stmt.Check(src)
-			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len("and v = 1")), err.Error())
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len("and v = 1")), stmt.Plain(err.Error()))
 			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message)
 			verify(t, src)
 		}
@@ -5327,7 +5332,7 @@ func TestCheck(t *testing.T) {
 
 			src = where(c.first, c.most+1)
 			_, err = stmt.Check(src)
-			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len("and v = 1")), err.Error())
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len("and v = 1")), stmt.Plain(err.Error()))
 			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message)
 			verify(t, src)
 		}
@@ -5343,7 +5348,7 @@ func TestCheck(t *testing.T) {
 			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
 			src = alone(1000)
 			_, err = stmt.Check(src)
-			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len("and "+condition)), err.Error())
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len("and "+condition)), stmt.Plain(err.Error()))
 			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message)
 			verify(t, src)
 		}
@@ -5393,7 +5398,7 @@ func TestCheck(t *testing.T) {
 
 			src = c.src(c.most + 1)
 			_, err = stmt.Check(src)
-			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", strings.Index(src, "(select")), err.Error(), c.name)
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", strings.Index(src, "(select")), stmt.Plain(err.Error()), c.name)
 			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind, c.name)
 			sqliteError(t, src, tables(t).exec(src), 1, "Expression tree is too large (maximum depth 1000)")
 			verify(t, src)
@@ -5420,7 +5425,7 @@ func TestCheck(t *testing.T) {
 
 			src = outer(c.most+1, c.sub)
 			_, err = stmt.Check(src)
-			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", strings.Index(src, "(select")), err.Error(), c.sub)
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", strings.Index(src, "(select")), stmt.Plain(err.Error()), c.sub)
 			sqliteError(t, src, tables(t).exec(src), 1, "Expression tree is too large (maximum depth 1000)")
 			verify(t, src)
 		}
@@ -5428,7 +5433,7 @@ func TestCheck(t *testing.T) {
 		// found the tables, at the subquery, and with 998 already while it parses, as below.
 		src := "select * from t where k = " + inner(997)
 		_, err := stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", strings.Index(src, "(select")), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", strings.Index(src, "(select")), stmt.Plain(err.Error()))
 		is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
 		verify(t, src)
 		// SQLite counts the level of a subquery while it parses too: with 998 conditions, the comparison
@@ -5436,30 +5441,30 @@ func TestCheck(t *testing.T) {
 		// 1000 its WHERE, at the AND that makes it too deep.
 		src = "select * from t where k = " + inner(998)
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)), stmt.Plain(err.Error()))
 		is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message)
 		verify(t, src)
 		src = "select * from t where k = " + inner(999)
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-1), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-1), stmt.Plain(err.Error()))
 		is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message)
 		verify(t, src)
 		// A compound select in that subquery is not supported at its UNION, before the closing
 		// parenthesis, where SQLite finds the subquery too deep.
 		src = strings.TrimSuffix(src, ")") + " union select k from u)"
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset %v)", strings.Index(src, "union")), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset %v)", strings.Index(src, "union")), stmt.Plain(err.Error()))
 		verify(t, src)
 		src = "select * from t where k = " + inner(1000)
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len("and a = 1)")), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len("and a = 1)")), stmt.Plain(err.Error()))
 		verify(t, src)
 		// A comparison of 1,000 levels on the right of an AND makes the AND too deep while SQLite parses,
 		// at the token after the comparison, also before an OR.
 		for _, after := range []string{"", " or v = 2"} {
 			src = "select * from t where v = 1 and k = " + inner(997) + after
 			_, err = stmt.Check(src)
-			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len(strings.TrimPrefix(after, " "))), err.Error())
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len(strings.TrimPrefix(after, " "))), stmt.Plain(err.Error()))
 			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message)
 			verify(t, src)
 		}
@@ -5537,7 +5542,7 @@ func TestCheck(t *testing.T) {
 
 			src = chain(c.most + 1)
 			_, err = stmt.Check(src)
-			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v deeper than SQLite's limit (at offset %v)", c.deep, c.offset(src)), err.Error(), c.name)
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v deeper than SQLite's limit (at offset %v)", c.deep, c.offset(src)), stmt.Plain(err.Error()), c.name)
 			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message, c.name)
 			verify(t, src)
 		}
@@ -5554,7 +5559,7 @@ func TestCheck(t *testing.T) {
 		is.Equal(t, supported, o)
 		src = right(999)
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: expression deeper than SQLite's limit (at offset %v)", len(src)), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: expression deeper than SQLite's limit (at offset %v)", len(src)), stmt.Plain(err.Error()))
 		is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message)
 		verify(t, src)
 		// A negation is one level more than its operand, here a chain of * in parentheses, which add
@@ -5570,7 +5575,7 @@ func TestCheck(t *testing.T) {
 		is.Equal(t, supported, o)
 		src = negated(999)
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: expression deeper than SQLite's limit (at offset %v)", len(src)), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: expression deeper than SQLite's limit (at offset %v)", len(src)), stmt.Plain(err.Error()))
 		is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message)
 		verify(t, src)
 
@@ -5590,7 +5595,7 @@ func TestCheck(t *testing.T) {
 		is.Equal(t, supported, o)
 		src = inner(498)
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", strings.Index(src, "(select")), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", strings.Index(src, "(select")), stmt.Plain(err.Error()))
 		is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
 		sqliteError(t, src, tables.exec(src), 1, "Expression tree is too large (maximum depth 1000)")
 		verify(t, src)
@@ -5626,7 +5631,7 @@ func TestCheck(t *testing.T) {
 
 			src = c.src(c.most + 1)
 			_, err = stmt.Check(src)
-			is.True(t, err != nil && strings.HasPrefix(err.Error(), "s4ql: not supported: ") && strings.Contains(err.Error(), " deeper than SQLite's limit (at offset "), fmt.Sprint(c.name, ": ", err))
+			is.True(t, err != nil && strings.HasPrefix(stmt.Plain(err.Error()), "s4ql: not supported: ") && strings.Contains(stmt.Plain(err.Error()), " deeper than SQLite's limit (at offset "), fmt.Sprint(c.name, ": ", err))
 			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind, c.name)
 			sqliteError(t, src, tables.exec(src), 1, "Expression tree is too large (maximum depth 1000)")
 			verify(t, src)
@@ -5659,7 +5664,7 @@ func TestCheck(t *testing.T) {
 
 			src = nested(n + 1)
 			_, err = stmt.Check(src)
-			is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len(c.start)+n*len(c.open)+strings.Index(c.open, "(")), err.Error())
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len(c.start)+n*len(c.open)+strings.Index(c.open, "(")), stmt.Plain(err.Error()))
 			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
 			verify(t, src)
 		}
@@ -5678,7 +5683,7 @@ func TestCheck(t *testing.T) {
 		// Where SQLite's parser gives up, the pass has refused the text long before.
 		src := "update t set v = " + strings.Repeat("(1 + ", 831) + "1" + strings.Repeat(")", 831)
 		_, err := stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len("update t set v = ")+100*len("(1 + ")), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len("update t set v = ")+100*len("(1 + ")), stmt.Plain(err.Error()))
 		is.Equal(t, "Recursion limit", oracle.Judge(src).Message)
 		verify(t, src)
 	})
@@ -5701,7 +5706,7 @@ func TestCheck(t *testing.T) {
 
 			src = nested(100)
 			_, err = stmt.Check(src)
-			is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len(start)+99*len(c.open)+strings.Index(c.open, "(")), err.Error())
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len(start)+99*len(c.open)+strings.Index(c.open, "(")), stmt.Plain(err.Error()))
 			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
 			verify(t, src)
 		}
@@ -5719,7 +5724,7 @@ func TestCheck(t *testing.T) {
 		src = nested(100)
 		_, err = stmt.Check(src)
 		is.True(t, err != nil)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len(start)+99*len("-(")+1), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len(start)+99*len("-(")+1), stmt.Plain(err.Error()))
 		verify(t, src)
 	})
 
@@ -5747,7 +5752,7 @@ func TestCheck(t *testing.T) {
 			src := create(expression)
 			_, err := stmt.Check(src)
 			is.True(t, err != nil, expression[len(expression)-10:])
-			is.Equal(t, "s4ql: not supported: DEFAULT of more than 10,000 literals, operators, and calls (at offset 49)", err.Error())
+			is.Equal(t, "s4ql: not supported: DEFAULT of more than 10,000 literals, operators, and calls (at offset 49)", stmt.Plain(err.Error()))
 			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
 			verify(t, src)
 		}
@@ -5792,7 +5797,7 @@ func TestCheck(t *testing.T) {
 			src = create(c.typ, c.expression(stmt.MaxDefaultDepth+1))
 			_, err = stmt.Check(src)
 			is.True(t, err != nil, c.name)
-			is.Equal(t, fmt.Sprintf("s4ql: not supported: expression deeper than SQLite's limit (at offset %v)", c.at(src)), err.Error(), c.name)
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: expression deeper than SQLite's limit (at offset %v)", c.at(src)), stmt.Plain(err.Error()), c.name)
 			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message, c.name)
 			verify(t, src)
 		}
@@ -5801,10 +5806,10 @@ func TestCheck(t *testing.T) {
 		src := create("text", strings.Repeat("1 + ", stmt.MaxDefaultDepth)+"1")
 		_, err := stmt.Check(src)
 		is.True(t, err != nil)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: expression deeper than SQLite's limit (at offset %v)", strings.LastIndex(src, "+")), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: expression deeper than SQLite's limit (at offset %v)", strings.LastIndex(src, "+")), stmt.Plain(err.Error()))
 		_, err = stmt.Check(create("text", strings.Repeat("1 + ", stmt.MaxDefaultDepth-1)+"1"))
 		is.True(t, err != nil)
-		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)", err.Error())
+		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)", stmt.Plain(err.Error()))
 	})
 
 	t.Run("should take the receive of goqite's queue with the arithmetic in set", func(t *testing.T) {
@@ -5947,7 +5952,7 @@ func TestCheck(t *testing.T) {
 			is.True(t, errors.Is(err, stmt.ErrNotSupported), c.name)
 			if c.marker != "" {
 				want := fmt.Sprintf("s4ql: not supported: more than 1000 aggregates (at offset %v)", strings.Index(c.src, c.marker))
-				is.Equal(t, want, err.Error(), c.name)
+				is.Equal(t, want, stmt.Plain(err.Error()), c.name)
 			} else {
 				is.True(t, strings.Contains(err.Error(), "more than 1000 aggregates"), c.name+": "+err.Error())
 			}

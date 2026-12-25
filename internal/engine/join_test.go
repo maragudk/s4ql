@@ -1558,7 +1558,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 func judgeAdvice(c stmttest.Call, got answer, count func(string)) string {
 	refused := ""
 	if got.err == "not supported" {
-		refused = got.message
+		refused = got.says
 	}
 	return c.JudgeAdvice(refused, count)
 }
@@ -2206,7 +2206,7 @@ func TestJoinChainAdvice(t *testing.T) {
 		{"select a.k,b.k,c.k from a join (b right join c on c.k=b.k) on c.g=a.g" + total, "RIGHT join; ", "select a.k,b.k,c.k from a join c on c.g=a.g left join b on c.k=b.k" + total},
 	} {
 		_, err := stmt.Check(tc.refused)
-		is.True(t, err != nil && strings.HasPrefix(err.Error(), "s4ql: not supported: "+tc.start), fmt.Sprint(tc.refused, err))
+		is.True(t, err != nil && strings.HasPrefix(stmt.Plain(err.Error()), "s4ql: not supported: "+tc.start), fmt.Sprint(tc.refused, err))
 		got, want := d.i.query(tc.follow), d.o.runAsWritten(t, tc.refused)
 		is.Equal(t, "", got.err+want.err, tc.follow)
 		is.EqualSlice(t, want.rows, got.rows, tc.follow)

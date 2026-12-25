@@ -15,7 +15,7 @@ func TestCheck_lengthLimit(t *testing.T) {
 		is.NotError(t, err)
 		for _, src := range []string{"select * from t;     ", "selec * from t\x00      "} {
 			_, err = Check(src)
-			is.Equal(t, "s4ql: not supported: text longer than SQLite's limit (at offset 20)", fmt.Sprint(err), src)
+			is.Equal(t, "s4ql: not supported: text longer than SQLite's limit (at offset 20)", Plain(fmt.Sprint(err)), src)
 		}
 	})
 }

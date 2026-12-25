@@ -116,7 +116,7 @@ func checkArgument(number int, a *s4qlpb.Value) error {
 	default:
 		which = "has no value"
 	}
-	return fmt.Errorf("%w: argument %v, which %v", stmt.ErrNotSupported, number, which)
+	return stmt.NotSupported("argument %v, which %v", number, which)
 }
 
 // checkValueLength is [checkLength] of the value v of e, a literal or a parameter of a statement with the
@@ -193,7 +193,7 @@ func checkType(t *s4qlpb.CreateTable, position int, v *s4qlpb.Value, e Expr, use
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: %v %v %v", stmt.ErrNotSupported, what, use, columnName(t, position))
+	return stmt.NotSupported("%v %v %v", what, use, columnName(t, position))
 }
 
 // limitCount is the number of rows of a LIMIT whose expression e, a literal or a parameter, has the
@@ -219,7 +219,7 @@ func limitCount(e Expr, v *s4qlpb.Value) (int64, error) {
 	if !ok {
 		return 0, internalError("a LIMIT of an expression of type %T, which is %v", e, which)
 	}
-	return 0, fmt.Errorf("%w: argument %v, which is %v, for LIMIT, which takes an integer from 0", stmt.ErrNotSupported, p.Number, which)
+	return 0, stmt.NotSupported("argument %v, which is %v, for LIMIT, which takes an integer from 0", p.Number, which)
 }
 
 // kindName of the kind of the value v, in a sentence: "an integer", "a real", "text",
@@ -445,7 +445,7 @@ func columnTooBig(table, column, sql string, limit int) error {
 // add it, or that of the table in the cache, is longer than the length limit, or so near it that s4ql
 // cannot tell whether SQLite takes it.
 func columnTooLong(table, column string) error {
-	return fmt.Errorf("%w: the column %v of the table %v, for which the cache or SQLite writes a statement that may be longer than the length limit", stmt.ErrNotSupported, column, table)
+	return stmt.NotSupported("the column %v of the table %v, for which the cache or SQLite writes a statement that may be longer than the length limit", column, table)
 }
 
 // tooLongForCache is s4ql's "not supported" for a table or an index, what, of the name, that SQLite
@@ -456,22 +456,20 @@ func columnTooLong(table, column string) error {
 // and a statement under the limit can meet it, where SQLite gives no error and creates the table or
 // the index.
 func tooLongForCache(what, name string) error {
-	return fmt.Errorf("%w: the %v %v, whose statement in the cache is longer than the length limit", stmt.ErrNotSupported, what, name)
+	return stmt.NotSupported("the %v %v, whose statement in the cache is longer than the length limit", what, name)
 }
 
 // columnOfCast is s4ql's "not supported" for a column whose default is a CAST of a literal, on a table
 // with rows. SQLite computes the CAST for them, and the storage takes a literal there.
 func columnOfCast(table, column string) error {
-	return fmt.Errorf("%w: the column %v, whose default is a CAST, on the table %v, which has rows; write the value that the default gives as a literal",
-		stmt.ErrNotSupported, column, table)
+	return stmt.NotSupported("the column %v, whose default is a CAST, on the table %v, which has rows; write the value that the default gives as a literal", column, table)
 }
 
 // columnOfEmptied is s4ql's "not supported" for a column that only a table without rows takes, on a
 // table whose rows the transaction deleted. SQLite adds it, and the storage cannot record it: see
 // [core.ErrTableEmptied].
 func columnOfEmptied(table, column string) error {
-	return fmt.Errorf("%w: the column %v, which only a table without rows takes, on the table %v, whose rows the transaction deleted; add the column in a transaction of its own after this one, or give it a constant default other than NULL",
-		stmt.ErrNotSupported, column, table)
+	return stmt.NotSupported("the column %v, which only a table without rows takes, on the table %v, whose rows the transaction deleted; add the column in a transaction of its own after this one, or give it a constant default other than NULL", column, table)
 }
 
 // readOnlyDatabase is `attempt to write a readonly database`, which SQLite gives for a statement that

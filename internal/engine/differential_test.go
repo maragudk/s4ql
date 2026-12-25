@@ -75,8 +75,9 @@ type answer struct {
 	// err is SQLite's error as "code/extended: message", "not supported", "no statement",
 	// [wrongArguments], or "".
 	err string
-	// message of the engine's error, which is not compared with SQLite.
-	message string
+	// message of the engine's error, which is not compared with SQLite: that of a refusal as [stmt.Plain] gives
+	// it, and says is the whole message.
+	message, says string
 	// offset of SQLite's error, or of the engine's, as [sqlerr.Error] has it, and 0 for another
 	// error. It is not in the text of the answer: SQLite does not give the same offset on every
 	// connection, so only the tests that know it compare it, such as pin, which compares the
@@ -659,7 +660,7 @@ const evaluationError = "evaluation error"
 // [stmttest.ErrSubqueryRows].
 func errAnswer(t testing.TB, src string, err error) answer {
 	t.Helper()
-	a := answer{err: errText(t, src, err), message: err.Error()}
+	a := answer{err: errText(t, src, err), message: stmt.Plain(err.Error()), says: err.Error()}
 	var se *sqlerr.Error
 	if errors.As(err, &se) {
 		a.offset = se.Offset
@@ -1061,7 +1062,7 @@ func (i *instance) execValues(src string, args []*s4qlpb.Value) answer {
 func (i *instance) errAnswer(src string, err error) answer {
 	i.t.Helper()
 	if i.planted && errors.Is(err, engine.ErrInternal) {
-		return answer{err: "internal error", message: err.Error()}
+		return answer{err: "internal error", message: err.Error(), says: err.Error()}
 	}
 	return errAnswer(i.t, src, err)
 }
@@ -1731,7 +1732,7 @@ func (p *pair) besides(c stmttest.Call, got answer) string {
 	computed := p.computed
 	defer func() { p.computed = computed }()
 	query := func(src string, args []any) answer { return p.i.queryValues(src, values(args)) }
-	named, failure := followRewrite(p.t, p.o, query, got.message, c.Src, c.Args, c.Besides.Ordered)
+	named, failure := followRewrite(p.t, p.o, query, got.says, c.Src, c.Args, c.Besides.Ordered)
 	if !named {
 		failure = followApart(p.t, p.o, query, *c.Besides)
 	}

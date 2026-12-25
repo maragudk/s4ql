@@ -1,0 +1,630 @@
+package stmt
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"maragu.dev/s4ql/internal/sql/ast"
+	"maragu.dev/s4ql/internal/sql/token"
+)
+
+// query q, a select or several of a compound one.
+func (r *respeller) query(q *ast.Select) spelled {
+	core, ok := q.First.(*ast.SimpleSelect)
+	if !ok || len(q.Compounds) > 0 {
+		return r.copied(q, nil)
+	}
+	return r.copied(q, map[ast.Node]spelled{core: r.selectAlone(core)})
+}
+
+// clauses of a select: each with its text, or "" where it has none.
+type clauses struct {
+	list, from, where, group, having, order, limit spelled
+}
+
+// simpleSelect s of a compound one.
+func (r *respeller) simpleSelect(s *ast.SimpleSelect) spelled {
+	defer r.scope()()
+	out, _ := r.clauses(s)
+	return out.text(r, s)
+}
+
+// scope gives the function that takes the names of a select away again.
+func (r *respeller) scope() func() {
+	merged, target, aliases := r.merged, r.target, r.aliases
+	return func() { r.merged, r.target, r.aliases = merged, target, aliases }
+}
+
+// text of the clauses of s, with the space of s between two that both are there.
+func (c clauses) text(r *respeller, s *ast.SimpleSelect) spelled {
+	out := join(s.Select.Text)
+	if s.Distinct.Kind == token.Distinct && r.count != s {
+		out = join(out, " ", s.Distinct.Text)
+	}
+	out = join(out, " ", c.list)
+	at := s.Columns[len(s.Columns)-1].Bounds().End
+	add := func(text spelled, n ast.Node, present bool) {
+		gap := " "
+		if present {
+			if g := r.source(at, n.Bounds().Start); g != "" && strings.TrimSpace(g) == "" {
+				gap = g
+			}
+			at = n.Bounds().End
+		}
+		if text.sql != "" {
+			out = join(out, gap, text)
+		}
+	}
+	add(c.from, s.From, s.From != nil)
+	add(c.where, s.Where, s.Where != nil)
+	add(c.group, s.GroupBy, s.GroupBy != nil)
+	add(c.having, s.Having, s.Having != nil)
+	if s.Window != nil {
+		add(r.copied(s.Window, nil), s.Window, true)
+	}
+	add(c.order, s.OrderBy, s.OrderBy != nil)
+	add(c.limit, s.Limit, s.Limit != nil)
+	return out
+}
+
+// clauses of s with their other spellings, whose names it leaves for what else of s is read. It reports whether ORDER BY and LIMIT are left out, since the
+// select gives one row at most.
+func (r *respeller) clauses(s *ast.SimpleSelect) (clauses, bool) {
+	r.merged, r.aliases = nil, map[string]bool{}
+	for _, c := range s.Columns {
+		if c.Alias.Present() {
+			r.aliases[nameKey(c.Alias)] = true
+		}
+	}
+	if r.inner && s.From != nil && len(s.From.Items) == 1 {
+		// A subquery names the columns of its table without it.
+		r.target, _ = itemName(s.From.Items[0])
+	}
+	var c clauses
+	moved := map[ast.Expr]bool{}
+	if s.From != nil {
+		c.from = r.from(s, moved)
+	}
+	if r.count == s {
+		c.list = spelled{sql: "count(*)"}
+	} else {
+		for i, rc := range s.Columns {
+			if i > 0 {
+				c.list = join(c.list, ",", strings.TrimPrefix(r.source(s.Columns[i-1].Bounds().End, rc.Bounds().Start), ","))
+			}
+			c.list = join(c.list, r.node(rc))
+		}
+	}
+	if s.Where != nil {
+		c.where = r.where(s.Where, moved)
+	}
+	if s.From == nil && s.Where != nil && !slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() }) {
+		c.from = spelled{sql: r.word("from") + " (" + r.word("select") + " 1 " + r.word("as") + " x) " + r.word("as") + " one"}
+	}
+	if s.GroupBy != nil {
+		c.group = r.node(s.GroupBy)
+	}
+	if s.Having != nil {
+		c.having = r.node(s.Having)
+	}
+	one := (s.From == nil && s.GroupBy == nil || oneRow(s)) && !limitsToNone(s.Limit)
+	if one || r.count == s {
+		return c, true
+	}
+	if s.OrderBy != nil {
+		c.order = r.orderBy(s.OrderBy)
+	}
+	if s.Limit != nil {
+		c.limit = r.node(s.Limit)
+	}
+	return c, false
+}
+
+// orderBy o without the terms that repeat one before them, which order nothing, and without the NULLS FIRST or
+// NULLS LAST that the order of a term has already.
+func (r *respeller) orderBy(o *ast.OrderBy) spelled {
+	var terms []string
+	out := join(r.source(o.Bounds().Start, o.Terms[0].Bounds().Start))
+	for i, t := range o.Terms {
+		x := r.value(t.X, false, false)
+		if i > 0 && slices.Contains(terms, x.sql) && len(x.arguments) == 0 {
+			r.repeated(t.X)
+			continue
+		}
+		if i > 0 {
+			out = join(out, strings.TrimSpace(o.Commas[i-1].Text), r.source(o.Commas[i-1].End(), t.Bounds().Start))
+		}
+		terms = append(terms, x.sql)
+		out = join(out, x, direction(t))
+		if t.Nulls.Present() && !nullsAsUsual(t) {
+			out = join(out, " ", t.Nulls.Text, " ", t.Which.Text)
+		}
+	}
+	return out
+}
+
+// direction of the term t with a space before it, or "" if it has none.
+func direction(t *ast.OrderingTerm) string {
+	if !t.Order.Present() {
+		return ""
+	}
+	return " " + t.Order.Text
+}
+
+// nullsAsUsual reports whether the term t has NULL where SQLite has it for its direction: before every value,
+// and after every one under DESC.
+func nullsAsUsual(t *ast.OrderingTerm) bool {
+	return !t.Nulls.Present() || isWord(t.Which, "last") == (t.Order.Kind == token.Desc)
+}
+
+// itemName is the key of the name by which columns name the item i of FROM, and that name as the rewrite has it.
+func itemName(i *ast.FromItem) (string, ast.Token) {
+	if i.Alias.Present() {
+		return nameKey(i.Alias), i.Alias
+	}
+	if t, ok := i.Source.(*ast.TableSource); ok {
+		return nameKey(t.Name.Name), t.Name.Name
+	}
+	return "", ast.Token{}
+}
+
+// conjuncts of e, the conditions that AND joins outside every parenthesis.
+func conjuncts(e ast.Expr) []ast.Expr {
+	if b, ok := e.(*ast.Binary); ok && b.Op.Kind == token.And {
+		return append(conjuncts(b.X), conjuncts(b.Y)...)
+	}
+	return []ast.Expr{e}
+}
+
+// where w without the conditions that are moved to an ON.
+func (r *respeller) where(w *ast.Where, moved map[ast.Expr]bool) spelled {
+	if len(moved) == 0 {
+		return r.node(w)
+	}
+	var sides []formula
+	for _, e := range conjuncts(w.X) {
+		if !moved[e] {
+			sides = append(sides, r.condition(e, true))
+		}
+	}
+	if len(sides) == 0 {
+		return spelled{}
+	}
+	if len(sides) == 1 {
+		return join(w.Where.Text, " ", sides[0].written())
+	}
+	return join(w.Where.Text, " ", r.joined(token.And, sides...).text)
+}
+
+// from of s: a comma join and a join without ON as a JOIN whose ON has the conditions of WHERE that compare a
+// column of its table by = with one of an earlier table or with a constant, which it adds to moved; USING as
+// the ON that it is short for; and a RIGHT JOIN of two tables as a LEFT JOIN.
+func (r *respeller) from(s *ast.SimpleSelect, moved map[ast.Expr]bool) spelled {
+	items := s.From.Items
+	star := slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() && !c.Table.Present() }) && r.count != s
+	var keys []string
+	outer := false
+	for _, i := range items {
+		key, _ := itemName(i)
+		if key == "" || slices.Contains(keys, key) || i.Join != nil && (hasWord(i.Join, "natural") || hasWord(i.Join, "full")) {
+			return r.copied(s.From, nil)
+		}
+		outer = outer || i.Join != nil && hasWord(i.Join, "right")
+		keys = append(keys, key)
+	}
+	if outer {
+		on, ok := items[len(items)-1].Constraint.(*ast.JoinOn)
+		if len(items) != 2 || star || !ok {
+			return r.copied(s.From, nil)
+		}
+		return join(s.From.From.Text, " ", r.fromSource(items[1]), " ", r.word("left join"), " ", r.fromSource(items[0]), " ", r.node(on))
+	}
+	ons := make([]spelled, len(items))
+	merged := map[string]string{}
+	// uses of USING of a name, one for each join in a row from the first.
+	uses := map[string]int{}
+	for i, item := range items[1:] {
+		i++
+		switch c := item.Constraint.(type) {
+		case *ast.JoinOn:
+		case *ast.JoinUsing:
+			var text spelled
+			for n, name := range c.Columns.Names {
+				key := nameKey(name)
+				if star || uses[key] != i-1 {
+					return r.copied(s.From, nil)
+				}
+				uses[key] = i
+				_, first := itemName(items[0])
+				_, own := itemName(item)
+				merged[key] = r.name(first)
+				if n > 0 {
+					text = join(text, " ", r.word("and"), " ")
+				}
+				text = join(text, r.name(first), ".", r.name(name), " = ", r.name(own), ".", r.name(name))
+			}
+			ons[i] = join(r.word("on"), " ", text)
+		default:
+			if s.Where == nil {
+				return r.copied(s.From, nil)
+			}
+			on := lookups(s.Where.X, keys, i)
+			if len(on) == 0 {
+				clear(moved)
+				return r.copied(s.From, nil)
+			}
+			ons[i] = join(r.word("on"), " ")
+			for n, e := range on {
+				moved[e] = true
+				if n > 0 {
+					ons[i] = join(ons[i], " ", r.word("and"), " ")
+				}
+				ons[i] = join(ons[i], r.condition(e, true).written())
+			}
+		}
+	}
+	r.merged = merged
+	out := join(s.From.From.Text, r.source(s.From.From.End(), items[0].Bounds().Start), r.fromSource(items[0]))
+	for i, item := range items[1:] {
+		i++
+		gap := r.source(items[i-1].Bounds().End, item.Bounds().Start)
+		if gap == "" || strings.TrimSpace(gap) != "" {
+			gap = " "
+		}
+		word := r.word("join")
+		if !item.Join.Comma.Present() {
+			word = r.source(item.Join.Bounds().Start, item.Join.Bounds().End)
+		}
+		on := ons[i]
+		if on.sql == "" {
+			on = r.node(item.Constraint)
+		}
+		out = join(out, gap, word, " ", r.fromSource(item), " ", on)
+	}
+	return out
+}
+
+// lookups are the conditions of e, joined to it by AND, that compare by = a column of the i-th of the items of
+// the keys with one of an earlier item, or, if there is none, with a constant.
+func lookups(e ast.Expr, keys []string, i int) []ast.Expr {
+	of := func(e ast.Expr) int {
+		if ref, ok := e.(*ast.ColumnRef); ok && ref.Table.Present() && !ref.Schema.Present() {
+			return slices.Index(keys, nameKey(ref.Table))
+		}
+		return -1
+	}
+	var columns, constants []ast.Expr
+	for _, e := range conjuncts(e) {
+		b, ok := e.(*ast.Binary)
+		if !ok || b.Op.Kind != token.EQ {
+			continue
+		}
+		x, y := b.X, b.Y
+		if of(x) != i {
+			x, y = y, x
+		}
+		switch {
+		case of(x) != i:
+		case of(y) >= 0 && of(y) < i:
+			columns = append(columns, e)
+		case isLiteral(y):
+			constants = append(constants, e)
+		}
+	}
+	if len(columns) == 0 {
+		return constants
+	}
+	return columns
+}
+
+// selectAlone is the select s that is no part of a compound one. ORDER BY of an expression and OFFSET are ones
+// of a subquery in FROM around it, whose columns are the expression and the number of the row.
+func (r *respeller) selectAlone(s *ast.SimpleSelect) spelled {
+	defer r.scope()()
+	c, one := r.clauses(s)
+	if one || s.OrderBy == nil || s.Window != nil {
+		return c.text(r, s)
+	}
+	offset := s.Limit != nil && s.Limit.Y != nil
+	if !offset && !slices.ContainsFunc(s.OrderBy.Terms, func(t *ast.OrderingTerm) bool { return computed(t.X) || !nullsAsUsual(t) }) {
+		return c.text(r, s)
+	}
+	p := &paged{r: r, s: s, c: c}
+	if out, ok := p.text(offset); ok {
+		return out
+	}
+	return c.text(r, s)
+}
+
+// computed reports whether the term x of ORDER BY is no column, position, or aggregate.
+func computed(x ast.Expr) bool {
+	switch x := withoutParentheses(x).(type) {
+	case *ast.ColumnRef, *ast.Literal:
+		return false
+	case *ast.FuncCall:
+		return !callsAggregate(x)
+	}
+	return true
+}
+
+// paged is a select whose rows a select around it orders and skips.
+type paged struct {
+	r *respeller
+	s *ast.SimpleSelect
+	c clauses
+	// names of the columns of the select, and keys of them.
+	names, keys []string
+	// written are the keys of the names that the columns have in the refused select.
+	written []string
+}
+
+func (p *paged) text(offset bool) (spelled, bool) {
+	r, s := p.r, p.s
+	if s.Distinct.Present() && offset || slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() || windowIn(c.Expr) != nil }) {
+		return spelled{}, false
+	}
+	for _, c := range s.Columns {
+		name := ""
+		ref, column := withoutParentheses(c.Expr).(*ast.ColumnRef)
+		switch {
+		case c.Alias.Present():
+			name = r.name(c.Alias)
+		case column && !isTrueOrFalse(ref):
+			name = r.name(ref.Column)
+		default:
+			name = quoteName(r.src[c.Expr.Bounds().Start:c.Expr.Bounds().End])
+			if !strings.HasSuffix(r.node(c).sql, " "+name) {
+				p.c.list = spelled{}
+			}
+		}
+		p.names = append(p.names, name)
+		p.keys = append(p.keys, asciiLower(strings.Trim(name, `"`)))
+	}
+	outside := slices.Clone(p.names)
+	p.written = slices.Clone(p.keys)
+	for i, k := range p.written {
+		if slices.Index(p.written, k) != i || slices.Contains(p.written[i+1:], k) {
+			// Two columns of one name: each has a name of its own inside, by which ORDER BY reads it.
+			p.names[i] = p.free("value")
+			outside[i] = join(p.names[i], " ", r.word("as"), " ", outside[i]).sql
+			p.keys[i] = p.names[i]
+			p.c.list = spelled{}
+		}
+	}
+	if p.c.list.sql == "" {
+		// A value without an alias has its text as its name.
+		p.name()
+	}
+	inner := p.c
+	inner.order, inner.limit = spelled{}, spelled{}
+	var order, over spelled
+	var terms, keys []string
+	for i, t := range s.OrderBy.Terms {
+		name, value, ok := p.term(t)
+		if !ok {
+			return spelled{}, false
+		}
+		if slices.Contains(terms, value.sql) && len(value.arguments) == 0 {
+			continue
+		}
+		terms = append(terms, value.sql)
+		if name == "" {
+			if s.Distinct.Present() {
+				return spelled{}, false
+			}
+			name = p.free("key")
+			keys = append(keys, name)
+			inner.list = join(inner.list, ", ", value, " ", r.word("as"), " ", name)
+		}
+		if i > 0 {
+			order, over = join(order, ", "), join(over, ", ")
+		}
+		if !nullsAsUsual(t) {
+			if s.Distinct.Present() {
+				return spelled{}, false
+			}
+			null, test := p.free("key"), join(value, " ", r.word("is null"))
+			keys = append(keys, null)
+			inner.list = join(inner.list, ", ", test, " ", r.word("as"), " ", null)
+			order, over = join(order, null, direction(t), ", "), join(over, test, direction(t), ", ")
+		}
+		order, over = join(order, name, direction(t)), join(over, value, direction(t))
+	}
+	outer := join(s.Select.Text, " ", strings.Join(outside, ", "), " ", r.word("from"), " (")
+	if !offset {
+		out := join(outer, inner.text(r, s), ") ", r.word("as"), " sorted ", r.word("order by"), " ", order)
+		if p.c.limit.sql != "" {
+			out = join(out, " ", p.c.limit)
+		}
+		return out, true
+	}
+	place := p.free("place")
+	window := func(order spelled) spelled {
+		return join("row_number() ", r.word("over"), " (", r.word("order by"), " ", order, ") ", r.word("as"), " ", place)
+	}
+	var body spelled
+	if s.GroupBy == nil {
+		inner.list = join(inner.list, ", ", window(over))
+		body = inner.text(r, s)
+	} else {
+		body = join(s.Select.Text, " ", strings.Join(slices.Concat(p.names, keys), ", "), ", ", window(order), " ", r.word("from"), " (", inner.text(r, s), ") ", r.word("as"), " sorted")
+	}
+	out := join(outer, body, ") ", r.word("as"), " page ", r.word("where"), " ", place, " > ", r.offset(s.Limit), " ", r.word("order by"), " ", order)
+	if limit := r.most(s.Limit); limit.sql != "" {
+		out = join(out, " ", r.word("limit"), " ", limit)
+	}
+	return out, true
+}
+
+// offset of l, the rows that it skips.
+func (r *respeller) offset(l *ast.Limit) spelled {
+	if l.Sep.Kind == token.Comma {
+		return r.node(l.X)
+	}
+	return r.node(l.Y)
+}
+
+// most rows that l gives, or "" for a negative literal, which is no limit.
+func (r *respeller) most(l *ast.Limit) spelled {
+	n := l.X
+	if l.Sep.Kind == token.Comma {
+		n = l.Y
+	}
+	if u, ok := n.(*ast.Unary); ok && u.Op.Kind == token.Minus && constant(n) {
+		return spelled{}
+	}
+	return r.node(n)
+}
+
+// free gives a name that begins with the word and that no column has, and takes it.
+func (p *paged) free(word string) string {
+	for i := 1; ; i++ {
+		name := fmt.Sprint(word, i)
+		if word == "place" && i == 1 {
+			name = word
+		}
+		if !slices.Contains(p.keys, name) {
+			p.keys = append(p.keys, name)
+			return name
+		}
+	}
+}
+
+// name gives every value of the list its text as an alias.
+func (p *paged) name() {
+	var list spelled
+	for i, c := range p.s.Columns {
+		if i > 0 {
+			list = join(list, ", ")
+		}
+		text := p.r.node(c)
+		_, column := withoutParentheses(c.Expr).(*ast.ColumnRef)
+		if p.keys[i] == p.names[i] && strings.HasPrefix(p.names[i], "value") || !column && !c.Alias.Present() {
+			text = join(p.r.value(c.Expr, false, false), " ", p.r.word("as"), " ", p.names[i])
+		}
+		list = join(list, text)
+	}
+	p.c.list = list
+}
+
+// term t of ORDER BY: the name of the column of the select that it is, or "" if it is none, and its value.
+func (p *paged) term(t *ast.OrderingTerm) (string, spelled, bool) {
+	r, x := p.r, withoutParentheses(t.X)
+	at := -1
+	c := collation(x)
+	switch y := x.(type) {
+	case *ast.Literal:
+		if y.Value.Kind != token.Integer {
+			return "", spelled{}, false
+		}
+		var n int
+		if _, err := fmt.Sscan(y.Value.Text, &n); err != nil || n < 1 || n > len(p.names) {
+			return "", spelled{}, false
+		}
+		at = n - 1
+	case *ast.ColumnRef:
+		if isTrueOrFalse(y) {
+			return "", spelled{}, false
+		}
+		if !y.Table.Present() {
+			at = slices.Index(p.written, nameKey(y.Column))
+			if at >= 0 && !p.s.Columns[at].Alias.Present() {
+				break
+			}
+		}
+		if at < 0 {
+			at = slices.IndexFunc(p.s.Columns, func(c *ast.ResultColumn) bool {
+				ref, ok := withoutParentheses(c.Expr).(*ast.ColumnRef)
+				return ok && nameKey(ref.Column) == nameKey(y.Column) && ref.Table.Present() == y.Table.Present() && (!y.Table.Present() || nameKey(ref.Table) == nameKey(y.Table))
+			})
+		}
+	default:
+		text := r.value(x, false, false).sql
+		for i, c := range p.s.Columns {
+			if r.value(c.Expr, false, false).sql == text && collation(x) == "" {
+				at = i
+			}
+		}
+		if at < 0 {
+			for _, ref := range columnRefs(x) {
+				if !ref.Table.Present() && slices.ContainsFunc(p.s.Columns, func(c *ast.ResultColumn) bool {
+					return c.Alias.Present() && nameKey(c.Alias) == nameKey(ref.Column)
+				}) {
+					// An alias is no name in the list that it stands in, and the table can have a column of the name.
+					return "", spelled{}, false
+				}
+			}
+		}
+	}
+	r.repeated(t.X)
+	if at >= 0 {
+		return p.names[at], r.value(p.s.Columns[at].Expr, false, false), true
+	}
+	if c != "" {
+		return "", r.collated(x, c), true
+	}
+	return "", r.value(x, false, false), true
+}
+
+// existsIn gives an EXISTS whose subquery compares a column of its table by = with one of a table around it as
+// an IN of the values of that column, or its opposite if not want.
+func (r *respeller) existsIn(e *ast.Exists, want bool) (formula, bool) {
+	core, ok := e.Select.First.(*ast.SimpleSelect)
+	if !ok || len(e.Select.Compounds) > 0 || e.Select.With != nil || core.GroupBy != nil || core.Having != nil || core.Window != nil || limitsToNone(core.Limit) ||
+		oneRow(core) || core.From == nil || len(core.From.Items) != 1 || core.Where == nil {
+		return formula{}, false
+	}
+	key, _ := itemName(core.From.Items[0])
+	if _, ok := core.From.Items[0].Source.(*ast.TableSource); !ok || key == "" {
+		return formula{}, false
+	}
+	outside := func(e ast.Expr) bool {
+		ref, ok := e.(*ast.ColumnRef)
+		return ok && ref.Table.Present() && !ref.Schema.Present() && nameKey(ref.Table) != key
+	}
+	inside := func(e ast.Expr) bool {
+		ref, ok := e.(*ast.ColumnRef)
+		return ok && ref.Table.Present() && !ref.Schema.Present() && nameKey(ref.Table) == key
+	}
+	var around, own ast.Expr
+	var rest []formula
+	target, merged := r.target, r.merged
+	defer func() { r.target, r.merged = target, merged }()
+	for _, c := range conjuncts(core.Where.X) {
+		if b, ok := c.(*ast.Binary); ok && b.Op.Kind == token.EQ && own == nil {
+			switch {
+			case inside(b.X) && outside(b.Y):
+				own, around = b.X, b.Y
+				continue
+			case inside(b.Y) && outside(b.X):
+				own, around = b.Y, b.X
+				continue
+			}
+		}
+		if slices.ContainsFunc(columnRefs(c), func(ref *ast.ColumnRef) bool { return outside(ref) }) {
+			return formula{}, false
+		}
+		r.target, r.merged = key, nil
+		rest = append(rest, r.condition(c, true))
+		r.target, r.merged = target, merged
+	}
+	if own == nil {
+		return formula{}, false
+	}
+	x := r.value(around, false, false)
+	r.target, r.merged = key, nil
+	y := r.value(own, false, false)
+	if !want {
+		rest = append([]formula{leaf(true, y, " ", r.word("is not null"))}, rest...)
+	}
+	list := join("(", r.word("select"), " ", y, " ", r.word("from"), " ", r.fromSource(core.From.Items[0]))
+	if len(rest) > 0 {
+		list = join(list, " ", r.word("where"), " ", r.joined(token.And, rest...).text)
+	}
+	list = join(list, ")")
+	if want {
+		return leaf(false, x, " ", r.word("in"), " ", list), true
+	}
+	return r.joined(token.Or, leaf(true, x, " ", r.word("is null")), leaf(false, x, " ", r.word("not in"), " ", list)), true
+}

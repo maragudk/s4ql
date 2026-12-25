@@ -52,19 +52,31 @@ var ErrNotSupported = errors.New("s4ql: not supported")
 // It carries no result code of SQLite.
 type NotSupportedError struct {
 	// What is not supported: a short description from the vocabulary in the README, such as
-	// "WHERE clause". For a CTE or a subquery in FROM beside another table, it can go on with the text of a
-	// statement to write instead, on lines of its own and with the literals of the refused one.
+	// "WHERE clause". It can go on after "; " with what to write instead, where that depends on the
+	// statement. For a CTE or a subquery in FROM beside another table, that can be the text of a
+	// statement, on lines of its own and with the literals of the refused one. Where it does not go on,
+	// [Refusals] says what to write instead.
 	What string
 
 	// Offset in bytes from the start of the text: of the first token that is not part of a supported
 	// statement, or of where a part that the statement lacks would go.
 	Offset int
+
+	// Rewrite is a statement to write instead, or the zero value where [Check] knows none.
+	Rewrite Rewrite
 }
 
-// Error gives "s4ql: not supported: " and what is not supported, with its offset.
+// Error gives "s4ql: not supported: " and what is not supported, what to write instead, and the offset.
 func (e *NotSupportedError) Error() string {
-	return fmt.Sprintf("s4ql: not supported: %v (at offset %v)", e.What, e.Offset)
+	reason := e.reason()
+	if rewrite := e.Rewrite.String(); rewrite != "" {
+		reason += "; " + rewrite
+	}
+	return fmt.Sprintf("s4ql: not supported: %v (at offset %v)", reason, e.Offset)
 }
+
+// reason gives what is not supported and the advice for it.
+func (e *NotSupportedError) reason() string { return Advised(e.What) }
 
 // Is reports whether target is [ErrNotSupported].
 func (e *NotSupportedError) Is(target error) bool {

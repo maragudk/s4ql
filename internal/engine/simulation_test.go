@@ -1089,7 +1089,7 @@ func (r *run) severalEnded(ctx context.Context, text *severalText, res engine.Re
 		failedOne = a
 		switch {
 		case text.refused:
-			got := answer{err: "not supported", message: err.Error()}
+			got := answer{err: "not supported", message: stmt.Plain(err.Error()), says: err.Error()}
 			switch {
 			case errors.Is(err, engine.ErrArguments):
 				got.err = wrongArguments
@@ -1226,7 +1226,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		}
 		a.answer = unshifted(a.answer, base)
 	case errors.Is(err, stmt.ErrNotSupported), errors.Is(err, engine.ErrNoStatement), errors.Is(err, engine.ErrArguments):
-		a.state, a.answer = skipped, unshifted(answer{err: "not supported", message: err.Error(), before: got.before}, base)
+		a.state, a.answer = skipped, unshifted(answer{err: "not supported", message: stmt.Plain(err.Error()), says: err.Error(), before: got.before}, base)
 		switch {
 		case errors.Is(err, engine.ErrNoStatement):
 			a.answer.err = "no statement"
@@ -3805,7 +3805,7 @@ func (r *run) verify(ctx context.Context) {
 		if a.call.Besides == nil || a.answer.err != "not supported" {
 			continue
 		}
-		named, failure := followRewrite(r.t, o, nil, a.answer.message, a.src, a.call.Args, a.call.Besides.Ordered)
+		named, failure := followRewrite(r.t, o, nil, a.answer.says, a.src, a.call.Args, a.call.Besides.Ordered)
 		if failure != "" {
 			r.violate(ctx, "the statement %v: %v", a.id, failure)
 		} else if named {

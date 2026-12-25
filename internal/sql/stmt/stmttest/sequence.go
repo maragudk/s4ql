@@ -2604,6 +2604,9 @@ type Call struct {
 	Follows string
 	// Besides is the statement of the call as [DrawBesides] drew it, whose refusal says what to do instead, or nil.
 	Besides *Besides
+	// Refused is the statement of the call as [DrawRefused] drew it, whose refusal names a statement to write
+	// instead, or nil.
+	Refused *Refused
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
 	At time.Time
 }

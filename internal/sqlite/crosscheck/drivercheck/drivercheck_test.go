@@ -580,7 +580,7 @@ func s4qlText(tb testing.TB, err error) string {
 		return fmt.Sprint(e.Code, "/", e.ExtendedCode, ": ", e.Message)
 	}
 	if errors.Is(err, s4ql.ErrNotSupported) {
-		if !strings.HasPrefix(err.Error(), "s4ql: not supported: ") {
+		if !strings.HasPrefix(stmt.Plain(err.Error()), "s4ql: not supported: ") {
 			tb.Fatalf("s4ql gives %q, which matches ErrNotSupported", err)
 		}
 		return err.Error()
@@ -2475,7 +2475,7 @@ func (p *pair) begin(src string, c call) (outcome, string) {
 	sTx, err := p.s.BeginTx(ctx, opts)
 	if level != sql.LevelDefault && level != sql.LevelSerializable {
 		// mattn ignores the level, and is not asked.
-		if want := "s4ql: not supported: the isolation level " + level.String(); err == nil || err.Error() != want || !errors.Is(err, s4ql.ErrNotSupported) {
+		if want := "s4ql: not supported: the isolation level " + level.String(); err == nil || stmt.Plain(err.Error()) != want || !errors.Is(err, s4ql.ErrNotSupported) {
 			if err == nil {
 				_ = sTx.Rollback()
 			}
@@ -2524,7 +2524,7 @@ func (p *pair) beginAgain(c call, opts *sql.TxOptions) (outcome, string) {
 	}
 	got.failed, got.err = "begin", err.Error()
 	if opts.Isolation != sql.LevelDefault && opts.Isolation != sql.LevelSerializable {
-		if want := "s4ql: not supported: the isolation level " + opts.Isolation.String(); err.Error() != want || !errors.Is(err, s4ql.ErrNotSupported) {
+		if want := "s4ql: not supported: the isolation level " + opts.Isolation.String(); stmt.Plain(err.Error()) != want || !errors.Is(err, s4ql.ErrNotSupported) {
 			return got, fmt.Sprintf("BeginTx with %+v in a transaction: s4ql gives %v, where the rule gives %q", opts, err, want)
 		}
 		p.y.excused(excusedLevel)

@@ -381,9 +381,9 @@ func TestEngine_parameters(t *testing.T) {
 					is.True(t, errors.Is(err, stmt.ErrNotSupported), src)
 					var se *sqlerr.Error
 					is.True(t, !errors.As(err, &se), src)
-					is.Equal(t, want, fmt.Sprint(err), src)
+					is.Equal(t, want, stmt.Plain(fmt.Sprint(err)), src)
 					_, err = i.c.Query(ctx, src, v)
-					is.Equal(t, want, fmt.Sprint(err), src)
+					is.Equal(t, want, stmt.Plain(fmt.Sprint(err)), src)
 				}
 			}
 		}
@@ -435,10 +435,10 @@ func TestEngine_parameters(t *testing.T) {
 			for src, want := range text {
 				for _, args := range [][]*s4qlpb.Value{nil, integers([]int64{1}), integers([]int64{1, 2}), {nil}} {
 					_, err := i.c.Exec(ctx, src, args...)
-					is.Equal(t, want, fmt.Sprint(err), src)
+					is.Equal(t, want, stmt.Plain(fmt.Sprint(err)), src)
 					_, err = i.c.Query(ctx, src, args...)
-					is.Equal(t, want, fmt.Sprint(err), src)
-					is.Equal(t, want, fmt.Sprint(engine.Check(src, len(args))), src)
+					is.Equal(t, want, stmt.Plain(fmt.Sprint(err)), src)
+					is.Equal(t, want, stmt.Plain(fmt.Sprint(engine.Check(src, len(args)))), src)
 				}
 			}
 			for _, src := range []string{"insert into t1 (v1) values (?)", "select * from t1 where v1 = ?"} {
@@ -447,9 +447,9 @@ func TestEngine_parameters(t *testing.T) {
 				_, err = i.c.Query(ctx, src, integers([]int64{1, 2})...)
 				is.True(t, errors.Is(err, engine.ErrArguments), src)
 				_, err = i.c.Exec(ctx, src, s4qlpb.Value_builder{Text: new("1\x00")}.Build())
-				is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", fmt.Sprint(err), src)
+				is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", stmt.Plain(fmt.Sprint(err)), src)
 				_, err = i.c.Query(ctx, src, s4qlpb.Value_builder{Real: new(math.NaN())}.Build())
-				is.Equal(t, "s4ql: not supported: argument 1, which is a real that is not a number", fmt.Sprint(err), src)
+				is.Equal(t, "s4ql: not supported: argument 1, which is a real that is not a number", stmt.Plain(fmt.Sprint(err)), src)
 			}
 		}
 		check(ctx)

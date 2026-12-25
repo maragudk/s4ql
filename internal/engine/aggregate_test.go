@@ -560,7 +560,7 @@ func TestEngine_countStar(t *testing.T) {
 			}
 			want := fmt.Sprintf("s4ql: not supported: second aggregate in WHERE (at offset %v)", off)
 			is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(c.src, ": ", err))
-			is.Equal(t, want, err.Error(), c.src)
+			is.Equal(t, want, stmt.Plain(err.Error()), c.src)
 		}
 	})
 

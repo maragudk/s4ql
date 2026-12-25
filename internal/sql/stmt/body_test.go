@@ -377,6 +377,6 @@ func TestBody_refusals(t *testing.T) {
 		}
 		selectOf(t, nested(100))
 		_, err := stmt.Check(nested(101))
-		is.Equal(t, "s4ql: not supported: more than 100 CTEs and subqueries in FROM, each read by the next (at offset 0)", err.Error())
+		is.Equal(t, "s4ql: not supported: more than 100 CTEs and subqueries in FROM, each read by the next (at offset 0)", stmt.Plain(err.Error()))
 	})
 }

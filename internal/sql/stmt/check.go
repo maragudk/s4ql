@@ -34,6 +34,9 @@ func Check(src string) (Statement, error) {
 		return nil, err
 	}
 	s, tail, err := statementAt(src, 0)
+	if refused, ok := err.(*NotSupportedError); ok {
+		refused.Rewrite = respell(src, refused)
+	}
 	if err != nil || s == nil {
 		return nil, err
 	}

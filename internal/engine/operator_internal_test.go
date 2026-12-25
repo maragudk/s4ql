@@ -972,7 +972,7 @@ func TestFilter(t *testing.T) {
 		// A filter without a projection checks the types of its values as a select does.
 		_, err := buildQuery(t.Context(), fakeTx{newTable()}, &Query{Root: &Filter{Source: scanT, Conditions: []Condition{{Column: k, Operator: stmt.OpEqual, Value: &Text{Value: "a"}}}}}, nil, 1_000_000_000, expr.Env{}, reading{})
 		is.True(t, errors.Is(err, stmt.ErrNotSupported))
-		is.Equal(t, "s4ql: not supported: a string literal compared with the column t.k of type INT", fmt.Sprint(err))
+		is.Equal(t, "s4ql: not supported: a string literal compared with the column t.k of type INT", stmt.Plain(fmt.Sprint(err)))
 		text := s4qlpb.Value_builder{Text: new("a")}.Build()
 		// A comparison that fails gives 0, the zero value, with its error.
 		n, err := compare(integer(1), text)
@@ -1131,7 +1131,7 @@ func TestInsert(t *testing.T) {
 		src.data = append(src.data, []*s4qlpb.Value{s4qlpb.Value_builder{Text: new("a")}.Build()})
 		err := (&insert{w: fakeTx{f}, table: ct, src: src, exprs: [][]Expr{one, {&Text{Value: "a"}}}}).check(t.Context())
 		is.True(t, errors.Is(err, stmt.ErrNotSupported))
-		is.Equal(t, "s4ql: not supported: a string literal for the column t.v of type INT", err.Error())
+		is.Equal(t, "s4ql: not supported: a string literal for the column t.v of type INT", stmt.Plain(err.Error()))
 
 		for _, c := range []struct {
 			i    *insert
@@ -1212,7 +1212,7 @@ func TestInsert(t *testing.T) {
 				is.NotError(t, err)
 				continue
 			}
-			is.Equal(t, c.want, err.Error())
+			is.Equal(t, c.want, stmt.Plain(err.Error()))
 			if se, ok := errors.AsType[*sqlerr.Error](err); ok {
 				is.Equal(t, sqlerr.Error{Code: 19, ExtendedCode: 1299, Message: c.want, Offset: -1}, *se)
 			}
@@ -1807,7 +1807,7 @@ func TestBuild(t *testing.T) {
 			f.calls = nil
 			s, err := buildSink(t.Context(), fakeTx{f}, plan(src), nil, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 			is.NotError(t, err, src)
-			is.Equal(t, want, s.check(t.Context()).Error(), src)
+			is.Equal(t, want, stmt.Plain(s.check(t.Context()).Error()), src)
 			is.Equal(t, "[table t]", fmt.Sprint(f.calls), src)
 		}
 	})

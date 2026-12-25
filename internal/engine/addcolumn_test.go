@@ -276,7 +276,7 @@ func TestEngine_addColumn(t *testing.T) {
 				t.Helper()
 				_, err := p.i.c.Exec(t.Context(), "alter table T add "+c.add)
 				is.Error(t, stmt.ErrNotSupported, err)
-				is.Equal(t, "s4ql: not supported: the column c, which only a table without rows takes, on the table t, whose rows the transaction deleted; add the column in a transaction of its own after this one, or give it a constant default other than NULL", err.Error())
+				is.Equal(t, "s4ql: not supported: the column c, which only a table without rows takes, on the table t, whose rows the transaction deleted; add the column in a transaction of its own after this one, or give it a constant default other than NULL", stmt.Plain(err.Error()))
 			}
 			begin()
 			refused()

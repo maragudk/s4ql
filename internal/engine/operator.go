@@ -1782,7 +1782,7 @@ func (u *update) checkTypes() error {
 		case u.copied[i] >= 0:
 			// With the planted bug copyAcross, a copy is never refused.
 			if columnClass(columns[u.copied[i]].GetType()) != into && !u.bugs.copyAcross {
-				return fmt.Errorf("%w: %v for %v", stmt.ErrNotSupported, columnName(u.table, u.copied[i]), columnName(u.table, position))
+				return stmt.NotSupported("%v for %v", columnName(u.table, u.copied[i]), columnName(u.table, position))
 			}
 		case u.computed[i] != nil:
 			arithmetic, ok := u.exprs[i].(*Arithmetic)

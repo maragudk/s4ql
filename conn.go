@@ -577,7 +577,7 @@ func argument(a driver.NamedValue) (*s4qlpb.Value, error) {
 		if v.err == errOverflow {
 			what = fmt.Sprintf("argument %v of type %T, whose value does not fit a signed 64-bit integer", a.Ordinal, v.value)
 		}
-		return nil, &failure{is: ErrNotSupported, message: "s4ql: not supported: " + what, cause: v.err}
+		return nil, &failure{is: ErrNotSupported, message: "s4ql: not supported: " + stmt.Advised(what), cause: v.err}
 	default:
 		return nil, notSupported(fmt.Sprintf("argument %v of type %T", a.Ordinal, v))
 	}

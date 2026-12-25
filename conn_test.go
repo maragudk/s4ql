@@ -30,6 +30,7 @@ import (
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/sim"
+	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 	"maragu.dev/s4ql/internal/store/s3test"
 )
@@ -41,7 +42,7 @@ func notSupported(t *testing.T, err error) string {
 	is.Error(t, s4ql.ErrNotSupported, failed(t, err))
 	_, isSQLite := errors.AsType[*s4ql.Error](err)
 	is.True(t, !isSQLite, "not supported carries a result code of SQLite")
-	what, ok := strings.CutPrefix(err.Error(), "s4ql: not supported: ")
+	what, ok := strings.CutPrefix(stmt.Plain(err.Error()), "s4ql: not supported: ")
 	is.True(t, ok, err.Error())
 	return what
 }
@@ -2237,7 +2238,7 @@ func TestDefaults(t *testing.T) {
 				t.Helper()
 				is.Error(t, s4ql.ErrEvaluation, failed(t, err), c.src)
 				is.Error(t, c.kind, err, c.src)
-				is.Equal(t, c.msg, err.Error(), c.src)
+				is.Equal(t, c.msg, stmt.Plain(err.Error()), c.src)
 				_, isSQLite := errors.AsType[*s4ql.Error](err)
 				is.True(t, !isSQLite, c.src)
 				for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite, s4ql.ErrSubqueryRows} {
@@ -3250,7 +3251,7 @@ func TestSubquery(t *testing.T) {
 			t.Helper()
 			is.Error(t, s4ql.ErrEvaluation, err, how+": "+src)
 			is.Error(t, s4ql.ErrSubqueryRows, err, how+": "+src)
-			is.Equal(t, fmt.Sprintf("s4ql: subquery used as a value gave more than one row (at offset %v)", strings.Index(src, "(select")), err.Error(), how+": "+src)
+			is.Equal(t, fmt.Sprintf("s4ql: subquery used as a value gave more than one row (at offset %v)", strings.Index(src, "(select")), stmt.Plain(err.Error()), how+": "+src)
 			_, isSQLite := errors.AsType[*s4ql.Error](err)
 			is.True(t, !isSQLite, how+": "+src)
 			for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite} {
@@ -3380,7 +3381,7 @@ func TestArithmetic(t *testing.T) {
 			t.Helper()
 			is.Error(t, s4ql.ErrEvaluation, err, how+": "+src)
 			is.Error(t, kind, err, how+": "+src)
-			is.Equal(t, msg, err.Error(), how+": "+src)
+			is.Equal(t, msg, stmt.Plain(err.Error()), how+": "+src)
 			_, isSQLite := errors.AsType[*s4ql.Error](err)
 			is.True(t, !isSQLite, how+": "+src)
 			for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite, s4ql.ErrSubqueryRows} {
@@ -3590,7 +3591,7 @@ func sqliteMessage(t *testing.T, err error) string {
 func typeRefused(t *testing.T, err error) string {
 	t.Helper()
 	is.Error(t, s4ql.ErrNotSupported, err)
-	return strings.TrimPrefix(err.Error(), "s4ql: not supported: ")
+	return strings.TrimPrefix(stmt.Plain(err.Error()), "s4ql: not supported: ")
 }
 
 func TestConn_Raw(t *testing.T) {
@@ -4130,7 +4131,7 @@ func TestClose(t *testing.T) {
 			r, err := conn.QueryContext(ctx, select1)
 			if err != nil {
 				is.Error(t, s4ql.ErrStopped, failed(t, err))
-				is.Equal(t, "s4ql: the instance has stopped: closed", err.Error())
+				is.Equal(t, "s4ql: the instance has stopped: closed", stmt.Plain(err.Error()))
 				break
 			}
 			is.NotError(t, r.Close())
@@ -4277,7 +4278,7 @@ func TestClose(t *testing.T) {
 		// instance that is closing.
 		err = <-answered
 		is.Error(t, s4ql.ErrStopped, failed(t, err))
-		is.Equal(t, "s4ql: the instance has stopped: closed", err.Error())
+		is.Equal(t, "s4ql: the instance has stopped: closed", stmt.Plain(err.Error()))
 		is.NotError(t, <-closedDB)
 		is.True(t, !rows.Next())
 		is.Error(t, s4ql.ErrStopped, failed(t, rows.Err()))
@@ -4643,7 +4644,7 @@ func TestStop(t *testing.T) {
 
 		_, err = db.QueryContext(t.Context(), select1)
 		is.Error(t, s4ql.ErrStopped, failed(t, err))
-		is.Equal(t, "s4ql: the instance has stopped: local I/O failure: open a reader: sqlite: unable to open database file (code 14)", err.Error())
+		is.Equal(t, "s4ql: the instance has stopped: local I/O failure: open a reader: sqlite: unable to open database file (code 14)", stmt.Plain(err.Error()))
 		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (3)")
 		is.Error(t, s4ql.ErrStopped, failed(t, err))
 		_, err = conn.QueryContext(t.Context(), select1)
@@ -5083,7 +5084,7 @@ func TestUpsert(t *testing.T) {
 		_, err = db.ExecContext(t.Context(), "insert into settings (key, value) values ('theme', 'x') on conflict (key) do update set version = excluded.value")
 		is.Error(t, s4ql.ErrNotSupported, err)
 		_, err = db.ExecContext(t.Context(), "insert into settings (key, value) values ('theme', 'x') on conflict (key) do update set value = excluded.version || value")
-		is.Equal(t, "s4ql: not supported: column of type INT in a concatenation (at offset 96)", fmt.Sprint(err))
+		is.Equal(t, "s4ql: not supported: column of type INT in a concatenation (at offset 96)", stmt.Plain(fmt.Sprint(err)))
 		is.Equal(t, "key TEXT, value TEXT, version INT: theme dark 1", rowsText(t, db, "select * from settings"))
 	})
 }
@@ -5166,7 +5167,7 @@ func TestValues(t *testing.T) {
 		is.Error(t, s4ql.ErrNotSupported, err)
 		_, err = tx.ExecContext(t.Context(), "insert into users (id, created, email) values ('t_2', 1, 'z'), ('t_3', 1 / ?, 'z')", 0)
 		is.Error(t, s4ql.ErrEvaluation, err)
-		is.Equal(t, "s4ql: division by zero in / (at offset 71)", err.Error())
+		is.Equal(t, "s4ql: division by zero in / (at offset 71)", stmt.Plain(err.Error()))
 		_, err = tx.ExecContext(t.Context(), "insert into users (id, created, email) values ('t_2', ? + 1, 'z')", nil)
 		sqliteError(t, 19, 1299, "NOT NULL constraint failed: users.created", err)
 		is.NotError(t, tx.Commit())
@@ -5684,7 +5685,7 @@ func TestStrftime(t *testing.T) {
 		h.set(time.Date(-4714, 11, 24, 11, 59, 59, 999_000_000, time.UTC))
 		_, err := db.ExecContext(t.Context(), "update goqite set updated = strftime(?)", goqite)
 		is.Error(t, s4ql.ErrEvaluation, err)
-		is.Equal(t, "s4ql: time outside the range of the date and time functions in strftime (at offset 28)", err.Error())
+		is.Equal(t, "s4ql: time outside the range of the date and time functions in strftime (at offset 28)", stmt.Plain(err.Error()))
 		_, err = rowsInOrder(t, db, "select strftime('%Y', 'now')")
 		is.Error(t, s4ql.ErrEvaluation, err)
 		h.set(start)
@@ -5854,7 +5855,7 @@ func TestRandomblob(t *testing.T) {
 
 		_, err := db.ExecContext(t.Context(), "update goqite set body = randomblob(received)")
 		is.Error(t, s4ql.ErrEvaluation, err)
-		is.Equal(t, "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 25)", err.Error())
+		is.Equal(t, "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 25)", stmt.Plain(err.Error()))
 		_, err = rowsInOrder(t, db, "select randomblob(?)", nil)
 		is.Error(t, s4ql.ErrEvaluation, err)
 		is.Equal(t, "body BLOB: <nil>", rowsText(t, db, "select body from goqite"))
@@ -5944,7 +5945,7 @@ func TestIn(t *testing.T) {
 		_, err := rowsInOrder(t, db, "select id from users where id in (1, ? + 1)", int64(math.MaxInt64))
 		is.Error(t, s4ql.ErrEvaluation, err)
 		is.Error(t, s4ql.ErrOverflow, err)
-		is.Equal(t, "s4ql: integer overflow in + (at offset 37)", err.Error())
+		is.Equal(t, "s4ql: integer overflow in + (at offset 37)", stmt.Plain(err.Error()))
 
 		for _, c := range []struct{ src, want string }{
 			{"select id from users where id in ()", "empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1 (at offset 34)"},

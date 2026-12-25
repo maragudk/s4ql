@@ -348,7 +348,7 @@ func TestEngine_defaults(t *testing.T) {
 		}
 		err := engine.Check("create table t (k int primary key, v real default 1) strict, without rowid", 0)
 		is.True(t, errors.Is(err, stmt.ErrNotSupported))
-		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)", err.Error())
+		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)", stmt.Plain(err.Error()))
 	})
 
 	t.Run("should refuse as not supported a table that SQLite takes under the length limit and whose statement in the cache is longer than the limit, and go on without it", func(t *testing.T) {
@@ -678,7 +678,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		}
 		is.True(t, strings.HasSuffix(d.same(), "): 1,-5000 2,-5000 3,-5000\n"), "the rows of the table")
 		_, err := d.i.c.Exec(t.Context(), "create table u (k int primary key, v int default ("+sum(stmt.MaxDefaultNodes/2+1)+")) strict, without rowid")
-		is.Equal(t, "s4ql: not supported: DEFAULT of more than 10,000 literals, operators, and calls (at offset 49)", fmt.Sprint(err))
+		is.Equal(t, "s4ql: not supported: DEFAULT of more than 10,000 literals, operators, and calls (at offset 49)", stmt.Plain(fmt.Sprint(err)))
 	})
 
 	t.Run("should take a default as deep as SQLite allows, compute it after a replay and a restart, and refuse one that is a node deeper, which SQLite refuses", func(t *testing.T) {
@@ -703,7 +703,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			{"create table u (k int primary key, v text default (" + texts(stmt.MaxDefaultDepth) + ")) strict, without rowid", func(src string) int { return strings.LastIndex(src, "))") }},
 		} {
 			_, err := d.i.c.Exec(t.Context(), c.src)
-			is.Equal(t, "s4ql: not supported: expression deeper than SQLite's limit (at offset "+fmt.Sprint(c.at(c.src))+")", fmt.Sprint(err))
+			is.Equal(t, "s4ql: not supported: expression deeper than SQLite's limit (at offset "+fmt.Sprint(c.at(c.src))+")", stmt.Plain(fmt.Sprint(err)))
 			is.Equal(t, "1/1: Expression tree is too large (maximum depth 1000)", d.o.run(t, c.src).err)
 		}
 		is.True(t, !strings.Contains(d.same(), "u ("), "no table u")
@@ -960,7 +960,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		is.True(t, errors.Is(engine.Check("create table t (k int primary key, v int default (?)) strict, without rowid", 0), engine.ErrArguments))
 		err := engine.Check("create table t (k int primary key, v real default (1 + 1)) strict, without rowid", 0)
 		is.True(t, errors.Is(err, stmt.ErrNotSupported))
-		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)", err.Error())
+		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)", stmt.Plain(err.Error()))
 	})
 
 	t.Run("should compute strftime and randomblob in a default as SQLite does, at the clock of the insert and with the same stream, in each statement that inserts, and keep the rows after a replay and a restart", func(t *testing.T) {

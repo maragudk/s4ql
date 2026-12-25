@@ -169,7 +169,7 @@ func TestEngine_besides(t *testing.T) {
 				i++
 				failure := ""
 				got := query(b.Src, b.Args)
-				ok, wrong := followRewrite(t, d.o, query, got.message, b.Src, b.Args, b.Ordered)
+				ok, wrong := followRewrite(t, d.o, query, got.says, b.Src, b.Args, b.Ordered)
 				switch {
 				case wrong != "":
 					failure = wrong
@@ -299,11 +299,11 @@ func TestEngine_besidesForms(t *testing.T) {
 			d := distinctDuo(t, 0)
 			query := func(src string, args []any) answer { return d.i.queryValues(src, values(args)) }
 			got := query(tc.refused, tc.args)
-			rewrite, arguments, ok := stmttest.FollowRewrite(got.message, tc.args)
+			rewrite, arguments, ok := stmttest.FollowRewrite(got.says, tc.args)
 			is.True(t, ok, got.message)
 			is.Equal(t, tc.rewrite, rewrite)
 			is.EqualSlice(t, tc.arguments, arguments)
-			ok, failure := followRewrite(t, d.o, query, got.message, tc.refused, tc.args, strings.Contains(tc.refused, " order by "))
+			ok, failure := followRewrite(t, d.o, query, got.says, tc.refused, tc.args, strings.Contains(tc.refused, " order by "))
 			is.True(t, ok)
 			is.Equal(t, "", failure)
 			is.True(t, len(d.o.run(t, tc.refused, oracleArgs(tc.args)...).rows) > 0)
@@ -313,7 +313,7 @@ func TestEngine_besidesForms(t *testing.T) {
 	t.Run("should name each column as the table spells it", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		const refused = "select x.k, x.V from p join (select K, P, V from c) as x on x.p = p.k"
-		message := d.i.query(refused).message
+		message := d.i.query(refused).says
 		is.True(t, strings.Contains(message, "gives the same rows, with each column named as its table spells it;"), message)
 		rewrite, _, _ := stmttest.FollowRewrite(message, nil)
 		is.Equal(t, "K INT, V TEXT", d.o.run(t, refused).columns)
@@ -324,7 +324,7 @@ func TestEngine_besidesForms(t *testing.T) {
 	t.Run("should say what an index and a LIMIT need", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		const refused = "with x as (select k, p, v from c) select p.k, x.v from p join x on x.k = p.a order by x.v limit 3"
-		message := d.i.query(refused).message
+		message := d.i.query(refused).says
 		is.True(t, strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table; LIMIT needs the primary key of each table in ORDER BY:\n"), message)
 		rewrite, _, _ := stmttest.FollowRewrite(message, nil)
 		full := func(src string) string { return strings.Replace(src, " limit ", ", p.k, x.k limit ", 1) }
@@ -356,7 +356,7 @@ func TestEngine_besidesForms(t *testing.T) {
 			"with x as (select p, lower(v) as s from c where s = '-') select p.k from p join x on x.p = p.k":                             "select p, lower(v) as s from c where s = '-'",
 			"select p.k from p left join (select p, coalesce(v, '-') as s from c where s = '-') as x on x.p = p.k":                       "select p, coalesce(v, '-') as s from c where s = '-'",
 		} {
-			is.True(t, strings.Contains(d.i.query(refused).message, "no rewrite as one statement"), refused)
+			is.True(t, strings.Contains(d.i.query(refused).says, "no rewrite as one statement"), refused)
 			is.True(t, strings.HasPrefix(d.i.query(body).message, "s4ql: not supported: alias in WHERE"), body)
 		}
 	})
@@ -485,7 +485,7 @@ func TestFollowRewrite(t *testing.T) {
 	t.Run("should find a rewrite that computes a value of the body in a row without a match", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		const refused = "select p.k, x.g from p left join (select p, coalesce(v, '-') as g from c) as x on x.p = p.k"
-		is.True(t, strings.Contains(d.i.query(refused).message, "no rewrite as one statement"))
+		is.True(t, strings.Contains(d.i.query(refused).says, "no rewrite as one statement"))
 		_, err := stmt.Check(refused)
 		ok, failure := followRewrite(t, d.o, nil, stmt.PlantBodyAdvice(refused, err).Error(), refused, nil, false)
 		is.True(t, ok)

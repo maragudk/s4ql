@@ -3947,9 +3947,9 @@ func TestEngine_strftime(t *testing.T) {
 		for _, src := range []string{"select strftime(?)", "select strftime(? || s, 'now') from t", "update t set updated = strftime(?)"} {
 			_, err := i.c.Query(t.Context(), src, format)
 			is.True(t, errors.Is(err, stmt.ErrNotSupported), src)
-			is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", fmt.Sprint(err), src)
+			is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", stmt.Plain(fmt.Sprint(err)), src)
 			_, err = i.c.Exec(t.Context(), src, format)
-			is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", fmt.Sprint(err), src)
+			is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", stmt.Plain(fmt.Sprint(err)), src)
 		}
 		is.Equal(t, reads, i.clock.count())
 	})
