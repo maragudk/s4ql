@@ -88,7 +88,7 @@ In each, s4ql gives an error where SQLite gives an answer. No row differs.
 
 The profile `correlated` of the generator writes correlated subqueries in selects of one table, in joins, over a common table expression or a subquery in `from`, in updates and deletes, and in refused forms, whose advice the next call follows. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it, and `FuzzSQL` has 15 such statements among its seeds.
 
-- **Slot 39.** Slots 34 to 38 are reserved for the pieces of work built beside this one.
+- **Slot 39.** Slot 38 is empty.
 - **The oracle** is the model of joins. It runs each subquery in SQLite as a statement of its own, once for each combination of the values that it names, and puts a `case` of the results in its place. So SQLite runs no correlated subquery in the model's query. The checks also compare the rows with SQLite's answer to the statement as written.
 - **What the model does not hold,** a `distinct` and a body in `from`, is compared with SQLite's rows alone.
 - **The generators of other profiles** write a few subqueries that turn out correlated. `run.strayed` judges those in `TestSimulation`, by the models where they hold them, and else by SQLite's rows.

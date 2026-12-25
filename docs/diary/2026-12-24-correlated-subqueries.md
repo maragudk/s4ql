@@ -321,3 +321,47 @@ The rows of other profiles that moved in `/internal/engine/testdata/reached`. Th
 ### Future work
 
 `FuzzSQL` first stopped at `seleCt Count(0)from t1 hAving Count(0)in(0)` with `the engine gives the rows [], and the rules, in their order, [2]`. SQLite gives no row either, and main fails on the same input, so the rules of the test are wrong and the engine is right. Seed 12801490 of `turns`, and seed 3222545 of the default workload, fail on main too, and are open. So do the two failures of `TestDifferential` at 400 sequences.
+
+## Step 7: The merge with `main` and a check by a second agent
+
+**Author:** correlated subqueries verifier
+
+### Prompt Context
+
+**Verbatim prompt:** The lead's brief: merge `main`, take out advice that can give other rows, and probe where correlated subqueries meet what they had never met.
+**Interpretation:** An independent check before the pull request.
+**Inferred intent:** No other rows than SQLite's, neither from a statement nor from the rewrite that its refusal names.
+
+### What I did
+
+Merged `main` with `add column`, `unique`, the text functions, `union`, and the window functions. Ran about 970 written statements over their combinations with correlated subqueries, and followed the advice of 94 refused placements. A codex review read `/internal/sql/stmt/recognize.go` and the code that runs a subquery per row.
+
+### Why
+
+The builder's branch and `main` had each been checked alone.
+
+### What worked
+
+Comparing every probe with SQLite, and running each piece of advice as a statement.
+
+### What didn't work
+
+`select k, count(*) over (), (select max(u.k) from u where u.t = t.n) from t` gave other values than SQLite. A window function makes the engine sort rows that hold only the columns that the select list uses, and `resultList.usedColumns` did not count those that a subquery of the list names. Six probes found it, and no generated check had, because the profile `correlated` writes no window function.
+
+Codex found no statement with other rows. It found six pieces of advice that gave other rows in some shape, and all six were true: a rewrite into a subquery in `from` that left a window function, `distinct`, or `limit 0` in the wrong select, a rewrite in the `on` of a left join that dropped the rows without a match, a value computed in the list of a subquery with groups, an alias read as a column, and a subquery of `returning` over the changed table.
+
+### What I learned
+
+A rewrite is exact only for the clauses that someone thought of. The advice now names the clauses that move with it, or says that no rewrite as one statement is known.
+
+### What was tricky
+
+The names of the kinds in `/internal/engine/testdata/reached` hold the start of a message, so a change of a message renames a kind.
+
+### What warrants review
+
+`recognizer.inLeftOn` and `noneInLeftOn` in `/internal/sql/stmt/recognize.go`.
+
+### Future work
+
+The profile `correlated` could write window functions and compounds around its subqueries.
