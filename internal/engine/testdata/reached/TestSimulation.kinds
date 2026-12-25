@@ -1324,7 +1324,6 @@
 9	values: do nothing of several rows: refused
 6	values: do nothing with RETURNING of one row: NOT NULL constraint failed
 2	values: do nothing with RETURNING of one row: evaluation error
-2	values: do nothing with RETURNING of one row: evaluation error of a default
 225	values: do nothing with RETURNING of one row: ok
 3	values: do nothing with RETURNING of one row: refused
 9	values: do nothing with RETURNING of several rows: NOT NULL constraint failed
@@ -1428,7 +1427,6 @@
 8	keys: inner join: several matches of one row by 1 of 2 columns of the key
 4	keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
 6	keys: inner join: several matches of one row by 1 of 3 columns of the key
-2	keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
 2	keys: inner join: several matches of one row by an index
 3	keys: join of 3 tables in delivered order
 3	keys: join of 3 tables in delivered order backward
@@ -1894,7 +1892,6 @@
 6	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
 6	addcolumn: column with DEFAULT NULL and NOT NULL, on no table: no such table
 5	addcolumn: column with DEFAULT NULL, on a table with rows: added
-1	addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
 2	addcolumn: column with DEFAULT NULL, on a table with rows: duplicate column name
 12	addcolumn: column with DEFAULT NULL, on a table without rows: added
 3	addcolumn: column with DEFAULT NULL, on a table without rows: attempt to write a readonly database
@@ -1913,7 +1910,6 @@
 5	addcolumn: column with a default of blob and NOT NULL, on no table: no such table
 6	addcolumn: column with a default of blob, on a table with rows: added
 2	addcolumn: column with a default of blob, on a table with rows: attempt to write a readonly database
-1	addcolumn: column with a default of blob, on a table with rows: duplicate column name
 1	addcolumn: column with a default of blob, on a table without rows: Cannot add a PRIMARY KEY column
 9	addcolumn: column with a default of blob, on a table without rows: added
 2	addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
@@ -1926,7 +1922,6 @@
 10	addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
 37	addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
 20	addcolumn: column with a default of integer and NOT NULL, on no table: no such table
-1	addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
 19	addcolumn: column with a default of integer, on a table with rows: added
 5	addcolumn: column with a default of integer, on a table with rows: attempt to write a readonly database
 8	addcolumn: column with a default of integer, on a table with rows: duplicate column name
@@ -1943,7 +1938,6 @@
 7	addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
 7	addcolumn: column with a default of real and NOT NULL, on no table: no such table
 4	addcolumn: column with a default of real, on a table with rows: added
-1	addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
 2	addcolumn: column with a default of real, on a table with rows: duplicate column name
 7	addcolumn: column with a default of real, on a table without rows: added
 3	addcolumn: column with a default of real, on a table without rows: attempt to write a readonly database
@@ -1984,6 +1978,7 @@
 15	addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 3	addcolumn: column without a default and NOT NULL, on a table with rows: attempt to write a readonly database
 8	addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
+1	addcolumn: column without a default and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 35	addcolumn: column without a default and NOT NULL, on a table without rows: added
 12	addcolumn: column without a default and NOT NULL, on a table without rows: attempt to write a readonly database
 17	addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
@@ -2290,7 +2285,6 @@
 7	windows: advice followed: leave the count out of ORDER BY
 4	windows: advice followed: list the key of a body for a window over it
 1	windows: advice followed: number the groups around them
-1	windows: advice followed: number the groups, and compute with the number, around them
 4	windows: advice followed: order by the alias of the number
 4	windows: advice followed: put NULL last with a term
 3	windows: advice followed: run a subquery of IN with a number first
@@ -2313,7 +2307,6 @@
 8	windows: count(*) over () over groups of an inner join
 5	windows: error of a streamed body: s4ql: division by zero
 11	windows: error of a streamed body: s4ql: integer overflow
-1	windows: error over a merged body: s4ql: integer overflow
 78	windows: one window function twice
 97	windows: partition of NULL with several rows
 199	windows: partitions of several rows
@@ -2368,7 +2361,6 @@
 228	windows: window by an expression
 65	windows: window function beside a *
 138	windows: window function over no row
-1	windows: window function that fails: 1/1: integer overflow
 31	windows: window function that fails: s4ql: division by zero
 11	windows: window function that fails: s4ql: integer overflow
 179	windows: window function with LIMIT
@@ -2507,7 +2499,6 @@
 2	foreign keys: inner join that looks up by a key of one column
 7	foreign keys: inner join that looks up by an index
 4	foreign keys: inner join that looks up by every column of the key
-2	foreign keys: inner join without a row
 11	foreign keys: inner join: a NULL that supplies the lookup
 7	foreign keys: inner join: lookup by an index
 8	foreign keys: inner join: lookup by the primary key
@@ -2596,38 +2587,53 @@
 2	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
 20	foreign keys: upsert of no column of a key that changes rows
 3	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
+# Left out on 2026-12-25, when a catch-up came to download each commit object once, which moves
+# the draws of the seeds with the engine unchanged. Each was reached three or four
+# times by one environment before, and is still reached, but by none three times:
+#   foreign keys: inner join without a row
+#   values: do nothing with RETURNING of one row: evaluation error of a default
+#   keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+#   addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
+#   addcolumn: column with a default of blob, on a table with rows: duplicate column name
+#   addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
+#   windows: advice followed: number the groups, and compute with the number, around them
+#   windows: error over a merged body: s4ql: integer overflow
+#   windows: window function that fails: 1/1: integer overflow
+# Left out on 2026-12-25, when the drop of a column came to run in the profile addcolumn, which moves its
+# draws. Each was reached three or four times by one environment before, and by none three times now:
+#   addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
+#   addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
 
 # ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
-1	addcolumn: dropcolumn that names an added column: attempt to write a readonly database
 7	addcolumn: dropcolumn that names an added column: no such column
 3	addcolumn: dropcolumn that names an added column: no such table
-5	addcolumn: dropcolumn that names an added column: ok
+6	addcolumn: dropcolumn that names an added column: ok
 5	alterdrop: a drop beside rows of its table in a commit
-28	alterdrop: advice followed: drop the indexes that hold the column
-29	alterdrop: dropped: a column in the middle, on a table with rows
-74	alterdrop: dropped: a column in the middle, on a table without rows
+26	alterdrop: advice followed: drop the indexes that hold the column
+30	alterdrop: dropped: a column in the middle, on a table with rows
+73	alterdrop: dropped: a column in the middle, on a table without rows
 6	alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
 30	alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
-2	alterdrop: dropped: the first column, on a table with rows
-20	alterdrop: dropped: the first column, on a table without rows
+3	alterdrop: dropped: the first column, on a table with rows
+21	alterdrop: dropped: the first column, on a table without rows
 1	alterdrop: dropped: the first column, with its foreign key, on a table with rows
-7	alterdrop: dropped: the first column, with its foreign key, on a table without rows
-19	alterdrop: dropped: the last column, on a table with rows
-43	alterdrop: dropped: the last column, on a table without rows
+8	alterdrop: dropped: the first column, with its foreign key, on a table without rows
+24	alterdrop: dropped: the last column, on a table with rows
+40	alterdrop: dropped: the last column, on a table without rows
 4	alterdrop: dropped: the last column, with its foreign key, on a table with rows
-9	alterdrop: dropped: the last column, with its foreign key, on a table without rows
+10	alterdrop: dropped: the last column, with its foreign key, on a table without rows
 22	alterdrop: fails: column of the primary key
-156	alterdrop: fails: no such column
-235	alterdrop: fails: no such table
-64	alterdrop: fails: read-only transaction
+149	alterdrop: fails: no such column
+225	alterdrop: fails: no such table
+63	alterdrop: fails: read-only transaction
 8	alterdrop: refused: column that a FOREIGN KEY of the table holds
-28	alterdrop: refused: column that a UNIQUE of the table holds
-104	alterdrop: refused: column that one index holds
-14	alterdrop: refused: column that several indexes hold
-64	alterdrop: the name of a dropped column added again in a later commit
-28	alterdrop: the name of a dropped column added again in its commit
-208	columns dropped in a read-only transaction, judged by the rules
-523	columns dropped in a write transaction, judged by the rules
-68	columns dropped of its own that changes nothing, judged by the rules
-28	columns dropped of its own that fails, judged by the rules
-53	columns dropped of the log, judged by the rules
+27	alterdrop: refused: column that a UNIQUE of the table holds
+100	alterdrop: refused: column that one index holds
+13	alterdrop: refused: column that several indexes hold
+66	alterdrop: the name of a dropped column added again in a later commit
+31	alterdrop: the name of a dropped column added again in its commit
+204	columns dropped in a read-only transaction, judged by the rules
+504	columns dropped in a write transaction, judged by the rules
+72	columns dropped of its own that changes nothing, judged by the rules
+26	columns dropped of its own that fails, judged by the rules
+56	columns dropped of the log, judged by the rules

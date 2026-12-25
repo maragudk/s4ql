@@ -147,6 +147,10 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		if errors.Is(err, io.EOF) {
 			break
 		}
+		if bugs.unchecked && errors.Is(err, format.ErrNameMismatch) {
+			// The planted bug.
+			break
+		}
 		if err != nil {
 			return done, err
 		}

@@ -72,6 +72,10 @@ var fullWorkload = workload{
 	crashes:   1,
 	closes:    1,
 	buggify:   true,
+	// A commit object has some hundred bytes. The last limit holds every one.
+	spoolLimits:  []int64{1, 500, 2000, 1 << 20},
+	damagedSpool: 100,
+	fullSpool:    100,
 }
 
 // hammerWorkload has callers that never wait between transactions, so that with the scheduler off
@@ -95,6 +99,7 @@ var diskWorkload = func() workload {
 	w := singleWorkload
 	w.instances, w.crashes, w.closes = 2, 1, 1
 	w.syncs, w.diskFaults, w.smallCaches = true, 4, true
+	w.spoolLimits = []int64{500, 1 << 20}
 	return w
 }()
 
@@ -122,6 +127,9 @@ var diskIdleWorkload = func() workload {
 // are a quarter of what the seeds reached on 2026-11-20, when the scans by a key got pins and
 // bounds; the scans of a write transaction then took a part of its gets, which moved the draws
 // after them.
+// The catch-ups that found all or a part of their commit objects in their spool, those of
+// five commit objects or more, and the faults of the spool are a quarter of what the seeds reached on
+// 2026-12-25, when a catch-up got a spool.
 var (
 	// singleReaches is what the 40 seeds of the default run of [singleWorkload] must reach. On
 	// 2026-11-29 the random value in the header of each commit object, two draws for each commit,
@@ -151,6 +159,7 @@ var (
 		"deletes of a blob key":                22,
 		"deletes of a text key":                10,
 		"deletes of the key -0.0":              3,
+		"event catch_up from its spool":        10,
 		"event catch_up/caught_up":             10,
 		"event commit/committed":               149,
 		"event commit/empty":                   25,
@@ -189,72 +198,78 @@ var (
 	// 19 upserts with a blob key, whose minimum is a quarter of that since. Over 200 seeds the
 	// workload reached 313 of them, where it reached 354 before the change.
 	fullReaches = map[string]int64{
-		"broken reads":                             21,
-		"buggify points that fired":                19,
-		"callers that gave up":                     95,
-		"calls with no answer":                     31,
-		"columns added":                            15,
-		"columns added after changed rows":         4,
-		"columns added with older rows":            4,
-		"columns dropped":                          7,
-		"columns dropped after changed rows":       2,
-		"columns dropped with rows":                3,
-		"drops refused of a held column":           3,
-		"columns refused for deleted rows":         1,
-		"columns refused that the table has":       5,
-		"commits":                                  76,
-		"commits of nothing":                       15,
-		"conflicts":                                2,
-		"crashes":                                  7,
-		"cut-offs":                                 8,
-		"damaged downloads":                        1,
-		"deletes of a blob key":                    16,
-		"deletes of a text key":                    2,
-		"event catch_up/caught_up":                 17,
-		"event commit/committed":                   71,
-		"event commit/committed_and_stopped":       4,
-		"event commit/empty":                       15,
-		"event commit/not_committed":               3,
-		"event lease/lost/lost":                    2,
-		"event lease/released/released":            24,
-		"event lease/renewed/renewed":              123,
-		"event lease/renewed/unknown":              18,
-		"event lease/taken/taken":                  29,
-		"event refusal/refused":                    628,
-		"event stop/closed":                        42,
-		"event stop/local_failure":                 4,
-		"event unknown_outcome/renewal/lease_lost": 1,
-		"event unknown_outcome/renewal/renewed":    7,
-		"failed commits":                           3,
-		"indexes created":                          11,
-		"indexes dropped":                          1,
-		"indexes refused":                          6,
-		"instances closed and opened":              12,
-		"lost requests":                            36,
-		"lost responses":                           33,
-		"moves of a clock":                         124,
-		"outages":                                  3,
-		"pinned scans":                             6,
-		"reads":                                    177,
-		"reads refused by a clock":                 7,
-		"refused reads":                            394,
-		"refused upserts of NULL":                  6,
-		"restarts after a crash":                   7,
-		"restarts that recovered from WAL":         5,
-		"rollbacks":                                12,
-		"scans by an index":                        3,
-		"scans by the primary key":                 27,
-		"slow ways":                                69,
-		"stops":                                    4,
-		"timeouts that expired":                    362,
-		"transactions abandoned":                   1,
-		"transactions refused at start":            244,
-		"upserts with NULL":                        29,
-		"upserts with a blob key":                  4,
-		"upserts with a text key":                  26,
-		"upserts with the key -0.0":                2,
-		"writes applied late":                      3,
-		"writes stuck":                             13,
+		"broken reads":                                21,
+		"buggify points that fired":                   19,
+		"callers that gave up":                        95,
+		"calls with no answer":                        31,
+		"catch-ups whose spool found the disk full":   1,
+		"columns added":                               15,
+		"columns added after changed rows":            4,
+		"columns added with older rows":               4,
+		"columns dropped":                             7,
+		"columns dropped after changed rows":          2,
+		"columns dropped with rows":                   3,
+		"drops refused of a held column":              3,
+		"columns refused for deleted rows":            1,
+		"columns refused that the table has":          5,
+		"commits":                                     76,
+		"commits of nothing":                          15,
+		"conflicts":                                   2,
+		"crashes":                                     7,
+		"cut-offs":                                    8,
+		"damaged downloads":                           1,
+		"deletes of a blob key":                       16,
+		"deletes of a text key":                       2,
+		"writes of a catch-up's spool to a full disk": 1,
+		"damaged reads of a catch-up's spool":         1,
+		"event catch_up of 5 commits or more":         10,
+		"event catch_up from its spool":               10,
+		"event catch_up from its spool in part":       2,
+		"event catch_up/caught_up":                    17,
+		"event commit/committed":                      71,
+		"event commit/committed_and_stopped":          4,
+		"event commit/empty":                          15,
+		"event commit/not_committed":                  3,
+		"event lease/lost/lost":                       2,
+		"event lease/released/released":               24,
+		"event lease/renewed/renewed":                 123,
+		"event lease/renewed/unknown":                 18,
+		"event lease/taken/taken":                     29,
+		"event refusal/refused":                       628,
+		"event stop/closed":                           42,
+		"event stop/local_failure":                    4,
+		"event unknown_outcome/renewal/lease_lost":    1,
+		"event unknown_outcome/renewal/renewed":       7,
+		"failed commits":                              3,
+		"indexes created":                             11,
+		"indexes dropped":                             1,
+		"indexes refused":                             6,
+		"instances closed and opened":                 12,
+		"lost requests":                               36,
+		"lost responses":                              33,
+		"moves of a clock":                            124,
+		"outages":                                     3,
+		"pinned scans":                                6,
+		"reads":                                       177,
+		"reads refused by a clock":                    7,
+		"refused reads":                               394,
+		"refused upserts of NULL":                     6,
+		"restarts after a crash":                      7,
+		"restarts that recovered from WAL":            5,
+		"rollbacks":                                   12,
+		"scans by an index":                           3,
+		"scans by the primary key":                    27,
+		"slow ways":                                   69,
+		"stops":                                       4,
+		"timeouts that expired":                       362,
+		"transactions abandoned":                      1,
+		"transactions refused at start":               244,
+		"upserts with NULL":                           29,
+		"upserts with a blob key":                     4,
+		"upserts with a text key":                     26,
+		"upserts with the key -0.0":                   2,
+		"writes applied late":                         3,
+		"writes stuck":                                13,
 	}
 
 	// hammerReaches is what the 30 seeds of the default run of [hammerWorkload] must reach: a quarter
@@ -426,6 +441,8 @@ var (
 		"deletes of a text key":                                1,
 		"deletes of the key -0.0":                              1,
 		"errors of a transaction that SQLite ended":            2,
+		"event catch_up from its spool":                        14,
+		"event catch_up from its spool in part":                2,
 		"event catch_up/caught_up":                             16,
 		"event catch_up/failed":                                2,
 		"event checkpoint/checkpointed":                        72,
@@ -528,6 +545,8 @@ var (
 		"deletes of a blob key":                                8,
 		"deletes of a text key":                                4,
 		"errors of a transaction that SQLite ended":            112,
+		"event catch_up from its spool":                        7,
+		"event catch_up from its spool in part":                2,
 		"event catch_up/caught_up":                             14,
 		"event catch_up/failed":                                1,
 		"event checkpoint/checkpointed":                        24,
@@ -756,28 +775,35 @@ var markers = map[string]string{
 	"timeouts that expired":                " expires",
 	// The faults of the disk that fired, the stops for them, and the opens after those stops, by
 	// their kinds in [diskFaultKinds]: see [run.disk] and [run.stopped].
-	"failed reads":                              "failed a read",
-	"failed writes":                             "failed a write",
-	"failed full-disk writes":                   "failed a full-disk write",
-	"failed syncs":                              "failed a sync",
-	"failed spool reads":                        "failed a spool read",
-	"failed spool writes":                       "failed a spool write",
-	"stops for a failed read":                   "stopped for the failed read",
-	"stops for a failed write":                  "stopped for the failed write",
-	"stops for a failed full-disk write":        "stopped for the failed full-disk write",
-	"stops for a failed sync":                   "stopped for the failed sync",
-	"stops for a failed spool read":             "stopped for the failed spool read",
-	"stops for a failed spool write":            "stopped for the failed spool write",
-	"opens after a failed read":                 "open again after the failed read",
-	"opens after a failed write":                "open again after the failed write",
-	"opens after a failed full-disk write":      "open again after the failed full-disk write",
-	"opens after a failed sync":                 "open again after the failed sync",
-	"opens after a failed spool read":           "open again after the failed spool read",
-	"opens after a failed spool write":          "open again after the failed spool write",
-	"opens that failed for the disk":            "failed for the failed ",
-	"faults of the disk that did not fire":      "did not fail the ",
-	"failed reads that SQLite did not report":   "which SQLite did not report",
-	"errors of a transaction that SQLite ended": "the transaction of the cache has ended",
+	"failed reads":                                "failed a read",
+	"failed writes":                               "failed a write",
+	"failed full-disk writes":                     "failed a full-disk write",
+	"failed syncs":                                "failed a sync",
+	"failed walk reads":                           "failed a walk read",
+	"failed walk writes":                          "failed a walk write",
+	"stops for a failed walk read":                "stopped for the failed walk read",
+	"stops for a failed walk write":               "stopped for the failed walk write",
+	"damaged reads of a catch-up's spool":         "gives a byte that was not written",
+	"writes of a catch-up's spool to a full disk": "finds the disk full",
+	"catch-ups whose spool found the disk full":   "catch_up.disk_full=true",
+	"failed spool reads":                          "failed a spool read",
+	"failed spool writes":                         "failed a spool write",
+	"stops for a failed read":                     "stopped for the failed read",
+	"stops for a failed write":                    "stopped for the failed write",
+	"stops for a failed full-disk write":          "stopped for the failed full-disk write",
+	"stops for a failed sync":                     "stopped for the failed sync",
+	"stops for a failed spool read":               "stopped for the failed spool read",
+	"stops for a failed spool write":              "stopped for the failed spool write",
+	"opens after a failed read":                   "open again after the failed read",
+	"opens after a failed write":                  "open again after the failed write",
+	"opens after a failed full-disk write":        "open again after the failed full-disk write",
+	"opens after a failed sync":                   "open again after the failed sync",
+	"opens after a failed spool read":             "open again after the failed spool read",
+	"opens after a failed spool write":            "open again after the failed spool write",
+	"opens that failed for the disk":              "failed for the failed ",
+	"faults of the disk that did not fire":        "did not fail the ",
+	"failed reads that SQLite did not report":     "which SQLite did not report",
+	"errors of a transaction that SQLite ended":   "the transaction of the cache has ended",
 	// The nodes with a small page cache, and the statements that failed for a failed write of the
 	// cache, which mostly they reach: see [workload.smallCaches].
 	"nodes with a small page cache": "has a small page cache",
@@ -941,8 +967,8 @@ func TestSimulation(t *testing.T) {
 		{name: "should give the same trace when a seed is run twice, and no violations, with callers that never pause", workload: hammerWorkload, replay: "hammer", seeds: 30, reaches: hammerReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with writes that land long after they were sent", workload: lateWrites(func(w *workload) {}), replay: "late", seeds: 10, reaches: lateReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while their instance is cut off", workload: idling(func(w *workload) {}), replay: "idle", seeds: 20, reaches: idleReaches},
-		{name: "should give the same trace when a seed is run twice, and no violations, with a disk that fails reads, writes, and syncs of the cache, and of the spool files, and fills up", workload: diskWorkload, replay: "disk", seeds: 20, reaches: diskReaches},
-		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while a disk that fails stops their instance", workload: diskIdleWorkload, replay: "disk-idle", seeds: 20, reaches: diskIdleReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with a disk that fails reads, writes, and syncs of the cache, and of the spool files, and fills up", workload: diskWorkload, replay: "disk", seeds: 40, reaches: diskReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while a disk that fails stops their instance", workload: diskIdleWorkload, replay: "disk-idle", seeds: 40, reaches: diskIdleReaches},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -1122,6 +1148,7 @@ func competing(change func(w *workload)) workload {
 	w := fullWorkload
 	w.instances, w.ops, w.faulty = 2, 30, 100
 	w.clocks, w.crashes, w.closes, w.buggify, w.damaged, w.hold = 0, 0, 0, false, 0, 0
+	w.spoolLimits, w.damagedSpool, w.fullSpool = nil, 0, 0
 	w.think = 6 * time.Second
 	w.faults.CutOff, w.faults.CutOffFor = 0.02, 2*time.Minute
 	change(&w)
@@ -1385,10 +1412,10 @@ var plantedBugs = []plantedBug{
 		bug:  "replayCommitsEarly",
 		name: "a replay that commits before the reader has reported the end",
 		workload: plant(competing(func(w *workload) {
-			w.faults.BrokenRead, w.options.ObjectTimeout, w.crashes = 0.3, 5*time.Minute, 1
+			w.faults.BrokenRead, w.options.ObjectTimeout, w.crashes, w.options.CatchUpSpoolLimit = 0.3, 5*time.Minute, 1, 1
 		}), "replayCommitsEarly"),
 		control: new(plant(competing(func(w *workload) {
-			w.faults.BrokenRead, w.faults.CutOff, w.faults.Outage, w.options.ObjectTimeout, w.crashes = 0, 0, 0, 5*time.Minute, 1
+			w.faults.BrokenRead, w.faults.CutOff, w.faults.Outage, w.options.ObjectTimeout, w.crashes, w.options.CatchUpSpoolLimit = 0, 0, 0, 5*time.Minute, 1, 1
 		}), "replayCommitsEarly")),
 		// A part of the first commit object that is kept in a cache at the empty log makes the open
 		// after a crash refuse the cache.
@@ -1481,10 +1508,10 @@ var plantedBugs = []plantedBug{
 		bug:  "skipUnreadable",
 		name: "a catch-up that skips a commit object that it cannot read",
 		workload: plant(competing(func(w *workload) {
-			w.damaged, w.crashes = 200, 1
+			w.damaged, w.crashes, w.options.CatchUpSpoolLimit = 200, 1, 1
 		}), "skipUnreadable"),
 		control: new(plant(competing(func(w *workload) {
-			w.damaged, w.crashes = 0, 1
+			w.damaged, w.crashes, w.options.CatchUpSpoolLimit = 0, 1, 1
 		}), "skipUnreadable")),
 		// A cache that lacks a commit object that the bug skipped also gives a write transaction
 		// other rows than the model, as in seed 177, which finds nothing without the bug, and in seed
@@ -1567,19 +1594,19 @@ var plantedBugs = []plantedBug{
 	},
 	{
 		// Replay reads and writes the cache while it applies the changes of a commit object, which a
-		// catch-up does after an open and while the instance serves. With SQLite's page cache of 2 MB
-		// a read fails there almost only in a catch-up after a reopen, whose page cache is cold: 4 of
-		// the first 194 seeds found the bug then, and 4 of the first 41 with a small page cache on
-		// half of the nodes. A small page cache spills pages to the write-ahead log inside a replay,
-		// and its syncs fail there too: a control that failed syncs found the bug in 10 of 1,000
-		// seeds. The control fails only spool files, which no change of a replay touches. Where the download
-		// of the commit object breaks off too, as in seed 115, the bug takes the failure for one of the
-		// download and reads the commit object again, so the instance goes on.
+		// catch-up does after an open and while the instance serves. The instances compete, and are
+		// often closed and opened again, so that a catch-up has many commit objects to apply. With
+		// SQLite's page cache of 2 MB a read fails there almost only after a reopen, whose page cache
+		// is cold, so half of the nodes have a small one. It spills pages to the write-ahead log inside
+		// a replay, and its syncs fail there too, so the control fails only spool files, which no
+		// change of a replay touches. Where the download of the commit object breaks off too, the bug
+		// takes the failure for one of the download and reads the commit object again, so the instance
+		// goes on.
 		bug:        "localAsBroken",
 		name:       "a local failure in replay that is reported as a broken log",
-		workload:   plant(disking("read", "write", "full-disk write"), "localAsBroken"),
-		control:    new(plant(disking("spool read", "spool write"), "localAsBroken")),
-		symptoms:   []string{"stopped for a broken log after its disk failed", "writes, and the instance did not stop for it: <nil>"},
+		workload:   plant(replaying("read", "write", "full-disk write"), "localAsBroken"),
+		control:    new(plant(replaying("spool read", "spool write"), "localAsBroken")),
+		symptoms:   []string{"stopped for a broken log after its disk failed", "and the instance did not stop for it"},
 		smallCache: true,
 	},
 	{
@@ -1688,12 +1715,103 @@ var plantedBugs = []plantedBug{
 		bug:  "ignoreRollbackOpen",
 		name: "a replay that ignores a rollback that left its transaction open",
 		workload: plant(competing(func(w *workload) {
-			w.faults.BrokenRead, w.failReplayRollback = 0.3, true
+			w.faults.BrokenRead, w.failReplayRollback, w.options.CatchUpSpoolLimit = 0.3, true, 1
 		}), "ignoreRollbackOpen"),
 		control: new(plant(competing(func(w *workload) {
-			w.faults.BrokenRead = 0.3
+			w.faults.BrokenRead, w.options.CatchUpSpoolLimit = 0.3, 1
 		}), "ignoreRollbackOpen")),
 		symptoms: []string{"no instance serves"},
+	},
+	{
+		bug:  "spoolCut",
+		name: "a catch-up that keeps the part of a commit object that fits its spool, and applies it as the whole",
+		workload: plant(walking(func(w *workload) {
+			w.spoolLimits = []int64{500, 1000, 2000}
+		}), "spoolCut"),
+		control:  new(plant(walking(func(w *workload) {}), "spoolCut")),
+		symptoms: []string{"the cache of", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
+	},
+	{
+		bug:  "spoolSkipped",
+		name: "a catch-up that counts a commit object that did not fit its spool as applied",
+		workload: plant(walking(func(w *workload) {
+			w.spoolLimits = []int64{500, 1000, 2000}
+		}), "spoolSkipped"),
+		control:  new(plant(walking(func(w *workload) {}), "spoolSkipped")),
+		symptoms: []string{"the cache of", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
+	},
+	{
+		bug:  "spoolTrusted",
+		name: "a catch-up that does not check the bytes of its spool against the name",
+		workload: plant(walking(func(w *workload) {
+			w.damagedSpool = 200
+		}), "spoolTrusted"),
+		control:  new(plant(walking(func(w *workload) {}), "spoolTrusted")),
+		symptoms: []string{"the cache of", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
+	},
+	{
+		bug:      "spoolReadEnds",
+		name:     "a catch-up that takes a failed read of its spool for the end of a commit object",
+		workload: plant(walkDisking("walk read"), "spoolReadEnds"),
+		control:  new(plant(walkDisking("walk write"), "spoolReadEnds")),
+		symptoms: []string{"the instance did not stop for it"},
+	},
+	{
+		bug:      "spoolFailureHidden",
+		name:     "a catch-up that goes on without its spool when the file fails",
+		workload: plant(walkDisking("walk read", "walk write"), "spoolFailureHidden"),
+		control:  new(plant(walkDisking("sync"), "spoolFailureHidden")),
+		symptoms: []string{"the instance did not stop for it"},
+	},
+	{
+		bug:  "boundIgnored",
+		name: "a catch-up whose spool holds more than its limit",
+		workload: plant(walking(func(w *workload) {
+			w.spoolLimits = []int64{500, 1000, 2000}
+		}), "boundIgnored"),
+		control:  new(plant(walking(func(w *workload) {}), "boundIgnored")),
+		symptoms: []string{"bytes in its spool, and the limit is"},
+	},
+	{
+		bug:  "brokenKept",
+		name: "a catch-up that keeps in its spool what a download gave before it broke off",
+		workload: plant(walking(func(w *workload) {
+			w.faults.BrokenRead = 0.3
+		}), "brokenKept"),
+		control: new(plant(walking(func(w *workload) {
+			w.faults.BrokenRead, w.faults.CutOff, w.faults.Outage = 0, 0, 0
+		}), "brokenKept")),
+		symptoms: []string{"the cache of", "which the log does not hold", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
+	},
+	{
+		// A catch-up fails for a lost lease, a stop, or a close of its instance, one of which every
+		// workload with several instances has, so there is no control.
+		bug:      "spoolLeaked",
+		name:     "a catch-up that leaves its spool open when it fails",
+		workload: plant(walkDisking("walk read", "walk write"), "spoolLeaked"),
+		symptoms: []string{"spool files of a catch-up open after its close"},
+	},
+	{
+		bug:  "walkUnchecked",
+		name: "a catch-up that applies the commit objects of its walk before it has checked them",
+		workload: plant(walking(func(w *workload) {
+			w.damaged = 200
+		}), "walkUnchecked"),
+		control:  new(plant(walking(func(w *workload) {}), "walkUnchecked")),
+		symptoms: []string{"upsert: invalid: a row of", "the cache of", "which the log does not hold", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
+	},
+	{
+		// An instance that takes the kept walk tries its catch-up again forever, and is seen when it
+		// holds the lease at the end of the run.
+		bug:  "walkKept",
+		name: "a catch-up after a restart that takes the walk of an earlier one for the log",
+		workload: plant(walking(func(w *workload) {
+			w.instances, w.closes, w.ops = 2, 20, 60
+		}), "walkKept"),
+		control: new(plant(walking(func(w *workload) {
+			w.instances, w.closes, w.ops = 2, 0, 60
+		}), "walkKept")),
+		symptoms: []string{"commit: not committed: the log is at", "the instance stopped", "no instance serves", stale},
 	},
 	{
 		bug:      "prefixBounds",
@@ -1712,6 +1830,32 @@ var plantedBugs = []plantedBug{
 func prefixWorkload(bound bool) workload {
 	w := calm(singleWorkload)
 	w.prefixes, w.boundPrefix = true, bound
+	return w
+}
+
+// walking is a workload aimed at the walk of a catch-up and its spool, changed by change: instances
+// that compete for the lease, and are closed and opened again, so that a catch-up often has several
+// commit objects to apply, and whose spool holds all of them.
+func walking(change func(w *workload)) workload {
+	w := competing(func(w *workload) {})
+	w.instances, w.closes, w.writes = 3, 3, 70
+	change(&w)
+	return w
+}
+
+// walkDisking is [walking] with a disk that fails only operations of the given kinds of
+// [diskFaultKinds].
+func walkDisking(kinds ...string) workload {
+	return walking(func(w *workload) {
+		w.syncs, w.diskFaults, w.diskKinds = true, 8, kinds
+	})
+}
+
+// replaying is [walkDisking] with more catch-ups and faults, and a small page cache on half of the
+// nodes.
+func replaying(kinds ...string) workload {
+	w := walkDisking(kinds...)
+	w.closes, w.diskFaults, w.smallCaches = 8, 12, true
 	return w
 }
 
