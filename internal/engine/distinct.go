@@ -515,17 +515,15 @@ func (d *distinct) term(k distinctKey) string {
 
 // delivers reports whether a scan in the order of the key, for a filter of the conditions, gives
 // equal rows side by side and in the order of the ORDER BY, and whether it reads backward for that
-// order. turns is whether it can read in either direction: the ORDER BY decides none, and the first row
-// of a group shows what every other does, which a REAL column does not, whose two zeros are equal. The columns that the conditions pin
-// order nothing. After the terms of the ORDER BY, the key must hold the other columns of the select
-// list, in any order, or the select list must hold the whole primary key, which leaves no two rows
-// equal.
+// order. turns is whether it can read in either direction: the ORDER BY decides none, and no LIMIT stops
+// it before the last row of a group that [distinct.signed] needs. The columns that the conditions pin order
+// nothing. After the terms of the ORDER BY, the key must hold the other columns of the select list, in any
+// order, or the select list must hold the whole primary key, which leaves no two rows equal.
 func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition) (ok, backward, turns bool) {
 	var by []core.KeyColumn
 	left := map[int]bool{}
-	computed, signed := false, false
+	computed := false
 	for i, k := range d.keys {
-		signed = signed || k.position >= 0 && t.GetColumns()[k.position].GetType() == s4qlpb.Type_TYPE_REAL
 		switch {
 		case k.position >= 0 && pinOf(t, k.position, conditions) != nil:
 		case k.position >= 0:
@@ -555,7 +553,15 @@ func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditi
 		delete(left, c.Position)
 		delete(unique, c.Position)
 	}
-	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) == 0 && (len(unique) == 0 || !signed)
+	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) == 0 && !(d.limited && d.signed(t))
+}
+
+// signed reports whether equal rows can differ in a column of the table t, which they do in the sign of a
+// zero of a REAL column. The row that shows is then the first in the order of the key, whatever the direction.
+func (d *distinct) signed(t *s4qlpb.CreateTable) bool {
+	return slices.ContainsFunc(d.keys, func(k distinctKey) bool {
+		return k.position >= 0 && t.GetColumns()[k.position].GetType() == s4qlpb.Type_TYPE_REAL
+	})
 }
 
 // placeDistinct places the rows of the access a, a scan by the key for a filter of the conditions, as
@@ -624,6 +630,7 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 		return r, nil
 	}
 	a := &aggregate{src: r, group: group, firstRow: true, bugs: b.how.bugs}
+	a.lastRow = s.access.turns && s.access.backward && d.signed(s.table)
 	if d.union && b.how.bugs.unionNulls {
 		r.bugs.distinctNulls, a.bugs.distinctNulls = true, true
 	}
@@ -765,16 +772,20 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 }
 
 // firstRows gives the first row of each group as soon as it arrives, so that a LIMIT stops the source
-// there.
+// there, or, with lastRow, the last row of each once the group has ended.
 func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		first, found := []*s4qlpb.Value{}, false
 		for row, err := range a.src.rows(ctx) {
+			same := false
 			if err == nil && found {
-				var same bool
-				if same, err = a.sameGroup(first, row); err == nil && same {
-					continue
-				}
+				same, err = a.sameGroup(first, row)
+			}
+			if a.lastRow && found && (err != nil || !same) && !yield(first, nil) {
+				return
+			}
+			if same && !a.lastRow {
+				continue
 			}
 			if err != nil {
 				yield(nil, err)
@@ -784,9 +795,12 @@ func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, er
 			for _, v := range row {
 				first = append(first, cloneValue(v))
 			}
-			if !yield(row, nil) {
+			if !a.lastRow && !yield(row, nil) {
 				return
 			}
+		}
+		if a.lastRow && found {
+			yield(first, nil)
 		}
 	}
 }

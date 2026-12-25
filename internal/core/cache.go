@@ -952,16 +952,31 @@ func (t *table) keyCondition(alias string) string {
 	return strings.Join(terms, " and ")
 }
 
-// keyRange is [table.keyCondition] with a range of one value for the last column of the key, for an update
-// of a row that may be too big: see [conn.mayBeTooBig].
+// keyRange is [table.keyCondition] with a range of one value for each column of [table.ranged], for an
+// update of a row that may be too big: see [conn.mayBeTooBig].
 func (t *table) keyRange(alias string) string {
+	ranged := t.ranged()
 	terms := make([]string, len(t.key))
 	for i, position := range t.key {
 		terms[i] = fmt.Sprint(alias, ".", quote(t.columns[position].name), " = ?", i+1)
+		if slices.Contains(ranged, position) {
+			terms[i] = fmt.Sprint(alias, ".", quote(t.columns[position].name), " between ?", i+1, " and ?", i+1)
+		}
 	}
-	last := len(t.key) - 1
-	terms[last] = fmt.Sprint(alias, ".", quote(t.columns[t.key[last]].name), " between ?", last+1, " and ?", last+1)
 	return strings.Join(terms, " and ")
+}
+
+// ranged are the positions of the columns of the key that a range has to compare for SQLite to take a
+// condition on the key for one of several rows: the last, so that SQLite still searches by the others, or
+// every column if the others hold all columns of a unique index, whose values find one row at most.
+func (t *table) ranged() []int {
+	last := len(t.key) - 1
+	if !t.indexed || slices.ContainsFunc(t.indexes, func(ix *index) bool {
+		return ix.unique && !slices.ContainsFunc(ix.columns, func(c KeyColumn) bool { return !slices.Contains(t.key[:last], c.Position) })
+	}) {
+		return t.key
+	}
+	return t.key[last:]
 }
 
 // all positions of the columns of the table.
@@ -990,8 +1005,7 @@ func placeholders(n int) string {
 // statement has none, it rolls back the whole transaction, its savepoints included. A statement has a
 // journal only if SQLite takes it for one that may write several rows. So a write of one row that may
 // be too big takes such a form: the SELECT of [conn.rowSQL] for an insert, and for an update a range of one
-// value for the last column of the key, as in [table.keyRange], since a key whose every column equals a
-// value finds one row at most.
+// value for the columns of [table.ranged].
 func (c *conn) mayBeTooBig(vs []*s4qlpb.Value) bool {
 	size := 9
 	for _, v := range vs {
@@ -1439,7 +1453,10 @@ func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 	}
 	var sets, conditions []string
 	var args []any
-	journaled := c.mayBeTooBig(row)
+	var ranged []int
+	if c.mayBeTooBig(row) {
+		ranged = t.ranged()
+	}
 	for position, column := range t.columns {
 		if slices.Contains(kept, position) {
 			continue
@@ -1450,7 +1467,7 @@ func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 			sets = append(sets, term)
 		}
 		if t.inKey[position] {
-			if journaled && position == t.key[len(t.key)-1] {
+			if slices.Contains(ranged, position) {
 				term = fmt.Sprint(quote(column.name), " between ?", len(args), " and ?", len(args))
 			}
 			conditions = append(conditions, term)

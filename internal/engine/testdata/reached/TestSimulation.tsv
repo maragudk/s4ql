@@ -1613,7 +1613,7 @@ default	27	9	returning: refused: add seconds to the time in RETURNING
 default	50	16	returning: refused: run a subquery of RETURNING after the statement
 default	20	6	returning: refused: run an EXISTS of RETURNING after the statement
 default	24	8	returning: refused: write * for * of a table in RETURNING
-default	31	10	returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+default	31	10	returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 default	173	57	returning: result of !=
 default	160	53	returning: result of <
 default	151	50	returning: result of <=
@@ -6474,7 +6474,7 @@ default/returningexprs	27	9	returning: refused: add seconds to the time in RETUR
 default/returningexprs	50	16	returning: refused: run a subquery of RETURNING after the statement
 default/returningexprs	20	6	returning: refused: run an EXISTS of RETURNING after the statement
 default/returningexprs	24	8	returning: refused: write * for * of a table in RETURNING
-default/returningexprs	31	10	returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+default/returningexprs	31	10	returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 default/returningexprs	173	57	returning: result of !=
 default/returningexprs	160	53	returning: result of <
 default/returningexprs	151	50	returning: result of <=
@@ -11016,7 +11016,7 @@ hammer	49	16	returning: refused: add seconds to the time in RETURNING
 hammer	121	40	returning: refused: run a subquery of RETURNING after the statement
 hammer	62	20	returning: refused: run an EXISTS of RETURNING after the statement
 hammer	45	15	returning: refused: write * for * of a table in RETURNING
-hammer	47	15	returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+hammer	47	15	returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 hammer	417	139	returning: result of !=
 hammer	419	139	returning: result of <
 hammer	207	69	returning: result of <=
@@ -15906,7 +15906,7 @@ hammer/returningexprs	49	16	returning: refused: add seconds to the time in RETUR
 hammer/returningexprs	121	40	returning: refused: run a subquery of RETURNING after the statement
 hammer/returningexprs	62	20	returning: refused: run an EXISTS of RETURNING after the statement
 hammer/returningexprs	45	15	returning: refused: write * for * of a table in RETURNING
-hammer/returningexprs	47	15	returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+hammer/returningexprs	47	15	returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 hammer/returningexprs	417	139	returning: result of !=
 hammer/returningexprs	419	139	returning: result of <
 hammer/returningexprs	207	69	returning: result of <=

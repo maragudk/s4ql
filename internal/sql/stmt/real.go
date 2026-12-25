@@ -126,7 +126,7 @@ func RealText(r float64) string {
 	return formatReal(r, 17, true)
 }
 
-// GeneralReal is r as SQLite's printf writes it by %.*g with the precision, up to 16: in so many significant
+// GeneralReal is r as SQLite's printf writes it by %.*g with the precision, from 1 to 16: in so many significant
 // digits, without zeros at the end of the fraction, nor a point without one, and with an exponent below 1e-4
 // and from 10 to the precision.
 func GeneralReal(r float64, precision int) string {

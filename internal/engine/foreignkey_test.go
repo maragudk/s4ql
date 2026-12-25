@@ -751,7 +751,9 @@ func (o *oracle) runKeyed(t testing.TB, src string, args ...any) answer {
 	want := o.run(t, src, args...)
 	if want.err == "" {
 		changes, _ := o.changes(t)
-		is.Equal(t, 0, len(o.runAsWritten(t, "pragma foreign_key_check").rows), "SQLite takes a write that leaves a row without its parent: "+src)
+		broken := o.runAsWritten(t, "pragma foreign_key_check")
+		is.Equal(t, "", broken.err)
+		is.Equal(t, 0, len(broken.rows), "SQLite takes a write that leaves a row without its parent: "+src)
 		o.setChanges(t, changes)
 	}
 	return want

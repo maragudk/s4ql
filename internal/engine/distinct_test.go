@@ -247,12 +247,16 @@ func TestEngine_distinctZeros(t *testing.T) {
 		for _, src := range []string{"select distinct r from t", "select distinct s, r from t", "select distinct r from t where s = 'b'", "select r from t group by r", "select distinct r from t order by r"} {
 			want := d.o.run(t, src)
 			slices.Sort(want.rows)
-			for range 20 {
+			orders := map[string]bool{}
+			for range 40 {
 				got := d.i.query(src)
 				is.Equal(t, "", got.err, src+got.message)
+				orders[strings.Join(got.rows, ", ")] = true
 				slices.Sort(got.rows)
 				is.EqualSlice(t, want.rows, got.rows, src)
 			}
+			// Each of 40 queries draws the direction of its groups, unless the ORDER BY decides it.
+			is.Equal(t, !strings.Contains(src, "order by"), len(orders) == 2, src)
 		}
 	})
 }

@@ -308,7 +308,8 @@ type aggregate struct {
 	having   havingConditions
 	where    *filter
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
-	firstRow bool
+	// lastRow makes that the last row of each group.
+	firstRow, lastRow bool
 	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
 	seen *seenValues
 	// bugs planted in the engine, for the tests of this package.

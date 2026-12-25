@@ -542,12 +542,12 @@ func (s *returningSequence) refused(d *returningDraw) Call {
 			c.Query = true
 			return c
 		}
-		const why = "write r + 0.0 for a REAL column in a CASE or a function of RETURNING"
-		c, then := expression(real), expression(real+" + 0.0")
+		const why = "write r * 1.0 for a REAL column in a CASE or a function of RETURNING"
+		c, then := expression(real), expression(real+" * 1.0")
 		then.Follows = why
 		s.queue = append(s.queue, then)
 		// [stmt.Check] takes it, since the type of a column is that of the table.
-		c.Refusal, c.Advice = why, "; write r + 0.0 for a column r, which gives a real"
+		c.Refusal, c.Advice = why, "; write r * 1.0 for a column r, which gives a real"
 		return c
 	case 0, 1:
 		q := d.pick("select max(n) from notes", "select count(*) from notes", "select n from tags where name = 'a'")

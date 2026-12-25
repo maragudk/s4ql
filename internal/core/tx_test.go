@@ -3901,6 +3901,35 @@ func TestTx_tooBig(t *testing.T) {
 		is.Equal(t, strings.Join(m.effect(), "\n"), strings.Join(log[len(log)-1], "\n"))
 	})
 
+	t.Run("should delete the longest row that a table takes by the zero of the other sign, whose record is longer", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", options)
+		shape := typedTable("t", s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_REAL)
+		shape.SetPrimaryKey([]uint32{0, 1})
+		var longest string
+		transact(t, d, func(t *testing.T, tx *core.Tx) {
+			is.NotError(t, tx.CreateTable(t.Context(), shape))
+			for n := limit; ; n-- {
+				longest = strings.Repeat("x", n)
+				err := tx.Upsert(t.Context(), "t", row(longest, 0.0))
+				if err == nil {
+					break
+				}
+				is.Error(t, core.ErrTooBig, err)
+			}
+			is.Error(t, core.ErrTooBig, tx.Upsert(t.Context(), "t", row(longest, math.Copysign(0, -1))))
+		})
+		transact(t, d, func(t *testing.T, tx *core.Tx) {
+			found, err := tx.Delete(t.Context(), "t", row(longest, math.Copysign(0, -1)))
+			is.NotError(t, err)
+			is.True(t, found)
+		})
+		live := read(t, d)
+		is.True(t, !strings.Contains(live, longest))
+		is.NotError(t, d.Close(t.Context()))
+		is.Equal(t, live, read(t, w.serve(t, "b", options)))
+	})
+
 	t.Run("should keep the earlier changes of the transaction and its savepoint after a write of one row that is too big", func(t *testing.T) {
 		// Each value is within the limit, and SQLite refuses only the record that holds all. It has
 		// no journal for a statement that writes one row, and then rolls back the transaction and its
@@ -3958,7 +3987,8 @@ func TestTx_tooBig(t *testing.T) {
 					is.NotError(t, tx.CreateTable(ctx, three))
 					if unique {
 						is.NotError(t, tx.CreateIndex(ctx, uniqueOf("u", "t", 1)))
-						is.NotError(t, tx.CreateIndex(ctx, uniqueOf("v", "three", 3)))
+						// SQLite finds one row by the unique columns, which the key begins with.
+						is.NotError(t, tx.CreateIndex(ctx, uniqueOf("v", "three", 2, 0)))
 					}
 					is.NotError(t, tx.Upsert(ctx, "three", row(1, 0.0, 1, 1, "", "")))
 					is.NotError(t, tx.Upsert(ctx, "t", row(1, 1, "a", []byte{1})))
@@ -3970,10 +4000,10 @@ func TestTx_tooBig(t *testing.T) {
 				is.NotError(t, tx.Upsert(ctx, "t", row(3, 3, "c", []byte{3})))
 				is.Error(t, core.ErrTooBig, c.write(ctx, tx), what)
 				is.NotError(t, tx.Upsert(ctx, "t", row(4, 4, "d", []byte{4})), what)
-				before, err := dump(ctx, tx)
-				is.NotError(t, err, what)
-				for _, value := range []string{"a", "b", "c", "d"} {
-					is.True(t, strings.Contains(show(before), value), what+": "+show(before))
+				for key := 1; key <= 4; key++ {
+					got, err := tx.Get(ctx, "t", row(key))
+					is.NotError(t, err, what)
+					is.True(t, got != nil, fmt.Sprint(what, ", key ", key))
 				}
 				is.NotError(t, tx.RollbackTo(ctx), what)
 				is.Error(t, core.ErrTooBig, c.write(ctx, tx), what)

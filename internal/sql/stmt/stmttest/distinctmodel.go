@@ -413,7 +413,16 @@ func (d *DistinctModel) delivers(key []IndexKeyColumn, pinned func(position int)
 			return false, false, false
 		}
 	}
-	return true, backward, turns
+	// The row that shows is the first in the order of the key, also for a scan backward, which a LIMIT does
+	// not let read a group to its end.
+	return true, backward, turns && !(d.q.Limited() && d.signed())
+}
+
+// signed reports whether a column is one of a table that holds reals, whose two zeros are equal.
+func (d *DistinctModel) signed() bool {
+	return slices.ContainsFunc(d.columns, func(c distinctColumn) bool {
+		return c.side >= 0 && d.visits.tables[c.side].Columns[c.position].Type == "REAL"
+	})
 }
 
 // Early reports whether the statement fails before it reads a row that it compares: as soon as it is
@@ -490,7 +499,11 @@ func (d *DistinctModel) Outcome(drawn bool) (o JoinOutcome, compared, kept int, 
 		if err != nil {
 			return o, 0, 0, err
 		}
-		if slices.ContainsFunc(rows, func(r distinctRow) bool { return slices.CompareFunc(r.values, values, compareDistinct) == 0 }) {
+		if at := slices.IndexFunc(rows, func(r distinctRow) bool { return slices.CompareFunc(r.values, values, compareDistinct) == 0 }); at >= 0 {
+			if d.delivered && d.turns && drawn && !d.joined && d.from == "" {
+				// The first row in the order of the key is the last that a scan backward visits.
+				rows[at] = distinctRow{text, values}
+			}
 			continue
 		}
 		rows = append(rows, distinctRow{text, values})

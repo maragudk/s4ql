@@ -656,11 +656,19 @@ func (tx *Tx) recording(t *table) bool {
 // A key is recorded after the change, and only when SQLite took the change, so that a change that
 // SQLite refuses leaves no record. A temporary table holds the key alone, and SQLite's record of a
 // key is never larger than the record of a row with that key, so SQLite takes the key whenever it
-// took the change, and does not refuse it as too big where a row of SQLite's own table would fit.
+// took the change, and does not refuse it as too big where a row of SQLite's own table would fit. For
+// that, a zero is recorded without its sign, which the key of a delete can have where the row has none:
+// SQLite writes 0.0 in no byte, and -0.0 in eight.
 func (tx *Tx) touch(t *table, key []*s4qlpb.Value, existed bool) error {
 	e := tx.changed(t.name)
 	if e.created != nil {
 		return nil
+	}
+	key = slices.Clone(key)
+	for i, v := range key {
+		if v.HasReal() && v.GetReal() == 0 {
+			key[i] = s4qlpb.Value_builder{Real: new(0.0)}.Build()
+		}
 	}
 	if e.touched == "" {
 		tx.temps++
@@ -913,7 +921,8 @@ type KeySet struct {
 	// takes, and nil for a set of [Tx.Keys], which is in the order of the primary key.
 	by []KeyColumn
 	// add, first, and next are the statements of [KeySet.Add] and [KeySet.All], each on the
-	// temporary table of the set, add without its source, which [conn.rowSQL] gives. For a set with by, first is unused and next reads the sorted table.
+	// temporary table of the set, add without its source, which [conn.rowSQL] gives. For a set with by,
+	// first is unused and next reads the sorted table.
 	add, first, next string
 	// sorted is the temporary table of a set with by, in which the first read of [KeySet.All]
 	// numbers its keys in their order with the statement sort, and in which next reads them.

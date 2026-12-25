@@ -267,7 +267,7 @@ type oracle struct {
 	// ran holds the statements of the transaction that is open, each with the time of its run, for
 	// [oracle.restore].
 	ran []ranStatement
-	// now is the time of the clock of vfs that [oracle.setClock] set last, or zero.
+	// now is the time of the clock of vfs.
 	now time.Time
 	// twin, if not nil, runs every statement too, on tables that were created with every column that c
 	// added: see [oracle.follow].
@@ -317,7 +317,7 @@ func newOracle(t testing.TB) *oracle {
 	is.NotError(t, c.AddTestRandomblob())
 	counts, err := c.Prepare("select changes(), last_insert_rowid()")
 	is.NotError(t, err)
-	o := &oracle{c: c, vfs: vfs, counts: counts}
+	o := &oracle{c: c, vfs: vfs, counts: counts, now: standing}
 	t.Cleanup(o.close)
 	return o
 }
@@ -450,16 +450,12 @@ func (o *oracle) restore(t testing.TB) {
 	now, limit := o.now, cmp.Or(o.limit, math.MaxInt32)
 	is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
 	for _, r := range o.ran {
-		if !r.at.IsZero() {
-			o.vfs.Set(r.at)
-		}
+		o.vfs.Set(r.at)
 		if a := o.step(t, r.src, r.args); a.err != "" {
 			t.Fatalf("%q: SQLite gives %v when it runs the transaction again", r.src, a)
 		}
 	}
-	if !now.IsZero() {
-		o.vfs.Set(now)
-	}
+	o.vfs.Set(now)
 	is.NotError(t, o.c.SetLengthLimit(limit))
 	is.True(t, !o.c.Autocommit(), "the transaction is open again")
 	o.setChanges(t, changes)

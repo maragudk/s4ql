@@ -8838,10 +8838,9 @@ func severalBeforeLast(tb testing.TB, src string, parts []stmt.Part, args []any,
 	return fmt.Sprint(changes)
 }
 
-// severalExcuse of mattn's result of the text src of several statements, whose count of rows
-// affected is not SQLite's count of changes after the text: [excusedSeveralReturning] for a text whose
-// last statement has RETURNING, for which mattn gives SQLite's count before that statement, as it steps
-// the statement once; or "". The caller requires mattn's number of it.
+// severalExcuse of mattn's count of rows affected by a text of the parts, where that is not SQLite's
+// count of changes after the text: [excusedSeveralReturning] if the last statement has RETURNING, for
+// which mattn gives SQLite's count before that statement, and otherwise "".
 func severalExcuse(parts []stmt.Part) string {
 	if returns(parts[len(parts)-1].Statement) {
 		return excusedSeveralReturning

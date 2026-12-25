@@ -2597,7 +2597,7 @@ returningexprs	22	7	reached: returning: advice followed: add seconds to the time
 returningexprs	49	16	reached: returning: advice followed: run a subquery of RETURNING after the statement
 returningexprs	20	6	reached: returning: advice followed: run an EXISTS of RETURNING after the statement
 returningexprs	19	6	reached: returning: advice followed: write * for * of a table in RETURNING
-returningexprs	44	14	reached: returning: advice followed: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+returningexprs	44	14	reached: returning: advice followed: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 returningexprs	673	224	reached: returning: alias
 returningexprs	97	32	reached: returning: call of coalesce
 returningexprs	20	6	reached: returning: call of date
@@ -2654,7 +2654,7 @@ returningexprs	37	12	reached: returning: refused: add seconds to the time in RET
 returningexprs	70	23	reached: returning: refused: run a subquery of RETURNING after the statement
 returningexprs	29	9	reached: returning: refused: run an EXISTS of RETURNING after the statement
 returningexprs	26	8	reached: returning: refused: write * for * of a table in RETURNING
-returningexprs	44	14	reached: returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+returningexprs	44	14	reached: returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 returningexprs	47	15	reached: returning: result of !=
 returningexprs	41	13	reached: returning: result of <
 returningexprs	26	8	reached: returning: result of <=

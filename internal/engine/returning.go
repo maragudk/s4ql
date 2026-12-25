@@ -217,7 +217,7 @@ func wholeReal(t *s4qlpb.CreateTable, e stmt.Expression) error {
 			return internalError("an expression of the column %v, which the table %v does not have", o.Column.Value, t.GetTable())
 		}
 		if t.GetColumns()[position].GetType() == s4qlpb.Type_TYPE_REAL {
-			return &stmt.NotSupportedError{What: "REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r + 0.0 for a column r, which gives a real", Offset: o.Span.Start}
+			return &stmt.NotSupportedError{What: "REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r * 1.0 for a column r, which gives a real", Offset: o.Span.Start}
 		}
 	}
 	return nil

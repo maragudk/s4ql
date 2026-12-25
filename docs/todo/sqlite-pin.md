@@ -39,6 +39,7 @@ By the lead on 2026-12-25, but for the second:
 
 - **s4ql keeps the transaction where SQLite ends it for `string or blob too big`.** [The spec](../spec.md) says that a statement that fails leaves its transaction as it was. The core writes the cache in forms for which SQLite holds a statement journal: `insert ... select ... where true`, and `update ... where k between ? and ?` for one key. So SQLite's own order of errors still decides between `UNIQUE constraint failed`, `do nothing`, and `string or blob too big`, which a length computed in Go would have to copy.
 - **A `real` column keeps the sign of a zero.** Markus decided it, to match SQLite. The commit object holds -0.0. Its version is not raised, since a build from before refuses such an object as malformed and does not misread it. The live cache, a replay from the start, and a cache that is opened again agree bit for bit.
+- **The advice for a `real` column in a `case` or a function of `returning` is `r * 1.0`** and no longer `r + 0.0`, which loses the sign of -0.0.
 - **`round`, `abs`, `substr`, and `strftime` follow, and `cast` of a text `inf` is refused,** since an infinity is refused everywhere else.
 - **A stored default is redefined in place,** as the next section says.
 
