@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -27,7 +26,8 @@ type logCase struct {
 	name  string
 	limit int
 	// atEnd is set for a case that is compared only after its last step, so that one instance and one
-	// catch-up write it all.
+	// catch-up write all but its first step, and that must make the cache move its write-ahead log into
+	// its file.
 	atEnd bool
 	steps []huntStep
 	// reads are queries that each of the instances answers as SQLite does, beside its tables. Before the
@@ -52,6 +52,15 @@ type logHunt struct {
 	reads []string
 }
 
+// keep the cache of the live instance as the kept one, at the position in the log that it has now, and
+// go on with the live instance on a new cache.
+func (h *logHunt) keep() {
+	h.t.Helper()
+	h.kept = h.i.path
+	h.i.close()
+	h.i.open(true, engine.Options{})
+}
+
 // differ says how the live instance, one on the kept cache, one on an empty cache, and SQLite differ in
 // their tables and in the answers of the reads, or how the files of the caches do, or gives "". The
 // instance goes on afterwards on the kept cache, so that the caches take turns to be the writer's.
@@ -69,7 +78,7 @@ func (h *logHunt) differ(last bool) string {
 			for seed := range 2 { // in several directions
 				h.i.e.SetSeed(uint64(seed + 1))
 				got := h.i.queryValues(src, nil)
-				if got.err == "not supported" && !last {
+				if !last && strings.HasPrefix(got.message, "s4ql: not supported: join without a lookup on ") {
 					continue
 				}
 				if got.String() != answers[i] {
@@ -86,11 +95,11 @@ func (h *logHunt) differ(last bool) string {
 	h.i.close()
 	file := cacheText(h.t, live)
 	for _, what := range []string{"an instance from empty", "an instance on a kept cache"} {
-		kept := what != "an instance from empty" && h.kept != ""
-		if kept {
+		empty := what == "an instance from empty"
+		if !empty {
 			h.i.path = h.kept
 		}
-		h.i.open(!kept, engine.Options{})
+		h.i.open(empty, engine.Options{})
 		if s := holds(what); s != "" {
 			return s
 		}
@@ -105,9 +114,9 @@ func (h *logHunt) differ(last bool) string {
 	return ""
 }
 
-// cacheText is all that the cache file at path holds: its own row with the position in the log, the
-// schema in the order in which it was made, and the rows of every table, read from the table and from
-// each of its indexes. It fails the test if SQLite finds the file damaged.
+// cacheText is all that the cache file at path holds: the text of its schema in the order in which it
+// was made, and the rows of every table, read through each of its indexes, also those that SQLite made
+// for its key and its constraints of uniqueness. It fails the test if SQLite finds the file damaged.
 func cacheText(t *testing.T, path string) string {
 	t.Helper()
 	c, err := sqlite.OpenExistingVFS(path, "")
@@ -144,31 +153,39 @@ func cacheText(t *testing.T, path string) string {
 	}
 	is.EqualSlice(t, []string{`"ok"`}, read("pragma integrity_check"))
 	var b strings.Builder
-	fmt.Fprintln(&b, read("select * from s4ql_cache"))
-	for _, name := range read("select name from sqlite_schema where type = 'table' and name not like 's4ql%' order by name") {
+	for _, name := range read("select name from sqlite_schema where type = 'table' order by name") {
 		table := stmttest.Quote(unquoted(t, name))
 		literal := "'" + strings.ReplaceAll(unquoted(t, name), "'", "''") + "'"
 		fmt.Fprintln(&b, name, read("select type, name, sql from sqlite_schema where tbl_name = "+literal+" order by rowid"))
-		fmt.Fprintln(&b, read("select * from "+table+" not indexed"))
 		var key []string
 		for _, column := range read("select name from pragma_table_info(" + literal + ") where pk > 0 order by pk") {
 			// The unary plus makes SQLite read the index that it is told to, and sort by the key.
 			key = append(key, "+"+stmttest.Quote(unquoted(t, column)))
 		}
-		for _, index := range read("select name from sqlite_schema where type = 'index' and tbl_name = " + literal + " and sql is not null order by name") {
+		indexes := read("select name from pragma_index_list(" + literal + ") order by name")
+		if len(indexes) == 0 {
+			fmt.Fprintln(&b, read("select * from "+table))
+		}
+		for _, index := range indexes {
+			// The index of the key is the table itself, which "not indexed" would not make SQLite read.
 			fmt.Fprintln(&b, index, read("select * from "+table+" indexed by "+stmttest.Quote(unquoted(t, index))+" order by "+strings.Join(key, ", ")))
 		}
 	}
 	return b.String()
 }
 
-// run the steps of the case, of which "tick" moves the clock of both, on a new logHunt that compares the four after every so many of the steps
-// that commit, and after the last one, and say what differs first, or give "".
+// run the steps of the case on a new logHunt, and say what differs first, or give "". The step "tick"
+// moves the clock of both. The four are compared after every so many statements and ends of transactions,
+// where no transaction is open, and after the last one. The kept cache has the first step, which is a
+// statement that commits.
 func (c logCase) run(t *testing.T, every int) string {
 	t.Helper()
 	h := &logHunt{duo: newDuo(t, c.limit), reads: c.reads}
-	inTx, commits, now := false, 0, standing
-	for i, s := range c.steps {
+	is.Equal(t, "", h.hunt(c.steps[0], false))
+	h.keep()
+	inTx, ends, now := false, 0, standing
+	for i, s := range c.steps[1:] {
+		last := i == len(c.steps)-2
 		switch s.src {
 		case "begin", "commit", "rollback":
 			inTx = s.src == "begin"
@@ -196,8 +213,14 @@ func (c logCase) run(t *testing.T, every int) string {
 		if inTx {
 			continue
 		}
-		if commits++; commits%every == 0 || i == len(c.steps)-1 {
-			if differs := h.differ(i == len(c.steps)-1); differs != "" {
+		if c.atEnd && last {
+			file, err := os.Stat(h.i.path)
+			is.NotError(t, err)
+			// Before the first checkpoint, the file holds no page of the tables.
+			is.True(t, file.Size() > 1_000_000, "the write-ahead log was not moved into the file of the cache")
+		}
+		if ends++; ends%every == 0 || last {
+			if differs := h.differ(last); differs != "" {
 				return fmt.Sprintf("after %v: %v", s.src, differs)
 			}
 		}
@@ -206,7 +229,7 @@ func (c logCase) run(t *testing.T, every int) string {
 }
 
 func TestHuntLog(t *testing.T) {
-	big := strings.Repeat("ab", 150_000)
+	big := strings.Repeat("ab", 180_000)
 	cases := []logCase{
 		{name: "columns added to rows one after another, with an update between them, then a unique index over old and new, dropped and made again", steps: logSteps(
 			"create table t (k int primary key, a text) strict, without rowid",
@@ -300,7 +323,7 @@ func TestHuntLog(t *testing.T) {
 			"begin", "insert into t (k, u) values (8, 8)", "update t set u = 9 where k = 8", "delete from t where k = 8", "commit",
 			"begin", "create table x (k int primary key) strict, without rowid", "insert into x values (1)", "drop table x", "commit",
 			"begin", "update t set n = 0 where k = 1", "update t set n = 6 where k = 1", "commit", "create unique index j on t (n)",
-			"begin", "drop index i", "create index i on t (k, n)", "commit", "delete from t", "alter table t add column e int not null default (abs(-3))", "insert into t (k) values (1)",
+			"create index i on t (n)", "begin", "drop index i", "create index i on t (k, n)", "commit", "delete from t", "alter table t add column e int not null default (abs(-3))", "insert into t (k) values (1)",
 		), reads: []string{"select * from t where n = 6"}},
 		{name: "several columns added in one transaction, among changes of the rows, and on a table that it emptied", steps: append(logSteps(
 			"create table t (k int primary key, a text) strict, without rowid", "insert into t values (1, 'x'), (2, 'y')",
@@ -338,7 +361,7 @@ func TestHuntLog(t *testing.T) {
 	}
 }
 
-// changesText of a commit: each change on a line, with the values of its rows.
+// changesText of a commit: its changes in order, each with the values of its rows, with a semicolon between.
 func changesText(t *testing.T, c logCommit) string {
 	t.Helper()
 	row := func(vs []*s4qlpb.Value) string {
@@ -385,19 +408,21 @@ func TestHuntLog_contents(t *testing.T) {
 		tests := []struct {
 			name  string
 			steps []string
+			// fails are the errors of the steps that fail, by their positions.
+			fails map[int]string
 			// want is the commit that the transaction of the steps makes, or "" for none.
 			want string
 		}{
-			{"an error in a later row leaves nothing of its statement", []string{"insert into t values (3, 30, 'c'), (4, 10, 'd')", "insert into t values (5, 50, 'e')"}, `upsert t (5,50,"e")`},
-			{"a row inserted and deleted", []string{"insert into t values (3, 30, 'c')", "delete from t where k = 3"}, ""},
-			{"a row deleted and inserted again as another", []string{"delete from t where k = 1", "insert into t values (1, 11, null)"}, "upsert t (1,11,null)"},
-			{"a key that moves away and back", []string{"update t set k = 9 where k = 1", "update t set k = 1 where k = 9"}, `upsert t (1,10,"a")`},
-			{"a key that moves", []string{"update t set k = 9 where k = 1"}, `delete t (1); upsert t (9,10,"a")`},
-			{"a table made and dropped", []string{"create table x (k int primary key) strict, without rowid", "insert into x values (1)", "create index xi on x (k)", "drop table x"}, ""},
-			{"an index made and dropped", []string{"create unique index i on t (s)", "drop index i"}, ""},
-			{"columns added, one refused", []string{"alter table t add column a int default 1", "alter table t add column a int", "update t set s = 'z' where k = 2", "alter table t add column b text"}, `add t.a; add t.b; upsert t (2,20,"z",1,null)`},
-			{"a table dropped and made again", []string{"alter table t add column a int", "drop table t", "create table t (k int primary key) strict, without rowid", "insert into t values (1), (2)", "delete from t where k = 1"}, "drop t; create t; upsert t (2)"},
-			{"no statement", nil, ""},
+			{"an error in a later row leaves nothing of its statement", []string{"insert into t values (3, 30, 'c'), (4, 10, 'd')", "insert into t values (5, 50, 'e')"}, map[int]string{0: "19/2067: UNIQUE constraint failed: t.u"}, `upsert t (5,50,"e")`},
+			{"a row inserted and deleted", []string{"insert into t values (3, 30, 'c')", "delete from t where k = 3"}, nil, ""},
+			{"a row deleted and inserted again as another", []string{"delete from t where k = 1", "insert into t values (1, 11, null)"}, nil, "upsert t (1,11,null)"},
+			{"a key that moves away and back", []string{"update t set k = 9 where k = 1", "update t set k = 1 where k = 9"}, nil, `upsert t (1,10,"a")`},
+			{"a key that moves", []string{"update t set k = 9 where k = 1"}, nil, `delete t (1); upsert t (9,10,"a")`},
+			{"a table made and dropped", []string{"create table x (k int primary key) strict, without rowid", "insert into x values (1)", "create index xi on x (k)", "drop table x"}, nil, ""},
+			{"an index made and dropped", []string{"create unique index i on t (s)", "drop index i"}, nil, ""},
+			{"columns added, one refused", []string{"alter table t add column a int default 1", "alter table t add column a int", "update t set s = 'z' where k = 2", "alter table t add column b text"}, map[int]string{1: "1/1: duplicate column name: a"}, `add t.a; add t.b; upsert t (2,20,"z",1,null)`},
+			{"a table dropped and made again", []string{"alter table t add column a int", "drop table t", "create table t (k int primary key) strict, without rowid", "insert into t values (1), (2)", "delete from t where k = 1"}, nil, "drop t; create t; upsert t (2)"},
+			{"no statement", nil, nil, ""},
 		}
 		for _, test := range tests {
 			t.Run(test.name, func(t *testing.T) {
@@ -405,16 +430,23 @@ func TestHuntLog_contents(t *testing.T) {
 				before := len(readLog(d.i.store))
 				is.NotError(t, d.i.c.Begin(t.Context()))
 				is.Equal(t, "", d.o.run(t, "begin").err)
-				for _, src := range test.steps {
-					d.run(src)
+				var survive []string
+				for i, src := range test.steps {
+					d.run(src).is(test.fails[i])
+					if test.fails[i] == "" {
+						survive = append(survive, src)
+					}
 				}
 				is.NotError(t, d.i.c.Commit(t.Context()))
 				is.Equal(t, "", d.o.run(t, "commit").err)
-				var got []string
-				for _, c := range readLog(d.i.store)[before:] {
-					got = append(got, changesText(t, c))
+				commits := readLog(d.i.store)[before:]
+				if test.want == "" {
+					is.Equal(t, 0, len(commits), "a commit of a transaction that changes nothing")
+				} else {
+					is.Equal(t, 1, len(commits))
+					is.Equal(t, test.want, changesText(t, commits[0]))
+					is.EqualSlice(t, survive, commits[0].notes)
 				}
-				is.Equal(t, test.want, strings.Join(got, " | "))
 				d.same()
 				d.i.restart(true, engine.Options{})
 				d.same()
@@ -429,34 +461,40 @@ func TestHuntLog_contents(t *testing.T) {
 		d.i.open(true, engine.Options{})
 		h := &logHunt{duo: d, reads: []string{"select * from t where u = 1"}}
 		d.run("create table t (k int primary key, u int unique, s text) strict, without rowid").ok()
+		h.keep()
 		d.run("insert into t values (1, 1, 'a'), (2, 2, 'b')").ok()
-		for size := 1500; size <= 2100; size += 10 {
+		refused := 0
+		// commit the statements in one transaction, and report whether the store took it.
+		commit := func(srcs ...string) bool {
 			is.NotError(t, d.i.c.Begin(t.Context()))
-			var errs []error
-			// Three statements beside the large row: a swap in the unique column, and a delete.
-			srcs := []string{"update t set u = -u", "update t set u = 3 + u", fmt.Sprintf("insert into t values (%v, %v, '%v')", size, size, strings.Repeat("x", size)), fmt.Sprintf("delete from t where k = %v", size-10)}
 			for _, src := range srcs {
 				is.Equal(t, "", d.i.execValues(src, nil).err, src)
 			}
-			if err := d.i.c.Commit(t.Context()); err != nil {
+			err := d.i.c.Commit(t.Context())
+			if err != nil {
 				is.Error(t, engine.ErrTooLarge, err)
-				errs = append(errs, err)
 			} else {
 				for _, src := range srcs {
 					is.Equal(t, "", d.o.run(t, src).err, src)
 				}
-				d.o.setChanges(t, d.i.changes)
 			}
-			is.Equal(t, d.o.state(t), d.i.state(), fmt.Sprint(size, errs))
+			is.Equal(t, d.o.state(t), d.i.state(), fmt.Sprint(srcs[len(srcs)-1], err))
+			return err == nil
 		}
+		for size := 1500; size <= 2100; size += 10 {
+			// Beside the large row, every unique value moves, and the large row of a commit before goes.
+			if !commit("update t set u = -u", "update t set u = 3 + u", fmt.Sprintf("insert into t values (%v, %v, '%v')", size, size, strings.Repeat("x", size)), "delete from t where k > 2 and k < "+fmt.Sprint(size)) {
+				refused++
+				is.True(t, commit("update t set s = s || 'y' where k < 3"), "a small commit after one that is too large")
+			}
+		}
+		is.True(t, refused > 10 && refused < 51, fmt.Sprintf("the store refused %v of the 61 large commits", refused))
 		is.Equal(t, "", h.differ(true))
-		commits := len(readLog(d.i.store)) - 2
-		is.True(t, commits > 20 && commits < 60, fmt.Sprintf("%v of the 61 commits fit", commits))
 	})
 }
 
 func TestHuntLog_faults(t *testing.T) {
-	t.Run("should stop or be right when any one write, sync, or truncation of the cache fails, or all from it on, while it catches up on schema changes and exchanged unique values", func(t *testing.T) {
+	t.Run("should stop when any one write, sync, or truncation of the cache fails, or all from it on, while it catches up on schema changes and exchanged unique values, and be right after a restart", func(t *testing.T) {
 		d := newDuo(t, 0,
 			"create table t (k int primary key, u int unique, s text) strict, without rowid", "insert into t values (1, 10, 'a'), (2, 20, 'b'), (3, 30, 'c')")
 		// The cache stays here, and catches up on the rest.
@@ -480,7 +518,8 @@ func TestHuntLog_faults(t *testing.T) {
 		d.i.close()
 		live := cacheText(t, d.i.path)
 
-		stopped, right := 0, 0
+		// closing counts the runs in which only the close of the instance met the failure.
+		stopped, closing := 0, 0
 		for _, times := range []int{1, 0} {
 			for after := 0; ; after++ {
 				d.i.caches++
@@ -494,36 +533,35 @@ func TestHuntLog_faults(t *testing.T) {
 				vfs.Fail(faultvfs.Fault{Ops: faultvfs.Write | faultvfs.Sync | faultvfs.Truncate, Files: faultvfs.AnyFile, After: after, Times: times})
 				db, err := core.Open(t.Context(), d.i.host, d.i.store.Client(fmt.Sprint("client-", d.i.host.Uint64()), nil), d.i.path, "db", core.Options{BusyTimeout: time.Minute, Lease: time.Hour, VFS: vfs.Name()})
 				if err == nil {
-					if err = db.Wait(t.Context()); err == nil {
-						c := engine.New(db, d.i.clocked(d.i.host), engine.Options{}).Conn()
-						rows, err := c.Query(t.Context(), "select k, u, s, a, b, c from t")
-						if err == nil {
-							a := d.o.run(t, "select k, u, s, a, b, c from t")
-							var got []string
-							for row, rowErr := range rows.All() {
-								if err = rowErr; err != nil {
-									break
-								}
-								var vs []string
-								for _, v := range row {
-									vs = append(vs, valueText(t, v))
-								}
-								got = append(got, strings.Join(vs, ","))
-							}
-							if err == nil {
-								slices.Sort(got)
-								slices.Sort(a.rows)
-								is.EqualSlice(t, a.rows, got, fmt.Sprintf("a read after the failure %v", after))
-							}
-						}
-						_ = c.Close(t.Context())
-						right++
-					} else {
-						stopped++
-					}
-					_ = db.Close(t.Context())
-				} else {
+					err = db.Wait(t.Context())
+				}
+				if err != nil {
+					is.Error(t, core.ErrLocal, err, fmt.Sprintf("the failure %v", after))
 					stopped++
+				} else {
+					// The instance serves only if nothing failed before, so its answer must be right.
+					is.Equal(t, 0, vfs.Failures(), fmt.Sprintf("the instance serves after the failure %v", after))
+					c := engine.New(db, d.i.clocked(d.i.host), engine.Options{}).Conn()
+					rows, err := c.Query(t.Context(), "select k, u, s, a, b, c from t order by k")
+					is.NotError(t, err)
+					var got []string
+					for row, err := range rows.All() {
+						is.NotError(t, err)
+						var vs []string
+						for _, v := range row {
+							vs = append(vs, valueText(t, v))
+						}
+						got = append(got, strings.Join(vs, ","))
+					}
+					is.EqualSlice(t, d.o.run(t, "select k, u, s, a, b, c from t order by k").rows, got)
+					is.NotError(t, c.Close(t.Context()))
+				}
+				if db != nil {
+					// The close can meet the failure too, and says so. The restart shows that it does no harm.
+					_ = db.Close(t.Context())
+				}
+				if err == nil && vfs.Failures() > 0 {
+					closing++
 				}
 				failures := vfs.Failures()
 				is.NotError(t, vfs.Close())
@@ -538,8 +576,8 @@ func TestHuntLog_faults(t *testing.T) {
 				}
 			}
 		}
-		is.True(t, stopped > 20, fmt.Sprintf("the instance stopped %v times and was right %v times", stopped, right))
-		t.Logf("stopped %v times, right %v times", stopped, right)
+		is.True(t, stopped > 20 && closing > 0, fmt.Sprintf("the catch-up met the failure %v times, and the close alone %v times", stopped, closing))
+		t.Logf("the catch-up met the failure %v times, and the close alone %v times", stopped, closing)
 		d.i.path = kept
 		d.i.open(false, engine.Options{})
 		is.Equal(t, want, d.i.state())
