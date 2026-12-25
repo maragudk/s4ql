@@ -220,7 +220,7 @@ func setCachePosition(t *testing.T, path, position string) {
 
 func TestDB_catchUp_moved(t *testing.T) {
 	// The log is the base, c1, and c2. The cache moves while the catch-up is about to apply c1: at
-	// its second download, after the walk.
+	// its second download, after the walk, which the limit of the spool makes it need.
 	setUp := func(t *testing.T, w *world) (*handLog, format.Name) {
 		t.Helper()
 		l := newHandLog(t, w)
@@ -252,7 +252,7 @@ func TestDB_catchUp_moved(t *testing.T) {
 			s := &moveStore{Store: w.client(), key: c1.String(), at: 2, move: func() { setCachePosition(t, path, c1.String()) }}
 			events := &recorder{}
 			start := time.Now()
-			d := w.openOn(t, "a", s, core.Options{Logger: events.logger()})
+			d := w.openOn(t, "a", s, core.Options{CatchUpSpoolLimit: 1, Logger: events.logger()})
 			is.NotError(t, wait(t, d))
 			// Another instance on the same cache commits to it in the course of things, so the next
 			// catch-up is no back-off away, and the one that found the cache moved is no warning.
@@ -275,7 +275,7 @@ func TestDB_catchUp_moved(t *testing.T) {
 			path := filepath.Join(w.dir, "a.db")
 			elsewhere := strings.Repeat("ab", 32)
 			s := &moveStore{Store: w.client(), key: c1.String(), at: 2, move: func() { setCachePosition(t, path, elsewhere) }}
-			d := w.openOn(t, "a", s, core.Options{})
+			d := w.openOn(t, "a", s, core.Options{CatchUpSpoolLimit: 1})
 			err := wait(t, d)
 			is.Error(t, core.ErrStopped, err)
 			is.Error(t, core.ErrCacheNotInLog, err)
