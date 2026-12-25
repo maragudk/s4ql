@@ -519,9 +519,9 @@ func tableNamed(tables []*s4qlpb.CreateTable, name string) *s4qlpb.CreateTable {
 }
 
 func TestOpen_cache_defaults(t *testing.T) {
-	t.Run("should refuse a cache of version 3, made before defaults, one of version 4, made before defaults that are trees, and one of version 5, made before constraints of uniqueness, and leave it as it is", func(t *testing.T) {
-		is.Equal(t, 6, core.CacheVersion)
-		for _, version := range []int64{3, 4, 5} {
+	t.Run("should refuse a cache of version 3, made before defaults, one of version 4, made before defaults that are trees, one of version 5, made before constraints of uniqueness, and one of version 6, made before foreign keys, and leave it as it is", func(t *testing.T) {
+		is.Equal(t, 7, core.CacheVersion)
+		for _, version := range []int64{3, 4, 5, 6} {
 			w := newWorld(t)
 			d := w.serve(t, "a", core.Options{})
 			transact(t, d, createWith(nullableTable(tableOf("t1", 1, "k", "v"), 1)), upsert("t1", 1, nil))
@@ -536,7 +536,7 @@ func TestOpen_cache_defaults(t *testing.T) {
 
 			_, err = core.Open(t.Context(), w.host, w.client(), path, "db", core.Options{})
 			is.Error(t, core.ErrCacheVersion, err)
-			is.True(t, strings.Contains(err.Error(), fmt.Sprint("it has version ", version, ", and this version of s4ql reads version 6")), err.Error())
+			is.True(t, strings.Contains(err.Error(), fmt.Sprint("it has version ", version, ", and this version of s4ql reads version 7")), err.Error())
 			is.Equal(t, version, cacheVersion(t, path))
 			after, err := os.ReadFile(path)
 			is.NotError(t, err)

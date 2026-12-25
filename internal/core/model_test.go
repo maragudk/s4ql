@@ -68,10 +68,16 @@ func filled(c *s4qlpb.Column) bool {
 	}
 }
 
-// addColumn c to the table, after its last column, with the value of its default, or NULL, at the
-// end of every row. A row and a create table are shared with other states, so it changes neither.
-func (t *mtable) addColumn(c *s4qlpb.Column) {
+// addColumn c to the table, after its last column, with its foreign keys, and with the value of its
+// default, or NULL, at the end of every row. A row and a create table are shared with other states, so it
+// changes neither.
+func (t *mtable) addColumn(c *s4qlpb.Column, keys ...*s4qlpb.ForeignKey) {
 	t.create = proto.CloneOf(t.create)
+	for _, k := range keys {
+		k = proto.CloneOf(k)
+		k.SetColumns([]uint32{uint32(len(t.create.GetColumns()))})
+		t.create.SetForeignKeys(append(t.create.GetForeignKeys(), k))
+	}
 	t.create.SetColumns(append(t.create.GetColumns(), proto.CloneOf(c)))
 	for key, row := range t.rows {
 		v := s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
@@ -292,7 +298,8 @@ type mcommit struct {
 // apply the changes of a commit object to the state, strictly: what a net effect never holds is an
 // error. A net effect names a table in at most one drop and at most one create, the drop first; it
 // lists a primary key of a table at most once; it deletes only rows that are there, before it upserts
-// any of their table; it leaves no two rows of a table with the same unique values; and it changes no
+// any of their table; it leaves no two rows of a table with the same unique values, and no row without the
+// row that its foreign key references, as [mstate.orphan] says; and it changes no
 // table that it drops and does not create again. It drops indexes before it changes a table,
 // and only indexes that are there; it creates indexes after everything else, on tables and columns
 // that are there, under names that no table and no index has; and it creates no table under the
@@ -413,7 +420,7 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 			if len(t.rows) > 0 && !filled(ac.GetColumn()) {
 				return nil, fmt.Errorf("it adds the column %q to the table %q, whose rows have no value for it", ac.GetColumn().GetName(), ac.GetTable())
 			}
-			t.addColumn(ac.GetColumn())
+			t.addColumn(ac.GetColumn(), ac.GetForeignKeys()...)
 
 		case change.HasUpsertRows():
 			ur := change.GetUpsertRows()
@@ -473,7 +480,49 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 			}
 		}
 	}
+	if orphan := s.orphan(); orphan != "" {
+		return nil, errors.New("it leaves " + orphan)
+	}
 	return c, nil
+}
+
+// orphan describes a row of the state whose foreign key, all of whose values are other than NULL, references
+// a row that is not there, or a key that references a table or a column that is not there or is of another
+// type. It gives "" if there is none.
+func (s *mstate) orphan() string {
+	for _, child := range s.tables {
+		for _, k := range child.create.GetForeignKeys() {
+			parent := s.tables[foldName(k.GetParent())]
+			if parent == nil {
+				return fmt.Sprintf("the table %q with a key to the table %q, which is not there", child.create.GetTable(), k.GetParent())
+			}
+			positions := make([]int, len(k.GetParentColumns()))
+			for i, name := range k.GetParentColumns() {
+				positions[i] = slices.IndexFunc(parent.create.GetColumns(), func(c *s4qlpb.Column) bool { return foldName(c.GetName()) == foldName(name) })
+				if positions[i] < 0 {
+					return fmt.Sprintf("the table %q with a key to the column %q of the table %q, which is not there", child.create.GetTable(), name, k.GetParent())
+				}
+			}
+			there := map[string]bool{}
+			for _, row := range parent.rows {
+				values := make([]*s4qlpb.Value, len(positions))
+				for i, position := range positions {
+					values[i] = row[position]
+				}
+				there[text(values)] = true
+			}
+			for key, row := range child.rows {
+				values := make([]*s4qlpb.Value, len(positions))
+				for i, position := range k.GetColumns() {
+					values[i] = row[position]
+				}
+				if !slices.ContainsFunc(values, isNull) && !there[text(values)] {
+					return fmt.Sprintf("the row %v of the table %q, which references the row %v of the table %q, which is not there", key, child.create.GetTable(), text(values), k.GetParent())
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // uniques are the sets of columns, beside the primary key, whose values no two rows of the table share.
@@ -1052,6 +1101,29 @@ func cacheDump(path string) (position format.Name, state map[string][]string, er
 		for i := range len(keyed) {
 			ct.PrimaryKey = append(ct.PrimaryKey, keyed[int64(i+1)])
 			order = append(order, quoted(ct.Columns[keyed[int64(i+1)]].GetName()))
+		}
+		// SQLite lists the keys from the last declared to the first, which has the number 0 in the table of
+		// the actions.
+		references := 0
+		if err := query("select count(*) from pragma_foreign_key_list("+literal(name)+")", func(s *sqlite.Stmt) { references = int(s.ColumnInt64(0)) }); err != nil {
+			return format.Name{}, nil, err
+		}
+		// A cache of an earlier layout has no table of the actions, and no keys.
+		actions := `(select on_delete from s4ql_foreign_keys where lower(child) = lower(` + literal(name) + `) and id = (select max(id) from pragma_foreign_key_list(` + literal(name) + `)) - f.id)`
+		if references == 0 {
+			actions = "null"
+		}
+		if err := query(`select f."table", f."to", f.seq, `+actions+`,
+				(select cid from pragma_table_info(`+literal(name)+`) where name = f."from") from pragma_foreign_key_list(`+literal(name)+") as f order by f.id desc, f.seq", func(s *sqlite.Stmt) {
+			if s.ColumnInt64(2) == 0 {
+				actions := map[string]s4qlpb.DeleteAction{"no action": s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION, "cascade": s4qlpb.DeleteAction_DELETE_ACTION_CASCADE, "set null": s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL}
+				ct.ForeignKeys = append(ct.ForeignKeys, s4qlpb.ForeignKey_builder{Parent: new(s.ColumnText(0)), OnDelete: new(actions[s.ColumnText(3)])}.Build())
+			}
+			k := ct.ForeignKeys[len(ct.ForeignKeys)-1]
+			k.SetParentColumns(append(k.GetParentColumns(), s.ColumnText(1)))
+			k.SetColumns(append(k.GetColumns(), uint32(s.ColumnInt64(4))))
+		}); err != nil {
+			return format.Name{}, nil, err
 		}
 		rows := []string{}
 		if err := query("select * from "+quoted(name)+" order by "+strings.Join(order, ", "), func(s *sqlite.Stmt) {

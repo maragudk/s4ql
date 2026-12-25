@@ -45,7 +45,8 @@ func (c *countingReader) Read(p []byte) (int, error) {
 // through wrapRollback, if it is not nil, which must call the rollback that it is given once.
 //
 // Its error wraps [format.ErrNewerVersion], [format.ErrMalformed], or [format.ErrNameMismatch] as
-// the reader reports them; [errCacheMoved] for a commit object whose parent is not the position of
+// the reader reports them; [errEnforcement] if SQLite's enforcement of foreign keys, which is off while it
+// applies the commit object, cannot be switched; [errCacheMoved] for a commit object whose parent is not the position of
 // the cache; and [ErrLogBroken] for a commit object that the reader accepts and that
 // does not fit the cache: a table that is there already or is not there, a primary key of more
 // columns than a write takes, a column position outside the table, a row or a key that does not fit
@@ -72,6 +73,20 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		next = recomputed(r, *bugs.recompute)
 	}
 
+	// SQLite enforces no foreign key while it applies the commit object, whose changes are in an order in
+	// which a key can be broken between two of them, or have no parent yet: the writer has checked them.
+	// The planted bug keysInReplay leaves it on.
+	if err := c.enforce(bugs.keysInReplay); err != nil {
+		return done, err
+	}
+	defer func() {
+		if enforceErr := c.enforce(true); enforceErr != nil && !c.c.Autocommit() {
+			// The rollback has left the transaction open, and given the error for it.
+			return
+		} else if enforceErr != nil {
+			err = enforceErr
+		}
+	}()
 	if err := c.c.Exec("begin immediate"); err != nil {
 		return done, err
 	}

@@ -68,6 +68,9 @@ var plantable = map[string]func(b *bugs){
 	"deletesLast":           func(b *bugs) { b.deletesLast = true },
 	"swapRefused":           func(b *bugs) { b.swapRefused = true },
 	"uniqueForgotten":       func(b *bugs) { b.uniqueForgotten = true },
+	"keysForgotten":         func(b *bugs) { b.keysForgotten = true },
+	"keysInReplay":          func(b *bugs) { b.keysInReplay = true },
+	"cacheActs":             func(b *bugs) { b.cacheActs = true },
 }
 
 // Planted reports whether o has a planted bug.
