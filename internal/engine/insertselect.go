@@ -219,7 +219,7 @@ func (c columnTypes) lossIn(typ s4qlpb.Type) string {
 	if c&(texts|blobs) != 0 {
 		switch {
 		case integer:
-			parts = append(parts, "reads '1x' as 1 and 'x' as 0")
+			parts = append(parts, "reads '1e3' as 1 and 'x' as 0")
 		case typ == s4qlpb.Type_TYPE_REAL:
 			parts = append(parts, "reads '1x' as 1.0 and 'x' as 0.0")
 		}

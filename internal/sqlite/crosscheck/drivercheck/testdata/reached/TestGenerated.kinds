@@ -2612,3 +2612,85 @@
 62	reached: correlated: update with a correlated subquery that computes a value
 3	reached: correlated: update with a correlated subquery that fails
 30	reached: correlated: write in a read-only transaction
+# Inserts of the rows of a select, of the profile insertselect: a third of what it reaches.
+26	reached: insertselect: DO UPDATE of some rows beside inserted ones
+106	reached: insertselect: a column left out with a default
+97	reached: insertselect: a column left out with a default that is an expression
+3	reached: insertselect: a later row fails: NOT NULL constraint failed
+56	reached: insertselect: a later row fails: UNIQUE constraint failed
+99	reached: insertselect: a read-only transaction
+51	reached: insertselect: a result column with the name of another column
+3	reached: insertselect: advice followed: cast a number for a column of text
+13	reached: insertselect: advice followed: cast in the list around a window function
+7	reached: insertselect: advice followed: move the order out of the body
+5	reached: insertselect: advice followed: order the rows of a LIMIT
+7	reached: insertselect: advice followed: write ON CONFLICT DO NOTHING for OR IGNORE
+5	reached: insertselect: advice followed: write VALUES in a compound as SELECT
+151	reached: insertselect: columns in another order
+2	reached: insertselect: do nothing with RETURNING: NOT NULL constraint failed
+2	reached: insertselect: do nothing with RETURNING: UNIQUE constraint failed
+3	reached: insertselect: do nothing with RETURNING: a row meets one of the statement
+25	reached: insertselect: do nothing with RETURNING: no row
+30	reached: insertselect: do nothing with RETURNING: ok
+4	reached: insertselect: do nothing: UNIQUE constraint failed
+4	reached: insertselect: do nothing: a row meets one of the statement
+30	reached: insertselect: do nothing: no row
+57	reached: insertselect: do nothing: ok
+2	reached: insertselect: do update with RETURNING: NOT NULL constraint failed
+6	reached: insertselect: do update with RETURNING: UNIQUE constraint failed
+6	reached: insertselect: do update with RETURNING: a row meets one of the statement
+2	reached: insertselect: do update with RETURNING: an evaluation error of the select
+45	reached: insertselect: do update with RETURNING: no row
+58	reached: insertselect: do update with RETURNING: ok
+12	reached: insertselect: do update: UNIQUE constraint failed
+7	reached: insertselect: do update: a row meets one of the statement
+4	reached: insertselect: do update: an evaluation error of the select
+66	reached: insertselect: do update: no row
+62	reached: insertselect: do update: ok
+5	reached: insertselect: insert with RETURNING: NOT NULL constraint failed
+44	reached: insertselect: insert with RETURNING: UNIQUE constraint failed
+3	reached: insertselect: insert with RETURNING: an evaluation error of the select
+77	reached: insertselect: insert with RETURNING: no row
+50	reached: insertselect: insert with RETURNING: ok
+58	reached: insertselect: insert: UNIQUE constraint failed
+5	reached: insertselect: insert: an evaluation error of the select
+89	reached: insertselect: insert: no row
+49	reached: insertselect: insert: ok
+2	reached: insertselect: insert: refused
+16	reached: insertselect: not held by a model
+69	reached: insertselect: order: ORDER BY
+33	reached: insertselect: order: ORDER BY and LIMIT
+105	reached: insertselect: order: none
+5	reached: insertselect: refused: cast a number for a column of text
+7	reached: insertselect: refused: cast in the list around a window function
+6	reached: insertselect: refused: order the rows of a LIMIT
+55	reached: insertselect: rows of the table that the insert writes, read in FROM
+34	reached: insertselect: rows of the table that the insert writes, read in a body
+31	reached: insertselect: rows of the table that the insert writes, read in a join
+17	reached: insertselect: rows of the table that the insert writes, read in a subquery
+28	reached: insertselect: rows of the table that the insert writes, read in an arm
+100	reached: insertselect: rows: one
+208	reached: insertselect: rows: several
+23	reached: insertselect: select: DISTINCT: fails
+53	reached: insertselect: select: DISTINCT: ok
+16	reached: insertselect: select: GROUP BY: fails
+57	reached: insertselect: select: GROUP BY: ok
+14	reached: insertselect: select: UNION ALL: fails
+41	reached: insertselect: select: UNION ALL: ok
+6	reached: insertselect: select: UNION: fails
+20	reached: insertselect: select: UNION: ok
+12	reached: insertselect: select: a common table expression: fails
+56	reached: insertselect: select: a common table expression: ok
+12	reached: insertselect: select: a join: fails
+66	reached: insertselect: select: a join: ok
+7	reached: insertselect: select: a subquery in FROM: fails
+41	reached: insertselect: select: a subquery in FROM: ok
+13	reached: insertselect: select: a subquery in WHERE: fails
+83	reached: insertselect: select: a subquery in WHERE: ok
+35	reached: insertselect: select: a table: fails
+156	reached: insertselect: select: a table: ok
+12	reached: insertselect: select: a window function: fails
+36	reached: insertselect: select: a window function: ok
+5	reached: insertselect: select: no table: fails
+32	reached: insertselect: select: no table: ok
+7	reached: insertselect: the select fails after a row

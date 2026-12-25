@@ -183,7 +183,7 @@ func TestEngine_insertSelect(t *testing.T) {
 				"insert into t (k, r) select k + 10, cast(a as real) from s"},
 			{"insert into t (k) select r from s", "result column 1 of the SELECT, of reals, for the column t.k of type INT; write CAST(x AS INT) for its expression x, which cuts 1.5 to 1 (at offset 18)",
 				"insert into t (k) select cast(r as int) + 20 from s where k = 1"},
-			{"insert into t (k) select x from s", "result column 1 of the SELECT, of texts, for the column t.k of type INT; write CAST(x AS INT) for its expression x, which reads '1x' as 1 and 'x' as 0 (at offset 18)",
+			{"insert into t (k) select x from s", "result column 1 of the SELECT, of texts, for the column t.k of type INT; write CAST(x AS INT) for its expression x, which reads '1e3' as 1 and 'x' as 0 (at offset 18)",
 				"insert into t (k) select cast(x as int) + 25 from s where k = 1"},
 			{"insert into e select a from s", "result column 1 of the SELECT, of integers, for the column e.b of type BLOB; write CAST(x AS BLOB) for its expression x, which stores the bytes of its text (at offset 14)",
 				"insert into e select cast(a as blob) from s where k = 1"},
