@@ -115,12 +115,6 @@ type selectedTarget struct {
 	sets []string
 }
 
-var selectedTargets = []selectedTarget{
-	{"posts", []string{"k", "g", "h", "s"}, []selectedClass{{key: true}, {null: true}, {}, {text: true, null: true}}, []string{"k"}},
-	{"copies", []string{"k", "g", "h", "s", "u"}, []selectedClass{{key: true}, {null: true}, {}, {text: true, null: true}, {null: true, key: true}}, []string{"k", "u"}},
-	{"totals", []string{"g", "s", "n", "m"}, []selectedClass{{}, {text: true}, {}, {null: true}}, []string{"g, s"}},
-}
-
 // selectedSource is what the select of an insert reads.
 type selectedSource struct {
 	joinTerm
@@ -149,7 +143,12 @@ func (d *selectedDraw) one(n int) bool { return d.r.IntN(n) == 0 }
 // the table that it can make grow without a bound, or "".
 func DrawInsertSelect(r Rand) (Call, string) {
 	d := &selectedDraw{r: r}
-	d.target = selectedTargets[[]int{0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2}[r.IntN(13)]]
+	targets := []selectedTarget{
+		{"posts", []string{"k", "g", "h", "s"}, []selectedClass{{key: true}, {null: true}, {}, {text: true, null: true}}, []string{"k"}},
+		{"copies", []string{"k", "g", "h", "s", "u"}, []selectedClass{{key: true}, {null: true}, {}, {text: true, null: true}, {null: true, key: true}}, []string{"k", "u"}},
+		{"totals", []string{"g", "s", "n", "m"}, []selectedClass{{}, {text: true}, {}, {null: true}}, []string{"g, s"}},
+	}
+	d.target = targets[[]int{0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2}[r.IntN(13)]]
 	columns, classes := slices.Clone(d.target.columns), slices.Clone(d.target.classes)
 	list := ""
 	if !d.one(3) {

@@ -77,7 +77,8 @@ func (r *recognizer) selectToInsert(c *ast.Insert) *Select {
 
 // alwaysTrue takes the WHERE w of a select of an insert that is WHERE TRUE, and reports whether it is that. SQLite's
 // grammar reads an ON after the FROM of the select as that of a join, so a select without another clause
-// needs it before ON CONFLICT. TRUE is a column of the table that has one of that name, which is not decided here.
+// needs it before ON CONFLICT. TRUE is a column of the table that has one of that name, or the result column with that
+// alias, which is not decided here.
 func (r *recognizer) alwaysTrue(w *ast.Where) bool {
 	ref, ok := w.X.(*ast.ColumnRef)
 	if !ok || !isTrueOrFalse(ref) || !isWord(ref.Column, "true") || !slices.Contains(r.always, w) {

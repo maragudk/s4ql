@@ -53,7 +53,7 @@ type returning struct {
 	turned bool
 }
 
-// defaultReturningMemory is the number of bytes that the rows of a RETURNING take in Go before they
+// defaultReturningMemory is the number of bytes that the rows of [Engine.newReturning] take in Go before they
 // move to a temporary database, as [core.ReadSpool.Bytes] counts them. It is smaller than
 // [defaultSortBuffer] because the rows stay until they are read or closed, however long that takes.
 const defaultReturningMemory = 64 << 10

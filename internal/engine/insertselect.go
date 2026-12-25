@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -155,12 +156,18 @@ func selectedOf(s *stmt.Select) *Query {
 }
 
 // checkSelected refuses, from the types alone, a result column of the levels in root that can give a value of another
-// type than its column, as an insert of VALUES refuses it, with the CAST that converts it. It also refuses WHERE TRUE on a table with a
-// column of that name, which SQLite tests there.
+// type than its column, as an insert of VALUES refuses it, with the CAST that converts it. It also refuses WHERE TRUE where a
+// column of the tables or the alias of a result column has that name, which SQLite tests there.
 func (i *insert) checkSelected(root *level) error {
 	for _, l := range root.each() {
-		if l.query.Select.Always && !l.compound() && slices.ContainsFunc(l.table.GetColumns(), func(c *s4qlpb.Column) bool { return fold(displayName(c.GetName())) == "true" }) {
+		if !l.query.Select.Always || l.compound() {
+			continue
+		}
+		if slices.ContainsFunc(l.table.GetColumns(), func(c *s4qlpb.Column) bool { return fold(displayName(c.GetName())) == "true" }) {
 			return &stmt.NotSupportedError{What: "WHERE TRUE on a table with a column named true; write WHERE 1 = 1", Offset: l.query.Select.Span.Start}
+		}
+		if slices.ContainsFunc(l.query.Select.Results, func(c stmt.ResultColumn) bool { return fold(c.Alias.Value) == "true" }) {
+			return &stmt.NotSupportedError{What: "WHERE TRUE beside a result column named true; write WHERE 1 = 1", Offset: l.query.Select.Span.Start}
 		}
 	}
 	if len(root.columns) != len(i.positions) || len(root.list.items) < len(i.positions) {
@@ -186,9 +193,31 @@ func (i *insert) checkSelected(root *level) error {
 			// A subquery, or a window function.
 			cast = fmt.Sprintf("name it x and read the SELECT as a subquery in FROM, with CAST(x AS %v) in the list around it", typeName(typ))
 		}
-		return &stmt.NotSupportedError{Offset: offset, What: fmt.Sprintf("result column %v of the SELECT, of %v, for %v; %v", k+1, types, columnName(i.table, position), cast)}
+		return &stmt.NotSupportedError{Offset: offset, What: fmt.Sprintf("result column %v of the SELECT, of %v, for %v; %v", k+1, types, columnName(i.table, position), cast+types.lossIn(typ))}
 	}
 	return nil
+}
+
+// lossIn says what a CAST of values of the types c to typ makes of those that SQLite refuses to store in a column of
+// that type, or is "" where it converts every value whole.
+func (c columnTypes) lossIn(typ s4qlpb.Type) string {
+	var parts []string
+	integer := columnClass(typ) == classInteger
+	if integer && c&reals != 0 {
+		parts = append(parts, "cuts 1.5 to 1")
+	}
+	if c&(texts|blobs) != 0 {
+		switch {
+		case integer:
+			parts = append(parts, "reads '1x' as 1 and 'x' as 0")
+		case typ == s4qlpb.Type_TYPE_REAL:
+			parts = append(parts, "reads '1x' as 1.0 and 'x' as 0.0")
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return ", which " + strings.Join(parts, ", and ")
 }
 
 // String of the types c, as a message names them: "integers and reals", or "several types" for those of an expression
@@ -219,11 +248,17 @@ func (i *insert) selectRows(ctx context.Context) (err error) {
 			i.discardHeld(ctx)
 		}
 	}()
-	if err := i.computeFirst(); err != nil {
-		return err
+	first := i.computeFirst()
+	if first == nil {
+		first = i.ret.before()
 	}
-	if err := i.ret.before(); err != nil {
-		return err
+	if first != nil {
+		// The refusals that the plan of the select gives come before every error of a value.
+		var refused *stmt.NotSupportedError
+		if _, err := q.source.build(ctx); errors.As(err, &refused) {
+			return err
+		}
+		return first
 	}
 	q.before = q.reader.rowsRead()
 	if q.bugs.selectedReadsOwn {
@@ -272,9 +307,9 @@ func (i *insert) checkRow(row []*s4qlpb.Value) error {
 
 // hold the row of the select until [selected.rows] gives it.
 func (s *selected) hold(ctx context.Context, i *insert, row []*s4qlpb.Value) error {
-	s.given++
 	if i.e == nil || i.e.newReturning == nil {
 		s.data = append(s.data, row)
+		s.given++
 		return nil
 	}
 	if s.spool == nil {
@@ -289,7 +324,11 @@ func (s *selected) hold(ctx context.Context, i *insert, row []*s4qlpb.Value) err
 		}
 		s.spool = spool
 	}
-	return s.spool.Put(ctx, nil, row)
+	if err := s.spool.Put(ctx, nil, row); err != nil {
+		return err
+	}
+	s.given++
+	return nil
 }
 
 // discard the rows.

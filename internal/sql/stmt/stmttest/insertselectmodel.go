@@ -11,17 +11,19 @@ import (
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // The rule of an insert of the rows of a select, as s4ql's documents give it: every refusal comes before anything is
-// computed; the defaults and the parts of DO UPDATE without a column are computed once; the select then gives every row,
+// computed; the defaults of the first row and the parts of DO UPDATE without a column are computed; the select then gives every row,
 // from the state before the statement, or its error, before the first of them is written; and the statement does what the insert
 // of those rows as VALUES does, in the order in which the select gives them. So the select is judged by the models of
-// selects, which give its rows in the order of the directions that the engine drew, and the insert by [ValuesPlan] as
+// selects, which give its rows in the order of the directions that the event names, and the insert by [ValuesPlan] as
 // one of arguments.
 
-// ErrSelectNotHeld is the error of [PlanSelected] for an insert whose select no model of selects holds.
-var ErrSelectNotHeld = errors.New("no model of selects holds the select of the insert")
+// ErrSelectNotHeld is the error of [PlanSelected] for an insert whose select no model of selects holds, or that has a part
+// of RETURNING that is computed before the select.
+var ErrSelectNotHeld = errors.New("no model of selects holds the insert")
 
 // SelectedPlan is what an insert of the rows of a select does by its rule.
 type SelectedPlan struct {
@@ -72,6 +74,9 @@ func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name
 	positions, ok := p.positions()
 	if !ok {
 		return nil, errors.New("an insert whose columns the table does not have")
+	}
+	if slices.ContainsFunc(s.Returning.Results, func(r stmt.ResultColumn) bool { return computesOnce(r.Value.Expression) }) {
+		return nil, ErrSelectNotHeld
 	}
 	values := func(given []string) (*ValuesPlan, error) {
 		text, flat, bound, err := flatInsert(src, s, args, given, len(positions))
@@ -128,6 +133,12 @@ func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name
 	return p, nil
 }
 
+// computesOnce reports whether a part of the expression e of RETURNING is computed before the select, also where that gives
+// no row, which the model does not do.
+func computesOnce(e stmt.Expression) bool {
+	return len(e.Operands) > 0 && !e.PerRow() || slices.ContainsFunc(e.Operands, computesOnce)
+}
+
 // positions of the columns that the insert gives, in the order of the select list.
 func (p *SelectedPlan) positions() ([]int, bool) {
 	var all []int
@@ -157,14 +168,12 @@ func tailOf(s *stmt.Insert) int {
 	return 0
 }
 
-// offsetPattern matches the offset of an error in its message.
-var offsetPattern = regexp.MustCompile(`at offset (\d+)\)`)
-
 // moved is the message of an error with its offset in the ON CONFLICT or the RETURNING of the insert as the offset there in the
 // insert flat, which has the same text from there on.
 func (p *SelectedPlan) moved(message string, flat *stmt.Insert) string {
-	return offsetPattern.ReplaceAllStringFunc(message, func(at string) string {
-		n, err := strconv.Atoi(offsetPattern.FindStringSubmatch(at)[1])
+	offset := regexp.MustCompile(`at offset (\d+)\)`)
+	return offset.ReplaceAllStringFunc(message, func(at string) string {
+		n, err := strconv.Atoi(offset.FindStringSubmatch(at)[1])
 		if err != nil || p.tail == 0 || n < p.tail {
 			return at
 		}
@@ -174,7 +183,12 @@ func (p *SelectedPlan) moved(message string, flat *stmt.Insert) string {
 
 // flatInsert is the insert s of the text src with the rows given, of width values each, as VALUES of arguments, and its arguments.
 func flatInsert(src string, s *stmt.Insert, args []any, given []string, width int) (string, *stmt.Insert, []any, error) {
-	start := strings.LastIndex(strings.ToLower(src[:s.Table.Offset]), "insert")
+	start := -1
+	for _, tk := range token.Tokens(src[:s.Table.Offset]) {
+		if tk.Kind == token.Insert {
+			start = tk.Offset
+		}
+	}
 	if start < 0 {
 		return "", nil, nil, errors.New("an insert without INSERT")
 	}
@@ -361,11 +375,14 @@ func (p *SelectedPlan) after(o SelectedOutcome, query JoinQuery, run func(src st
 		}
 		if o.Values != nil && o.Succeeds() {
 			// A record of RETURNING can be too long for SQLite, and s4ql measures none.
-			text := o.Values.Src
+			text, args := o.Values.Src, o.Values.Args
 			if r := o.Values.flat.Returning; r.Present() {
 				text = text[:r.Span.Start] + text[r.Span.End:]
+				without := *o.Values.flat
+				without.Returning = stmt.Returning{}
+				args = args[:without.Parameters()]
 			}
-			if _, _, err := run(text, o.Values.Args); err != "" {
+			if _, _, err := run(text, args); err != "" {
 				return nil, fmt.Errorf("the insert of the rows, %q: %v", text, err)
 			}
 		}
@@ -453,7 +470,7 @@ func (p *SelectedPlan) judge(o *SelectedOutcome, got SelectedAnswer) string {
 		if selectError(got.Err) != o.Err {
 			return fmt.Sprintf("the insert gives %q, and the select fails with %q", got.Err, o.Err)
 		}
-		if failure := event(map[string]string{"statement.insert.failed_row": ""}); failure != "" {
+		if failure := event(map[string]string{"statement.insert.rows": fmt.Sprint(len(o.Rows)), "statement.insert.failed_row": ""}); failure != "" {
 			return failure
 		}
 	case o.Values == nil:

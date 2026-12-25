@@ -3,7 +3,6 @@ package drivercheck_test
 import (
 	"database/sql"
 	"fmt"
-	"reflect"
 	"slices"
 	"testing"
 
@@ -140,25 +139,10 @@ func (p *pair) selectedOutcome(src string, c call, s *stmt.Insert, args, raw []a
 	return same(first, raw)
 }
 
-// selectedOne reports whether the rules give src, the insert s of the rows of a select, with the arguments args, one outcome on o
-// whichever way the select is read, or none. An insert whose rows are left open has no event yet that says which one it was.
-func (p *pair) selectedOne(src string, s *stmt.Insert, args []any, o runner) bool {
-	p.tb.Helper()
-	plan, err := p.selectedPlan(src, s, boundArgs(args), nil, o)
-	if err != nil || len(plan.Outcomes) == 0 {
-		return true
-	}
-	text, bound := plan.Outcomes[0].Flat()
-	return !slices.ContainsFunc(plan.Outcomes, func(o stmttest.SelectedOutcome) bool {
-		other, args := o.Flat()
-		return other != text || !reflect.DeepEqual(args, bound)
-	})
-}
-
 // selectedOpen judges the first row that s4ql gave of src, the insert s of the rows of a select with RETURNING, with the
-// arguments args, whose rows [pair.openWrite] leaves open, on o: no row fails. It gives the text and the arguments of the
+// arguments args, whose rows [pair.openWrite] leaves open, on o, and that logged the event: no row fails. It gives the text and the arguments of the
 // insert that SQLite runs, and what is wrong, or "".
-func (p *pair) selectedOpen(src string, s *stmt.Insert, args []any, o runner) (string, []any, string) {
+func (p *pair) selectedOpen(src string, s *stmt.Insert, args []any, event map[string]string, o runner) (string, []any, string) {
 	p.tb.Helper()
 	fail := func(why any) (string, []any, string) {
 		return "", nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives a row, and %v", src, args, why)
@@ -166,7 +150,7 @@ func (p *pair) selectedOpen(src string, s *stmt.Insert, args []any, o runner) (s
 	if p.tx != nil && p.tx.readOnly {
 		return fail("the transaction is read-only")
 	}
-	plan, err := p.selectedPlan(src, s, boundArgs(args), nil, o)
+	plan, err := p.selectedPlan(src, s, boundArgs(args), event, o)
 	if err != nil && (!p.inserting || p.join.Follows != "") {
 		p.selectedReached("not held by a model")
 		return firstStatement(src), args, ""
@@ -174,7 +158,7 @@ func (p *pair) selectedOpen(src string, s *stmt.Insert, args []any, o runner) (s
 	if err != nil {
 		return fail(err)
 	}
-	outcome, failure := plan.Judge(stmttest.SelectedAnswer{})
+	outcome, failure := plan.Judge(stmttest.SelectedAnswer{ValuesAnswer: stmttest.ValuesAnswer{Event: event}})
 	if failure != "" {
 		return fail(failure)
 	}

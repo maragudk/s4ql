@@ -180,8 +180,10 @@ func TestEngine_insertSelect(t *testing.T) {
 				"insert into t (k, x) select k, cast(a as text) from s"},
 			{"insert into t (k, r) select k, a from s", "result column 2 of the SELECT, of integers, for the column t.r of type REAL; write CAST(x AS REAL) for its expression x (at offset 21)",
 				"insert into t (k, r) select k + 10, cast(a as real) from s"},
-			{"insert into t (k) select r from s", "result column 1 of the SELECT, of reals, for the column t.k of type INT; write CAST(x AS INT) for its expression x (at offset 18)",
+			{"insert into t (k) select r from s", "result column 1 of the SELECT, of reals, for the column t.k of type INT; write CAST(x AS INT) for its expression x, which cuts 1.5 to 1 (at offset 18)",
 				"insert into t (k) select cast(r as int) + 20 from s where k = 1"},
+			{"insert into t (k) select x from s", "result column 1 of the SELECT, of texts, for the column t.k of type INT; write CAST(x AS INT) for its expression x, which reads '1x' as 1 and 'x' as 0 (at offset 18)",
+				"insert into t (k) select cast(x as int) + 25 from s where k = 1"},
 			{"insert into t (k, x) select k, coalesce(x, k) from s", "result column 2 of the SELECT, of several types, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 21)",
 				"insert into t (k, x) select k + 30, cast(coalesce(x, k) as text) from s"},
 			{"insert into g select count(*), 1 from s", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 14)",
@@ -210,6 +212,19 @@ func TestEngine_insertSelect(t *testing.T) {
 		d.same()
 	})
 
+	t.Run("should refuse what the select refuses before the error of a default and of a part of RETURNING", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		d.run("create table f (k int primary key, n int default (abs(-9223372036854775807 - 1))) strict, without rowid").ok()
+		for _, src := range []string{
+			"insert into f (k) select s.k from s join t on t.a = s.a",
+			"insert into t (k) select s.k from s join t on t.a = s.a returning 9223372036854775807 + 1",
+		} {
+			got := d.i.execValues(src, nil)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: join without a lookup on t"), src+": "+got.message)
+		}
+		d.same()
+	})
+
 	t.Run("should refuse WHERE TRUE where the table has a column of that name, and run WHERE 1 = 1", func(t *testing.T) {
 		d := selectDuo(t, 0)
 		d.run(`create table w (k int primary key, "true" int) strict, without rowid`).ok()
@@ -219,6 +234,33 @@ func TestEngine_insertSelect(t *testing.T) {
 			is.Equal(t, "s4ql: not supported: WHERE TRUE on a table with a column named true; write WHERE 1 = 1 (at offset 18)", got.message)
 			d.run("insert into t (k) select 1 from " + from + " where 1 = 1 on conflict do nothing").ok()
 		}
+		d.same()
+	})
+
+	t.Run("should refuse WHERE TRUE beside a result column named true, which SQLite tests there, and run WHERE 1 = 1", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		d.run("create table w (k int primary key, n int) strict, without rowid").ok()
+		d.run("insert into w values (1, 1), (2, 0), (3, 3)").ok()
+		for n, sel := range []string{
+			"select k + %v, k as true from w where %v",
+			`select k + %v, n as "TRUE" from w where %v on conflict do nothing`,
+			"select k + %v, 0 as true from w where %v",
+			"select distinct k + %v, n as true from w where %v order by 1",
+			"select k + 50, n from w union all select k + %v, n as true from w where %v",
+			"select k + %v, count(*) as true from w where %v group by k",
+			"select k + %v, row_number() over (order by k) as true from w where %v",
+		} {
+			src := "insert into t (k, a) " + sel
+			if n == 4 {
+				d.run("delete from t").ok()
+			}
+			got := d.i.execValues(fmt.Sprintf(src, n*100, "true"), nil)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: WHERE TRUE beside a result column named true; write WHERE 1 = 1 (at offset "), src+": "+got.message)
+			d.run(fmt.Sprintf(src, n*100, "1 = 1")).ok()
+			d.same()
+		}
+		// SQLite reads TRUE as 1 where only the arm beside has the name.
+		d.run("insert into t (k, a) select k + 700, n as true from w where 1 = 1 union all select k + 800, n from w where true").ok()
 		d.same()
 	})
 
@@ -263,9 +305,10 @@ func TestEngine_insertSelect(t *testing.T) {
 	})
 
 	t.Run("should hold the rows of the select in the budget of the statement, fail with ErrSpoolLimit above it, and write nothing then", func(t *testing.T) {
-		i := newInstance(t, engine.Options{})
+		h := &events{}
+		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		i.spoolLimit = 4096
-		i.restart(false, engine.Options{})
+		i.restart(false, engine.Options{Logger: slog.New(h)})
 		for _, src := range []string{"create table s (k int primary key, x text) strict, without rowid", "create table t (k int primary key, x text) strict, without rowid"} {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
@@ -280,6 +323,16 @@ func TestEngine_insertSelect(t *testing.T) {
 				is.EqualSlice(t, []string{"0"}, i.query("select count(*) from t").rows)
 				is.EqualSlice(t, []string{"64"}, i.query("select count(*) from s").rows)
 			}
+			// The event counts the rows that fit, so an insert of that many succeeds, and one of a row more fails.
+			_, err := i.c.Exec(t.Context(), "insert into t select * from s")
+			is.Error(t, core.ErrSpoolLimit, err)
+			e, _ := h.last(t)
+			fit := e["statement.insert.rows"]
+			_, err = i.c.Exec(t.Context(), "insert into t select * from s where k <= "+fit)
+			is.Error(t, core.ErrSpoolLimit, err)
+			is.Equal(t, "", i.exec("insert into t select * from s where k < "+fit).err, fit)
+			is.Equal(t, fit, fmt.Sprint(i.changes))
+			is.Equal(t, "", i.exec("delete from t").err)
 			is.Equal(t, "", i.exec("insert into t select * from s where k < 8").err)
 			is.Equal(t, int64(8), i.changes)
 			is.Equal(t, "", i.exec("delete from t").err)
@@ -424,7 +477,7 @@ func selectedPlan(t testing.TB, o *oracle, src string, s *stmt.Insert, args []an
 	for innermost.Body != nil {
 		innermost = innermost.Body.Select
 	}
-	// [stmttest.PlanCompound] asks each arm for the index itself.
+	// An index is forced on each arm of a compound that has it.
 	if forced != nil && forced.Index != "" && !stmttest.Compounds(s.Select) && (!innermost.HasTable() || !slices.ContainsFunc(o.joinTable(t, innermost.Table).Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index })) {
 		forced = nil
 	}
@@ -642,7 +695,7 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 	default:
 		// SQLite can read the tables another way than s4ql does. The order of the rows decides on the rows of RETURNING, on the
 		// first error, and by ON CONFLICT on the rows of the table.
-		promised := s.Select.OrderBy != nil || (got.err == "") != (want.err == "") && !s.Conflict.Present()
+		promised := s.Select.OrderBy != nil || decided != nil && len(decided.Rows) < 2 || (got.err == "") != (want.err == "") && !s.Conflict.Present()
 		if !s.Conflict.Present() && got.err == "" {
 			promised = promised || !slices.Equal(slices.Sorted(slices.Values(got.rows)), slices.Sorted(slices.Values(want.rows))) || !slices.Equal(tables[0], o.unlimited(t, table).rows)
 		}

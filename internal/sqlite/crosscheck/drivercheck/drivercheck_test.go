@@ -1927,12 +1927,7 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 	}
 	if st, _ := stmt.Check(src); c == callQueryOpen && p.tx != nil && scope == p.tx.kind() && returns(st) &&
 		!slices.ContainsFunc(runs, func(args []any) bool { return !reaches(src, args) }) {
-		// Which of several outcomes an insert had is in its event, which comes when its rows are closed.
-		if insertsSelect(st) && !p.selectedOne(src, st.(*stmt.Insert), runs[0], o) {
-			c = callQuery
-		} else {
-			return p.openWrite(src, supported, runs, s, o, scope)
-		}
+		return p.openWrite(src, supported, runs, s, o, scope)
 	}
 	got := p.runS4QL(s, o, c, src, runs)
 	p.y.add(scope, src, got, runs)
@@ -2263,7 +2258,7 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 			failure = p.valuesOpen(src, st.(*stmt.Insert), runs[0], o)
 		} else if insertsSelect(st) {
 			var raw []any
-			firstSQL, raw, failure = p.selectedOpen(src, st.(*stmt.Insert), runs[0], o)
+			firstSQL, raw, failure = p.selectedOpen(src, st.(*stmt.Insert), runs[0], got.event, o)
 			replay = [][]any{raw}
 		} else if listedStatement(st) || p.valued(st) {
 			var terms []stmt.Term

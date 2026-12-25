@@ -1646,7 +1646,7 @@ func (i *insert) checkTypes() error {
 	return nil
 }
 
-// run writes the rows, each once it is complete, as [insert.complete] says, in the order of the text,
+// run writes the rows, each once it is complete, as [insert.complete] says, in the order of [insert.rows],
 // so that the insert fails with the error of the first row that fails, and a row meets the key of an
 // earlier one.
 func (i *insert) run(ctx context.Context) (n int64, err error) {

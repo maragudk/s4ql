@@ -106,8 +106,8 @@ type Engine struct {
 	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression, and of
 	// newValueSet.
 	sortBuffer int64
-	// newReturning makes the spool of the rows of a RETURNING, or of the values that an insert computes
-	// before it writes its first row. The spool holds up to returningMemory bytes of them in memory, as
+	// newReturning makes the spool of the rows of a RETURNING, or of the values or the rows of a select that
+	// an insert computes before it writes its first row. The spool holds up to returningMemory bytes of them in memory, as
 	// the limit of the statement counts them. A database for a single row nearly doubles the time of
 	// its statement in a transaction.
 	newReturning    func(*core.SpoolUsage, int64) (*core.ReadSpool, error)

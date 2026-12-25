@@ -134,7 +134,7 @@ func checkInsertSelect(t testing.TB, open func(testing.TB) *db, src string, s *s
 		is.NotError(t, err, src, text)
 		got, want := *alone.(*stmt.Select), *s.Select
 		if want.WithError() == nil {
-			is.Equal(t, canonical(&got), strings.ReplaceAll(canonical(&want), " where true", ""), src)
+			is.Equal(t, strings.ReplaceAll(canonical(&got), " where true", ""), strings.ReplaceAll(canonical(&want), " where true", ""), src)
 		}
 		if got.Span = want.Span; !always && !want.AliasedGroups() && !reflect.DeepEqual(got, want) {
 			t.Fatalf("%q: the select is %+v, and alone it is %+v", src, want, got)

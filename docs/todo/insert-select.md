@@ -27,7 +27,9 @@ What a `select` is refused for as a statement, it is refused for here, with the 
 | A result column of integers for a `text` column | `cast(x as text)` for its expression `x`, in each `select` of a compound. |
 | The same from a subquery or a window function | The `select` as a subquery in `from`, with the `cast` in the list around it. |
 | `insert into t values (1) union all select 2` | A `select` without `from` in place of `values`, once for each row. |
-| `where true` on a table with a column named `true` | `where 1 = 1`. |
+| `where true` on a table with a column named `true`, or beside a result column with that alias | `where 1 = 1`. |
+
+Where the `cast` stores a value that SQLite refuses for the column, the message says so. For `1.5` or `'1x'` in an `int` column SQLite fails, and `cast(x as int)` stores 1.
 
 `insert or ignore`, `insert or replace`, and their like stay refused, also with a `select`. So does `with` before an `insert` of `values`.
 
@@ -36,7 +38,7 @@ What a `select` is refused for as a statement, it is refused for here, with the 
 In the first four, s4ql gives an error where SQLite gives another error or succeeds.
 
 - **An error of the `select` comes before a constraint error of an earlier row.** Where SQLite does not hold the rows, it inserts each before it computes the next, and gives the error of the constraint.
-- **A value that `strict` would convert is refused,** such as the text `'1'` for an `int` column, as in every write.
+- **A value that `strict` would convert is refused,** such as the text `'1'` for an `int` column, as in every write. An aggregate of NULL alone, such as `max(null)`, counts as an integer, so it is refused for a `text` column.
 - **A part of `do update` without a column that fails** fails the statement also where no row meets a conflict, as with `values`. SQLite computes it at the first conflict.
 - **A default that fails, such as `(9223372036854775807 + 1)`,** fails the statement also where the `select` gives no row. SQLite inserts nothing and succeeds. A default whose call fails, such as `abs` of the smallest integer, fails in both.
 - **Which of two rows that meet comes first, without an `order by`,** follows SQLite's planner there and is drawn here.

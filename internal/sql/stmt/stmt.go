@@ -1434,7 +1434,7 @@ type Select struct {
 	Where []Condition
 	// Always reports whether the WHERE clause is WHERE TRUE, which only a select of an [Insert] has, not a body or a
 	// subquery of it. Where is then nil. SQLite reads TRUE as the column of that name of a table that has one,
-	// which is not decided here.
+	// or as the result column with that alias, which is not decided here.
 	Always bool
 	// GroupBy holds the distinct grouping expressions, in text order. A term that is the position of a
 	// result column holds the column or the expression of that result column, and so does one that is an

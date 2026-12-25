@@ -323,7 +323,7 @@ type upsert struct {
 	bugs bugs
 }
 
-// run upserts the rows, each once it is complete, as [insert.complete] says, in the order of the text,
+// run upserts the rows, each once it is complete, as [insert.complete] says, in the order of [insert.rows],
 // so that a row meets the row of its key that an earlier one inserted or changed, and gives the
 // number of rows that it inserted and changed, a row as often as it did.
 func (u *upsert) run(ctx context.Context) (int64, error) {
