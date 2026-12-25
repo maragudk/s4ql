@@ -166,3 +166,49 @@ func TestCheckKnown_beforeAddColumn(t *testing.T) {
 		is.Equal(t, "needs a newer version of s4ql: holds field 7, which this version of s4ql does not know", err.Error())
 	}
 }
+
+// TestCheckKnown_beforeForeignKeys shows what an s4ql from before foreign keys makes of one: it decodes
+// the change by the schema of its time, the present one without the fields that hold a key, and refuses
+// it as needing a newer version, and takes a table and a column without one as before.
+func TestCheckKnown_beforeForeignKeys(t *testing.T) {
+	fd := protodesc.ToFileDescriptorProto(s4qlpb.File_s4ql_v1_commit_proto)
+	for _, m := range fd.GetMessageType() {
+		m.Field = slices.DeleteFunc(m.GetField(), func(f *descriptorpb.FieldDescriptorProto) bool { return f.GetName() == "foreign_keys" })
+	}
+	before, err := protodesc.NewFile(fd, protoregistry.GlobalFiles)
+	is.NotError(t, err)
+
+	column := func(name string) *s4qlpb.Column {
+		return s4qlpb.Column_builder{Name: &name, Type: new(s4qlpb.Type_TYPE_INT)}.Build()
+	}
+	key := func(columns ...uint32) []*s4qlpb.ForeignKey {
+		return []*s4qlpb.ForeignKey{s4qlpb.ForeignKey_builder{Columns: columns, Parent: new("p"), ParentColumns: []string{"x"}, OnDelete: new(s4qlpb.DeleteAction_DELETE_ACTION_CASCADE)}.Build()}
+	}
+	for _, test := range []struct {
+		name   string
+		change *s4qlpb.Change
+		why    string
+	}{
+		{name: "should take a create table without a foreign key", change: s4qlpb.Change_builder{CreateTable: s4qlpb.CreateTable_builder{Table: new("c"), Columns: []*s4qlpb.Column{column("a")}, PrimaryKey: []uint32{0}}.Build()}.Build()},
+		{name: "should refuse a create table with a foreign key", change: s4qlpb.Change_builder{CreateTable: s4qlpb.CreateTable_builder{Table: new("c"), Columns: []*s4qlpb.Column{column("a")}, PrimaryKey: []uint32{0}, ForeignKeys: key(0)}.Build()}.Build(),
+			why: "needs a newer version of s4ql: create_table holds field 6, which this version of s4ql does not know"},
+		{name: "should take an add column without a foreign key", change: s4qlpb.Change_builder{AddColumn: s4qlpb.AddColumn_builder{Table: new("c"), Column: column("b")}.Build()}.Build()},
+		{name: "should refuse an add column with a foreign key", change: s4qlpb.Change_builder{AddColumn: s4qlpb.AddColumn_builder{Table: new("c"), Column: column("b"), ForeignKeys: key()}.Build()}.Build(),
+			why: "needs a newer version of s4ql: add_column holds field 3, which this version of s4ql does not know"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			is.NotError(t, checkChange(test.change))
+			b, err := marshalOptions.Marshal(test.change)
+			is.NotError(t, err)
+			old := dynamicpb.NewMessage(before.Messages().ByName("Change"))
+			is.NotError(t, unmarshalOptions.Unmarshal(b, old))
+			err = checkKnown(old)
+			if test.why == "" {
+				is.NotError(t, err)
+				return
+			}
+			is.Error(t, ErrNewerVersion, err)
+			is.Equal(t, test.why, err.Error())
+		})
+	}
+}

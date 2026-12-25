@@ -304,8 +304,8 @@ func checkChange(c *s4qlpb.Change) error {
 }
 
 // checkCreateTable has a name, at least one column, columns with names and types, a primary key of
-// distinct positions in its columns, none of which takes NULL, and constraints of uniqueness as
-// [checkUnique] says.
+// distinct positions in its columns, none of which takes NULL, constraints of uniqueness as
+// [checkUnique] says, and foreign keys as [checkForeignKeys] says.
 func checkCreateTable(ct *s4qlpb.CreateTable) error {
 	if err := checkIdentifier(ct.GetTable()); err != nil {
 		return in(err, "table")
@@ -348,7 +348,63 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 			return inElement(refuse(ErrMalformed, "is column %v, which takes NULL", position), "primary_key", i)
 		}
 	}
-	return checkUnique(ct)
+	if err := checkUnique(ct); err != nil {
+		return err
+	}
+	return checkForeignKeys(ct)
+}
+
+// checkForeignKeys of the create table ct, whose columns are checked: each is as [checkForeignKey] says
+// with distinct positions in the columns, at least one, which all take NULL where its action sets them.
+func checkForeignKeys(ct *s4qlpb.CreateTable) error {
+	for i, k := range ct.GetForeignKeys() {
+		columns := k.GetColumns()
+		if len(columns) == 0 {
+			return inElement(refuse(ErrMalformed, "has no columns"), "foreign_keys", i)
+		}
+		seen := make(map[uint32]bool, len(columns))
+		for j, position := range columns {
+			switch {
+			case position >= uint32(len(ct.GetColumns())):
+				return inElement(inElement(refuse(ErrMalformed, "is column %v of %v", position, len(ct.GetColumns())), "columns", j), "foreign_keys", i)
+			case seen[position]:
+				return inElement(inElement(refuse(ErrMalformed, "lists column %v twice", position), "columns", j), "foreign_keys", i)
+			case k.GetOnDelete() == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL && !ct.GetColumns()[position].GetNullable():
+				return inElement(inElement(refuse(ErrMalformed, "is column %v, which does not take NULL, and is set to it", position), "columns", j), "foreign_keys", i)
+			}
+			seen[position] = true
+		}
+		if err := checkForeignKey(k, len(columns)); err != nil {
+			return inElement(err, "foreign_keys", i)
+		}
+	}
+	return nil
+}
+
+// checkForeignKey of n child columns: it has the name of a parent table, as many names of its columns,
+// none twice by the case of ASCII letters, and an action.
+func checkForeignKey(k *s4qlpb.ForeignKey, n int) error {
+	if err := checkIdentifier(k.GetParent()); err != nil {
+		return in(err, "parent")
+	}
+	if len(k.GetParentColumns()) != n {
+		return refuse(ErrMalformed, "has %v parent columns for %v columns", len(k.GetParentColumns()), n)
+	}
+	names := make(map[string]bool, n)
+	for i, name := range k.GetParentColumns() {
+		if err := checkIdentifier(name); err != nil {
+			return inElement(err, "parent_columns", i)
+		}
+		folded := asciiLower(name)
+		if names[folded] {
+			return inElement(refuse(ErrMalformed, "lists the column %q twice", name), "parent_columns", i)
+		}
+		names[folded] = true
+	}
+	if k.GetOnDelete() == s4qlpb.DeleteAction_DELETE_ACTION_UNSPECIFIED {
+		return refuse(ErrMalformed, "has no action for a delete")
+	}
+	return nil
 }
 
 // checkUnique constraints of the create table ct, whose columns and primary key are checked: each has
@@ -429,6 +485,17 @@ func checkAddColumn(ac *s4qlpb.AddColumn) error {
 	}
 	if err := checkColumnType(ac.GetColumn()); err != nil {
 		return in(err, "column")
+	}
+	for i, k := range ac.GetForeignKeys() {
+		if len(k.GetColumns()) > 0 {
+			return inElement(refuse(ErrMalformed, "lists columns, and is of the added column"), "foreign_keys", i)
+		}
+		if err := checkForeignKey(k, 1); err != nil {
+			return inElement(err, "foreign_keys", i)
+		}
+		if k.GetOnDelete() == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL && !ac.GetColumn().GetNullable() {
+			return inElement(refuse(ErrMalformed, "sets the column to NULL, which it does not take"), "foreign_keys", i)
+		}
 	}
 	return nil
 }

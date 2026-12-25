@@ -666,6 +666,14 @@ func FuzzCommitWriter(f *testing.F) {
 					}
 					unique(c, before, []uint32{1})
 				}
+				// The bit below those gives it a foreign key on its first column, and on its last too.
+				if columns := c.GetCreateTable().GetColumns(); nullable&0x20 != 0 {
+					keys := []*s4qlpb.ForeignKey{foreignKey("b", cascade, []uint32{0}, "x")}
+					if last := columns[len(columns)-1]; last.GetNullable() {
+						keys = append(keys, foreignKey(table, setNull, []uint32{uint32(len(columns) - 1)}, "y"))
+					}
+					foreignKeys(c, keys...)
+				}
 				err = w.CreateTable(c.GetCreateTable())
 			case 1:
 				c = dropTable(table)
@@ -719,10 +727,14 @@ func FuzzCommitWriter(f *testing.F) {
 					typ = s4qlpb.Type_TYPE_BLOB
 				}
 				var dflt *s4qlpb.Expression
-				if in.byte()%4 != 0 {
+				how := in.byte()
+				if how%4 != 0 {
 					dflt = in.expression(v, 4)
 				}
 				c = addColumn(table, "added", typ, dflt)
+				if how&0x80 != 0 {
+					c.GetAddColumn().SetForeignKeys([]*s4qlpb.ForeignKey{foreignKey("c", setNull, nil, "x")})
+				}
 				err = w.AddColumn(c.GetAddColumn())
 			case 5:
 				a := statement(strings.ToValidUTF8(in.string(), "?"))
