@@ -687,6 +687,11 @@ func (r *Raised) write(n ast.Node, f RaisedForm) string {
 		if !f.AsPlanned {
 			return "where " + r.conditions(n.X, false, f, r.guards(n, f))
 		}
+	case *ast.Having:
+		if !f.AsPlanned {
+			// SQLite tests a condition on the columns of GROUP BY alone before those of the WHERE.
+			return "having (case when count(*) >= 0 then " + r.text(n.X, f) + " end)"
+		}
 	case *ast.JoinOn:
 		if !f.AsPlanned {
 			return "on " + r.conditions(n.X, true, f, nil)

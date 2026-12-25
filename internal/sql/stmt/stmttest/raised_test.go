@@ -35,6 +35,7 @@ func TestRaised_Text(t *testing.T) {
 		{"should raise a second row of a subquery that names a column outside it", "select (select u.k from t u where u.k + t.k < 2) from t", "s4ql: subquery used as a value gave more than one row (at offset 7)"},
 		{"should raise nothing of a part without a column where no row computes it", "select k from t where k = 99 and s || ('aaaaaa' || 'aaaaaa') = 'x'", ""},
 		{"should raise nothing of a part without a column in a select list without a row", "select s || ('aaaaaa' || 'aaaaaa') from t where k = 99", ""},
+		{"should raise the error of a WHERE for a row whose group a HAVING leaves out", "select k from t where a / k = 1 group by k having k = 1", "s4ql: division by zero in / (at offset 22)"},
 		{"should raise an error over a column whose name starts a CTE", "select with / 0, w.with from w", "s4ql: division by zero in / (at offset 7)"},
 		{"should leave a statement without an operator alone", "select k from t order by k limit 1", ""},
 	}
