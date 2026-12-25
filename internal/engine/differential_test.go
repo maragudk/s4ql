@@ -1537,6 +1537,9 @@ type pair struct {
 	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], each select of which a model
 	// judges, and uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite.
 	keys, uniques bool
+	// foreigns is set for a sequence of [stmttest.ForeignKeys], whose statements other than selects
+	// [pair.checkKeyed] judges.
+	foreigns bool
 	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
 	// for one of [stmttest.Union].
 	bodies, unions bool
@@ -1697,7 +1700,8 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
-	p.keys = profile == stmttest.Keys || p.uniques
+	p.foreigns = profile == stmttest.ForeignKeys
+	p.keys = profile == stmttest.Keys || p.uniques || p.foreigns
 	p.unions = profile == stmttest.Union
 }
 
@@ -1724,6 +1728,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return p.filters + ": "
 	case p.uniques:
 		return "unique: "
+	case p.foreigns:
+		return "foreign keys: "
 	case p.keys:
 		return "keys: "
 	}
@@ -1741,6 +1747,12 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
+	if p.foreigns && (c.Query || c.Statements == 0) {
+		s, _ := stmt.Check(c.Src)
+		if _, ok := s.(*stmt.Select); !ok {
+			return p.checkKeyed(c)
+		}
+	}
 	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
 		return p.checkInsertValues(c, s.(*stmt.Insert))
 	}
@@ -5255,7 +5267,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
 		// Include each advice that is followed.
 		n *= 3
 	}

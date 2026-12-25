@@ -398,6 +398,24 @@ func TestTx_Upsert_referenced(t *testing.T) {
 	})
 }
 
+// TestTx_Upsert_selfReference has rows whose primary key references a unique column of their own table. For an
+// update that sets the column alone, SQLite counts the row that then references itself twice, so that its
+// count of broken keys hides another row without its parent.
+func TestTx_Upsert_selfReference(t *testing.T) {
+	t.Run("should tell a row without its parent beside one that comes to reference itself", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, createWith(withKeys(nullableTable(withUnique(tableOf("t", 1, "k", "u", "v"), 0, []uint32{1}), 1), keyTo(noAction, []uint32{0}, "t", "u"))),
+			upsert("t", 1, 2, 0), upsert("t", 2, 1, 0), broken(false))
+		tx, err := d.Begin(t.Context())
+		is.NotError(t, err)
+		for _, s := range []step{upsert("t", 1, 9, 0), broken(true), upsert("t", 2, 2, 0), broken(true), upsert("t", 9, 1, 0), broken(false), upsert("t", 9, 1, 1), broken(false), upsert("t", 2, 3, 0), broken(true)} {
+			s(t, tx)
+		}
+		is.NotError(t, tx.Rollback(t.Context()))
+	})
+}
+
 func TestReplay_foreignKeys(t *testing.T) {
 	// log of a parent p with the rows 1 and 2, and its child c with the rows 1,1 and 2,2.
 	log := func(t *testing.T, w *world) *handLog {
@@ -452,6 +470,27 @@ func TestReplay_foreignKeys(t *testing.T) {
 	}
 }
 
+func TestReplay_foreignKeys_enforced(t *testing.T) {
+	t.Run("should not serve a commit object that creates a child before its parent, with the planted bug keysInReplay", func(t *testing.T) {
+		for _, bug := range []string{"", "keysInReplay"} {
+			w := newWorld(t)
+			o := core.Options{}
+			if bug != "" {
+				o = options(bug)
+			}
+			l := newHandLog(t, w)
+			l.raw(nil, []*s4qlpb.Change{
+				createChange(withKeys(tableOf("d", 1, "k"), keyTo(noAction, []uint32{0}, "q", "k"))), upsertRows("d", []uint32{0}, row(3)),
+				createChange(tableOf("q", 1, "k")), upsertRows("q", []uint32{0}, row(3))}, nil)
+			l.publish()
+			d := w.open(t, "a", o)
+			err := d.Wait(t.Context())
+			_ = d.Close(t.Context())
+			is.Equal(t, bug != "", err != nil, bug)
+		}
+	})
+}
+
 // createChange is the change that creates the table.
 func createChange(ct *s4qlpb.CreateTable) *s4qlpb.Change {
 	return s4qlpb.Change_builder{CreateTable: ct}.Build()
@@ -475,8 +514,8 @@ func randomKeys(t *testing.T, seed uint64, bug string) (fault string, commits in
 	m := newState()
 	actions := []s4qlpb.DeleteAction{noAction, cascade, setNull}
 	names := []string{"p", "q", "s"}
-	// make the table: each has the key k, the unique column u, and the column a, which references a table
-	// that is there or itself.
+	// make the table: each has the key k, the unique column u, and the columns a and b, which reference a
+	// table that is there or itself, and k can reference u.
 	table := func(name string, m *mtx) *s4qlpb.CreateTable {
 		ct := withUnique(nullableTable(tableOf(name, 1, "k", "u", "a", "b"), 1, 2, 3), r.IntN(2), []uint32{1})
 		for _, column := range []uint32{2, 3} {
@@ -484,6 +523,9 @@ func randomKeys(t *testing.T, seed uint64, bug string) (fault string, commits in
 			if m.now.tables[parent] != nil || parent == name {
 				ct.SetForeignKeys(append(ct.GetForeignKeys(), keyTo(actions[r.IntN(3)], []uint32{column}, parent, []string{"k", "u"}[r.IntN(2)])))
 			}
+		}
+		if parent := names[r.IntN(len(names))]; r.IntN(4) == 0 && (m.now.tables[parent] != nil || parent == name) {
+			ct.SetForeignKeys(append(ct.GetForeignKeys(), keyTo(actions[r.IntN(2)], []uint32{0}, parent, "u")))
 		}
 		return ct
 	}
@@ -546,6 +588,9 @@ func randomKeys(t *testing.T, seed uint64, bug string) (fault string, commits in
 				}
 				is.NotError(t, tx.Upsert(t.Context(), name, values))
 				mt.upsert(name, values)
+			}
+			if bug == "" {
+				is.Equal(t, mt.now.orphan() != "", mustBroken(t, tx), mt.now.orphan())
 			}
 		}
 		// The counter agrees with the model, and what is broken goes, until nothing is.
@@ -645,8 +690,7 @@ func TestTx_Commit_foreignKeys_random(t *testing.T) {
 	})
 
 	for _, bug := range []struct{ name, symptom string }{
-		{"keysInReplay", "after a replay: "},
-		{"cacheActs", "the action of the cache "},
+		{"cacheActs", " after a replay is\n"},
 		{"keysForgotten", " after a replay is\n"},
 	} {
 		t.Run("should find the planted bug "+bug.name, func(t *testing.T) {

@@ -1387,9 +1387,12 @@ func (c *conn) updates(t *table) (bool, error) {
 // the constraints of uniqueness that hold a column that is not in the primary key, and never the row
 // against itself. The columns of the key keep their values, so none of them is set, and neither is a
 // column that a foreign key references and whose value stays, since SQLite reads the children of the row
-// for an update that sets one, also to the value that it has.
+// for an update that sets one, also to the value that it has. It sets them all the same for a table that
+// references itself and a row whose referenced columns change: for an update that sets no child column, SQLite
+// looks for the children of the new values while the row is still there, finds the row itself, and counts it as
+// mended a second time, so that its count hides another row without its parent.
 func (c *conn) update(t *table, row []*s4qlpb.Value) error {
-	kept, err := c.unchangedParents(t, row)
+	kept, whole, err := c.unchangedParents(t, row)
 	if err != nil {
 		return err
 	}
@@ -1403,7 +1406,8 @@ func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 		term := fmt.Sprint(quote(column.name), " = ?", len(args))
 		if t.inKey[position] {
 			conditions = append(conditions, term)
-		} else {
+		}
+		if whole || !t.inKey[position] {
 			sets = append(sets, term)
 		}
 	}
@@ -1414,11 +1418,12 @@ func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 }
 
 // unchangedParents are the columns of the table t outside its primary key that a foreign key references
-// and that have in row the value that the row with its key has.
-func (c *conn) unchangedParents(t *table, row []*s4qlpb.Value) ([]int, error) {
+// and that have in row the value that the row with its key has. There are none, and whole is true, if t
+// references itself and one of the columns changes.
+func (c *conn) unchangedParents(t *table, row []*s4qlpb.Value) (unchanged []int, whole bool, err error) {
 	references, err := c.references(t)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var positions []int
 	for _, r := range references {
@@ -1429,13 +1434,18 @@ func (c *conn) unchangedParents(t *table, row []*s4qlpb.Value) ([]int, error) {
 		}
 	}
 	if len(positions) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	old, err := c.get(t, t.keyOf(row))
 	if err != nil || old == nil {
-		return nil, err
+		return nil, false, err
 	}
-	return slices.DeleteFunc(positions, func(position int) bool { return !proto.Equal(old[position], row[position]) }), nil
+	all := len(positions)
+	positions = slices.DeleteFunc(positions, func(position int) bool { return !proto.Equal(old[position], row[position]) })
+	if len(positions) < all && slices.ContainsFunc(references, func(r reference) bool { return fold(r.child.name) == fold(t.name) }) {
+		return nil, true, nil
+	}
+	return positions, false, nil
 }
 
 // insert the row into the table, and report whether it did, which it does not where on has it do

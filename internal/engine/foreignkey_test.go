@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,6 +14,7 @@ import (
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 const keyFailed = "19/787: FOREIGN KEY constraint failed"
@@ -363,6 +366,34 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 	})
 }
 
+func TestEngine_foreignKeyMiscounted(t *testing.T) {
+	const tail = ") strict, without rowid"
+	for _, test := range []struct {
+		name  string
+		setup []string
+		src   string
+	}{
+		{"a row whose key does not change, and still references itself",
+			[]string{"create table t (k int primary key, u int, a int, unique (k, u), foreign key (a, k) references t (u, k)" + tail, "insert into t values (3, 1, 1), (4, 0, 0)"},
+			"update t set u = 0"},
+		{"a row that comes to reference itself",
+			[]string{"create table t (k int primary key references t (u), u int unique, v int" + tail, "insert into t values (1, 2, 9), (2, 1, 2)"},
+			"update t set u = v"},
+	} {
+		t.Run("should fail for a row without its parent that SQLite's count misses, beside "+test.name, func(t *testing.T) {
+			d := newDuo(t, 0, test.setup...)
+			before := d.same()
+			is.Equal(t, keyFailed, d.i.exec(test.src).err)
+			want, missed := d.o.runKeyed(t, test.src)
+			is.Equal(t, keyFailed, want.err)
+			is.True(t, missed, "SQLite counts it")
+			is.Equal(t, before, d.same())
+			is.Equal(t, "", d.o.run(t, test.src).err)
+			is.Equal(t, 1, len(d.o.run(t, "pragma foreign_key_check").rows))
+		})
+	}
+}
+
 func TestEngine_foreignKeyEvent(t *testing.T) {
 	t.Run("should log the rows that the actions of a delete changed, for a table that a key with an action references", func(t *testing.T) {
 		h := &events{}
@@ -511,4 +542,394 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 			is.EqualSlice(t, texts[0], texts[1])
 		})
 	}
+}
+
+// miscounted is the kind of a statement that SQLite lets leave a row without its parent, as [oracle.runKeyed]
+// says.
+const miscounted = "foreign keys: SQLite's count of broken keys misses a row without its parent, which its own check finds"
+
+// runKeyed is [oracle.run] of a write, whose answer is `FOREIGN KEY constraint failed` also where SQLite lets the
+// statement leave a row without its parent, which missed reports. For an update of a referenced column of a table
+// that references itself, without a column that references, SQLite counts a row that then references itself as
+// mended twice, so that its count can hide another row, which `pragma foreign_key_check` finds. SQLite's database
+// is then as it was before the statement.
+func (o *oracle) runKeyed(t testing.TB, src string, args ...any) (want answer, missed bool) {
+	t.Helper()
+	before, _ := o.changes(t)
+	is.Equal(t, "", o.run(t, "savepoint s4ql_keys").err)
+	want = o.run(t, src, args...)
+	after, _ := o.changes(t)
+	if missed = want.err == "" && len(o.runAsWritten(t, "pragma foreign_key_check").rows) > 0; missed {
+		is.Equal(t, "", o.run(t, "rollback to s4ql_keys").err)
+		want, after = answer{err: keyFailed}, 0
+	}
+	is.Equal(t, "", o.run(t, "release s4ql_keys").err)
+	if want.err != "" && !strings.HasPrefix(want.err, "19/") {
+		after = before
+	}
+	o.setChanges(t, after)
+	return want, missed
+}
+
+// tableKeys are the foreign keys of every table in SQLite's database, in the order of the names of the
+// children.
+func (o *oracle) tableKeys(t testing.TB) []stmttest.TableKey {
+	t.Helper()
+	s, err := o.c.Prepare(`select m.name, f.id, f."from", f."table", f."to", f.on_delete from sqlite_schema m, pragma_foreign_key_list(m.name) f
+		where m.type = 'table' order by m.name, f.id, f.seq`)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, s.Finalize()) }()
+	columns := map[string][]stmttest.TableColumn{}
+	positionOf := func(table, column string) int {
+		if columns[table] == nil {
+			_, columns[table] = o.columns(t, table)
+		}
+		return slices.IndexFunc(columns[table], func(c stmttest.TableColumn) bool { return strings.EqualFold(c.Name, column) })
+	}
+	var keys []stmttest.TableKey
+	last := int64(-1)
+	for {
+		ok, err := s.Step()
+		is.NotError(t, err)
+		if !ok {
+			return keys
+		}
+		child, id, parent := s.ColumnText(0), s.ColumnInt64(1), s.ColumnText(3)
+		if len(keys) == 0 || id != last || keys[len(keys)-1].Child != child {
+			k := stmttest.TableKey{Child: child, Parent: parent}
+			switch s.ColumnText(5) {
+			case "CASCADE":
+				k.OnDelete = stmt.Cascade
+			case "SET NULL":
+				k.OnDelete = stmt.SetNull
+			}
+			keys, last = append(keys, k), id
+		}
+		k := &keys[len(keys)-1]
+		k.Columns, k.ParentColumns = append(k.Columns, positionOf(child, s.ColumnText(2))), append(k.ParentColumns, positionOf(parent, s.ColumnText(4)))
+	}
+}
+
+// keyRule is s4ql's rule for a statement on the schema, on SQLite's database before it: a part of the message
+// that refuses it, or "" for one that s4ql takes, as far as foreign keys decide.
+func (o *oracle) keyRule(t testing.TB, s stmt.Statement) string {
+	t.Helper()
+	// declared are the keys that the statement gives the table of the columns.
+	declared := func(table stmt.Name, columns []stmttest.TableColumn, sets [][]string, keys []stmt.ForeignKey) string {
+		for _, k := range keys {
+			parent, of := o.columns(t, k.Parent.Value)
+			own := strings.EqualFold(k.Parent.Value, table.Value)
+			var uniques [][]string
+			if own {
+				of, uniques = columns, slices.Clone(sets)
+			}
+			if of == nil {
+				return "which does not exist; create it first"
+			}
+			if parent != "" {
+				for _, set := range o.uniqueSets(t, parent, of) {
+					var names []string
+					for _, position := range set.Columns {
+						names = append(names, strings.ToLower(of[position].Name))
+					}
+					uniques = append(uniques, names)
+				}
+			}
+			var names []string
+			for i, n := range k.ParentColumns {
+				position := stmttest.ColumnOf(of, n)
+				if position < 0 {
+					return "which the table " + map[bool]string{true: table.Value, false: parent}[own] + " does not have"
+				}
+				child := columns[stmttest.ColumnOf(columns, k.Columns[i])]
+				if integer := []string{"INT", "INTEGER"}; !strings.EqualFold(child.Type, of[position].Type) &&
+					!(slices.Contains(integer, strings.ToUpper(child.Type)) && slices.Contains(integer, strings.ToUpper(of[position].Type))) {
+					return "give the two the same type"
+				}
+				names = append(names, n.Fold())
+			}
+			slices.Sort(names)
+			if !slices.ContainsFunc(uniques, func(set []string) bool { return slices.Equal(names, slices.Sorted(slices.Values(set))) }) {
+				return "that are not unique together"
+			}
+			for _, n := range k.ParentColumns {
+				if own && slices.ContainsFunc(keys, func(other stmt.ForeignKey) bool {
+					return other.OnDelete == stmt.SetNull && slices.ContainsFunc(other.Columns, func(c stmt.Name) bool { return c.Fold() == n.Fold() })
+				}) || slices.ContainsFunc(o.tableKeys(t), func(other stmttest.TableKey) bool {
+					return strings.EqualFold(other.Child, k.Parent.Value) && other.OnDelete == stmt.SetNull && slices.Contains(other.Columns, stmttest.ColumnOf(of, n))
+				}) {
+					return "sets to NULL"
+				}
+			}
+		}
+		return ""
+	}
+	switch s := s.(type) {
+	case *stmt.CreateTable:
+		if table, _ := o.columns(t, s.Table.Value); table != "" {
+			return ""
+		}
+		var columns []stmttest.TableColumn
+		for _, c := range s.Columns {
+			columns = append(columns, stmttest.TableColumn{Name: c.Name.Value, Type: c.Type.String()})
+		}
+		folded := func(names []stmt.Name) (set []string) {
+			for _, n := range names {
+				set = append(set, n.Fold())
+			}
+			return set
+		}
+		var key []string
+		for _, position := range s.Key() {
+			key = append(key, s.Columns[position].Name.Fold())
+		}
+		sets := [][]string{key}
+		for _, u := range s.Unique {
+			sets = append(sets, folded(u.Columns))
+		}
+		return declared(s.Table, columns, sets, s.ForeignKeys)
+	case *stmt.AddColumn:
+		table, columns := o.columns(t, s.Table.Value)
+		if table == "" || stmttest.ColumnOf(columns, s.Column.Name) >= 0 {
+			return ""
+		}
+		columns = append(columns, stmttest.TableColumn{Name: s.Column.Name.Value, Type: s.Column.Type.String()})
+		return declared(s.Table, columns, nil, s.ForeignKeys)
+	case *stmt.DropTable:
+		for _, k := range o.tableKeys(t) {
+			if strings.EqualFold(k.Parent, s.Table.Value) && !strings.EqualFold(k.Child, k.Parent) {
+				return "DROP TABLE of a table that a FOREIGN KEY references"
+			}
+		}
+	case *stmt.DropIndex:
+		on := o.runAsWritten(t, "select tbl_name from sqlite_schema where type = 'index' and name = ? collate nocase", s.Index.Value).rows
+		if len(on) == 0 {
+			return ""
+		}
+		parent, columns := o.columns(t, unquoted(t, on[0]))
+		sets := o.uniqueSets(t, parent, columns)
+		for _, k := range o.tableKeys(t) {
+			holds := func(set stmttest.UniqueSet) bool {
+				return slices.Equal(slices.Sorted(slices.Values(set.Columns)), slices.Sorted(slices.Values(k.ParentColumns)))
+			}
+			if strings.EqualFold(k.Parent, parent) && slices.ContainsFunc(sets, func(set stmttest.UniqueSet) bool { return strings.EqualFold(set.Index, s.Index.Value) && holds(set) }) &&
+				!slices.ContainsFunc(sets, func(set stmttest.UniqueSet) bool { return !strings.EqualFold(set.Index, s.Index.Value) && holds(set) }) {
+				return "DROP INDEX of the unique index of the columns that a FOREIGN KEY"
+			}
+		}
+	}
+	return ""
+}
+
+// rowCount is the number of rows of all tables in SQLite's database.
+func (o *oracle) rowCount(t testing.TB) (n int64) {
+	t.Helper()
+	for _, name := range o.runAsWritten(t, "select name from sqlite_schema where type = 'table'").rows {
+		count, err := strconv.ParseInt(o.runAsWritten(t, "select count(*) from "+stmttest.Quote(unquoted(t, name))).rows[0], 10, 64)
+		is.NotError(t, err)
+		n += count
+	}
+	return n
+}
+
+// keyedRun is what a statement of the profile of foreign keys does in SQLite.
+type keyedRun struct {
+	want answer
+	// rule is what refuses the statement, as [oracle.keyRule] says, and then it does not run.
+	rule string
+	// kind names what a write does with the foreign keys, and how it ends, or is "".
+	kind string
+	// acts reports whether the statement is a delete from a table that a key with an action references, and
+	// cascaded and nulled are the rows that the actions deleted, and set to NULL.
+	acts             bool
+	cascaded, nulled int64
+	// missed is set where SQLite's count misses a broken key, and recounted where it counts the rows of a table
+	// that it drops; see [oracle.runKeyed].
+	missed, recounted bool
+}
+
+// keyed runs the statement s, or nil, of the text src on SQLite, unless s4ql refuses it by its rules. SQLite's
+// count of changes is then what s4ql gives.
+func (o *oracle) keyed(t testing.TB, s stmt.Statement, src string, args []any, readOnly bool) keyedRun {
+	t.Helper()
+	k := keyedRun{}
+	switch s.(type) {
+	case *stmt.DropTable, *stmt.DropIndex:
+		// A read-only transaction refuses them for that before it looks for the keys.
+		if readOnly {
+			break
+		}
+		k.rule = o.keyRule(t, s)
+	default:
+		k.rule = o.keyRule(t, s)
+	}
+	if k.rule != "" {
+		return k
+	}
+	var table stmt.Name
+	switch s := s.(type) {
+	case *stmt.Insert:
+		table = s.Table
+	case *stmt.Update:
+		table = s.Table
+	case *stmt.Delete:
+		table = s.Table
+	default:
+		before, _ := o.changes(t)
+		k.want = o.run(t, src, args...)
+		if _, ok := s.(*stmt.DropTable); ok {
+			// SQLite deletes the rows of a table that a foreign key references before it drops it, and counts them.
+			after, _ := o.changes(t)
+			if k.recounted = after != before; k.recounted && readOnly {
+				is.Equal(t, "", o.run(t, "pragma query_only = 0").err)
+				defer func() { is.Equal(t, "", o.run(t, "pragma query_only = 1").err) }()
+			}
+			o.setChanges(t, before)
+		}
+		return k
+	}
+	name, columns := o.columns(t, table.Value)
+	if name == "" || readOnly || o.prepare(t, src) != nil {
+		k.want = o.run(t, src, args...)
+		return k
+	}
+	keys := o.tableKeys(t)
+	k.kind = stmttest.ForeignKeyWrite(s, name, columns, keys)
+	rows, total := o.rowCount(t), o.totalChanges(t)
+	k.want, k.missed = o.runKeyed(t, src, args...)
+	changes, _ := o.changes(t)
+	if _, ok := s.(*stmt.Delete); ok {
+		k.acts = slices.ContainsFunc(keys, func(key stmttest.TableKey) bool {
+			return strings.EqualFold(key.Parent, name) && key.OnDelete != stmt.NoAction
+		})
+		if k.want.err == "" {
+			k.cascaded = rows - o.rowCount(t) - changes
+			k.nulled = o.totalChanges(t) - total - changes - k.cascaded
+		}
+	}
+	if k.kind == "" {
+		return k
+	}
+	switch {
+	case strings.Contains(k.want.err, ": "):
+		k.kind += " that fails: " + uniqueKind(k.want.err)
+	case k.want.err != "":
+		k.kind += " that fails: " + k.want.err
+	case changes == 0:
+		k.kind += " that changes no row"
+	case k.cascaded > 0 && k.nulled > 0:
+		k.kind += " whose actions delete rows and set others to NULL"
+	case k.cascaded > 0:
+		k.kind += " whose actions delete rows"
+	case k.nulled > 0:
+		k.kind += " whose actions set rows to NULL"
+	default:
+		k.kind += " that changes rows"
+	}
+	return k
+}
+
+// totalChanges is SQLite's count of the rows that every statement changed, those of actions among them.
+func (o *oracle) totalChanges(t testing.TB) int64 {
+	t.Helper()
+	n, err := strconv.ParseInt(o.runAsWritten(t, "select total_changes()").rows[0], 10, 64)
+	is.NotError(t, err)
+	return n
+}
+
+// checkKeyed runs the call c of the profile of foreign keys, which is no select, on both instances of the pair
+// and in SQLite, and compares what each gives: the rows of a RETURNING, the error with its offset, the count of
+// changes, and the rows that the event says the actions of a delete changed. A statement on the schema that the
+// foreign keys of the moment refuse must be refused as [oracle.keyRule] says, and no other.
+func (p *pair) checkKeyed(c stmttest.Call) string {
+	t := p.t
+	t.Helper()
+	s, _ := stmt.Check(c.Src)
+	args := oracleArgs(c.Args)
+	fail := func(format string, a ...any) string {
+		return fmt.Sprintf("%q with the arguments %v: %v", c.Src, args, fmt.Sprintf(format, a...))
+	}
+	instances := []*instance{p.i, p.other}
+	if p.walking {
+		// The other instance runs the whole text, after the instance has run its statements.
+		instances = instances[:1]
+	}
+	var k keyedRun
+	for n, i := range instances {
+		if i.events != nil {
+			i.events.keep(true)
+		}
+		var got answer
+		if c.Query {
+			got = i.queryValues(c.Src, values(c.Args))
+		} else {
+			got = i.execValues(c.Src, values(c.Args))
+		}
+		var event map[string]string
+		if i.events != nil {
+			event = i.events.keep(false)
+		}
+		count := func(string) {}
+		if n == 0 {
+			count = func(kind string) { p.count("foreign keys: " + kind) }
+			p.last = got
+			p.y.add(c.Src, got)
+			if c.Refusal == "" {
+				k = p.o.keyed(t, s, c.Src, args, p.readOnly)
+			}
+		}
+		if failure := judgeAdvice(c, got, count); failure != "" {
+			return fail("%v", failure)
+		}
+		if c.Refusal != "" {
+			if m := syntaxOfNotSupported(t, p.empty, c.Src); m != "" {
+				return fail("the engine does not support it, and SQLite gives %v", m)
+			}
+			continue
+		}
+		if k.rule != "" {
+			if got.err != "not supported" || !strings.Contains(got.message, k.rule) {
+				return fail("the engine gives %v (%q), and s4ql refuses it with %q", got, got.message, k.rule)
+			}
+			count("refused: " + k.rule)
+			continue
+		}
+		want := k.want
+		if !c.Query {
+			want.columns, want.rows = "", nil
+		}
+		if got.String() != want.String() || got.offset != want.offset {
+			return fail("the engine gives\n%v (%q at %v)\nand SQLite\n%v (at %v)", got, got.message, got.offset, want, want.offset)
+		}
+		if changes, _ := p.o.changes(t); i.changes != changes {
+			return fail("the engine counts %v changes, and SQLite %v", i.changes, changes)
+		}
+		if k.kind != "" {
+			count(k.kind)
+		}
+		if c.Follows != "" && got.err == "" {
+			count("advice followed: " + c.Follows)
+		}
+		if event != nil && got.err == "" {
+			deleted, acts := event["statement.delete.cascaded"]
+			nulled, _ := strconv.ParseInt(event["statement.delete.nulled"], 10, 64)
+			// A row that one action deletes and another sets to NULL is set to NULL only if that action comes first,
+			// in the order of the actions, which SQLite does not promise.
+			if off := nulled - k.nulled; acts != k.acts || acts && (deleted != fmt.Sprint(k.cascaded) || max(off, -off) > k.cascaded) {
+				return fail("the event says that the actions deleted %q rows and set %q to NULL, and SQLite %v and %v", deleted, event["statement.delete.nulled"], k.cascaded, k.nulled)
+			}
+		}
+	}
+	switch {
+	case c.Refusal != "" || k.rule != "":
+		p.y.excused("a statement that s4ql refuses for a foreign key, checked against its rule")
+		return ""
+	case k.missed:
+		p.y.excused(miscounted)
+	case k.recounted:
+		p.y.excused("foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows")
+	}
+	p.y.compared()
+	p.prev, _ = p.o.changes(t)
+	return ""
 }
