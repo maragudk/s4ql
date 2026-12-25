@@ -39,7 +39,7 @@ func schemaPragma(name, schema, argument string) string {
 		}
 		what += ", which leaves out the tables of SQLite itself"
 	case "table_info", "table_xinfo":
-		what = "the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND " + is("name") + ", and for whether it has a column c, SELECT c FROM t WHERE 1 = 0, which fails without one"
+		what = "the columns of a table t are those of the result of SELECT * FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND " + is("name")
 	case "index_list":
 		what = "write SELECT name FROM sqlite_master WHERE type = 'index' AND " + is("tbl_name") + indexesLeftOut
 	case "index_info", "index_xinfo":
@@ -148,7 +148,11 @@ func (r *recognizer) schemaFunction(from *ast.From, i int) {
 				if hasWord(item.Join, "left") {
 					join = "left join"
 				}
-				r.reject(fmt.Sprintf("%v; %v sqlite_master %v ON %[3]v.type = 'index' AND lower(%[3]v.tbl_name) = lower(%v.%v) in its place, with the table before each other column%v", name, join, alias, x.Table.Text, x.Column.Text, indexesLeftOut))
+				own := ""
+				if item.Constraint != nil {
+					own = ", with AND and the condition that it has now"
+				}
+				r.reject(fmt.Sprintf("%v; %v sqlite_master %v ON %[3]v.type = 'index' AND lower(%[3]v.tbl_name) = lower(%v.%v) in its place%v%v; write the name of the table before each column of the statement", name, join, alias, x.Table.Text, x.Column.Text, own, indexesLeftOut))
 			}
 		}
 	}
@@ -334,6 +338,10 @@ func (r *recognizer) checkSchemaColumns(core *ast.SimpleSelect, exists bool) {
 					all = append(all, r.starOf(item))
 				}
 				columns = strings.Join(all, ", ")
+				if slices.Contains(all, "") {
+					all = slices.DeleteFunc(all, func(s string) bool { return s == "" })
+					columns = strings.Join(all, ", ") + ", and the columns that have no name of a table before them,"
+				}
 			}
 			message := "* of sqlite_master; write " + columns + " in its place, since its columns sql and rootpage are not kept"
 			if core.OrderBy != nil || core.GroupBy != nil || r.arm {
@@ -385,7 +393,8 @@ func (r *recognizer) schemaColumns(core *ast.SimpleSelect, in schemaNames, refus
 	})
 }
 
-// starOf the item of a FROM is what a * gives of it, as a statement writes it beside others.
+// starOf the item of a FROM is what a * gives of it, as a statement writes it beside others, or "" where the item has
+// no name.
 func (r *recognizer) starOf(item *ast.FromItem) string {
 	source, ok := item.Source.(*ast.TableSource)
 	switch {
@@ -398,7 +407,7 @@ func (r *recognizer) starOf(item *ast.FromItem) string {
 	case ok:
 		return source.Name.Name.Text + ".*"
 	}
-	return "the columns of the subquery"
+	return ""
 }
 
 // columnsOf the [schemaTable] of the name table, which a statement writes in place of a *.

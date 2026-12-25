@@ -429,12 +429,12 @@ func (d schemaDraw) refused() Call {
 		return refuse(d.pick("pragma table_list", "select name from pragma_table_list"), "the tables", "; write "+tables+", which leaves out the tables of SQLite itself", tables)
 	case 9:
 		write := "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(" + text(t) + ")"
-		return refuse(d.pick("pragma table_info("+t.name+")", "pragma table_xinfo("+text(t)+")", "select name from pragma_table_info("+text(t)+")"), "whether a table exists", "; the columns of a table cannot be read; for whether the table exists, write "+write, write)
+		return refuse(d.pick("pragma table_info("+t.name+")", "pragma table_xinfo("+text(t)+")", "select name from pragma_table_info("+text(t)+")"), "whether a table exists", "; the columns of a table t are those of the result of SELECT * FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write "+write, write)
 	case 10:
 		if d.r.IntN(3) == 0 {
 			from := "select t.name, i.name from sqlite_master t "
 			join := "join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(t.name)"
-			return refuse(from+"join pragma_index_list(t.name) i where t.type = 'table'", "the indexes of each table", "; "+join+" in its place, with the table before each other column"+noKey, from+join+" where t.type = 'table'")
+			return refuse(from+"join pragma_index_list(t.name) i where t.type = 'table'", "the indexes of each table", "; "+join+" in its place"+noKey, from+join+" where t.type = 'table'")
 		}
 		write := "SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(" + text(t) + ")"
 		return refuse(d.pick("pragma index_list("+t.name+")", "select name from pragma_index_list("+text(t)+")"), "the indexes of a table", "; write "+write, write)
