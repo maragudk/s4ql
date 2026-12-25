@@ -16,7 +16,7 @@ import (
 
 // A common table expression or a subquery in FROM as an item of a join. The level of the join has a [bodyRead] for each
 // item, and the levels of its bodies in it, and is checked as [buildBodies] says. Then each body runs in one of three ways,
-// which the text alone decides:
+// which the text and the columns of the tables decide:
 //
 //   - A plain body is merged into the join, as [Body.mergesInto] says: the join reads its table under the name
 //     of the body, and finds the rows by the keys and the indexes of the table, as the join does that one would write by hand.

@@ -204,11 +204,12 @@ func (q *Query) resolvedLevel(ctx context.Context, r reader, l *level, b nameBug
 // correlated reports whether a subquery of the level, whose table is found, names a column of that table, or of
 // one of the items of a join.
 func (l *level) correlated(ctx context.Context, r reader) (bool, error) {
-	s := newSubqueries(l.query.Subqueries)
-	if s == nil {
+	s, from := newSubqueries(l.query.Subqueries), l.query.scan()
+	if s == nil || from == nil {
+		// A select without FROM has no column.
 		return false, nil
 	}
-	s.called(l.query.scan())
+	s.called(from)
 	s.outer = scopedTable(s.outerName, l.table)
 	for _, in := range s.list {
 		if err := in.find(ctx, r); err != nil {

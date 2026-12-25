@@ -146,7 +146,7 @@ Mutation testing in CI.
 
 ### What I did
 
-Six rounds. The first read the branch up to 485361f4, and each later one the diff since the one before it: fedc52b2, fea0d0fe, 04e9616d, 1e78faf9, and e368a62b. The last commit, 10b1cddf, changes one `break` that codex had read in the tree, the wording of a message, and the generator.
+Six rounds on the branch alone. The first read the branch up to 485361f4, and each later one the diff since the one before it: fedc52b2, fea0d0fe, 04e9616d, 1e78faf9, and e368a62b. The last commit, 10b1cddf, changes one `break` that codex had read in the tree, the wording of a message, and the generator.
 
 ### Why
 
@@ -183,3 +183,49 @@ A refusal that names a rewrite is as easy to get wrong as an answer. Whether the
 ### Future work
 
 `with x as (select distinct k from g) select count(*) from x join x on 1 = 1` gets advice whose `x.one` is ambiguous, since both items have one name. That is the limit that `/docs/todo/joins.md` records for a table joined with itself.
+
+## Step 5: Merging `main`, with correlated subqueries
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "From now on: locally run only the tests your change touches (single tests, your own profile shard, your planted bugs at default size), one process at a time. For everything whole (the -short suites, the full-size differential and simulation, race shards, asan, nightly sizes) use CI instead of this machine: you may now push your branch and open a DRAFT pull request (gh pr create --draft; title starting with "Draft:"), read its 42 checks with gh pr checks, and fix what fails; name the pull request in your report. Do not merge it. Stop any long local run you have going that CI would cover."
+**Interpretation:** Stop the long runs, push the branch, and let CI do the whole suites. GitHub runs no checks on a pull request with conflicts, so `main` had to be merged into the branch first.
+**Inferred intent:** Ten builders share twelve cores, and CI has room.
+
+### What I did
+
+Pull request #405 and #404 had come to `main` since the branch began, the second with correlated subqueries, and twelve files conflicted. `Query.streamed` in `/internal/engine/names.go` now also looks at the levels of a join and of its bodies: where a correlated subquery names a column of an item, or a body has one of its own, no body of that kind is merged. The counts in `testdata/reached` are the sum of both sides, since each profile counts for itself. The draft is pull request #412.
+
+A seventh review read the merge and the commits since the sixth round.
+
+### Why
+
+A merge gives the table of a body the name of the body and shows all its columns. A name in a subquery would be missing then, or mean another column.
+
+### What worked
+
+Of the six statements that a test of `main` had refused as bodies beside another table, five ran with SQLite's rows at once, and the sixth has a subquery in `order by`. A search of 30,000 joins of bodies with correlated subqueries found two differences, both of the recorded kind where SQLite computes a condition early and fails.
+
+### What didn't work
+
+The merge made valid statements panic that ran on `main`: `with x as (select exists (select 1 from c) as e) select e from x`, and `select exists (select 1 from c) union all select 0`, with `runtime error: invalid memory address or nil pointer dereference`. A `select` without `from` has no scan, and I had taken out the guard that kept such a level away. Neither my search nor a test had a body without `from` that has a subquery; both reviewers found it by reading. The search draws them now, and `TestEngine_joinedBody` has four.
+
+At 1,000 seeds, seeds found three planted bugs by a symptom that their list lacked: `joinedTwice` by another order of the body, `joinedAcross` by another index or access of the join, and `joinedNullsMatch` by an internal error, since it put an integer in a text column.
+
+### What I learned
+
+A guard whose reason is not written down looks superfluous when the condition around it changes.
+
+### What was tricky
+
+The advice of an `on` that names a later table counted conditions as lookups that find no row of a body: a comparison with a correlated subquery, and `is null`. It also ran before the levels were kept for the name of the constant column.
+
+### What warrants review
+
+`level.correlated` and `Query.resolvedLevel` in `/internal/engine/names.go`, and `nestedLoop.pins` in `/internal/engine/join.go`.
+
+### Future work
+
+No generated check draws a correlated subquery in a join of bodies. The bodies that such a subquery does not name could be merged.

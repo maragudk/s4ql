@@ -425,14 +425,19 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 		indexes = slices.DeleteFunc(slices.Compact(indexes), func(ix string) bool { return ix == "" })
 		rewrites = append(rewrites, rewrite{advice, indexes, max(rank, min(len(indexes), 1))})
 	}
-	find := func(name, in string) string {
-		return fmt.Sprintf("find the rows of %s by an equality%s of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", name, in)
+	find := func(l *nestedLoop, in string) string {
+		column, constant := "the first column of a key or index", ""
+		if l.inner.streams {
+			// Every column of a body finds its rows.
+			column, constant = "one of its columns", ", and where none holds for every pair, by "+j.constant(l.name(together))
+		}
+		return fmt.Sprintf("find the rows of %s by an equality%s of %s with a column of an earlier table or a constant, which can give other rows%s", l.name(together), in, column, constant)
 	}
 	rest := func(found string) string {
 		if foundLast || named {
 			return found
 		}
-		return ", and " + find(laterName, " in its ON")
+		return ", and " + find(later, " in its ON")
 	}
 	// An equality that is repeated stays where it is as well, since it can be all that another ON has.
 	repeat := func(name string) string {
@@ -455,7 +460,7 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 		if l.leftJoin {
 			in = " in its ON"
 		}
-		return find(name, in), nil
+		return find(l, in), nil
 	}
 	best := slices.MinFunc(rewrites, func(a, b rewrite) int { return a.rank - b.rank })
 	if len(best.indexes) == 0 {
@@ -488,7 +493,7 @@ func (j *nestedLoop) unstarred(together *s4qlpb.CreateTable) string {
 // pins gives the column of the inner table that the condition compares by an equality with a constant or a
 // column that others accepts. It asks before the types are checked, which [nestedLoop.lookupBy] needs.
 func (j *nestedLoop) pins(fc Condition, of map[string]int, c condition, others func(position int) bool) (int, bool) {
-	if c.op != stmt.OpEqual && c.op != stmt.OpIsNull || c.fixed || fc.List != nil || fc.Expression.Present() {
+	if c.op != stmt.OpEqual && c.op != stmt.OpIsNull || c.fixed || c.correlated() || fc.List != nil || fc.Expression.Present() {
 		return 0, false
 	}
 	columns := j.inner.table.GetColumns()
@@ -509,7 +514,8 @@ func (j *nestedLoop) pins(fc Condition, of map[string]int, c condition, others f
 		return 0, false
 	}
 	position := c.position - j.width()
-	return position, c.op == stmt.OpEqual || columns[position].GetNullable()
+	// A test for NULL finds no row of a body.
+	return position, c.op == stmt.OpEqual || columns[position].GetNullable() && !j.inner.streams
 }
 
 // name of the inner table as the statement can write it.
@@ -705,19 +711,25 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 		return refuse("an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once")
 	}
 	if j.inner.streams {
-		// GROUP BY and ORDER BY can take the name for another column than before where the statement has it.
-		one := "one"
-		for i := 1; slices.ContainsFunc(j.written, func(l *level) bool { return l.names(one) }); i++ {
-			one = fmt.Sprint("one", i)
-		}
-		named := ""
-		if slices.ContainsFunc(j.written, (*level).starsBody) {
-			named = ", with every column under its name, such as x.k AS k, in place of a * that would show it"
-		}
 		item, _, _ := strings.Cut(together.GetColumns()[width].GetName(), "\x00")
-		return refuse(fmt.Sprintf("a CTE or a subquery in FROM of more than one row needs an equality%[1]s of one of its columns with a column of %[2]s table or a constant, and where none holds for every pair, a result column %[3]s of the value 1, and %[4]s.%[3]s = 1 in the ON%[5]s", in, outerName, one, identifier(item), named))
+		return refuse(fmt.Sprintf("a CTE or a subquery in FROM of more than one row needs an equality%[1]s of one of its columns with a column of %[2]s table or a constant, and where none holds for every pair, %[3]s", in, outerName, j.constant(identifier(item))))
 	}
 	return refuse(fmt.Sprintf("pin the first column of a key or index by equality%s with a column of %s table or a constant", in, outerName))
+}
+
+// constant says how every row of the body that the statement calls item is found, by a column that has the same value in
+// each.
+func (j *nestedLoop) constant(item string) string {
+	// GROUP BY and ORDER BY can take the name for another column than before where the statement has it.
+	one := "one"
+	for i := 1; slices.ContainsFunc(j.written, func(l *level) bool { return l.names(one) }); i++ {
+		one = fmt.Sprint("one", i)
+	}
+	named := ""
+	if slices.ContainsFunc(j.written, (*level).starsBody) {
+		named = ", with every column under its name, such as x.k AS k, in place of a * that would show it"
+	}
+	return fmt.Sprintf("a result column %[1]s of the value 1, and %[2]s.%[1]s = 1 in the ON%[3]s", one, item, named)
 }
 
 // finds reports whether the conditions of a side of an OR would give a join of their own its lookup.

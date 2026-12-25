@@ -459,6 +459,8 @@ func (b build) buildLevels(ctx context.Context, root *level) (source, error) {
 	if err := b.tables(ctx, root); err != nil {
 		return nil, err
 	}
+	// Advice on how to write the statement needs its names and each *, which the merge below replaces by the columns of the tables.
+	b.written = levels
 	for _, l := range levels {
 		if err := l.orderCompound(); err != nil {
 			return nil, err
@@ -514,8 +516,6 @@ func (b build) buildLevels(ctx context.Context, root *level) (source, error) {
 		}
 	}
 	bodies := root.bodies()
-	// Advice on how to write the statement needs its names and each *, which the merge below replaces by the columns of the tables.
-	b.written = levels
 	for _, l := range levels {
 		l.inside = len(slices.DeleteFunc(l.bodies(), func(how string) bool { return how == "merged" }))
 	}
@@ -1019,7 +1019,7 @@ func (q *Query) order() *Order {
 //
 //   - none for one row, of an aggregate without GROUP BY or a select without FROM,
 //   - each grouping term,
-//   - the primary key of each table of l, with each row_number() where two rows that l reads can be equal, and
+//   - the primary key of each table of l, with the first row_number() where two rows that l reads can be equal, and
 //   - every column of a DISTINCT that does not show the primary key.
 func (l *level) describe() {
 	around := l.around.reading(l.item)

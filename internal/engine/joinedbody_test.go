@@ -144,6 +144,11 @@ func TestEngine_joinedBody(t *testing.T) {
 			"select p.k, x.n from p join (select p, count(*) as n from c group by p) as x on x.p = p.k where x.n > (select count(*) from c as d where d.p = p.k and d.k > 1)",
 			"select p.a, count(*) from p join (select k, p from c) as x on x.p = p.k where exists (select 1 from c as d where d.p = x.p) group by p.a",
 			"with x as (select k, (select max(v) from c) as m from p) select x.m, c.k from c join x on c.p = x.k where x.m > 'a' order by x.m, c.k",
+			// A select without FROM has subqueries too, and no column that one could name.
+			"select p.k, x.m from p join (select (select max(k) from c) as m) as x on x.m = p.k",
+			"with x as (select (select max(k) from c) as m) select a.m, b.m from x as a left join x as b on b.m = a.m",
+			"with x as (select exists (select 1 from c) as e) select e from x",
+			"select exists (select 1 from c) union all select 0",
 		)
 	})
 
@@ -533,6 +538,16 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			rewrite: "select g.k, b from (select k, n as b from l) join g on b = g.k", apply: whole},
 		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from x right join g on g.k = x.g", what: "RIGHT join; swap the tables and write LEFT JOIN", at: "right",
 			rewrite: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g left join x on g.k = x.g", apply: whole},
+		// A correlated subquery finds no row of the body, and the place of its row is a later table.
+		{src: "select g.k, x.c from g join (select g, count(*) as c from l group by g) as x on x.g = (select max(o.k) from g as o where o.k = y.k) join g as y on y.k = g.k",
+			what: "ON that names y, a table after its join; find the rows of x by an equality of one of its columns with a column of an earlier table or a constant, which can give other rows, and where none holds for every pair, by a result column one of the value 1, and x.one = 1 in the ON", at: "select g, count",
+			rewrite: "select g.k, x.c from g join (select g, count(*) as c from l group by g) as x on x.g = g.k join g as y on y.k = g.k where x.g = (select max(o.k) from g as o where o.k = y.k)", apply: whole},
+		{src: "select g.k, x.s from g join (select distinct s from l) as x on x.s is null and y.k > 0 join g as y on y.k = g.k",
+			what: "ON that names y, a table after its join; find the rows of x by an equality of one of its columns with a column of an earlier table or a constant, which can give other rows, and where none holds for every pair, by a result column one of the value 1, and x.one = 1 in the ON", at: "select distinct s",
+			rewrite: "select g.k, x.s from g join (select distinct s, 1 as one from l) as x on x.one = 1 and x.s is null join g as y on y.k = g.k where y.k > 0", apply: whole},
+		{src: "select g.k as one, x.s from g join (select distinct s from l) as x on x.s is null and y.k > 0 join g as y on y.k = g.k",
+			what: "ON that names y, a table after its join; find the rows of x by an equality of one of its columns with a column of an earlier table or a constant, which can give other rows, and where none holds for every pair, by a result column one1 of the value 1, and x.one1 = 1 in the ON", at: "select distinct s",
+			rewrite: "select g.k as one, x.s from g join (select distinct s, 1 as one1 from l) as x on x.one1 = 1 and x.s is null join g as y on y.k = g.k where y.k > 0", apply: whole},
 		// A merged body has the names of its table then, and no star.
 		{src: "select distinct x.* from (select k from g) as y left join (select distinct s from l) as x on x.s is null and y.k = 1", what: "left join without a lookup on x" + starred, at: "select distinct s",
 			rewrite: "select distinct x.s from (select k from g) as y left join (select distinct s, 1 as one from l) as x on x.one = 1 and x.s is null and y.k = 1", apply: whole},

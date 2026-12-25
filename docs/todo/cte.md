@@ -98,8 +98,9 @@ In two forms it is the other way round: SQLite gives an error where s4ql finds n
 
 - **A body that is a join is never merged.** It is computed whole, so no condition around it finds its rows by a key. Until then the join is written without the body.
 - **A correlated subquery in a join costs the lookup in the table of a plain body,** also where it names only columns of another table of the join. The bodies that it does not name could be merged.
+- **`write JOIN` can need an index next.** On the right of a `left join`, a body that computes a value or has a subquery is held and needs no index. As the right table of an inner join it is merged. So for `left join (select k, v, k + 1 as n from c) as x on x.k > a.k join p as y on x.v = a.s`, the message says to write `join`, and the next one to create an index on `c(v)`. The rows stay the same.
 - **A condition around a held body does not go into it.** `with x as (select g, count(*) as c from l group by g) select ... from g join x on x.g = g.k where g.k = ?` counts every group. The condition belongs in the body too.
-- No generated check draws a correlated subquery in a join of a body. A search beside the tests ran 20,000 joins of bodies with correlated subqueries drawn into them, of which 5,691 gave rows and 4,030 were refused, and found no difference from SQLite; `TestEngine_joinedBody` has twelve.
+- No generated check draws a correlated subquery in a join of a body. A search beside the tests ran 30,000 joins of bodies with correlated subqueries drawn into them, of which 8,658 gave rows and 5,959 were refused. It found two differences from SQLite, both of the kind above where SQLite computes a condition early. `TestEngine_joinedBody` has sixteen.
 - What the model of the checks does not hold is compared with SQLite's rows alone: `distinct` and window functions around such a join, `in` of a subquery inside a body that is not merged, and a join of bodies inside a body.
 - Bodies in subqueries, comma joins, `right join`, `full join`, and `using` stay refused, as for tables.
 - Mutation testing of the new code, in the workflow in CI.
