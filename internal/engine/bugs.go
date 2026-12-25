@@ -676,6 +676,7 @@ type bugs struct {
 	bodyBugs
 	compoundBugs
 	setBugs
+	lateralBugs
 	returningBugs
 	valueBugs
 	uniqueBugs
@@ -981,6 +982,161 @@ type setBugs struct {
 	inErrorLost bool
 	// inHavingEarly tests a condition of HAVING with IN of a subquery on each row, and not on each group.
 	inHavingEarly bool
+}
+
+// lateralBugs are the planted bugs of correlated subqueries.
+type lateralBugs struct {
+	// lateralOnce runs the subquery with the values of the first row for every row.
+	lateralOnce bool
+	// lateralPrevious runs the subquery with the values of the row before.
+	lateralPrevious bool
+	// lateralNullMatches makes a column of the subquery that is NULL equal to a NULL of the statement.
+	lateralNullMatches bool
+	// lateralNullExists makes NOT EXISTS not true where a column of the statement that the subquery names is
+	// NULL, as NOT IN is.
+	lateralNullExists bool
+	// lateralTurned turns the direction of the first term of the ORDER BY of a scalar subquery.
+	lateralTurned bool
+	// lateralOutward takes a name of a condition of the subquery that both have for a column of the statement.
+	lateralOutward bool
+	// lateralCommitted reads the rows of the subquery as they are outside the transaction of the statement.
+	lateralCommitted bool
+	// lateralUncharged keeps the spools of the runs outside the budget of the statement.
+	lateralUncharged bool
+	// lateralKeepsCharge gives nothing back to the budget after a run.
+	lateralKeepsCharge bool
+	// lateralRowKept gives the value of the run before for a run without a row, which gives NULL.
+	lateralRowKept bool
+	// lateralFirstTaken gives the first of several rows, as SQLite does, and not the error of s4ql.
+	lateralFirstTaken bool
+	// lateralEager runs the subquery before the conditions that stand before it.
+	lateralEager bool
+}
+
+// lateralRow gives the row whose values the subquery runs with for one of the planted bugs, or row, and keeps
+// it for the next run.
+func (l *lateral) lateralRow(row []*s4qlpb.Value) []*s4qlpb.Value {
+	b, kept := l.checked.how.bugs, l.kept
+	if !b.lateralOnce && !b.lateralPrevious {
+		return row
+	}
+	if kept == nil || b.lateralPrevious {
+		l.kept = slices.Clone(row)
+	}
+	if kept == nil {
+		return row
+	}
+	return kept
+}
+
+// nullArgument reports whether a column of the statement that the subquery names is NULL in the row.
+func (l *lateral) nullArgument(row []*s4qlpb.Value) bool {
+	return l.uses(func(position int) bool { return position >= 0 && row[position].HasNull() })
+}
+
+// nullMatched is the query with IS NULL in place of = beside each of the arguments args that is NULL, for the
+// planted bug lateralNullMatches.
+func nullMatched(q *Query, args []*s4qlpb.Value) *Query {
+	selected := new(*q.Select)
+	selected.Where = slices.Clone(selected.Where)
+	for i, c := range selected.Where {
+		if c.Operator == stmt.OpEqual && c.Value.Parameter > 0 && args[c.Value.Parameter-1].HasNull() {
+			selected.Where[i].Operator, selected.Where[i].Value = stmt.OpIsNull, stmt.Term{}
+		}
+	}
+	changed := queryOf(selected)
+	changed.Set, changed.Select = q.Set, selected
+	return changed
+}
+
+// outward reports whether the name n, which the table of the subquery has, is one of the statement for the
+// planted bug lateralOutward: one without a table that only the WHERE of the subquery has, and that is not of the
+// key, which [subqueries.correlate] can select.
+func (b bugs) outward(in *inner, n stmt.Name, outer map[string]int) bool {
+	if _, found := outer[n.Fold()]; !b.lateralOutward || !found || n.Qualifier != "" {
+		return false
+	}
+	only := !slices.ContainsFunc(primaryKey(in.s.table), func(i int) bool { return fold(displayName(in.s.table.GetColumns()[i].GetName())) == n.Fold() })
+	namesOf(in.query, func(o stmt.Name, at clause) { only = only && (o.Fold() != n.Fold() || at == inConditions) })
+	return only
+}
+
+// eagerly gives the conditions with those that have a correlated subquery first, for the planted bug lateralEager.
+func (b bugs) eagerly(conditions []condition) []condition {
+	if !b.lateralEager {
+		return conditions
+	}
+	var first, rest []condition
+	for _, c := range conditions {
+		if c.correlated() {
+			first = append(first, c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+	return append(first, rest...)
+}
+
+// committedReader gives the schema of a write transaction, and the rows as they are outside it, for the planted
+// bug lateralCommitted.
+type committedReader struct {
+	reader
+	db database
+}
+
+// outside calls f with a read transaction beside the write transaction.
+func (r committedReader) outside(ctx context.Context, name string, f func(readTx) error) error {
+	c, err := r.db.reader(ctx)
+	if err != nil {
+		return err
+	}
+	tx, err := c.read(ctx)
+	if err == nil {
+		var t *s4qlpb.CreateTable
+		if t, err = tx.table(ctx, name); err == nil && t != nil {
+			err = f(tx)
+		}
+		err = errors.Join(err, tx.end(ctx))
+	}
+	return errors.Join(err, c.close(ctx))
+}
+
+func (r committedReader) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var rows [][]*s4qlpb.Value
+		err := r.outside(ctx, name, func(tx readTx) error {
+			if s.Index != "" {
+				// An index that the transaction made serves no row outside it.
+				if ix, err := tx.index(ctx, s.Index); err != nil || ix == nil {
+					return err
+				}
+			}
+			for row, err := range tx.scan(ctx, name, s) {
+				if err != nil {
+					return err
+				}
+				rows = append(rows, slices.Clone(row))
+			}
+			return nil
+		})
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+		for _, row := range rows {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+func (r committedReader) get(ctx context.Context, name string, key []*s4qlpb.Value) (row []*s4qlpb.Value, err error) {
+	err = r.outside(ctx, name, func(tx readTx) error {
+		row, err = tx.get(ctx, name, key)
+		return err
+	})
+	return row, err
 }
 
 // valueBugs are the planted bugs of the expressions of VALUES, which change nothing for an insert of

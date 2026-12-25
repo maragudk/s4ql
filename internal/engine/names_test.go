@@ -420,7 +420,7 @@ func TestNameRefusals(t *testing.T) {
 			{"select 5 as n, sum(k) from a group by 1", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1", "select 5 as n, sum(k) from a having count(*) > 0", ""},
 			{"select 5 as n from a group by n", "value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "n",
 				"select 5 as n, count(*) from a having count(*) > 0", "select 5 as n, count(*) from a group by n"},
-			{"select k from a where g = (select 2 as n from b group by n) order by k", "value in GROUP BY; read the value in a statement of its own, and bind it", "n)",
+			{"select k from a where g = (select 2 as n from b group by n) order by k", "value in GROUP BY; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "n)",
 				"select k from a where g = 2 order by k", ""},
 			{"select a.k, k from a order by a.k, k", fmt.Sprintf(twice, "ORDER"), "k", "select a.k, k from a order by a.k", ""},
 			{"select *, g as n from a order by 2, n, k", fmt.Sprintf(twice, "ORDER"), "n, k", "select *, g as n from a order by 2, k", ""},
@@ -438,7 +438,7 @@ func TestNameRefusals(t *testing.T) {
 			{"select g, count(*) from a group by g order by ((g))", "parentheses in ORDER BY; leave them out", "((g))", "select g, count(*) from a group by g order by g", ""},
 			{"select k from a where exists (select h from b order by h + 1) order by k", "expression in ORDER BY; leave out the term, which decides nothing in EXISTS", "h + 1",
 				"select k from a where exists (select h from b) order by k", ""},
-			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement", "(select", "select k from a order by k", ""},
+			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, or, if the subquery names a column of the statement, select it with an alias, and order by the alias", "(select", "select k from a order by k", ""},
 		} {
 			got := d.i.query(test.src)
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", test.what, strings.LastIndex(test.src, test.at)), got.message, test.src)

@@ -519,7 +519,9 @@ func (d *conditionalDraw) refused() Call {
 		{"a condition without a comparison", "select k, iif(g, 1, 0) from goods", "write <> 0 after an integer", "select k, iif(g <> 0, 1, 0) from goods", false},
 		{"a condition beside the operand of CASE", "select k, case g when g > 1 then 1 else 0 end from goods", "write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END",
 			"select k, case g when case when g > 1 then 1 when g <= 1 then 0 end then 1 else 0 end from goods", false},
-		{"a subquery in a function", "select k, coalesce(g, (select count(*) from goods where k = 0)) from goods", "run it on its own and pass its value as an argument",
+		// The statement after it has the value of the subquery, which is 0. The profile [CorrelatedSubqueries] follows the
+		// advice to the letter.
+		{"a subquery in a function", "select k, coalesce(g, (select count(*) from goods where k = 0)) from goods", "select it alone, with an alias, in a subquery in FROM, and compute with the alias",
 			"select k, coalesce(g, 0) from goods", false},
 		{"several types in ORDER BY", "select k, coalesce(r, 0) as n from goods order by n, k", oneType, "select k, coalesce(r, 0.0) as n from goods order by n, k", true},
 		{"several types in GROUP BY", "select count(*) from goods group by coalesce(r, 0)", oneType, "select count(*) from goods group by coalesce(r, 0.0)", true},

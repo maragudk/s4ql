@@ -1121,6 +1121,8 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	p.prev, _ = p.o.changes(t)
 	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
 	switch {
+	case a.err == "not supported" && p.correlated:
+		return judgeLateralAdvice(c, a, func(kind string) { p.count("correlated: " + kind) })
 	case a.err == "not supported":
 		p.y.excused("a refusal of a select over a body outside its profile")
 	case a.err == want.err && a.err != "":
@@ -1134,6 +1136,9 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 		return fail("the engine gives %v, and SQLite %v", a, want)
 	default:
 		p.count("cte: select over a body outside its profile")
+		if p.correlated && c.Follows != "" {
+			p.count("correlated: advice followed: " + c.Follows)
+		}
 	}
 	return ""
 }
