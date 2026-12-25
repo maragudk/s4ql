@@ -280,6 +280,52 @@ func TestReadSpoolEviction(t *testing.T) {
 	}
 }
 
+func TestSpoolUsage_Repeated(t *testing.T) {
+	t.Run("should give the bytes of each run back to the budget of the statement, and count the run that retained the most", func(t *testing.T) {
+		// A row of an integer takes 17 bytes, in Go and in SQLite.
+		for _, buffer := range []int64{0, math.MaxInt64} {
+			d := newWorld(t).serve(t, "a", core.Options{SpoolLimit: 68})
+			usage := &core.SpoolUsage{}
+			outer, err := d.NewReadSpool(t.Context(), []bool{false}, usage)
+			is.NotError(t, err)
+			is.NotError(t, outer.Put(t.Context(), row(0), nil))
+			part := usage.Repeated()
+			for run, tc := range []struct {
+				rows  int
+				most  int64
+				limit bool
+			}{{2, 2, false}, {0, 2, false}, {1, 2, false}, {3, 3, false}, {2, 3, false}, {4, 3, true}, {3, 3, false}} {
+				var s *core.ReadSpool
+				if buffer > 0 {
+					s, err = d.NewBufferedReadSpool(t.Context(), []bool{false}, part, buffer, compareTerm)
+				} else {
+					s, err = d.NewReadSpool(t.Context(), []bool{false}, part)
+				}
+				is.NotError(t, err)
+				for i := range tc.rows {
+					err = s.Put(t.Context(), row(i), nil)
+					if i == 3 {
+						is.Error(t, core.ErrSpoolLimit, err)
+						continue
+					}
+					is.NotError(t, err)
+				}
+				is.NotError(t, s.Close(t.Context()))
+				part.EndRun()
+				is.Equal(t, 1+tc.most, usage.Rows, fmt.Sprint("run ", run))
+				is.Equal(t, 17*(1+tc.most), usage.Bytes, fmt.Sprint("run ", run))
+			}
+			// The spool of the statement has the rest of the budget again.
+			for i := range 3 {
+				is.NotError(t, outer.Put(t.Context(), row(1+i), nil))
+			}
+			is.Error(t, core.ErrSpoolLimit, outer.Put(t.Context(), row(4), nil))
+			is.NotError(t, outer.Close(t.Context()))
+			is.NotError(t, d.Err())
+		}
+	})
+}
+
 func TestReadSpoolCandidateErrors(t *testing.T) {
 	d := newWorld(t).serve(t, "a", core.Options{})
 	s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)

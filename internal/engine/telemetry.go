@@ -198,9 +198,13 @@ const (
 	// one without ORDER BY, for one of EXISTS, whose ORDER BY is not built, and for one of LIMIT 0,
 	// which reads nothing. A statement whose subqueries have no order has none.
 	attrSubqueriesOrder = "statement.subqueries.order"
+	// attrSubqueriesRuns is how often the correlated subqueries of the statement ran, together: once for each
+	// row that reached one. The attributes above then have the access, the index, and the order of the last
+	// run that read something, and the rows of all. A statement without a correlated subquery has none.
+	attrSubqueriesRuns = "statement.subqueries.runs"
 	// attrInValues is the number of distinct values that the subqueries of IN and NOT IN of the statement
-	// gave, together, without NULL, which it keeps until it ends. A statement that computed none has
-	// neither it nor attrInNull.
+	// gave, together, without NULL, which it keeps until it ends. Those of a correlated subquery are gone
+	// after its run and count for nothing. A statement that computed none has neither it nor attrInNull.
 	attrInValues = "statement.in.values"
 	// attrInNull is whether one of those subqueries gave a NULL: a NOT IN of it is true for no row.
 	attrInNull = "statement.in.null"
@@ -896,18 +900,19 @@ func (j *nestedLoop) attrs() []slog.Attr {
 
 // subqueryAttrs of what the subqueries of the statement read: [attrSubqueriesFound],
 // [attrSubqueriesRowsRead], [attrSubqueriesAccess], and [attrSubqueriesIndex] and
-// [attrSubqueriesOrder] where a subquery has an index or an order, and [attrInValues] and [attrInNull]
-// where one is of IN.
+// [attrSubqueriesOrder] where a subquery has an index or an order, [attrSubqueriesRuns] where one is
+// correlated, and [attrInValues] and [attrInNull] where another one is of IN.
 func (r *report) subqueryAttrs() []slog.Attr {
 	var found int
-	var rows, values int64
+	var rows, values, runs int64
 	var access, index, order []string
-	indexed, ordered, set, null := false, false, false, false
+	indexed, ordered, set, null, correlated := false, false, false, false, false
 	for _, sub := range r.read {
 		if sub.found {
 			found++
 		}
 		rows += sub.rows
+		correlated, runs = correlated || sub.correlated, runs+sub.runs
 		set, null, values = set || sub.set, null || sub.null, values+sub.values
 		access, index, order = append(access, sub.access), append(index, sub.index), append(order, sub.order)
 		indexed, ordered = indexed || sub.index != "", ordered || sub.order != ""
@@ -918,6 +923,9 @@ func (r *report) subqueryAttrs() []slog.Attr {
 	}
 	if ordered {
 		attrs = append(attrs, slog.String(attrSubqueriesOrder, strings.Join(order, ",")))
+	}
+	if correlated {
+		attrs = append(attrs, slog.Int64(attrSubqueriesRuns, runs))
 	}
 	if set {
 		attrs = append(attrs, slog.Int64(attrInValues, values), slog.Bool(attrInNull, null))

@@ -228,17 +228,15 @@ func (r *recognizer) rejectCompound(sel *ast.Select, exists bool) {
 		core, ok := coreAt(sel, i).(*ast.SimpleSelect)
 		union = union && (i == 0 || sel.Compounds[i-1].Op.Kind == token.Union) && ok && core.Limit == nil && r.existsTakes(core)
 	}
-	// The pass does not know the columns of a table, so it cannot tell which SELECT names one of the statement around it.
-	const correlated = ", or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 	switch {
 	case union && r.inResult:
-		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, each a result column of its own, and join them by OR in the application" + correlated)
+		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, each a result column of its own, and join them by OR in the application" + forEachRow)
 	case union:
-		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, joined by OR in parentheses" + correlated)
+		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, joined by OR in parentheses" + forEachRow)
 	case exists:
-		r.reject("compound SELECT in EXISTS; run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated)
+		r.reject("compound SELECT in EXISTS; run it in a statement of its own first, and decide in the application by whether it gives a row" + forEachRow)
 	}
-	r.reject("compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row" + correlated)
+	r.reject("compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row" + forEachRow)
 }
 
 // failedCompound gives the statement sel with the error of [compoundError] and with nothing else of its text but the

@@ -356,6 +356,8 @@ type level struct {
 	types []columnTypes
 	// refused is what is not supported in the GROUP BY of the level, or nil.
 	refused *stmt.NotSupportedError
+	// streams is whether a subquery of the level names a column of what the level reads, as [Query.streamed] says.
+	streams bool
 	// last is whether the rows of the level are those of the statement, and hidden the number of its
 	// last columns that only sort its rows.
 	last   bool
@@ -426,7 +428,7 @@ func (l *level) reached(at stage, t *s4qlpb.CreateTable, list *resultList) bool 
 // check the level up to the stage at.
 func (b build) check(ctx context.Context, l *level, at stage) error {
 	l.stage = at
-	b.level, b.subs = l, newSubqueries(l.query.Subqueries)
+	b.level, b.subs = l, newSubqueries(l.query.Subqueries).plant(b.how.bugs)
 	b.env.Set = b.boundSet
 	_, err := b.node(ctx, l.query.Root)
 	l.stage = stageAll
@@ -466,13 +468,18 @@ func (b build) buildLevels(ctx context.Context, root *level) (source, error) {
 		}
 		l.columns = slices.Clone(l.list.columns)
 		for c := range l.columns {
+			of := func(position int) string {
+				if in, at := l.bodyOf(position); in != nil {
+					return in.declaringArm().columns[at].DeclType
+				}
+				return typeName(l.table.GetColumns()[position].GetType())
+			}
 			l.columns[c].DeclType = ""
 			// The value of a window function has a place after the columns of the table.
-			if at := l.list.items[c].position; at >= 0 && at < len(l.table.GetColumns()) {
-				l.columns[c].DeclType = typeName(l.table.GetColumns()[at].GetType())
-				if in, at := l.bodyOf(at); in != nil {
-					l.columns[c].DeclType = in.declaringArm().columns[at].DeclType
-				}
+			if it := l.list.items[c]; it.position >= 0 && it.position < len(l.table.GetColumns()) {
+				l.columns[c].DeclType = of(it.position)
+			} else if it.scalar {
+				l.columns[c].DeclType = it.subquery.declType(l.table, of)
 			}
 		}
 		if l.compound() {
@@ -731,7 +738,7 @@ func (b build) stream(ctx context.Context, l *level) (source, error) {
 			l.bodyRead.held = b.hold(l.in[0], bodies[0])
 		}
 	}
-	b.level, b.subs = l, newSubqueries(l.query.Subqueries)
+	b.level, b.subs = l, newSubqueries(l.query.Subqueries).plant(b.how.bugs)
 	b.env.Set = b.boundSet
 	src, err := b.node(ctx, l.query.Root)
 	if err != nil || l.hidden == 0 {
@@ -1128,7 +1135,7 @@ func (l *level) typesOf(it resultItem, t *s4qlpb.CreateTable) columnTypes {
 	switch {
 	case it.resultClass != classAny:
 		c = it.resultClass
-	case it.exists != nil:
+	case it.subquery != nil:
 	case it.plain != nil:
 		c = valueClass(it.value)
 	case it.bound != nil:

@@ -97,6 +97,8 @@ type reading struct {
 	// EXISTS, whose select list is any that a select takes, and inResult whether it reads a result
 	// column of a select list, where a condition gives a value, as [recognizer.result] says.
 	exists, inResult bool
+	// existsCondition reports whether the subquery of EXISTS that the recognizer is about to read is a condition.
+	existsCondition bool
 	// inReturning reports whether it reads a result column of a RETURNING.
 	inReturning bool
 	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
@@ -127,9 +129,7 @@ type reading struct {
 	// own is the fold of the name of the table in which SQLite looks a column without a table up first, of
 	// the subquery, the update, the delete, or the ON CONFLICT clause that the recognizer reads, or "".
 	own string
-	// correlated is set in a subquery with a column that has the name of a table around it.
-	correlated bool
-	// inLeft is set in the conditions of the ON of a LEFT JOIN, which keeps rows for which they are false.
+	// inLeft is set in the conditions of the ON of a LEFT JOIN, which decide which rows have a match and drop none.
 	inLeft bool
 }
 
@@ -689,7 +689,7 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	var def Default
 	switch x := d.X.(type) {
 	case *ast.Subquery:
-		r.subquery(x)
+		r.subquery(x, "expression deeper than SQLite's limit")
 		def.NotConstant = true
 	case *ast.Exists:
 		r.existsSubquery(x, "expression deeper than SQLite's limit")
@@ -1300,7 +1300,7 @@ func (r *recognizer) returning(ret *ast.Returning) Returning {
 
 // subqueryInReturning refuses a subquery in a RETURNING, with what to write instead. The two agree where
 // the statement changes one row, or where the subquery does not read the table that it changes.
-const subqueryInReturning = "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ?"
+const subqueryInReturning = "subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row"
 
 // ownColumn is what to write in place of a condition that is an operand in a RETURNING, or "" elsewhere.
 func (r *recognizer) ownColumn() string {
@@ -1642,14 +1642,18 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	r.accept(core)
 	start := r.take(core.Select).Offset
-	if !r.inner.Present() {
-		r.qualified = core.From != nil
+	if r.inner.Present() {
+		// A name of the subquery can have that of its table before it, or that of a table of the statement.
+		qualified, hasQualifier := r.qualified, r.hasQualifier
+		r.hasQualifier = false
+		defer func() { r.qualified, r.hasQualifier = qualified, hasQualifier }()
 	}
+	r.qualified = core.From != nil || r.inner.Present()
 	var columns []Name
 	var results []ResultColumn
 	height := 1
-	exists := r.exists
-	r.exists = false
+	exists, existsCondition := r.exists, r.existsCondition
+	r.exists, r.existsCondition = false, false
 	outer := r.core
 	around := r.inCompound
 	r.core, r.inCompound = core, len(sel.Compounds) > 0
@@ -1658,14 +1662,14 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	if r.inner.Present() {
 		// A subquery of several columns has a refusal of its own.
 		if exists || len(core.Columns) == 1 {
-			r.rejectJoinIn(core)
+			r.rejectJoinIn(core, existsCondition)
 		}
 		// An inner SELECT has its own aggregate scope, but shares the statement's
 		// counts of parameters and aggregate calls.
-		outerWhere, outerSeen, own, correlated := r.inAggWhere, r.whereAggSeen, r.own, r.correlated
-		r.inAggWhere, r.whereAggSeen, r.own, r.correlated = false, false, tableOf(core.From), !r.inDefault && namesOutside(sel, nil)
+		outerWhere, outerSeen, own := r.inAggWhere, r.whereAggSeen, r.own
+		r.inAggWhere, r.whereAggSeen, r.own = false, false, tableOf(core.From)
 		defer func() {
-			r.inAggWhere, r.whereAggSeen, r.own, r.correlated = outerWhere, outerSeen, own, correlated
+			r.inAggWhere, r.whereAggSeen, r.own = outerWhere, outerSeen, own
 			r.scalarAggregate = false
 		}()
 		r.scalarAggregate = !exists && !r.inDefault && len(core.Columns) == 1 && (core.GroupBy != nil || aggregateResult(core.Columns[0].Expr))
@@ -1795,8 +1799,8 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		if !r.inBody {
 			s.Subqueries = r.subqueries
 		}
-		s.Qualified = r.hasQualifier
 	}
+	s.Qualified = r.hasQualifier
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	return s, height
 }
@@ -1979,6 +1983,7 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 		})
 		return []Expression{{Kind: ExprOr, Operands: sides, Span: spanOf(e)}}, height
 	}
+	const groupsInFrom = "write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE "
 	var conditions []Expression
 	height := r.joined(e, token.And, "expression deeper than SQLite's limit", func(e ast.Expr) int {
 		if p, ok := e.(*ast.Paren); ok && isCondition(e) {
@@ -1994,7 +1999,7 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 		if u, ok := e.(*ast.Unary); ok && u.Op.Kind == token.Not {
 			switch {
 			case isExists(withoutParentheses(u.X)):
-				r.reject("NOT operator; select EXISTS (...) in a statement of its own first")
+				r.reject("NOT EXISTS in HAVING; " + groupsInFrom + "NOT EXISTS (...)")
 			case isCondition(u.X) && r.negatesKey(u.X):
 				// The opposite of a key is no key.
 				r.reject(notRefusal(u.X) + "; add the opposite of a key to GROUP BY")
@@ -2002,7 +2007,10 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 			r.reject(notRefusal(u.X))
 		}
 		if _, ok := e.(*ast.Exists); ok {
-			r.reject("HAVING other than a condition")
+			r.reject("EXISTS in HAVING; " + groupsInFrom + "EXISTS (...)")
+		}
+		if b, ok := e.(*ast.Binary); ok && comparisons[b.Op.Kind] != 0 && (isSubquery(b.X) || isSubquery(b.Y)) {
+			r.reject("subquery in HAVING; " + groupsInFrom + "x.v = (SELECT ...)")
 		}
 		c, height, ok := r.conditionValue(e)
 		if !ok {
@@ -2017,10 +2025,32 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 	return conditions, height
 }
 
+// isSubquery reports whether e is a scalar subquery, in parentheses of its own alone.
+func isSubquery(e ast.Expr) bool {
+	_, ok := e.(*ast.Subquery)
+	return ok
+}
+
+// namesOutside reports whether the column n names a table that the select does not read.
+func (s *Select) namesOutside(n Name) bool {
+	tables := []Name{s.Table, s.Alias}
+	if s.Alias != (Name{}) {
+		tables = tables[1:]
+	}
+	for _, j := range s.Joins {
+		if tables = append(tables, j.Table); j.Alias != (Name{}) {
+			tables[len(tables)-1] = j.Alias
+		}
+	}
+	return n.Qualifier != "" && !slices.ContainsFunc(tables, func(t Name) bool { return t.Fold() == asciiLower(n.Qualifier) })
+}
+
 // checkGroupColumns checks references outside calls against GROUP BY and
 // extends the duplicate check for random aggregates across HAVING and ORDER BY.
 func (r *recognizer) checkGroupColumns(s *Select) {
 	var random, extrema []Expression
+	// aliased are the results whose aliases an expression can name: none in the select list itself.
+	var aliased []ResultColumn
 	var walk func(*Expression)
 	walk = func(e *Expression) {
 		if e.Kind == ExprAggregate {
@@ -2039,7 +2069,11 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 			return
 		}
 		if e.Kind == ExprColumn {
-			panic(stop{&NotSupportedError{What: "column outside GROUP BY", Offset: e.Column.Offset}})
+			if r.inSubquery() && s.namesOutside(e.Column) {
+				// It has one value for all groups.
+				return
+			}
+			panic(stop{&NotSupportedError{What: r.besideColumn("column outside GROUP BY", e.Column, aliased), Offset: e.Column.Offset}})
 		}
 		if e.Kind == ExprLike {
 			// SQLite analyzes the pattern before the operand that LIKE tests.
@@ -2062,6 +2096,7 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 		walk(&c.Value.Expression)
 		duplicateRandomAggregate(c.Value.Expression, &random)
 	}
+	aliased = s.Results
 	for i := range s.OrderBy {
 		c := &s.OrderBy[i]
 		if c.Expression.Present() {
@@ -2131,11 +2166,8 @@ func hasAggregate(results []ResultColumn) bool {
 // and gives its number, its span from EXISTS to the closing parenthesis, and its height as SQLite
 // counts it, one more than that of its select. deep names what is deeper than SQLite's limit there.
 func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int) {
-	if r.inBody {
-		r.reject("subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments")
-	}
-	if r.inner.Present() {
-		r.reject("subquery in a subquery")
+	if r.inSubquery() {
+		r.nested(nestedSubquery)
 	}
 	r.accept(e)
 	start := r.take(e.Exists).Offset
@@ -2155,26 +2187,104 @@ func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int)
 	return len(r.subqueries), Span{Start: start, End: e.RParen.End()}, height + 1
 }
 
-// subquery sq, the value of a comparison: SELECT and its clauses in parentheses, as
-// [recognizer.selectOf] reads them, in the WHERE of a statement and not in that of a subquery. It
-// adds the select to the subqueries of the statement, and gives the term that names it, and its
-// height as SQLite counts it, one more than that of its select.
-func (r *recognizer) subquery(sq *ast.Subquery) (Term, int) {
-	if r.inBody {
-		r.reject("subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments")
+// nested refuses a subquery in a subquery, where what says what to write for one that names no column outside it.
+func (r *recognizer) nested(what string) {
+	r.refuseInLeftOn()
+	alone, unnamed := aggregatesOutside(r.tree.Cmd, nil)
+	if alone {
+		r.reject("aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application")
 	}
-	if r.inner.Present() {
-		r.reject("subquery in a subquery")
+	what += ", or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments"
+	if unnamed {
+		what += "; before that, write each column in an aggregate with its table, since an aggregate of columns outside its subquery alone has no such rewrite"
+	}
+	r.reject(what)
+}
+
+// noneInLeftOn refuses a subquery in the ON of a LEFT JOIN for which the rewrite of any other place, which drops
+// rows, gives other rows.
+const noneInLeftOn = "subquery in the ON of a LEFT JOIN in a form that does not run there; no rewrite as one statement is known, so select the rows of each table in a statement of its own, in the same transaction, run the subquery for each pair of them with their values as arguments, and join them in the application"
+
+// refuseInLeftOn refuses what is next by [noneInLeftOn] in the ON of a LEFT JOIN.
+func (r *recognizer) refuseInLeftOn() {
+	if r.inLeft {
+		r.reject(noneInLeftOn)
+	}
+}
+
+// nestedSubquery is what [recognizer.nested] refuses for a scalar subquery or EXISTS.
+const nestedSubquery = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments"
+
+// aggregatesOutside reports whether a subquery in n has an aggregate whose columns all name a table that the
+// select of the aggregate does not read, which is then one of a select around it, and whether one has an
+// aggregate of columns without a table, of which the pass cannot tell. reads are the tables of the select that
+// holds n, or nil outside every subquery.
+func aggregatesOutside(n ast.Node, reads []string) (alone, unnamed bool) {
+	depth := 0
+	var walk func(n ast.Node, reads []string)
+	walk = func(n ast.Node, reads []string) {
+		ast.Walk(n, func(m ast.Node) bool {
+			switch m := m.(type) {
+			case *ast.Subquery, *ast.Exists, *ast.InSelect:
+				if m == n {
+					return true
+				}
+				depth++
+				walk(m, reads)
+				depth--
+				return false
+			case *ast.SimpleSelect:
+				if m == n {
+					return true
+				}
+				walk(m, tableNames(m))
+				return false
+			case *ast.FuncCall:
+				if depth == 0 || m.Over != nil || !isAggregateName(asciiLower(dequote(m.Name)), len(m.Args)) {
+					return true
+				}
+				columns, outside, bare := 0, 0, 0
+				ast.Walk(m, func(c ast.Node) bool {
+					if ref, ok := c.(*ast.ColumnRef); ok {
+						columns++
+						if !ref.Table.Present() {
+							bare++
+						} else if !slices.Contains(reads, asciiLower(dequote(ref.Table))) {
+							outside++
+						}
+					}
+					_, inner := c.(*ast.Select)
+					return !inner
+				})
+				alone = alone || columns > 0 && outside == columns
+				unnamed = unnamed || bare > 0 && outside+bare == columns
+			}
+			return true
+		})
+	}
+	walk(n, reads)
+	return alone, unnamed
+}
+
+// subquery sq, the value of a comparison, of a result column, or of an assignment: SELECT and its clauses
+// in parentheses, as [recognizer.selectOf] reads them, in a statement and not in a subquery. It
+// adds the select to the subqueries of the statement, and gives the term that names it, and its
+// height as SQLite counts it, one more than that of its select. deep names what is deeper than SQLite's
+// limit there.
+func (r *recognizer) subquery(sq *ast.Subquery, deep string) (Term, int) {
+	if r.inSubquery() {
+		r.nested(nestedSubquery)
 	}
 	r.accept(sq)
 	start := r.take(sq.LParen).Offset
-	r.inner = sq.RParen
+	inResult := r.inResult
+	r.inner, r.inResult = sq.RParen, false
 	s, height := r.selectOf(sq.Select)
-	r.inner = ast.Token{}
+	r.inner, r.inResult = ast.Token{}, inResult
 	r.rejectCompound(sq.Select, false)
 	if height+1 > maxDepth && r.isNext(sq.RParen) {
 		// SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses.
-		r.reject("WHERE deeper than SQLite's limit")
+		r.reject(deep)
 	}
 	r.take(sq.RParen)
 	r.subqueries = append(r.subqueries, *s)
@@ -2381,7 +2491,13 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 		case *ast.ColumnRef:
 			r.reject("parentheses in ORDER BY; leave them out")
 		case *ast.Subquery, *ast.Exists:
-			r.reject("subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement")
+			if r.inner.Present() {
+				r.nested(nestedSubquery)
+			}
+			if s.Distinct && !s.Compound {
+				r.reject("subquery in ORDER BY of a SELECT DISTINCT; leave out the term, or, if the subquery names a column of the statement, select without LIMIT, run it for each row with the values of the row as arguments, and sort and limit the rows in the application")
+			}
+			r.reject("subquery in ORDER BY; leave out the term, or, if the subquery names a column of the statement, select it with an alias, and order by the alias")
 		}
 		alias, window := namesAlias(s.Results, o.X)
 		if window {
@@ -2533,6 +2649,7 @@ func (r *recognizer) update(c *ast.Update) *Update {
 	}
 	r.take(c.Set)
 	s.Set = r.assignments(c.Assignments, c.Commas, nil)
+	s.Subqueries = r.subqueries
 	if c.From != nil && len(c.From.Items) > 1 && r.isNext(c.From.From) {
 		r.reject("join in UPDATE")
 	}
@@ -2747,12 +2864,35 @@ func limitsToNone(l *ast.Limit) bool {
 	return !ok || n < 1 || l.Y != nil
 }
 
+// inUpsert says how to replace a subquery in DO UPDATE. What follows it is what to do with its value.
+const inUpsert = " in DO UPDATE; write one INSERT for each row, and before each, in the same transaction, run the subquery as a statement of its own, with the values of its row for the columns of excluded and those of the row that it meets, read by its key, for the columns of the table, as arguments, "
+
 // decideFirst says how to test the subquery of an EXISTS before the statement, where no condition of one
 // statement that is supported does. What follows it is the condition to write, and then [ifItGives].
 const decideFirst = "read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; "
 
 // ifItGives says what to bind to the parameter of the condition after [decideFirst].
 const ifItGives = ", with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN"
+
+// notExistsRefusal names NOT of the EXISTS e where the select of e is one that no EXISTS takes, with what to write
+// instead, or is "".
+func notExistsRefusal(e *ast.Exists) string {
+	const name = "NOT operator; "
+	core, ok := e.Select.First.(*ast.SimpleSelect)
+	if !ok {
+		return ""
+	}
+	one := oneRow(core)
+	switch {
+	case len(e.Select.Compounds) > 0, core.Limit != nil && core.Limit.Y != nil, (one || core.GroupBy != nil) && limitsToNone(core.Limit), one && core.Having != nil:
+		return name + decideFirst + "write ? = 0" + ifItGives
+	case one:
+		return name + "write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row"
+	case core.GroupBy != nil:
+		return name + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL"
+	}
+	return ""
+}
 
 // notRefusal names NOT of the condition or the value x, and what to write in its place: a condition
 // that is true, false, and NULL where NOT of x is.
@@ -2777,18 +2917,8 @@ func notRefusal(x ast.Expr) string {
 			return name + "; write the opposite of each condition, with OR for AND and AND for OR"
 		}
 	case *ast.Exists:
-		core, ok := x.Select.First.(*ast.SimpleSelect)
-		one := ok && oneRow(core)
-		if ok && (len(x.Select.Compounds) > 0 || limitsToNone(core.Limit) || one && core.Having != nil) {
-			return name + "; " + decideFirst + "write ? = 0" + ifItGives
-		}
-		if one {
-			return name + "; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row"
-		}
-		if ok && core.GroupBy != nil {
-			return name + "; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL"
-		}
-		return name + "; write (SELECT count(*) FROM ... WHERE ...) = 0"
+		// One in DO UPDATE: every other runs, or [notExistsRefusal] refuses it.
+		return "NOT EXISTS" + inUpsert + "and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not"
 	case *ast.Unary:
 		switch {
 		case x.Op.Kind == token.Not && isCondition(x.X):
@@ -2853,12 +2983,19 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	case *ast.Exists:
 		if r.doUpdate {
 			// SQLite takes EXISTS there, whose subquery can name the columns of both rows.
-			r.unexpected()
+			r.reject("EXISTS" + inUpsert + "and write ? = 1, with 1 for the parameter if it gives a row, and 0 if not")
 		}
+		r.existsCondition = true
 		k, span, height := r.existsSubquery(e, "WHERE deeper than SQLite's limit")
 		return Condition{Operator: OpExists, Value: Term{Subquery: k, Span: span}}, height
 	case *ast.Unary:
 		if e.Op.Kind == token.Not {
+			if x, ok := withoutParentheses(e.X).(*ast.Exists); ok && !r.doUpdate {
+				if what := notExistsRefusal(x); what != "" {
+					r.reject(what)
+				}
+				return r.notExists(e)
+			}
 			r.reject(notRefusal(e.X))
 		}
 	case *ast.ColumnRef:
@@ -2889,6 +3026,28 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		r.reject("WHERE deeper than SQLite's limit")
 	}
 	return conditionOf(op, left, right), height
+}
+
+// notExists u, NOT of an EXISTS that can stand in parentheses: the condition of the EXISTS with its Not
+// set, and its height as SQLite counts it, where NOT is an operator one deeper than its operand.
+func (r *recognizer) notExists(u *ast.Unary) (Condition, int) {
+	r.accept(u)
+	r.take(u.Op)
+	var c Condition
+	var height int
+	var read func(e ast.Expr)
+	read = func(e ast.Expr) {
+		if p, ok := e.(*ast.Paren); ok {
+			r.grouped(p, func() { read(p.X) })
+			return
+		}
+		c, height = r.condition(e)
+	}
+	read(u.X)
+	if c.Not = true; height+1 > maxDepth {
+		r.reject("WHERE deeper than SQLite's limit")
+	}
+	return c, height + 1
 }
 
 // conditionOf the operands left and right of a comparison by op, in the order of the text: it tests the
@@ -2980,7 +3139,8 @@ func (r *recognizer) like(e *ast.Like, tested func(ast.Expr) int, element func(a
 	operand := func(x ast.Expr) ast.Expr {
 		switch withoutParentheses(x).(type) {
 		case *ast.Subquery:
-			r.reject("subquery beside LIKE; run it as a statement of its own first, and give its value as an argument")
+			r.refuseInLeftOn()
+			r.reject("subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, and compare with its alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE")
 		case *ast.Collate:
 			r.reject("COLLATE beside LIKE; leave it out, since LIKE compares the same with every collation")
 		}
@@ -3070,7 +3230,7 @@ func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (
 			if r.inReturning {
 				r.reject(subqueryInReturning)
 			}
-			r.reject("subquery in an IN list")
+			r.reject("subquery in an IN list; in a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a <> (SELECT ...) AND a NOT IN (...)")
 		}
 		if p, ok := x.(*ast.Paren); ok && !r.inValues && hasTruth(withoutParentheses(p)) && r.isNext(p.LParen) {
 			// SQLite compares the value as a text with a column of texts, and as a number with any other value.
@@ -3157,9 +3317,9 @@ func (r *recognizer) operand(e ast.Expr) comparand {
 	case *ast.Subquery:
 		if r.doUpdate {
 			// SQLite takes a subquery there, which can name the columns of both rows.
-			r.reject("subquery")
+			r.reject("subquery" + inUpsert + "and write a ? for its value, NULL if it gives no row")
 		}
-		t, height := r.subquery(x)
+		t, height := r.subquery(x, "WHERE deeper than SQLite's limit")
 		return comparand{term: t, height: height}
 	case *ast.Unary:
 		if _, ok := x.X.(*ast.Subquery); ok && x.Op.Kind == token.Minus {
@@ -3213,6 +3373,26 @@ func (r *recognizer) setValue(e ast.Expr) Term {
 		return r.term(e)
 	}
 	switch e := e.(type) {
+	case *ast.Exists:
+		switch {
+		case r.doUpdate:
+			r.reject("EXISTS" + inUpsert + "and write a ? for its value, 1 if it gives a row, and 0 if not")
+		case !r.inValues:
+			r.reject("EXISTS in SET" + r.perValue)
+		}
+	case *ast.Subquery:
+		if r.doUpdate {
+			r.reject("subquery" + inUpsert + "and write a ? for its value, NULL if it gives no row")
+		}
+		if !r.inValues {
+			const deep = "expression deeper than SQLite's limit"
+			t, height := r.subquery(e, deep)
+			if height+r.heights[t.Subquery-1] > maxDepth {
+				// SQLite counts both together when it resolves the names, as for a condition.
+				panic(stop{&NotSupportedError{What: deep, Offset: t.Span.Start}})
+			}
+			return t
+		}
 	case *ast.InSelect:
 		r.reject(r.setInValue())
 	case *ast.InList, *ast.InTable:
@@ -3457,8 +3637,11 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		// stands alone; here it is an operand.
 		r.reject("IN as an operand")
 	case *ast.Subquery:
-		if r.choosing > 0 {
+		if r.choosing > 0 || r.doUpdate {
 			r.noSubquery()
+		}
+		if advice := r.computedSubquery(); advice != "" {
+			r.reject(advice)
 		}
 	case *ast.Like:
 		// So is LIKE.
@@ -4302,12 +4485,12 @@ func (r *recognizer) chosen(e ast.Expr, deep string, p place) (Expression, int) 
 			return Expression{Kind: ExprValue, Value: v, Span: span}, 1
 		}
 	case *ast.Exists:
-		r.noSubquery()
+		r.noExists()
 	case *ast.InSelect, *ast.InTable:
 		r.noSet(", with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END")
 	case *ast.Unary:
 		if _, ok := x.X.(*ast.Exists); ok {
-			r.noSubquery()
+			r.noExists()
 		}
 	}
 	if isTest(withoutParentheses(e)) {
@@ -4328,7 +4511,43 @@ func (r *recognizer) noSubquery() {
 	case r.inReturning:
 		r.reject(subqueryInReturning)
 	}
-	r.reject("subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN")
+	if advice := r.computedSubquery(); advice != "" {
+		r.reject(advice)
+	}
+	switch {
+	case r.inSubquery():
+		r.nested(nestedSubquery)
+	case r.inHaving:
+		r.reject("subquery in an expression in HAVING; select the groups first, without this condition, any window function, and any LIMIT, run the subquery for each of them in the same transaction, with the values that it names as arguments, and test the condition in the application")
+	}
+	r.reject("subquery in an expression" + inUpsert + "and write a ? for its value, NULL if it gives no row")
+}
+
+// noExists is [recognizer.noSubquery] for EXISTS and NOT EXISTS.
+func (r *recognizer) noExists() {
+	switch r.tree.Cmd.(type) {
+	case *ast.Update, *ast.Delete:
+		if !r.inSubquery() && !r.inReturning {
+			r.reject("EXISTS in an expression; select the primary keys first, with EXISTS (...) as a result column, in the same transaction, compute in the application, and write the rows by their keys")
+		}
+	}
+	r.noSubquery()
+}
+
+// computedSubquery refuses a subquery whose value the statement computes with, with what to write instead, or
+// is "" where nothing that is said here holds.
+func (r *recognizer) computedSubquery() string {
+	if r.inSubquery() || r.inHaving || r.inReturning {
+		return ""
+	}
+	switch r.tree.Cmd.(type) {
+	case *ast.SelectCmd:
+		r.refuseInLeftOn()
+		return "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x"
+	case *ast.Update, *ast.Delete:
+		return "subquery in an expression; compute the value in the list of the subquery, as in (SELECT coalesce(max(c), 0) + 1 FROM ...), where max(c) is the c of its only row, or, if it has GROUP BY, HAVING, or LIMIT, select the primary keys and its value first, in the same transaction, compute in the application, and write the rows by their keys"
+	}
+	return ""
 }
 
 // noSet refuses IN of a subquery or of a table where [recognizer.noSubquery] refuses a subquery. as is how
@@ -4407,7 +4626,7 @@ const orInWhen = "OR in a condition of CASE or iif; write a WHEN for each side, 
 func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 	switch x := e.(type) {
 	case *ast.Exists:
-		r.noSubquery()
+		r.noExists()
 	case *ast.InSelect, *ast.InTable:
 		r.noSet("")
 	case *ast.Subquery:
@@ -4429,7 +4648,7 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 	case *ast.Unary:
 		if x.Op.Kind == token.Not {
 			if _, ok := x.X.(*ast.Exists); ok {
-				r.noSubquery()
+				r.noExists()
 			}
 			r.reject("NOT in a condition of CASE or iif; write the opposite condition, such as <> for =")
 		}
@@ -4902,7 +5121,7 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, sel *ast.Select, before 
 		return before
 	}
 	ref, ok := rc.Expr.(*ast.ColumnRef)
-	if !ok || ref.Table.Present() {
+	if !ok {
 		if r.at() == rc.Bounds().Start {
 			if c, ok := rc.Expr.(*ast.FuncCall); ok && r.inner.Present() && callsWindow(c) {
 				if what := windowForm(c, r.core); what != "" {
@@ -4918,9 +5137,6 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, sel *ast.Select, before 
 					r.rejectParentheses(p)
 				}
 			}
-			if ok && r.withoutTable(ref) != "" {
-				r.reference(ref)
-			}
 			r.reject("result column other than a column or *" + r.insteadOfResult(rc.Expr, sel))
 		}
 		r.unexpected()
@@ -4931,7 +5147,7 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, sel *ast.Select, before 
 	}
 	r.accept(rc)
 	r.accept(ref)
-	return append(before, r.name(ref.Column))
+	return append(before, r.reference(ref))
 }
 
 // insteadOfResult says what to write in place of e, a result column of the scalar subquery sel that is no
@@ -4997,13 +5213,22 @@ func (r *recognizer) selectList(core *ast.SimpleSelect, exists bool) ([]Name, []
 	hasAgg := false
 	firstForbidden := ""
 	var randomAggs []Expression
+	// outside reports whether the column n of a subquery is one of the statement around it, by its table.
+	outside := func(Name) bool { return false }
+	if r.inSubquery() && core.From != nil {
+		tables := tableNames(core.From)
+		outside = func(n Name) bool { return n.Qualifier != "" && !slices.Contains(tables, asciiLower(n.Qualifier)) }
+	}
 	for i, rc := range core.Columns {
 		if i > 0 {
 			r.take(core.Commas[i-1])
 		}
 		res, h := r.result(core, exists, rc)
 		aggPos, hasResAgg := firstAggregateOffset(res.Value.Expression)
-		colPos, forbidden := forbiddenBesideAggregate(core, res, rc.Bounds().Start)
+		colPos, forbidden, bare := forbiddenBesideAggregate(core, res, rc.Bounds().Start, outside)
+		if bare != (Name{}) {
+			forbidden = r.besideColumn(forbidden, bare, nil)
+		}
 		if core.GroupBy != nil {
 			// A column outside a call is checked once the keys are known.
 			if res.Star && (len(core.Columns) > 1 || res.StarTable.Raw != "") {
@@ -5057,39 +5282,53 @@ func (r *recognizer) selectList(core *ast.SimpleSelect, exists bool) ([]Name, []
 	return columns, nil, height
 }
 
-// forbiddenBesideAggregate reports the byte offset and refusal name if the result column rc of core holds *
-// or a bare column outside every aggregate, or (0, "") if rc may stand beside an aggregate.
-func forbiddenBesideAggregate(core *ast.SimpleSelect, rc ResultColumn, start int) (int, string) {
+// forbiddenBesideAggregate reports the byte offset and refusal name if the result column rc of core holds * or
+// a bare column outside every aggregate, with the column, or a refusal "" if rc may stand beside an aggregate. A
+// column for which outside is true has one value for all rows, and may.
+func forbiddenBesideAggregate(core *ast.SimpleSelect, rc ResultColumn, start int, outside func(Name) bool) (int, string, Name) {
 	if rc.Star {
-		return start, "* beside an aggregate"
+		return start, "* beside an aggregate", Name{}
 	}
-	if rc.Column != (Name{}) {
-		return rc.Column.Offset, "column beside an aggregate"
+	if rc.Column != (Name{}) && !outside(rc.Column) {
+		return rc.Column.Offset, "column beside an aggregate", rc.Column
 	}
 	if rc.Value.Expression.Kind == ExprWindow {
-		return start, besideAggregate(core)
+		return start, besideAggregate(core), Name{}
 	}
-	if off, ok := bareColumnOffset(rc.Value.Expression); ok {
-		return off, "column beside an aggregate"
+	if e, ok := columnOutside(rc.Value.Expression, outside); ok {
+		return e.Span.Start, "column beside an aggregate", e.Column
 	}
-	return 0, ""
+	return 0, "", Name{}
 }
 
-// bareColumnOffset reports the byte offset of the first column outside every [ExprAggregate] in e,
-// or (0, false) if e has none.
-func bareColumnOffset(e Expression) (int, bool) {
+// besideColumn is the refusal what of the column n, which has no value of its own beside an aggregate or a GROUP
+// BY, with what to write for an alias of the results, or for a column of the statement around the subquery that
+// has it.
+func (r *recognizer) besideColumn(what string, n Name, results []ResultColumn) string {
+	switch {
+	case !r.inSubquery() || n.Qualifier != "":
+		return what
+	case slices.ContainsFunc(results, func(c ResultColumn) bool { return c.Alias != (Name{}) && c.Alias.Fold() == n.Fold() }):
+		return what + "; where no column of its tables has the name, write the expression that the alias names in its place"
+	}
+	return what + "; write a column that is outside the subquery with its table before it, as in t.c"
+}
+
+// columnOutside gives the first column outside every [ExprAggregate] in e for which outside is not true, and
+// whether e has one.
+func columnOutside(e Expression, outside func(Name) bool) (Expression, bool) {
 	switch e.Kind {
 	case ExprColumn, ExprExcluded:
-		return e.Span.Start, true
+		return e, !outside(e.Column)
 	case ExprAggregate:
-		return 0, false
+		return Expression{}, false
 	}
 	for _, o := range e.Operands {
-		if off, ok := bareColumnOffset(o); ok {
-			return off, true
+		if c, ok := columnOutside(o, outside); ok {
+			return c, true
 		}
 	}
-	return 0, false
+	return Expression{}, false
 }
 
 // firstAggregateOffset reports the byte offset of the first [ExprAggregate] in e, or (0, false) if
@@ -5186,7 +5425,16 @@ func (r *recognizer) result(core *ast.SimpleSelect, exists bool, rc *ast.ResultC
 				r.reject(subqueryInReturning)
 			}
 		}
-		if c, ok := rc.Expr.(*ast.FuncCall); ok && callsWindow(c) {
+		if sq, ok := rc.Expr.(*ast.Subquery); ok && !r.inReturning && !r.inner.Present() {
+			const deep = "expression deeper than SQLite's limit"
+			var t Term
+			t, height = r.subquery(sq, deep)
+			if height+r.heights[t.Subquery-1] > maxDepth {
+				// SQLite counts both together when it resolves the names, as for EXISTS.
+				panic(stop{&NotSupportedError{What: deep, Offset: t.Span.Start}})
+			}
+			res.Value = Term{Expression: Expression{Kind: ExprSubquery, Subquery: t.Subquery, Span: t.Span}, Span: t.Span}
+		} else if c, ok := rc.Expr.(*ast.FuncCall); ok && callsWindow(c) {
 			res.Value = Term{Expression: r.window(core, exists, c), Span: spanOf(rc.Expr)}
 		} else if x, h, ok := r.conditionValue(rc.Expr); ok {
 			res.Value, height = Term{Expression: x, Span: spanOf(rc.Expr)}, h

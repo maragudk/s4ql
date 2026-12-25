@@ -1487,6 +1487,8 @@ type pair struct {
 	// sets is set for one of [stmttest.InSubquery].
 	sets   bool
 	advice string
+	// correlated is set for one of [stmttest.CorrelatedSubqueries], whose statements [pair.checkLateral] judges.
+	correlated bool
 	// filters is what [filtersOf] gives for the profile of the sequence, whose statements with an OR, a LIKE,
 	// or IN of a subquery [pair.checkFilter] judges by the model, or "".
 	filters string
@@ -1661,6 +1663,7 @@ func timeReached(c stmttest.Call, a answer, count func(kind string)) {
 // of sets what the pair judges by a model for the statements of the profile.
 func (p *pair) of(profile *stmttest.Profile) {
 	p.sets, p.filters = profile == stmttest.InSubquery, filtersOf(profile)
+	p.correlated = profile == stmttest.CorrelatedSubqueries
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
@@ -1671,6 +1674,8 @@ func (p *pair) of(profile *stmttest.Profile) {
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
 func (p *pair) adviceOf(c stmttest.Call) string {
 	switch {
+	case p.correlated:
+		return "correlated: "
 	case p.distinct:
 		return "distinct: "
 	case p.countDistinct:
@@ -1756,6 +1761,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return p.checkWindowModel(c, s.(*stmt.Select))
 		}
 		return p.checkWindow(c, s.(*stmt.Select))
+	}
+	if s, err := stmt.Check(src); err == nil && lateral(t, o, s) && (p.correlated || o.prepare(t, src) == nil) {
+		return p.checkLateral(c, s)
 	}
 	if s, err := stmt.Check(src); err == nil && stmttest.FormOf(s) != "" && !distincts(s) {
 		return p.checkFilter(c, s)
@@ -4531,20 +4539,8 @@ func (p *pair) checkType(c stmttest.Call, args []any, got answer) (excuse, failu
 	if long, _ := p.longChange(c.Src); long != "" || slices.ContainsFunc(args, func(a any) bool { return p.i.limit > 0 && byteLength(a) > p.i.limit }) || p.longCondition(c.Src) {
 		// An argument that is too long gets SQLite's error when SQLite binds it, which the caller
 		// compares, and so does a literal of a condition that is too long, which s4ql refuses before the
-		// type of a value, and SQLite mostly too. A correlated subquery is refused before the lengths,
-		// once SQLite would have given every error of the names.
-		want := ""
-		if s, _ := stmt.Check(c.Src); s != nil && subqueried(s) && len(args) == s.Parameters() && p.o.prepare(t, c.Src) == nil {
-			_, where := tableWhere(s)
-			want = correlatedRule(t, p.o, where, subqueriesIn(s))
-		}
-		if want == "" {
-			return "", ""
-		}
-		if got.err != "not supported" || got.message != want {
-			return excusedType, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and the rule %q", c.Src, args, got, got.message, want)
-		}
-		return excusedType, ""
+		// type of a value, and SQLite mostly too.
+		return "", ""
 	}
 	want := typeRule(t, p.o, c.Src, args)
 	if p.readOnly {
@@ -4635,10 +4631,6 @@ func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string)
 		return "", ""
 	}
 	if n <= p.i.limit && got.err != tooBig {
-		return "", ""
-	}
-	if _, where := tableWhere(s); subqueried(s) && correlatedRule(t, p.o, where, subqueriesIn(s)) != "" {
-		// A correlated subquery is refused before the lengths, as [pair.checkType] says.
 		return "", ""
 	}
 	if got.err != tooBig {
@@ -5231,7 +5223,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.AddColumns:
 		// Include each form of a column on each table, by each outcome.
 		n *= 3
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
@@ -5925,8 +5917,8 @@ func TestPair_sortTooBig(t *testing.T) {
 // TestPair_subqueryTooLong pins the rule of a literal longer than the length limit in a scalar
 // subquery of slice 15, under a limit of 1,000 bytes: an update or a delete is refused with SQLite's
 // error and excused; a select with a blob literal, which SQLite turns into NULL and gives rows for,
-// is refused with SQLite's error too and excused as such; and a correlated subquery is refused for
-// its name first.
+// is refused with SQLite's error too and excused as such; and a delete with a correlated subquery is
+// refused with SQLite's error by the rules of writes.
 func TestPair_subqueryTooLong(t *testing.T) {
 	long := strings.Repeat("x", 1001)
 	setup := []string{
@@ -5966,12 +5958,11 @@ func TestPair_subqueryTooLong(t *testing.T) {
 		is.Equal(t, 1, y["excused: "+excusedLongCondition])
 	})
 
-	t.Run("should refuse a correlated subquery with a long literal for its name, before the length", func(t *testing.T) {
-		p, y := newSetUp(t)
+	t.Run("should refuse a correlated subquery with a long literal as SQLite does", func(t *testing.T) {
+		p, _ := newSetUp(t)
 		src := "delete from t where k = (select a from u where v = '" + long + "')"
 		is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
-		is.Equal(t, "s4ql: not supported: correlated subquery (at offset 47)", p.last.message)
-		is.Equal(t, 1, y["excused: "+excusedType])
+		is.Equal(t, tooBig, p.last.err)
 	})
 }
 
@@ -6224,9 +6215,9 @@ func FuzzSQL_core(f *testing.F) {
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
-// common table expressions, alone and in joins, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the current time, of
-// randomblob, of a primary
-// key of several columns, and of constraints of uniqueness. The clock of the instance moves
+// common table expressions, alone and in joins, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
+// current time, of randomblob, of a primary key of several columns, and of constraints of uniqueness, and with
+// correlated subqueries. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6874,6 +6865,27 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select date('now', '+1 day'), unixepoch(at), time('12:00') from d4",
 		"select k from d4 where at <= (select current_timestamp)",
 		"select unixepoch() || 'x', current_date + 1, julianday() = 'x' from d4",
+	} {
+		add(src, false)
+		add(src, true)
+	}
+	// Correlated subqueries, at every place, and their refusals.
+	for _, src := range []string{
+		"select k from ts where exists (select 1 from t1 where t1.v1 = ts.k)",
+		"select k, s from ts as x where not exists (select 1 from ts as y where y.k > x.k and y.s <> x.s) order by k desc",
+		"select k, (select count(*) from t1 where v1 >= ts.k) as n, exists (select 1 from m2 where m2.a = k) from ts order by n, k",
+		"select a, b, (select x.b from m2 as x where x.a = m2.a and x.v is not null order by x.v desc, x.b limit 1) from m2",
+		"select k from ts where k = (select v from m2 where m2.a = ts.k)",
+		"select v1 from t1 where v1 in (select a from m2 where m2.v = t1.v1) or v1 not in (select v from m2 where a > t1.v1)",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and exists (select 1 from t1 where v1 = y.k) where (select max(v) from m2 where a = x.k) = 3",
+		"select k from ts where 0 < (select max(1 / (a - ts.k)) from m2)",
+		"with x as (select k, s from ts) select k, (select min(b) from m2 where a = x.k) from x where not exists (select 1 from t1 where v1 = x.k)",
+		"update ts set s = (select max(b) from m2 where m2.a = ts.k) where exists (select 1 from m2 where m2.a = ts.k) returning *",
+		"update m2 set v = (select count(*) from m2 as x where x.a = m2.a)",
+		"delete from ts where not exists (select 1 from t1 where t1.v1 = ts.k) returning k",
+		"select s, (select count(*) from t1 where v1 = max(ts.k)) from ts group by s",
+		"select k as n from ts where exists (select 1 from t1 where v1 = n)",
+		"select k, (select ts.s from t1 where v1 = 1) from ts",
 	} {
 		add(src, false)
 		add(src, true)

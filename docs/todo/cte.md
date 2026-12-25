@@ -77,6 +77,7 @@ A common table expression or a subquery in `from`, a *body*, is a table of an in
 - **An alias changes nothing in how a join runs.** A subquery without one is merged by the same rule, so a message that adds an alias to name a column leads to the statement that it names.
 - **A `union all` can give two equal rows,** so its columns order its rows but do not tell them apart. After such a body the order of a later table is sorted, not taken from the loops. The `row_number()` of a select over it differs between equal rows, so a `limit` needs that column in the `order by` too. That holds for a body alone too.
 - **The event says `materialized` for a held body** in `statement.bodies` and, for its lookup, in `statement.join.access`. `statement.bodies.held_rows` has the rows of the held bodies and `statement.bodies.spilled` whether those of one went to a file: the two numbers that tell why such a join is slow. A CTE that several places read is there once.
+- **A correlated subquery keeps the bodies of its join apart.** A merge gives the table of a body the name of the body and shows all its columns, so the names in a subquery could be missing or mean another column. The join then streams or holds every body. The same holds for a body with a correlated subquery of its own.
 - **The profile is a new one, `bodyjoins`, in slot 42,** and not `cte`. The `cte` profile keeps its joins with bodies, whose statements are what they were, and its counts of other kinds do not move.
 
 ### Known differences of bodies in joins
@@ -96,7 +97,9 @@ In two forms it is the other way round: SQLite gives an error where s4ql finds n
 ### Open for bodies in joins
 
 - **A body that is a join is never merged.** It is computed whole, so no condition around it finds its rows by a key. Until then the join is written without the body.
+- **A correlated subquery in a join costs the lookup in the table of a plain body,** also where it names only columns of another table of the join. The bodies that it does not name could be merged.
 - **A condition around a held body does not go into it.** `with x as (select g, count(*) as c from l group by g) select ... from g join x on x.g = g.k where g.k = ?` counts every group. The condition belongs in the body too.
+- No generated check draws a correlated subquery in a join of a body. A search beside the tests ran 20,000 joins of bodies with correlated subqueries drawn into them, of which 5,691 gave rows and 4,030 were refused, and found no difference from SQLite; `TestEngine_joinedBody` has twelve.
 - What the model of the checks does not hold is compared with SQLite's rows alone: `distinct` and window functions around such a join, `in` of a subquery inside a body that is not merged, and a join of bodies inside a body.
 - Bodies in subqueries, comma joins, `right join`, `full join`, and `using` stay refused, as for tables.
 - Mutation testing of the new code, in the workflow in CI.

@@ -129,6 +129,24 @@ func TestEngine_joinedBody(t *testing.T) {
 		)
 	})
 
+	t.Run("should run a correlated subquery for each row of the join, and one of a body for each row of the body", func(t *testing.T) {
+		each(t,
+			"select p.k, x.k from p join (select k, p from c where exists (select 1 from p as o where o.k = c.p)) as x on x.p = p.k",
+			"with x as (select k, p, (select max(o.k) from p as o where o.k = c.p) as m from c) select p.k, x.m from p left join x on x.p = p.k",
+			"select x.k, p.a from (select k, p from c where p in (select o.k from p as o where o.k = c.p)) as x join p on p.k = x.p where exists (select 1 from c as d where d.p = p.k and d.k > x.k)",
+			"with x as (select k, p from c where exists (select 1 from p as o where o.k = c.p)) select a.k, b.p from x as a left join (select * from x where k > 1) as b on b.k = a.k",
+			"select p.k, x.k from p join (select k, p from c) as x on x.p = p.k where not exists (select 1 from c as o where o.p = x.k)",
+			// The subquery names a column by the name that the body gives it, or one that only the table of the body hides.
+			"select p.k from p join (select k as i, p as j from c) as x on x.j = p.k where exists (select 1 from c as o where o.p = i)",
+			"select p.k from p join (select p as j from c) as x on x.j = p.k where exists (select 1 from one where one.n = p.a and k > 1)",
+			"select p.k, (select count(*) from c as o where o.p = x.p) from p left join (select k, p from c) as x on x.p = p.k",
+			"with x as (select * from c) select p.k, x.k from p left join x on x.p = p.k and x.k in (select o.k from c as o where o.p = p.k)",
+			"select p.k, x.n from p join (select p, count(*) as n from c group by p) as x on x.p = p.k where x.n > (select count(*) from c as d where d.p = p.k and d.k > 1)",
+			"select p.a, count(*) from p join (select k, p from c) as x on x.p = p.k where exists (select 1 from c as d where d.p = x.p) group by p.a",
+			"with x as (select k, (select max(v) from c) as m from p) select x.m, c.k from c join x on c.p = x.k where x.m > 'a' order by x.m, c.k",
+		)
+	})
+
 	t.Run("should keep the names of the text, and look them up as SQLite does", func(t *testing.T) {
 		each(t,
 			"with x as (select k, a from p), y as (select x.k, c.v from x join c on c.p = x.k) select * from y",

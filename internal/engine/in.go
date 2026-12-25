@@ -42,21 +42,15 @@ type inSet struct {
 	values *valueSet
 	// first reads the values for the first row or group that needs them, or is nil.
 	first func() error
-	// joins is set where a join of the table of the statement with that of the subquery gives the rows
-	// that the condition keeps, if it is correlated.
-	joins bool
-	// leftOn is set where the condition is in the ON of a left join, and chained where the statement has
-	// another join too.
-	leftOn, chained bool
-	// left and right are the columns on both sides of IN, each the zero Name for a side that is no column.
-	left, right stmt.Name
+	// lateral reads the values for each row where the subquery is correlated, or is nil.
+	lateral *lateral
 }
 
-// atStart gives the error of a text in the conditions of the subquery of IN in that SQLite computes when the
-// statement starts, as [textsAtStart] says of the conditions of a statement, or nil. It is nil for another
-// subquery.
+// atStart gives the error of a text in the conditions of the subquery in that SQLite computes when the
+// statement starts, as [textsAtStart] says of the conditions of a statement, or nil. It is nil for a
+// subquery that is neither of IN nor correlated.
 func (b build) atStart(in *inner) error {
-	if in.set == nil {
+	if in.set == nil && in.lateral == nil {
 		return nil
 	}
 	var conditions []Condition
@@ -165,8 +159,8 @@ func (in *inner) findSet(ctx context.Context, r reader) error {
 	return nil
 }
 
-// setNames looks the names of the subquery of IN in up, and builds its query. A name that only the
-// statement around it has makes it correlated, which is refused.
+// setNames looks the names of the subquery of IN in up, and builds its query, or that of its [lateral] if a
+// name that only the statement around it has makes it correlated.
 func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 	if err := in.find(ctx, b.r); err != nil {
 		return err
@@ -174,67 +168,28 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 	if in.set.star != nil {
 		return in.set.star
 	}
-	outer := columnPositions(scopedTable(s.outerName, s.outer))
 	of := columnPositions(in.s.table)
-	aliases := map[string]bool{}
-	for _, c := range in.project.Results {
-		if c.Alias != (stmt.Name{}) {
-			aliases[c.Alias.Fold()] = true
+	names, ambiguous := s.outside(in, of)
+	// missing gives SQLite's error for a name that err says the subquery does not have, and err otherwise.
+	missing := func(err error) error {
+		se, _ := errors.AsType[*sqlerr.Error](err)
+		for _, n := range ambiguous {
+			// SQLite looks further out for a name that the subquery does not have.
+			if se != nil && se.Message == missingColumn(nil, n).(*sqlerr.Error).Message {
+				return missingColumn(columnPositions(s.outer), n)
+			}
 		}
+		return err
 	}
-	var ambiguous []stmt.Name
-	var correlated *stmt.Name
-	// names counts those of the statement.
-	names := 0
-	namesOf(in.query, func(n stmt.Name, at clause) {
-		_, local := of[n.Fold()]
-		if local || ambiguousColumn(of, n) {
-			return
-		}
-		if at != inList && aliases[n.Fold()] {
-			// In a join the name of a condition is that of no column, or of one of the statement. The order
-			// decides nothing there.
-			in.set.joins = in.set.joins && at == inOrder
-			return
-		}
-		if ambiguousColumn(outer, n) {
-			ambiguous = append(ambiguous, n)
-			return
-		}
-		_, inOuter := outer[n.Fold()]
-		if _, alias := s.aliases[n.Fold()]; !inOuter && !alias {
-			return
-		}
-		names++
-		if correlated == nil || n.Offset < correlated.Offset {
-			correlated = &n
-		}
-	})
-	if correlated != nil {
-		// At once, and not with the refusals that wait for every name: a name of the subquery that no
-		// table has would come first, and it is not looked up here.
-		// The join takes a name of the statement only where each condition with one compares two columns of
-		// one type, as IN does.
-		left, isLeft := outer[in.set.left.Fold()]
-		right, isRight := of[in.set.right.Fold()]
-		n, pinned := in.pairs(of, outer, s.outer)
-		in.set.joins = in.set.joins && n == names && isLeft && isRight && (pinned || !in.set.not) &&
-			columnClass(s.outer.GetColumns()[left].GetType()) == columnClass(in.s.table.GetColumns()[right].GetType())
-		return s.correlatedSet(in.set, *correlated)
+	if names != nil {
+		return missing(s.correlate(ctx, b, in, of, names))
 	}
 	first := &firstColumn{}
 	inside := build{r: b.r, args: b.args, limit: b.limit, env: b.env, how: b.how.inner(), first: first}
 	inside.env.Set = nil
 	rows, err := inside.node(ctx, in.query.Root)
 	if err != nil {
-		se, _ := errors.AsType[*sqlerr.Error](err)
-		for _, n := range ambiguous {
-			// SQLite looks further out for a name that the subquery does not have.
-			if missing := missingColumn(nil, n).(*sqlerr.Error); se != nil && se.Message == missing.Message {
-				return missingColumn(outer, n)
-			}
-		}
-		if err := in.set.keep(err); err != nil {
+		if err := in.set.keep(missing(err)); err != nil {
 			return err
 		}
 	}
@@ -251,9 +206,9 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 }
 
 // scopedTable gives the table t with both spellings of each column, as [build.scope] does for a
-// statement that names its table, called name.
+// statement that names its table, called name, or t itself for a body in FROM without a name.
 func scopedTable(name string, t *s4qlpb.CreateTable) *s4qlpb.CreateTable {
-	if len(t.GetColumns()) == 0 || strings.Contains(t.GetColumns()[0].GetName(), "\x00") {
+	if name == "" || len(t.GetColumns()) == 0 || strings.Contains(t.GetColumns()[0].GetName(), "\x00") {
 		return t
 	}
 	scoped := s4qlpb.CreateTable_builder{Table: new(t.GetTable())}
@@ -276,15 +231,22 @@ const (
 // namesOf the query q: found gets each name of a column in it, with its clause. Those of GROUP BY and
 // HAVING count as conditions.
 func namesOf(q *Query, found func(n stmt.Name, at clause)) {
-	var expression func(e stmt.Expression, at clause)
-	expression = func(e stmt.Expression, at clause) {
+	var walk func(e stmt.Expression, at clause)
+	walk = func(e stmt.Expression, at clause) {
 		if e.Kind == stmt.ExprColumn {
 			found(e.Column, at)
 		}
 		for _, o := range e.Operands {
-			expression(o, at)
+			walk(o, at)
 		}
 	}
+	expressionsOf(q, walk)
+}
+
+// expressionsOf the query q: expression gets each expression in it, and each column that stands alone as one,
+// with its clause, as [namesOf] says.
+func expressionsOf(q *Query, expression func(e stmt.Expression, at clause)) {
+	found := func(n stmt.Name, at clause) { expression(stmt.Expression{Kind: stmt.ExprColumn, Column: n}, at) }
 	value := func(e Expr, at clause) {
 		if a, ok := e.(*Arithmetic); ok {
 			expression(a.Expression, at)
@@ -343,108 +305,6 @@ func namesOf(q *Query, found func(n stmt.Name, at clause)) {
 		}
 	}
 	node(q.Root)
-}
-
-// correlatedSet refuses the subquery of IN set for its name n, which only the statement around it has, with
-// what to write instead.
-func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
-	const equality = "(x = c OR x IS NULL OR c IS NULL) in ON, for x NOT IN (SELECT c ...)"
-	what := "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list"
-	kind := map[bool]string{true: "NOT IN", false: "IN"}[set.not]
-	list := " in the list"
-	if len(s.outer.GetPrimaryKey()) > 1 {
-		// IN takes no row value.
-		list = " in WHERE, as in (a = ? AND b = ?) OR (a = ? AND b = ?), or 1 = 0 without one"
-	}
-	switch {
-	case set.chained:
-		// The joins after it take the row of NULLs that comes where the condition is true for no row.
-		what = "correlated subquery in " + kind + "; select the primary keys of the tables up to this join and the columns that this condition names first, without this condition or an OR around it, and without DISTINCT, LIMIT, groups, the joins after it, and the conditions of WHERE that name this table or a later one, run the subquery as a statement of its own for each row, with the values of the row as arguments, and in place of the condition write the keys of the rows where it is true, such as (a.k = 1 AND b.k = 2 OR a.k = 3 AND b.k IS NULL), or 1 = 0 without one"
-	case !set.joins:
-		what = "correlated subquery in " + kind + "; select the rows without this condition first, without an OR around it"
-		if !s.changes {
-			what += ", and without DISTINCT, LIMIT, and, unless it is in HAVING, groups"
-		}
-		if set.leftOn {
-			what += ", and without WHERE"
-		}
-		what += ", run the subquery as a statement of its own for each of them, with the values of the row as arguments, and "
-		if s.changes {
-			what += "write the primary keys of the rows to change" + list
-		} else {
-			what += "test the condition in the application"
-		}
-		if set.leftOn {
-			what += ", leaving out the rows where it is not true, and add one with NULL for the columns of the joined table for each row of the first table that then has none, and test WHERE last"
-		}
-	case s.changes && set.not:
-		what = "correlated subquery in NOT IN; select the keys of the rows to change first, with a LEFT JOIN of the two tables and " + equality + ", and the primary key of the table of the subquery IS NULL in WHERE, and write them" + list
-	case s.changes:
-		what = "correlated subquery in IN; select the keys of the rows to change first, with a join of the two tables, and write them" + list
-	case set.not:
-		what = "correlated subquery in NOT IN; write a LEFT JOIN of its table with the conditions of the subquery and " + equality + ", and test the primary key of that table for NULL, and with LIMIT end ORDER BY with the primary keys of both tables"
-	}
-	return &stmt.NotSupportedError{What: what, Offset: n.Offset}
-}
-
-// pairs counts the conditions of the subquery that compare a column of its table, whose columns are of, with
-// one of the same type of the statement's table t, whose columns are outer. pinned is whether one of
-// them is an equality, by which a join looks a row up, or is refused with the index to create.
-func (in *inner) pairs(of, outer map[string]int, t *s4qlpb.CreateTable) (n int, pinned bool) {
-	if in.filter == nil {
-		return 0, false
-	}
-	for _, c := range in.filter.Conditions {
-		a, ok := c.Value.(*Arithmetic)
-		if !ok || c.Column == (stmt.Name{}) || a.Expression.Kind != stmt.ExprColumn {
-			continue
-		}
-		own, other := c.Column, a.Expression.Column
-		if _, ok := of[own.Fold()]; !ok {
-			own, other = other, own
-		}
-		inside, inOwn := of[own.Fold()]
-		_, both := of[other.Fold()]
-		outside, inOuter := outer[other.Fold()]
-		if !inOwn || both || !inOuter || columnClass(in.s.table.GetColumns()[inside].GetType()) != columnClass(t.GetColumns()[outside].GetType()) {
-			continue
-		}
-		n++
-		pinned = pinned || c.Operator == stmt.OpEqual
-	}
-	return n, pinned
-}
-
-// joining marks the subqueries of IN of the conditions of a statement of one table without groups that a
-// join can replace: one of one table without an aggregate or a LIMIT, in a condition outside an OR.
-func (s *subqueries) joining(conditions []Condition) {
-	for _, c := range conditions {
-		sub, ok := c.Value.(*Subquery)
-		if !ok || c.Sides != nil {
-			continue
-		}
-		if in, err := s.at(sub, nil); err == nil && in.set != nil {
-			in.set.joins = in.agg == nil && in.limit == nil && in.table.Inner == nil
-			in.set.left = c.Column
-			if p := in.project; len(p.Columns) == 1 {
-				in.set.right = p.Columns[0]
-			} else if len(p.Results) == 1 {
-				in.set.right = p.Results[0].Column
-			}
-		}
-	}
-}
-
-// leftJoined marks the subqueries of IN of the ON of a left join, for the advice. chained is whether the
-// statement has another join.
-func (s *subqueries) leftJoined(on []Condition, chained bool) {
-	for _, c := range leaves(on) {
-		if sub, ok := c.Value.(*Subquery); ok {
-			if in, err := s.at(sub, nil); err == nil && in.set != nil {
-				in.set.leftOn, in.set.chained = true, chained
-			}
-		}
-	}
 }
 
 // setsOf the condition e of a HAVING: found gets each [stmt.ExprIn] of a subquery, with whether it is

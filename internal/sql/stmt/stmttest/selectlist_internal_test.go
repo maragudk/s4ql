@@ -281,7 +281,7 @@ func TestSequence_selectList(t *testing.T) {
 			}
 			is.True(t, !strings.Contains(src, "%!"), src)
 			_, err := stmt.Check(src)
-			if form == "select distinct %[2]v from %[1]v" || form == "select *, %[2]v as n from %[1]v order by n" {
+			if slices.Contains([]string{"select distinct %[2]v from %[1]v", "select *, %[2]v as n from %[1]v order by n", "select (select %[2]v from %[1]v) from %[1]v", "select %[2]v from %[1]v where not exists (select * from %[1]v)"}, form) {
 				is.NotError(t, err, src)
 				continue
 			}

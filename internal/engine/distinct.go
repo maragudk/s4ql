@@ -208,6 +208,10 @@ func (d *distinct) order(o *Order, columns []core.KeyColumn, keys []sortKey) err
 		keys = append(keys, sortKey{position: c.Position, descending: c.Descending})
 	}
 	for _, k := range keys {
+		if k.item != nil && k.item.arithmetic == nil {
+			// A correlated subquery, which the statement is refused for.
+			continue
+		}
 		var at int
 		if k.item != nil {
 			at = d.computed(k.item.arithmetic.Expression)
@@ -270,9 +274,9 @@ func (d *distinct) advice(o *Order, position int) string {
 	switch {
 	case d.set:
 		// The value of the row that SQLite visits first decides, which the groups do not have.
-		return what + "read the values in a statement of its own, and write them in the list"
+		return what + "read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 	case d.scalar && outside > 1:
-		return what + "read the value in a statement of its own, and bind it"
+		return what + "read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 	case d.ungrouped || d.repeats(of) || outside > 1:
 		// The least values of two terms can be of two rows.
 		return what

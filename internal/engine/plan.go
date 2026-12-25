@@ -206,8 +206,8 @@ type Query struct {
 	// [Query.resolved] resolves before the query is built, or nil.
 	aliased *stmt.Select
 
-	// Body is what the scan of the query reads in place of a table, or nil. The query of a body, and a
-	// query with one, has the Select that it is planned from.
+	// Body is what the scan of the query reads in place of a table, or nil. The query of a body, a
+	// query with one, and a subquery have the Select that they are planned from.
 	Body *Body
 	// Items are what a query that joins a body reads for each item of its FROM, in the order of the text: a body, or
 	// nil for a table. It is nil for any other query, and Body is nil for one with it.
@@ -363,6 +363,8 @@ type Condition struct {
 	// [stmt.Condition.Grouped] says, or of an ON after a WHERE or another ON, where SQLite ends the walk over the
 	// names at the operator that joins them if a name before it is missing.
 	Grouped bool
+	// Not reports whether the condition is NOT EXISTS, for [stmt.OpExists] alone.
+	Not bool
 }
 
 // leaves of the conditions, in the order of the text: each condition that is not [stmt.OpOr], and in
@@ -471,6 +473,9 @@ type Null struct{}
 // which counts from 1.
 type Parameter struct {
 	Number int
+	// column names, in a message, the column of the statement whose value the parameter of a [lateral]
+	// is, or is empty.
+	column string
 }
 
 // Arithmetic is the value of an arithmetic expression of the statement pass: an operator with its
@@ -485,7 +490,7 @@ type Arithmetic struct {
 
 // Subquery is the value of the scalar subquery of the number Number, which counts from 1, in the
 // Subqueries of the statement, whose opening parenthesis is at Offset in the text. [Format] does not
-// print the offset.
+// print the offset. It is the value of a condition, of an assignment, or of a result column.
 type Subquery struct {
 	Number int
 	Offset int
@@ -787,7 +792,7 @@ func subqueriesOf(ss []stmt.Select) []*Query {
 			panic("engine: a subquery with subqueries")
 		}
 		q := queryOf(&ss[i])
-		q.Set = ss[i].Set
+		q.Set, q.Select = ss[i].Set, &ss[i]
 		qs = append(qs, q)
 	}
 	return qs
@@ -828,7 +833,7 @@ func rowsOf(table stmt.Name, where []stmt.Condition) Node {
 func conditionsOf(where []stmt.Condition) []Condition {
 	var conditions []Condition
 	for _, c := range where {
-		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst, Grouped: c.Grouped}
+		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst, Grouped: c.Grouped, Not: c.Not}
 		switch {
 		case !c.TestsValue():
 		case c.Tested.Expression.Random():
@@ -874,6 +879,9 @@ func assignmentsOf(set []stmt.Assignment) []Assignment {
 func term(t stmt.Term) Expr {
 	if t.Expression.Kind == stmt.ExprExists {
 		return &Exists{Number: t.Expression.Subquery, Offset: t.Expression.Span.Start}
+	}
+	if t.Expression.Kind == stmt.ExprSubquery {
+		return &Subquery{Number: t.Expression.Subquery, Offset: t.Expression.Span.Start}
 	}
 	if t.Expression.Present() {
 		return &Arithmetic{Expression: t.Expression}
@@ -1173,7 +1181,7 @@ func formatConditions(conditions []Condition) string {
 		}
 		switch c.Operator {
 		case stmt.OpExists:
-			b.WriteString(formatExpr(c.Value))
+			b.WriteString(ifClause(c.Not, "not ") + formatExpr(c.Value))
 			continue
 		case stmt.OpOr:
 			sides := make([]string, len(c.Sides))

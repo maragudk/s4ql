@@ -24,9 +24,7 @@ import (
 // s and of the select of each EXISTS, the refusals of its operands, as [expressionClass] gives them,
 // and of a comparison whose operands are of sorts that do not meet, as [compareRefusals] says, and the
 // same of the other clauses that hold expressions, as [clauseRefusals] says; the
-// refusals of the WHERE of the select of each EXISTS are among [ArithmeticRefusals]; a correlated
-// name of the select of an EXISTS, one that its table does not have, which SQLite reads as one of the
-// table of s; and a name of the WHERE of s that is no column of its table and so an alias of its
+// refusals of the WHERE of the select of each EXISTS are among [ArithmeticRefusals]; and a name of the WHERE of s that is no column of its table and so an alias of its
 // select list, which SQLite takes and s4ql refuses. columnsOf is as for [ArithmeticRefusals]. With
 // another number of arguments than parameters, which SQLite refuses first, there are none.
 func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, args []any, columnsOf func(name string) (string, []TableColumn)) []string {
@@ -77,34 +75,15 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			}
 		}
 	}
-	// The select of an EXISTS with a correlated name has no refusal of its types.
 	for _, q := range existsOf(s) {
 		_, inner := columnsOf(subs[q-1].Table.Value)
 		if inner == nil {
 			continue
 		}
 		sub := subs[q-1]
-		names := slices.Clone(sub.Columns)
-		for _, r := range sub.Results {
-			names = append(names, expressionNames(r.Value.Expression)...)
-			if r.Column.Raw != "" {
-				names = append(names, r.Column)
-			}
-		}
-		for _, c := range sub.Where {
-			names = append(names, conditionNames(c)...)
-		}
-		for _, c := range sub.OrderBy {
-			names = append(names, c.Name)
-		}
-		for _, n := range names {
-			if ColumnOf(inner, n) < 0 && (ColumnOf(columns, n) >= 0 || outerAliases[n.Fold()]) {
-				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset))
-			}
-		}
 		refusals = append(refusals, listRefusals(sub.Results, inner, args)...)
 	}
-	// Aggregate scalar subqueries: check inner result refusals, correlated names, and inner aliases in WHERE.
+	// Aggregate scalar subqueries: check inner result refusals and inner aliases in WHERE.
 	for _, q := range subs {
 		if !q.HasAggregate() && len(q.GroupBy) == 0 {
 			continue
@@ -123,23 +102,14 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 				}
 				innerAliases[r.Alias.Fold()] = true
 			}
-			for _, n := range expressionNames(r.Value.Expression) {
-				if ColumnOf(inner, n) < 0 && (ColumnOf(columns, n) >= 0 || outerAliases[n.Fold()]) {
-					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset))
-				}
-			}
 		}
 		for _, c := range q.Where {
 			if c.Operator == stmt.OpExists {
 				continue
 			}
 			for _, n := range conditionNames(c) {
-				if ColumnOf(inner, n) < 0 {
-					if innerAliases[n.Fold()] {
-						refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %v)", n.Offset))
-					} else if ColumnOf(columns, n) >= 0 || outerAliases[n.Fold()] {
-						refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset))
-					}
+				if ColumnOf(inner, n) < 0 && innerAliases[n.Fold()] {
+					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %v)", n.Offset))
 				}
 			}
 		}
@@ -178,7 +148,7 @@ func listRefusals(results []stmt.ResultColumn, columns []TableColumn, args []any
 			continue
 		}
 		switch e.Kind {
-		case 0, stmt.ExprExists:
+		case 0, stmt.ExprExists, stmt.ExprSubquery:
 		case stmt.ExprWindow:
 			for _, o := range e.Operands {
 				if o.Kind != stmt.ExprColumn {
@@ -391,8 +361,7 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 }
 
 // SelectListRefused are texts that the statement pass refuses in the select list, or around it, each
-// with the name of a table for %[1]v and of a column for %[2]v. The one with DISTINCT and the one that
-// orders by an alias after * run.
+// with the name of a table for %[1]v and of a column for %[2]v. Those that say so run.
 var SelectListRefused = []string{
 	"select %[2]v + 1 n from %[1]v",                                  // alias without AS
 	"select %[2]v as 'n' from %[1]v",                                 // single-quoted name
@@ -411,14 +380,14 @@ var SelectListRefused = []string{
 	"select exists (select * from %[1]v) + 1",                        // EXISTS as an operand
 	"select %[2]v is 1 from %[1]v",                                   // IS with a value other than NULL
 	"select %[2]v in (select %[2]v from %[1]v) from %[1]v",           // IN
-	"select (select %[2]v from %[1]v) from %[1]v",                    // subquery
+	"select (select %[2]v from %[1]v) from %[1]v",                    // runs
 	"select exists (select %[2]v as x from %[1]v)",                   // alias in a subquery
 	"select exists (select 1)",                                       // SELECT without FROM
 	"select exists (select * from %[1]v where exists (select 1))",    // subquery in a subquery
 	"delete from %[1]v returning exists (select * from %[1]v)",       // subquery in RETURNING
 	"update %[1]v set %[2]v = exists (select * from %[1]v)",          // EXISTS
 	"select * from %[1]v order by exists (select * from %[1]v)",      // subquery in ORDER BY
-	"select %[2]v from %[1]v where not exists (select * from %[1]v)", // NOT operator
+	"select %[2]v from %[1]v where not exists (select * from %[1]v)", // runs
 }
 
 // aliases are the names of the aliases of a select list, besides the names of its columns.

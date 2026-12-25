@@ -331,8 +331,8 @@ func TestBody_refusals(t *testing.T) {
 		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"
 		random    = "randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows"
 		unread    = "part of a CTE that nothing reads; leave out the CTE"
-		inCTE     = "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument"
-		inFrom    = "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and give its value as an argument"
+		inCTE     = "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
+		inFrom    = "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and give its value as an argument, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 		write     = "WITH clause; run its SELECT as a statement of its own and give what it reads as arguments"
 	)
 	for _, tc := range []struct{ sql, at, what string }{

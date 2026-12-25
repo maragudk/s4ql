@@ -840,6 +840,9 @@ func uses(fc Condition, of map[string]int, c condition, in func(int) bool) bool 
 	if in(c.position) || c.paired && in(c.pair) {
 		return true
 	}
+	if c.set != nil && c.set.lateral.uses(in) || c.lateral.uses(in) || c.testedLateral.uses(in) {
+		return true
+	}
 	uses := func(v Expr) bool { a, ok := v.(*Arithmetic); return ok && mentions(a.Expression, of, in) }
 	return mentions(fc.Expression, of, in) || uses(fc.Value) || slices.ContainsFunc(fc.List, uses)
 }
