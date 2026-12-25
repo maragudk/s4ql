@@ -805,8 +805,9 @@ func scanConditions(names []string, key []KeyColumn, scan IndexScan, bugs bugs) 
 		// NULL, which no value equals, fills the list up to a power of two, so that the lists of all lengths
 		// need few statements.
 		var list []string
+		null := s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
 		for i := range 1 << bits.Len(uint(n-1)) {
-			v := s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+			v := null
 			if i < n {
 				v = scan.In[i]
 			}

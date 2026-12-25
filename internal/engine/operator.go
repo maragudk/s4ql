@@ -3972,7 +3972,7 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 // the build: the one that [chooseAccess] gives, or the one of the path that the tests force, as
 // [forcedAccess] gives it, for those of the conditions that may serve it; or no row, on every path,
 // where [emptied] says so. It reads the indexes of the table only if the access depends on them, so
-// a statement that the rules give no row, or the rows of whole primary keys, reads none.
+// the choice for a statement that the rules give no row, or the rows of whole primary keys, asks for none.
 func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []condition) (access, error) {
 	if b.how.bugs.accessKept {
 		if _, writing := b.r.(writer); !writing {
