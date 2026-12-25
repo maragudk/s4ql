@@ -1351,25 +1351,26 @@ func TestEngine_groupOfBody(t *testing.T) {
 		{"with q (a, z, one) as (select a, r * 0.0, 1 from t) select z, max(a) from q group by z", "with q (a, z, one) as (select a, r * 0.0, 1 from t) select z + 0.0, max(a) from q group by z + 0.0"},
 		{"select z, max(a) from (select a, z, 1 as one from (select distinct a, k, r * 0.0 as z from t)) where one = 1 group by z", "select z + 0.0, max(a) from (select a, z, 1 as one from (select distinct a, k, r * 0.0 as z from t)) where one = 1 group by z + 0.0"},
 		{"select z * b, count(*) over (), max(a) from (select a, b, r * 0.0 as z from t) group by z * b, z", "select z * b + 0.0, count(*) over (), max(a) from (select a, b, r * 0.0 as z from t) group by z * b + 0.0, z"},
-		{"select z * r, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r, z", "select z * r + 0.0, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r + 0.0, z"},
+		{"select z * r, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r, z", "select z * r + 0.0, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r + 0.0, z + 0.0"},
 		{"select r * 0.0 as z, max(a) from t group by r * 0.0 union select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by r * 0.0 + 0.0 union select 5.0, 1"},
 		{"select z, max(a) from (select a, r * 0.0 as z from t) group by z union select 5.0, 1", "select z + 0.0, max(a) from (select a, r * 0.0 as z from t) group by z + 0.0 union select 5.0, 1"},
+		{"select 5.0, 1 union all select z * 1.0, max(a) from (select a, r * 0.0 as z from t) group by z * 1.0", "select 5.0, 1 union all select z * 1.0 + 0.0, max(a) from (select a, r * 0.0 as z from t) group by z * 1.0 + 0.0"},
 		{"select z from (select r * 0.0 as z, max(a) as m from t group by r * 0.0 union all select 5.0, 1 order by z, m limit 5)", "select z from (select r * 0.0 + 0.0 as z, max(a) as m from t group by r * 0.0 + 0.0 union all select 5.0, 1 order by z, m limit 5)"},
+		{"select z * r, max(k), count(*) over () from (select k, r, r * 0.0 as z from t) group by z, z * r", "select z * r + 0.0, max(k), count(*) over () from (select k, r, r * 0.0 as z from t) group by z, z * r + 0.0"},
+		{"select z, max(k) from (select k, r * 0.0 as z, k - k as x, k - k as y from t) group by z, x, y order by z, x", "select z + 0.0, max(k) from (select k, r * 0.0 as z, k - k as x, k - k as y from t) group by z + 0.0, x, y order by z + 0.0, x"},
+		{"select z, max(k) from (select k, r * 0.0 as z, 1 as one from t) group by 1", "select z + 0.0, max(k) from (select k, r * 0.0 as z, 1 as one from t) group by 1"},
+		{"select r * 0.0 as z, max(a) from t group by z union all select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by z union all select 5.0, 1"},
 		{"select z, z2, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z, z2", "select z + 0.0, z2 + 0.0, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z + 0.0, z2 + 0.0"},
 	} {
 		src, advised := test[0], test[1]
-		t.Run("should give the zeros of SQLite, or an error that says what to write where a group has both, for "+src, func(t *testing.T) {
+		t.Run("should give the zeros of SQLite, or an error that says what to write, for "+src, func(t *testing.T) {
 			d := newDuo(t, 0, setup...)
 			is.Equal(t, "", d.o.run(t, src).err)
 			got := d.i.queryValues(src, nil)
 			is.Equal(t, "not supported", got.err)
-			is.True(t, strings.Contains(got.message, "a group with both 0.0 and -0.0 beside MIN or MAX"), got.message)
+			is.Equal(t, 0, len(got.rows))
+			is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
 			is.Equal(t, d.o.run(t, advised).String(), d.i.queryValues(advised, nil).String())
-			for _, change := range []string{"update t set r = k * 1.0 where k > 0", "update t set r = -1.0 * k where k > 0"} {
-				is.Equal(t, "", d.o.run(t, change).err)
-				is.Equal(t, "", d.i.exec(change).err)
-				is.Equal(t, d.o.run(t, src).String(), d.i.queryValues(src, nil).String())
-			}
 		})
 	}
 
@@ -1379,6 +1380,8 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"select z, max(k) from (select k, r * 0.0 as z from t order by k limit 10) group by z union all select 2.0, 3",
 			"select z, max(a) from (select distinct a, k, r * 0.0 as z from t) group by z union select 2.0, 3 order by 1",
 			"select g, max(k) from (select g, k, 1 as one from t) group by g",
+			"select r, max(k) from (select r, k, 1 as one from (select r, k, 'x' as one from t)) group by r",
+			"select g * 2, max(k) from (select g, k, 1 as one from t) group by g * 2 union all select g + 0, min(k) from t group by g + 0",
 		} {
 			is.Equal(t, d.o.run(t, src).String(), d.i.queryValues(src, nil).String())
 		}

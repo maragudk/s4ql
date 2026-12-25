@@ -263,7 +263,25 @@ func (b *Body) merges(s *stmt.Select) bool {
 // mergeable reports whether SQLite may merge the body b into the select around it, where [Body.merges] does not.
 func mergeable(b *stmt.Body) bool {
 	s := b.Select
-	return len(b.Arms) == 0 && s.HasTable() && !s.HasAggregate() && s.GroupBy == nil && s.Having == nil && !s.Distinct && !s.Limited() && !s.HasWindow()
+	return len(b.Arms) == 0 && s.HasTable() && !s.Compound && !s.HasAggregate() && s.GroupBy == nil && s.Having == nil && !s.Distinct && !s.Limited() && !s.HasWindow()
+}
+
+// computes reports whether a body in the level computes the column at the position of the rows that the level reads,
+// which is else one of a table, and that holds no -0.0.
+func (l *level) computes(position int) bool {
+	return len(l.in) > 0 && l.in[0].gives(position)
+}
+
+// gives reports whether the result column of the level at the position is computed, there or in one of its bodies.
+func (l *level) gives(position int) bool {
+	if l.compound() {
+		return slices.ContainsFunc(l.in, func(arm *level) bool { return arm.gives(position) })
+	}
+	if l.list == nil || position >= len(l.list.items) {
+		return true
+	}
+	at := l.list.items[position].position
+	return at < 0 || at >= len(l.table.GetColumns()) || l.computes(at)
 }
 
 // oneOf reports whether the column n of a body can be one of the names. Every name with a colon can,

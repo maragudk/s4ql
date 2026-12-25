@@ -6383,10 +6383,11 @@ var (
 	replay         = flag.String("replay", "", "replay this one seed in TestSimulation, and nothing else, and log its trace")
 	replayWorkload = flag.String("workload", "default", "workload of the replay: default, hammer, idle, or turns")
 	replayBug      = flag.String("bug", "", "planted bug of the replay")
+	replayOnce     = flag.Bool("once", false, "leave the run of each select in both directions out of the replay")
 )
 
 // replaySeed runs the seed of the flag -replay, with the profile of the seed, of the workload of
-// the flag -workload, with the bug of the flag -bug, and logs its trace. [replayCommand] gives the
+// the flag -workload, with the bug of the flag -bug and without what -once leaves out, and logs its trace. [replayCommand] gives the
 // command.
 func replaySeed(t *testing.T) {
 	t.Helper()
@@ -6407,6 +6408,7 @@ func replaySeed(t *testing.T) {
 	if *replayBug != "" {
 		w.bugs = []string{*replayBug}
 	}
+	w.once = *replayOnce
 	s := simulate(t, seed, w)
 	for _, line := range s.lines {
 		t.Log(line)
@@ -8323,7 +8325,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						return inScope(v) && slices.ContainsFunc(b.finds, func(f string) bool { return strings.Contains(v, f) })
 					}
 					if !slices.ContainsFunc(v, matches) {
-						t.Fatalf("seed %v finds the bug by another violation: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay, "-bug", bug))
+						t.Fatalf("seed %v finds the bug by another violation: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay, "-bug", bug, fmt.Sprint("-once=", w.once)))
 					}
 					if found == 0 {
 						t.Logf("seed %v finds: %v", seed, v[0])

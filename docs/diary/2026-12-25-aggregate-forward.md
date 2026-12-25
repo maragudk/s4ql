@@ -154,19 +154,19 @@ None.
 
 ### What I did
 
-A column of a body takes the value of the row that the last `min` or `max` selects (`bindAggregate` in `/internal/engine/results.go`). Where s4ql cannot know that row, `aggregate.rows` in `/internal/engine/operator.go` fails for a group that holds zeros of both signs. The models in `/internal/sql/stmt/stmttest` take that error, and ask for it where they know the form. I also merged `main` twice, and used the draft pull request #418 for the whole suites, on the lead's order.
+A column of a body takes the value of the row that the last `min` or `max` selects (`bindAggregate` in `/internal/engine/results.go`). Where s4ql cannot know that row, `resultList.checkZeros` refuses a grouping term that is a computed real, before the statement runs. The models in `/internal/sql/stmt/stmttest` take that error, and ask for it where they know the form. I also merged `main` twice, and used the draft pull request #418 for the whole suites, on the lead's order.
 
 ### Why
 
-A static refusal would have hit every statement that groups by a computed real beside a `max`. The error at run time hits only a group whose answer is in doubt.
+The first two designs failed at run time, for a group that had zeros of both signs, so as to refuse as little as possible. `ErrNotSupported` promises that the statement was not run, and an error of an arm came after the rows of the arm before it. So the third design refuses the form when the statement is planned.
 
 ### What worked
 
-A search of 40,000 grouped statements over bodies, arms, and windows, compared with SQLite by their rows with the sign of each zero. It ended with no difference in 24,539 statements that both ran.
+A search of 40,000 grouped statements over bodies, arms, and windows, compared with SQLite by their rows with the sign of each zero. It ended with no difference in 23,373 statements that both ran, and a second search over other bodies with none in 14,001.
 
 ### What didn't work
 
-The first form of the error compared the key of the first row with that of the row s4ql had chosen. The codex reviewer found three statements in which SQLite chooses a third row, such as `select z, z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z`. SQLite merges the body, takes `min(k2)` for `min(k)`, and so ends with `max(k)`. Now any row of the group counts.
+The first form of the error compared the key of the first row with that of the row s4ql had chosen. The codex reviewer found three statements in which SQLite chooses a third row, such as `select z, z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z`. SQLite merges the body, takes `min(k2)` for `min(k)`, and so ends with `max(k)`. The second form counted any row of the group. The Opus reviewer broke that one with `select z * r, max(k), count(*) over () from (select k, r, r * 0.0 as z from t) group by z, z * r`: SQLite reads `z` from one row and `r` from another, and shows a `-0.0` that no row of the group has.
 
 The first advice was to add `0.0` where the body computes the value. Both reviewers found `z * b`, whose zero gets its sign outside the body. The advice names the grouping term now.
 
@@ -186,4 +186,4 @@ The rule for one term has three parts: whether the body is merged, whether the t
 
 ### Future work
 
-The error also comes where the zero does not show, or where `having` drops the group. `/docs/todo/aggregates.md` says so.
+The refusal also comes where the zero does not show, as in `select max(a) … group by z`.

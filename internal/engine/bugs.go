@@ -460,7 +460,7 @@ type bugs struct {
 	groupLastKey bool
 	// groupColumnFirst shows a grouping column as the first row has it, beside a min or max too.
 	groupColumnFirst bool
-	// groupZerosTaken gives the group with zeros of both signs that s4ql refuses.
+	// groupZerosTaken takes a GROUP BY of a real that can be both 0.0 and -0.0 where s4ql refuses it.
 	groupZerosTaken bool
 	// groupNoWinner keeps the first representative even after a new extremum.
 	groupNoWinner bool

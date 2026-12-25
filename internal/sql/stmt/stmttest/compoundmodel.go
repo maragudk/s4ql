@@ -32,8 +32,8 @@ type CompoundModel struct {
 	drawn bool
 	// reals is whether a table is one of [JoinTable.Reals].
 	reals bool
-	// signs is that of [BodyModel], of any select that ran.
-	signs bool
+	// refuses is that of [BodyModel], of any select that ran.
+	refuses bool
 	// made holds the answers of the selects that are run already: several arms can read one.
 	made map[settledSelect]compoundAnswer
 }
@@ -219,7 +219,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 		if err != nil {
 			return a, err
 		}
-		m.signs = m.signs || b.signs
+		m.refuses = m.refuses || b.refuses
 		o := compoundRows{rows: out.Rows, err: out.Err, given: []int{len(out.Rows)}}
 		if names != nil {
 			o.given = slices.Clone(given.given)
@@ -558,9 +558,9 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 	if err != nil {
 		return "", err
 	}
-	if m.refusals == nil && strings.HasPrefix(got.Refused, MixedZeros) {
-		if !m.signs || !slices.ContainsFunc(a.outcomes, func(o compoundRows) bool { return startsWith(o.rows, got.Rows) }) {
-			return fmt.Sprintf("the engine refuses the compound select with %q after the rows %v, and the model has such a group: %v", got.Refused, got.Rows, m.signs), nil
+	if strings.HasPrefix(got.Refused, MixedZeros) {
+		if mixes := mixesZeros(m.sel, false); !mixes || len(got.Rows) > 0 {
+			return fmt.Sprintf("the engine refuses the compound select with %q after the rows %v, and the model has such a GROUP BY: %v", got.Refused, got.Rows, mixes), nil
 		}
 		count("refused: " + MixedZeros)
 		return "", nil
@@ -575,6 +575,9 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		}
 		count("refused by the rules: " + strings.TrimSuffix(m.refusals[at], "; "))
 		return "", nil
+	}
+	if m.refuses {
+		return fmt.Sprintf("a compound that is not refused, a select of which has groups with zeros of both signs: the engine gives the rows %v", got.Rows), nil
 	}
 	outcomes := a.outcomes
 	if got.First {

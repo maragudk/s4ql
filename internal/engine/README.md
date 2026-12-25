@@ -2291,7 +2291,7 @@ The layers:
    | `unionArmDrawn` | Each arm of a UNION is read in the direction that it drew. | Default, `union` |
    | `unionFirstArm` | A UNION shows the first of the rows that it takes for equal, whichever arm holds it. | Default, `union` |
    | `groupColumnFirst` | A group shows a column of its GROUP BY as its first row has it, also beside a `min` or `max`. | Default, `forward` |
-   | `groupZerosTaken` | A group with zeros of both signs, of which SQLite shows one by its plan, gives a row in place of the error. | Default, `forward` |
+   | `groupZerosTaken` | A GROUP BY of a real that can be both 0.0 and -0.0, of which SQLite shows one by its plan, is not refused. | Default, `forward` |
    | `zeroSignLost` | A result has 0.0 for each -0.0. Also planted in `distinct` and `aggregates`. | Default, `union` |
 
    The last four bugs keep the table definition for inserts, the table definition for read paths, the index list, or the result columns until a local statement changes the schema. Failed DDL and DDL that does nothing leave these entries intact. Each bug misses changes by the peer.

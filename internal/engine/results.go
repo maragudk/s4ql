@@ -283,10 +283,7 @@ type resultList struct {
 	inputs *groupInputs
 	// extremum is that of the aggregate, one-based, where a grouping term that is a column shows its row, or zero.
 	extremum int
-	// signed are the grouping terms of which SQLite can show the zero of another row than that of the last min or
-	// max, by how it merges the bodies and computes the terms.
-	signed []signedTerm
-	record *groupResultRecord
+	record   *groupResultRecord
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
 	predicates []stmt.Expression
@@ -838,6 +835,46 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 	return nil
 }
 
+// checkZeros refuses a term of GROUP BY that can be both 0.0 and -0.0 in one group, where how SQLite runs the select
+// decides of which row it shows the zero. SQLite may merge a body that s4ql streams, and take two calls of min or max
+// for one or not, and then shows the row of another call. It can sort the rows of an arm of a compound, and then
+// computes a term again that is no column. Two equal terms change which result columns have the key of the first row.
+// Beside a window function, a term can read one row for one of its columns and another row for another.
+func (r *resultList) checkZeros(b build, t *s4qlpb.CreateTable, agg *Aggregate, of map[string]int) error {
+	// Before that stage, a level can still be merged with the one around it.
+	if agg.Extremum == 0 || b.level == nil || b.level.stage != stagePlanned && b.level.stage != stageAll || r.bugs.groupZerosTaken {
+		return nil
+	}
+	if own, _ := b.level.query.aggregate(); own != agg {
+		return nil
+	}
+	twice := slices.ContainsFunc(agg.GroupReads, func(g stmt.GroupRead) bool { return g&stmt.GroupReadsTwice != 0 })
+	for i, e := range agg.GroupBy {
+		const mixed = stmt.GroupReadsTerms | stmt.GroupReadsOthers
+		unsure := agg.ExtremumUnsure || twice || r.windowed() && agg.GroupReads != nil && agg.GroupReads[i]&mixed == mixed
+		if e.Kind == stmt.ExprColumn {
+			pos := of[e.Column.Fold()]
+			if unsure && t.GetColumns()[pos].GetType() == s4qlpb.Type_TYPE_REAL && b.level.computes(pos) {
+				return bothZeros(agg.GroupOffsets[i])
+			}
+			continue
+		}
+		switch expressionClass(e, r.inputs.bound[i]) {
+		case classInteger, classText, classBlob:
+			continue
+		}
+		if zero := len(e.Operands) == 2 && e.Kind == stmt.ExprAdd && e.Operands[1].Equal(stmt.Expression{Kind: stmt.ExprValue, Value: stmt.Real(0)}); !zero && (unsure || b.level.arm) {
+			return bothZeros(agg.GroupOffsets[i])
+		}
+	}
+	return nil
+}
+
+// bothZeros refuses the term of GROUP BY at the offset.
+func bothZeros(offset int) error {
+	return &stmt.NotSupportedError{What: "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to it, as in x + 0.0, both where the SELECT computes it and in GROUP BY, unless GROUP BY has its alias or its position", Offset: offset}
+}
+
 // bindAggregate checks and binds each aggregate term of agg and each result expression of r in the
 // order of the text, recording the bound aggregate inputs in r.aggTerms.
 func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregate) error {
@@ -885,12 +922,8 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			return err
 		}
 	}
-	// SQLite can sort the rows of an arm, and then computes a term again that is no column. It also shows both of two
-	// equal terms as the first row has them.
-	for i, e := range agg.GroupBy {
-		if agg.Extremum != 0 && (agg.ExtremumUnsure || e.Kind != stmt.ExprColumn && b.level != nil && b.level.arm || agg.GroupReads != nil && agg.GroupReads[i]&stmt.GroupReadsTwice != 0) {
-			r.signed = append(r.signed, signedTerm{term: i, offset: agg.GroupOffsets[i]})
-		}
+	if err := r.checkZeros(b, t, agg, of); err != nil {
+		return err
 	}
 	terms := make([]aggInput, len(agg.Aggregates))
 	slots := make([]expr.Slot, len(agg.Aggregates))
@@ -921,13 +954,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			if listed && r.windowed() && agg.GroupReads != nil {
 				reads = agg.GroupReads[e.Group-1] &^ stmt.GroupReadsTwice
 			}
-			switch reads {
-			case stmt.GroupReadsTerms | stmt.GroupReadsOthers:
-				// The value is of two rows, which are equal but for the signs of the zeros in the terms.
-				r.signed = append(r.signed, signedTerm{term: e.Group - 1, offset: agg.GroupOffsets[e.Group-1]})
-				pos += len(r.group)
-			case stmt.GroupReadsTerms:
-			default:
+			if reads != stmt.GroupReadsTerms {
 				pos += len(r.group)
 			}
 			return r.inputs.bound[e.Group-1].Slot(pos), nil
