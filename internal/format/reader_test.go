@@ -937,6 +937,10 @@ func FuzzCommitReader(f *testing.F) {
 	f.Add(changeRecord(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(text("1"))))))
 	f.Add(changeRecord(withExpression(everyType(), 3, call(hexOf, literal(null())))))
 	f.Add(changeRecord(withExpression(everyType(), 0, chain(format.MaxExpressionDepth+1))))
+	// The same for a column that a table gets later.
+	f.Add(changeRecord(addColumn("t", "c", s4qlpb.Type_TYPE_BLOB, call(randomblob, literal(integer(16))))))
+	f.Add(changeRecord(addColumn("t", "c", s4qlpb.Type_TYPE_INT, operation(add, literal(integer(1)), literal(integer(2))))))
+	f.Add(changeRecord(addColumn("t", "c", s4qlpb.Type_TYPE_TEXT, call(unknownFunction, literal(text("a"))))))
 
 	other := format.Name(sha256.Sum256([]byte("other")))
 
@@ -958,7 +962,11 @@ func FuzzCommitReader(f *testing.F) {
 				}
 				// A default that the reader accepts is one that is read back from its own bytes,
 				// for a column of its type, as the same default.
-				for _, column := range item.change.GetCreateTable().GetColumns() {
+				columns := item.change.GetCreateTable().GetColumns()
+				if item.change.HasAddColumn() {
+					columns = append(columns, item.change.GetAddColumn().GetColumn())
+				}
+				for _, column := range columns {
 					if !column.HasDefault() {
 						continue
 					}
