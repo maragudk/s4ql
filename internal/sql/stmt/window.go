@@ -373,11 +373,8 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 	case r.inner.Present() && exists:
 		const place = "window function in the list of EXISTS"
 		const list = place + "; "
-		if (r.inCompound || oneRow(core) || core.GroupBy != nil) && countsOutside(r.existsOf) {
-			r.reject(aggregateOutsideExists)
-		}
 		switch {
-		case (oneRow(core) || core.GroupBy != nil) && callsUnknown(r.existsOf), core.GroupBy != nil && namesOwnAlias(core):
+		case (r.inCompound || oneRow(core) || core.GroupBy != nil) && callsUnknown(r.existsOf), core.GroupBy != nil && namesOwnAlias(core, true):
 			r.reject(place)
 		case r.inCompound || limitsToNone(core.Limit) || oneRow(core) && core.Having != nil:
 			r.reject(list + decideFirst + "write ? = 1" + ifItGives + unlessOutside(r.existsOf))
