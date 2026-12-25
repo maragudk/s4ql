@@ -856,7 +856,7 @@ func (r *resultList) checkZeros(b build, t *s4qlpb.CreateTable, agg *Aggregate, 
 		} else {
 			const mixed = stmt.GroupReadsTerms | stmt.GroupReadsOthers
 			c := expressionClass(e, r.inputs.bound[i])
-			real, decided = c == classReal || c.several(), !unsure && !b.level.sorted && !(r.windowed() && agg.GroupReads != nil && agg.GroupReads[i]&mixed == mixed)
+			real, decided = c == classReal || c.several(), !unsure && !b.level.sorted && (!r.windowed() || agg.GroupReads == nil || agg.GroupReads[i]&mixed != mixed)
 		}
 		if real && !decided && b.level.signed(e) {
 			return &stmt.NotSupportedError{What: "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the expression that computes it, as in x * y + 0.0, everywhere the statement has it, and keep its name with AS", Offset: agg.GroupOffsets[i]}
