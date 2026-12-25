@@ -13,7 +13,7 @@ import (
 // reader is what the operators read: the tables and rows of one transaction. A name of a table is
 // compared as SQLite compares names, without regard to the case of the ASCII letters.
 type reader interface {
-	// table with the name, or nil if there is none.
+	// table with the name, or nil if there is none. The name sqlite_master is that of [schemaTable].
 	table(ctx context.Context, name string) (*s4qlpb.CreateTable, error)
 	// indexes of the table with the name, which exists, in the order in which they were created,
 	// which is the same on every instance.
@@ -252,10 +252,16 @@ type coreReadTx struct {
 }
 
 func (c coreReadTx) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	if isSchema(name) {
+		return schemaTable, nil
+	}
 	return lookUp(ctx, name, c.r.Table)
 }
 
 func (c coreReadTx) indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+	if isSchema(name) {
+		return schemaIndexes, nil
+	}
 	cis, err := c.r.Indexes(ctx, name)
 	return cis, fromCore(err)
 }
@@ -265,10 +271,16 @@ func (c coreReadTx) index(ctx context.Context, name string) (*s4qlpb.CreateIndex
 }
 
 func (c coreReadTx) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+	if isSchema(name) {
+		return scanSchema(ctx, c.r.Objects, s)
+	}
 	return fromCoreSeq(c.r.ScanIndex(ctx, name, s))
 }
 
 func (c coreReadTx) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if isSchema(name) {
+		return getSchema(ctx, c.r.Objects, key)
+	}
 	row, err := c.r.Get(ctx, name, key)
 	return row, fromCore(err)
 }
@@ -295,10 +307,16 @@ type coreTx struct {
 }
 
 func (c coreTx) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	if isSchema(name) {
+		return schemaTable, nil
+	}
 	return lookUp(ctx, name, c.tx.Table)
 }
 
 func (c coreTx) indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+	if isSchema(name) {
+		return schemaIndexes, nil
+	}
 	cis, err := c.tx.Indexes(ctx, name)
 	return cis, fromCore(err)
 }
@@ -308,10 +326,16 @@ func (c coreTx) index(ctx context.Context, name string) (*s4qlpb.CreateIndex, er
 }
 
 func (c coreTx) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+	if isSchema(name) {
+		return scanSchema(ctx, c.tx.Objects, s)
+	}
 	return fromCoreSeq(c.tx.ScanIndex(ctx, name, s))
 }
 
 func (c coreTx) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if isSchema(name) {
+		return getSchema(ctx, c.tx.Objects, key)
+	}
 	row, err := c.tx.Get(ctx, name, key)
 	return row, fromCore(err)
 }

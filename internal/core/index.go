@@ -1142,8 +1142,8 @@ func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (str
 
 // RowsRead is the number of rows that the transaction has read from the cache so far: one for each
 // row that a scan stepped to, whether or not the loop over the scan went on to use it, and one for
-// each row that [ReadTx.Get] found. It depends only on the rows of the database and on the calls,
-// so a test can pin how many rows a query reads.
+// each row that [ReadTx.Get] found, and one for each object of [ReadTx.Objects]. It depends only on the
+// rows of the database and on the calls, so a test can pin how many rows a query reads.
 //
 // It counts the rows that SQLite gave, and not the entries of an index that SQLite looked at to
 // find them. The two are the same while SQLite seeks every bound of a scan, which the statement of

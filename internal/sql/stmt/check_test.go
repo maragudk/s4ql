@@ -165,6 +165,10 @@ func verify(t testing.TB, src string) (outcome, stmt.Statement) {
 	} else if v.Kind != oracle.Parses {
 		t.Fatalf("%q: is supported, SQLite gives %+v", src, v)
 	}
+	if schemaWord.MatchString(src) {
+		checkSchemaMeaning(t, src, s)
+		return supported, s
+	}
 	checkMeaning(t, src, s)
 	return supported, s
 }
@@ -263,14 +267,14 @@ var besideParts = regexp.MustCompile(`(?s)(, with the arguments in the order [0-
 
 // inVocabulary reports whether the README has the name what of a refusal, or has it and, after it, what
 // it says that a refusal in VALUES adds. The README has the name of one that writes a statement without
-// its [besideParts].
+// its [besideParts], and that of one of the schema as [schemaRefusal] gives it.
 func inVocabulary(t testing.TB, what string) bool {
 	t.Helper()
 	names := vocabulary(t)
 	if strings.Contains(what, "beside another table; write this statement") {
 		what = besideParts.ReplaceAllString(what, "")
 	}
-	what, instead, _ := strings.Cut(what, "; ")
+	what, instead, _ := strings.Cut(schemaRefusal(what), "; ")
 	return names[what+"; "+instead] || names[what] && (instead == "" || names["; "+instead])
 }
 
@@ -574,7 +578,7 @@ var checkCases = []checkCase{
 	{name: "an empty table name in select", src: `select * from ""`, err: "s4ql: not supported: empty name (at offset 14)"},
 	{name: "an empty table name in drop table", src: `drop table ""`, err: "s4ql: not supported: empty name (at offset 11)"},
 	{name: "an empty table name after a schema name", src: `insert into main."" (v) values (1)`, err: "s4ql: not supported: schema name (at offset 12)"},
-	{name: "a table name that starts with sqlite_", src: "select * from sqlite_schema", err: "s4ql: not supported: reserved table name (at offset 14)"},
+	{name: "a table name that starts with sqlite_", src: "delete from sqlite_schema", err: "s4ql: not supported: reserved table name (at offset 12)"},
 	{name: "a table name that starts with sqlite_ in another case", src: `drop table "SQLite_x"`, err: "s4ql: not supported: reserved table name (at offset 11)"},
 	{name: "a table name that starts with s4ql_", src: "insert into S4QL_t (v) values (1)", err: "s4ql: not supported: reserved table name (at offset 12)"},
 	{name: "a table name that starts with s4ql_ in create table", src: "create table s4ql_t (v int primary key) strict, without rowid", err: "s4ql: not supported: reserved table name (at offset 13)"},
@@ -1109,7 +1113,7 @@ var checkCases = []checkCase{
 	{name: "distinct and a column", src: "select distinct v from t",
 		want: &stmt.Select{Distinct: true, DistinctAt: 7, Span: stmt.Span{Start: 0, End: 24}, Table: name("t", "t", 23), Columns: []stmt.Name{name("v", "v", 16)}}},
 	{name: "no from and a semicolon", src: "select * ;", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 10}}},
-	{name: "a schema before a reserved name", src: "select * from main.sqlite_schema", err: "s4ql: not supported: schema name (at offset 14)"},
+	{name: "a schema before a reserved name", src: "insert into main.sqlite_schema (name) values (1)", err: "s4ql: not supported: schema name (at offset 12)"},
 	{name: "a schema before a name in brackets", src: "select * from main.[t]", err: "s4ql: not supported: schema name (at offset 14)"},
 	{name: "distinct", src: "select distinct * from t",
 		want: &stmt.Select{Distinct: true, DistinctAt: 7, Span: stmt.Span{Start: 0, End: 24}, Table: name("t", "t", 23)}},

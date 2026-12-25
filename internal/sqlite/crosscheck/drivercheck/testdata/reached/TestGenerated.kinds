@@ -2612,3 +2612,147 @@
 62	reached: correlated: update with a correlated subquery that computes a value
 3	reached: correlated: update with a correlated subquery that fails
 30	reached: correlated: write in a read-only transaction
+11	reached: schema: EXISTS in WHERE
+11	reached: schema: IN in WHERE
+17	reached: schema: NOT EXISTS in WHERE
+16	reached: schema: NOT IN in WHERE
+44	reached: schema: a plain subquery
+6	reached: schema: advice followed: the columns that are kept
+5	reached: schema: advice followed: the columns that are kept, with their table
+7	reached: schema: advice followed: the indexes of a table
+6	reached: schema: advice followed: the name alone
+6	reached: schema: advice followed: the one name of the table
+2	reached: schema: advice followed: the table of a column
+8	reached: schema: advice followed: the tables
+4	reached: schema: advice followed: whether a table exists
+5	reached: schema: advice followed: whether an index exists
+6	reached: schema: delete with in
+10	reached: schema: delete with in that changes no row
+16	reached: schema: delivered order
+8	reached: schema: escape as a literal: text
+104	reached: schema: first row of a join
+3	reached: schema: in beside or
+27	reached: schema: in in a select of one table
+59	reached: schema: inner join
+17	reached: schema: inner join of a table with itself
+17	reached: schema: inner join: lookup by an index
+41	reached: schema: inner join: lookup by the primary key
+12	reached: schema: inner join: several matches of one row
+49	reached: schema: left join
+20	reached: schema: left join of a table with itself
+20	reached: schema: left join: lookup by an index
+29	reached: schema: left join: lookup by the primary key
+14	reached: schema: left join: several matches of one row
+34	reached: schema: left row with a match
+32	reached: schema: left row without a match
+9	reached: schema: like below an aggregate or GROUP BY
+10	reached: schema: like beside the access full_scan
+17	reached: schema: like beside the access index
+8	reached: schema: like beside the access primary_key
+34	reached: schema: like in WHERE
+4	reached: schema: like in a select of a left join
+3	reached: schema: like in a select of an inner join
+28	reached: schema: like in a select of one table
+3	reached: schema: like in a subquery
+3	reached: schema: like read backward
+3	reached: schema: like read forward
+1	reached: schema: like with a LIMIT that ends it
+1011	reached: schema: listed after a statement that can change it
+37	reached: schema: lookup by a constant
+13	reached: schema: loops backward and backward
+15	reached: schema: loops backward and forward
+14	reached: schema: loops forward and backward
+11	reached: schema: loops forward and forward
+16	reached: schema: not like
+8	reached: schema: or below an aggregate or GROUP BY
+7	reached: schema: or beside the access full_scan
+12	reached: schema: or beside the access index
+8	reached: schema: or beside the access primary_key
+30	reached: schema: or in WHERE
+3	reached: schema: or in a select of a left join
+3	reached: schema: or in a select of an inner join
+28	reached: schema: or in a select of one table
+6	reached: schema: or in a subquery
+1	reached: schema: or in delivered order
+1	reached: schema: or read backward
+2	reached: schema: or read forward
+2	reached: schema: or with a LIMIT that ends it
+34	reached: schema: pattern as a literal: text
+48	reached: schema: read: CTE
+52	reached: schema: read: CTE of the name of the table
+35	reached: schema: read: DISTINCT
+48	reached: schema: read: EXISTS alone
+34	reached: schema: read: EXISTS for each row
+37	reached: schema: read: GROUP BY
+31	reached: schema: read: IN of a subquery
+73	reached: schema: read: ORDER BY
+27	reached: schema: read: aggregate
+48	reached: schema: read: join with another table
+23	reached: schema: read: join with itself
+37	reached: schema: read: left join with another table
+27	reached: schema: read: left join with itself
+82	reached: schema: read: scalar subquery
+177	reached: schema: read: select
+50	reached: schema: read: subquery in FROM
+45	reached: schema: read: union
+6	reached: schema: refused: no number of a row
+5	reached: schema: refused: no temporary table
+6	reached: schema: refused: no text of a statement
+7	reached: schema: refused: the columns that are kept
+6	reached: schema: refused: the columns that are kept, with their table
+6	reached: schema: refused: the indexes of a table
+7	reached: schema: refused: the name alone
+7	reached: schema: refused: the one name of the table
+2	reached: schema: refused: the table of a column
+8	reached: schema: refused: the tables
+6	reached: schema: refused: whether a table exists
+4	reached: schema: refused: whether an index exists
+6	reached: schema: row that IN beside no value leaves out
+2	reached: schema: row that IN beside values leaves out
+2	reached: schema: row that IN beside values lets through
+11	reached: schema: row that NOT IN beside no value lets through
+1	reached: schema: row that NOT IN beside values leaves out
+2	reached: schema: row that NOT IN beside values lets through
+22	reached: schema: row that a correlated subquery leaves out
+4	reached: schema: row that a later side alone lets through
+9	reached: schema: row that like alone leaves out, in WHERE
+7	reached: schema: row that like lets through, in WHERE
+11	reached: schema: row that no side lets through, in WHERE
+5	reached: schema: row that not like alone leaves out, in WHERE
+8	reached: schema: row that not like lets through, in WHERE
+8	reached: schema: row that the first side lets through
+37	reached: schema: scalar subquery in the select list
+291	reached: schema: select beyond the model
+187	reached: schema: select by a key of one column
+71	reached: schema: select by an index
+2	reached: schema: select by an index and a range
+13	reached: schema: select in delivered order
+4	reached: schema: select in delivered order backward
+1	reached: schema: select in delivered order backward with LIMIT
+2	reached: schema: select in delivered order with LIMIT
+6	reached: schema: select in sorted order
+7	reached: schema: select in sorted order with LIMIT
+65	reached: schema: select of one table
+23	reached: schema: select with GROUP BY
+18	reached: schema: select with an aggregate
+96	reached: schema: select with rows
+89	reached: schema: select without a row
+10	reached: schema: subquery for a NULL of the statement
+37	reached: schema: subquery of the table of the statement
+28	reached: schema: subquery plain
+58	reached: schema: subquery that differs from row to row
+14	reached: schema: subquery that names two columns
+37	reached: schema: subquery with an aggregate
+21	reached: schema: subquery without a row
+22	reached: schema: subquery without a row for a row
+34	reached: schema: tested value of a column of text
+14	reached: schema: update with 
+14	reached: schema: update with  in SET
+14	reached: schema: update with  that computes a value
+1	reached: schema: update with like
+1	reached: schema: update with like in SET
+1	reached: schema: update with like that computes a value
+2	reached: schema: update with or
+2	reached: schema: update with or in SET
+2	reached: schema: update with or that computes a value
+4	reached: schema: write in a read-only transaction

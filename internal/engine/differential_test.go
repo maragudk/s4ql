@@ -1512,6 +1512,8 @@ type pair struct {
 	adds bool
 	// windows is set for a sequence of [stmttest.Windows], for [pair.checkWindowModel].
 	windows bool
+	// schemas is set for a sequence of [stmttest.Schema], for [pair.checkSchema].
+	schemas bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1573,6 +1575,7 @@ func (p *pair) endTx(commit bool) {
 		is.Equal(p.t, "", p.o.run(p.t, src).err, src)
 	}
 	p.inTx, p.readOnly = false, false
+	is.Equal(p.t, "", p.sameSchema(map[bool]string{true: "commit", false: "rollback"}[commit]))
 }
 
 // runTxCommand runs src on the pair if it is "begin", "begin read only", "commit", or "rollback",
@@ -1667,6 +1670,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
 	p.keys = profile == stmttest.Keys || p.uniques
 	p.unions = profile == stmttest.Union
+	p.schemas = profile == stmttest.Schema
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1690,6 +1694,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "values: "
 	case p.adds:
 		return "addcolumn: "
+	case p.schemas:
+		return "schema: "
 	case !c.At.IsZero():
 		return "time: "
 	case p.filters != "":
@@ -1711,7 +1717,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // several statements through Exec runs as [pair.several] says. step gives what differs, or "".
 //
 // What the refusal of a body beside another table says to do must give SQLite's rows, as [pair.besides] says.
-// An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
+// An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says. After a
+// statement that can change the schema, sqlite_master must hold what it does in SQLite, as [pair.sameSchema] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
 	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
@@ -1721,6 +1728,9 @@ func (p *pair) step(c stmttest.Call) string {
 	failure := p.stepAlone(c)
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
+	}
+	if failure == "" && !p.walking && stmttest.ChangesSchema(c.Src) {
+		failure = p.sameSchema(c.Src)
 	}
 	return failure
 }
@@ -1757,6 +1767,12 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil {
 		if add, ok := s.(*stmt.AddColumn); ok {
 			return p.checkAddColumn(c, add)
+		}
+		if sel, ok := s.(*stmt.Select); ok && p.schemas {
+			return p.checkSchema(c, sel)
+		}
+		if p.schemas && isChange(s) && len(subqueriesIn(s)) > 0 {
+			return p.checkFilterWrite(c, s)
 		}
 	}
 	if s, err := stmt.Check(src); err == nil && bodies(s) {
@@ -2933,10 +2949,10 @@ func (p *pair) everyPath(s stmt.Statement, c stmttest.Call) string {
 // with the indexes cis: on the other instance of the pair, outside a transaction and on the core, the
 // plan of SQLite for the scan of a, as [core.ReadTx.ScanPlan] gives it, must be the row that
 // [wantPlan] gives, and then SQLite's sort exactly where a is sorted. An access that reads no row, or
-// one row by a get, has no scan. It gives what differs, or "".
+// one row by a get, has no scan, and nor has one of sqlite_master, which the engine computes. It gives what differs, or "".
 func (p *pair) checkPlan(src, table string, a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) string {
 	other := p.other
-	if other.d == nil || p.inTx || a.None || a.Point != nil {
+	if other.d == nil || p.inTx || a.None || a.Point != nil || table == stmttest.SchemaTable {
 		return ""
 	}
 	sql, plan := scanPlan(p.t, other, table, a)
@@ -3018,6 +3034,9 @@ func wantPlan(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex
 // they were created: as the engine's definitions, and as those of [stmttest.ChosenAccess].
 func (o *oracle) tableIndexes(t testing.TB, table string, columns []stmttest.TableColumn) ([]*s4qlpb.CreateIndex, []stmttest.TableIndex) {
 	t.Helper()
+	if table == stmttest.SchemaTable {
+		return nil, stmttest.SchemaIndexes()
+	}
 	list := o.run(t, `select m.name from sqlite_schema m join pragma_index_list(?) l on l.name = m.name where l.origin <> 'pk' order by m.rowid`, table)
 	is.Equal(t, "", list.err)
 	var cis []*s4qlpb.CreateIndex
@@ -5143,6 +5162,10 @@ func keyType(t testing.TB, o *oracle, insert *stmt.Insert) string {
 // table.
 func (o *oracle) columns(t testing.TB, name string) (string, []stmttest.TableColumn) {
 	t.Helper()
+	if strings.EqualFold(name, stmttest.SchemaTable) {
+		// SQLite reports it with the columns that s4ql refuses, and without a key.
+		return stmttest.SchemaTable, stmttest.SchemaColumns()
+	}
 	s, err := o.c.Prepare(`select m.name, p.name, p.type, p.pk, p."notnull", p.dflt_value from sqlite_schema m, pragma_table_info(m.name) p where m.type = 'table' and m.name = ?1 collate nocase order by p.cid`)
 	is.NotError(t, err)
 	defer func() { is.NotError(t, s.Finalize()) }()
@@ -5253,7 +5276,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique:
+	case stmttest.Keys, stmttest.Unique, stmttest.Schema:
 		// Include each advice that is followed.
 		n *= 3
 	}
@@ -6231,8 +6254,8 @@ func FuzzSQL_core(f *testing.F) {
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
 // common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
-// current time, of randomblob, of a primary key of several columns, and of constraints of uniqueness, and with
-// correlated subqueries. The clock of the instance moves
+// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, and of
+// sqlite_master, and with correlated subqueries. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6350,6 +6373,23 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.v, y.v from m2 as x join m2 as y on y.b = x.b and y.a = x.v",
 		"select a, b, row_number() over (partition by b order by a), count(*) over () from m2 order by a, b",
 		"select a, row_number() over (order by a) from m2",
+		// The table of the tables and the indexes, and what it refuses.
+		"select type, name, tbl_name from sqlite_master",
+		"select name from sqlite_master where type = 'table' order by name",
+		"select 1 from sqlite_master where type = ? and name = 't1'",
+		"select tbl_name, count(*) from sqlite_master where type = 'index' group by tbl_name having count(*) > 1 order by tbl_name desc",
+		"select a.name, b.name from sqlite_master a left join sqlite_master b on b.tbl_name = a.name and b.type = 'index' where a.type = 'table' order by a.name, b.name",
+		"select k from ts where s in (select name from sqlite_master where name like '%s')",
+		"select exists (select * from sqlite_master where name = 'ts' or tbl_name > 't')",
+		"with sqlite_master as (select k as name from ts) select name from sqlite_master order by name",
+		"delete from ts where k <= (select count(*) from sqlite_master where name >= 't')",
+		"select sql from sqlite_master where name = 'ts'",
+		"select * from sqlite_master",
+		"select name from sqlite_schema",
+		"delete from sqlite_master",
+		"pragma table_info(ts)",
+		"pragma table_list",
+		"select name from pragma_index_list('u2')",
 		// LIKE, which the pair judges by the same rules.
 		"select * from ts where s like 'A%' and k > 0",
 		`select k from ts where k like ? or s not like '%\_a' escape '\' order by k desc limit 2`,

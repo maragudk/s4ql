@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -111,6 +112,65 @@ func TestReadTx_Get(t *testing.T) {
 			is.Error(t, core.ErrInvalid, err, name)
 		}
 		is.NotError(t, r.Close(t.Context()))
+	})
+}
+
+// describeObjects gives each object on its own, in the order of the names.
+func describeObjects(objects []core.Object) string {
+	var all []string
+	for _, o := range objects {
+		kind := "table"
+		if o.Index {
+			kind = "index"
+		}
+		all = append(all, fmt.Sprintf("%v %v on %v", o.Name, kind, o.Table))
+	}
+	slices.Sort(all)
+	return strings.Join(all, ", ")
+}
+
+func TestReadTx_Objects(t *testing.T) {
+	t.Run("should list the tables, the indexes, and the indexes of the constraints, and none of the cache itself", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		objects := func(tx interface {
+			Objects(ctx context.Context) ([]core.Object, error)
+			RowsRead() int64
+		}) string {
+			before := tx.RowsRead()
+			list, err := tx.Objects(t.Context())
+			is.NotError(t, err)
+			is.Equal(t, int64(len(list)), tx.RowsRead()-before)
+			return describeObjects(list)
+		}
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		is.Equal(t, "", objects(r))
+		is.NotError(t, r.Close(t.Context()))
+
+		transact(t, d,
+			createWith(withUnique(tableOf("T1", 1, "k", "a", "b"), 1, []uint32{1}, []uint32{2, 1})),
+			createIndex("I1", "t1", 1), create("t2", 1, "k"))
+		const committed = "I1 index on T1, T1 table on T1, sqlite_autoindex_T1_1 index on T1, sqlite_autoindex_T1_3 index on T1, t2 table on t2"
+
+		tx, err := d.Begin(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, committed, objects(tx))
+		is.NotError(t, tx.DropTable(t.Context(), "t1"))
+		is.NotError(t, tx.CreateIndex(t.Context(), indexOf("i2", "t2", 0)))
+		is.Equal(t, "i2 index on t2, t2 table on t2", objects(tx))
+		r, err = startRead(t, d)
+		is.NotError(t, err)
+		is.Equal(t, committed, objects(r))
+		is.NotError(t, r.Close(t.Context()))
+		is.NotError(t, tx.Rollback(t.Context()))
+
+		r, err = startRead(t, w.serveNext(t, d, "b"))
+		is.NotError(t, err)
+		is.Equal(t, committed, objects(r))
+		is.NotError(t, r.Close(t.Context()))
+		_, err = r.Objects(t.Context())
+		is.Error(t, core.ErrTxDone, err)
 	})
 }
 

@@ -1079,8 +1079,11 @@ func filtersOf(p *stmttest.Profile) string {
 // formOf gives the prefix of the kinds of the write s, which has an OR, a LIKE, or IN of a subquery: that of the
 // profile, and for the profile of IN what [stmttest.FormOf] says, since its statements have an OR too.
 func (p *pair) formOf(s stmt.Statement) string {
-	if p.sets {
+	switch {
+	case p.sets:
 		return stmttest.FormOf(s)
+	case p.schemas:
+		return "schema: "
 	}
 	return p.filters + ": "
 }

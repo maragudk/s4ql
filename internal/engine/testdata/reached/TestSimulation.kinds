@@ -2466,3 +2466,201 @@
 7	correlated: write of its own that fails
 129	correlated: write of the log
 935	correlated: write of the log before a transaction
+77	schema: DISTINCT over a table
+17	schema: DISTINCT over a table: duplicates dropped
+19	schema: EXISTS in WHERE
+17	schema: IN in WHERE
+15	schema: NOT EXISTS in WHERE
+25	schema: NOT IN in WHERE
+20	schema: UNION ALL as a statement
+22	schema: UNION as a statement
+26	schema: a merged body under ORDER BY
+48	schema: a merged body under no clause
+97	schema: a plain subquery
+13	schema: advice followed: the columns that are kept
+8	schema: advice followed: the columns that are kept, with their table
+11	schema: advice followed: the indexes of a table
+15	schema: advice followed: the name alone
+15	schema: advice followed: the one name of the table
+4	schema: advice followed: the table of a column
+15	schema: advice followed: the tables
+13	schema: advice followed: whether a table exists
+9	schema: advice followed: whether an index exists
+86	schema: arm with no clause
+875	schema: automatic indexes of a table: 1
+662	schema: automatic indexes of a table: 1, 2
+364	schema: automatic indexes of a table: 1, 2, 3
+66	schema: automatic indexes of a table: 1, 2, 3, 4
+12	schema: automatic indexes of a table: 1, 2, 3, 4, 5
+7	schema: automatic indexes of a table: 1, 2, 3, 4, 6
+70	schema: automatic indexes of a table: 1, 2, 3, 5
+163	schema: automatic indexes of a table: 1, 2, 4
+25	schema: automatic indexes of a table: 1, 2, 4, 5
+245	schema: automatic indexes of a table: 1, 3
+83	schema: automatic indexes of a table: 1, 3, 4
+43	schema: automatic indexes of a table: 1, 3, 4, 5
+373	schema: automatic indexes of a table: 2
+310	schema: automatic indexes of a table: 2, 3
+166	schema: automatic indexes of a table: 2, 3, 4
+8	schema: automatic indexes of a table: 2, 3, 4, 5
+74	schema: body merged
+43	schema: compound of 2 arms
+15	schema: compound whose rows can come in several orders
+21	schema: compound with ORDER BY
+21	schema: compound with no ORDER BY
+2	schema: condition over a merged body: full scan
+8	schema: condition over a merged body: index
+15	schema: condition over a merged body: primary key
+23	schema: delete with in
+31	schema: delete with in that changes no row
+28	schema: delivered order
+1	schema: duplicate apart from its first row
+16	schema: duplicate next to its first row
+2	schema: duplicates that a UNION drops: across arms
+20	schema: duplicates that a UNION drops: none
+498	schema: error of a name
+15	schema: escape as a literal: text
+9	schema: in beside or
+43	schema: in in a select of one table
+79	schema: inner join
+29	schema: inner join of a table with itself
+29	schema: inner join: lookup by an index
+49	schema: inner join: lookup by the primary key
+19	schema: inner join: several matches of one row
+62	schema: left join
+26	schema: left join of a table with itself
+26	schema: left join: lookup by an index
+35	schema: left join: lookup by the primary key
+15	schema: left join: several matches of one row
+36	schema: left row with a match
+30	schema: left row without a match
+14	schema: like below an aggregate or GROUP BY
+20	schema: like beside the access full_scan
+21	schema: like beside the access index
+16	schema: like beside the access primary_key
+54	schema: like in WHERE
+4	schema: like in a select of a left join
+5	schema: like in a select of an inner join
+49	schema: like in a select of one table
+6	schema: like in a subquery
+2	schema: like in delivered order
+5	schema: like read backward
+4	schema: like read forward
+2	schema: like with a LIMIT that ends it
+56	schema: lookup by a constant
+18	schema: loops backward and backward
+17	schema: loops backward and forward
+14	schema: loops forward and backward
+13	schema: loops forward and forward
+29	schema: not like
+14	schema: or below an aggregate or GROUP BY
+16	schema: or beside the access full_scan
+19	schema: or beside the access index
+14	schema: or beside the access primary_key
+50	schema: or in WHERE
+5	schema: or in a select of a left join
+4	schema: or in a select of an inner join
+45	schema: or in a select of one table
+5	schema: or in a subquery
+3	schema: or in delivered order
+2	schema: or read backward
+5	schema: or read forward
+2	schema: or with a LIMIT that ends it
+54	schema: pattern as a literal: text
+33	schema: read: CTE
+50	schema: read: CTE, without a row
+31	schema: read: DISTINCT
+46	schema: read: DISTINCT, without a row
+97	schema: read: EXISTS for each row
+9	schema: read: EXISTS for each row, without a row
+20	schema: read: GROUP BY
+54	schema: read: GROUP BY, without a row
+26	schema: read: IN of a subquery
+16	schema: read: IN of a subquery, without a row
+100	schema: read: ORDER BY
+51	schema: read: ORDER BY, without a row
+48	schema: read: aggregate
+28	schema: read: join with another table
+26	schema: read: join with another table, without a row
+20	schema: read: join with itself
+12	schema: read: join with itself, without a row
+25	schema: read: left join with another table
+14	schema: read: left join with another table, without a row
+19	schema: read: left join with itself
+12	schema: read: left join with itself, without a row
+84	schema: read: scalar subquery
+36	schema: read: scalar subquery, without a row
+194	schema: read: select
+145	schema: read: select, without a row
+30	schema: read: subquery in FROM
+44	schema: read: subquery in FROM, without a row
+36	schema: read: union
+7	schema: read: union, without a row
+17	schema: refused: no number of a row
+17	schema: refused: no temporary table
+16	schema: refused: no text of a statement
+18	schema: refused: the columns that are kept
+19	schema: refused: the columns that are kept, with their table
+16	schema: refused: the indexes of a table
+20	schema: refused: the name alone
+19	schema: refused: the one name of the table
+14	schema: refused: the table of a column
+20	schema: refused: the tables
+18	schema: refused: whether a table exists
+16	schema: refused: whether an index exists
+8	schema: row that IN beside no value leaves out
+6	schema: row that IN beside values leaves out
+5	schema: row that IN beside values lets through
+12	schema: row that NOT IN beside no value lets through
+6	schema: row that NOT IN beside values leaves out
+8	schema: row that NOT IN beside values lets through
+24	schema: row that a correlated subquery leaves out
+6	schema: row that a later side alone lets through
+10	schema: row that like alone leaves out, in WHERE
+9	schema: row that like lets through, in WHERE
+20	schema: row that no side lets through, in WHERE
+8	schema: row that not like alone leaves out, in WHERE
+10	schema: row that not like lets through, in WHERE
+16	schema: row that the first side lets through
+75	schema: scalar subquery in the select list
+157	schema: select beyond the models
+638	schema: select by a key of one column
+160	schema: select by an index
+27	schema: select by an index and a range
+23	schema: select in delivered order
+10	schema: select in delivered order backward
+4	schema: select in delivered order backward with LIMIT
+8	schema: select in delivered order with LIMIT
+22	schema: select in sorted order
+14	schema: select in sorted order with LIMIT
+110	schema: select of one table
+52	schema: select with GROUP BY
+42	schema: select with an aggregate
+454	schema: select with rows
+192	schema: select without a row
+74	schema: selects in a chain: 2
+3	schema: sorted order
+10	schema: subquery for a NULL of the statement
+75	schema: subquery of the table of the statement
+34	schema: subquery plain
+96	schema: subquery that differs from row to row
+16	schema: subquery that names two columns
+5	schema: subquery with a value twice
+75	schema: subquery with an aggregate
+24	schema: subquery without a row
+24	schema: subquery without a row for a row
+54	schema: tested value of a column of text
+79	schema: update with a subquery
+96	schema: update with a subquery in SET
+17	schema: update with a subquery that changes no row
+79	schema: update with a subquery that computes a value
+19	schema: update with like
+19	schema: update with like in SET
+19	schema: update with like that computes a value
+10	schema: update with or
+10	schema: update with or in SET
+10	schema: update with or that computes a value
+16	schema: write in a write transaction
+5	schema: write of its own that changes nothing
+17	schema: write of the log
+140	schema: write of the log before a transaction

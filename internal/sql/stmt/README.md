@@ -1537,7 +1537,7 @@ Not supported: a name in `[brackets]`, in backticks, or in single quotes, which 
 
 A table name is reserved, and makes any statement that names it not supported, if it is one of these, in any case of the ASCII letters:
 
-- A name that starts with `sqlite_` or `s4ql_`. The roadmap's restrictions reject these, for every kind of statement, so `object name reserved for internal use` and `table sqlite_master may not be dropped` are not reproduced, and `sqlite_schema` cannot be read.
+- A name that starts with `sqlite_` or `s4ql_`. The roadmap's restrictions reject these, for every kind of statement, so `object name reserved for internal use` and `table sqlite_master may not be dropped` are not reproduced. A FROM can read `sqlite_master`, as the next section says.
 - The name of an **eponymous virtual table** of SQLite: `json_each`, `json_tree`, `jsonb_each`, `jsonb_tree`, and `pragma_` followed by the name of each PRAGMA that gives rows, such as `pragma_table_list`. SQLite gives every connection these tables without a CREATE. With a table of that name missing, `select * from json_each` gives rows in SQLite, `drop table json_each` gives `table json_each may not be dropped`, and `insert into json_each (key) values (1)` gives `table json_each may not be modified`; an engine that knows only its own tables would give `no such table`. So the pass rejects these names rather than let the engine give an answer that is not SQLite's. `pragma_x`, which names no PRAGMA, is a name like any other. The list holds 59 PRAGMAs. `TestReservedName` checks the list against SQLite: of every PRAGMA of the build, every module, and every module that SQLite registers when a statement names it, exactly those in the list can be read without a CREATE, in any case of the letters. The modules that SQLite registers when a statement names them are read from `sqlite3LocateTable` in the amalgamation by hand: a later version of SQLite that adds one there needs the test, and the list, extended.
 
 A column name is never reserved: `sqlite_v` is a column name like any other.
@@ -1547,6 +1547,18 @@ An index name is reserved, and makes a CREATE INDEX or a DROP INDEX that names i
 The name of an eponymous virtual table, such as `json_each` or `pragma_table_list`, is an index name like any other. SQLite creates and drops such an index, and the virtual table works beside it.
 
 The table after ON of a CREATE INDEX follows the rules of a table name: `create index i on sqlite_schema (a)` is `reserved table name`, and `create index i on json_each (a)` is `name of a virtual table of SQLite`.
+
+### Reading the schema
+
+A FROM can name `sqlite_master`, in any case of its letters and in double quotes, in every place where it can name a table: `readName` in `schema.go` takes the name. To the pass and to the engine it is a table with the columns `type`, `name`, and `tbl_name`, each a text, whose key is `name`. A common table expression of the name hides it, as in SQLite.
+
+There is one way to read the schema. Everything else that reads it in SQLite is refused, with the select of `sqlite_master` to write where one answers the question, and with what cannot be read where none does:
+
+- The columns `sql` and `rootpage`, a rowid, and a `*` that would give them. s4ql does not keep the text of a statement, and numbers no page. `checkSchemaColumns` looks for them in each SELECT that reads the table, but not in a body in its FROM, which sees no table beside it. The `*` of an EXISTS gives nothing, and is supported. A bare `sql` is refused also where another table of the SELECT has a column of the name, since the pass sees only the text; the message says to write the name of that table before it, which SQLite requires too.
+- `sqlite_schema`, a schema name before either name, and `sqlite_temp_master`, `sqlite_temp_schema`, and `sqlite_sequence`.
+- `PRAGMA table_list`, `table_info`, `table_xinfo`, `index_list`, `index_info`, `index_xinfo`, and `foreign_key_list`, as a statement and as the table `pragma_table_info` and so on. The message writes the argument into the select where it is a literal, and a `?` where it is not. Every other PRAGMA is `PRAGMA`.
+
+A statement that writes to `sqlite_master`, or that creates, drops, indexes, or alters a table of a name that starts with `sqlite_`, is `reserved table name`.
 
 ### The statement and the text
 
@@ -1697,6 +1709,24 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `empty name` | A name is `""`. |
 | `reserved table name` | A table name starts with `sqlite_` or `s4ql_`. |
 | `name of a virtual table of SQLite` | A table name is that of an eponymous virtual table. |
+| `* of sqlite_master; write type, name, tbl_name in its place, since its columns sql and rootpage are not kept` | A `*` of a select list would give the columns of `sqlite_master`. The message has the names of the tables before the columns where the SELECT has them, and says `, and the columns of the other tables,` in a join with another table. |
+| `column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read` | A SELECT that reads `sqlite_master` names its column `sql`. This name and the next two add `; if it is a column of another table, write the name of that table before it` to a column without a table. |
+| `column rootpage of sqlite_master; pages are not numbered, and type, name, and tbl_name are what can be read` | The same for `rootpage`. |
+| `rowid of sqlite_master; its rows have no number, and name is their key` | The same for `rowid`, `oid`, or `_rowid_`, which the message names. |
+| `sqlite_schema before a column of sqlite_master; write sqlite_master` | A column of `sqlite_master` has `sqlite_schema` before it, which SQLite takes. |
+| `sqlite_schema; write sqlite_master, which is the same table` | A FROM names `sqlite_schema`. |
+| `schema name before sqlite_master; write sqlite_master alone` | A FROM names `main.sqlite_master`, or the table of another database. |
+| `schema name before sqlite_schema; write sqlite_master alone` | The same for `sqlite_schema`. |
+| `schema name before sqlite_master; no table is temporary, and every table and index is in sqlite_master, so read that alone` | A FROM names `temp.sqlite_master`. |
+| `schema name before sqlite_schema; no table is temporary, and every table and index is in sqlite_master, so read that alone` | The same for `sqlite_schema`. |
+| `sqlite_temp_master; no table is temporary, and every table and index is in sqlite_master, so read that alone` | A FROM names it. |
+| `sqlite_temp_schema; no table is temporary, and every table and index is in sqlite_master, so read that alone` | A FROM names it. |
+| `sqlite_sequence; no table has AUTOINCREMENT, so there is no such table, and sqlite_master lists the tables that there are` | A FROM names it. |
+| `PRAGMA table_list; write SELECT name FROM sqlite_master WHERE type = 'table'` | The PRAGMA, or a FROM names `pragma_table_list`, which this message and the next three then name in place of the PRAGMA. |
+| `PRAGMA table_info; the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?` | The same for `table_info` and `table_xinfo`, with the name of the table in place of the `?` where the text has it. |
+| `PRAGMA index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ?, which leaves out the index of a primary key; whether an index is unique cannot be read` | The same for `index_list`. |
+| `PRAGMA index_info; the columns of an index cannot be read; for whether the index exists, write SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?` | The same for `index_info` and `index_xinfo`, with the name of the index. |
+| `PRAGMA foreign_key_list; the foreign keys of a table cannot be read` | The same for `foreign_key_list`. |
 | `bare name IF after IF NOT EXISTS` | CREATE TABLE IF NOT EXISTS or CREATE INDEX IF NOT EXISTS names the table or the index `if`, bare, in any case of its letters. SQLite keeps the text from the name on, `CREATE TABLE if (...`, which it cannot parse again: it gives `malformed database schema (if) - near "(": syntax error`, or near `"on"` for an index, and creates nothing. The offset is that of the name. |
 | `comment /*; at the end of CREATE INDEX` | CREATE INDEX without a semicolon token ends in the three-byte comment `/*;`. SQLite drops one final `;` byte from the kept text, turning `/*;` into an unclosed `/*` that it cannot parse again: it gives `malformed database schema (i) - near "/": syntax error` (code 11) and creates nothing. The offset is the start of that comment. |
 | `UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it` | The column of ALTER TABLE ADD COLUMN is UNIQUE. SQLite gives `Cannot add a UNIQUE column`. Without a default the rows of the table hold NULL there, which are never equal, so the index can be made on any table. The offset is that of UNIQUE. |

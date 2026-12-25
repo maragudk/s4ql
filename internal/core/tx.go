@@ -1261,6 +1261,11 @@ func (tx *Tx) Tables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
 	return readTables(ctx, tx)
 }
 
+// Objects of the schema, as the transaction sees them: see [ReadTx.Objects].
+func (tx *Tx) Objects(ctx context.Context) ([]Object, error) {
+	return readObjects(ctx, tx)
+}
+
 // Get the row with the given primary key from the table with the given name, as the transaction
 // sees it, or nil if there is none. It fails as [Tx.Delete] does.
 func (tx *Tx) Get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {

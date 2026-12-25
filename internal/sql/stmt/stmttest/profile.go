@@ -243,6 +243,9 @@ type Profile struct {
 	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
 	// tables. The area of the columns that are added is off without it.
 	AddColumns bool
+	// Schema makes every call one of [schemaSequence]: a read of [SchemaTable], a change of the schema, or a
+	// write to the tables that the reads join. The area of the schema is off without it.
+	Schema bool
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
@@ -549,6 +552,13 @@ var (
 	// GROUP BY, ORDER BY, and LIMIT 1, and with errors; and it writes the forms that s4ql refuses with advice,
 	// each followed by the statement that the advice leads to. Its tables are those of Joins.
 	CorrelatedSubqueries = &Profile{Name: "correlated", slot: 39, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Correlated: true}
+	// Schema writes creations and drops of four tables and four indexes, with every form and place of a
+	// constraint of uniqueness, names in quotes, and names in another case, and reads sqlite_master between
+	// them in each form in which an application does: by a type, a name, and a table; in EXISTS, in IN, in a
+	// scalar subquery, and in a body; joined with itself and with a table of names; with GROUP BY, DISTINCT,
+	// ORDER BY, and LIMIT; the errors of its names; and the forms that s4ql refuses with advice, each followed
+	// by the statement that the advice leads to.
+	Schema = &Profile{Name: "schema", slot: 48, Weights: weights(8, 3, 20, 3, 1, 1, 5, 3), Indexes: 1, Transactions: 3, Parameters: 1, Schema: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -571,6 +581,8 @@ func (p *Profile) AdviceKind() string {
 		return "functions: "
 	case p.Uniques:
 		return "unique: "
+	case p.Schema:
+		return "schema: "
 	}
 	return "joins: "
 }
@@ -595,7 +607,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, Schema}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -736,6 +748,8 @@ const (
 	areaTextFns = "textfns"
 	// areaAddColumns draws the tables and the calls of [addSequence].
 	areaAddColumns = "addcolumn"
+	// areaSchema draws the tables and the calls of [schemaSequence].
+	areaSchema = "schema"
 	// areaWindows draws the tables and the calls of [windowSequence].
 	areaWindows = "windows"
 	// areaOthers draws the texts of [Others].
@@ -826,6 +840,8 @@ func (p *Profile) on(area string) bool {
 		return p.AddColumns
 	case areaWindows:
 		return p.Windows
+	case areaSchema:
+		return p.Schema
 	}
 	return true
 }

@@ -293,6 +293,9 @@ func (c *Conn) commit(ctx context.Context, t *transaction) error {
 		return c.e.failed()
 	case t.write != nil:
 		err = commitError(t.write.commit(ctx))
+		if c.e.bugs.schemaRolledBack || c.e.bugs.schemaStale {
+			c.e.kept.Clear()
+		}
 	default:
 		err = t.read.end(ctx)
 	}
@@ -335,6 +338,12 @@ func (c *Conn) rollback(ctx context.Context, t *transaction) error {
 		// The planted bug: the roll back commits, whatever the commit gives.
 		t.log(ctx, "rollback", commitError(t.write.commit(ctx)))
 		return nil
+	}
+	if c.e.bugs.schemaRolledBack && t.write != nil {
+		// The planted bug: a listing that fails, as of an instance that lost its lease, is not kept.
+		if objects, err := listing(ctx, t.reader()); err == nil {
+			c.e.kept.Store(keptListing, objects)
+		}
 	}
 	err := t.end(ctx)
 	t.log(ctx, "rollback", t.ended(err))
@@ -600,7 +609,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		}
 	}()
 	c.plantTime(r)
-	src, err := buildQuery(ctx, c.e.bugs.reader(rd), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
+	src, err := buildQuery(ctx, c.e.bugs.schemaReader(c.e, c.e.bugs.reader(rd), t.write != nil), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		r.end(ctx, err)
 		return nil, err

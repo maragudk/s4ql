@@ -480,6 +480,43 @@ func readTables(ctx context.Context, tx readTx) ([]*s4qlpb.CreateTable, error) {
 	return createTables(tables), nil
 }
 
+// Object of the schema: a table, or an index, of a create index or of a constraint of uniqueness.
+type Object struct {
+	// Index is whether the object is an index.
+	Index bool
+	// Name of the object, as it was created, or as SQLite names the index of a constraint.
+	Name string
+	// Table is the name of the table, or of the table of the index, as it was created.
+	Table string
+}
+
+// objects of the schema in the cache, as SQLite lists them, without those of the cache itself.
+func (c *conn) objects() ([]Object, error) {
+	var objects []Object
+	err := c.query("select type, name, tbl_name from main.sqlite_schema", func(s *sqlite.Stmt) error {
+		if o := (Object{Index: s.ColumnText(0) == "index", Name: s.ColumnText(1), Table: s.ColumnText(2)}); !reserved(o.Table) {
+			objects = append(objects, o)
+		}
+		return nil
+	})
+	return objects, err
+}
+
+// readObjects returns the objects of the schema, and counts each as a row that the transaction read.
+func readObjects(ctx context.Context, tx readTx) ([]Object, error) {
+	const operation = "objects"
+	if err := tx.check(ctx, operation); err != nil {
+		return nil, err
+	}
+	defer tx.leave(ctx)
+	objects, err := tx.conn().objects()
+	if err != nil {
+		return nil, tx.fail(ctx, operation, err)
+	}
+	*tx.rowsRead() += int64(len(objects))
+	return objects, nil
+}
+
 func createTables(tables []*table) []*s4qlpb.CreateTable {
 	cts := make([]*s4qlpb.CreateTable, len(tables))
 	for i, t := range tables {
@@ -519,6 +556,14 @@ func (r *ReadTx) Table(ctx context.Context, name string) (*s4qlpb.CreateTable, e
 // Tables of the database, in the order of their names as bytes.
 func (r *ReadTx) Tables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
 	return readTables(ctx, r)
+}
+
+// Objects of the schema: every table, and every index, those of the constraints of uniqueness among
+// them, under the names that SQLite gives the same schema. The index of a primary key is none of
+// them, as SQLite does not list it for a table WITHOUT ROWID. They come in no order that a caller may
+// rely on. RowsRead counts each of them.
+func (r *ReadTx) Objects(ctx context.Context) ([]Object, error) {
+	return readObjects(ctx, r)
 }
 
 // Get the row with the given primary key from the table with the given name, or nil if there is
