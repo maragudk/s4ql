@@ -868,7 +868,7 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 		readAll := func(open func()) {
 			backward, drawn := rows.Backward()
 			got, err = readRows(rows, open)
-			if s := stmtOf(a.src); drawn && (severalRows(s) || returnsMore(s)) {
+			if s := stmtOf(a.src); drawn && (severalRows(s) || r.returnsMore(s)) {
 				got.backward = &backward
 			}
 		}
@@ -1303,7 +1303,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.modelled(s) || returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries) || r.keyed(s)) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.modelled(s) || r.returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries) || r.keyed(s)) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
@@ -3544,6 +3544,18 @@ func (r *run) verify(ctx context.Context) {
 		if !a.call.At.IsZero() && (a.state == succeeded || a.answer.eval != nil) {
 			timeReached(a.call, a.answer, func(kind string) { r.event("time: " + kind) })
 		}
+		if s, _ := stmt.Check(a.src); s != nil && r.q.Profile() == stmttest.JSON && (a.state == succeeded || a.answer.eval != nil) {
+			failure := judgeJSON(a.call, s, a.answer, a.logged)
+			if failure == "" && a.logged == nil && a.text == nil {
+				failure = "it logs no event"
+			}
+			if failure != "" {
+				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
+			}
+			if a.answer.eval != nil {
+				r.event("json: error: " + strings.TrimPrefix(a.answer.eval.Kind.Error(), "s4ql: "))
+			}
+		}
 		if s, _ := stmt.Check(a.src); s == nil && (a.state == skipped || a.state == succeeded || a.state == sqliteFailed) {
 			// [run.model] judges the advice of a statement that the pass supports.
 			prefix := r.modelNames(nil).prefix
@@ -3623,7 +3635,7 @@ func (r *run) verify(ctx context.Context) {
 				is.Equal(r.t, "", o.run(r.t, "release s4ql_seen").err)
 				continue
 			}
-			if returnsMore(s) {
+			if r.returnsMore(s) {
 				// It changed nothing in the engine, and SQLite stays at the state of the log.
 				is.Equal(r.t, "", o.run(r.t, "savepoint s4ql_seen").err)
 				if failure := r.returningWrite(o, a, s, a.src, oracleValues(a.args), false, "of its own that changes nothing"); failure != "" {
@@ -3743,7 +3755,7 @@ func (r *run) verify(ctx context.Context) {
 				}
 				continue
 			}
-			if s, _ := stmt.Check(a.src); returnsMore(s) {
+			if s, _ := stmt.Check(a.src); r.returnsMore(s) {
 				if failure := r.returningWrite(o, a, s, a.src, oracleValues(a.args), false, "of its own that fails"); failure != "" {
 					r.violate(ctx, "the write %v, %q, at commit %v: %v", a.id, a.src, k, failure)
 				}
@@ -3792,7 +3804,7 @@ func (r *run) verify(ctx context.Context) {
 				}
 				continue
 			}
-			if s, _ := stmt.Check(a.src); s != nil && expressed(s) {
+			if s, _ := stmt.Check(a.src); s != nil && (expressed(s) || r.beyondRules(s)) {
 				if failure := r.arithmetic(o, a, false); failure != "" {
 					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
 				}
@@ -3822,14 +3834,14 @@ func (r *run) verify(ctx context.Context) {
 					}
 					continue
 				}
-				if s, _ := stmt.Check(note); r.judged(s) || returnsMore(s) {
+				if s, _ := stmt.Check(note); r.judged(s) || r.returnsMore(s) {
 					own := of
 					if of != nil && of.tx != nil {
 						// [run.verifyTxs] checks the answer of a statement of a transaction.
 						own = nil
 					}
 					write := r.judgedWrite
-					if returnsMore(s) {
+					if r.returnsMore(s) {
 						write = r.returningWrite
 					}
 					if failure := write(o, own, s, note, oracleValues(given), false, "of the log"); failure != "" {
@@ -3839,10 +3851,12 @@ func (r *run) verify(ctx context.Context) {
 				}
 				// The value of an insert of the log has the type of its column, which SQLite would
 				// convert or refuse otherwise.
-				if want := typeRule(r.t, o, note, oracleValues(given)); want != "" {
-					r.violate(ctx, "commit %v, %q, stores a value of another type than its column: %v", k+1, note, want)
+				if s, _ := stmt.Check(note); !r.beyondRules(s) {
+					if want := typeRule(r.t, o, note, oracleValues(given)); want != "" {
+						r.violate(ctx, "commit %v, %q, stores a value of another type than its column: %v", k+1, note, want)
+					}
 				}
-				if s, _ := stmt.Check(note); s != nil && expressed(s) && len(given) == s.Parameters() {
+				if s, _ := stmt.Check(note); s != nil && expressed(s) && !r.beyondRules(s) && len(given) == s.Parameters() {
 					// A note of no attempt, or with more parameters than its attempt has arguments, has no
 					// arguments to judge its arithmetic by; the check of the IDs above reports it.
 					if refusals := arithmeticRefusals(r.t, o, s, oracleValues(given), false); len(refusals) > 0 {
@@ -4155,7 +4169,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 					continue
 				}
 				src, args := note, oracleValues(given)
-				if s, _ := stmt.Check(note); returnsMore(s) {
+				if s, _ := stmt.Check(note); r.returnsMore(s) {
 					_ = r.returningWrite(o, nil, s, src, args, false, "of the log before a transaction")
 					continue
 				} else if r.stray(o, nil, s) {
@@ -4207,7 +4221,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				}
 				continue
 			}
-			if returnsMore(s) {
+			if r.returnsMore(s) {
 				if a.position == "" || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
 					continue
 				}
@@ -4282,7 +4296,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 					}
 					continue
 				}
-				if s, _ := stmt.Check(a.src); s != nil && expressed(s) {
+				if s, _ := stmt.Check(a.src); s != nil && (expressed(s) || r.beyondRules(s)) {
 					// A statement of arithmetic that was refused or failed did nothing, and the transaction
 					// goes on with the state before it.
 					if failure := r.arithmetic(o, a, tx.readOnly); failure != "" {
@@ -4414,6 +4428,19 @@ func (r *run) arithmetic(o *oracle, a *attempt, readOnly bool) string {
 	if s == nil || len(args) != s.Parameters() {
 		return fmt.Sprintf("gives %q, and has another number of arguments than parameters", a.answer.message)
 	}
+	if r.beyondRules(s) {
+		if a.answer.err == "not supported" {
+			return fmt.Sprintf("is refused with %q", a.answer.message)
+		}
+		if _, isSelect := s.(*stmt.Select); readOnly && !isSelect {
+			return fmt.Sprintf("gives %q in a read-only transaction, which computes nothing for a write", a.answer.message)
+		}
+		p := &pair{t: r.t, o: o}
+		if why := stmttest.RowFailure(s, args, a.answer.eval, p.finds); why != "" {
+			return fmt.Sprintf("gives %q, which is %v", a.answer.message, why)
+		}
+		return ""
+	}
 	if err := o.prepare(r.t, a.src); err != nil {
 		// An update or a delete with two subqueries of `*` of more than one column, which SQLite does not
 		// prepare, is refused by the rule of [subqueryRule], whatever arithmetic it has.
@@ -4493,6 +4520,13 @@ func (r *run) subqueryRows(o *oracle, a *attempt, readOnly bool) string {
 	return ""
 }
 
+// beyondRules reports whether s, of the profile of JSON, has a condition between values, or an OR or a LIKE,
+// which the rules of the types and of arithmetic do not hold. Its generator draws none that s4ql refuses.
+// [stmttest.RowFailure] judges an evaluation error of one, but for an upsert, for which only [judgeJSON] does.
+func (r *run) beyondRules(s stmt.Statement) bool {
+	return r.q != nil && r.q.Profile() == stmttest.JSON && s != nil && (testsValue(s) || stmttest.FormOf(s) != "")
+}
+
 // dueRefusal checks the attempt a, which succeeded or failed with SQLite's error, on the database
 // of o, the state that it saw, in a read-only transaction if readOnly, against the refusals that
 // s4ql's rules require before any row is read or written: [typeRule] (or [readOnlyRule] in a
@@ -4502,7 +4536,7 @@ func (r *run) dueRefusal(o *oracle, a *attempt, readOnly bool) string {
 	r.t.Helper()
 	s, _ := stmt.Check(a.src)
 	args := oracleValues(a.args)
-	if s == nil || len(args) != s.Parameters() {
+	if s == nil || len(args) != s.Parameters() || r.beyondRules(s) {
 		return ""
 	}
 	if isDefaulted(s) {
@@ -4581,6 +4615,12 @@ func (r *run) upsert(o *oracle, a *attempt, s *stmt.Insert, readOnly bool) strin
 	}
 	if readOnly && a.answer.err == "" {
 		return "succeeds in a read-only transaction, where SQLite refuses the write"
+	}
+	if r.beyondRules(s) {
+		if a.answer.err == "not supported" {
+			return fmt.Sprintf("is refused with %q", a.answer.message)
+		}
+		return ""
 	}
 	// An empty instance has no length limit of its own, as the engines of the simulation.
 	p := &pair{t: r.t, i: &instance{}, o: o, readOnly: readOnly}
@@ -4806,6 +4846,9 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return hasWindow(s) || bodies(s)
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
+	case stmttest.JSON:
+		// The rules of the select list judge the others, and require an error where one is due.
+		return ok && (joins(s) || sel.Body != nil || sel.Distinct || hasWindow(s) || len(sel.GroupBy) > 0 || testsValue(s) || stmttest.FormOf(sel) != "")
 	case stmttest.Keys, stmttest.Unique, stmttest.CorrelatedSubqueries, stmttest.Params, stmttest.ForeignKeys:
 		return ok && (sel.HasTable() || sel.Body != nil)
 	case stmttest.CTE:
@@ -5027,6 +5070,12 @@ func (r *run) unmodelledWrite(o *oracle, a *attempt, src string, args []any, got
 	return ""
 }
 
+// returnsMore reports whether [run.returningWrite] judges the write s: not one with a -> or ->>, which its model
+// does not hold, and which is compared with SQLite as a write without RETURNING is.
+func (r *run) returnsMore(s stmt.Statement) bool {
+	return returnsMore(s) && (r.q.Profile() != stmttest.JSON || stmttest.HoldsReturning(s))
+}
+
 // returningWrite runs the write s of the text src, whose RETURNING computes a value, with the arguments
 // args on the database of o, the state that it saw, in a read-only transaction if readOnly, and checks what
 // the engine gave for its attempt a, as [pair.checkReturning] does: where names the attempt for the events.
@@ -5113,7 +5162,7 @@ func (r *run) forcedIndex(o *oracle, a *attempt, s stmt.Statement) *stmttest.Acc
 // tables of o, and of a profile whose judges know no correlated subquery, so that [run.strayed] judges it: but for
 // one that SQLite does not prepare and the engine refuses. One that the engine refuses as correlated always is.
 func (r *run) stray(o *oracle, a *attempt, s stmt.Statement) bool {
-	if r.q.Profile() == stmttest.CorrelatedSubqueries || r.modelled(s) || r.judged(s) || returnsMore(s) {
+	if r.q.Profile() == stmttest.CorrelatedSubqueries || r.modelled(s) || r.judged(s) || r.returnsMore(s) {
 		return false
 	}
 	refused := a != nil && a.answer.err == "not supported"
@@ -5239,7 +5288,7 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
 	correlated, params := r.q.Profile() == stmttest.CorrelatedSubqueries, r.q.Profile() == stmttest.Params
-	if beyond := correlated && !holdsLateral(r.t, o, a.call, s); beyond || params || r.q.Profile() == stmttest.Time {
+	if beyond := correlated && !holdsLateral(r.t, o, a.call, s); beyond || params || r.q.Profile() == stmttest.Time || r.q.Profile() == stmttest.JSON {
 		if params {
 			r.mu.Lock()
 			event := a.event
@@ -5261,6 +5310,9 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 			return judgeLateralAdvice(a.call, a.answer, func(kind string) { r.event("correlated: " + kind) })
 		}
 		if a.answer.err == "not supported" {
+			if r.q.Profile() == stmttest.JSON && strings.Contains(a.answer.message, "join without a lookup on tags") && !strings.Contains(o.indexes(r.t), "tags_doc") {
+				return ""
+			}
 			return fmt.Sprintf("%q: the engine refuses it: %v", a.src, a.answer.message)
 		}
 		changes, _ := o.changes(r.t)
@@ -5274,6 +5326,11 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 				r.event("correlated: advice followed: " + a.call.Follows)
 			}
 			return p.unmodelled(a.call, a.answer, o.prepare(r.t, a.src) == nil && !s.Distinct && s.Body == nil && stmttest.TotalJoinOrder(s, o.joinTables(r.t, s)))
+		}
+		if r.q.Profile() == stmttest.JSON && joins(s) {
+			if failure := p.joinFailure(a.call, s, a.answer); failure != "" {
+				return failure
+			}
 		}
 		return p.unmodelled(a.call, a.answer, s.OrderBy != nil && (!params || a.call.Ordered))
 	}
@@ -6281,11 +6338,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Params, 20}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Params, 20}, {stmttest.JSON, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Params, 20}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Params, 20}, {stmttest.JSON, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 
@@ -6877,6 +6934,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column",
 		"before its failure, and the rules", "changes no row, is in no commit, and changes")
 	chosen = append([]string{"and the rules, in their order"}, chosen...)
+	// The rules and SQLite both show another value of a -> or ->>, and the rules alone an error that is lost.
+	readJSON := []string{"and the rules, in their order", " before its failure, and the rules ", "\nand SQLite\n", ", and SQLite columns ", ", and in SQLite ", "by the rules of order", ", and by the rules ", "the replay of the log holds",
+		"for its key after the statements of the commit", "for it after the statements of the commit", "gives the rows of RETURNING", "is in no commit, and changes", "rows in SQLite, and its caller was told", "fails in SQLite", "justifies it for no row that the rule may evaluate"}
+	lostJSON := []string{"by the rules of order", " before its failure, and the rules ", ", and by the rules ", "which is an answer without an error, where SQLite shows "}
 	// countFinds are the differences of a count(distinct x) from its model, as [stmttest.CountDistinctModel]
 	// names them, over each source. Another count can change what HAVING takes, the order of the groups,
 	// and where an expression over it fails.
@@ -8065,6 +8126,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"nullArgument", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"extremeNull", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"roundEven", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"jsonComma", defaultWorkload, "default", stmttest.JSON, lostJSON},
+		{"jsonFirstName", defaultWorkload, "default", stmttest.JSON, lostJSON},
+		{"jsonMalformedNull", defaultWorkload, "default", stmttest.JSON, readJSON},
+		{"jsonLastOff", defaultWorkload, "default", stmttest.JSON, readJSON},
+		{"jsonSplitName", defaultWorkload, "default", stmttest.JSON, readJSON},
+		{"jsonMissingNull", defaultWorkload, "default", stmttest.JSON, readJSON},
+		{"jsonSpace", defaultWorkload, "default", stmttest.JSON, readJSON},
+		{"jsonCanonical", defaultWorkload, "default", stmttest.JSON, readJSON},
+		{"jsonEscaped", defaultWorkload, "default", stmttest.JSON, readJSON},
+		{"jsonNullText", defaultWorkload, "default", stmttest.JSON, readJSON},
+		{"jsonTrueAny", defaultWorkload, "default", stmttest.JSON, lostJSON},
+		{"jsonWide", defaultWorkload, "default", stmttest.JSON, lostJSON},
 		// The bugs of ALTER TABLE ADD COLUMN. A wrong value of a row that is older than the column shows in
 		// a read first, and then in the rows that a later write takes, changes, and gives back.
 		{"addedNull", defaultWorkload, "default", stmttest.AddColumns, append([]string{differs}, olderRow...)},
@@ -8127,7 +8200,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
 		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
 	}
-	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
+	// forms match the text of a violation that names what a bug of the profile conditional, textfns, or json can
 	// affect: its form in the statement, or a table that the profile writes with one.
 	const anyCase = `\bcase\b|\bi?if\(`
 	forms := map[string]string{
@@ -8140,13 +8213,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"replaceEmpty": `replace\(`, "castRounds": ` as int(eger)?\)`, "castHex": ` as int(eger)?\)`, "instrBytes": `instr\(`,
 		"nullArgument": `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,
 		"extremeNull":  `\b(min|max)\(`, "roundEven": `round\(`,
+		"jsonComma": `->`, "jsonFirstName": `->`, "jsonMalformedNull": `->`, "jsonLastOff": `\[#-`, "jsonSplitName": `a\.b`, "jsonMissingNull": `->`,
+		"jsonSpace": ` -> `, "jsonCanonical": ` -> `, "jsonEscaped": ` ->> `, "jsonNullText": ` ->> `, "jsonTrueAny": ` ->> `, "jsonWide": ` ->> `,
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
 	// nameFromZero is found by its own violation in 64 of 1,000, and in one of the first 100.
 	// adviceComputes is found by its own violation in 6 to 11 of each 200 of the first 1,000, chainOrderCrossed
 	// in 10 to 22, groupScalarDraw in 5 to 16, and subqueriesReversed in 5 to 15.
-	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200, "groupScalarDraw": 200, "subqueriesReversed": 200}
+	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200, "groupScalarDraw": 200, "likeNumber": 200, "subqueriesReversed": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
@@ -8281,7 +8356,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w.bugs = []string{bug}
 			scope := must[bug]
 			form := regexp.MustCompile(forms[bug])
-			tables := map[*stmttest.Profile]string{stmttest.Conditional: "goods|parts", stmttest.TextFns: "texts|words|marks"}[b.profile]
+			tables := map[*stmttest.Profile]string{stmttest.Conditional: "goods|parts", stmttest.TextFns: "texts|words|marks", stmttest.JSON: "docs|tags"}[b.profile]
 			if tables != "" {
 				// A wrong default or a wrong write shows in a later read, or in the rows after a commit, whose
 				// violation names the table and not the form. A wrong write that is not committed yet shows only

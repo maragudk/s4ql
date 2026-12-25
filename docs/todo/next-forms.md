@@ -11,7 +11,7 @@ The agreed list below is complete; [gaps-2026-12-25.md](../research/gaps-2026-12
 5. `union` and `union all`, after [CTEs](cte.md). 11. Built on 2026-12-24 ([union.md](union.md)).
 6. Window functions, only `row_number` and `count(*) over ()`. 9. Built on 2026-12-24 ([aggregates.md](aggregates.md#window-functions-2026-12-24)).
 
-**Stay refused,** each with a message that names the rewrite: `offset` (13; the lead noted that page numbers have no clean rewrite), the JSON functions (11), `between`, `not`, `collate nocase`, and the rest of what the research's table marks "refuse with rewrite". Named parameters stood in this list. They were built on 2026-12-25, with the numbered ones, by Markus's decision of that day, which replaces that of 2026-12-23 ([params.md](params.md)).
+**Stay refused,** each with a message that names the rewrite: `offset` (13; the lead noted that page numbers have no clean rewrite), the JSON functions (11; `->` and `->>`, to which their messages lead where they can, run since 2026-12-25, see [json.md](json.md)), `between`, `not`, `collate nocase`, and the rest of what the research's table marks "refuse with rewrite". Named parameters stood in this list. They were built on 2026-12-25, with the numbered ones, by Markus's decision of that day, which replaces that of 2026-12-23 ([params.md](params.md)).
 
 **Also started** that day, decided by the lead as details of agreed work, and since built:
 

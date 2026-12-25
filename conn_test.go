@@ -46,16 +46,149 @@ func notSupported(t *testing.T, err error) string {
 	return what
 }
 
-// affected is the count of rows affected of res, whose last insert ID must be 0.
+// affected is the count of rows affected of res, which must have no last insert ID.
 func affected(t *testing.T, res sql.Result, err error) int64 {
 	t.Helper()
 	is.NotError(t, err)
-	id, err := res.LastInsertId()
-	is.NotError(t, err)
-	is.Equal(t, int64(0), id)
+	noLastInsertID(t, res)
 	n, err := res.RowsAffected()
 	is.NotError(t, err)
 	return n
+}
+
+// noLastInsertID checks that res refuses its last insert ID, and names what to write instead.
+func noLastInsertID(t *testing.T, res sql.Result) {
+	t.Helper()
+	id, err := res.LastInsertId()
+	is.Equal(t, int64(0), id)
+	is.Equal(t, "LastInsertId, since no table has a rowid; the statement has run; to get a key, write insert ... returning <key> and read it with QueryRow", notSupported(t, err))
+}
+
+func TestResult_LastInsertId(t *testing.T) {
+	t.Run("should refuse the last insert ID of every statement, on a database, a connection, a transaction, and a prepared statement", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		c, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		for _, src := range []string{
+			"create table if not exists l (k int primary key, v text) strict, without rowid",
+			"insert into l values (1, 'a')",
+			"insert into l values (1, 'b') on conflict (k) do nothing",
+			"insert into l values (1, 'b') on conflict (k) do update set v = excluded.v",
+			"insert into l values (2, 'c') returning k",
+			"update l set v = 'd'",
+			"select k from l",
+			"create index i on l (v)",
+			"alter table l add column w int",
+			"insert into l (k) values (3); insert into l (k) values (4)",
+			"drop index i",
+			"delete from l",
+			"drop table if exists l",
+		} {
+			res, err := c.ExecContext(t.Context(), src)
+			is.NotError(t, err, src)
+			noLastInsertID(t, res)
+		}
+		is.NotError(t, c.Close())
+
+		exec(t, db, "create table l (k int primary key, v text) strict, without rowid")
+		tx := begin(t, db, nil)
+		res, err := tx.ExecContext(t.Context(), "insert into l values (1, 'a')")
+		is.NotError(t, err)
+		noLastInsertID(t, res)
+		is.NotError(t, tx.Commit())
+		p, err := db.PrepareContext(t.Context(), "insert into l values (?, 'a')")
+		is.NotError(t, err)
+		res, err = p.ExecContext(t.Context(), 2)
+		is.NotError(t, err)
+		noLastInsertID(t, res)
+		is.NotError(t, p.Close())
+	})
+
+	t.Run("should give the key by the statement that its error names, for a key that the application gives and for one that a default makes", func(t *testing.T) {
+		db := newWorld(t).serve(t, "a")
+		exec(t, db, "create table l (k int primary key, v text) strict, without rowid",
+			"create table m (id text primary key default (lower(hex(randomblob(16)))), v text) strict, without rowid")
+		var k int64
+		is.NotError(t, db.QueryRowContext(t.Context(), "insert into l values (?, 'a') returning k", 7).Scan(&k))
+		is.Equal(t, int64(7), k)
+		var id, found string
+		is.NotError(t, db.QueryRowContext(t.Context(), "insert into m (v) values ('a') returning id").Scan(&id))
+		is.NotError(t, db.QueryRowContext(t.Context(), "select id from m where v = 'a'").Scan(&found))
+		is.Equal(t, 32, len(id))
+		is.Equal(t, found, id)
+	})
+}
+
+func TestResult_RowsAffected(t *testing.T) {
+	t.Run("should give the count of the statement before on the connection for a statement that sets none", func(t *testing.T) {
+		db := newWorld(t).serve(t, "a")
+		c, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		defer func() { is.NotError(t, c.Close()) }()
+		run := func(src string) int64 {
+			t.Helper()
+			res, err := c.ExecContext(t.Context(), src)
+			is.NotError(t, err, src)
+			n, err := res.RowsAffected()
+			is.NotError(t, err)
+			return n
+		}
+		// A new connection has counted nothing.
+		is.Equal(t, int64(0), run("create table l (k int primary key, v text) strict, without rowid"))
+		is.Equal(t, int64(3), run("insert into l values (1, 'a'), (2, 'b'), (3, 'c')"))
+		for _, src := range []string{
+			"create table n (k int primary key) strict, without rowid",
+			"create table if not exists n (k int primary key) strict, without rowid",
+			"create table if not exists n2 (k int primary key) strict, without rowid",
+			"alter table l add column w int",
+			"alter table l add column x int not null default 5",
+			"create index i on l (v)",
+			"create unique index j on l (k, v)",
+			"create index if not exists i on l (v)",
+			"select k from l",
+			"select k from l where k = 99",
+			"select count(*) from l",
+			"with c as (select k from l) select k from c",
+			"select k from l union all select k from n",
+			"drop index i",
+			"drop index if exists i",
+			"drop table n",
+			"drop table if exists n",
+			"drop table if exists l",
+		} {
+			is.Equal(t, int64(3), run(src), src)
+		}
+	})
+
+	t.Run("should count every statement that changes rows, also one that changes none", func(t *testing.T) {
+		db := newWorld(t).serve(t, "a")
+		c, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		defer func() { is.NotError(t, c.Close()) }()
+		for _, test := range []struct {
+			src string
+			n   int64
+		}{
+			{"create table l (k int primary key, v text) strict, without rowid", 0},
+			{"insert into l values (1, 'a'), (2, 'b'), (3, 'c')", 3},
+			{"insert into l values (1, 'z') on conflict (k) do nothing", 0},
+			{"insert into l values (1, 'z') on conflict (k) do update set v = excluded.v", 1},
+			{"insert into l values (11, 'a'), (12, 'b'), (13, 'c') on conflict do nothing", 3},
+			{"update l set v = 'y' where k > 10", 3},
+			{"update l set v = 'y' where k > 99", 0},
+			{"update l set v = 'x' where k < 3 returning k", 2},
+			{"delete from l where k > 99", 0},
+			{"delete from l where k = 1; select k from l", 1},
+			{"delete from l", 5},
+		} {
+			res, err := c.ExecContext(t.Context(), test.src)
+			is.NotError(t, err, test.src)
+			n, err := res.RowsAffected()
+			is.NotError(t, err)
+			is.Equal(t, test.n, n, test.src)
+		}
+	})
 }
 
 func TestExec(t *testing.T) {
@@ -1628,9 +1761,7 @@ func TestUpdateDelete(t *testing.T) {
 		is.NotError(t, err, src)
 		n, err := res.RowsAffected()
 		is.NotError(t, err)
-		id, err := res.LastInsertId()
-		is.NotError(t, err)
-		is.Equal(t, int64(0), id)
+		noLastInsertID(t, res)
 		return n
 	}
 

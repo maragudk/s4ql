@@ -412,13 +412,16 @@ func (p *pair) returningWidth(s stmt.Statement, o runner) int {
 	return max(len(columns), 1)
 }
 
-// result of an exec into o.
+// result of an exec into o. s4ql refuses the last insert ID of every statement, which is 0 in mattn's
+// driver, since no table has a rowid: the refusal is written as that 0.
 func result(tb testing.TB, o outcome, res sql.Result) outcome {
 	tb.Helper()
 	affected, err := res.RowsAffected()
 	is.NotError(tb, err)
 	id, err := res.LastInsertId()
-	is.NotError(tb, err)
+	if !errors.Is(err, s4ql.ErrNotSupported) {
+		is.NotError(tb, err)
+	}
 	o.affected, o.lastID = fmt.Sprint(affected), fmt.Sprint(id)
 	return o
 }
@@ -1695,6 +1698,12 @@ const (
 	// real, NULL, or an infinity: it is checked by [pair.checkEvaluation] against SQLite's own result
 	// of the operator that failed, as [stmttest.Justify] says, and not run in SQLite.
 	excusedEvaluation = "an evaluation error of arithmetic, which SQLite's result of its operator justifies"
+	// excusedJSON is a join, or a select with a subquery or a body, of the profile of JSON that fails for a text that is no JSON, in a row that the plan of
+	// SQLite leaves out, by [pair.timeJoinOutcome].
+	excusedJSON = "a select that fails for a text that is no JSON, in a row that SQLite's plan leaves out"
+	// excusedMalformed is a write of the profile of JSON that fails for an argument that is no JSON, which s4ql reads
+	// before any row, where SQLite finds no row, by [pair.malformedArgument].
+	excusedMalformed = "a write that fails for an argument that is no JSON, where SQLite finds no row"
 	// excusedSubqueryRows is a statement whose scalar subquery finds a second row, which fails with
 	// [s4ql.ErrSubqueryRows] where SQLite gives the value of the first row: it is checked by
 	// [pair.subqueryRowsWrong] against the rows that SQLite finds for each subquery alone, and not run
@@ -1763,6 +1772,11 @@ type pair struct {
 	union bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
+	// json is set for a sequence of [stmttest.JSON].
+	json bool
+	// unsound is set once a write has run with other arguments than the drawn ones, which can be any text, so that no
+	// later call is [stmttest.Call.Sound].
+	unsound bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
 	// windows is set for a sequence of [stmttest.Windows].
@@ -2258,7 +2272,9 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
-		if returnsMore(st) {
+		if p.beyondRules(st) {
+			// SQLite's rows alone judge it.
+		} else if returnsMore(st) {
 			failure = p.returningOpenWrite(src, st, runs[0], got, o)
 		} else if filterChange(st) || p.lateral(st, o) {
 			var raw []any
@@ -2654,6 +2670,9 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 			return failure
 		}
 	}
+	if s, err := stmt.Check(src); err == nil && p.beyondRules(s) {
+		return p.compareBeyond(src, c, s, runs, got, o)
+	}
 	// A select list, a select without FROM, and EXISTS are judged by the rules, also for another
 	// number of arguments than parameters.
 	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o)) {
@@ -2769,6 +2788,9 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	switch {
 	case atPrepare(c, got, want):
 		p.y.excused(excusedPrepare)
+		return ""
+	case p.malformedArgument(src, runs, got, want, o):
+		p.y.excused(excusedMalformed)
 		return ""
 	case p.startedTable(src, c, mattnRuns, got, want):
 		p.y.excused(excusedStartedTable)
@@ -3927,7 +3949,7 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 	}
 	want := outs[0]
 	want.call, want.next = c, outs[1:]
-	if want, got := p.poolAffected(s, want), p.poolAffected(s, got); want.full() != got.full() {
+	if want, got := p.poolAffected(s, want), p.poolAffected(s, got); want.full() != got.full() && !p.malformedArgument(src, runs, got, want, o) {
 		return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite, but for the runs that failed with an evaluation error,\n%v", src, runs, got.full(), want.full())
 	}
 	if arithmetic {
@@ -4269,7 +4291,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	}
 	for _, site := range sites {
 		for _, n := range stmttest.Operators(site.Root) {
-			kinds := stmttest.EvaluationKinds
+			kinds := stmttest.KindsOf(n)
 			if e != nil {
 				if n.Span.Start != e.Span.Start || n.Kind.String() != e.Op.String() {
 					continue
@@ -6304,6 +6326,46 @@ func columnsSteps(t *testing.T, w *world, types []string, key int, nullable []in
 	p.close()
 }
 
+// TestPair_staleCounts has the statements that set no count of changes: RowsAffected gives the count
+// of the statement before on the connection, in s4ql and in mattn's driver.
+func TestPair_staleCounts(t *testing.T) {
+	t.Run("should give the same RowsAffected as mattn's driver, the count of the statement before, for every statement that sets none", func(t *testing.T) {
+		p := newPair(t, newWorld(t), true, nil)
+		defer p.close()
+		step := func(src string) string {
+			t.Helper()
+			got, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+			is.Equal(t, "", got.failed, src+": "+got.err)
+			return got.affected
+		}
+		is.Equal(t, "0", step("create table l (k int primary key, v text) strict, without rowid"))
+		is.Equal(t, "3", step("insert into l values (1, 'a'), (2, 'b'), (3, 'c')"))
+		for _, src := range []string{
+			"create table n (k int primary key) strict, without rowid",
+			"create table if not exists n (k int primary key) strict, without rowid",
+			"create table if not exists n2 (k int primary key) strict, without rowid",
+			"alter table l add column w int",
+			"alter table l add column x int not null default 5",
+			"create index i on l (v)",
+			"create unique index j on l (k, v)",
+			"create index if not exists i on l (v)",
+			"select k from l",
+			"select k from l where k = 99",
+			"select count(*) from l",
+			"with c as (select k from l) select k from c",
+			"select k from l union all select k from n",
+			"drop index i",
+			"drop index if exists i",
+			"drop table n",
+			"drop table if exists n",
+			"drop table if exists l",
+		} {
+			is.Equal(t, "3", step(src), src)
+		}
+	})
+}
+
 func TestSequences(t *testing.T) {
 	w := newWorld(t)
 	for _, name := range slices.Sorted(maps.Keys(sequences)) {
@@ -8120,7 +8182,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// the seed among the seeds of its profile, so that each profile runs with every variant.
 	k := seed / stmttest.Slots
 	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
-	p.timed = q.Profile() == stmttest.Time
+	p.timed, p.json = q.Profile() == stmttest.Time, q.Profile() == stmttest.JSON
 	switch q.Profile() {
 	case stmttest.Or, stmttest.Like:
 		p.filters = q.Profile().Name
@@ -8193,6 +8255,8 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		if src == next.Src {
 			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
 		}
+		p.join.Sound = p.join.Sound && !p.unsound
+		p.unsound = p.unsound || len(runs) > 1 && len(next.Args) > 0 && !next.Query
 		p.asDrawn = false
 		got, failure := p.stepRuns(src, c, supported, runs)
 		if q.Profile() == stmttest.Params && src == next.Src {
@@ -8469,7 +8533,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.CorrelatedSubqueries:
 		// Include each advice that is followed, and a write that fails.
 		return 200
-	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
+	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns, stmttest.JSON:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
 	case stmttest.Keys, stmttest.Unique, stmttest.Params, stmttest.ForeignKeys:

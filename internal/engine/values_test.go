@@ -1025,7 +1025,7 @@ func (p *pair) checkInsertValues(c stmttest.Call, s *stmt.Insert) string {
 			plan.Kinds(kind)
 		}
 	}
-	if plan != nil && (len(plan.Refusals) > 0 || len(plan.Failures) > 0) {
+	if plan != nil && (len(plan.Refusals) > 0 || len(plan.Failures) > 0 && plan.Failures[0].Own() == "") {
 		// Nothing was written, and the count of changes stays.
 		if p.i.changes != p.prev || !p.walking && p.other.changes != other {
 			return fail("the instances count %v and %v changes after the error, and before it %v and %v", p.i.changes, p.other.changes, p.prev, other)
