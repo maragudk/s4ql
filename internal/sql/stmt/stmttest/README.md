@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, and `union` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, and `union` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, `keys`, and `unique` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, and `union` write an OR, only `returningexprs`, `like`, and `union` write a LIKE, only `cte` and `union` generate a CTE or a subquery in FROM, only `union` generates a compound that runs, only `valuesexprs` writes an expression in VALUES that runs, and only `insubquery` writes IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, and `union` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, and `uniqueorder` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, `keys`, and `unique` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, and `union` write an OR, only `returningexprs`, `like`, and `union` write a LIKE, only `cte`, `union`, and `uniqueorder` generate a CTE or a subquery in FROM, only `union` and `uniqueorder` generate a compound that runs, only `valuesexprs` writes an expression in VALUES that runs, and only `insubquery` and `uniqueorder` write IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -67,8 +67,9 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 36 | `addcolumn` | [ALTER TABLE ADD COLUMN](#added-columns) on two tables of its own, with rows, without, and emptied by the transaction, with every form of a default and with NOT NULL, beside inserts, upserts, updates, deletes, indexes, and queries of the columns that were added. Also the other forms of ALTER TABLE, which s4ql refuses with advice. | `selects`, `changes`, `arguments`, `addcolumns` |
 | 37 | `unique` | [Constraints of uniqueness and unique indexes](#uniqueness), one to three on each of two tables beside the primary key, which has one column or two. Inserts, upserts, and updates whose rows meet others on one of them, exchanges of unique values, unique indexes created over rows that break them, and queries by the unique columns. Also seven refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `uniques` |
 | 40 | `union` | [UNION ALL and UNION](#compounds) between two to four selects of two tables of its own, with NULL and with rows that repeat within an arm and across arms. An arm is plain or has DISTINCT, GROUP BY, or an aggregate, and reads a table, a join, a body, or nothing. The compound is the statement, a CTE, or a subquery in FROM under a select of any form, with and without ORDER BY and LIMIT. Also errors of an arm behind the rows of another, the errors that SQLite gives for the columns and the ORDER BY, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `union` |
+| 43 | `uniqueorder` | [Orders that must tie no two rows](#orders-by-a-unique-set), on a table with unique constraints and unique indexes of columns that take NULL and of others, and on its joins: a LIMIT of a select, a subquery, a body, a DISTINCT, and an arm of a UNION, and `row_number()`. Each order holds a whole unique set, a part of one, the key, or neither. Also unique indexes that are dropped and made again, and the refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `uniqueorders` |
 
-No profile has the slots 38 and 39, which are kept for branches to come.
+No profile has the slots 38, 39, 41, and 42, which are kept for branches to come.
 »
 ### The fields of a profile
 
@@ -132,6 +133,7 @@ No profile has the slots 38 and 39, which are kept for branches to come.
 | `TextFns` | With `true`, every call of the sequence comes from `textFnsSequence`, and the sequence draws from the area `textfns` alone. The area is off without it, and it is off in `mixed`. |
 | `AddColumns` | With `true`, every call of the sequence comes from `addSequence`, and the sequence draws from the area `addcolumns` alone. The area is off without it, and it is off in `mixed`. |
 | `Uniques` | With `true`, every call of the sequence comes from `uniqueSequence`, and the sequence draws from the area `uniques` alone. The area is off without it, and it is off in `mixed`. |
+| `UniqueOrders` | With `true`, every call of the sequence comes from `uniqueOrderSequence`, and the sequence draws from the area `uniqueorders` alone. The area is off without it, and it is off in `mixed`. |
 
 `Aim` and `Faults` are what make a focused profile work. Without them, many statements of a sequence meet a table that is not there, or fail for a fault. Focus alone then does not make a rare kind of outcome more frequent. To aim, the sequence keeps a model of its own statements: the tables that are live (`live`), the indexes that it keeps (`indexed`), and the values that it gave each column (`stored`). The model follows the statements as the sequence wrote them, whether SQLite takes them or not.
 
@@ -701,6 +703,17 @@ A sequence of `unique` does not go through the `Generator` either. `uniqueSequen
 
 `JoinModel` judges each query, as for `keys`. SQLite judges the writes. An update that sets a unique column (`SetsUnique`) changes its rows in the order that the rules of s4ql give, and the checks make SQLite change them in that order.
 
+### Orders by a unique set
+
+A sequence of `uniqueorder` does not go through the `Generator` either. `uniqueOrderSequence` in `uniqueorders.go` writes each call as text. `people` and `rooms` have unique constraints and unique indexes of one column or two, some of which take NULL, in a drawn order of the columns, and indexes that are not unique.
+
+- **The values are few, and three in five of a column that takes NULL are NULL,** so an order that holds a unique column with NULL, or the first column of a pair, ties rows in most tables.
+- **`orderedDraw.terms` draws the order of each table:** a whole unique set, its first column, the columns of a set that a body shows where it hides another, the key or a part of it, or any column, with other columns beside it.
+- **`orderedDraw.ordered` follows the advice.** An order that can tie comes as a call with `Refusal` and `Advice`, and then with the key, or with a unique set without NULL that no DROP INDEX takes away.
+- **A unique index is dropped, made again, and made without UNIQUE.** A statement that needs it comes before and after with `adviceDropped`. A roll back can bring the index back, so that one may run as well.
+
+`JoinModel`, `DistinctModel`, `WindowModel`, `BodyModel`, and `CompoundModel` judge the queries. They take the unique indexes from the database of the oracle (`TableIndex.Unique`) and ask `TellsApart` whether an order is total. Each compares the refusal, and what it says of a unique set, with that of the engine, and gives the indexes that the event must name.
+
 ### CASE and its functions
 
 A sequence of `conditional` does not go through the `Generator` either. `conditionalSequence` in `conditional.go` writes each call as text. `goods` has columns of three types whose values are often 0 and NULL, `parts` and `owners` are the tables of a join and have no REAL, and the setup comes again now and then.
@@ -769,6 +782,7 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `textfns` | Every call of a profile of [the functions and CAST](#the-functions-and-cast): the rows and the indexes of its tables, and each query, write, and refusal. |
 | `addcolumns` | Every call of a profile of [added columns](#added-columns): the tables, their rows and indexes, and each ALTER TABLE, query, write, and refusal. |
 | `uniques` | Every call of a profile of [uniqueness](#uniqueness): the tables, their rows and unique indexes, and each query, write, and refusal. |
+| `uniqueorders` | Every call of the profile of [orders by a unique set](#orders-by-a-unique-set): the tables, their rows and unique indexes, and each query, write, and refusal. |
 | `several` | Whether a call is a text of several statements, how many, which, and what stands before, between, and after them. |
 | `others` | The texts of `Others`. |
 | `text` | How a statement is written: its gaps, the case of its keywords, the spelling of its literals and operators, and its semicolons. |
@@ -970,8 +984,8 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `insubquery` has slot 32, the first of the later seeds, and `union` has slot 40. `keys` has slot 33, `textfns` slot 34, `windows` slot 35, `addcolumn` slot 36, and `unique` slot 37. Slots 38 and 39 are reserved. No seed of another profile changes.
-   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `cte`, `valuesexprs`, `returningexprs`, `insubquery`, `like`, `keys`, `textfns`, `addcolumn`, `unique`, `windows`, and `union` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
+   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `insubquery` has slot 32, the first of the later seeds, and `union` has slot 40. `keys` has slot 33, `textfns` slot 34, `windows` slot 35, `addcolumn` slot 36, and `unique` slot 37. `uniqueorder` has slot 43. Slots 38, 39, 41, and 42 are reserved. No seed of another profile changes.
+   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `cte`, `valuesexprs`, `returningexprs`, `insubquery`, `like`, `keys`, `textfns`, `addcolumn`, `unique`, `windows`, `union`, and `uniqueorder` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.

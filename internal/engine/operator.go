@@ -2237,7 +2237,7 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 // longer than limit, as SQLite gives it when it binds an argument; and then with "not supported" for
 // the first value of a condition, in the order of the text, that is of another type than its column,
 // and then for an argument of the LIMIT that is not an integer from 0, as [limitCount] says, and
-// last for a LIMIT whose ORDER BY can tie, of a subquery and then of the select, as [totalOrder]
+// last for a LIMIT whose ORDER BY can tie, of a subquery and then of the select, as [build.totalOrder]
 // says. Its scan reads the rows as [build.access] says, by the reading how.
 //
 // A query with subqueries looks the tables of its subqueries up after its own, in the order of
@@ -2497,7 +2497,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 // the text), the lengths of the select list, of the values of the conditions, and of the argument
 // of the LIMIT, the types of the select list, of the values of the conditions, and of the argument
 // of the LIMIT, and the order under the LIMIT of each subquery and then of the select, as
-// [totalOrder] says. Last it gives the scan its access, for the conditions, the ORDER BY, and the
+// [build.totalOrder] says. Last it gives the scan its access, for the conditions, the ORDER BY, and the
 // LIMIT. An aggregate sort uses [spooledGroups]. A non-aggregate sort by
 // the alias of an expression uses [spooledRows].
 func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Limit) (source, error) {
@@ -2658,17 +2658,17 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
-	if err := b.subs.total(); err != nil {
+	if err := b.totalSubqueries(ctx); err != nil {
 		return nil, err
 	}
 	if d != nil {
-		if err := d.total(l); err != nil {
+		if err := b.totalDistinct(ctx, s, d, l); err != nil {
 			return nil, err
 		}
-	} else if err := b.list.orderWindows(s, b.level); err != nil {
+	} else if err := b.orderWindows(ctx, s); err != nil {
 		return nil, err
 	} else if s.streams && !b.order.grouped {
-		if err := b.level.total(total, l); err != nil && !b.list.numbersRows(s.table, o, total) {
+		if err := b.level.total(b.how, total, l); err != nil && !b.list.numbersRows(s.table, o, total) {
 			return nil, err
 		}
 		if max(len(keys), len(b.order.columns)) > core.MaxSpoolKeys {
@@ -2679,7 +2679,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if b.list != nil {
 			results = b.list.results
 		}
-		if err := b.order.total(s, total, l, results); err != nil && !b.list.numbersRows(s.table, o, total) {
+		if err := b.total(ctx, b.order, s, total, l, results); err != nil && !b.list.numbersRows(s.table, o, total) {
 			return nil, err
 		}
 	}
@@ -2689,6 +2689,13 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	} else if s.streams && !b.order.grouped {
 		if err := oneType(s.table, b.list, d, o); err != nil {
+			return nil, err
+		}
+	}
+	if b.level != nil && b.level.around != nil && b.level.stage == stageChecks && b.agg == nil && !s.streams {
+		// What tells the rows of the level apart, for the level around it.
+		var err error
+		if b.level.keys, err = b.keysOf(ctx, s); err != nil {
 			return nil, err
 		}
 	}
@@ -2750,7 +2757,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if windowed {
-		src = b.windowRows(src, s, by, holdsPrimaryKey(s.table, total) || b.list.numbersRows(s.table, o, total), l != nil, n, backward)
+		_, ok, err := b.tells(ctx, s, positionsIn(total))
+		if err != nil {
+			return nil, err
+		}
+		src = b.windowRows(src, s, by, ok || b.list.numbersRows(s.table, o, total), l != nil, n, backward)
 	}
 	if b.agg != nil {
 		if b.how.bugs.countBeforeFilter {
@@ -4276,7 +4287,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 // reaches it, as [build.walk] says, and fails a subquery of `*` of more than one column after the
 // names of the WHERE, before those of RETURNING, as [subqueries.widths] says; a correlated subquery
 // is refused after RETURNING, and a subquery whose LIMIT is not under a total order after the types
-// of the WHERE, as [totalOrder] says. Its value is computed before the change reads or changes a row, as
+// of the WHERE, as [build.totalOrder] says. Its value is computed before the change reads or changes a row, as
 // [build.compute] says, so it is computed from the rows as they are before the statement.
 func (b build) change(ctx context.Context, w writer, source Node, set []Assignment, returning *Returning, isUpdate bool) (sink, error) {
 	f, filtered := source.(*Filter)
@@ -4372,7 +4383,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		}
 	}
 	if filtered {
-		if err := b.subs.total(); err != nil {
+		if err := b.totalSubqueries(ctx); err != nil {
 			return nil, err
 		}
 	}

@@ -243,6 +243,9 @@ type Profile struct {
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
+	// UniqueOrders makes every call one of [uniqueOrderSequence]: a statement whose order must tie no two rows, on
+	// tables with unique sets of columns, or a write to them. Its area is off without it.
+	UniqueOrders bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one
@@ -538,6 +541,14 @@ var (
 	// the list; and the forms that s4ql refuses with advice, each followed by the statement that the advice
 	// leads to.
 	Windows = &Profile{Name: "windows", slot: 35, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Windows: true}
+	// UniqueOrder writes statements whose order must tie no two rows, on a table with unique constraints and unique
+	// indexes of columns that take NULL and of others, and on its joins with another and with itself: selects,
+	// scalar subqueries and subqueries of IN, also of an update and a delete, common table expressions and subqueries in FROM that show some
+	// of the columns, row_number() over (...), SELECT DISTINCT, and the arms of a UNION, each with an order that has a
+	// whole unique set, a part of one, the key, or neither, beside other columns; with the unique indexes dropped, made
+	// again, and made without UNIQUE; and with the orders that s4ql refuses with advice, each followed by the
+	// statement that the advice leads to.
+	UniqueOrder = &Profile{Name: "uniqueorder", slot: 43, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, UniqueOrders: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -545,7 +556,7 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
 func (p *Profile) DrawsJoins() bool {
-	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.TextFns
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.TextFns || p.UniqueOrders
 }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
@@ -560,6 +571,8 @@ func (p *Profile) AdviceKind() string {
 		return "functions: "
 	case p.Uniques:
 		return "unique: "
+	case p.UniqueOrders:
+		return "uniqueorder: "
 	}
 	return "joins: "
 }
@@ -580,11 +593,11 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 38 and 39 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 38, 39, 41, and 42 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, Union}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, Union, UniqueOrder}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -725,6 +738,8 @@ const (
 	areaAddColumns = "addcolumn"
 	// areaWindows draws the tables and the calls of [windowSequence].
 	areaWindows = "windows"
+	// areaUniqueOrders draws the tables and the calls of [uniqueOrderSequence].
+	areaUniqueOrders = "uniqueorders"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -811,6 +826,8 @@ func (p *Profile) on(area string) bool {
 		return p.AddColumns
 	case areaWindows:
 		return p.Windows
+	case areaUniqueOrders:
+		return p.UniqueOrders
 	}
 	return true
 }

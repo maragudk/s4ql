@@ -9,6 +9,7 @@ import (
 	"iter"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -679,6 +680,87 @@ type bugs struct {
 	returningBugs
 	valueBugs
 	uniqueBugs
+	orderBugs
+}
+
+// orderBugs are the planted bugs of the rule of total orders by a unique set in place of the primary key, in
+// [build.keysOf] and what asks it.
+type orderBugs struct {
+	// orderNullable takes a unique set with a column that takes NULL.
+	orderNullable bool
+	// orderFirstColumn takes the first column of a unique index alone.
+	orderFirstColumn bool
+	// orderPlainIndex takes an index that is not unique.
+	orderPlainIndex bool
+	// orderDropped keeps the unique indexes that an instance has seen, unless it is nil, by their table, also once they are
+	// dropped or their transaction rolls back.
+	orderDropped *sync.Map
+	// orderAnyTable takes the unique index of one table of a join for the rows of all.
+	orderAnyTable bool
+	// orderFirstTable asks the key of the first table of a join alone.
+	orderFirstTable bool
+	// orderPartShown takes a unique set of which the select list of a body shows some columns alone.
+	orderPartShown bool
+	// orderDistinctAny takes the unique index of one table of a join for the columns that a SELECT DISTINCT has
+	// of another.
+	orderDistinctAny bool
+	// orderPartitionLeft leaves the columns of PARTITION BY out of what tells the rows of a window apart.
+	orderPartitionLeft bool
+	// orderFirstNamed names the first unique index alone in the event of a statement that needs several.
+	orderFirstNamed bool
+}
+
+// plantSets gives the unique sets of the table t, with a planted bug of [orderBugs].
+func (b orderBugs) plantSets(ctx context.Context, r reader, t *s4qlpb.CreateTable, sets []uniqueSet) ([]uniqueSet, error) {
+	if b.orderFirstColumn {
+		for i := range sets[1:] {
+			sets[i+1].columns = sets[i+1].columns[:1]
+		}
+	}
+	if b.orderPlainIndex {
+		indexes, err := r.indexes(ctx, t.GetTable())
+		if err != nil {
+			return nil, err
+		}
+		for _, ix := range indexes {
+			if ix.GetUnique() {
+				continue
+			}
+			set := uniqueSet{index: ix.GetIndex()}
+			for _, c := range ix.GetColumns() {
+				set.columns = append(set.columns, int(c.GetColumn()))
+			}
+			sets = append(sets, set)
+		}
+	}
+	if b.orderDropped != nil {
+		for _, set := range sets[1:] {
+			b.orderDropped.Store(fmt.Sprintf("%v %v", t, set), uniqueSet{index: set.index, columns: slices.Clone(set.columns)})
+		}
+		b.orderDropped.Range(func(key, kept any) bool {
+			set := kept.(uniqueSet)
+			if strings.HasPrefix(key.(string), t.String()+" ") && !slices.ContainsFunc(sets, func(s uniqueSet) bool { return s.index == set.index }) {
+				sets = append(sets, uniqueSet{index: set.index, columns: slices.Clone(set.columns)})
+			}
+			return true
+		})
+	}
+	return sets, nil
+}
+
+// apartAny is [rowKeys.apart] with a planted bug of [orderBugs] for the tables of a join.
+func (b orderBugs) apartAny(k rowKeys, holds func(position int) bool) (indexes []string, ok bool) {
+	if b.orderFirstTable && len(k) > 1 {
+		return k[:1].apart(holds)
+	}
+	if b.orderAnyTable {
+		for i := range k {
+			if indexes, ok := k[i : i+1].apart(holds); ok && indexes != nil {
+				return indexes, true
+			}
+		}
+	}
+	return k.apart(holds)
 }
 
 // uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing

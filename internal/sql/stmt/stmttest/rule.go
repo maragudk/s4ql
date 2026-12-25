@@ -1680,6 +1680,8 @@ func compareValues(a, b any) int {
 type TableIndex struct {
 	Name    string
 	Columns []IndexKeyColumn
+	// Unique is whether no two rows have the same values in the columns, without NULL.
+	Unique bool
 }
 
 // IndexKeyColumn of a [TableIndex].
@@ -2178,12 +2180,13 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 // OrderRule of the select, the update, or the delete s, which SQLite prepares, whose tables columnsOf
 // gives, by the name, as the table stores it, and its columns, in the order of the table: s4ql's "not
 // supported" for the first LIMIT, of a scalar subquery of s in the order of the text and then of the
-// select itself, whose ORDER BY does not hold every column of the primary key of its table, or that
-// has no ORDER BY; or "". The engine gives it after every other refusal of the statement that it
+// select itself, whose ORDER BY does not hold every column of the primary key of its table, or of another
+// unique set of which no column takes NULL, as uniqueOf gives those of a table, or that
+// has no ORDER BY; or "". A nil uniqueOf is for tables without another. The engine gives it after every other refusal of the statement that it
 // makes before the statement reads a row: those of the types of its values and of the argument of
 // a LIMIT. A table that columnsOf does not give, with nil columns, decides nothing, as SQLite does
 // not prepare such a statement.
-func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) string {
+func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableColumn), uniqueOf func(table string, columns []TableColumn) []UniqueSet) string {
 	var limited []*stmt.Select
 	switch s := s.(type) {
 	case *stmt.Select:
@@ -2210,7 +2213,7 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		if columns == nil {
 			continue
 		}
-		if rule := orderRuleOf(name, columns, Named(q, columns)); rule != "" {
+		if rule := orderRuleOf(name, columns, Named(q, columns), uniqueOf); rule != "" {
 			return rule
 		}
 	}
@@ -2219,7 +2222,7 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 
 // orderRuleOf the select q with a LIMIT, of the table of the name and the columns: its refusal by
 // [OrderRule], or "".
-func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
+func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf func(table string, columns []TableColumn) []UniqueSet) string {
 	if len(q.GroupBy) > 0 {
 		ordered := map[int]bool{}
 		for _, o := range q.OrderBy {
@@ -2232,8 +2235,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		}
 		return ""
 	}
-	var key, missing []string
-	total, qualifier := true, ""
+	qualifier := ""
 	switch {
 	case q.Qualified && q.Alias.Raw != "":
 		qualifier = nameInAdvice(q.Alias.Value) + "."
@@ -2251,7 +2253,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		}
 		return ""
 	}
-	for _, position := range KeyOf(columns) {
+	text := func(position int) string {
 		text := qualifier + nameInAdvice(columns[position].Name)
 		at := slices.IndexFunc(q.Results, func(r stmt.ResultColumn) bool {
 			return r.Alias.Raw != "" && r.Alias.Fold() == asciiFold(columns[position].Name)
@@ -2263,23 +2265,78 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 				text = nameInAdvice(q.Alias.Value) + "." + nameInAdvice(columns[position].Name)
 			}
 		}
-		key = append(key, text)
-		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position }) {
-			total = false
-			missing = append(missing, key[len(key)-1])
+		return text
+	}
+	has := func(position int) bool {
+		return slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position })
+	}
+	var key, missing []string
+	for _, position := range KeyOf(columns) {
+		key = append(key, text(position))
+		if !has(position) {
+			missing = append(missing, text(position))
 		}
 	}
-	if total {
+	if missing == nil {
 		return ""
 	}
-	named := strings.Join(key, ", ")
+	var sets []UniqueSet
+	if uniqueOf != nil {
+		sets = uniqueOf(name, columns)
+	}
+	if _, ok := TellsApart(columns, sets, has); ok {
+		return ""
+	}
+	named, beside := strings.Join(key, ", "), besideKey(columns, sets, has, text)
 	if q.OrderBy == nil {
-		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v%v (at offset %v)", name, named, beside, q.Limit.Span.Start)
 	}
 	if len(missing) < len(key) {
-		return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v (at offset %v)", strings.Join(missing, ", "), named, name, q.Limit.Span.Start)
+		return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v%v (at offset %v)", strings.Join(missing, ", "), named, name, beside, q.Limit.Span.Start)
 	}
-	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v%v (at offset %v)", name, named, beside, q.Limit.Span.Start)
+}
+
+// TellsApart reports whether columns, those at the positions of which has is true, tell the rows of the table of
+// the columns apart: whether they hold its primary key, or all columns of one of its unique sets, none of which takes
+// NULL. index is the name of the first such set, and "" for the primary key.
+func TellsApart(columns []TableColumn, sets []UniqueSet, has func(position int) bool) (index string, ok bool) {
+	for _, set := range append([]UniqueSet{{Columns: KeyOf(columns)}}, sets...) {
+		n := 0
+		for _, position := range set.Columns {
+			if has(position) && !takesNull(columns[position]) {
+				n++
+			}
+		}
+		if n == len(set.Columns) {
+			return set.Index, true
+		}
+	}
+	return "", false
+}
+
+// besideKey is what a refusal says after the primary key of a table: the first unique set without NULL that
+// does as well, unless it has the key in it, and the first that the order has and that takes NULL. text gives the
+// name of the column at a position.
+func besideKey(columns []TableColumn, sets []UniqueSet, has func(position int) bool, text func(position int) string) string {
+	var does, not string
+	for _, set := range sets {
+		var names []string
+		holds, null := true, false
+		for _, position := range set.Columns {
+			names = append(names, text(position))
+			holds, null = holds && has(position), null || takesNull(columns[position])
+		}
+		are := map[bool]string{true: "are", false: "is"}[len(names) > 1]
+		inKey := !slices.ContainsFunc(KeyOf(columns), func(position int) bool { return !slices.Contains(set.Columns, position) })
+		switch {
+		case null && holds && not == "":
+			not = "; " + strings.Join(names, ", ") + " " + are + " unique too, but several rows can have NULL there"
+		case !null && !inKey && does == "":
+			does = ", or " + strings.Join(names, ", ") + ", which " + are + " unique and NOT NULL"
+		}
+	}
+	return does + not
 }
 
 // nameInAdvice is the name as advice writes it: in double quotes if a statement needs them, and for true

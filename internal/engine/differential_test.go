@@ -1328,7 +1328,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.of(q.Profile())
 	p.returnings = q.Profile() == stmttest.ReturningExprs
-	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows
+	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows || p.uniqueOrders
 	p.addsColumns(q.Profile())
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
@@ -1510,6 +1510,8 @@ type pair struct {
 	adds bool
 	// windows is set for a sequence of [stmttest.Windows], for [pair.checkWindowModel].
 	windows bool
+	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder], with keys and windows.
+	uniqueOrders bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1662,13 +1664,16 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
-	p.keys = profile == stmttest.Keys || p.uniques
+	p.uniqueOrders = profile == stmttest.UniqueOrder
+	p.keys = profile == stmttest.Keys || p.uniques || p.uniqueOrders
 	p.unions = profile == stmttest.Union
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
 func (p *pair) adviceOf(c stmttest.Call) string {
 	switch {
+	case p.uniqueOrders:
+		return p.advice
 	case p.distinct:
 		return "distinct: "
 	case p.countDistinct:
@@ -1820,7 +1825,8 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		return failure
 	}
 	// [pair.reachForms] judges the advice of the profiles of forms.
-	if stmttest.FormsOf(p.advice) == nil {
+	// A roll back can take a table back, whose error comes before a refusal.
+	if missing := p.uniqueOrders && strings.Contains(got.err, "no such table: "); stmttest.FormsOf(p.advice) == nil && !missing {
 		if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
 			return fmt.Sprintf("%q: %v", src, failure)
 		}
@@ -3022,7 +3028,7 @@ func (o *oracle) tableIndexes(t testing.TB, table string, columns []stmttest.Tab
 		if o.run(t, `select "unique" from pragma_index_list(?) where name = ?`, table, name).rows[0] == "1" {
 			ci.Unique = new(true)
 		}
-		ix := stmttest.TableIndex{Name: name}
+		ix := stmttest.TableIndex{Name: name, Unique: ci.Unique != nil}
 		for _, row := range xinfo.rows {
 			cid, desc, _ := strings.Cut(row, ",")
 			position, err := strconv.Atoi(cid)
@@ -5075,7 +5081,9 @@ func limitRule(s *stmt.Select, args []any) string {
 // s4ql's refusal of its first LIMIT whose ORDER BY can tie, as [stmttest.OrderRule] gives it, or "".
 func orderRule(t testing.TB, o *oracle, s stmt.Statement) string {
 	t.Helper()
-	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })
+	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }, func(table string, columns []stmttest.TableColumn) []stmttest.UniqueSet {
+		return o.uniqueSets(t, table, columns)[1:]
+	})
 }
 
 // limitKind of the argument a of LIMIT that s4ql refuses, as its message names it: "a negative
@@ -5249,7 +5257,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
-	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
+	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
 		// Include each error, and each advice that is followed.
 		n *= 2
 	case stmttest.CTE, stmttest.Union:
@@ -6206,6 +6214,8 @@ var fuzzSetUp = []string{
 	"create table u2 (k int primary key, e text unique, a int, b int, unique (a, b)) strict, without rowid",
 	"create unique index u2k on u2 (b desc, k)",
 	"insert into u2 values (1, 'x', 1, 1), (2, null, 1, 2), (3, 'y', null, 1), (4, 'z', 4, 4)",
+	"create table u3 (k int primary key, e text not null unique, a int not null, b int not null, n int unique, unique (a, b)) strict, without rowid",
+	"insert into u3 values (1, 'x', 1, 1, null), (2, 'w', 1, 2, null), (3, 'v', 2, 1, 7), (4, 'u', 2, 2, null)",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -6380,6 +6390,24 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select * from u2 where a = 1 and b > 1 order by b desc, k",
 		"select k from u2 where e = 'x' order by b, k limit 1",
 		"select k from u2 order by e limit 1",
+		// An order that holds a unique set without NULL, and some that do not.
+		"select k from u3 order by e desc limit 2",
+		"select * from u3 where a > 0 order by b, a desc limit ?",
+		"select k from u3 order by a limit 2",
+		"select k from u3 order by n limit 2",
+		"select k from u3 order by n, k limit 2",
+		"select e as a, k from u3 order by a, b limit 2",
+		"select lower(e) as e, k from u3 order by e limit 2",
+		"select distinct a, b, n from u3 order by b, a limit 3",
+		"select k, row_number() over (partition by a order by b desc) as rn, row_number() over (order by e) from u3",
+		"select k, row_number() over (partition by a order by n) as rn from u3",
+		"select x.k, y.e from u3 as x left join u3 as y on y.k = x.a order by x.e, y.b, y.a limit 3",
+		"select x.k, y.e from u3 as x join u3 as y on y.k = x.a order by x.e limit 3",
+		"with c as (select a, b, n from u3) select n from c order by b, a limit 2",
+		"select b from (select b, e from u3 order by e limit 3) order by b limit 2",
+		"select k from u3 where a = (select a from u3 order by e limit 1) and k in (select k from u3 order by a, b limit 3)",
+		"select k from (select k from u3 order by e limit 1) union all select b from (select b, a from u3 order by a, b limit 2) order by 1",
+		"delete from u3 where k in (select k from u3 order by e limit 1) returning *",
 		"create unique index u2b on u2 (b)",
 		"create unique index u2b on u2 (a desc, k)",
 		"drop index u2k",

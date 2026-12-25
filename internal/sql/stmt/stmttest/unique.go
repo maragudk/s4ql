@@ -624,7 +624,12 @@ func (d *uniqueDraw) refused() Call {
 	}
 	const why = "add the key to the ORDER BY of a unique column"
 	d.s.queue = append(d.s.queue, Call{Src: "select * from " + t.name + " order by a, " + t.keyText() + " limit 2", Follows: why, Supported: true, Query: true})
-	return Call{Src: "select * from " + t.name + " order by a limit 2", Refusal: why, Advice: "such as its primary key " + t.keyText(), Supported: true, Query: true}
+	c := Call{Src: "select * from " + t.name + " order by a limit 2", Refusal: why, Advice: "such as its primary key " + t.keyText(), Supported: true, Query: true}
+	if slices.Contains(t.notNull, "a") && slices.ContainsFunc(t.sets, func(set []string) bool { return slices.Equal(set, []string{"a"}) }) {
+		// It runs, unless a is unique by an index that was dropped.
+		c.Refusal, c.Advice = "", ""
+	}
+	return c
 }
 
 // UniqueSet is the columns of a table, by position, that no two of its rows have the same values in: those of

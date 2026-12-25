@@ -1,0 +1,104 @@
+# Diary: a unique column makes an order total
+
+A `limit` and a `row_number()` need an order that ties no two rows, and today only the primary key gives one. This task lets the columns of a unique constraint or a unique index count too, where none of them takes `null`.
+
+## Step 1: The brief
+
+**Author:** unique-order builder
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-unique-order/brief.md and carry it out.
+
+The brief:
+
+> # Brief: a unique column makes an order total
+>
+> You are a builder for s4ql (`maragu.dev/s4ql`). You work in the git worktree `/Users/maragubot/Developer/s4ql/.claude/worktrees/unique-order`, on the branch `unique-order`, new from `main` at 70ce72e9. Work only there. Commit; do not push and open no pull request: the lead does. No attribution lines. Interact with no project outside this repository (reading is fine).
+>
+> Read first: `AGENTS.md` (its Memory section binds you: SQLite's answer or an error; prefer one supported form and a refusal that names a rewrite that runs; no skipped or timing-dependent tests; `encoding/json/v2`; the nightly entry; formats break freely and no migration is built; the browser simulator never decides a design; compute is not free; scratch only in `~/scratch/s4ql/unique-order/`, delete only that), `docs/spec.md`, `docs/roadmap.md`, `docs/todo/schema.md`, `docs/research/refusals-2026-12-22.md`, `internal/engine/README.md`, and how the last feature was built and checked: `docs/todo/joins.md` and pull requests #372 and #374 (`git log`). Use fabrik's `go`, `git`, `sql`, `observability`, and `diary` skills. Write the first step of this work's diary from this brief before you start.
+>
+> Several other builders work at the same time, each in a worktree of its own: on `or` in conditions, on `select distinct`, and on others named below. All touch the statement pass, the engine, and `internal/sql/stmt/stmttest`. To keep the merges small: add a profile of your own (`unique`) **in slot 43 of the profiles, which is reserved for you: a profile's seeds derive from its slot, and the slots below it that are unused on `main` are reserved for branches that merge before yours, so leave them unused**, and move no other profile (no pinned digest of another profile, no row of another profile in the count files under `testdata/reached`: show it by script); keep changes to shared functions minimal and local; do not reformat or reorder what you do not change. The machine is shared with them: **at most two test processes at once, and `-p 2` on every `go test` over several packages.**
+>
+> ## What to build: a unique column makes an order total
+>
+> s4ql refuses `limit` (and `row_number()`, and other forms that need a decided order) unless `order by` holds every column of the primary key, so that no two rows tie. Since #398 a table can have `unique` columns and unique indexes. `order by email limit 10` over a `unique not null` column is as total as an order by the key, and applications write it; today it is refused with "add the primary key". #402's verification confirmed: "a unique column is not enough, as for `limit`".
+>
+> Read first: the roadmap's rules on total orders and `limit`, `docs/todo/schema.md` (unique: NULLs are distinct, so a nullable unique column can hold several NULLs and is **not** total by itself), `docs/todo/aggregates.md` (windows), and every place that asks "does this order hold the key" (find the one function or the several; if several, that is the first thing to unify).
+>
+> - **The rule:** an order is total when its terms hold all columns of the primary key, **or all columns of one unique constraint or unique index whose columns are all `not null`**, each as a plain column (in a join: for every table, as today's rule says for keys). Write it into the roadmap in one sentence, with the NULL case stated.
+> - **Everywhere the question is asked:** `limit` in statements, bodies, arms of `union`; `row_number() over (order by ...)` and its `partition by` forms; `distinct`/`group by` forms that ask for it; updates and deletes with `limit` if they exist; refusals whose message says "add the primary key" now say what is true (name the key, and mention a unique not-null set where the table has one).
+> - **Access:** where the order is delivered by the unique index, the engine may read by it as it reads by any index; no new access path is required by this task; say what the statement's event reports.
+> - **Refused still, with the true message:** a nullable unique column (rewrite: add the key after it, which runs); a unique expression index if those exist.
+> - **Dropping the index:** a statement is judged against the schema of its transaction; `drop index` of the unique index makes the same statement refused afterwards: test it, also in one transaction.
+> - **Checks:** the profiles that draw `limit` and windows also draw unique not-null columns as the only tiebreak; planted bugs: a nullable unique column accepted; only the first column of a unique pair required; a unique index of another table accepted in a join; a dropped index still accepted; a non-unique index accepted. Rows must equal SQLite's in the promised order for every accepted statement: a search of your own, 3,000 statements, with data that would tie if the rule were wrong (several NULLs, equal prefixes).
+>
+> ## How it is checked (all of it is part of the task)
+>
+> 1. **Hand-written tests** for each rule, each compared with SQLite 3.54.1 through the tests' oracle helpers.
+> 2. **A search of your own against SQLite,** not committed: several thousand generated statements of the new form, in every draw of directions, comparing rows, order, error with code and offset, the rows before an error, and for writes the table's contents afterwards. Report counts by kind. Each difference is a fault to fix, a refusal to add, or a difference to record with its statement; none is excused silently.
+> 3. **Generated checks:** the profile `unique` in `internal/sql/stmt/stmttest`, drawn by every generated check (`TestDifferential`, `TestConn_differential`, `TestSimulation`, the driver's `TestGenerated`), with kinds and floors in `testdata/reached`, and seeds for `FuzzSQL`. Follow how the profile `joins` and `stmttest.JoinModel` did it in #374, including its review's lessons: the oracle compares operator and offset of an error, a missing event fails, and a model hands what it cannot hold to the direct comparison with SQLite.
+> 4. **Permanent planted bugs** behind the `bugs` struct: at least eight, taken from published bugs in other engines for this feature and from the rules above, each with narrow accepted symptoms and a count at 1,000 seeds in the README's table. A bug found by fewer than about one seed in twenty means the profile is too weak: strengthen it.
+> 5. **The oracle checked by overlay** (nothing left in the tree): an engine that ignores the new form, SQLite failing on every such statement, and one fault of your choice in the model. Each must be reported.
+> 6. **Refusals:** every form that stays refused has a message that names a rewrite that runs, and a test that follows the advice and compares the rewrite's result with SQLite's for the refused statement.
+> 7. **Telemetry:** decide with the observability skill what the statement's span should say about the new form, keep it to what an operator needs, and test it.
+>
+> ## Runs, on the final code
+>
+> `go build ./...`, `go vet ./...`, `make lint`, `make check-browser`; `go test -p 2 -count=1 -short -timeout 40m . ./internal/engine/ ./internal/core/ ./internal/expr/ ./internal/sql/...`; `go test -p 2 -timeout 20m ./...` in `internal/sqlite/crosscheck`; `go test -count=1 -run '^TestDifferential$' -timeout 120m ./internal/engine/ -sequences 400` and `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 120m ./internal/engine/`, each **only for the shard that holds your profile**, with `S4QL_TEST_SHARD=i/n` (see `docs/todo/ci.md` and `internal/engine/README.md`; with n equal to the number of profiles a shard is one profile), since CI and the nightly run the others; your planted bugs at 1,000 seeds (`S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -timeout 180m -v -run '^TestSimulation_plantedBugs$/^(your bugs)$' ./internal/engine/`) and those existing bugs whose code you changed; `FuzzSQL` for ten minutes; new tests under `-race -count=50`; `make test-engine-race RACESHARD=i/3` timed against `main`. Not the sanitizer, no mutation testing.
+>
+> ## If the right behaviour is not decided
+>
+> By this brief, the roadmap, or SQLite: write the question in the report (first line `STATUS: question`), with the statement, SQLite's answer, and your proposal, and wait in your tab. Do not guess on anything that changes what a caller sees beyond this brief, or that changes a storage format. Details (names, messages, which rare single forms are refused) are yours: decide by SQLite's behaviour and the agreed rules, and record them. If you find a fault in existing engine code, reduce it to one statement with SQLite's answer and s4ql's, fix it with a test that fails first if the roadmap decides the behaviour, and put it first in the report.
+>
+> ## Review
+>
+> fabrik's `code-review` skill (`fabrik:code-review`), whose panel spans Claude, OpenAI, and Gemini. **Gemini is cancelled: do not start the agy reviewer. The panel is two reviewers: one Claude sub-agent on Opus and one OpenAI reviewer (codex). Say in the report which ran on which commit.** Run its Claude reviewer on Opus (a sub-agent with model opus), not Fable, and any other reviewer sub-agent too: Markus on 2026-12-23, to spare Fable usage. Fix what is right, each fix with a test that fails first. If you change engine code after the panel, run the panel again on that diff. Say in the report which state each family reviewed.
+>
+> ## Records
+>
+> `docs/roadmap.md`: the rule, and what is refused, where the roadmap records such things. `docs/todo/schema.md`: under a heading for this step, the decisions, the known differences from SQLite with a statement each, and what is open; delete what the step closes. `internal/engine/README.md`: the profile and the bugs' table. The diary. Not `README.md`, `docs/spec.md`, `AGENTS.md`, or `site/`; if you think the spec needs a change, say so in the report.
+>
+> ## Report
+>
+> `/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-unique-order/report.md`, first line `STATUS: done` or `STATUS: question`: any fault found in existing engine code first; what runs now and what is refused, with the messages; the rule as written; known differences from SQLite; the search's counts; kinds and floors; planted bugs with counts; the oracle's checks; what moved in other profiles (nothing, shown how); every command with result and duration; the review by family; open points; commits. Under 900 words. Commit everything.
+
+**Interpretation:** Loosen the one rule on total orders in every place that asks it, keep every other refusal, and prove with a profile, planted bugs, and a search that no accepted order can tie.
+
+**Inferred intent:** Applications page by a unique email or slug, and should not have to add a key that decides nothing.
+
+### What I did
+
+I put the rule in one place, `/internal/engine/total.go`. `build.keysOf` gives the keys of each table of a scan, `rowKeys`: the primary key, and the columns of each unique index of which none takes NULL. `rowKeys.apart` asks for one whole set of each table. The LIMIT of a select, a subquery, a body, and an arm (`totalOrder`, `level.tie`), a DISTINCT (`distinct.total`), and a window (`build.orderWindows`) ask it. A body hands on the sets of which its list shows every column, in `level.describe`. The refusals name such a set beside the key, and say why a unique column that takes NULL is not enough. The event has the names of the unique indexes that the statement cannot run without, in `statement.order.unique`.
+
+On the side of the checks, the models of `/internal/sql/stmt/stmttest` take the unique indexes of the oracle's database and ask `TellsApart`. The new profile `uniqueorder` is in slot 43, with the generator in `uniqueorders.go`. Ten planted bugs are in `orderBugs` of `/internal/engine/bugs.go`.
+
+### Why
+
+An application pages by an email or a slug. The key that s4ql asked for after it changed no row, and made the sort longer.
+
+### What worked
+
+Asking one question, "does this set of columns tell the rows apart", in every place, with the positions of the rows of the scan. A join, a body, and a window differ only in which columns they hold.
+
+A search that shares nothing with the profile was cheap to write once the profile ran: `TestSearch`, uncommitted, drew 400 schemas with random unique sets, NULLs in half of the nullable values, and 5 values per column, and compared 11,000 statements of 4,658 forms and orders with SQLite in both directions of `reverse_unordered_selects`, by three paths and several draws of the direction each. With `orderNullable`, `orderAnyTable`, `orderPlainIndex`, or `orderDistinctAny` planted, it found rows that differ, so it does see a tie.
+
+### What didn't work
+
+- The event had no `statement.order.unique` for a body that a level streams and that shows a unique set and not the key, since `describe` made that set the primary key of the rows and the key has no index. The first run of the profile found it. `level.apart` now answers for both.
+- The generator expected a refusal of `row_number() over (partition by n order by b)` with `n` unique. The engine ran it, rightly: the rows of one partition are the only ones that are ordered. The terms of PARTITION BY count, and the roadmap says so.
+- `judgeJoin` had `the engine refuses the join with "LIMIT under an ORDER BY that can tie; …", and the rules with ""` for a scalar subquery, whose LIMIT the model does not judge. The rule of the text, `stmttest.OrderRule`, now comes first.
+- `TestConn_differential` failed at the seed 4611686018491388235 with `the engine refuses the statement with "", and the advice is ""`. The error was `no such table: rooms`, after a roll back of the transaction that had created it.
+- `FuzzSQL` found the names in the event in the order in which the build asks for them, `sqlite_autoindex_u3_4,sqlite_autoindex_u3_2`. They are sorted now, so that one set of indexes has one text.
+- `orderPartShown` was found by none of 100 seeds. It read the bugs of the inner level, which has none, and the generator seldom ordered by the one column shown of a pair. Both are fixed.
+- `TestEngine_windowBody` still expected the refusal of `row_number() over (order by code)` with `code int not null unique`. It now has a column that takes NULL.
+
+### What I learned
+
+SQLite's shell on this machine is 3.54.0, and the pinned build is 3.54.1, so every comparison went through the repository's binding. An index that is needed for the order need not be the one that the statement reads by, which is why the event has an attribute of its own.
+
+### What was tricky
+
+The DISTINCT. It asks each column that the order leaves out for the key of its own table, so a unique set of one table says nothing of a column of another.
+
+The indexes of the oracle can differ from those that the generator remembers: a roll back brings an index back. So a statement that needs a dropped index carries an advice that tolerates that it runs, and the models read the indexes from the database.

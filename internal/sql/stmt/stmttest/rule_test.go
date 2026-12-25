@@ -915,7 +915,10 @@ func TestOrderRule(t *testing.T) {
 	tables := map[string][]stmttest.TableColumn{
 		"t": {{Name: "a", Type: "INT"}, {Name: "K", Type: "INT", PrimaryKey: true}},
 		"u": {{Name: "v", Type: "TEXT", PrimaryKey: true}, {Name: "w", Type: "INT", Nullable: true}},
-		// A composite key, which s4ql's tables do not have, but the rule takes.
+		// With the unique sets (n), (e), (s, n), (b, e), and (K, e).
+		"q": {{Name: "K", Type: "INT", PrimaryKey: true}, {Name: "e", Type: "TEXT"}, {Name: "n", Type: "INT", Nullable: true}, {Name: "s", Type: "INT"}, {Name: "b", Type: "INT"}},
+		"p": {{Name: "K", Type: "INT", PrimaryKey: true}, {Name: "s", Type: "INT"}, {Name: "b", Type: "INT"}},
+		// A key of several columns.
 		"c": {{Name: "x", Type: "INT", PrimaryKey: true}, {Name: "y", Type: "INT", PrimaryKey: true}, {Name: "z", Type: "INT"}},
 	}
 	columnsOf := func(name string) (string, []stmttest.TableColumn) {
@@ -925,6 +928,12 @@ func TestOrderRule(t *testing.T) {
 			}
 		}
 		return "", nil
+	}
+	uniqueOf := func(table string, _ []stmttest.TableColumn) []stmttest.UniqueSet {
+		return map[string][]stmttest.UniqueSet{
+			"q": {{Index: "i", Columns: []int{2}}, {Index: "j", Columns: []int{1}}, {Index: "l", Columns: []int{3, 2}}},
+			"p": {{Index: "i", Columns: []int{0, 1}}, {Index: "j", Columns: []int{1, 2}}},
+		}[table]
 	}
 	const (
 		unordered = "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v (at offset %v)"
@@ -954,6 +963,18 @@ func TestOrderRule(t *testing.T) {
 		{"delete from t where k = (select v from u order by w desc limit 1)", fmt.Sprintf(ties, "u", "v", 63)},
 		{"delete from t where k = (select v from u order by v desc limit 1)", ""},
 		{"insert into t values (1, 2)", ""},
+		// A unique set does as the key where none of its columns takes NULL.
+		{"select * from q order by e desc limit 1", ""},
+		{"select * from q order by s, e limit 1", ""},
+		{"select K as e from q order by e limit 1", ""},
+		{"select s as e from q order by e limit 1", fmt.Sprintf(ties, "q", "K, or q.e, which is unique and NOT NULL", 38)},
+		{"select * from q order by n limit 1", fmt.Sprintf(ties, "q", "K, or e, which is unique and NOT NULL; n is unique too, but several rows can have NULL there", 33)},
+		{"select * from q order by n, s limit 1", fmt.Sprintf(ties, "q", "K, or e, which is unique and NOT NULL; n is unique too, but several rows can have NULL there", 36)},
+		{"select * from q order by n, k limit 1", ""},
+		{"select * from q limit 1", fmt.Sprintf(unordered, "q", "K, or e, which is unique and NOT NULL", 22)},
+		{"select * from p order by b, s limit 1", ""},
+		{"select * from p order by s limit 1", fmt.Sprintf(ties, "p", "K, or s, b, which are unique and NOT NULL", 33)},
+		{"delete from t where k = (select k from q order by e limit 1)", ""},
 		// A DISTINCT compares its one column, whatever the key.
 		{"delete from t where k = (select distinct w from u limit 1)", "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY w (at offset 56)"},
 		{"delete from t where k = (select distinct w from u order by w limit 1)", ""},
@@ -962,7 +983,7 @@ func TestOrderRule(t *testing.T) {
 	} {
 		s, err := stmt.Check(c.src)
 		is.NotError(t, err, c.src)
-		is.Equal(t, c.want, stmttest.OrderRule(s, columnsOf), c.src)
+		is.Equal(t, c.want, stmttest.OrderRule(s, columnsOf, uniqueOf), c.src)
 		is.Equal(t, c.want != "", stmttest.OrderRefusal(c.want), c.src)
 	}
 }

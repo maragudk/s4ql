@@ -261,7 +261,7 @@ type OrderColumn struct {
 
 // Limit gives the first rows of Source, at most as many as Count says, of the LIMIT of a select:
 // an [*Integer] from 0, or a [*Parameter], whose argument must be an integer from 0. Its Source must
-// give its rows in an order that ties no two of them, as [totalOrder] says. Offset is that of Count
+// give its rows in an order that ties no two of them, as [build.totalOrder] says. Offset is that of Count
 // in the text, which [Format] does not print.
 type Limit struct {
 	Source Node

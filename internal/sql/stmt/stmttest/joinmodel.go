@@ -60,8 +60,11 @@ type JoinModel struct {
 	Empty bool
 	// Lookup reports whether a key or an index of each table after the first serves its join.
 	Lookup bool
-	// Keyed is false for a LIMIT on joined rows whose ORDER BY lacks one of the primary keys.
+	// Keyed is false for a LIMIT on joined rows whose ORDER BY can tie two rows of one of the tables, as
+	// [TellsApart] says.
 	Keyed bool
+	// Needs are the names of the unique indexes that tell the rows apart under a LIMIT, joined by commas.
+	Needs string
 	// twice refuses a term of ORDER BY or GROUP BY that an earlier one of the clause is too, or is "".
 	twice string
 	// Outer is the access to the first table.
@@ -98,6 +101,88 @@ type JoinModel struct {
 	// likes is set where a table may have a column of REAL or BLOB, which only a LIKE and the select list
 	// then name.
 	likes bool
+}
+
+// uniqueSets of the table beside its primary key.
+func (t JoinTable) uniqueSets() []UniqueSet {
+	var sets []UniqueSet
+	for _, ix := range t.Indexes {
+		if !ix.Unique {
+			continue
+		}
+		set := UniqueSet{Index: ix.Name}
+		for _, c := range ix.Columns {
+			set.Columns = append(set.Columns, c.Position)
+		}
+		sets = append(sets, set)
+	}
+	return sets
+}
+
+// tellsApart is [TellsApart] for the table.
+func (t JoinTable) tellsApart(has func(position int) bool) (index string, ok bool) {
+	return TellsApart(t.Columns, t.uniqueSets(), has)
+}
+
+// addNeed adds the name of an index to needs, sorted names joined by commas, unless it is there or is "".
+func addNeed(needs, index string) string {
+	names := slices.DeleteFunc(strings.Split(needs, ","), func(name string) bool { return name == "" })
+	if index == "" || slices.Contains(names, index) {
+		return needs
+	}
+	return strings.Join(slices.Sorted(slices.Values(append(names, index))), ",")
+}
+
+// addNeeds is needs with the names in more, as [addNeed] adds each.
+func addNeeds(needs, more string) string {
+	for index := range strings.SplitSeq(more, ",") {
+		needs = addNeed(needs, index)
+	}
+	return needs
+}
+
+// orderNeeds gives the unique indexes that the LIMIT and the windows of the select q of the tables need, as
+// [JoinModel.Needs], but for a SELECT DISTINCT and for groups, which need none for them.
+func orderNeeds(q *stmt.Select, tables []JoinTable) string {
+	if q.GroupBy != nil || q.HasAggregate() || q.Distinct || !q.HasTable() {
+		return ""
+	}
+	q = listedOut(q, tables)
+	w := &WindowModel{q: q, visits: newJoinModel(q, tables), limit: -1}
+	if q.Limited() {
+		w.limit = 0
+	}
+	if w.order() != nil {
+		return ""
+	}
+	needs := w.needs
+	for _, r := range q.Results {
+		if e := r.Value.Expression; e.Window.Function == stmt.WindowRowNumber {
+			more, _ := w.keyed(e.Operands)
+			needs = addNeeds(needs, more)
+		}
+	}
+	return needs
+}
+
+// SubqueryNeeds gives the unique indexes that the subqueries of the select q and of its bodies need to tie no two rows,
+// joined by commas, where table gives a table by its name.
+func SubqueryNeeds(q *stmt.Select, table func(n stmt.Name) JoinTable) string {
+	needs := ""
+	for _, sub := range q.Subqueries {
+		if sub.Body != nil {
+			continue
+		}
+		tables := []JoinTable{table(sub.Table)}
+		for _, j := range sub.Joins {
+			tables = append(tables, table(j.Table))
+		}
+		needs = addNeeds(needs, orderNeeds(&sub, tables))
+	}
+	if q.Body != nil {
+		needs = addNeeds(needs, SubqueryNeeds(q.Body.Select, table))
+	}
+	return needs
 }
 
 // joinLoop is one join of a [JoinModel]: the reads of its table for each row of the tables before it.
@@ -649,9 +734,12 @@ func (m *JoinModel) order() error {
 	}
 	m.Keyed = true
 	for side, t := range m.tables {
-		for _, position := range KeyOf(t.Columns) {
-			m.Keyed = m.Keyed && (m.limit < 0 || named[joinColumn{side, position}])
+		if m.limit < 0 {
+			break
 		}
+		index, ok := t.tellsApart(func(position int) bool { return named[joinColumn{side, position}] })
+		m.Keyed = m.Keyed && ok
+		m.Needs = addNeed(m.Needs, index)
 	}
 	return nil
 }
@@ -1619,6 +1707,8 @@ type JoinOutcome struct {
 	First bool
 	// Event holds the attributes of the engine's event, or is nil for an outcome whose event is unknown.
 	Event map[string]string
+	// Needs is what [SubqueryNeeds] gives for the statement.
+	Needs string
 }
 
 // Outcome of the statement in SQLite, in the directions of drawn.
@@ -1989,6 +2079,7 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 	if len(m.loops) < 2 {
 		want["statement.join.table_lookups"] = ""
 	}
+	want["statement.order.unique"] = addNeeds(m.Needs, got.Needs)
 	if !m.Unsure {
 		want["statement.access"], want["statement.index"] = m.Outer.kind(), ""
 		if m.Outer.kind() == "index" {

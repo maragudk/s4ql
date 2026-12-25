@@ -315,7 +315,9 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 func arithmeticRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOnly bool) []string {
 	t.Helper()
 	name, columns := o.tableOf(t, s)
-	return stmttest.ArithmeticRefusals(name, columns, s, args, readOnly, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })
+	return stmttest.ArithmeticRefusals(name, columns, s, args, readOnly, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }, func(table string, columns []stmttest.TableColumn) []stmttest.UniqueSet {
+		return o.uniqueSets(t, table, columns)[1:]
+	})
 }
 
 // computedTerms of the values that the engine computed for the subqueries of the statement of the

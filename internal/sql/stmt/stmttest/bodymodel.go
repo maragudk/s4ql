@@ -28,6 +28,10 @@ type BodyModel struct {
 	merged   []bool
 	segments []*bodySegment
 	refusal  string
+	// needs are the names of the unique indexes that tell the rows of a body apart in the select around it, as
+	// [JoinModel.Needs], and unasked is whether an order of the statement can need others, which the model does not say.
+	needs   string
+	unasked bool
 	// refusedAt is the offset of the refusal, or -1 for one of a join, which [JoinModel] knows none of.
 	refusedAt int
 	// shadows is whether a common table expression has the name of a table that the chain reads.
@@ -123,8 +127,8 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	slices.Reverse(levels)
 	b.levels = len(levels)
 	var columns []bodyColumn
-	// key are the columns that tell the rows of the select before apart, unless hidden.
-	var key []int
+	// key is what tells the rows of the select before apart, unless hidden.
+	var key bodyKeys
 	hidden := false
 	for i, s := range levels {
 		var from []bodyColumn
@@ -140,7 +144,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 				}
 				from = append(from, bodyColumn{name: name, value: columnOf("", fmt.Sprint("c", c))})
 				// No column of a compound tells its rows apart but all of them together.
-				key = append(key, c)
+				key = append(key, []UniqueSet{{Columns: []int{c}}})
 			}
 			b.segments = append(b.segments, g)
 		case i == 0:
@@ -241,18 +245,26 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 					})
 				})
 			})
-			if !numbered && (hidden || slices.ContainsFunc(key, func(at int) bool { return !ordered(at) })) {
+			needs, apart := key.apart(ordered)
+			if !hidden && apart {
+				b.needs = addNeeds(b.needs, needs)
+			} else if !numbered {
 				b.refusal, b.refusedAt = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ", s.Limit.Span.Start
 			}
 		}
+		b.unasked = b.unasked || s.Limited() && s.Distinct
 		if i == 0 && given == nil {
-			key = nil
 			g := b.segments[0]
-			for c := range from {
-				if side, position := g.place(c); g.tables[side].Columns[position].PrimaryKey {
-					key = append(key, c)
+			b.needs = orderNeeds(s, g.tables)
+			if !g.joined() && s.HasTable() && s.Limited() && !s.Distinct && s.GroupBy == nil && !s.HasAggregate() && !HasWindow(s) && !TotalJoinOrder(s, g.tables) {
+				b.refusal, b.refusedAt = "LIMIT under an ORDER BY that can tie; ", s.Limit.Span.Start
+				if s.OrderBy == nil {
+					b.refusal = "LIMIT without ORDER BY; "
 				}
 			}
+		}
+		if i == 0 && given == nil {
+			key = keysOf(b.segments[0].tables)
 		}
 		position := func(n stmt.Name) int { return columnAt(from, n) }
 		if g := b.segments[0]; i == 0 && g.joined() {
@@ -293,18 +305,19 @@ func stagedSegment(columns int) *bodySegment {
 	return g
 }
 
-// windowTies refuses the first row_number of the select s at the level i whose window lacks a column of key,
-// those that tell the rows of its FROM apart, unless the FROM has them hidden. place gives the place of a
+// windowTies refuses the first row_number of the select s at the level i whose window lacks what key says that it needs
+// to tell the rows of its FROM apart, unless the FROM has them hidden. place gives the place of a
 // column in the FROM. The windows over a table are those of [PlanWindow].
-func (b *BodyModel) windowTies(s *stmt.Select, i int, place func(n stmt.Name) int, key []int, hidden bool) {
+func (b *BodyModel) windowTies(s *stmt.Select, i int, place func(n stmt.Name) int, key bodyKeys, hidden bool) {
 	for _, r := range s.Results {
 		e := r.Value.Expression
 		if i == 0 || e.Window.Function != stmt.WindowRowNumber {
 			continue
 		}
-		if hidden || slices.ContainsFunc(key, func(at int) bool {
-			return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return o.Kind == stmt.ExprColumn && place(o.Column) == at })
-		}) {
+		needs, ok := key.apart(func(at int) bool {
+			return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return o.Kind == stmt.ExprColumn && place(o.Column) == at })
+		})
+		if b.needs = addNeeds(b.needs, needs); hidden || !ok {
 			b.refusal, b.refusedAt = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", e.Span.Start
 			return
 		}
@@ -359,14 +372,55 @@ func (g *bodySegment) place(c int) (side, position int) {
 	return side, c
 }
 
-// bodyKey of the rows of the select s, where position gives the place of a column in its FROM, whose rows come apart by the columns of key, unless hidden: the
-// columns of its result out that tell its rows apart, or true if it shows too few.
-func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, key []int, hidden bool) ([]int, bool) {
-	var shown []int
+// bodyKeys are what tells the rows of a select apart: for each of its tables, the sets of columns of which each
+// does, by their places, the primary key first if there is one. A set has the name of its unique index.
+type bodyKeys [][]UniqueSet
+
+// keysOf the rows of the tables, whose columns follow each other.
+func keysOf(tables []JoinTable) bodyKeys {
+	var keys bodyKeys
+	before := 0
+	for _, t := range tables {
+		var sets []UniqueSet
+		for _, set := range append([]UniqueSet{{Columns: KeyOf(t.Columns)}}, t.uniqueSets()...) {
+			if _, ok := TellsApart(t.Columns, []UniqueSet{set}, func(position int) bool { return slices.Contains(set.Columns, position) }); !ok {
+				// It takes NULL.
+				continue
+			}
+			at := UniqueSet{Index: set.Index}
+			for _, position := range set.Columns {
+				at.Columns = append(at.Columns, before+position)
+			}
+			sets = append(sets, at)
+		}
+		keys, before = append(keys, sets), before+len(t.Columns)
+	}
+	return keys
+}
+
+// apart reports whether the columns at the places of which has is true tell the rows apart, and gives the unique
+// indexes that they need for it, as [JoinModel.Needs].
+func (k bodyKeys) apart(has func(at int) bool) (needs string, ok bool) {
+	for _, sets := range k {
+		i := slices.IndexFunc(sets, func(s UniqueSet) bool {
+			return !slices.ContainsFunc(s.Columns, func(at int) bool { return !has(at) })
+		})
+		if i < 0 {
+			return "", false
+		}
+		needs = addNeed(needs, sets[i].Index)
+	}
+	return needs, true
+}
+
+// bodyKey of the rows of the select s, where position gives the place of a column in its FROM, whose rows come apart by key, unless hidden: what
+// tells its rows apart by the columns of its result out, or true if it shows too few.
+func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, key bodyKeys, hidden bool) (bodyKeys, bool) {
+	var shown bodyKeys
 	show := func(is func(c bodyColumn) bool) {
 		at := slices.IndexFunc(out, is)
 		hidden = hidden || at < 0
-		shown = append(shown, at)
+		shown = append(shown, []UniqueSet{{Columns: []int{at}}})
 	}
 	switch {
 	case !s.HasTable() && s.Body == nil, s.GroupBy == nil && s.HasAggregate():
@@ -387,13 +441,23 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 		}
 		return shown, hidden
 	}
-	for _, k := range key {
-		show(func(c bodyColumn) bool { return c.at == k })
+	for _, sets := range key {
+		var left []UniqueSet
+		for _, set := range sets {
+			to := UniqueSet{Index: set.Index}
+			for _, k := range set.Columns {
+				to.Columns = append(to.Columns, slices.IndexFunc(out, func(c bodyColumn) bool { return c.at == k }))
+			}
+			if !slices.Contains(to.Columns, -1) {
+				left = append(left, to)
+			}
+		}
+		hidden, shown = hidden || left == nil, append(shown, left)
 	}
 	if hidden && s.Distinct {
 		shown, hidden = nil, false
 		for i := range out {
-			shown = append(shown, i)
+			shown = append(shown, []UniqueSet{{Columns: []int{i}}})
 		}
 	}
 	return shown, hidden
@@ -1741,6 +1805,9 @@ func (b *BodyModel) judgeEvent(got JoinOutcome, ran []*bodyRows) string {
 		if want["statement.windows"] = fmt.Sprint(functions); got.Err == "" {
 			want["statement.windows.rows"] = fmt.Sprint(seen)
 		}
+	}
+	if !b.unasked {
+		want["statement.order.unique"] = addNeeds(b.needs, got.Needs)
 	}
 	known := !slices.ContainsFunc(ran, func(r *bodyRows) bool { return r.unsure })
 	if known && got.Err == "" && !ran[last].none {

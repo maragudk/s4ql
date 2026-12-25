@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -47,7 +49,7 @@ func TestTotalOrder(t *testing.T) {
 			{name: "a composite key", ct: table("t", 1, 3), by: by(3, ^1)},
 			{name: "a composite key beside another column", ct: table("t", 1, 3), by: by(1, 0, ^3)},
 		} {
-			is.NotError(t, totalOrder(&scan{table: test.ct}, test.by, limit, nil), test.name)
+			is.NotError(t, build{r: tableOf{test.ct, nil}}.totalOrder(t.Context(), &scan{table: test.ct}, test.by, limit, nil), test.name)
 		}
 	})
 
@@ -71,15 +73,62 @@ func TestTotalOrder(t *testing.T) {
 			{name: "no ORDER BY of a composite key", ct: table("t", 1, 3), by: nil,
 				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key b, d (at offset 42)"},
 		} {
-			err := totalOrder(&scan{table: test.ct}, test.by, limit, nil)
+			err := build{r: tableOf{test.ct, nil}}.totalOrder(t.Context(), &scan{table: test.ct}, test.by, limit, nil)
 			is.Error(t, stmt.ErrNotSupported, err, test.name)
 			is.Equal(t, test.want, err.Error(), test.name)
 		}
 	})
 
+	t.Run("should take an ORDER BY that holds every column of a unique index without NULL, and say why another does not do", func(t *testing.T) {
+		const tie, key = "s4ql: not supported: LIMIT under an ORDER BY that can tie; ", "add the columns of a unique key of t to the ORDER BY, such as its primary key k"
+		for _, test := range []struct {
+			name    string
+			columns []string
+			index   []string
+			plain   bool
+			by      []core.KeyColumn
+			want    string
+		}{
+			{name: "the column", columns: []string{"k int", "a int"}, index: []string{"a"}, by: by(1)},
+			{name: "the column descending, by an index that is ascending", columns: []string{"k int", "a int"}, index: []string{"a"}, by: by(^1)},
+			{name: "the column after another", columns: []string{"k int", "a int", "b int?"}, index: []string{"a"}, by: by(2, 1)},
+			{name: "a pair in another order", columns: []string{"k int", "a int", "b int"}, index: []string{"a", "b desc"}, by: by(2, ^1)},
+			{name: "half of a pair", columns: []string{"k int", "a int", "b int"}, index: []string{"a", "b"}, by: by(1),
+				want: tie + key + ", or a, b, which are unique and NOT NULL (at offset 42)"},
+			{name: "a column that takes NULL", columns: []string{"k int", "a int?"}, index: []string{"a"}, by: by(1),
+				want: tie + key + "; a is unique too, but several rows can have NULL there (at offset 42)"},
+			{name: "a pair of which one takes NULL", columns: []string{"k int", "a int", "b int?"}, index: []string{"a", "b"}, by: by(1, 2),
+				want: tie + key + "; a, b are unique too, but several rows can have NULL there (at offset 42)"},
+			{name: "a column that takes NULL, and the key", columns: []string{"k int", "a int?"}, index: []string{"a"}, by: by(1, 0)},
+			{name: "an index that is not unique", columns: []string{"k int", "a int"}, index: []string{"a"}, plain: true, by: by(1),
+				want: tie + key + " (at offset 42)"},
+			{name: "another column", columns: []string{"k int", "a int", "b int"}, index: []string{"b"}, by: by(1),
+				want: tie + key + ", or b, which is unique and NOT NULL (at offset 42)"},
+			{name: "an index with the key in it", columns: []string{"k int", "a int", "b int"}, index: []string{"b", "k"}, by: by(1),
+				want: tie + key + " (at offset 42)"},
+			{name: "no ORDER BY", columns: []string{"k int", "a int"}, index: []string{"a"},
+				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k, or a, which is unique and NOT NULL (at offset 42)"},
+		} {
+			ct := accessTable([]uint32{0}, test.columns...)
+			ix := accessIndex(ct, "i", test.index...)
+			ix.SetUnique(!test.plain)
+			var needs []string
+			err := build{r: tableOf{ct, []*s4qlpb.CreateIndex{ix}}, how: reading{ordered: &needs}}.totalOrder(t.Context(), &scan{table: ct}, test.by, limit, nil)
+			if test.want != "" {
+				is.Error(t, stmt.ErrNotSupported, err, test.name)
+				is.Equal(t, test.want, err.Error(), test.name)
+				is.Equal(t, 0, len(needs), test.name)
+				continue
+			}
+			is.NotError(t, err, test.name)
+			holdsKey := slices.ContainsFunc(test.by, func(c core.KeyColumn) bool { return c.Position == 0 })
+			is.Equal(t, map[bool]string{true: "", false: "i"}[holdsKey], strings.Join(needs, ","), test.name)
+		}
+	})
+
 	t.Run("should take any order and none without a LIMIT", func(t *testing.T) {
-		is.NotError(t, totalOrder(&scan{table: table("t", 0)}, nil, nil, nil))
-		is.NotError(t, totalOrder(&scan{table: table("t", 0)}, by(1), nil, nil))
+		is.NotError(t, build{}.totalOrder(t.Context(), &scan{table: table("t", 0)}, nil, nil, nil))
+		is.NotError(t, build{}.totalOrder(t.Context(), &scan{table: table("t", 0)}, by(1), nil, nil))
 	})
 
 	t.Run("should refuse the first subquery whose LIMIT is not under a total order, in the order of the text, once the names are looked up", func(t *testing.T) {

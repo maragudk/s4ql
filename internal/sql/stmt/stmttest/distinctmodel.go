@@ -30,6 +30,8 @@ type DistinctModel struct {
 	limit int64 // -1 for none
 
 	refusal string
+	// needs are the names of the unique indexes that tell the rows apart under the LIMIT, as [JoinModel.Needs].
+	needs string
 	// refusedAt is the offset of the refusal, or 0 for that of a join, which has none here.
 	refusedAt int
 	// delivered is whether equal rows come side by side, and turns whether they do in either direction.
@@ -254,7 +256,7 @@ func (d *DistinctModel) rest() []int {
 }
 
 // refuse decides whether s4ql refuses the LIMIT: rows can tie under the ORDER BY, unless it names
-// every result column or the primary keys of the tables that the other ones are of. What a message
+// every result column, or what tells the rows of the tables apart that the other ones are of, as [TellsApart] says. What a message
 // says to write instead is left out, as in [DistinctModel.result].
 func (d *DistinctModel) refuse() {
 	if d.refusal != "" || d.limit < 0 {
@@ -280,10 +282,12 @@ func (d *DistinctModel) refuse() {
 			if !sides[side] {
 				continue
 			}
-			for _, position := range KeyOf(m.tables[side].Columns) {
+			index, ok := m.tables[side].tellsApart(func(position int) bool {
 				key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
-				tied = tied || key < 0 || !d.orders(key)
-			}
+				return key >= 0 && d.orders(key)
+			})
+			tied = tied || !ok
+			d.needs = addNeed(d.needs, index)
 		}
 	}
 	if !tied {
@@ -715,6 +719,7 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 		}
 		want["statement.spool_rows"] = map[bool]string{false: fmt.Sprint(kept)}[d.delivered]
 	}
+	want["statement.order.unique"] = addNeeds(d.needs, got.Needs)
 	if d.delivered && got.First {
 		delete(want, "statement.distinct.rows")
 	}

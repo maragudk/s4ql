@@ -172,7 +172,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 ### Decisions of window functions
 
 - **Two functions only.** `count(*) over ()` gives the total beside a page, and `row_number()` a number in a partition. The application computes every other window function from the rows in the order of its window.
-- **A `row_number()` whose order can tie is refused.** SQLite numbers rows that tie by its plan, so a new index can change the numbers. `partition by` and `order by` must therefore include the primary key of every table as plain columns, as a `limit` requires of `order by`. The refusal names the columns to add.
+- **A `row_number()` whose order can tie is refused.** SQLite numbers rows that tie by its plan, so a new index can change the numbers. `partition by` and `order by` must therefore include the primary key of every table, or a [unique set without `null`](schema.md#orders-by-a-unique-set), as plain columns, as a `limit` requires of `order by`. The refusal names the columns to add.
 - **Every row is held before the first is given.** The count needs the last row, and a number needs the sort. One spool for each different window and a last one in the order of the statement do both. All count against `Options.SpoolLimit`, so a `select` with one `row_number()` and no `limit` holds each row twice. A column that the statement does not use is held as `null`, in four bytes, but for the primary keys.
 - **The access is that of the `where` alone,** read forward. An index that holds the order of the window saves no sort.
 - **The draw decides the order of the rows and never a number.** Rows without a total `order by` come in either direction.
@@ -254,7 +254,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 - **`statement.windows` and `statement.windows.rows` are sums** over the statement and its bodies.
 
 - **Each arm of a `union` or `union all` has windows of its own,** which see the rows of that arm. A window around a compound sees every row that the compound gives. The two attributes of the event are sums over the arms too.
-- **A `unique` column does not make a window total.** `row_number() over (order by code)` with `code int not null unique` is refused and asks for the primary key, as a `limit` does. Nothing ties, so the key that the refusal adds changes no number.
+- **A `unique` column that takes `null` does not make a window total.** `row_number() over (order by code)` with `code int unique` is refused and asks for the primary key, as a `limit` does. With `code int not null unique` it runs since 2026-12-25 ([the rule](schema.md#orders-by-a-unique-set)).
 
 ### Known differences from SQLite
 

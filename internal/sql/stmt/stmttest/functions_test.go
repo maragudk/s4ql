@@ -97,7 +97,7 @@ func TestArithmeticRefusals_functions(t *testing.T) {
 	} {
 		s, err := stmt.Check(c.src)
 		is.NotError(t, err, c.src)
-		got := stmttest.ArithmeticRefusals("t", arithmeticColumns, s, c.args, false, arithmeticColumnsOf)
+		got := stmttest.ArithmeticRefusals("t", arithmeticColumns, s, c.args, false, arithmeticColumnsOf, nil)
 		got = append(got, stmttest.SelectListRefusals("t", arithmeticColumns, s, c.args, arithmeticColumnsOf)...)
 		if c.want == "" {
 			is.Equal(t, 0, len(got), fmt.Sprint(c.src, ": ", got))
