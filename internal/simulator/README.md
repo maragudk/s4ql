@@ -722,7 +722,7 @@ An earlier version of this list had a failing disk in it. The engine has one now
 
 What the engine offers that the model did not:
 
-- The storage core itself, unchanged, on the official SQLite build. What the model simplified is as the code does it: a read checks the lease before and after it fixes its state, and a catch-up downloads each commit object twice.
+- The storage core itself, unchanged, on the official SQLite build. What the model simplified is as the code does it: a read checks the lease before and after it fixes its state, and a catch-up walks the log back before it applies anything.
 - Commit objects in Protocol Buffers, as the format defines them.
 - The timeouts of the core: 5 s for the manifest and 5 min for a commit object, where the model has 5 s for every request.
 - The core's own events, with their attributes and durations.
