@@ -102,6 +102,10 @@ func nodeName(n ast.Node) string {
 		if _, values := n.Select.First.(*ast.Values); row && values && n.Select.Compounds == nil {
 			return nodeNames["Row"]
 		}
+	case *ast.TableFunction:
+		if what := jsonFunction(asciiLower(dequote(n.Name.Name)), len(n.Args)); what != "" {
+			return what
+		}
 	}
 	if l, ok := n.(*ast.Like); ok {
 		if op := asciiLower(l.Op.Text); op != "like" {

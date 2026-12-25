@@ -52,7 +52,7 @@ corpus-verify:
 # names. Before it fuzzes a directory, it lists the directory's fuzz tests with go test, with the
 # build that the fuzzing then uses, and fails if go test names other fuzz tests than the files.
 FUZZDIRS ?= internal/sqlite $(CROSSCHECK) $(CROSSCHECK)/drivercheck internal/format internal/core internal/sql/token internal/sql/oracle internal/sql/parsetest \
-	internal/sql/parser internal/sql/shapetest internal/sql/stmt internal/expr internal/engine
+	internal/sql/parser internal/sql/shapetest internal/sql/stmt internal/jsondoc internal/expr internal/engine
 FUZZGROUP ?=
 FUZZSHARD ?=
 # FUZZPLAN prints a line for each directory of FUZZDIRS: its group, the directory, and the names of
