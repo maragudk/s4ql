@@ -291,6 +291,8 @@ func (r *recognizer) checkGroupTerm(e Expression, keys []Expression, results []R
 		panic(stop{&NotSupportedError{What: what, Offset: at}})
 	}
 	switch {
+	case e.Kind == ExprWindow:
+		refuse("window function in GROUP BY; leave out the term, since a window function sees the groups")
 	case e.Random():
 		refuse("randomblob in GROUP BY; group the rows in the application")
 	case !e.HasColumn():
@@ -311,7 +313,7 @@ func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int, having
 	case terms > 1:
 		return what + "leave out the term, which groups nothing"
 	case having, slices.ContainsFunc(results, func(rc ResultColumn) bool {
-		_, refusal, _ := forbiddenBesideAggregate(rc, 0, func(Name) bool { return false })
+		_, refusal, _ := forbiddenBesideAggregate(nil, rc, 0, func(Name) bool { return false })
 		return refusal != ""
 	}):
 		// A min or a max of any clause decides which row SQLite takes a column from, also one of HAVING.
@@ -361,6 +363,9 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 		if c.Result > 0 && !key.Present() {
 			res := s.Results[c.Result-1]
 			n, key = res.Column, res.Value.Expression
+		}
+		if c.Expression.Present() && r.readsWindow(s, c.Expression) {
+			panic(stop{&NotSupportedError{What: WindowAliasInOrder, Offset: c.Expression.Span.Start}})
 		}
 		if key.HasAggregate() {
 			if check.set && !check.limited {
@@ -421,17 +426,21 @@ func aliasedTerms(g *ast.GroupBy, keys []Expression, results []ResultColumn) map
 	return aliases
 }
 
-// namesAlias reports whether a name in x, outside its subqueries, is an alias of the result columns results.
-func namesAlias(results []ResultColumn, x ast.Expr) bool {
-	found := false
+// namesAlias reports whether a name in x, outside its subqueries, is an alias of the result columns results,
+// and whether one is that of a window function.
+func namesAlias(results []ResultColumn, x ast.Expr) (alias, window bool) {
 	ast.Walk(x, func(n ast.Node) bool {
 		switch c := n.(type) {
 		case *ast.ColumnRef:
-			found = found || !c.Table.Present() && aliasOf(results, asciiLower(dequote(c.Column))) > 0
+			if c.Table.Present() {
+				return true
+			}
+			k := aliasOf(results, asciiLower(dequote(c.Column)))
+			alias, window = alias || k > 0, window || isWindow(results, k)
 		case *ast.Subquery, *ast.Exists:
 			return false
 		}
 		return true
 	})
-	return found
+	return alias, window
 }

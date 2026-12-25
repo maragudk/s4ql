@@ -61,7 +61,7 @@ func (v Value) likeText() string {
 	case kindInteger:
 		return strconv.FormatInt(int64(v.bits), 10)
 	case kindReal:
-		return realText(v.float())
+		return stmt.RealText(v.float())
 	}
 	return v.text
 }

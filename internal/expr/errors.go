@@ -10,9 +10,10 @@ import (
 var (
 	// ErrEvaluation is matched by every [*Error]: an operation of an expression whose operands give
 	// no value in s4ql, where SQLite gives a value that s4ql refuses, a real for an integer overflow,
-	// NULL for a division by zero, an infinity, NULL for a time out of range, or one byte for a length
-	// of randomblob; or where SQLite fails too, for a text or a blob longer than the length limit, or for a
-	// pattern or an escape character that LIKE does not take.
+	// NULL for a division by zero, an infinity, NULL for a time out of range, one byte for a length
+	// of randomblob, or a text of invalid bytes; or where SQLite fails too, for a text or a blob longer
+	// than the length limit, for the absolute value of the smallest integer, or for a pattern or an escape
+	// character that LIKE does not take.
 	ErrEvaluation = errors.New("s4ql: evaluation error")
 
 	// ErrOverflow is the kind of an [*Error] of an operation on integers whose result does not fit a
@@ -54,6 +55,15 @@ var (
 	// character`.
 	ErrLikeEscape = errors.New("s4ql: escape of LIKE that is not one character")
 
+	// ErrAbsolute is the kind of an [*Error] of abs of the smallest integer, whose absolute value does
+	// not fit a signed 64-bit integer, where SQLite fails too, with `integer overflow`.
+	ErrAbsolute = errors.New("s4ql: absolute value of the smallest integer")
+
+	// ErrInvalidText is the kind of an [*Error] of a cast of a blob to text, or of a call of char, whose
+	// result is not valid UTF-8 or has the character NUL, which SQLite gives as a text and s4ql has no
+	// text for.
+	ErrInvalidText = errors.New("s4ql: text that is not valid UTF-8 or has the character NUL")
+
 	// ErrInternal is matched by the error of a fault of s4ql: something happened that the evaluator
 	// rules out, such as a value of another type than its column in a row.
 	ErrInternal = errors.New("s4ql: internal error")
@@ -64,7 +74,8 @@ var (
 // from a row or an argument.
 type Error struct {
 	// Kind of the error: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], [ErrTooLong],
-	// [ErrTimeRange], [ErrRandomLength], [ErrLikePattern], or [ErrLikeEscape].
+	// [ErrTimeRange], [ErrRandomLength], [ErrLikePattern], [ErrLikeEscape], [ErrAbsolute], or
+	// [ErrInvalidText].
 	Kind error
 	// Op is the operator that failed, [stmt.ExprCall] for a scalar call,
 	// [stmt.ExprAggregate] for an aggregate, or [stmt.ExprValue] for a literal.

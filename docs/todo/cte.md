@@ -18,14 +18,14 @@ A statement that joins two CTEs of one `with` comes with the last two steps. Mar
 
 ### Decisions
 
-- **A plain body is merged, and every other one is streamed.** A condition around a merged body can then find its rows by a key, and a streamed body stores nothing of its own.
+- **A plain body is merged, and every other one is streamed.** A condition around a merged body can then find its rows by a key, and a streamed body stores nothing of its own. A body with a [window function](aggregates.md#window-functions-in-a-body-2026-12-24) is streamed.
 - **A plain body can be a join of up to eight tables, and is merged too.** The conditions of the `on` of its inner joins then come after those of its `where` and before those of the `select` around it, and a left join keeps its `on`. So `select v from (select t.k, w.v from t join u on u.t = t.k left join w on w.k = u.k) as x where k = 1` finds its row of `t` by the key. An `on` that names a later table is refused in a body as elsewhere. A join with an aggregate, `group by`, `distinct`, or `limit` is streamed, and no condition around it goes into it.
 - **A `limit` around a body requires an `order by` on what tells the body's rows apart.** The rows have no primary key, so the engine derives one from the body: the primary keys of its tables, its grouping terms, or the list of its `distinct`. The body's own `order by` does not count, since rows that tie in it have no order. The refusal names the columns that the `order by` lacks, and says when the body must list them first.
 - **`randomblob` in a body is refused.** SQLite computes such a column once, or again each time the `select` around it names the column, as its planner chooses. So one column of one row can show two values. A streamed body would give each value once, but not always SQLite's answer.
 - **`order by` without `limit` in a body is refused,** since SQLite keeps that order only sometimes.
 - **A CTE that nothing reads is parsed and its arguments are measured,** but its names are not looked up, as in SQLite. A form in it that s4ql does not support is refused, with the advice to leave out the CTE.
 - **The event says how each body ran.** `statement.bodies` has `merged` or `streamed` for each, the innermost first; `statement.bodies.rows` has the rows that the streamed ones gave, and `statement.bodies.direction` the directions drawn for them. The attributes of the table and its access are those of the innermost `select`. A body has no span of its own.
-- **The profile `cte` has slot 28 of `stmttest.Slots`.** `Profiles` lists only the slots that are filled, so the shard of `cte` is 29 of 33.
+- **The profile `cte` has slot 28 of `stmttest.Slots`.** `Profiles` lists only the slots that are filled, so the shard of `cte` is 29 of 35.
 - **A body column can have values of several types,** such as `coalesce(i, 1.5)`, which no column of a table has. The engine gives it a type of its own (`expr.ColumnNumber` and `expr.ColumnMixed`), and refuses to compare, sort, or group by it, as for the expression itself, whether the body is merged or streamed.
 - **An `or` of a body stays one condition** when the body is merged, so `where (a or b) and c` keeps its parentheses. `or`, `like`, `case` and its functions, and `count(distinct x)` run in a body and around one, and change nothing about which bodies are merged.
 - **`TestConn_differential` runs 160 sequences of `cte`,** eight times those of a plain profile. A division by zero over a merged body comes about 0.11 times a sequence, with this generator and with the two before it, and the first 120 sequences happen to reach it 4 times, a floor of 1. The first 160 reach it 11 times, a floor of 3. The other floors of `cte` in that test are a third of the counts of the same run.
@@ -57,7 +57,7 @@ A syntax error after two names of one `with` comes before `duplicate WITH table 
 
 ### Open
 
-- `hex(x)` of a body column of texts and blobs, such as `coalesce(s, b) as x`, is refused, where `hex(coalesce(s, b))` runs.
+- `hex(x)` of a body column of texts and blobs, such as `coalesce(s, b) as x`, is refused, where `hex(coalesce(s, b))` runs. The same holds for `length`, `octet_length`, and `substr`.
 - A CTE or a subquery in `from` inside a scalar subquery or `exists`.
 - A `with` before an `insert`, an `update`, or a `delete`.
 - What the model does not hold: columns of blobs in a body, `exists` in a list, two columns of one name, and an expression that a merge would make larger than 1,000 terms.

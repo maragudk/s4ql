@@ -24,8 +24,8 @@ import (
 // forms of [AggregateRefused]. Every draw of the generator is from [Sequence.rAggregates].
 
 // AggregateRefused are texts that the statement pass refuses for their aggregate, each with the
-// name of a table for %[1]v and of a column for %[2]v where the text uses them. The one with
-// count(distinct x) runs.
+// name of a table for %[1]v and of a column for %[2]v where the text uses them. Those with
+// count(distinct x) and with count(*) over () run.
 var AggregateRefused = []string{
 	"select sum(*) from %[1]v",
 	"select avg(*) from %[1]v",
@@ -43,7 +43,7 @@ var AggregateRefused = []string{
 	"select distinct count(*) from %[1]v",                                            // DISTINCT with an aggregate
 	"select min(all %[2]v) from %[1]v",                                               // ALL in a call
 	"select count(*) filter (where %[2]v is not null) from %[1]v",                    // FILTER clause
-	"select count(*) over () from %[1]v",                                             // OVER clause
+	"select count(*) over () from %[1]v",                                             // count(*) over (), which runs
 	"select total(%[2]v) from %[1]v",                                                 // aggregate other than count, min, max, sum, or avg
 	"select group_concat(%[2]v) from %[1]v",                                          // aggregate other than count, min, max, sum, or avg
 	"select string_agg(%[2]v, ',') from %[1]v",                                       // aggregate other than count, min, max, sum, or avg
@@ -61,8 +61,8 @@ var AggregateRefused = []string{
 	"select count(*) from %[1]v limit 1",                                                  // LIMIT with an aggregate
 	"insert into %[1]v (%[2]v) values (count(*))",                                         // aggregate in VALUES
 	"delete from %[1]v returning count(*)",                                                // SQLite's misuse of aggregate
-	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid", // function call
-	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time
+	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid", // aggregate in a DEFAULT
+	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // aggregate in a DEFAULT
 	"select (count(*)) from %[1]v",                                                        // parentheses
 	"select min((%[2]v)) from %[1]v",                                                      // parentheses
 	"select min(randomblob(4)), min(randomblob(4)) from %[1]v",                            // duplicate aggregate with randomblob
@@ -1384,7 +1384,7 @@ func AggregateInput(from, passing, read string) string {
 // Separate queries keep an overflow from masking an earlier infinity.
 func AggregateFailure(results []stmt.ResultColumn, args []any, input string, bound []any, query func(string, []any) ([]string, error)) (*Failure, error) {
 	calls, _, _, _, _ := AggregateCalls(results)
-	if terms := AggregateTerms(results); slices.ContainsFunc(terms, hasChoice) {
+	if terms := AggregateTerms(results); slices.ContainsFunc(terms, typedBySets) {
 		rw := NewRowWalk(1_000_000_000)
 		code, params := rw.Values(terms, args)
 		codes, err := query("select code from (select "+code+" as code"+input+") where code is not null limit 1", slices.Concat(params, bound))

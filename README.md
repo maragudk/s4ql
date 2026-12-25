@@ -16,28 +16,32 @@ Made with ✨sparkles✨ by [maragu](https://www.maragu.dev/): independent softw
 
 ## Status
 
-As of 2026-12-24:
+As of 2026-12-25:
 
 - **Works now,** through `database/sql`, with the package `maragu.dev/s4ql` as the driver:
-  - `create table` and `drop table` of a strict table with a primary key of one or more columns, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, `||`, `lower`, `hex`, the current time, and `randomblob`.
+  - `create table` and `drop table` of a strict table with a primary key of one or more columns, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, the functions of text and numbers, `cast`, the current time, and `randomblob`.
   - The column types `int`, `integer`, `real`, `text`, and `blob`. A value must have the exact type of its column.
   - Columns that are `not null`, and columns that take null.
+  - `unique` constraints on one or more columns, and unique indexes. An `update` checks each row as it changes it, in s4ql's own order of rows.
   - `insert` of one or more rows, with literals, arguments, and expressions, with or without a list of columns. A column that the list leaves out gets its default.
   - `select` of named columns, `*`, and expressions, each with an optional `as` alias, with a `where` of comparisons, of `is null` and `is not null`, of `in` and `not in` of a list or of a subquery that is not correlated, of `like` and `not like` with an optional `escape`, and of `exists (select ...)`, joined by `and` and `or`, with parentheses. A comparison, `is null`, `is not null`, `in`, `like`, and `exists (select ...)` may also be result columns. A comparison may have a value on either side, or on both. Rows without `order by` come in a varying order. A `select` without `from` gives one row of values. A `select` from one table takes `count(*)`, `count(x)`, `count(distinct x)`, `min(x)`, `max(x)`, `sum(x)`, and `avg(x)`, one or more, also inside expressions, with a `where`, and gives one row, or one row per group with `group by` on table columns and on expressions over them, alone or beside plain columns, and `having`, with `order by` and `limit` over the groups, where `order by` may name an aggregate, its alias, or an expression over aggregates and grouping columns or expressions.
   - `coalesce`, `ifnull`, `nullif`, `iif`, and `case`, also in a default, in `values`, and in `returning`.
   - Inner and left joins of up to eight tables (`join`, `inner join`, `cross join`, `left [outer] join`, with `on`) in a top-level `select`, self-joins too, with aggregates, `order by`, and `limit`. Tables are read in the written order, and each after the first needs a key or index that the conditions pin (in a left join, those of `on`). Table aliases and qualified column names, also with one table.
   - `select distinct`, also over those joins.
   - A common table expression or a subquery alone in the `from` of a top-level `select`, several in one `with` too. It is not recursive, and a list of names is optional.
+  - `union` and `union all` between up to 500 `select`s, also in a common table expression and in a subquery in `from`, with an `order by` and a `limit` of the whole. A column that is compared has one type in every `select`.
+  - `count(*) over ()`, the number of rows before the `limit`, and `row_number() over ([partition by ...] order by ...)`, each as a result column of its own, also in a common table expression or a subquery in `from`. So `where rn = 1` around a numbered `select` gives the latest row of each group.
   - `order by` of one or more columns or aliases, each ascending or descending, and `limit` with a number or `?`, on `select`. A `limit` needs an `order by` that holds the primary key, so that it gives the same rows every time.
   - A scalar subquery in a `where`, on the right or the left of a comparison, in a `select`, an `update`, and a `delete`. It is not correlated, and runs once before the statement changes anything. It fails when it finds more than one row.
   - Arithmetic: `+`, `-`, `*`, `/`, and a unary `-` on integers and reals, in `values`, in the `set` of an `update`, in a `where`, and in `returning`. An overflow, a division by zero, and an infinite result are errors. A column may be compared with a column of the same type.
-  - Text: `||`, `lower`, and `hex`, where arithmetic runs.
+  - Text: `||`, `lower`, `upper`, `hex`, `length`, `octet_length`, `substr`, `replace`, `trim`, `ltrim`, `rtrim`, `instr`, `unicode`, and `char`, where arithmetic runs. There too: `abs`, `round`, `typeof`, `min` and `max` of two values or more, and `cast` to `int`, `integer`, `real`, `text`, or `blob`. A function takes only the types of its arguments, and the refusal of another type names the `cast` to write.
   - The current time, read once for each statement: `current_timestamp`, `current_date`, `current_time`, and `strftime`, `date`, `time`, `datetime`, `unixepoch`, and `julianday` of `'now'`.
   - `randomblob` of the host's random bytes, which are new for each row and each call.
-  - Upserts: `insert ... on conflict (key) do nothing` and `do update set ... [where ...]`, with `excluded.<column>`, also in arithmetic and text.
+  - Upserts: `insert ... on conflict (key) do nothing` and `do update set ... [where ...]`, on the primary key or other unique columns, with `excluded.<column>`, also in arithmetic and text.
   - `update` and `delete`, with or without that `where`. An update may change the primary key, and `RowsAffected` is what SQLite reports.
   - `returning` at the end of an `insert`, an `update`, and a `delete`, with column names, `*`, and expressions with an optional `as` alias. Outside a transaction, the statement commits before it gives its first row.
-  - `create index` and `drop index`, on one or more columns, each ascending or descending, not unique. The engine picks the index for a `where` by fixed rules.
+  - `alter table ... add column`, also `not null` and with a `default`. The rows that the table holds read the default, which is then a constant, and the commit lists none of them.
+  - `create index`, `create unique index`, and `drop index`, on one or more columns, each ascending or descending. The engine picks the index for a `where` by fixed rules.
   - `if not exists` on `create table` and `create index`, and `if exists` on `drop table` and `drop index`.
   - Arguments for a plain `?`, directly and through prepared statements.
   - Transactions, also read-only ones.
@@ -45,7 +49,7 @@ As of 2026-12-24:
   - Storage: a database is a log of commits in S3, with a local SQLite cache. One instance at a time holds a lease on it. Commits, recovery after a crash, and replay of the log work.
   - Observability: structured log events through `log/slog`, and, if the caller passes a tracer provider in the options, OpenTelemetry spans for statements, transactions, commits, the lease, and each request to S3.
 - **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. The storage is also tested against a real S3-compatible bucket in CI.
-- **Not built:** `not` of a condition, other functions and operators in a `where`, bare columns beside aggregates, `total`, and `distinct` in other aggregates, `offset`, `right` and `full join`, `using`, joins in parentheses or in subqueries and writes, comma joins, `with recursive`, a common table expression or a subquery in `from` beside another table, `with` before a write, and a statement while rows of the same transaction are open.
-- **Next:** what is decided next is in the [roadmap](docs/roadmap.md#at-a-glance) by area: more operators and functions, and expressions in more places, `using`, and a limit on the memory of an operator.
+- **Not built:** `not` of a condition, other functions, such as `quote`, and other operators, bare columns beside aggregates, `total`, and `distinct` in other aggregates, `offset`, `right` and `full join`, `using`, joins in parentheses or in subqueries and writes, comma joins, `with recursive`, a common table expression or a subquery in `from` beside another table, `intersect` and `except`, `with` before a write, and a statement while rows of the same transaction are open.
+- **Next:** correlated subqueries and foreign keys, both in progress. The rest, by area, is in the [roadmap](docs/roadmap.md#at-a-glance).
 
 The roadmap by area, and the slices that were built with how each is checked, are in [docs/roadmap.md](docs/roadmap.md). What is open in detail is in [docs/todo.md](docs/todo.md).

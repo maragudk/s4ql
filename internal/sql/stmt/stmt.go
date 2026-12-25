@@ -10,8 +10,8 @@
 //     not valid UTF-8, or that has a NUL byte, is not supported either, and is rejected before it is
 //     parsed.
 //   - A supported statement: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-//     a [*DropTable], a [*CreateIndex], or a [*DropIndex]. Its [Statement.Parameters] says how many
-//     arguments it takes.
+//     a [*DropTable], a [*CreateIndex], a [*DropIndex], or an [*AddColumn]. Its
+//     [Statement.Parameters] says how many arguments it takes.
 //   - No statement, for a text of only spaces, comments, and semicolons, which SQLite prepares into no
 //     statement and no error.
 //
@@ -20,7 +20,7 @@
 // UPDATE and DELETE of slice 8, the CREATE INDEX and DROP INDEX of slice 9, the IF NOT EXISTS and
 // IF EXISTS of slice 10, the DEFAULT of slice 11, the value on the left of a comparison of slice 12,
 // the ORDER BY and LIMIT of a select of slice 13, the RETURNING of an insert, an update, and a
-// delete of slice 14, and the scalar subquery in a WHERE of slice 15. The README next to this file
+// delete of slice 14, the scalar subquery in a WHERE of slice 15, and ALTER TABLE ADD COLUMN. The README next to this file
 // defines them token for token, and lists the names that a "not supported" error gives.
 //
 // Names compare as SQLite compares them, by [Name.Fold]. What a statement means for a table, such as
@@ -115,7 +115,7 @@ func asciiLower(s string) string {
 }
 
 // Statement that s4ql supports: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-// a [*DropTable], a [*CreateIndex], or a [*DropIndex].
+// a [*DropTable], a [*CreateIndex], a [*DropIndex], or an [*AddColumn].
 type Statement interface {
 	// Bounds of the statement in the text, from its first token to the end of its semicolon, or of
 	// its last token if it has none.
@@ -150,11 +150,29 @@ type CreateTable struct {
 	// [Name.Fold] compares names, and there are at most 250. SQLite refuses a column that the table
 	// does not have after the errors of the columns, also in [CreateTable.ColumnsError].
 	PrimaryKey []Name
+	// Unique holds the constraints UNIQUE of the columns and of the table, in the order of the text, or
+	// nil if the table has none.
+	Unique []Unique
 	// SQL is the text that SQLite keeps for the table in sqlite_schema: "CREATE TABLE ", and the
 	// text from the name of the table up to the semicolon of the statement, or to the end of the
 	// text if it has none, with its spaces and comments. It never holds IF NOT EXISTS, which comes
 	// before the name.
 	SQL string
+}
+
+// Unique is a constraint UNIQUE of a table: no two rows have the same values in its columns, unless one
+// of the values is NULL.
+type Unique struct {
+	// Columns of the constraint: the column that says UNIQUE, or those of the table constraint, one or
+	// more and at most 250. No two have one name, as [Name.Fold] compares names, and no other constraint
+	// of the table, and not its primary key, has the same columns in the same order. SQLite refuses a
+	// column that the table does not have as [CreateTable.ColumnsError] says.
+	Columns []Name
+	// BeforePrimaryKey reports whether SQLite makes the index of the constraint before that of the
+	// primary key: where the constraint comes first in the text, and always where the key is one column
+	// of the type INTEGER, whose index SQLite makes last. SQLite checks a row against the index that it
+	// made last first, so this says which error a row gives that breaks both.
+	BeforePrimaryKey bool
 }
 
 // Column of a table, as CREATE TABLE declares it.
@@ -215,6 +233,26 @@ func (d Default) Present() bool {
 	return d.Value != nil || d.Expression.Present() || d.NotConstant
 }
 
+// CastOfLiteral reports whether the expression of d is a literal under CAST, nested or not and with a
+// minus sign or not, which is the only expression that SQLite computes for the rows of a table when it
+// adds the column.
+func (d Default) CastOfLiteral() bool {
+	if !d.Expression.Present() {
+		return false
+	}
+	e := d.Expression
+	for e.Kind != ExprValue {
+		switch {
+		case e.Kind == ExprNegate:
+		case e.Kind == ExprCall && e.Function >= FuncCastInteger && e.Function <= FuncCastBlob:
+		default:
+			return false
+		}
+		e = e.Operands[0]
+	}
+	return true
+}
+
 // MaxDefaultNodes is the most nodes, literals, operators, and calls together, that the expression of
 // a [Default] has. A default of more is not supported, so that the work of computing one is bounded.
 const MaxDefaultNodes = 10_000
@@ -234,11 +272,12 @@ const MaxDefaultDepth = maxDepth
 // [TypeInteger] for a call of unixepoch, and [TypeReal] for one of julianday; and [TypeBlob] for a call
 // of randomblob. Count gives [TypeInteger], avg gives [TypeReal], min and max take their argument's
 // type, and sum takes its argument's numeric type. A CASE or a function that chooses, as
-// [Expression.Chooses] says, has the type that all its choices but NULL have, if it is one. The type is
-// that of the values that are not
-// NULL: strftime gives NULL for some formats,
-// which ||, lower, and strftime pass on. A parameter, a column, a comparison, and an expression with
-// one of them where it decides the type have none. [TypeInteger] stands for both INT and INTEGER,
+// [Expression.Chooses] says, has the type that all its choices but NULL have, if it is one. CAST has
+// the type that it names, and a function of [Function.Computes] that of [Function.Result], or that of
+// its first argument where it has none, with an integer for abs of nothing but NULL. The type is that
+// of the values that are not NULL: strftime gives NULL for some formats, which ||, lower, and strftime
+// pass on. A parameter, a column, a comparison, and an expression with one of them where it decides the
+// type have none. [TypeInteger] stands for both INT and INTEGER,
 // which hold the same values.
 func TypeOf(e Expression) Type {
 	switch e.types() {
@@ -318,6 +357,23 @@ func (e Expression) types() types {
 		case FuncRandomblob:
 			return hasBlob
 		}
+		if e.Function.Computes() {
+			switch e.Function.Result() {
+			case TypeInteger:
+				return hasInteger
+			case TypeReal:
+				return hasReal
+			case TypeText:
+				return hasText
+			case TypeBlob:
+				return hasBlob
+			}
+			t := e.Operands[0].types()
+			if t == 0 && e.Function == FuncAbs {
+				return hasInteger
+			}
+			return t
+		}
 		if !e.Chooses() {
 			break
 		}
@@ -326,6 +382,8 @@ func (e Expression) types() types {
 			all |= e.Operands[i].types()
 		}
 		return all
+	case ExprWindow:
+		return hasInteger
 	case ExprAggregate:
 		switch e.Aggregate {
 		case AggCountStar, AggCount, AggCountDistinct:
@@ -388,8 +446,9 @@ func (s *CreateTable) column(n Name) int {
 // of the later column. A column that it has added and whose default is not constant, as
 // [Default.NotConstant] says, it refuses with `default value of column [v1] is not constant`, before
 // it reads the next column. Each prints the value of the name, and has the offset -1, as SQLite gives
-// for all three. After the columns it refuses the first column of [CreateTable.PrimaryKey] that the
-// table does not have, with `no such column: v1`, at the name. When a table of the name exists, SQLite
+// for all three. After the columns it refuses the first column of [CreateTable.PrimaryKey] and of the
+// constraints UNIQUE, in the order of the text, that the table does not have, with `no such column: v1`,
+// at the name. When a table of the name exists, SQLite
 // gives `table t1 already exists` instead, with the name as written.
 func (s *CreateTable) ColumnsError() *sqlerr.Error {
 	seen := map[string]bool{}
@@ -408,7 +467,21 @@ func (s *CreateTable) ColumnsError() *sqlerr.Error {
 		}
 		seen[c.Name.Fold()] = true
 	}
-	for _, n := range s.PrimaryKey {
+	// The primary key comes after the constraints that say so. Those of a key of one INTEGER column
+	// say so too where they follow it in the text, but then the table has the column of the key.
+	var names []Name
+	for _, u := range s.Unique {
+		if u.BeforePrimaryKey {
+			names = append(names, u.Columns...)
+		}
+	}
+	names = append(names, s.PrimaryKey...)
+	for _, u := range s.Unique {
+		if !u.BeforePrimaryKey {
+			names = append(names, u.Columns...)
+		}
+	}
+	for _, n := range names {
 		if s.column(n) >= 0 {
 			continue
 		}
@@ -510,17 +583,18 @@ type Insert struct {
 
 // Conflict clause of an [Insert], an upsert: ON CONFLICT, the columns of its target in parentheses,
 // and DO NOTHING or DO UPDATE SET with assignments and an optional WHERE. When the row of the insert
-// has the values of the target of a row that the table holds, the statement does not insert it: with
+// has the values of the target of a row that the table holds, or without a target those of any key or
+// constraint of uniqueness of the table, the statement does not insert it: with
 // DO NOTHING it changes nothing, and with DO UPDATE it changes the row that the table holds, if the
 // conditions of the WHERE hold for it.
 type Conflict struct {
 	// Span of the clause in the text, from the keyword ON to the end of its last token, or the zero
 	// Span if the statement has no ON CONFLICT.
 	Span Span
-	// Target holds the columns of the conflict target, in the order of the text, one or more, each
-	// with its offset. No two of them have one name, as [Name.Fold] compares names. Whether they are
-	// the primary key of the table, which is the one constraint of uniqueness that a table of s4ql
-	// has, is not decided here.
+	// Target holds the columns of the conflict target, in the order of the text, each with its offset,
+	// or nil for DO NOTHING without a target. No two of them have one name, as [Name.Fold] compares
+	// names. Whether they are the primary key of the table, or the columns of a constraint of
+	// uniqueness or of a unique index, is not decided here.
 	Target []Name
 	// Action is [DoNothing] or [DoUpdate].
 	Action ConflictAction
@@ -722,8 +796,11 @@ type Expression struct {
 	// and [FuncIf], a condition and its value for each WHEN, and then the value of ELSE if their number
 	// is odd; for [ExprMatch], the operand of CASE before these, with a value to compare it with in place
 	// of each condition. Nil for a literal, a parameter, a column, excluded.c, [ExprExists],
-	// [ExprSubquery], [AggCountStar], and a call of a function of [Function.Current].
+	// [ExprSubquery], [AggCountStar], and a call of a function of [Function.Current]. For [ExprWindow], the terms of its
+	// window, as [Window] says.
 	Operands []Expression
+	// Window of [ExprWindow], and the zero Window for every other kind.
+	Window Window
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
 	// around the node itself and with those around its operands. That of a literal holds its sign.
 	Span Span
@@ -754,7 +831,7 @@ const (
 	ExprConcat
 	// ExprCall is a call of its Function with its arguments: none for a function of [Function.Current],
 	// two or more for one of [Function.Chooses], but for [FuncIfnull] and [FuncNullif], which take two,
-	// and one for every other.
+	// as many as [Function.Arguments] says for one of [Function.Computes], and one for every other.
 	ExprCall
 	// ExprExcluded is excluded.c, the value of the column c of the row that an insert proposes, in
 	// the DO UPDATE of its [Conflict].
@@ -796,6 +873,9 @@ const (
 	// ExprSubquery is a scalar subquery, its Subquery, as the whole Value of a [ResultColumn]: the value of
 	// its one column, or NULL where it gives no row.
 	ExprSubquery
+	// ExprWindow is a function over a window, its Window: an integer, and the whole value of a
+	// [ResultColumn], never an operand.
+	ExprWindow
 )
 
 // String of the kind: the operator as SQL writes it, such as + or - for both a negation and a
@@ -804,6 +884,8 @@ const (
 // kind.
 func (k ExpressionKind) String() string {
 	switch k {
+	case ExprWindow:
+		return "window function"
 	case ExprCase, ExprMatch:
 		return "CASE"
 	case ExprOr:
@@ -896,6 +978,53 @@ const (
 	// FuncIf is if(c, x, ...), [FuncIif] by another name, which SQLite does not take for the same
 	// expression as iif where it compares a result column with a term of GROUP BY.
 	FuncIf
+	// FuncLength is length(x), the number of the characters of a text, or of the bytes of a blob.
+	FuncLength
+	// FuncUpper is upper(x), x with the ASCII letters in upper case.
+	FuncUpper
+	// FuncSubstr is substr(x, start) or substr(x, start, length), a part of the text or the blob x, whose
+	// characters or bytes count from 1, and from the end for a start below 0.
+	FuncSubstr
+	// FuncSubstring is [FuncSubstr] by another name, which SQLite does not take for the same expression.
+	FuncSubstring
+	// FuncReplace is replace(x, pattern, y), the text x with y for each pattern in it.
+	FuncReplace
+	// FuncTrim is trim(x) or trim(x, set), the text x without the spaces, or without the characters of
+	// set, at both of its ends.
+	FuncTrim
+	// FuncLtrim is [FuncTrim] at the start of the text.
+	FuncLtrim
+	// FuncRtrim is [FuncTrim] at the end of the text.
+	FuncRtrim
+	// FuncInstr is instr(x, y), the place from 1 of the first y in x, or 0, in characters where both are
+	// text and in bytes where both are blobs.
+	FuncInstr
+	// FuncAbs is abs(x), the absolute value of a number.
+	FuncAbs
+	// FuncRound is round(x) or round(x, digits), a real.
+	FuncRound
+	// FuncUnicode is unicode(x), the code point of the first character of a text, or NULL for the empty
+	// text.
+	FuncUnicode
+	// FuncChar is char(x, ...), the text of the characters of the code points.
+	FuncChar
+	// FuncTypeof is typeof(x), the name of the type of x.
+	FuncTypeof
+	// FuncOctetLength is octet_length(x), the number of the bytes of a text or a blob.
+	FuncOctetLength
+	// FuncCastInteger is CAST(x AS INTEGER), which SQL also writes CAST(x AS INT).
+	FuncCastInteger
+	// FuncCastReal is CAST(x AS REAL).
+	FuncCastReal
+	// FuncCastText is CAST(x AS TEXT).
+	FuncCastText
+	// FuncCastBlob is CAST(x AS BLOB).
+	FuncCastBlob
+	// FuncMin is min(x, y, ...), the least of its arguments, two or more, of one type, or NULL where one
+	// is NULL. All are computed. min of one argument is an aggregate, [AggMin].
+	FuncMin
+	// FuncMax is max(x, y, ...), the greatest of them.
+	FuncMax
 )
 
 // Current reports whether f gives the time of the statement and takes no argument: date, time,
@@ -905,12 +1034,19 @@ func (f Function) Current() bool {
 }
 
 // Chooses reports whether the function gives one of its arguments, or NULL: [FuncCoalesce],
-// [FuncIfnull], [FuncNullif], [FuncIif], or [FuncIf].
+// [FuncIfnull], [FuncNullif], [FuncIif], [FuncIf], [FuncMin], or [FuncMax].
 func (f Function) Chooses() bool {
-	return f >= FuncCoalesce && f <= FuncIf
+	return f >= FuncCoalesce && f <= FuncIf || f == FuncMin || f == FuncMax
 }
 
-// String of the function: its name as SQL writes it, such as lower, or "" for no function.
+// Compares reports whether the function gives one of its arguments by what they compare as: [FuncNullif],
+// [FuncMin], or [FuncMax].
+func (f Function) Compares() bool {
+	return f == FuncNullif || f == FuncMin || f == FuncMax
+}
+
+// String of the function: its name as SQL writes it, such as lower, which is cast for every
+// [Function.Cast], or "" for no function.
 func (f Function) String() string {
 	switch f {
 	case FuncLower:
@@ -941,6 +1077,42 @@ func (f Function) String() string {
 		return "iif"
 	case FuncIf:
 		return "if"
+	case FuncLength:
+		return "length"
+	case FuncUpper:
+		return "upper"
+	case FuncSubstr:
+		return "substr"
+	case FuncSubstring:
+		return "substring"
+	case FuncReplace:
+		return "replace"
+	case FuncTrim:
+		return "trim"
+	case FuncLtrim:
+		return "ltrim"
+	case FuncRtrim:
+		return "rtrim"
+	case FuncInstr:
+		return "instr"
+	case FuncAbs:
+		return "abs"
+	case FuncRound:
+		return "round"
+	case FuncUnicode:
+		return "unicode"
+	case FuncChar:
+		return "char"
+	case FuncTypeof:
+		return "typeof"
+	case FuncOctetLength:
+		return "octet_length"
+	case FuncCastInteger, FuncCastReal, FuncCastText, FuncCastBlob:
+		return "cast"
+	case FuncMin:
+		return "min"
+	case FuncMax:
+		return "max"
 	}
 	return ""
 }
@@ -1013,7 +1185,7 @@ func (e Expression) Choices() []int {
 	switch {
 	case e.Function == FuncNullif:
 		return []int{0}
-	case e.Function == FuncCoalesce || e.Function == FuncIfnull:
+	case e.Function == FuncCoalesce || e.Function == FuncIfnull || e.Function == FuncMin || e.Function == FuncMax:
 		choices := make([]int, n)
 		for i := range choices {
 			choices[i] = i
@@ -1033,12 +1205,14 @@ func (e Expression) Choices() []int {
 }
 
 // Always gives how many operands of e, from the first, are computed whenever e is: every one, or for
-// an e that [Expression.Chooses], and for AND, the first alone, and both of nullif. Of CASE v WHEN w,
-// v and the first w always are.
+// an e that [Expression.Chooses], and for AND, the first alone, and all of nullif, min, and max. Of
+// CASE v WHEN w, v and the first w always are.
 func (e Expression) Always() int {
 	switch {
 	case e.Function == FuncNullif:
 		return 2
+	case e.Function == FuncMin || e.Function == FuncMax:
+		return len(e.Operands)
 	case e.Kind == ExprMatch:
 		return 2
 	case e.Chooses(), e.Kind == ExprAnd:
@@ -1083,14 +1257,15 @@ func (e Expression) Random() bool {
 }
 
 // PerRow reports whether e is computed for each row and each call, and not once for a run of its
-// statement: whether it has a column or calls randomblob.
+// statement: whether it has a column, calls randomblob, or is a function over a window.
 func (e Expression) PerRow() bool {
-	return e.HasColumn() || e.Random()
+	return e.Kind == ExprWindow || e.HasColumn() || e.Random()
 }
 
-// Calls reports whether a node of e calls a function, or is a date or a time by its name.
+// Calls reports whether a node of e calls a function, or is a date or a time by its name. A CAST is no
+// call.
 func (e Expression) Calls() bool {
-	return e.Kind == ExprCall || slices.ContainsFunc(e.Operands, Expression.Calls)
+	return e.Kind == ExprCall && e.Function.Cast() == 0 || slices.ContainsFunc(e.Operands, Expression.Calls)
 }
 
 // HasAggregate reports whether a node of e is an aggregate, [ExprAggregate].
@@ -1118,7 +1293,7 @@ func (e Expression) HasSet() bool {
 func (e Expression) Equal(other Expression) bool {
 	if e.Kind != other.Kind || e.Parameter != other.Parameter || e.Function != other.Function ||
 		e.Aggregate != other.Aggregate || e.Operator != other.Operator || e.Subquery != other.Subquery ||
-		len(e.Operands) != len(other.Operands) {
+		len(e.Operands) != len(other.Operands) || !e.Window.equal(other.Window) {
 		return false
 	}
 	switch e.Kind {
@@ -1213,6 +1388,12 @@ type Select struct {
 	// table expression, or the zero Name for a subquery in FROM, and Alias the name after either. A
 	// select with a body has no Join, and is no subquery of a condition or of EXISTS.
 	Body *Body
+	// Compound reports whether the select stands for a compound, UNION or UNION ALL, whose selects are the
+	// arms of its Body. The text has no select list and no FROM for it: it gives every column of the body,
+	// one row of each set of equal ones if it is Distinct, with the name that the first arm has for it.
+	// A name in its OrderBy is that of a result column of the first arm that has it, or of a column that
+	// one of them gives.
+	Compound bool
 	// Unread holds the numbers of the parameters in the common table expressions that nothing reads,
 	// which are else no part of the statement, or of all of them where [Select.WithError] gives an error.
 	// Only the select that is the statement has them.
@@ -1313,6 +1494,11 @@ func (s *Select) HasAggregate() bool {
 		}
 	}
 	return false
+}
+
+// HasWindow reports whether the select list of the statement has a window function.
+func (s *Select) HasWindow() bool {
+	return slices.ContainsFunc(s.Results, func(r ResultColumn) bool { return r.Value.Expression.Kind == ExprWindow })
 }
 
 // ResultColumn of the select list of a [Select] whose list is in [Select.Results]: *, a column alone,
@@ -1596,9 +1782,12 @@ type DropTable struct {
 	Table    Name
 }
 
-// CreateIndex of one index, which is not unique, on one table, by one or more of its columns.
+// CreateIndex of one index on one table, by one or more of its columns.
 type CreateIndex struct {
 	Span Span
+	// Unique reports whether the statement says UNIQUE: no two rows of the table have the same values in
+	// the columns, unless one of the values is NULL.
+	Unique bool
 	// IfNotExists reports whether the statement says IF NOT EXISTS. With it, SQLite does nothing and
 	// gives no error when an index of the name exists, on any table, whatever its columns are: not
 	// `no such column` either. The errors that come before SQLite looks for the index stay: `no such
@@ -1612,8 +1801,8 @@ type CreateIndex struct {
 	// allows in an index. No two of them have one name, as [Name.Fold] compares names. Whether the
 	// table has them is not decided here.
 	Columns []IndexColumn
-	// SQL is the text that SQLite keeps for the index in sqlite_schema: "CREATE INDEX ", and the
-	// text from the name of the index up to the semicolon of the statement, or to the end of the
+	// SQL is the text that SQLite keeps for the index in sqlite_schema: "CREATE INDEX " or
+	// "CREATE UNIQUE INDEX ", and the text from the name of the index up to the semicolon of the statement, or to the end of the
 	// text if it has none (dropping one final ';' byte when no semicolon token ends the statement),
 	// with its spaces and comments. It never holds IF NOT EXISTS, which comes before the name.
 	SQL string
@@ -1636,6 +1825,66 @@ type DropIndex struct {
 	IfExists bool
 	Index    Name
 }
+
+// AddColumn is ALTER TABLE ADD COLUMN: it adds one column to a table, after its last one. Every row
+// that the table has then holds the default of the column there, or NULL if it has none.
+type AddColumn struct {
+	Span  Span
+	Table Name
+	// Column to add. It may be one that SQLite refuses, with the error of [AddColumn.ColumnError]
+	// or of [AddColumn.RowsError].
+	Column Column
+	// SQL is the text of the column, from its name to the end of the statement without the spaces and
+	// semicolons there, which SQLite writes into the text that it keeps for the table.
+	SQL string
+}
+
+// ColumnError of the statement on the table of the given name, as it was created, with the columns of
+// the given names: the error that SQLite gives for its column when it prepares the statement, once it
+// has found the table, or nil. SQLite refuses, in this order, a column after the 2000th, a column whose
+// name another has, as [Name.Fold] compares names, a default that is not constant, as
+// [Default.NotConstant] says, and PRIMARY KEY. Each has the offset -1.
+func (s *AddColumn) ColumnError(table string, columns []string) *sqlerr.Error {
+	name := s.Column.Name.Value
+	switch {
+	case len(columns) >= maxColumns:
+		// SQLite adds the column to a copy of the table, which has this name in front of that of the table.
+		return addError("too many columns on sqlite_altertab_" + table)
+	case slices.ContainsFunc(columns, func(c string) bool { return Name{Value: c}.Fold() == s.Column.Name.Fold() }):
+		return addError("duplicate column name: " + name)
+	case s.Column.Default.NotConstant:
+		return addError("default value of column [" + name + "] is not constant")
+	case s.Column.PrimaryKey:
+		return addError("Cannot add a PRIMARY KEY column")
+	}
+	return nil
+}
+
+// RowsError of the statement: the error that SQLite gives for its column when it runs the statement
+// on a table that has a row, or nil. A column that is NOT NULL needs a default other than NULL there,
+// and the default is a literal, since SQLite does not compute one for the rows that are there. Each has
+// the offset -1. There is none for a default of [Default.CastOfLiteral].
+func (s *AddColumn) RowsError() *sqlerr.Error {
+	c := s.Column
+	switch {
+	case c.NotNull && (!c.Default.Present() || c.Default.Value == Null{}):
+		return addError("Cannot add a NOT NULL column with default value NULL")
+	case c.Default.Expression.Present() && !c.Default.CastOfLiteral():
+		return addError("Cannot add a column with non-constant default")
+	}
+	return nil
+}
+
+func addError(message string) *sqlerr.Error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
+}
+
+// Bounds of the statement in the text.
+func (s *AddColumn) Bounds() Span { return s.Span }
+
+// Parameters of the statement: those of its default that is not constant, as [Default.Parameters]
+// counts them. A statement with one always fails, with an error of [AddColumn.ColumnError].
+func (s *AddColumn) Parameters() int { return s.Column.Default.Parameters }
 
 // Bounds of the statement in the text.
 func (s *CreateTable) Bounds() Span { return s.Span }
@@ -1803,8 +2052,14 @@ func (s *Insert) Parameters() int {
 // Parameters of the statement: the number of the parameters of its select list, with those of the
 // subqueries of its EXISTS, then of the values of its conditions that are a parameter, with those of
 // its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter; and
-// those of its [Select.Body] and of the common table expressions that nothing reads.
+// those of its [Select.Body], once for one that several arms read, and of the common table expressions that
+// nothing reads.
 func (s *Select) Parameters() int {
+	return s.parameters(map[*Body]bool{})
+}
+
+// parameters of the select but for those of the bodies in counted, to which it adds its own.
+func (s *Select) parameters(counted map[*Body]bool) int {
 	n := conditionParameters(s.Where, s.Subqueries) + conditionParameters(s.On(), s.Subqueries)
 	for _, c := range s.OrderBy {
 		if c.Expression.Present() {
@@ -1828,8 +2083,12 @@ func (s *Select) Parameters() int {
 		n++
 	}
 	n += len(s.Unread)
-	if s.Body != nil {
-		n += s.Body.Select.Parameters()
+	if s.Body != nil && !counted[s.Body] {
+		counted[s.Body] = true
+		n += s.Body.Select.parameters(counted)
+		for _, a := range s.Body.Arms {
+			n += a.Select.parameters(counted)
+		}
 	}
 	return n
 }
@@ -1885,3 +2144,4 @@ func (s *Delete) setSpan(sp Span)      { s.Span = sp }
 func (s *DropTable) setSpan(sp Span)   { s.Span = sp }
 func (s *CreateIndex) setSpan(sp Span) { s.Span = sp }
 func (s *DropIndex) setSpan(sp Span)   { s.Span = sp }
+func (s *AddColumn) setSpan(sp Span)   { s.Span = sp }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,6 +219,54 @@ func TestVFS(t *testing.T) {
 		}
 		is.Equal(t, 266, code(t, err))
 		is.Equal(t, int64(1), count(t, c))
+	})
+
+	t.Run("should fail the step whose read failed without a report of SQLite, once, and leave what the statement did", func(t *testing.T) {
+		v := newVFS(t)
+		path := filepath.Join(t.TempDir(), "test.db")
+		c := open(t, v, path)
+		is.NotError(t, c.Exec("create table t1 (k int primary key, v text not null) strict"))
+		is.NotError(t, c.Exec(`
+			insert into t1
+			with recursive n(i) as (select 1 union all select i + 1 from n where i < 100)
+			select i, printf('%01024d', i) from n`))
+		is.NotError(t, c.Exec("pragma wal_checkpoint(truncate)"))
+		is.NotError(t, c.Close())
+
+		c = open(t, v, path)
+		// Another connection reads and changes the file, so its failures are its own.
+		other := open(t, v, path)
+		// The first reads are those of the schema, and the check of the older rows reads the rest. It
+		// looks for a row of its report of another kind than the one that a failed read gives.
+		is.Equal(t, int64(100), count(t, other))
+		v.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB, After: 10, Times: 1})
+		err := c.Exec("alter table t1 add column w int not null default 7")
+		is.Equal(t, 1, v.Failures())
+		is.Equal(t, 266, code(t, err))
+		is.True(t, strings.Contains(err.Error(), "which SQLite did not report"), err.Error())
+		is.Equal(t, int64(100), count(t, other))
+
+		s, err := c.Prepare("select w from t1 where k = 1")
+		is.NotError(t, err)
+		row, err := s.Step()
+		is.NotError(t, err)
+		is.True(t, row)
+		is.Equal(t, int64(7), s.ColumnInt64(0))
+		is.NotError(t, s.Finalize())
+	})
+
+	t.Run("should not fail a step for a read past the end of a file or a lock that another connection holds", func(t *testing.T) {
+		v := newVFS(t)
+		path := filepath.Join(t.TempDir(), "test.db")
+		// A new file is empty, so the first read of it is short.
+		c := open(t, v, path)
+		is.NotError(t, c.Exec("create table t1 (k int primary key) strict"))
+		other := open(t, v, path)
+		is.NotError(t, c.Exec("begin immediate"))
+		is.Equal(t, 5, code(t, other.Exec("begin immediate")))
+		is.NotError(t, c.Exec("commit"))
+		is.NotError(t, other.Exec("begin immediate"))
+		is.NotError(t, other.Exec("rollback"))
 	})
 
 	// SQLite ends a read transaction in WAL mode with functions that return nothing and that only

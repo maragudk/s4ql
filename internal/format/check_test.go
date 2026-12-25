@@ -126,6 +126,20 @@ func TestCheckCreateTable(t *testing.T) {
 	}
 }
 
+func TestCheckAddColumn(t *testing.T) {
+	t.Run("should accept a column with a default, without one, and with a default that is computed", func(t *testing.T) {
+		for _, dflt := range []*s4qlpb.Expression{nil, literal(text("a")), literal(null()), goqiteID()} {
+			is.NotError(t, format.CheckAddColumn(addColumn("t", "c", s4qlpb.Type_TYPE_TEXT, dflt).GetAddColumn()))
+		}
+	})
+
+	t.Run("should refuse nil, no column, and a default of another type as malformed", func(t *testing.T) {
+		assertRefusal(t, format.CheckAddColumn(nil), format.ErrMalformed, "malformed: change has no kind")
+		assertRefusal(t, format.CheckAddColumn(s4qlpb.AddColumn_builder{Table: new("t")}.Build()), format.ErrMalformed, "malformed: change.add_column has no column")
+		assertRefusal(t, format.CheckAddColumn(addColumn("t", "c", s4qlpb.Type_TYPE_INT, literal(text("a"))).GetAddColumn()), format.ErrMalformed, "change.add_column.column.default")
+	})
+}
+
 func TestCheckCreateIndex(t *testing.T) {
 	t.Run("should accept a valid create index", func(t *testing.T) {
 		is.NotError(t, format.CheckCreateIndex(createIndex("i", "t", descending(1), ascending(0)).GetCreateIndex()))
@@ -311,7 +325,7 @@ func TestUnmarshalDefault(t *testing.T) {
 		{name: "should refuse a literal alone that is -0.0", typ: s4qlpb.Type_TYPE_REAL, b: marshal(literal(realValue(math.Copysign(0, -1)))), cause: format.ErrMalformed,
 			why: "malformed: default.literal is a real that is -0.0"},
 		{name: "should refuse a function it does not know as newer", typ: s4qlpb.Type_TYPE_TEXT, b: marshal(call(unknownFunction, literal(text("a")))), cause: format.ErrNewerVersion,
-			why: "default.call.function is 15, which this version of s4ql does not know"},
+			why: "default.call.function is 36, which this version of s4ql does not know"},
 		{name: "should refuse an operator it does not know as newer", typ: s4qlpb.Type_TYPE_INT, b: marshal(operation(unknownOperator, literal(integer(1)))), cause: format.ErrNewerVersion,
 			why: "default.operation.operator is 20, which this version of s4ql does not know"},
 		{name: "should refuse a node of a kind it does not know as newer", typ: s4qlpb.Type_TYPE_INT, b: marshal(withUnknown(&s4qlpb.Expression{}, 4, protowire.BytesType)), cause: format.ErrNewerVersion,

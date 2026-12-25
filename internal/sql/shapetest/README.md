@@ -360,7 +360,7 @@ The expressions of a skipped statement are still compared. For a statement that 
 
 ## Results
 
-The numbers are those of the full tests. Under `-short`, the race detector, or the address sanitizer, the corpus test uses every tenth entry and the other tests use smaller samples. `make test-sql` runs the full tests, and CI runs it in the job `sql`.
+The numbers are those of the full tests. Under `-short`, the race detector, or the address sanitizer, the corpus test uses every tenth entry and the other tests use smaller samples. `make test-sql` runs the full tests, and CI runs those of the front end in the job `sql`, and those of the engine in `sql-engine`.
 
 A full run pins how much escapes the comparison. `TestCheck_corpus` and `TestCheck_pairs` pin the texts not checked, by reason, the statements by the way they were compared, and those compared in no way but by an error. `TestCheck_mutations` pins the detected, undetected, and not compared cases of each kind of damage in the table [below](#proof-that-the-check-can-fail). A change of one of these numbers fails the test. Change the pinned numbers only on purpose, and say why in the commit.
 

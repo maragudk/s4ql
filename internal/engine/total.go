@@ -19,8 +19,8 @@ import (
 // The rule is decided from the text and the schema, never from the rows: an ORDER BY is total if its
 // columns hold every column of the primary key of the table, in any place and in either direction.
 // A condition that pins the key to one row does not make an order total, and neither does LIMIT 0.
-// The columns of a unique index whose columns cannot be NULL would make it total too, but s4ql has
-// no unique index, so the primary key is the whole rule. A term of an ORDER BY is a column or the
+// The columns of a constraint of uniqueness or of a unique index would make it total too where none of
+// them takes NULL, but the rule does not count them, and asks for the primary key there too. A term of an ORDER BY is a column or the
 // alias of a result column: the alias of a plain column counts as that column, and the alias of an
 // expression counts as no column, so an expression never makes an order total.
 //
@@ -155,6 +155,13 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		if err := misplacedGroup(e, i, len(list.results)); err != nil {
 			return err
 		}
+		if e.Kind == stmt.ExprWindow && a.GroupResults[i] == 0 {
+			for _, c := range list.results {
+				if v, ok := c.Value.(*Arithmetic); ok && v.Expression.Span == e.Span {
+					return misuseAliasedWindow(c.Alias.Value)
+				}
+			}
+		}
 		names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
 			if _, ok := of[n.Fold()]; ok {
 				return nil
@@ -163,6 +170,9 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 				return missingColumn(of, n)
 			}
 			if alias, ok := list.aliases[n.Fold()]; ok && !a.copied(i) {
+				if alias.window {
+					return misuseAliasedWindow(alias.name)
+				}
 				if !allowAgg && alias.agg {
 					return misuseAliasedAggregate(alias.name)
 				}

@@ -260,6 +260,12 @@ type oracle struct {
 	counts *sqlite.Stmt
 	// limit is the length limit of c, 0 for SQLite's default.
 	limit int
+	// filled holds the tables, folded, that held a row when the write transaction that is open began,
+	// and that it has not dropped since, for [oracle.addState].
+	filled map[string]bool
+	// twin, if not nil, runs every statement too, on tables that were created with every column that c
+	// added: see [oracle.follow].
+	twin *oracle
 }
 
 // lengthLimit of SQLite, n bytes, 0 for SQLite's default.
@@ -270,6 +276,9 @@ func (o *oracle) lengthLimit(t testing.TB, n int) {
 		n = math.MaxInt32
 	}
 	is.NotError(t, o.c.SetLengthLimit(n))
+	if o.twin != nil {
+		o.twin.lengthLimit(t, o.limit)
+	}
 }
 
 // unlimited runs src with args as [oracle.run] does, without the length limit, for a query of a test
@@ -280,8 +289,9 @@ func (o *oracle) unlimited(t testing.TB, src string, args ...any) answer {
 	if o.limit == 0 {
 		return o.run(t, src, args...)
 	}
-	is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
-	defer func() { is.NotError(t, o.c.SetLengthLimit(o.limit)) }()
+	limit := o.limit
+	o.lengthLimit(t, 0)
+	defer o.lengthLimit(t, limit)
 	return o.run(t, src, args...)
 }
 
@@ -301,6 +311,9 @@ func newOracle(t testing.TB) *oracle {
 
 // close the database of the oracle. Closing it again does nothing.
 func (o *oracle) close() {
+	if o.twin != nil {
+		o.twin.close()
+	}
 	_ = o.counts.Finalize()
 	// A connection that does not close may still read the clock of its VFS, which is then kept.
 	if o.c.Close() == nil {
@@ -311,6 +324,9 @@ func (o *oracle) close() {
 // setClock of SQLite to at, which its 'now' gives from the next step of a statement.
 func (o *oracle) setClock(at time.Time) {
 	o.vfs.Set(at)
+	if o.twin != nil {
+		o.twin.setClock(at)
+	}
 }
 
 // changes is SQLite's count of changes, and rowid its last insert rowid.
@@ -388,6 +404,7 @@ func (o *oracle) run(t testing.TB, src string, args ...any) answer {
 	if a.offset > 0 {
 		a.offset = at(a.offset)
 	}
+	o.follow(t, src, args, a)
 	return a
 }
 
@@ -586,7 +603,7 @@ func expressionTree(t testing.TB, e stmt.Expression) string {
 		if e.Function.Current() {
 			return e.Function.String() + "()"
 		}
-		return e.Function.String() + "(" + strings.Join(of, ", ") + ")"
+		return e.Function.Call(strings.Join(of, ", "))
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		return "(" + of[0] + " " + e.Kind.String() + " " + of[1] + ")"
 	case stmt.ExprCompare:
@@ -1209,6 +1226,9 @@ const (
 	// that of the first row that fails in its order, changed one at a time. See
 	// [pair.checkUpdateOrder] and docs/todo/update-order.md.
 	excusedPlannerOrder = "an update whose rows SQLite's planner reads by another access than the rules, checked row by row in each order"
+	// excusedUniqueOrder is an update of a unique column whose order of rows decides whether it fails, or
+	// with which error, and which SQLite changes in another order than s4ql, as [pair.runUpdate] says.
+	excusedUniqueOrder = "an update of a unique column that the order of its rows decides, checked row by row in each order"
 	// excusedReturningTooBig is an insert, an update, or a delete with RETURNING, which SQLite refuses
 	// with `string or blob too big` under a lowered length limit, where s4ql gives the rows: SQLite
 	// writes each row of RETURNING into a record of its own, which can be longer than the row's record
@@ -1305,7 +1325,8 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.of(q.Profile())
 	p.returnings = q.Profile() == stmttest.ReturningExprs
-	p.exprs = q.Profile() == stmttest.ValuesExprs
+	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows
+	p.addsColumns(q.Profile())
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1334,7 +1355,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		if failure := p.stepAt(c); failure != "" {
 			return fail("%v", failure)
 		}
-		if failure := p.reachChoices(c); failure != "" {
+		if failure := p.reachForms(c); failure != "" {
 			return fail("%v", failure)
 		}
 	}
@@ -1348,12 +1369,14 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	return ""
 }
 
-// reachChoices counts what the call c, whose answer of the engine is that of the last step, reaches of CASE
-// and the functions that give one of their arguments, for the sequences that are of them, and gives what
-// is wrong with the advice of a refusal, as [judgeAdvice] says, or "".
-func (p *pair) reachChoices(c stmttest.Call) string {
+// reachForms counts what the call c, whose answer of the engine is that of the last step, reaches of CASE
+// and the functions that give one of their arguments, or of the functions that compute their value from
+// all of them, for the sequences that are of either, as [stmttest.FormsOf] says, and gives what is
+// wrong with the advice of a refusal, as [judgeAdvice] says, or "".
+func (p *pair) reachForms(c stmttest.Call) string {
 	p.t.Helper()
-	if p.advice != stmttest.Conditional.AdviceKind() || c.Statements > 0 {
+	forms := stmttest.FormsOf(p.advice)
+	if forms == nil || c.Statements > 0 {
 		return ""
 	}
 	if p.readOnly && strings.Contains(p.last.err, "attempt to write a readonly database") || strings.Contains(p.last.err, "no such table") {
@@ -1374,9 +1397,9 @@ func (p *pair) reachChoices(c stmttest.Call) string {
 	}
 	switch got := p.last; {
 	case got.eval != nil:
-		stmttest.CountChoices(s, got.eval.Span.Start, count)
+		forms(s, got.eval.Span.Start, count)
 	case got.err == "":
-		stmttest.CountChoices(s, -1, count)
+		forms(s, -1, count)
 		if sel, ok := s.(*stmt.Select); ok && !joins(s) && sel.HasTable() && slices.ContainsFunc(stmttest.UntakenFailures(s), func(q stmttest.GroupRow) bool { return p.rows(q.SQL, q.Args) }) {
 			count("an operand that would fail, and that no choice takes")
 		}
@@ -1473,12 +1496,19 @@ type pair struct {
 	distinct bool
 	// countDistinct is set for a sequence of [stmttest.CountDistinct], for [pair.checkCountDistinctModel].
 	countDistinct bool
-	// keys is set for a sequence of [stmttest.Keys], each select of which a model judges.
-	keys bool
-	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel].
-	bodies bool
+	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], each select of which a model
+	// judges, and uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite.
+	keys, uniques bool
+	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
+	// for one of [stmttest.Union].
+	bodies, unions bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
+	// adds is set for a sequence of [stmttest.AddColumns], whose statements SQLite runs on a twin too, as
+	// [pair.addsColumns] sets it.
+	adds bool
+	// windows is set for a sequence of [stmttest.Windows], for [pair.checkWindowModel].
+	windows bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1572,7 +1602,11 @@ func atTime(c stmttest.Call) string {
 func (p *pair) stepAt(c stmttest.Call) string {
 	p.t.Helper()
 	if c.At.IsZero() {
-		return p.step(c)
+		failure := p.step(c)
+		if failure == "" && p.adds {
+			addReached(c, p.last.err, func(kind string) { p.count("addcolumn: " + kind) })
+		}
+		return failure
 	}
 	for _, i := range []*instance{p.i, p.other} {
 		i.clock.set(c.At)
@@ -1627,7 +1661,9 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.correlated = profile == stmttest.CorrelatedSubqueries
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
-	p.bodies, p.keys = profile == stmttest.CTE, profile == stmttest.Keys
+	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
+	p.keys = profile == stmttest.Keys || p.uniques
+	p.unions = profile == stmttest.Union
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1639,16 +1675,24 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "distinct: "
 	case p.countDistinct:
 		return "countdistinct: "
+	case p.unions:
+		return "union: "
 	case p.bodies:
 		return "cte: "
 	case p.returnings:
 		return "returning: "
+	case p.windows:
+		return "windows: "
 	case p.exprs:
 		return "values: "
+	case p.adds:
+		return "addcolumn: "
 	case !c.At.IsZero():
 		return "time: "
 	case p.filters != "":
 		return p.filters + ": "
+	case p.uniques:
+		return "unique: "
 	case p.keys:
 		return "keys: "
 	}
@@ -1685,8 +1729,13 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
+	if s, err := stmt.Check(src); err == nil {
+		if add, ok := s.(*stmt.AddColumn); ok {
+			return p.checkAddColumn(c, add)
+		}
+	}
 	if s, err := stmt.Check(src); err == nil && bodies(s) {
-		if p.bodies {
+		if p.bodies || p.windows {
 			return p.checkBodyModel(c, s.(*stmt.Select))
 		}
 		return p.checkBody(c, s.(*stmt.Select))
@@ -1694,13 +1743,19 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && returnsMore(s) {
 		return p.checkReturning(c, s)
 	}
+	if s, err := stmt.Check(src); err == nil && hasWindow(s) {
+		if p.windows {
+			return p.checkWindowModel(c, s.(*stmt.Select))
+		}
+		return p.checkWindow(c, s.(*stmt.Select))
+	}
 	if s, err := stmt.Check(src); err == nil && lateral(t, o, s) && (p.correlated || o.prepare(t, src) == nil) {
 		return p.checkLateral(c, s)
 	}
 	if s, err := stmt.Check(src); err == nil && stmttest.FormOf(s) != "" && !distincts(s) {
 		return p.checkFilter(c, s)
 	}
-	if s, err := stmt.Check(src); err == nil && (p.joins && (joins(s) && !distincts(s) || p.filters == "" && p.advice != stmttest.Conditional.AdviceKind() && ordersStar(s)) || p.keys && stmttest.Keyed(s)) {
+	if s, err := stmt.Check(src); err == nil && (p.joins && (joins(s) && !distincts(s) || p.filters == "" && stmttest.FormsOf(p.advice) == nil && ordersStar(s)) || p.keys && stmttest.Keyed(s)) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && (p.countDistinct || p.keys) && countsDistinct(s) {
@@ -1744,8 +1799,8 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	// [pair.reachChoices] judges the advice of the profile conditional.
-	if p.advice != stmttest.Conditional.AdviceKind() {
+	// [pair.reachForms] judges the advice of the profiles of forms.
+	if stmttest.FormsOf(p.advice) == nil {
 		if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
 			return fmt.Sprintf("%q: %v", src, failure)
 		}
@@ -1868,7 +1923,16 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	}
 	p.y.compared()
 	inOrder := p.returnedInOrder(u, args)
-	want := o.run(t, src, args...)
+	var want answer
+	byRule := false
+	if update != nil && p.uniques {
+		var failure string
+		if want, byRule, failure = p.runUpdate(update, src, args); failure != "" {
+			return failure
+		}
+	} else {
+		want = o.run(t, src, args...)
+	}
 	if want.err == tooBig && got.err != tooBig {
 		// The engine succeeds, or fails as SQLite does without RETURNING; see [pair.returningTooBig].
 		if unlimited, ok := p.returningTooBig(u, src, args); ok {
@@ -1896,7 +1960,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if !c.Query {
 		want.columns, want.rows = "", nil
 	}
-	plannerOrder := update != nil && rowFailure(want.err) && p.checkUpdateOrder(update, args, p.computed != nil, got, want)
+	plannerOrder := update != nil && !byRule && rowFailure(want.err) && p.checkUpdateOrder(update, args, p.computed != nil, got, want)
 	if p.longCondition(src) && want.err == "" && got.err != tooBig {
 		// Where SQLite gives rows, as it does for a blob literal, which it turns into NULL, the rule
 		// decides alone.
@@ -1933,6 +1997,10 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			}
 		}
 		differs = false
+	}
+	if byRule && !differs {
+		p.y.excused(excusedUniqueOrder)
+		p.count("unique: update that the order of s4ql decides, and not that of SQLite, which " + map[bool]string{true: "succeeds", false: "fails"}[got.err == ""])
 	}
 	if differs {
 		gap := knownGap(src, got, want)
@@ -1973,15 +2041,18 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	}
 	// SQLite's count of changes: the engine's result sets it, and a statement that fails keeps it,
 	// except one that fails while SQLite steps it, which sets it to 0: a broken constraint, an insert,
-	// an update, or a delete in a read-only transaction, and an insert or an update of a row whose
-	// record is too long, while its value, which SQLite would refuse when it binds it, is not.
+	// an update, or a delete in a read-only transaction, a change that computes abs of the smallest
+	// integer, and an insert or an update of a row whose record is too long, while its value, which
+	// SQLite would refuse when it binds it, is not.
 	changes, rowid := o.changes(t)
 	p.prev = changes
 	recordTooBig := want.err == tooBig && changesRows(src) && !slices.ContainsFunc(args, func(a any) bool { return byteLength(a) > p.i.limit })
+	// A create of a unique index that rows break leaves the count, as every statement that writes no rows does.
 	switch {
-	case strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeConstraint, "/")), strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeReadOnly, "/")) && changesRows(src), recordTooBig:
+	case changesRows(src) && strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeConstraint, "/")), strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeReadOnly, "/")) && changesRows(src),
+		want.err == "1/1: integer overflow" && changesRows(src), recordTooBig:
 		if changes != 0 {
-			return fmt.Sprintf("%q: SQLite counts %v changes after a broken constraint, a refused change, or a record that is too long", src, changes)
+			return fmt.Sprintf("%q: SQLite counts %v changes after a broken constraint, a refused change, an overflow, or a record that is too long", src, changes)
 		}
 	case want.err != "" && changes != before:
 		return fmt.Sprintf("%q: SQLite counts %v changes after its error, and %v before", src, changes, before)
@@ -2466,6 +2537,16 @@ func treeOf(e stmt.Expression) *s4qlpb.Expression {
 		return call(s4qlpb.Function_FUNCTION_IIF)
 	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncIf:
 		return call(s4qlpb.Function_FUNCTION_IF)
+	case e.Function.Computes() || e.Function == stmt.FuncMin || e.Function == stmt.FuncMax:
+		name := strings.ToUpper(e.Function.String())
+		if e.Function.Cast() != 0 {
+			name = map[stmt.Type]string{stmt.TypeInteger: "CAST_INTEGER", stmt.TypeReal: "CAST_REAL", stmt.TypeText: "CAST_TEXT", stmt.TypeBlob: "CAST_BLOB"}[e.Function.Cast()]
+		}
+		f, ok := s4qlpb.Function_value["FUNCTION_"+name]
+		if !ok {
+			panic("a default with a call of " + e.Function.String())
+		}
+		return call(s4qlpb.Function(f))
 	case e.Kind == stmt.ExprCompare && e.Operator >= stmt.OpEqual && e.Operator <= stmt.OpGreaterOrEqual:
 		return operation(map[stmt.Operator]s4qlpb.Operator{
 			stmt.OpEqual:          s4qlpb.Operator_OPERATOR_EQUAL,
@@ -2841,10 +2922,15 @@ func (p *pair) checkPlan(src, table string, a engine.Access, ct *s4qlpb.CreateTa
 
 // wantPlans are the rows of SQLite's plan of the statement of the cache for the scan of the access a
 // on the table ct with the indexes cis: the row of [wantPlan], and then SQLite's sort exactly where a
-// is sorted.
+// is sorted and can read more than one row. A scan that pins every column of a unique index to a
+// value other than NULL reads one row at most, for which SQLite plans no sort.
 func wantPlans(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) []string {
 	plan := []string{wantPlan(a, ct, cis)}
-	if a.Sorted {
+	oneRow := slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
+		n := len(ci.GetColumns())
+		return ci.GetIndex() == a.Index && ci.GetUnique() && len(a.Equal) >= n && !slices.ContainsFunc(a.Equal[:n], (*s4qlpb.Value).HasNull)
+	})
+	if a.Sorted && !oneRow {
 		plan = append(plan, "USE TEMP B-TREE FOR ORDER BY")
 	}
 	return plan
@@ -2904,7 +2990,7 @@ func wantPlan(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex
 // they were created: as the engine's definitions, and as those of [stmttest.ChosenAccess].
 func (o *oracle) tableIndexes(t testing.TB, table string, columns []stmttest.TableColumn) ([]*s4qlpb.CreateIndex, []stmttest.TableIndex) {
 	t.Helper()
-	list := o.run(t, "select name from sqlite_schema where type = 'index' and tbl_name = ? and sql is not null order by rowid", table)
+	list := o.run(t, `select m.name from sqlite_schema m join pragma_index_list(?) l on l.name = m.name where l.origin <> 'pk' order by m.rowid`, table)
 	is.Equal(t, "", list.err)
 	var cis []*s4qlpb.CreateIndex
 	var model []stmttest.TableIndex
@@ -2913,6 +2999,9 @@ func (o *oracle) tableIndexes(t testing.TB, table string, columns []stmttest.Tab
 		xinfo := o.run(t, `select cid, "desc" from pragma_index_xinfo(?) where key = 1 order by seqno`, name)
 		is.Equal(t, "", xinfo.err)
 		ci := s4qlpb.CreateIndex_builder{Index: new(name), Table: new(table)}
+		if o.run(t, `select "unique" from pragma_index_list(?) where name = ?`, table, name).rows[0] == "1" {
+			ci.Unique = new(true)
+		}
 		ix := stmttest.TableIndex{Name: name}
 		for _, row := range xinfo.rows {
 			cid, desc, _ := strings.Cut(row, ",")
@@ -3137,7 +3226,9 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 		p.evaluatedInTx = false
 	}
 	s, _ := stmt.Check(c.Src)
-	if p.y != nil && p.keys {
+	if p.y != nil && p.uniques {
+		p.reachUnique(s, got)
+	} else if p.y != nil && p.keys {
 		p.reachKeyWrite(s, got)
 	}
 	if p.y != nil {
@@ -3875,7 +3966,8 @@ func reachIndex(t testing.TB, o *oracle, s stmt.Statement, c stmttest.Call, got 
 		kind = "create index"
 	}
 	switch {
-	case rule == "" && (strings.Contains(got.err, "attempt to write a readonly database") || got.err == tooBig || got.err == "not supported"):
+	case rule == "" && (strings.Contains(got.err, "attempt to write a readonly database") || got.err == tooBig || got.err == "not supported" || strings.HasPrefix(got.err, "19/2067: ")):
+		// A unique index over rows that have the same values fails after the names.
 		count(kind + " " + messageKind(got.err))
 		return
 	case rule == "" && got.err != "":
@@ -3926,7 +4018,8 @@ func (o *oracle) schema(t testing.TB) (map[string][]stmttest.TableColumn, map[st
 		_, tables[fold(name)] = o.columns(t, name)
 	}
 	indexes := map[string]bool{}
-	for _, quoted := range o.run(t, "select name from sqlite_schema where type = 'index' and sql is not null").rows {
+	// Those of the primary keys too, which the schema does not hold.
+	for _, quoted := range o.run(t, "select l.name from sqlite_schema m, pragma_index_list(m.name) l where m.type = 'table'").rows {
 		indexes[fold(unquoted(t, quoted))] = true
 	}
 	return tables, indexes
@@ -5106,22 +5199,25 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
+	case stmttest.AddColumns:
+		// Include each form of a column on each table, by each outcome.
+		n *= 3
 	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
-	case stmttest.Distinct, stmttest.CountDistinct:
+	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
 		n *= 2
-	case stmttest.CTE:
-		// Include each form of a body under each form of select.
+	case stmttest.CTE, stmttest.Union:
+		// Include each form of a body, and of an arm, under each form of select.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:
 		// Include each form in each place, or each error of each statement.
 		n *= 2
-	case stmttest.Conditional:
+	case stmttest.Conditional, stmttest.TextFns:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys:
+	case stmttest.Keys, stmttest.Unique:
 		// Include each advice that is followed.
 		n *= 3
 	}
@@ -5236,6 +5332,71 @@ func flagSet(name string) bool {
 	return set
 }
 
+// sequenceRun is a generated sequence of a test: its seed, and the name of the run, such as a
+// profile, whose tally it counts in.
+type sequenceRun struct {
+	run  string
+	seed uint64
+}
+
+// runSequences runs each sequence as a parallel subtest of its own, sequences/<run>-<seed>, and adds
+// what it counts to the tally of its run in runs. A sequence has an instance, an oracle, and random
+// streams of its own, all from its seed, and counts in a tally of its own, so the tallies of the runs
+// are those of one sequence after another. The sequences wait for a core rather than for each other,
+// so a test takes the time of its sequences divided by the cores, which leaves room for more
+// profiles. It returns when every sequence has ended, and logs the time of the sequences of each
+// run together, which is that of one core.
+//
+// A sequence that fails, by the text that sequence gives or by its own t, is reported, and the
+// others go on until ten have failed, so that one failure does not hide another. The sequences that
+// have not started then do not run.
+func runSequences(t *testing.T, seqs []sequenceRun, runs map[string]tally, sequence func(t *testing.T, seed uint64, y tally) string) {
+	t.Helper()
+	const most = 10
+	var mu sync.Mutex
+	failed := 0
+	var order []string
+	numbers, times := map[string]int{}, map[string]time.Duration{}
+	t.Run("sequences", func(t *testing.T) {
+		for _, s := range seqs {
+			if numbers[s.run]++; numbers[s.run] == 1 {
+				order = append(order, s.run)
+			}
+			t.Run(fmt.Sprint(s.run, "-", s.seed), func(t *testing.T) {
+				t.Parallel()
+				mu.Lock()
+				stopped := failed >= most
+				mu.Unlock()
+				if stopped {
+					return
+				}
+				y := tally{}
+				start := time.Now()
+				// Deferred, so that a sequence that ends by t.Fatal counts as failed too.
+				defer func() {
+					mu.Lock()
+					defer mu.Unlock()
+					times[s.run] += time.Since(start)
+					if t.Failed() {
+						if failed++; failed == most {
+							t.Logf("%v sequences failed, and those that have not started do not run", most)
+						}
+					}
+					for kind, count := range y {
+						runs[s.run][kind] += count
+					}
+				}()
+				if failure := sequence(t, s.seed, y); failure != "" {
+					t.Error(failure)
+				}
+			})
+		}
+	})
+	for _, name := range order {
+		t.Logf("%v: %v sequences in %v of one core", name, numbers[name], times[name].Round(time.Millisecond))
+	}
+}
+
 // TestDifferential runs random sequences of statements of each profile of [stmttest.Profiles] on
 // the engine and on SQLite, and requires the same answers, the same count of changes, and the same
 // tables and rows, half of them with restarts of the instance, with an empty cache and with its
@@ -5257,8 +5418,8 @@ func flagSet(name string) bool {
 // With S4QL_TEST_SHARD, it runs only the profiles of that shard, as [profileShare] gives them, and
 // checks the least numbers of their rows, and not the totals over all profiles. See [testshard].
 //
-// A sequence that fails is reported, and the run goes on to the next one until ten have failed, so
-// that one failure does not hide another. A run in which a sequence failed checks no count.
+// The sequences run in parallel, as [runSequences] says. A run in which a sequence failed checks no
+// count.
 func TestDifferential(t *testing.T) {
 	replayed := flagSet("seed")
 	n := *sequences
@@ -5268,39 +5429,34 @@ func TestDifferential(t *testing.T) {
 	total := tally{}
 	runs := map[string]tally{}
 	var names []string
-	failed := 0
 	sharded := false
-	run := func(s uint64) {
-		p := stmttest.ProfileOf(s)
+	var seqs []sequenceRun
+	add := func(p *stmttest.Profile, s uint64) {
 		if runs[p.Name] == nil {
 			runs[p.Name] = tally{}
 			names = append(names, p.Name)
 		}
-		restarts, limit := variantOf(s)
-		i := newInstanceDirected(t, generatedOptions(), limit, s)
-		defer i.close()
-		if failure := differentialFind(t, s, *length, restarts, runs[p.Name], i, generatedOptions()); failure != "" {
-			t.Error(failure)
-			if failed++; failed == 10 {
-				t.Fatal("ten sequences failed, and the run stops")
-			}
-		}
+		seqs = append(seqs, sequenceRun{run: p.Name, seed: s})
 	}
 	if replayed {
 		for s := range uint64(n) {
-			run(*seed + s)
+			add(stmttest.ProfileOf(*seed+s), *seed+s)
 		}
 	} else {
 		share := profileShare(testshard.Get(t))
 		sharded = len(share) < len(stmttest.Profiles)
 		for _, p := range share {
-			start := time.Now()
 			for k := range sequencesOf(p, n) {
-				run(p.Seed(k))
+				add(p, p.Seed(k))
 			}
-			t.Logf("%v: %v sequences in %v", p.Name, sequencesOf(p, n), time.Since(start).Round(time.Millisecond))
 		}
 	}
+	runSequences(t, seqs, runs, func(t *testing.T, s uint64, y tally) string {
+		restarts, limit := variantOf(s)
+		i := newInstanceDirected(t, generatedOptions(), limit, s)
+		defer i.close()
+		return differentialFind(t, s, *length, restarts, y, i, generatedOptions())
+	})
 	if len(names) == 0 {
 		t.Fatal("no sequence ran: -sequences is 0, or below 10 under -short, the race detector, or the address sanitizer")
 	}
@@ -5311,7 +5467,7 @@ func TestDifferential(t *testing.T) {
 		}
 	}
 	t.Logf("%v calls ran in SQLite, and were compared with it", total[comparedWithSQLite])
-	if failed > 0 {
+	if t.Failed() {
 		// A sequence that failed counted only some of its statements, so no count is checked or written.
 		return
 	}
@@ -5469,6 +5625,7 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		{"returningDrawsOnce", stmttest.ReturningExprs, 10, []string{"it draws random bytes ", "the engine gives the rows\n", "the engine gives the error "}, 0},
 	} {
 		t.Run(b.name, func(t *testing.T) {
+			t.Parallel()
 			// own is the number of the sequences that find the bug by its own failure.
 			found, own := 0, 0
 			first := ""
@@ -6001,6 +6158,9 @@ var fuzzSetUp = []string{
 	"insert into d4 (k) values (1)",
 	"create table m2 (b text, v int, a int, primary key (a, b)) strict, without rowid",
 	"insert into m2 values ('x', 1, 1), ('y', null, 1), ('x', 3, 2)",
+	"create table u2 (k int primary key, e text unique, a int, b int, unique (a, b)) strict, without rowid",
+	"create unique index u2k on u2 (b desc, k)",
+	"insert into u2 values (1, 'x', 1, 1), (2, null, 1, 2), (3, 'y', null, 1), (4, 'z', 4, 4)",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -6033,9 +6193,10 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, of inserts of several rows, of common table
-// expressions, of expressions in VALUES, of strftime, of the current time, of randomblob, and of a
-// primary key of several columns, and with correlated subqueries. The clock of the instance moves
+// and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
+// common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
+// current time, of randomblob, of a primary key of several columns, and of constraints of uniqueness, and with
+// correlated subqueries. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6093,6 +6254,19 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x left join ts y on x.k > 0 join ts z on z.k = x.k and y.k = x.k",
 		"select x.k from ts x join (ts y join ts z on z.k = y.k) on y.k = x.k",
 		"select a.v1, b.v1, c.v1, d.v1 from t1 a join t1 b on b.v1 = a.v1 left join t1 c on c.v1 = b.v1 + 0 and c.v1 = a.v1 cross join t1 d on d.v1 = c.v1 order by d.v1, a.v1, b.v1, c.v1",
+		// ALTER TABLE, whose ADD COLUMN the pair judges by [stmttest.RuleOfAdd].
+		"alter table ts add column n int not null default 7",
+		"alter table t1 add \"a \"\"b\" real default (-0.5) not null;",
+		"alter table TS add S text",
+		"alter table ts add x blob default x'00ff' ; -- c",
+		"alter table ts add n int not null",
+		"alter table ts add n text default current_timestamp",
+		"alter table ts add n int default (k + 1) primary key",
+		"alter table ts add n int unique",
+		"alter table ts add n int /* c */",
+		"alter table nope add n int not null default (null)",
+		"alter table ts rename to other",
+		"alter table ts drop column s",
 		// IN of a subquery, which the pair judges as it does an OR.
 		"select * from ts where k in (select v1 from t1)",
 		"select k from ts where k not in (select v1 from t1 where v1 > 1) order by k desc limit 2",
@@ -6138,6 +6312,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select distinct a from m2 order by a",
 		"select x.k, y.b from ts as x left join m2 as y on y.a = x.k and y.b > 'x' order by x.k, y.a, y.b",
 		"select x.v, y.v from m2 as x join m2 as y on y.b = x.b and y.a = x.v",
+		"select a, b, row_number() over (partition by b order by a), count(*) over () from m2 order by a, b",
+		"select a, row_number() over (order by a) from m2",
 		// LIKE, which the pair judges by the same rules.
 		"select * from ts where s like 'A%' and k > 0",
 		`select k from ts where k like ? or s not like '%\_a' escape '\' order by k desc limit 2`,
@@ -6147,6 +6323,23 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and y.s like x.s where x.s not like '%b' order by x.k",
 		"update ts set s = 'a%' where s like '%' and exists (select * from t1 where v1 like '1%') returning k",
 		"delete from ts where s not like ? escape ?",
+		"insert into u2 values (5, 'x', 1, 1), (6, null, 1, null), (7, 'w', 4, 4) on conflict do nothing returning *",
+		"insert into u2 values (5, 'x', 9, 9), (2, 'v', 8, 8) on conflict (e) do update set b = excluded.b, k = excluded.k returning k",
+		"insert into u2 values (5, 'v', 1, 2) on conflict (b, a) do update set e = excluded.e where excluded.k > ?",
+		"insert into u2 values (1, 'y', 4, 4)",
+		"insert into u2 values (5, 'x', 1, 1) on conflict (a) do nothing",
+		"update u2 set b = b + 1 where a = 1 returning *",
+		"update u2 set a = 1, e = null",
+		"update u2 set e = 'x' where a = 4",
+		"delete from u2 where e = 'x' returning b",
+		"select * from u2 where a = 1 and b > 1 order by b desc, k",
+		"select k from u2 where e = 'x' order by b, k limit 1",
+		"select k from u2 order by e limit 1",
+		"create unique index u2b on u2 (b)",
+		"create unique index u2b on u2 (a desc, k)",
+		"drop index u2k",
+		"drop index sqlite_autoindex_u2_1",
+		"create table d (k int primary key, v int unique, w text, unique (w, v)) strict, without rowid",
 		"select 0 from t1 a order by a.v1 limit 0",
 		"select a.* from t1 a limit 0",
 		"select count(*) from t1 a group by a.v1",
@@ -6250,6 +6443,21 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select count(distinct s, nosuch), count(distinct s, k) from ts",
 		"select count(distinct s, k) from ts",
 		"select distinct v1 from t1 group by v1",
+		// Window functions, over a table, a join, and groups, with orders that tie, terms that fail or that
+		// are over the length limit, and names that no table has.
+		"select v1, count(*) over () from t1",
+		"select k, s, count(*) over () as n, row_number() over (partition by s order by k desc) from ts where k > 0 order by k limit 1",
+		"select s, row_number() over (order by s || ?, k), row_number() over (order by s desc, k) as n from ts order by n",
+		"select s, count(*), count(*) over () from ts group by s having count(*) > 0 order by s",
+		"select x.k, y.s, row_number() over (partition by y.s order by x.k, y.k) from ts x left join ts y on y.k = x.k and y.k > 1",
+		"select k, row_number() over (order by 6 / (k - 2), k) from ts",
+		"select k, row_number() over (order by s) from ts",
+		"select k, row_number() over (order by nosuch, k) from ts",
+		"select k, row_number() over (order by k) as n from ts where n = 1",
+		"select k, sum(k) over () from ts",
+		"select *, row_number() over (order by s, k) as x from ts order by x limit 2",
+		"select s as x, count(*) over () as n from ts group by x, n order by 1",
+		"delete from t1 returning count(*) over ()",
 		// Common table expressions and subqueries in FROM, which the pair judges by [pair.checkBody].
 		"with x as (select k, s from ts where k > 1) select s from x order by k desc limit 1",
 		"with x(a, b) as (select k, s from ts), y as (select b from x where a = 2) select * from y",
@@ -6262,6 +6470,10 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"with x as (select 1 as n, ? as m) select n + m from x where exists (select * from ts)",
 		"with x as (select k from ts order by k) select 1 from t1",
 		"with x as (select k from y), y as (select k from ts) select k from x",
+		"with x as (select t.*, row_number() over (partition by s order by k desc) as rn from ts as t) select k, s from x where rn = 1 order by k limit 3",
+		"select k, n from (select k, s, count(*) over () as n from ts where k < ?) where s is not null order by k desc limit 1",
+		"select s, c, row_number() over (order by c desc, s) as n from (select s, count(*) as c from ts group by s) as x order by n",
+		"select s, row_number() over (order by s) from (select s, 6 / (k - 2) as d from ts order by k limit 3) as x",
 		"with x as (select k from x) select k from x",
 		"with x as (select k from ts), X as (select 1) select * from x",
 		"with x(a) as (select k, s from ts) select a from x",
@@ -6270,6 +6482,31 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k from (select k from ts union select v1 from t1)",
 		"select hex(n) from (select randomblob(4) as n from ts) as x",
 		"with x as (select k from ts) delete from ts where k in (select k from x)",
+		// Compounds, which the pair judges by [pair.checkBody] too.
+		"select k, s from ts union all select v1, null from t1",
+		"select k from ts union select v1 from t1 order by 1 desc limit 2",
+		"select k as n, s from ts where k > 1 union all select v1 + 1, lower(?) from t1 order by n, 2 limit 3",
+		"select s from ts union select s from ts where k in (select v1 from t1) union all select null",
+		"select k from ts union all select 6 / (k - 2) from ts",
+		"select k from ts union select 6 / (k - 2) from ts",
+		"select n, count(*) from (select k as n from ts union all select v1 from t1) group by n having count(*) > 0 order by n limit 2",
+		"with x as (select k from ts), y as (select k from x union select k + 1 from x) select k from y where k > ? union all select max(k) from y",
+		"select x.k, y.s from ts x left join ts y on y.k = x.k union select v1, null from t1 order by k, y.s",
+		"select k, s from ts union select k from ts",
+		"select k from ts union select nosuch from t1",
+		"select k from ts union all select v1 from t1 order by 2",
+		"select k from ts union all select r from d1",
+		"select s, k as n from ts union all select null, v1 from t1 order by ts.k, 1",
+		"select n from (select case when k = 1 then 1 else 2.5 end as n from ts union all select v1 from t1)",
+		"select k from ts intersect select v1 from t1",
+		"select k from ts except select v1 from t1",
+		"select k from ts order by k union select v1 from t1",
+		"select k from ts union all values (1)",
+		"select k from ts where k = (select k from ts union select 1)",
+		"select k from ts where exists (select k from ts union all select v1 from t1)",
+		"with recursive x(n) as (select 1 union select n + 1 from x where n < 3) select n from x limit 2",
+		"select 0.0 union select -0.0",
+		"select ?1 union all select ?1",
 		"select a.k from ts a join (select k from ts) b on b.k = a.k",
 		// Names with the table or the alias of a select of one table.
 		"select x.k from ts x where x.k = (select k from ts)",
@@ -6302,8 +6539,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select exists (select * from ts order by k, 1) as e, max(k) from ts group by (k + 1), 9, e",
 		"select k from ts where k = (select max(k) as n from ts group by n, max(n)) and gone = 1",
 	} {
-		// The models of joins and of DISTINCT judge rows, which Query alone gives.
-		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct"))
+		// The models of joins, of DISTINCT, and of compounds judge rows, which Query alone gives.
+		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct") && !strings.Contains(src, " union "))
 	}
 	// Expressions in RETURNING, which the pair judges by [pair.checkReturning].
 	for i, src := range []string{
@@ -6431,6 +6668,36 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"create table d (k int primary key, v int default (coalesce(1, 'a'))) strict, without rowid",
 		"select case when k = 1 or k = 2 then 1 end from ts",
 		"select coalesce(k), ifnull(k), nullif(k, 1, 2), iif(k) from ts",
+	} {
+		add(src, i%2 == 1 && !strings.Contains(src, " join "))
+	}
+	// The functions that compute a value from their arguments, CAST, and min and max of several arguments,
+	// in each place, with traps of texts and numbers, errors, and refused forms.
+	for i, src := range []string{
+		"select k, length(s), octet_length(s), upper(s), substr(s, -2, 1), substring(s, 0, 3), replace(s, '.', ''), instr(s, '6'), unicode(s) from ts",
+		"select trim(' é ') || '|', ltrim('xéx', 'x'), rtrim('xéx', 'éx'), trim(x'41'), trim('a', '') from ts",
+		"select length('é😀'), length(x'c3a9'), instr('aéb', 'b'), instr(x'61c3a962', x'62'), substr(x'0102', -1), upper('é') from ts",
+		"select cast(s as integer), cast(s as real), cast(s as blob), cast(cast(s as blob) as text), cast(k as text), typeof(cast(k as real)) from ts",
+		"select cast('0x1F' as int), cast(' -12.9e1x' as integer), cast('9223372036854775808' as int), cast(-1e30 as int), cast(1e15 as text), cast(0.1 as text)",
+		"select cast(x'ff' as text), k from ts",
+		"select cast('1e999' as real)",
+		"select char(65, 8364, 1114112, -1), char(k + 55294) from ts",
+		"select abs(k), abs(-1.5), round(2.5), round(k), round(-0.5), round(1.005, 2), round(1e300, 3), round(12.3, -1) from ts",
+		"select k, abs(-9223372036854775807 - k) from ts order by k",
+		"update ts set k = abs(-9223372036854775807 - k)",
+		"select min(k, 2), max(k, 2, null), min(s, 'a'), max(length(s), k) from ts",
+		"select k from ts where length(s) > 2 and cast(s as real) = 56.789 order by k",
+		"select sum(length(s)), max(upper(s)), count(cast(s as int)), min(max(k, 2)) from ts",
+		"select length(s) as n, count(*) from ts group by length(s) having max(k, 1) > 0 order by n",
+		"select length(s) as n, count(*) from ts group by length(s) having abs(length(s)) > 0 order by n",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and substr(y.s, 1, 1) = '5'",
+		"update ts set s = replace(s, '%', 'pct') || cast(k as text) where typeof(s) = 'text' returning s, k",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = upper(excluded.s) || substr(ts.s, 1, 2) returning s",
+		"create table d (k int primary key, a text default (upper(substr('abc', 2)) || cast(1.5 as text)), b int default (cast('12x' as integer)), c real default (round(2.345, 2)), e blob default (cast('a' as blob))) strict, without rowid",
+		"create table d (k int primary key, v int default (abs(-9223372036854775807 - 1))) strict, without rowid",
+		"create table d (k int primary key, v text default (quote('a'))) strict, without rowid",
+		"select length(1), upper(x'41'), substr('a', 1.5), abs('1'), max(1, 'a'), instr('a', x'61')",
+		"select cast(k as numeric), cast(k as varchar(10)), quote(k) from ts",
 	} {
 		add(src, i%2 == 1 && !strings.Contains(src, " join "))
 	}

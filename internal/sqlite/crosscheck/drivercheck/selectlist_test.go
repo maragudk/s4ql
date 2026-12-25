@@ -683,8 +683,9 @@ func hasExistsAt(s stmt.Statement, j int) bool {
 }
 
 // gaveFailure reports whether the run r failed at the step stage with the failure f, as the rules of
-// order find it: `string or blob too big` for a text that is too long, and otherwise s4ql's evaluation
-// error of the kind of f at its offset, at its operator, but for a subquery that found two rows.
+// order find it: SQLite's own error where it has one, as [stmttest.Failure.Own] says, and otherwise
+// s4ql's evaluation error of the kind of f at its offset, at its operator or its function, but for a
+// subquery that found two rows.
 func gaveFailure(r outcome, stage string, f stmttest.Failure) bool {
 	if r.failed != stage || f.Kind == stmttest.ErrSubqueryRows && (len(r.before) != 0 || len(r.rows) != 0) {
 		return false
@@ -692,11 +693,11 @@ func gaveFailure(r outcome, stage string, f stmttest.Failure) bool {
 	if f.Op == stmt.ExprAggregate {
 		return len(r.before) == 0 && r.err == f.String()
 	}
-	if f.Kind == expr.ErrTooLong {
-		return strings.HasSuffix(r.err, "string or blob too big")
+	if own := f.Own(); own != "" {
+		return r.err == own
 	}
 	e, ok := stmttest.EvaluationOf(r.err)
-	return ok && e.Kind == f.Kind && e.Span.Start == f.Offset && (f.Kind == stmttest.ErrSubqueryRows || e.Op.String() == f.Op.String())
+	return ok && e.Kind == f.Kind && e.Span.Start == f.Offset && (f.Kind == stmttest.ErrSubqueryRows || e.Op.String() == f.Op.String() && e.Function == f.Function)
 }
 
 // scalarOf the scalar subquery q, with the arguments args of its statement as SQLite binds them, on
@@ -765,7 +766,7 @@ func (p *pair) tableOf(name string, o runner) ([]stmttest.TableColumn, []stmttes
 	tb.Helper()
 	table, columns := p.columnsIn(o, name)
 	rows, err := o.QueryContext(tb.Context(), `select m.name, x.cid, x."desc" from sqlite_schema m, pragma_index_xinfo(m.name) x
-		where m.type = 'index' and m.sql is not null and m.tbl_name = ? and x.key order by m.rowid, x.seqno`, table)
+		where m.type = 'index' and m.tbl_name = ?1 and x.key and m.name in (select name from pragma_index_list(?1) where origin <> 'pk') order by m.rowid, x.seqno`, table)
 	is.NotError(tb, err)
 	defer func() { is.NotError(tb, rows.Close()) }()
 	var indexes []stmttest.TableIndex
@@ -1417,8 +1418,8 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 		// SQLite's error, which SQLite must give too: the statement runs there, so that the count of
 		// changes after it is SQLite's on both sides.
 		kind = "listed: a write failed by the rules"
-	case f != nil && f.Kind == expr.ErrTooLong && gaveFailure(r, before, *f):
-		// SQLite's `string or blob too big`, which SQLite must give too.
+	case f != nil && f.Own() != "" && gaveFailure(r, before, *f):
+		// An error of SQLite's own, which SQLite must give too.
 		kind = "listed: a write failed by the rules"
 	case f != nil && setsKey && f.Changed > 0 && r.failed == before && strings.HasPrefix(r.err, "19/1555: "):
 		// Loose, as the walk does not look up a new key: it runs in SQLite, which must fail with a

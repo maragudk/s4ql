@@ -52,6 +52,36 @@ func (t *mtable) sorted() [][]*s4qlpb.Value {
 	return rows
 }
 
+// has reports whether the table has a column of the name.
+func (t *mtable) has(name string) bool {
+	return slices.ContainsFunc(t.create.GetColumns(), func(c *s4qlpb.Column) bool { return foldName(c.GetName()) == foldName(name) })
+}
+
+// filled reports whether the column c says what a row that is older than it holds there: a literal
+// other than NULL, or NULL, for no default and for DEFAULT NULL, if it takes NULL.
+func filled(c *s4qlpb.Column) bool {
+	switch {
+	case !c.HasDefault() || c.GetDefault().GetLiteral().HasNull():
+		return c.GetNullable()
+	default:
+		return c.GetDefault().HasLiteral()
+	}
+}
+
+// addColumn c to the table, after its last column, with the value of its default, or NULL, at the
+// end of every row. A row and a create table are shared with other states, so it changes neither.
+func (t *mtable) addColumn(c *s4qlpb.Column) {
+	t.create = proto.CloneOf(t.create)
+	t.create.SetColumns(append(t.create.GetColumns(), proto.CloneOf(c)))
+	for key, row := range t.rows {
+		v := s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+		if c.HasDefault() {
+			v = c.GetDefault().GetLiteral()
+		}
+		t.rows[key] = append(slices.Clone(row), v)
+	}
+}
+
 // mkeyColumn is a column of the key of an index or of a primary key in the model.
 type mkeyColumn struct {
 	position   uint32
@@ -261,11 +291,13 @@ type mcommit struct {
 
 // apply the changes of a commit object to the state, strictly: what a net effect never holds is an
 // error. A net effect names a table in at most one drop and at most one create, the drop first; it
-// lists a primary key of a table at most once; it deletes only rows that are there; and it changes
-// no table that it drops and does not create again. It drops indexes before it changes a table,
+// lists a primary key of a table at most once; it deletes only rows that are there, before it upserts
+// any of their table; it leaves no two rows of a table with the same unique values; and it changes no
+// table that it drops and does not create again. It drops indexes before it changes a table,
 // and only indexes that are there; it creates indexes after everything else, on tables and columns
 // that are there, under names that no table and no index has; and it creates no table under the
-// name of an index.
+// name of an index. It adds a column only to a table that it did not create, before the rows of the
+// table, under a name that the table has not, and one that its rows have a value for.
 func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 	parent, lines, err := changes(name, data)
 	if err != nil {
@@ -274,8 +306,8 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 	c := &mcommit{name: name, parent: parent, lines: lines}
 
 	type seen struct {
-		dropped, created bool
-		keys             map[string]bool
+		dropped, created, upserted bool
+		keys                       map[string]bool
 	}
 	tables := map[string]*seen{}
 	of := func(name string) *seen {
@@ -365,6 +397,24 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 			}
 			s.tables[foldName(ct.GetTable())] = &mtable{create: ct, rows: map[string][]*s4qlpb.Value{}}
 
+		case change.HasAddColumn():
+			ac := change.GetAddColumn()
+			seen := of(ac.GetTable())
+			if seen.created || seen.dropped || len(seen.keys) > 0 {
+				return nil, fmt.Errorf("it adds a column to the table %q after it dropped, created, or changed it", ac.GetTable())
+			}
+			t := s.tables[foldName(ac.GetTable())]
+			if t == nil {
+				return nil, fmt.Errorf("it adds a column to the table %q, which is not there", ac.GetTable())
+			}
+			if t.has(ac.GetColumn().GetName()) {
+				return nil, fmt.Errorf("it adds the column %q to the table %q, which has it", ac.GetColumn().GetName(), ac.GetTable())
+			}
+			if len(t.rows) > 0 && !filled(ac.GetColumn()) {
+				return nil, fmt.Errorf("it adds the column %q to the table %q, whose rows have no value for it", ac.GetColumn().GetName(), ac.GetTable())
+			}
+			t.addColumn(ac.GetColumn())
+
 		case change.HasUpsertRows():
 			ur := change.GetUpsertRows()
 			t := s.tables[foldName(ur.GetTable())]
@@ -375,6 +425,7 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 				return nil, fmt.Errorf("it upserts the columns %v of the table %q", ur.GetColumns(), ur.GetTable())
 			}
 			seen := of(ur.GetTable())
+			seen.upserted = true
 			for _, row := range ur.GetRows() {
 				for i, v := range row.GetValues() {
 					if err := fits(t.create.GetColumns()[i], v); err != nil {
@@ -399,6 +450,9 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 			if seen.created {
 				return nil, fmt.Errorf("it deletes rows of the table %q, which it created", dr.GetTable())
 			}
+			if seen.upserted {
+				return nil, fmt.Errorf("it deletes rows of the table %q after it upserted some", dr.GetTable())
+			}
 			for _, pk := range dr.GetPrimaryKeys() {
 				key := text(pk.GetValues())
 				if seen.keys[key] {
@@ -412,7 +466,66 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 			}
 		}
 	}
+	for _, t := range s.tables {
+		for _, set := range t.uniques() {
+			if key := t.duplicate(set, nil); key != "" {
+				return nil, fmt.Errorf("it leaves rows of the table %q with the same values in the columns %v, one of them at %v", t.create.GetTable(), set, key)
+			}
+		}
+	}
 	return c, nil
+}
+
+// uniques are the sets of columns, beside the primary key, whose values no two rows of the table share.
+func (t *mtable) uniques() [][]uint32 {
+	var sets [][]uint32
+	for _, u := range t.create.GetUnique() {
+		sets = append(sets, u.GetColumns())
+	}
+	for _, ci := range t.indexes {
+		if !ci.GetUnique() {
+			continue
+		}
+		var set []uint32
+		for _, c := range ci.GetColumns() {
+			set = append(set, c.GetColumn())
+		}
+		sets = append(sets, set)
+	}
+	return sets
+}
+
+// duplicate gives the primary key of a row of the table that has the values of another row in the
+// columns of set, or those of row if it is not nil, unless it has the primary key of row. It gives ""
+// if there is none. A NULL is the same as no value.
+func (t *mtable) duplicate(set []uint32, row []*s4qlpb.Value) string {
+	of := func(row []*s4qlpb.Value) string {
+		values := make([]*s4qlpb.Value, len(set))
+		for i, position := range set {
+			if values[i] = row[position]; isNull(values[i]) {
+				return ""
+			}
+		}
+		return text(values)
+	}
+	if row != nil {
+		want := of(row)
+		for key, other := range t.rows {
+			if want != "" && of(other) == want && key != text(t.key(row)) {
+				return key
+			}
+		}
+		return ""
+	}
+	seen := map[string]bool{}
+	for key, other := range t.rows {
+		values := of(other)
+		if values != "" && seen[values] {
+			return key
+		}
+		seen[values] = true
+	}
+	return ""
 }
 
 // fits reports why the value v does not fit the column c, or nil if it does: a value of the kind of
@@ -458,6 +571,8 @@ type mchanged struct {
 	dropped string
 	// created is whether the transaction created the table that is there now.
 	created bool
+	// added are the columns that the transaction added to a table that was there when it began.
+	added []*s4qlpb.Column
 	// touched are the keys of the rows that the transaction upserted or deleted in a table that was
 	// there when it began.
 	touched map[string][]*s4qlpb.Value
@@ -473,7 +588,7 @@ func (m *mtx) clone() *mtx {
 	c := &mtx{before: m.before, now: m.now.clone(), order: slices.Clone(m.order), changed: make(map[string]*mchanged, len(m.changed)),
 		droppedIndexes: slices.Clone(m.droppedIndexes), createdIndexes: slices.Clone(m.createdIndexes)}
 	for folded, ch := range m.changed {
-		c.changed[folded] = &mchanged{dropped: ch.dropped, created: ch.created, touched: maps.Clone(ch.touched)}
+		c.changed[folded] = &mchanged{dropped: ch.dropped, created: ch.created, added: slices.Clone(ch.added), touched: maps.Clone(ch.touched)}
 	}
 	return c
 }
@@ -558,12 +673,41 @@ func (m *mtx) drop(name string) bool {
 		c.dropped = t.create.GetTable()
 	}
 	clear(c.touched)
+	c.added = nil
 	// The indexes of the table go with it.
 	for _, ci := range t.indexes {
 		m.createdIndexes = slices.DeleteFunc(m.createdIndexes, func(folded string) bool { return folded == foldName(ci.GetIndex()) })
 	}
 	delete(m.now.tables, foldName(name))
 	return true
+}
+
+// addColumn c to the table, and return nil, or the error of a table that is not there, of a column
+// that it has, or of one that its rows, or the rows that the transaction deleted, have no value for.
+func (m *mtx) addColumn(name string, c *s4qlpb.Column) error {
+	t := m.now.tables[foldName(name)]
+	switch {
+	case t == nil:
+		return core.ErrNoTable
+	case t.has(c.GetName()):
+		return core.ErrColumnExists
+	case !filled(c) && len(t.rows) > 0:
+		return core.ErrTableHasRows
+	}
+	was := m.before.tables[foldName(name)]
+	if ch := m.changed[foldName(name)]; !filled(c) && (ch == nil || !ch.created) && was != nil && len(was.rows) > 0 {
+		return core.ErrTableEmptied
+	}
+	if d := c.GetDefault().GetLiteral(); d.HasReal() && d.GetReal() == 0 {
+		// A column stores -0.0 as 0.0.
+		c = proto.CloneOf(c)
+		c.SetDefault(literal(row(0.0)[0]))
+	}
+	t.addColumn(c)
+	if ch := m.change(name); !ch.created {
+		ch.added = append(ch.added, c)
+	}
+	return nil
 }
 
 // upsert the row, as a column holds it, and report whether the table is there.
@@ -620,20 +764,23 @@ func (m *mtx) effect() []string {
 			}
 			continue
 		}
+		for _, added := range c.added {
+			lines = append(lines, "add "+t.create.GetTable()+" "+describeColumn(added))
+		}
 		keys := make([][]*s4qlpb.Value, 0, len(c.touched))
 		for _, key := range c.touched {
 			keys = append(keys, key)
 		}
 		slices.SortFunc(keys, compareKeys)
-		for _, key := range keys {
-			if row := t.rows[text(key)]; row != nil {
-				lines = append(lines, fmt.Sprint("upsert ", t.create.GetTable(), " ", columns, " ", text(row)))
-			}
-		}
 		was := m.before.tables[folded]
 		for _, key := range keys {
 			if t.rows[text(key)] == nil && was != nil && was.rows[text(key)] != nil {
 				lines = append(lines, fmt.Sprint("delete ", t.create.GetTable(), " ", text(key)))
+			}
+		}
+		for _, key := range keys {
+			if row := t.rows[text(key)]; row != nil {
+				lines = append(lines, fmt.Sprint("upsert ", t.create.GetTable(), " ", columns, " ", text(row)))
 			}
 		}
 	}
@@ -921,14 +1068,23 @@ func cacheDump(path string) (position format.Name, state map[string][]string, er
 		// it read earlier, so SQLite lists the indexes of a table from the newest to the oldest. This
 		// is another way to their order than the rowids that the core reads.
 		var indexNames []string
-		if err := query("select name from pragma_index_list("+literal(name)+") where origin = 'c'", func(s *sqlite.Stmt) {
+		unique, origins := map[string]bool{}, map[string]string{}
+		if err := query("select name, \"unique\", origin from pragma_index_list("+literal(name)+")", func(s *sqlite.Stmt) {
 			indexNames = append(indexNames, s.ColumnText(0))
+			unique[s.ColumnText(0)] = s.ColumnInt64(1) != 0
+			origins[s.ColumnText(0)] = s.ColumnText(2)
 		}); err != nil {
 			return format.Name{}, nil, err
 		}
 		slices.Reverse(indexNames)
 		var indexes []*s4qlpb.CreateIndex
 		for _, index := range indexNames {
+			if origins[index] == "pk" {
+				if len(ct.Unique) > 0 {
+					ct.UniqueBeforePrimaryKey = new(uint32(len(ct.Unique)))
+				}
+				continue
+			}
 			ci := s4qlpb.CreateIndex_builder{Index: new(index), Table: new(name)}
 			if err := query(`select cid, "desc" from pragma_index_xinfo(`+literal(index)+`) where key order by seqno`, func(s *sqlite.Stmt) {
 				column := s4qlpb.IndexColumn_builder{Column: new(uint32(s.ColumnInt64(0)))}
@@ -938,6 +1094,17 @@ func cacheDump(path string) (position format.Name, state map[string][]string, er
 				ci.Columns = append(ci.Columns, column.Build())
 			}); err != nil {
 				return format.Name{}, nil, err
+			}
+			if origins[index] == "u" {
+				var u s4qlpb.UniqueConstraint_builder
+				for _, c := range ci.Columns {
+					u.Columns = append(u.Columns, c.GetColumn())
+				}
+				ct.Unique = append(ct.Unique, u.Build())
+				continue
+			}
+			if unique[index] {
+				ci.Unique = new(true)
 			}
 			indexes = append(indexes, ci.Build())
 		}

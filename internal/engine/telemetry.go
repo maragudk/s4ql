@@ -48,7 +48,7 @@ const eventStatement = "statement"
 // and underscores inside words.
 const (
 	// attrKind is the kind of the statement: create_table, drop_table, create_index, drop_index,
-	// insert, update, delete, or select.
+	// add_column, insert, update, delete, or select.
 	attrKind = "statement.kind"
 	// attrTable is the name of the table that the statement names, as its value. A drop index and a
 	// select without FROM name none, and have the empty name.
@@ -62,6 +62,9 @@ const (
 	// attrIndex is the name of the index of an access by an index, as the index was created, and the
 	// name of the index that a create index or a drop index names, as its value.
 	attrIndex = "statement.index"
+	// attrIndexUnique is whether the index of a create index is unique. One that failed for the rows of its table
+	// has the extended code of a broken constraint, [attrExtendedCode] 2067.
+	attrIndexUnique = "statement.index.unique"
 	// attrDirection is the direction that the engine drew for a query, forward or backward, as
 	// [Engine.reading] draws it, so that a run whose rows depend on it can be told from its event: the
 	// direction of the scan of a query without ORDER BY, of the rows that tie of a query whose rows are
@@ -104,6 +107,14 @@ const (
 	// the conditions, of which [attrRows] are left. Only a select with DISTINCT over a table has it.
 	// Its [attrOrder] says how equal rows came together: delivered by a key, or sorted in a spool.
 	attrDistinctRows = "statement.distinct.rows"
+	// attrWindows is the number of window functions of a select, also those of its bodies. Only a select
+	// with one has it.
+	attrWindows = "statement.windows"
+	// attrWindowRows is the number of rows that the window functions of a select see, all of which the
+	// statement reads before it gives the first: those that passed the conditions, or the groups, before
+	// the LIMIT, of which [attrRows] are left. It counts those that each body of the select and each arm of a
+	// compound sees too. Only a select with a window function has it.
+	attrWindowRows = "statement.windows.rows"
 	// attrBodies is how each common table expression and each subquery in FROM of a select ran, merged
 	// into the select around it or streamed, the innermost first, joined by commas. Only a select with
 	// one has it. [attrTable], [attrAccess], [attrIndex], and the attributes of a join are then those of
@@ -115,8 +126,23 @@ const (
 	attrBodiesRows = "statement.bodies.rows"
 	// attrBodiesDirection is the direction that the engine drew for each streamed body, as
 	// [attrDirection], the innermost first, joined by commas, and empty for one whose order no draw
-	// decides. A statement without a draw for one has none.
+	// decides. A statement without a draw for one has none, and so has one with [attrArms].
 	attrBodiesDirection = "statement.bodies.direction"
+	// attrArms is the number of the arms of a compound select, UNION or UNION ALL, whether it is the
+	// statement or a body of it, where an arm that reads another compound counts as the arms of that.
+	// Only a select with one has it and the attributes beside it here, and not where a condition
+	// without a column is false. It has no [attrIndex] and no attribute of a join, [attrTable] is the
+	// table of the first arm, and [attrAccess] is the widest of the arms: full_scan if one of them reads
+	// its whole table, then index, primary_key, and none. A UNION has [attrDistinctRows] too, the number
+	// of rows that its arms gave, where it is the outermost select.
+	attrArms = "statement.arms"
+	// attrArmsTable, attrArmsAccess, and attrArmsRows have a word for each arm, in the order of the
+	// text, joined by commas: the name of its table, or of the first of a join, how it read that, in the
+	// words of [attrAccess], none for an arm that no row was asked of, and the number of rows that it
+	// gave. The first two are empty for an arm without FROM.
+	attrArmsTable  = "statement.arms.table"
+	attrArmsAccess = "statement.arms.access"
+	attrArmsRows   = "statement.arms.rows"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
 	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
 	// the row that it reads to check a NULL for a column that does not take it, and each row again that
@@ -151,7 +177,8 @@ const (
 	// of LIMIT 0, which reads nothing, and skipped for one in an OR that no row reached, which the
 	// statement did not compute. One in an OR that fails the statement has its access too, or none if it
 	// failed before it read. The subquery of IN can join tables, whose accesses a + joins,
-	// in the order of the text.
+	// in the order of the text. One in a common table expression that several arms of a compound read has a
+	// word for each place that reads it, and [attrSubqueries] counts it once.
 	attrSubqueriesAccess = "statement.subqueries.access"
 	// attrSubqueriesIndex is the name of the index that each subquery of the statement read by,
 	// in the order of the text, joined by commas, empty for one that read by no index. A statement
@@ -191,6 +218,10 @@ const (
 	// [attrInsertRows] rows that met a row of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
 	// insert with ON CONFLICT has it.
 	attrInsertUpdated = "statement.insert.updated"
+	// attrInsertConflict is the conflict target of an insert with ON CONFLICT: the names of its columns, as their
+	// values, joined by commas, or empty for a DO NOTHING without one, which takes any key or constraint. It tells an
+	// upsert that takes a conflict on a unique column from one on the key.
+	attrInsertConflict = "statement.insert.conflict"
 	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking,
 	// writing, or computing the RETURNING of when it failed, which no error of a constraint names. An insert that failed before its
 	// first row, as for a name, for the type of a value, or for what it computes or measures before
@@ -287,6 +318,11 @@ type report struct {
 	// its rows.
 	distinct *distinct
 	drawn    bool
+	// windows counts the rows that the window functions of the select that gives the rows see, or is nil.
+	// functions is the number of those of the statement, in its bodies too, and seen the rows of its bodies.
+	windows   *windowCounts
+	functions int
+	seen      int64
 	// bodies says how each body of a select ran, as [attrBodies] says, and source is the scan of the
 	// select that gives the rows, once the access is chosen, which leads to those of the bodies.
 	bodies []string
@@ -316,6 +352,10 @@ type report struct {
 	given   int
 	upserts bool
 	insert  insertCounts
+	// target holds the columns of the conflict target of an insert, as [attrInsertConflict] gives them, and
+	// unique is whether a create index makes a unique one.
+	target string
+	unique bool
 	// index is the name of the index that a create index or a drop index names, or of the access.
 	index string
 	// access is how the statement reads the rows of its table, once that is chosen, and reader is the
@@ -361,10 +401,16 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table, r.clause = "drop_table", s.Table.Value, s.IfExists
 	case *stmt.CreateIndex:
 		r.kind, r.table, r.index, r.clause = "create_index", s.Table.Value, s.Index.Value, s.IfNotExists
+		r.unique = s.Unique
 	case *stmt.DropIndex:
 		r.kind, r.index, r.clause = "drop_index", s.Index.Value, s.IfExists
+	case *stmt.AddColumn:
+		r.kind, r.table = "add_column", s.Table.Value
 	case *stmt.Insert:
 		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
+		for i, name := range s.Conflict.Target {
+			r.target += []string{"", ","}[min(i, 1)] + name.Value
+		}
 	case *stmt.Update:
 		r.kind, r.table, r.subqueries = "update", s.Table.Value, len(s.Subqueries)
 		r.count(s.Where, nil, s.Subqueries)
@@ -373,17 +419,30 @@ func (r *report) of(s stmt.Statement) {
 		r.count(s.Where, nil, s.Subqueries)
 	case *stmt.Select:
 		r.kind, r.grouped = "select", len(s.GroupBy) > 0
-		for {
-			r.subqueries += len(s.Subqueries)
-			r.count(s.On(), nil, nil)
-			r.count(s.Where, s.Having, s.Subqueries)
-			if s.Body == nil {
-				break
-			}
-			s = s.Body.Select
-		}
-		r.table = s.Table.Value
+		r.table = r.ofSelect(s, map[*stmt.Body]bool{})
 	}
+}
+
+// ofSelect counts the clauses of the select s, and those of its bodies, but for those in counted, which another
+// arm reads too, and to which it adds them. It gives the name of the first table.
+func (r *report) ofSelect(s *stmt.Select, counted map[*stmt.Body]bool) string {
+	r.subqueries += len(s.Subqueries)
+	r.count(s.On(), nil, nil)
+	r.count(s.Where, s.Having, s.Subqueries)
+	for _, c := range s.Results {
+		if isWindow(c) {
+			r.functions++
+		}
+	}
+	if s.Body == nil || counted[s.Body] {
+		return s.Table.Value
+	}
+	counted[s.Body] = true
+	table := r.ofSelect(s.Body.Select, counted)
+	for _, a := range s.Body.Arms {
+		r.ofSelect(a.Select, counted)
+	}
+	return table
 }
 
 // count adds the ORs and the LIKEs of the conditions, those inside another OR too, of the expressions of a
@@ -428,6 +487,9 @@ func (r *report) reads(rd reader, built any) {
 	}
 	r.source = s
 	r.join, r.distinct, r.drawn = s.join, s.distinct, s.distinct.drawn(s.access)
+	if r.windows = s.windows; r.windows != nil {
+		r.drawn = r.windows.drawn
+	}
 	r.access, r.index, r.order = s.access.describe()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
@@ -438,13 +500,16 @@ func (r *report) reads(rd reader, built any) {
 // readsBodies records, at the end of a select that streams a body, what the bodies read: how the innermost
 // reads its table, and what the subqueries of each read. It gives the attributes of the bodies.
 func (r *report) readsBodies() []slog.Attr {
-	if r.bodies == nil {
-		return nil
+	var attrs []slog.Attr
+	if r.bodies != nil {
+		attrs = append(attrs, slog.String(attrBodies, strings.Join(r.bodies, ",")))
 	}
-	attrs := []slog.Attr{slog.String(attrBodies, strings.Join(r.bodies, ","))}
 	s := r.source
 	if s == nil || !s.streams {
 		return attrs
+	}
+	if read := (&armsRead{}); read.of(s) {
+		return append(attrs, r.readsArms(read)...)
 	}
 	var rows int64
 	var directions []string
@@ -454,7 +519,7 @@ func (r *report) readsBodies() []slog.Attr {
 		rows += body.given
 		s = body.scanned()
 		direction := ""
-		if s != nil && body.how.drawn && (body.grouped || s.access.order != delivered || s.distinct.drawn(s.access)) && (s.distinct == nil || s.distinct.drawn(s.access)) {
+		if s != nil && body.how.drawn && (s.windows == nil || s.windows.drawn) && (body.grouped || s.access.order != delivered || s.distinct.drawn(s.access)) && (s.distinct == nil || s.distinct.drawn(s.access)) {
 			drawn, direction = true, "forward"
 			if body.how.backward {
 				direction = "backward"
@@ -462,6 +527,9 @@ func (r *report) readsBodies() []slog.Attr {
 		}
 		directions = append(directions, direction)
 		if s != nil {
+			if s.windows != nil {
+				r.seen += s.windows.rows
+			}
 			r.read = slices.Concat(s.subqueries, r.read)
 		}
 		r.access, r.index = "none", ""
@@ -488,6 +556,85 @@ func (r *report) readsBodies() []slog.Attr {
 		attrs = append(attrs, slog.String(attrBodiesDirection, strings.Join(directions, ",")))
 	}
 	return attrs
+}
+
+// armsRead is what the arms of a compound read, with an entry for each arm in the order of the text.
+type armsRead struct {
+	tables, accesses, rows []string
+	subqueries             []subqueryRead
+	// windowed is the number of rows that the window functions of the arms and of the bodies around them see.
+	windowed int64
+}
+
+// see adds the rows that the window functions of the scan s, or nil, see.
+func (a *armsRead) see(s *scan) {
+	if s != nil && s.windows != nil {
+		a.windowed += s.windows.rows
+	}
+}
+
+// of adds what the arms under the scan s, or nil, read, if there are any, and reports whether there are. The
+// subqueries and the window functions of s itself are not among those that it adds.
+func (a *armsRead) of(s *scan) bool {
+	var around []subqueryRead
+	for s != nil && s.streams {
+		if s.body.arms == nil {
+			s = s.body.scanned()
+			if a.see(s); s != nil {
+				around = slices.Concat(s.subqueries, around)
+			}
+			continue
+		}
+		for _, arm := range s.body.arms {
+			in := arm.scanned()
+			a.see(in)
+			if a.of(in) {
+				a.subqueries = append(a.subqueries, in.subqueries...)
+				continue
+			}
+			if arm.src == nil || len(arm.tables) > 1 {
+				// It did not start, or a condition without a column is false in one that reads a compound.
+				for _, table := range arm.tables {
+					a.tables, a.accesses, a.rows = append(a.tables, table), append(a.accesses, "none"), append(a.rows, "0")
+				}
+				continue
+			}
+			// An arm without FROM reads nothing, and has no access.
+			access := ""
+			var within []subqueryRead
+			for in != nil && in.streams {
+				within = slices.Concat(in.subqueries, within)
+				if access = "none"; in.body.src != nil && in.body.scanned() == nil {
+					access = ""
+				}
+				in = in.body.scanned()
+			}
+			if in != nil {
+				access, _, _ = in.access.describe()
+			}
+			a.tables, a.accesses, a.rows = append(a.tables, arm.tables...), append(a.accesses, access), append(a.rows, fmt.Sprint(arm.given))
+			if in != nil {
+				within = slices.Concat(in.subqueries, within)
+			}
+			a.subqueries = append(a.subqueries, within...)
+		}
+		a.subqueries = append(a.subqueries, around...)
+		return true
+	}
+	return false
+}
+
+// readsArms records what the arms of a compound read, and gives the attributes of it.
+func (r *report) readsArms(read *armsRead) []slog.Attr {
+	r.read, r.access, r.index, r.join = slices.Concat(read.subqueries, r.read), "none", "", nil
+	r.seen += read.windowed
+	for _, access := range []string{"primary_key", "index", "full_scan"} {
+		if slices.Contains(read.accesses, access) {
+			r.access = access
+		}
+	}
+	return []slog.Attr{slog.Int(attrArms, len(read.rows)), slog.String(attrArmsTable, strings.Join(read.tables, ",")),
+		slog.String(attrArmsAccess, strings.Join(read.accesses, ",")), slog.String(attrArmsRows, strings.Join(read.rows, ","))}
 }
 
 // describe the access as the event of a statement names it: its kind as [attrAccess] says, the name
@@ -726,7 +873,10 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.index != "" {
 		attrs = append(attrs, slog.String(attrIndex, r.index))
 	}
-	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil || r.drawn) {
+	if r.kind == "create_index" {
+		attrs = append(attrs, slog.Bool(attrIndexUnique, r.unique))
+	}
+	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil && r.windows == nil || r.drawn) {
 		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {
@@ -734,6 +884,13 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.distinct != nil {
 		attrs = append(attrs, slog.Int64(attrDistinctRows, r.distinct.rows))
+	}
+	if r.functions > 0 && r.source != nil {
+		seen := r.seen
+		if r.windows != nil {
+			seen += r.windows.rows
+		}
+		attrs = append(attrs, slog.Int(attrWindows, r.functions), slog.Int64(attrWindowRows, seen))
 	}
 	if r.access != "" {
 		attrs = append(attrs, slog.Int64(attrRowsRead, r.reader.rowsRead()-r.before))
@@ -759,7 +916,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 			// As [attrRows], which counts no row of an insert that failed.
 			updated = 0
 		}
-		attrs = append(attrs, slog.Int64(attrInsertUpdated, updated))
+		attrs = append(attrs, slog.Int64(attrInsertUpdated, updated), slog.String(attrInsertConflict, r.target))
 	}
 	if r.insert.failed > 0 {
 		attrs = append(attrs, slog.Int(attrInsertFailedRow, r.insert.failed))

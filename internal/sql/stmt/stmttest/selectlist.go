@@ -149,6 +149,12 @@ func listRefusals(results []stmt.ResultColumn, columns []TableColumn, args []any
 		}
 		switch e.Kind {
 		case 0, stmt.ExprExists, stmt.ExprSubquery:
+		case stmt.ExprWindow:
+			for _, o := range e.Operands {
+				if o.Kind != stmt.ExprColumn {
+					refusals = append(refusals, listRefusals([]stmt.ResultColumn{{Value: stmt.Term{Expression: o}}}, columns, args)...)
+				}
+			}
 		case stmt.ExprAggregate:
 			_, _, refused := aggregateClass(e, columns, args)
 			refusals = append(refusals, refused...)
@@ -247,7 +253,7 @@ func inRefusals(e stmt.Expression, columns []TableColumn, args []any) []string {
 func operandSort(e stmt.Expression, columns []TableColumn, args []any) (string, []string) {
 	names := map[string]string{"integer": "an integer", "real": "a real", "text": "text", "blob": "a blob", "null": "arithmetic of NULL",
 		"integer or real": "integers and reals", severalKinds: "values of several types"}
-	if hasChoice(e) {
+	if typedBySets(e) {
 		class, refusals := choiceClass(e, "", columns, args)
 		if class == "null" && !arithmeticOf(e, class) {
 			return "NULL", refusals
@@ -363,7 +369,7 @@ var SelectListRefused = []string{
 	"select 1 limit 1",                                               // LIMIT without FROM
 	"select (%[2]v) from %[1]v",                                      // parentheses
 	"select (%[2]v = 1) from %[1]v",                                  // parentheses
-	"select upper(%[2]v) from %[1]v",                                 // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time
+	"select quote(%[2]v) from %[1]v",                                 // function that s4ql does not have
 	"select distinct %[2]v from %[1]v",                               // runs
 	"select not exists (select * from %[1]v)",                        // NOT operator
 	"select %[2]v = 1 and %[2]v = 2 from %[1]v",                      // AND as a value

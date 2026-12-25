@@ -414,6 +414,13 @@ func TestJoinResolvedNames(t *testing.T) {
 			is.Equal(t, "not supported", got.err, got.message)
 		})
 	}
+	// The refusal is at the second name, also after the alias of an expression or of a constant.
+	for _, q := range []string{
+		"select lower(a.v) as x from a join b on b.k=a.k order by x, a.v, v",
+		"select 1 as x, k + 1 as y from a order by x, a.k, y, k",
+	} {
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: column named twice in ORDER BY; leave out the later one (at offset %v)", len(q)-1), d.i.query(q).message, q)
+	}
 	got := d.i.query("select a.k from a join b on b.k=a.k where a.v=(select k from b)")
 	is.Equal(t, "not supported", got.err)
 	is.True(t, strings.Contains(got.message, "a.v"), got.message)
@@ -1440,13 +1447,14 @@ func (p *pair) modelled(c stmttest.Call, s *stmt.Select) bool {
 
 // unmodelled judges what a comparison of the rows with SQLite's as a multiset leaves open, for the answer a
 // to the select of c that no model holds: the order of the rows, where ORDER BY is total, and that the
-// text has an operator or a sum that can fail as a fails.
+// text has an operator, a sum, or an abs that can fail as a fails.
 func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
 	p.t.Helper()
 	fails := true
 	switch {
 	case a.err == "1/1: integer overflow":
-		fails = strings.Contains(strings.ToLower(c.Src), "sum")
+		src := strings.ToLower(c.Src)
+		fails = strings.Contains(src, "sum") || strings.Contains(src, "abs")
 	case a.eval != nil && a.eval.Kind == expr.ErrDivisionByZero:
 		fails = strings.Contains(c.Src, "/")
 	case a.eval != nil && a.eval.Kind == expr.ErrOverflow:
@@ -1559,6 +1567,8 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 		prefix, what = "correlated: ", "select"
 	} else if form := stmttest.FormOf(s); form != "" {
 		prefix, what = form, "select"
+	} else if p.uniques {
+		prefix, what = "unique: ", "select"
 	} else if p.keys {
 		prefix, what = "keys: ", "select"
 	}

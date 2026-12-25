@@ -1391,6 +1391,8 @@ func subqueryFound(t testing.TB, o *oracle, src string, q stmt.Select, args []an
 	for _, c := range q.Where {
 		names = append(names, conditionColumns(c)...)
 	}
+	// The positions of ORDER BY are names from here on.
+	q = *stmttest.Named(&q, columns)
 	for _, c := range q.OrderBy {
 		names = append(names, c.Name)
 	}

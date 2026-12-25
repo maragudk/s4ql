@@ -293,6 +293,13 @@ func noSuchIndex(value string) error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "no such index: " + value, Offset: -1}
 }
 
+// constraintIndexDropped is `index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped`,
+// for a drop index of the index that SQLite makes for a constraint of a table.
+func constraintIndexDropped() error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError,
+		Message: "index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped", Offset: -1}
+}
+
 // noSuchColumn is `table %s has no column named %s`, with the values of the names that the statement
 // writes.
 func noSuchColumn(table, column string) error {
@@ -335,18 +342,6 @@ func valuesForColumns(values, columns int) error {
 func notNullFailed(table, column string) error {
 	return &sqlerr.Error{Code: sqlerr.CodeConstraint, ExtendedCode: sqlerr.CodeConstraintNotNull,
 		Message: "NOT NULL constraint failed: " + table + "." + column, Offset: -1}
-}
-
-// uniqueFailed is `UNIQUE constraint failed: %s.%s, %s.%s`, for the primary key of the table t, which
-// is the columns at the positions key, in the order of the key and with the names as the table stores
-// them.
-func uniqueFailed(t *s4qlpb.CreateTable, key []int) error {
-	names := make([]string, len(key))
-	for i, position := range key {
-		names[i] = t.GetTable() + "." + t.GetColumns()[position].GetName()
-	}
-	return &sqlerr.Error{Code: sqlerr.CodeConstraint, ExtendedCode: sqlerr.CodeConstraintPrimaryKey,
-		Message: "UNIQUE constraint failed: " + strings.Join(names, ", "), Offset: -1}
 }
 
 // tooBig is `string or blob too big`, which SQLite gives for a text or a blob, and a row, that is
@@ -423,6 +418,36 @@ func indexTooBig(name, table, sql string, limit int) bool {
 	return rest+quoted(name)+quoted(table)+quoted(sql) >= limit
 }
 
+// columnTooBig is the error of an ALTER TABLE ADD COLUMN whose text of the column, sql, is too long
+// for SQLite under the length limit, or nil. SQLite writes the column into its schema with an UPDATE of
+// sqlite_schema whose text it formats under the limit, with the name of the table and sql, each in
+// single quotes and with every single quote doubled, and it gives `string or blob too big` when it
+// prepares the statement if that text is limit bytes or longer.
+//
+// The text also has, twice, the offset in the statement of the table at which the column goes, which
+// is of two digits or more, and only SQLite knows that statement as it was written. So a text that is
+// too long for some offset below the limit, and not for one of two digits, is not supported. Nor is one
+// that is longer than the limit by itself, for which SQLite can run out of memory first.
+func columnTooBig(table, column, sql string, limit int) error {
+	quoted := func(s string) int { return len(s) + strings.Count(s, "'") + 2 }
+	const rest = len(`UPDATE "main".sqlite_master SET sql = printf('%.s, ',sql) ||  || substr(sql,1+length(printf('%.s',sql))) WHERE type = 'table' AND name = `)
+	size := rest + quoted(table) + quoted(sql)
+	switch digits := len(fmt.Sprint(limit)); {
+	case size+2*digits < limit:
+		return nil
+	case len(sql) > limit || size+2*2 < limit:
+		return columnTooLong(table, column)
+	}
+	return tooBig()
+}
+
+// columnTooLong is s4ql's "not supported" for a column for which the statement that SQLite writes to
+// add it, or that of the table in the cache, is longer than the length limit, or so near it that s4ql
+// cannot tell whether SQLite takes it.
+func columnTooLong(table, column string) error {
+	return fmt.Errorf("%w: the column %v of the table %v, for which the cache or SQLite writes a statement that may be longer than the length limit", stmt.ErrNotSupported, column, table)
+}
+
 // tooLongForCache is s4ql's "not supported" for a table or an index, what, of the name, that SQLite
 // takes under the length limit and whose statement in the cache is longer than the limit, which the
 // storage refuses. The cache writes every name in double quotes, NOT NULL after every column outside
@@ -432,6 +457,21 @@ func indexTooBig(name, table, sql string, limit int) bool {
 // the index.
 func tooLongForCache(what, name string) error {
 	return fmt.Errorf("%w: the %v %v, whose statement in the cache is longer than the length limit", stmt.ErrNotSupported, what, name)
+}
+
+// columnOfCast is s4ql's "not supported" for a column whose default is a CAST of a literal, on a table
+// with rows. SQLite computes the CAST for them, and the storage takes a literal there.
+func columnOfCast(table, column string) error {
+	return fmt.Errorf("%w: the column %v, whose default is a CAST, on the table %v, which has rows; write the value that the default gives as a literal",
+		stmt.ErrNotSupported, column, table)
+}
+
+// columnOfEmptied is s4ql's "not supported" for a column that only a table without rows takes, on a
+// table whose rows the transaction deleted. SQLite adds it, and the storage cannot record it: see
+// [core.ErrTableEmptied].
+func columnOfEmptied(table, column string) error {
+	return fmt.Errorf("%w: the column %v, which only a table without rows takes, on the table %v, whose rows the transaction deleted; add the column in a transaction of its own after this one, or give it a constant default other than NULL",
+		stmt.ErrNotSupported, column, table)
 }
 
 // readOnlyDatabase is `attempt to write a readonly database`, which SQLite gives for a statement that
@@ -476,6 +516,12 @@ func misuseAggregate(name stmt.Name) error {
 // aggregate in WHERE).
 func misuseAliasedAggregate(name string) error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "misuse of aliased aggregate " + name, Offset: -1}
+}
+
+// misuseAliasedWindow is `misuse of aliased window function %s`, which SQLite gives when an alias of
+// a window function appears outside the ORDER BY. SQLite keeps no offset for it.
+func misuseAliasedWindow(name string) error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "misuse of aliased window function " + name, Offset: -1}
 }
 
 // checkInRecordLength checks that a text or blob value v fits inside SQLite's 1-column ephemeral

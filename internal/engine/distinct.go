@@ -57,6 +57,8 @@ type distinct struct {
 	// limited is whether a LIMIT counts the rows, scalar whether they are those of a subquery, which has one
 	// column, and set whether that is one of IN.
 	limited, scalar, set bool
+	// union is whether the rows are those of the arms of a compound, which name no column in a message.
+	union bool
 	// unkeyed is whether the rows come from a body that does not show what tells them apart.
 	unkeyed bool
 	// terms of the ORDER BY as written, also those that order nothing, for the length of a record.
@@ -413,6 +415,9 @@ func (d *distinct) place() {
 // tooMany refuses more keys than a spool can sort by.
 func (d *distinct) tooMany() error {
 	if len(d.keys) > core.MaxSpoolKeys {
+		if d.union {
+			return &stmt.NotSupportedError{What: "UNION of more than 999 columns; leave out columns that the others decide", Offset: d.offset}
+		}
 		return &stmt.NotSupportedError{What: "SELECT DISTINCT of more than 999 columns; leave out columns that the others decide", Offset: d.offset}
 	}
 	return nil
@@ -423,6 +428,13 @@ func (d *distinct) tooMany() error {
 func (d *distinct) total(l *Limit) error {
 	if l == nil {
 		return nil
+	}
+	if d.union {
+		var by []int
+		for _, k := range d.keys[:d.explicit] {
+			by = append(by, k.position)
+		}
+		return totalCompound(len(d.items), by, l)
 	}
 	of := columnPositions(d.table)
 	ordered := func(position int) bool {
@@ -610,6 +622,9 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 		return r, nil
 	}
 	a := &aggregate{src: r, group: group, firstRow: true, bugs: b.how.bugs}
+	if d.union && b.how.bugs.unionNulls {
+		r.bugs.distinctNulls, a.bugs.distinctNulls = true, true
+	}
 	// The planted bug distinctNulls compares as groupNull does.
 	a.bugs.groupNull = a.bugs.groupNull || a.bugs.distinctNulls
 	return a, nil
@@ -618,7 +633,7 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 // dropsDistinct reports whether a planted bug takes the rows of the scan s for distinct already, by a
 // key that does not make them so.
 func (b build) dropsDistinct(ctx context.Context, s *scan, d *distinct) (bool, error) {
-	if b.how.bugs.distinctSubquery && d.items == nil {
+	if b.how.bugs.distinctSubquery && d.items == nil || (b.how.bugs.unionKeeps || b.how.bugs.unionWithinArms) && d.union {
 		return true, nil
 	}
 	if key := primaryKey(s.table); b.how.bugs.keyDistinctPart && s.join == nil && len(key) > 1 && slices.ContainsFunc(d.keys, func(k distinctKey) bool { return k.position == key[0] }) {

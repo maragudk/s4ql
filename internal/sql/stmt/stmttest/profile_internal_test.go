@@ -38,6 +38,11 @@ func TestProfileOf(t *testing.T) {
 		is.Equal(t, 31, Like.Seed(0))
 		is.Equal(t, 1<<62+33-Slots, Keys.Seed(0))
 		is.Equal(t, 1<<62+39-Slots, CorrelatedSubqueries.Seed(0))
+		is.Equal(t, 1<<62+34-Slots, TextFns.Seed(0))
+		is.Equal(t, 1<<62+36-Slots, AddColumns.Seed(0))
+		is.Equal(t, 1<<62+37-Slots, Unique.Seed(0))
+		is.Equal(t, 1<<62+40-Slots, Union.Seed(0))
+		is.Equal(t, 1<<62+35-Slots, Windows.Seed(0))
 		for slot := range uint64(Slots) {
 			if !taken[slot] {
 				is.Equal(t, Mixed, ProfileOf(slot+7*Slots))
@@ -177,8 +182,8 @@ func TestNewSequence(t *testing.T) {
 			"mixed": "36da6e547746e6e9", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "1cd2f71d26f2d5ea", "order": "d4a45ffb8c202385",
-			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "7a706f84f4ba9e8c", "several": "29506e661de20679", "textfunctions": "231291839bdea779",
-			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "c1db052cddd34358", "aggregates": "7f06b6361fedfb5f", "joins": "348154aa7878f0e6", "distinct": "273bde3e144f3bfa", "time": "3e4425bc78e33c93", "inserts": "37b2a636ae9e964b", "or": "595a64fb54f06c97", "joins3": "924180cad518cefe", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "cte": "e3c91f501ea69a5a", "returningexprs": "1113996fc059ecb2", "like": "31c8f6f1680bd687", "valuesexprs": "dd43f61c6c977d2e", "insubquery": "8d4e85ea7ae16199", "keys": "2f4efdf881fb4bc2", "correlated": "0fcfee5710e77f2f",
+			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "6b4021677b71f6d5", "several": "ed3099e42c765aee", "textfunctions": "929e1581941f0270",
+			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "c1db052cddd34358", "aggregates": "a77e3c7f10f1764f", "joins": "348154aa7878f0e6", "distinct": "273bde3e144f3bfa", "time": "3e4425bc78e33c93", "inserts": "37b2a636ae9e964b", "or": "595a64fb54f06c97", "joins3": "924180cad518cefe", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "cte": "25f674f9501c45f8", "returningexprs": "1113996fc059ecb2", "like": "31c8f6f1680bd687", "valuesexprs": "f33cc697e766bbcf", "insubquery": "8d4e85ea7ae16199", "keys": "2f4efdf881fb4bc2", "windows": "992279173bfbd644", "textfns": "4f19a88579c189db", "addcolumn": "cb062bc21077a311", "unique": "f5d4708689273687", "correlated": "0fcfee5710e77f2f", "union": "043a5820aa24466f",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {

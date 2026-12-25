@@ -34,6 +34,10 @@ type BodyModel struct {
 	shadows bool
 	// renamed is whether a list of names gives a column the name of another column of its select.
 	renamed bool
+	// given are the rows of the compound that the innermost select reads, or nil without one, and columns the
+	// names of the result columns.
+	given   *bodyRows
+	columns []string
 }
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
@@ -57,6 +61,9 @@ type bodySegment struct {
 	around int
 	// offset is the number of the subqueries of sel, for those of the next select.
 	offset int
+	// latest is whether a condition of its first select compares a row_number of the segment before it, whose
+	// window has a PARTITION BY, and counted whether that has a count(*) over ().
+	latest, counted bool
 }
 
 // bodyColumn is a column of the rows of a body as the select around it can name it.
@@ -95,14 +102,22 @@ type bodyRows struct {
 	tied bool
 	// dropped is whether a condition of the segment left out a row.
 	dropped bool
+	// seen is the number of rows that the window functions of the segment see.
+	seen int
 }
 
 // PlanBody models the select q, which has a body, with the arguments args, as [PlanJoin] models a join.
 // The function table gives a table by its name. An error is a statement that it does not model.
 func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery) (*BodyModel, error) {
-	b := &BodyModel{args: args, query: query, forced: forced}
+	return planBody(q, args, table, forced, query, nil, nil)
+}
+
+// planBody is [PlanBody] for a select whose innermost body can be a compound with the rows given, whose
+// columns have the names.
+func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery, given *bodyRows, names []string) (*BodyModel, error) {
+	b := &BodyModel{args: args, query: query, forced: forced, given: given}
 	levels := []*stmt.Select{q}
-	for s := q; s.Body != nil; s = s.Body.Select {
+	for s := q; s.Body != nil && !s.Body.Select.Compound; s = s.Body.Select {
 		levels = append(levels, s.Body.Select)
 	}
 	for _, s := range levels {
@@ -118,8 +133,22 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	hidden := false
 	for i, s := range levels {
 		var from []bodyColumn
-		switch i {
-		case 0:
+		switch {
+		case i == 0 && given != nil:
+			g := stagedSegment(len(names))
+			for c, name := range names {
+				if s.Body.Columns != nil {
+					if len(s.Body.Columns) != len(names) {
+						return nil, errors.New("a list of names of another length")
+					}
+					name = s.Body.Columns[c].Value
+				}
+				from = append(from, bodyColumn{name: name, value: columnOf("", fmt.Sprint("c", c))})
+				// No column of a compound tells its rows apart but all of them together.
+				key = append(key, c)
+			}
+			b.segments = append(b.segments, g)
+		case i == 0:
 			g := &bodySegment{sel: &stmt.Select{Table: s.Table, Alias: s.Alias, Joins: slices.Clone(s.Joins)}, tables: make([]JoinTable, 1), staged: -1}
 			if s.HasTable() {
 				g.tables[0] = table(s.Table)
@@ -153,23 +182,30 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			merged := mergesBody(levels[i-1], s, from)
 			b.merged = append(b.merged, merged)
 			if !merged {
-				g := &bodySegment{sel: &stmt.Select{}, tables: make([]JoinTable, 1), staged: len(from), one: key == nil && !hidden}
-				g.tables[0].Columns = []TableColumn{{Name: "seq", Type: "INT", PrimaryKey: true}}
+				g := stagedSegment(len(from))
+				g.one = key == nil && !hidden
 				from = slices.Clone(from)
 				for c := range from {
-					name := fmt.Sprint("c", c)
-					g.tables[0].Columns = append(g.tables[0].Columns, TableColumn{Name: name, Type: "INT", Nullable: true})
-					from[c].value, from[c].constant, from[c].test = columnOf("", name), false, false
+					from[c].value, from[c].constant, from[c].test = columnOf("", fmt.Sprint("c", c)), false, false
 				}
+				for _, c := range Leaves(s.Where) {
+					if at := columnAt(from, c.Column); c.Column.Raw != "" && at >= 0 {
+						w := columns[at].value
+						g.latest = g.latest || w.Kind == stmt.ExprWindow && w.Window.Partitions > 0
+					}
+				}
+				g.counted = slices.ContainsFunc(columns, func(c bodyColumn) bool { return c.value.Window.Function == stmt.WindowCount })
 				b.segments = append(b.segments, g)
 			}
 		}
 		if slices.ContainsFunc(from, func(c bodyColumn) bool {
-			return slices.ContainsFunc(from, func(o bodyColumn) bool { return i > 0 && o.name != c.name && asciiFold(o.name) == asciiFold(c.name) }) || strings.Contains(c.name, ":")
+			return slices.ContainsFunc(from, func(o bodyColumn) bool {
+				return (i > 0 || given != nil) && o.name != c.name && asciiFold(o.name) == asciiFold(c.name)
+			}) || strings.Contains(c.name, ":")
 		}) {
 			return nil, errors.New("two columns of one name")
 		}
-		if i > 0 {
+		if i > 0 || given != nil {
 			seen := map[string]bool{}
 			for _, c := range from {
 				if seen[asciiFold(c.name)] {
@@ -178,11 +214,14 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 				seen[asciiFold(c.name)] = true
 			}
 		}
-		out, err := b.segments[len(b.segments)-1].add(s, from, i == 0)
+		out, err := b.segments[len(b.segments)-1].add(s, from, i == 0 && given == nil)
 		if err != nil {
 			return nil, err
 		}
-		if i > 0 && !s.Distinct && s.GroupBy == nil && !s.HasAggregate() && s.Limited() && b.refusal == "" {
+		if b.refusal == "" {
+			b.windowTies(s, i, func(n stmt.Name) int { return columnAt(from, n) }, key, hidden)
+		}
+		if (i > 0 || given != nil) && !s.Distinct && s.GroupBy == nil && !s.HasAggregate() && s.Limited() && b.refusal == "" {
 			ordered := func(at int) bool {
 				return slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool {
 					n := o.Name
@@ -192,11 +231,26 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 					return n.Raw != "" && columnAt(from, n) == at
 				})
 			}
-			if hidden || slices.ContainsFunc(key, func(at int) bool { return !ordered(at) }) {
+			// A number tells the rows of its partition apart.
+			numbered := slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool {
+				if o.Result == 0 {
+					return false
+				}
+				w := s.Results[o.Result-1].Value.Expression
+				return w.Kind == stmt.ExprWindow && !slices.ContainsFunc(w.PartitionBy(), func(e stmt.Expression) bool {
+					if e.Kind == stmt.ExprColumn {
+						return !ordered(columnAt(from, e.Column))
+					}
+					return !slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool {
+						return o.Result > 0 && s.Results[o.Result-1].Value.Expression.Equal(e)
+					})
+				})
+			})
+			if !numbered && (hidden || slices.ContainsFunc(key, func(at int) bool { return !ordered(at) })) {
 				b.refusal, b.refusedAt = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ", s.Limit.Span.Start
 			}
 		}
-		if i == 0 {
+		if i == 0 && given == nil {
 			key = nil
 			g := b.segments[0]
 			for c := range from {
@@ -215,7 +269,14 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 		key, hidden = bodyKey(s, position, out, key, hidden)
 		columns = out
 	}
-	if g := b.segments[0]; g.joined() && b.refusal == "" {
+	for _, c := range columns {
+		b.columns = append(b.columns, c.name)
+	}
+	if g := b.segments[0]; g.windowed() && b.refusal == "" {
+		if w, err := PlanWindow(g.sel, args, g.tables, forced, query); err == nil && w.refusal != "" {
+			b.refusal, b.refusedAt = w.refusal, -1
+		}
+	} else if g.joined() && b.refusal == "" {
 		if g.sel.Distinct {
 			if d, err := PlanDistinct(g.sel, args, g.tables, forced, query); err == nil && strings.Contains(d.refusal, refusedLookup) {
 				b.refusal, b.refusedAt = d.refusal, -1
@@ -226,6 +287,36 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	}
 	return b, nil
 }
+
+// stagedSegment reads rows of so many columns from the segment before it.
+func stagedSegment(columns int) *bodySegment {
+	g := &bodySegment{sel: &stmt.Select{}, tables: make([]JoinTable, 1), staged: columns}
+	g.tables[0].Columns = []TableColumn{{Name: "seq", Type: "INT", PrimaryKey: true}}
+	for c := range columns {
+		g.tables[0].Columns = append(g.tables[0].Columns, TableColumn{Name: fmt.Sprint("c", c), Type: "INT", Nullable: true})
+	}
+	return g
+}
+
+// windowTies refuses the first row_number of the select s at the level i whose window lacks a column of key,
+// those that tell the rows of its FROM apart, unless the FROM has them hidden. place gives the place of a
+// column in the FROM. The windows over a table are those of [PlanWindow].
+func (b *BodyModel) windowTies(s *stmt.Select, i int, place func(n stmt.Name) int, key []int, hidden bool) {
+	for _, r := range s.Results {
+		e := r.Value.Expression
+		if i == 0 || e.Window.Function != stmt.WindowRowNumber {
+			continue
+		}
+		if hidden || slices.ContainsFunc(key, func(at int) bool {
+			return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return o.Kind == stmt.ExprColumn && place(o.Column) == at })
+		}) {
+			b.refusal, b.refusedAt = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", e.Span.Start
+			return
+		}
+	}
+}
+
+func (g *bodySegment) windowed() bool { return HasWindow(g.sel) }
 
 // columnOf the name with the name of a table before it, unless that is "".
 func columnOf(table, name string) stmt.Expression {
@@ -314,14 +405,14 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 }
 
 // mergesBody reports whether the select s, whose FROM gives the columns from, holds its body. A body is
-// merged if it has a table, no aggregate, GROUP BY, DISTINCT, or LIMIT, unless
+// merged if it has a table, no aggregate, GROUP BY, DISTINCT, LIMIT, or window function, unless
 //
 //   - s has DISTINCT or an aggregate and the body a value without a column, or s names one elsewhere than
 //     alone in its list, or
 //   - s has a comparison, a test for NULL, or IN of the body in a condition, or as an operand outside
 //     an aggregate.
 func mergesBody(body, s *stmt.Select, from []bodyColumn) bool {
-	if !body.HasTable() && body.Body == nil || body.HasAggregate() || body.GroupBy != nil || body.Having != nil || body.Distinct || body.Limited() {
+	if !body.HasTable() && body.Body == nil || body.HasAggregate() || body.GroupBy != nil || body.Having != nil || body.Distinct || body.Limited() || HasWindow(body) {
 		return false
 	}
 	is := func(n stmt.Name, what func(c bodyColumn) bool) bool {
@@ -511,7 +602,7 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 					e.Kind = stmt.ExprParameter
 				}
 			}
-			out = append(out, bodyColumn{name: r.Text, value: write(e), constant: !e.HasColumn() && !e.HasAggregate(), at: -1,
+			out = append(out, bodyColumn{name: r.Text, value: write(e), constant: !e.HasColumn() && !e.HasAggregate() && e.Kind != stmt.ExprWindow, at: -1,
 				test: slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprLike}, e.Kind)})
 		}
 		if r.Alias.Raw != "" {
@@ -552,7 +643,7 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 		default:
 			e = from[lookup(o.Name)].value
 		}
-		if !e.HasColumn() && !e.HasAggregate() {
+		if !e.HasColumn() && !e.HasAggregate() && e.Kind != stmt.ExprWindow {
 			// A constant orders nothing.
 			continue
 		}
@@ -662,10 +753,20 @@ func literalRows(columns []TableColumn, rows []string) (string, error) {
 // run the segment in the direction of backward, and with each loop of a join after the first in that of inner, over
 // the rows of before, or nil for one over a table.
 func (b *BodyModel) run(g *bodySegment, before *bodyRows, backward bool, inner []bool) (*bodyRows, error) {
+	if g.windowed() && g.staged < 0 {
+		return b.runWindow(g, backward)
+	}
 	if g.joined() {
 		return b.runJoin(g, backward, inner)
 	}
-	m, err := b.model(g)
+	plain := g
+	if g.windowed() {
+		if plain = g.withWindows(stmt.Null{}); !g.grouped() {
+			// [WindowModel] has its order.
+			plain.sel.OrderBy = nil
+		}
+	}
+	m, err := b.model(plain)
 	if err != nil {
 		return nil, err
 	}
@@ -749,8 +850,13 @@ func (b *BodyModel) run(g *bodySegment, before *bodyRows, backward bool, inner [
 	if before != nil {
 		out.all = len(before.rows)
 	}
-	if aggregated {
+	switch {
+	case aggregated && g.windowed():
+		return out, b.countGroups(g, m, from, where, args, before, backward, out)
+	case aggregated:
 		return out, b.group(g, m, list, from, where, args, before, backward, out)
+	case g.windowed():
+		return out, b.window(g, from, args, before, out)
 	}
 	if access.Sorted && len(g.sel.OrderBy) > 0 && (g.staged >= 0 || !g.columnsAlone()) {
 		return out, b.sort(g, m, list, from, args, before, backward, out)
@@ -1022,6 +1128,12 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		}
 		groups = sorted
 	}
+	one := ""
+	if !m.q.HasAggregate() || !strings.Contains(list, "(") {
+		// SQLite takes no HAVING of a select with neither an aggregate in its list nor GROUP BY. The aggregates of the
+		// select can be in its ORDER BY alone.
+		one = " group by null"
+	}
 	for i, gr := range groups {
 		source, err := literalRows(columns, gr.rows)
 		if err != nil {
@@ -1038,7 +1150,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		if ranked {
 			continue
 		}
-		row, err := b.query("select "+list+" from "+source+clause("having", append(slices.Clone(having), "count(*) >= 0")), nil)
+		row, err := b.query("select "+list+" from "+source+one+clause("having", append(slices.Clone(having), "count(*) >= 0")), nil)
 		if err != nil {
 			return fail(joinError(err), false)
 		}
@@ -1199,6 +1311,122 @@ func (b *BodyModel) runJoin(g *bodySegment, backward bool, inner []bool) (*bodyR
 	return out, err
 }
 
+// runWindow runs the segment, which has a window function over a table or a join, as [WindowModel] does.
+func (b *BodyModel) runWindow(g *bodySegment, backward bool) (*bodyRows, error) {
+	w, err := PlanWindow(g.sel, b.args, g.tables, b.forced, b.query)
+	if err != nil {
+		return nil, err
+	}
+	if w.refusal != "" {
+		return nil, errors.New("a window function that s4ql refuses: " + w.refusal)
+	}
+	out := &bodyRows{unsure: w.visits.Unsure || g.joined()}
+	if out.none = w.visits.Failed != "" || w.limit == 0; out.none {
+		out.err = w.visits.Failed
+		return out, nil
+	}
+	event := w.Event()
+	out.order, out.drawn = event["statement.order"], event["statement.direction"] != ""
+	if !g.joined() && w.before == nil {
+		out.access = &w.visits.Outer
+	}
+	return out, b.numbered(w, backward, out)
+}
+
+// window runs the segment, which has a window function, over the rows of from, those of before that
+// pass its conditions. The rows that tie in its ORDER BY keep their order.
+func (b *BodyModel) window(g *bodySegment, from string, args []any, before *bodyRows, out *bodyRows) error {
+	w, err := planWindowOver(g.sel, b.args, g.tables, from, args, b.query)
+	if err != nil {
+		return err
+	}
+	if before != nil {
+		w.ends = before.err
+	}
+	if err := b.numbered(w, false, out); err != nil {
+		return err
+	}
+	out.ended = out.err != "" && out.err == w.ends
+	out.dropped = before != nil && out.err == "" && out.seen < len(before.rows)
+	return b.gave(out)
+}
+
+// numbered puts what the statement of w gives into out.
+func (b *BodyModel) numbered(w *WindowModel, backward bool, out *bodyRows) error {
+	o, err := w.outcome(backward)
+	out.rows, out.err, out.seen, out.whole = rowTexts(o.rows), o.err, o.seen, true
+	return err
+}
+
+// countGroups runs the segment, which has a count(*) over () over groups: every group is formed, with every
+// aggregate, before the first is given.
+func (b *BodyModel) countGroups(g *bodySegment, m *JoinModel, from string, where []string, args []any, before *bodyRows, backward bool, out *bodyRows) error {
+	calls := g.aggregates(m)
+	counted := g.withWindows(stmt.Null{})
+	for _, o := range g.sel.OrderBy {
+		// Those of ORDER BY are formed with the others.
+		counted.sel.Results = append(counted.sel.Results, resultOf(g.key(o)))
+	}
+	counted.sel.OrderBy = nil
+	all := *m
+	all.limit = -1
+	groups := &bodyRows{all: out.all}
+	if err := b.group(counted, &all, strings.Join(append(calls, "0"), ", "), from, where, args, before, backward, groups); err != nil {
+		return err
+	}
+	if out.seen = len(groups.rows); groups.err != "" {
+		out.err, out.ended = groups.err, groups.ended
+		return b.gave(out)
+	}
+	given := g.withWindows(stmt.Integer(out.seen))
+	last, err := b.model(given)
+	if err != nil {
+		return err
+	}
+	list, err := last.list()
+	if err != nil {
+		return err
+	}
+	return b.group(given, last, list, from, where, args, before, backward, out)
+}
+
+// withWindows gives a copy of the segment with the value v for each of its window functions.
+func (g *bodySegment) withWindows(v stmt.Value) *bodySegment {
+	other, sel := *g, *g.sel
+	sel.Results = slices.Clone(sel.Results)
+	for i, r := range sel.Results {
+		if r.Value.Expression.Kind == stmt.ExprWindow {
+			sel.Results[i] = stmt.ResultColumn{Value: stmt.Term{Value: v, Span: r.Value.Span}}
+		}
+	}
+	other.sel = &sel
+	return &other
+}
+
+// aggregates of the segment as SQLite computes them, each once.
+func (g *bodySegment) aggregates(m *JoinModel) []string {
+	var calls []string
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate {
+			if text := m.expression(e); !slices.Contains(calls, text) {
+				calls = append(calls, text)
+			}
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range g.sel.Results {
+		walk(r.Value.Expression)
+	}
+	for _, o := range g.sel.OrderBy {
+		walk(g.key(o))
+	}
+	return calls
+}
+
 // access to the table of the segment, as [ChosenAccess] says, or the one that is forced.
 func (b *BodyModel) access(g *bodySegment, m *JoinModel) (Access, error) {
 	columns, indexes := g.tables[0].Columns, g.tables[0].Indexes
@@ -1306,7 +1534,7 @@ func (b *BodyModel) Outcome(event map[string]string) (JoinOutcome, []*bodyRows, 
 		}
 	}
 	var ran []*bodyRows
-	var before *bodyRows
+	before := b.given
 	for i, g := range b.segments {
 		out, err := b.run(g, before, drawn[i] == "backward", inner)
 		if err != nil {
@@ -1341,7 +1569,12 @@ func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the select after the rows %v", got.Rows), nil
 		}
-		count("refused by the rules: " + map[bool]string{true: "LIMIT over a body whose rows can tie", false: "join without a lookup in a body"}[b.refusedAt >= 0])
+		switch {
+		case strings.HasPrefix(b.refusal, "row_number over "):
+			count("refused by the rules: row_number over a body whose rows can tie")
+		default:
+			count("refused by the rules: " + map[bool]string{true: "LIMIT over a body whose rows can tie", false: "join without a lookup in a body"}[b.refusedAt >= 0])
+		}
 		return "", nil
 	}
 	want, ran, err := b.Outcome(got.Event)
@@ -1370,6 +1603,10 @@ func (g *bodySegment) form() string {
 	s := g.sel
 	var form string
 	switch {
+	case g.windowed() && s.GroupBy != nil:
+		form = "a window function over GROUP BY"
+	case g.windowed():
+		form = "a window function"
 	case s.Distinct:
 		form = "DISTINCT"
 	case s.GroupBy != nil:
@@ -1494,6 +1731,22 @@ func (b *BodyModel) judgeEvent(got JoinOutcome, ran []*bodyRows) string {
 			want["statement.access"], want["statement.index"] = "none", ""
 		}
 	}
+	functions, seen := 0, 0
+	for i, g := range b.segments {
+		for _, r := range g.sel.Results {
+			if r.Value.Expression.Kind == stmt.ExprWindow {
+				functions++
+			}
+		}
+		if runs[i] {
+			seen += ran[i].seen
+		}
+	}
+	if want["statement.windows"] = ""; functions > 0 {
+		if want["statement.windows"] = fmt.Sprint(functions); got.Err == "" {
+			want["statement.windows.rows"] = fmt.Sprint(seen)
+		}
+	}
 	known := !slices.ContainsFunc(ran, func(r *bodyRows) bool { return r.unsure })
 	if known && got.Err == "" && !ran[last].none {
 		if b.segments[0].sel.Table.Raw != "" {
@@ -1580,6 +1833,16 @@ func (b *BodyModel) kinds(o JoinOutcome, ran []*bodyRows, known bool, count func
 		}
 		if n := rows[i]; n >= 0 && n < len(body.rows) {
 			count("streamed body stopped by LIMIT")
+		}
+		if o.Err != "" {
+			continue
+		}
+		g := b.segments[i+1]
+		if g.latest && len(body.rows) > 1 && len(r.rows) > 0 {
+			count("condition on the number of a row in its partition")
+		}
+		if g.counted && g.sel.Limited() && len(r.rows) > 0 && len(r.rows) < len(body.rows) {
+			count("total of a body whose rows a LIMIT leaves out")
 		}
 	}
 	if known && last > 0 && runs[0] && ran[0].drawn && len(ran[0].rows) > 1 {

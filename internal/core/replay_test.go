@@ -128,6 +128,15 @@ func manyColumns(n int) []string {
 	return names
 }
 
+// positionsUpTo are the positions of the first n columns of a table.
+func positionsUpTo(n int) []uint32 {
+	positions := make([]uint32, n)
+	for i := range positions {
+		positions[i] = uint32(i)
+	}
+	return positions
+}
+
 const baseState = "t1(k*0,v): 1,10 | 2,20\nt2(a*0,b*1,c): 1,1,100"
 
 // change builders for commit objects that the writer of the format does not write.
@@ -262,6 +271,7 @@ func TestReplay(t *testing.T) {
 		"creates a table whose name is reserved":                          {changes: []*s4qlpb.Change{createTable(tableOf("s4ql_x", 1, "k"))}, reason: `it creates the table "s4ql_x", whose name is reserved`},
 		"creates a table with more columns than the cache can hold":       {changes: []*s4qlpb.Change{createTable(tableOf("t3", 1, manyColumns(2001)...))}, reason: `sqlite: too many columns on t3`},
 		"creates a table with a longer primary key than a write takes":    {changes: []*s4qlpb.Change{createTable(tableOf("t3", 251, manyColumns(251)...))}, reason: `it creates the table "t3" with a primary key of 251 columns, where the limit is 250`},
+		"creates a table with a constraint of too many unique columns":    {changes: []*s4qlpb.Change{createTable(withUnique(tableOf("t3", 1, manyColumns(252)...), 0, positionsUpTo(252)[1:]))}, reason: `it creates the table "t3" with a constraint of uniqueness of 251 columns, where the limit is 250`},
 		"drops a table that does not exist":                               {changes: []*s4qlpb.Change{dropTableChange("t3")}, reason: `it drops the table "t3", which does not exist`},
 		"drops the cache's own table":                                     {changes: []*s4qlpb.Change{dropTableChange("s4ql_cache")}, reason: `it drops the table "s4ql_cache", which does not exist`},
 		"upserts rows of a table that does not exist":                     {changes: []*s4qlpb.Change{upsertRows("t3", []uint32{0}, row(1))}, reason: `it upserts rows of the table "t3", which does not exist`},
@@ -682,9 +692,8 @@ func TestReplay(t *testing.T) {
 
 	// Found by seed 268 of the planted bug scanEndsAtError of TestSimulation_plantedBugs on
 	// 2026-12-08: SQLite gives no error for a read inside its rollback of a replay whose commit object
-	// broke off that fails, as for a caller's rollback in TestTx_readFails, and the replay that
-	// follows on the same connection applies the commit object onto the cache as it was committed.
-	t.Run("should keep nothing of a commit object that breaks off when a read of the rollback fails, which SQLite does not report, and apply it when it comes whole", func(t *testing.T) {
+	// broke off that fails, as for a caller's rollback in TestTx_readFails.
+	t.Run("should stop when a read of the rollback of a commit object that broke off fails, which SQLite does not report, keep nothing of the commit object, and apply it on the next open", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			vfs, err := faultvfs.New()
 			is.NotError(t, err)
@@ -733,32 +742,25 @@ func TestReplay(t *testing.T) {
 			// A replay that could not begin again would be tried for ever.
 			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 			defer cancel()
-			is.NotError(t, d.Wait(ctx))
+			isUnreportedStop(t, d, d.Wait(ctx))
 
 			is.Equal(t, 1, rollbacks)
-			is.NotError(t, rollbackErr)
+			is.True(t, rollbackErr != nil, "the rollback gave no error")
 			is.Equal(t, 1, vfs.Failures(), "no read of the rollback failed")
 			is.NotError(t, dumpErr)
 			is.Equal(t, parent, rolledBackTo)
 			is.Equal(t, baseState, show(rolledBack))
-			is.True(t, !isDone(d), "the instance stopped")
+			is.NotError(t, d.Close(t.Context()))
+			is.NotError(t, vfs.Close())
+
+			d = w.serve(t, "a", core.Options{})
 			want := baseState + "\nt3(k*0,v): " + rows(1000) + "\nt4(k*0,v): " + rows(3000)
 			is.Equal(t, want, read(t, d))
-
-			// The write connection, whose rollback failed the read, reads the tables and their rows as
-			// the log has them too.
-			tx, err := d.Begin(t.Context())
-			is.NotError(t, err)
-			state, err := dump(t.Context(), tx)
-			is.NotError(t, err)
-			is.Equal(t, want, show(state))
-			is.NotError(t, tx.Rollback(t.Context()))
 			is.NotError(t, d.Close(t.Context()))
 			position, state, err := cacheDump(filepath.Join(w.dir, "a.db"))
 			is.NotError(t, err)
 			is.Equal(t, l.head, position)
 			is.Equal(t, want, show(state))
-			is.NotError(t, vfs.Close())
 		})
 	})
 

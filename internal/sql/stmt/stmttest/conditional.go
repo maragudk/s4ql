@@ -2,7 +2,6 @@ package stmttest
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -293,16 +292,7 @@ func (d *conditionalDraw) typ() string { return d.pick("integer", "integer", "te
 func (d *conditionalDraw) down() string { return d.pick("", " asc", " desc") }
 
 func (d *conditionalDraw) call(src string, query bool) Call {
-	c := Call{Query: query, Supported: true}
-	for i, part := range strings.Split(src, "\x00") {
-		if i%2 == 0 {
-			c.Src += part
-			continue
-		}
-		at, _ := strconv.Atoi(part)
-		c.Src, c.Args = c.Src+"?", append(c.Args, d.args[at])
-	}
-	return c
+	return calledWith(src, d.args, query)
 }
 
 // where draws a WHERE of a statement on goods, or "".

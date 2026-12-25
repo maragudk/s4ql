@@ -4,7 +4,7 @@
 
 The grammar is SQLite's own `src/parse.y`, with the compile options of the binding in [`internal/sqlite`](../../sqlite/README.md). The parser is a hand-written recursive descent for that grammar. Every non-trivial function names the rules of `parse.y` that it reads.
 
-The parser keeps everything as written. It rejects only what SQLite's grammar rejects. The pass after the parser, [`internal/sql/stmt`](../stmt/README.md), rejects what s4ql does not support; its README defines what it supports. Of the errors that SQLite's grammar actions raise, it reproduces `duplicate column name` and `too many columns on` through `CreateTable.ColumnsError()` and `duplicate WITH table name` through `Select.WithError()`, and does not yet raise the rest. [docs/todo/sql-front-end.md](../../../docs/todo/sql-front-end.md) lists what of that pass is open, and the four checks of the parser, of which the first three are built: agreement with SQLite, the ownership of every token, and the shape of the tree, which [`internal/sql/shapetest`](../shapetest/README.md) compares with SQLite.
+The parser keeps everything as written. It rejects only what SQLite's grammar rejects. The pass after the parser, [`internal/sql/stmt`](../stmt/README.md), rejects what s4ql does not support; its README defines what it supports. Of the errors that SQLite's grammar actions raise, it reproduces `duplicate column name` and `too many columns on` through `CreateTable.ColumnsError()` and `duplicate WITH table name`, `ORDER BY clause should come after UNION not before`, and `too many terms in compound SELECT` through `Select.WithError()`, and does not yet raise the rest. [docs/todo/sql-front-end.md](../../../docs/todo/sql-front-end.md) lists what of that pass is open, and the four checks of the parser, of which the first three are built: agreement with SQLite, the ownership of every token, and the shape of the tree, which [`internal/sql/shapetest`](../shapetest/README.md) compares with SQLite.
 
 SQLite's verdicts come from the oracle in [`internal/sql/oracle`](../oracle/README.md), through the harness in [`internal/sql/parsetest`](../parsetest/README.md).
 
@@ -436,7 +436,7 @@ The tests are in `internal/sql/parser` and `internal/sql/ast`.
 
 Against SQLite on many texts:
 
-- `TestParse_corpus` runs the whole corpus of 139,234 statements. The parser and SQLite agree on 138,926, SQLite does not say on 308, and they disagree on none. It checks ownership on every statement that parses.
+- `TestParse_corpus` runs the whole corpus of 139,234 statements. The parser and SQLite agree on 138,990, SQLite does not say on 244, and they disagree on none. It checks ownership on every statement that parses.
 - `TestParse_mutants` runs three one-token mutants of every corpus entry, 416,271 texts, with no disagreement. A run with `-args -mutants 40 -seed 1000` compared 5,550,280 mutants with no disagreement.
 - `TestGenerate` runs random sentences of the grammar. The generator of [`internal/sql/parsetest`](../parsetest/README.md#sentences-of-the-grammar) derives them from the rules of `parse.y`, from the start symbol `input`. Half the time it prefers the least used rule of a nonterminal, and it takes the shortest rules when its budget runs out. Names come from a pool of plain names, every quote style, every fallback keyword, the join keywords, and some keywords that are not names. By default it runs 20,000 sentences and two mutants of each, 60,000 texts, with no disagreement. A run with `-args -generated 400000 -seed 77` compared 1,200,000 texts with no disagreement, of which 415,679 parse.
 - `TestParse_sqlite` compares about 230 texts written by hand for corners that the corpus touches little.
@@ -460,9 +460,9 @@ Pinned results:
 - `TestParse_depth` and `TestParse_length` check the [limits](#limits).
 - `TestPlanOf` and `TestCheckOwnership` in `internal/sql/ast` check the [ownership rule](#the-ownership-rule) and its check.
 
-Under `-short`, the race detector, or the address sanitizer, the corpus tests use every tenth entry and the generator a tenth of its sentences. Rule coverage is then only reported, not required. `make test-sql` runs the tests without either, and CI runs it in the job `sql`.
+Under `-short`, the race detector, or the address sanitizer, the corpus tests use every tenth entry and the generator a tenth of its sentences. Rule coverage is then only reported, not required. `make test-sql` runs the tests without either, and CI runs those of the front end in the job `sql`, and those of the engine in `sql-engine`.
 
-A full run pins the number of texts on which SQLite does not say, which escape the comparison: 308 of the corpus, 745 of its mutants, and 5,357 of the generator's 60,000 texts, of which 31,731 parse. A change of the parser or of the oracle that changes one of these numbers fails the test. Change the pinned number only on purpose, and say why in the commit.
+A full run pins the number of texts on which SQLite does not say, which escape the comparison: 244 of the corpus, 666 of its mutants, and 5,357 of the generator's 60,000 texts, of which 31,731 parse. A change of the parser or of the oracle that changes one of these numbers fails the test. Change the pinned number only on purpose, and say why in the commit.
 
 ### Rule coverage
 

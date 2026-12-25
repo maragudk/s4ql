@@ -553,7 +553,9 @@ func (p path) place(o orderBy, t *s4qlpb.CreateTable, key []core.KeyColumn, cond
 // [reading.inner] gives: forward, without a draw.
 type reading struct {
 	// body is the reading of the body that the query streams, or nil for a query without one.
+	// arms are those of the arms after the first of a compound, whose first arm body reads.
 	body *reading
+	arms []reading
 	// innerBackward is the draw of each table that a query joins to the first, in the order of the
 	// text. Without one, a table is read forward.
 	innerBackward []bool

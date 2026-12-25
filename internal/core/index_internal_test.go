@@ -49,10 +49,10 @@ func TestTable_checkIndexed(t *testing.T) {
 				return nil
 			},
 			"upsert": func() error {
-				return c.upsert(tb, key)
+				return c.upsert(tb, key, false)
 			},
 			"insert": func() error {
-				_, err := c.insert(tb, key)
+				_, err := c.insert(tb, key, Conflict{})
 				return err
 			},
 			"delete": func() error {

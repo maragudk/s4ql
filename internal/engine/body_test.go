@@ -271,6 +271,8 @@ func TestEngine_bodySeveralTypes(t *testing.T) {
 				{"select distinct n from BODY", "values of several types in DISTINCT" + oneType},
 				{"select n, count(*) from BODY group by n", "values of several types in GROUP BY" + oneType},
 				{"select max(n) from BODY", "values of several types in max" + oneType},
+				{"select k, row_number() over (order by n, k) from BODY", "values of several types in ORDER BY" + oneType},
+				{"select k, row_number() over (partition by i, m order by k) from BODY", "values of several types in PARTITION BY" + oneType},
 				{"select sum(m) from BODY", "values of several types in sum" + oneType},
 				{"select m + 1 from BODY", "column of values of several types in arithmetic" + oneType},
 				{"select case when m = 'x' then 1 end from BODY", "values of several types compared with text" + oneType},
@@ -397,6 +399,16 @@ func TestEngine_bodyEvaluation(t *testing.T) {
 		const src = "select w from (select k, s || s || s as w from t order by k limit 3) as x where exists (select * from t where k = 9)"
 		is.Equal(t, tooBig, d.i.query(src).err)
 		is.Equal(t, "", d.o.run(t, src).err)
+	})
+
+	t.Run("should number every row of a body with a window function, also where SQLite moves a condition into it", func(t *testing.T) {
+		d := setup(t)
+		const src = "select k from (select k, a, row_number() over (partition by a order by s || s || s, k) as rn from t%v) as x where a = 1 and rn = 1"
+		is.Equal(t, tooBig, d.i.query(fmt.Sprintf(src, "")).err)
+		is.Equal(t, "", d.o.run(t, fmt.Sprintf(src, "")).err)
+		d.run(fmt.Sprintf(src, " where a = 1")).ok()
+		// SQLite computes a column that nothing names here, too.
+		d.run("select k from (select k, s || s || s as w, row_number() over (order by k) as rn from t) as x where rn = 1").is(tooBig)
 	})
 
 	t.Run("should give the row of a DISTINCT of values alone with the first row of a streamed body", func(t *testing.T) {
@@ -856,18 +868,6 @@ func TestEngine_bodyRefusals(t *testing.T) {
 		is.EqualSlice(t, want, tree)
 	})
 
-	t.Run("should say to run a compound SELECT as statements of their own", func(t *testing.T) {
-		d := distinctDuo(t, 0)
-		const refused = "select k from (select k from p where a = 1 union all select k from c) as x"
-		got := d.i.query(refused)
-		is.True(t, strings.Contains(got.message, "run each SELECT in a statement of its own, and put the rows together in the application"), got.message)
-		rows := slices.Concat(d.i.query("select k from p where a = 1").rows, d.i.query("select k from c").rows)
-		want := d.o.run(t, refused).rows
-		slices.Sort(rows)
-		slices.Sort(want)
-		is.EqualSlice(t, want, rows)
-	})
-
 	t.Run("should say to run a subquery with a body as a statement of its own", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		for _, tc := range []struct{ refused, alone string }{
@@ -955,6 +955,8 @@ func TestEngine_bodyStreams(t *testing.T) {
 		{"should stream DISTINCT", "select k from (select distinct k from t) where k = 1", false},
 		{"should stream GROUP BY", "select k from (select k from t group by k) where k = 1", false},
 		{"should stream an aggregate", "select n from (select count(*) as n from t)", false},
+		{"should stream a number", "select k from (select k, row_number() over (partition by a order by k) as n from t) where k = 1", false},
+		{"should stream a count over a window that nothing around it names", "select k from (select k, count(*) over () as n from t)", false},
 		{"should stream a body without FROM", "select n from (select 1 as n)", false},
 		{"should merge an OR of the body and one of the select", "select k from (select k, a from t where a = 1 or a = 2) where k = 1 or a = 1", true},
 		{"should stream a constant in an OR", "select k from (select k, 1 as one from t) where k = 1 or one = 1", false},
@@ -998,6 +1000,9 @@ func bodies(s stmt.Statement) bool {
 // rows with those that SQLite gives for the text.
 func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 	t.Helper()
+	if stmttest.Compounds(s) {
+		return judgeCompound(t, o, c, s, got, event, forced, count)
+	}
 	fail := func(format string, args ...any) string {
 		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
 	}
@@ -1098,7 +1103,11 @@ func sums(e stmt.Expression) bool {
 // each with SQLite, as [judgeBody] says: the other instance reads every row of the table.
 func (p *pair) checkBodyModel(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
-	return p.checkModel(c, "cte: ", "select over a body", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+	prefix, what := p.adviceOf(c), "select over a body"
+	if stmttest.Compounds(s) {
+		what = "compound select"
+	}
+	return p.checkModel(c, prefix, what, func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 		return judgeBody(p.t, p.o, c, s, got, event, forced, count)
 	})
 }

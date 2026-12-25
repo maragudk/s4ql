@@ -153,7 +153,8 @@ func isTooBig(err error) bool {
 	return ok && e.Code == 18 && e.Message == "string or blob too big"
 }
 
-// isStepError reports the stepping error of an integer sum or of LIKE. The checks
+// isStepError reports the stepping error of an integer sum, which abs of the smallest integer has too, or
+// of LIKE. The checks
 // still require the same error and rows from the text and the parsed tree.
 func isStepError(err error) bool {
 	e, ok := errors.AsType[*sqlite.Error](err)
@@ -407,42 +408,63 @@ func createTyped(table, column string, typ stmt.Type) string {
 func createColumns(table string, columns []stmt.Column) string {
 	var defs []string
 	for _, c := range columns {
-		def := quote(c.Name.Value) + " " + c.Type.String()
-		if c.PrimaryKey {
-			def += " primary key"
-		}
-		if c.NotNull {
-			def += " not null"
-		}
-		switch {
-		case c.Default.Value != nil:
-			def += " default " + literal(c.Default.Value)
-		case c.Default.Expression.Present():
-			def += " default (" + canonicalExpression(c.Default.Expression) + ")"
-		case c.Default.NotConstant:
-			def += ` default ("s4ql no column"` + strings.Repeat(" || ?", c.Default.Parameters) + ")"
-		}
-		defs = append(defs, def)
+		defs = append(defs, columnText(c))
 	}
 	return fmt.Sprintf("create table %v (%v) strict, without rowid", quote(table), strings.Join(defs, ", "))
 }
 
+// columnText of the column c in the canonical form, as [createColumns] says.
+func columnText(c stmt.Column) string {
+	def := quote(c.Name.Value) + " " + c.Type.String()
+	if c.PrimaryKey {
+		def += " primary key"
+	}
+	if c.NotNull {
+		def += " not null"
+	}
+	switch {
+	case c.Default.Value != nil:
+		def += " default " + literal(c.Default.Value)
+	case c.Default.Expression.Present():
+		def += " default (" + canonicalExpression(c.Default.Expression) + ")"
+	case c.Default.NotConstant:
+		def += ` default ("s4ql no column"` + strings.Repeat(" || ?", c.Default.Parameters) + ")"
+	}
+	return def
+}
+
 // createKeyed is the canonical text of s, as [createColumns] writes one whose key a column says. The names
-// of a table constraint PRIMARY KEY stay as they are written, since SQLite's error for one that the table
-// does not have says whether it has quotes.
+// of a table constraint PRIMARY KEY and of UNIQUE stay as they are written, since SQLite's error for one
+// that the table does not have says whether it has quotes. In a table with a constraint UNIQUE, the key
+// and every UNIQUE are constraints of the table, in the order of their indexes.
 func createKeyed(s *stmt.CreateTable) string {
-	if s.PrimaryKey == nil {
+	if s.PrimaryKey == nil && s.Unique == nil {
 		return createColumns(s.Table.Value, s.Columns)
 	}
 	columns := slices.Clone(s.Columns)
-	for i := range columns {
+	key := s.PrimaryKey
+	for i, c := range columns {
+		if c.PrimaryKey && s.PrimaryKey == nil {
+			key = []stmt.Name{c.Name}
+		}
 		columns[i].PrimaryKey = false
 	}
-	var names []string
-	for _, n := range s.PrimaryKey {
-		names = append(names, n.Raw)
+	var before, after string
+	constraint := func(what string, columns []stmt.Name) string {
+		var names []string
+		for _, n := range columns {
+			names = append(names, n.Raw)
+		}
+		return ", " + what + " (" + strings.Join(names, ", ") + ")"
 	}
-	return strings.TrimSuffix(createColumns(s.Table.Value, columns), ") strict, without rowid") + ", primary key (" + strings.Join(names, ", ") + ")) strict, without rowid"
+	for _, u := range s.Unique {
+		if u.BeforePrimaryKey {
+			before += constraint("unique", u.Columns)
+		} else {
+			after += constraint("unique", u.Columns)
+		}
+	}
+	return strings.TrimSuffix(createColumns(s.Table.Value, columns), ") strict, without rowid") + before + constraint("primary key", key) + after + ") strict, without rowid"
 }
 
 // quoteColumn of the name n by its value in double quotes, after its qualifier if it has one.
@@ -582,6 +604,21 @@ func canonical(s stmt.Statement) string {
 	case *stmt.Insert:
 		return insertText(s, canonicalExpression)
 	case *stmt.Select:
+		if s.Compound {
+			// An arm has no WITH of its own, so one that reads a common table expression is in parentheses.
+			arm := func(s *stmt.Select) string {
+				text := canonical(s)
+				if strings.HasPrefix(text, "with ") {
+					text = "select * from (" + text + ")"
+				}
+				return text
+			}
+			text := arm(s.Body.Select)
+			for _, a := range s.Body.Arms {
+				text += " " + strings.ToLower(a.Operator()) + " " + arm(a.Select)
+			}
+			return text + canonicalOrder(s)
+		}
 		list := "*"
 		if s.Columns != nil {
 			list = quoteNames(s.Columns)
@@ -645,12 +682,18 @@ func canonical(s stmt.Statement) string {
 		if s.IfNotExists {
 			clause = "if not exists "
 		}
-		return fmt.Sprintf("create index %v%v on %v (%v)", clause, quote(s.Index.Value), quote(s.Table.Value), strings.Join(columns, ", "))
+		unique := ""
+		if s.Unique {
+			unique = "unique "
+		}
+		return fmt.Sprintf("create %vindex %v%v on %v (%v)", unique, clause, quote(s.Index.Value), quote(s.Table.Value), strings.Join(columns, ", "))
 	case *stmt.DropIndex:
 		if s.IfExists {
 			return "drop index if exists " + quote(s.Index.Value)
 		}
 		return "drop index " + quote(s.Index.Value)
+	case *stmt.AddColumn:
+		return "alter table " + quote(s.Table.Value) + " add column " + columnText(s.Column)
 	}
 	panic(fmt.Sprintf("%T", s))
 }
@@ -765,6 +808,8 @@ func canonicalExpression(e stmt.Expression) string {
 			return quote(e.Name.Value) + "(*)"
 		}
 		return quote(e.Name.Value) + "(" + aggregateArguments(e, canonicalExpression) + ")"
+	case stmt.ExprWindow:
+		return windowText(e, canonicalExpression)
 	case stmt.ExprCompare:
 		// The operands of a comparison bind more tightly than it, and are no comparison.
 		return canonicalExpression(e.Operands[0]) + " " + e.Operator.String() + " " + canonicalExpression(e.Operands[1])
@@ -795,6 +840,28 @@ func canonicalExpression(e stmt.Expression) string {
 	return group(e.Operands[0], true) + " " + e.Kind.String() + " " + group(e.Operands[1], false)
 }
 
+// windowText of a function over a window e, with each term as text gives it.
+func windowText(e stmt.Expression, text func(stmt.Expression) string) string {
+	if e.Window.Function == stmt.WindowCount {
+		return "count(*) over ()"
+	}
+	var partition, order []string
+	for _, x := range e.PartitionBy() {
+		partition = append(partition, text(x))
+	}
+	for i, x := range e.OrderBy() {
+		order = append(order, text(x))
+		if e.Window.Descending[i] {
+			order[i] += " desc"
+		}
+	}
+	b := "row_number() over ("
+	if partition != nil {
+		b += "partition by " + strings.Join(partition, ", ") + " "
+	}
+	return b + "order by " + strings.Join(order, ", ") + ")"
+}
+
 // choiceText of a call, a CASE, or AND e, with each operand as text gives it.
 func choiceText(e stmt.Expression, text func(stmt.Expression) string) string {
 	var operands []string
@@ -803,7 +870,7 @@ func choiceText(e stmt.Expression, text func(stmt.Expression) string) string {
 	}
 	switch e.Kind {
 	case stmt.ExprCall:
-		return e.Function.String() + "(" + strings.Join(operands, ", ") + ")"
+		return e.Function.Call(strings.Join(operands, ", "))
 	case stmt.ExprAnd:
 		return strings.Join(operands, " and ")
 	}
@@ -864,6 +931,8 @@ func parenthesized(e stmt.Expression) string {
 			return quote(e.Name.Value) + "(*)"
 		}
 		return quote(e.Name.Value) + "(" + aggregateArguments(e, parenthesized) + ")"
+	case stmt.ExprWindow:
+		return windowText(e, parenthesized)
 	case stmt.ExprNegate:
 		return "(-" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCall, stmt.ExprCase, stmt.ExprMatch:
@@ -994,7 +1063,10 @@ func canonicalConflict(c stmt.Conflict, expression func(stmt.Expression) string)
 	if !c.Present() {
 		return ""
 	}
-	text := " on conflict (" + quoteNames(c.Target) + ")"
+	text := " on conflict"
+	if c.Target != nil {
+		text += " (" + quoteNames(c.Target) + ")"
+	}
 	if c.Action == stmt.DoNothing {
 		return text + " do nothing"
 	}
@@ -1277,6 +1349,8 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		checkCreateIndex(t, open, src, s)
 	case *stmt.DropIndex:
 		checkDropIndex(t, open, src, s)
+	case *stmt.AddColumn:
+		checkAddColumn(t, open, src, s)
 	}
 }
 
@@ -1410,7 +1484,7 @@ func checkValues(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 			tables = append(tables, q.Table.Value)
 		}
 	case *stmt.Insert:
-		tables, key = append(tables, s.Table.Value), s.Conflict.Target[0].Value
+		tables, key = append(tables, s.Table.Value), conflictKey(s).Value
 	}
 	tableNames := map[string]int{}
 	for _, table := range tables {
@@ -1498,7 +1572,7 @@ func noSuchColumn(n stmt.Name) string {
 // checkCreateIndex is [checkMeaning] of a CREATE INDEX. The table has a column for each column of the
 // index, of its name with the case swapped, in the other order, and a primary key of its own, "s4ql
 // key", first. On it, src makes the index that the canonical text makes: of the name of s, on the
-// table, not unique and not partial, with the columns of s in their order, each descending if it says
+// table, unique if s is and not partial, with the columns of s in their order, each descending if it says
 // so, and then the primary key, as SQLite records it; a second run gives `index <Value> already
 // exists`, and so does an index of the name with the case swapped on another table. SQLite gives
 // `no such table: main.<Value>` without the table, also with a table of the name of the index; `there
@@ -1550,7 +1624,11 @@ func checkCreateIndex(t testing.TB, open func(testing.TB) *db, src string, s *st
 		is.Equal(t, fmt.Sprint([][]string{{"text:" + s.SQL}}), fmt.Sprint(kept), src)
 		// The index of the primary key, of the origin pk, is the table itself.
 		_, list := d.query(`select name, "unique", origin, partial from pragma_index_list(?) where origin <> 'pk'`, table)
-		is.Equal(t, fmt.Sprint([][]string{{"text:" + s.Index.Value, "integer:0", "text:c", "integer:0"}}), fmt.Sprint(list), src)
+		unique := "integer:0"
+		if s.Unique {
+			unique = "integer:1"
+		}
+		is.Equal(t, fmt.Sprint([][]string{{"text:" + s.Index.Value, unique, "text:c", "integer:0"}}), fmt.Sprint(list), src)
 		var key [][]string
 		for _, c := range s.Columns {
 			desc := "integer:0"
@@ -1600,9 +1678,26 @@ func checkCreateIndex(t testing.TB, open func(testing.TB) *db, src string, s *st
 // checkDropIndex is [checkMeaning] of a DROP INDEX: on a table with an index of the name of s, with
 // the case swapped, and another index, src drops the index of the name and leaves the other, as the
 // canonical text does. SQLite gives `no such index: <Value>` without the index, also with a table of
-// the name of the index. With IF EXISTS, SQLite does nothing there.
+// the name of the index. With IF EXISTS, SQLite does nothing there. For a name that starts with
+// sqlite_, which no statement gives an index, it gives `no such index` too, and the error of a
+// constraint for the index of the primary key of a table, sqlite_autoindex_t_1, also with IF EXISTS.
 func checkDropIndex(t testing.TB, open func(testing.TB) *db, src string, s *stmt.DropIndex) {
 	t.Helper()
+	if strings.HasPrefix(s.Index.Fold(), "sqlite_") {
+		d := open(t)
+		d.must(createFor("s4ql "+map[bool]string{true: "u", false: "t"}[strings.HasPrefix(s.Index.Fold(), "sqlite_autoindex_s4ql t_")], "v"))
+		if s.IfExists {
+			d.nothing(src)
+		} else {
+			sqliteError(t, src, d.exec(src), 1, "no such index: "+s.Index.Value)
+		}
+		if table, ok := strings.CutPrefix(s.Index.Fold(), "sqlite_autoindex_"); ok && strings.HasSuffix(table, "_1") && len(table) > 2 && !strings.HasPrefix(table, "sqlite_") {
+			d.must(createFor(strings.TrimSuffix(table, "_1"), "v"))
+			sqliteError(t, src, d.exec(src), 1, "index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped")
+			sqliteError(t, src, d.exec(canonical(s)), 1, "index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped")
+		}
+		return
+	}
 	other := "other_" + s.Index.Value
 	drop := func(sql string) [][]string {
 		d := open(t)
@@ -1627,6 +1722,85 @@ func checkDropIndex(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 	d := open(t)
 	d.must(createFor(swapCase(s.Index.Value), "v"))
 	missing(d)
+}
+
+// checkAddColumn is [checkMeaning] of an ALTER TABLE ADD COLUMN, for src and for the canonical text:
+// without the table, SQLite gives `no such table: <Value>`; on a table with the name, also in another
+// case, the error of [stmt.AddColumn.ColumnError], with its offset, also for a column of the name;
+// on such a table with a row, that of [stmt.AddColumn.RowsError]; and otherwise it makes the schema
+// of a table that was created with the column after its last one, whose row then holds the default.
+func checkAddColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt.AddColumn) {
+	t.Helper()
+	c := s.Column
+	key := stmt.Column{Name: stmt.Name{Value: c.Name.Value + " s4ql k"}, Type: stmt.TypeInt, PrimaryKey: true}
+	other := stmt.Column{Name: stmt.Name{Value: swapCase(c.Name.Value) + " x"}, Type: stmt.TypeText}
+	table := swapCase(s.Table.Value)
+	// with gives a database that has the table with the columns, and a row in it if row.
+	with := func(row bool, columns ...stmt.Column) *db {
+		d := open(t)
+		d.defaultLimit = func(string) int { return exprStepLimit(c.Default.Expression.Random(), 1, 1, false) }
+		d.must(createColumns(table, columns))
+		if row {
+			d.must("insert into " + quote(table) + " (" + quote(key.Name.Value) + ") values (1)")
+		}
+		return d
+	}
+	fails := func(src string, err error, want *sqlerr.Error) {
+		t.Helper()
+		is.Equal(t, sqlerr.CodeError, want.Code, src)
+		is.Equal(t, sqlerr.CodeError, want.ExtendedCode, src)
+		sqliteError(t, src, err, 1, want.Message)
+		if se, _ := errors.AsType[*sqlite.Error](err); se.Offset != want.Offset {
+			t.Fatalf("%q: SQLite gives the offset %v, and the statement %v", src, se.Offset, want.Offset)
+		}
+	}
+	names := []string{key.Name.Value, other.Name.Value}
+	for _, sql := range []string{src, canonical(s)} {
+		sqliteError(t, sql, open(t).exec(sql), 1, "no such table: "+s.Table.Value)
+		taken := c
+		taken.Name = stmt.Name{Value: swapCase(c.Name.Value)}
+		taken.PrimaryKey, taken.NotNull, taken.Default = false, false, stmt.Default{}
+		fails(sql, with(true, key, taken).exec(sql), s.ColumnError(table, []string{key.Name.Value, taken.Name.Value}))
+		if e := s.ColumnError(table, names); e != nil {
+			fails(sql, with(false, key, other).exec(sql), e)
+			fails(sql, with(true, key, other).exec(sql), e)
+			continue
+		}
+		d := with(false, key, other)
+		is.Equal(t, 0, d.parameters(sql), sql)
+		d.must(sql)
+		if got, want := d.schema(), with(false, key, other, c).schema(); got != want {
+			t.Fatalf("%q: SQLite records\n%v\nbut for a table that was created with the column\n%v", sql, got, want)
+		}
+		d = with(true, key, other)
+		if e := s.RowsError(); e != nil {
+			fails(sql, d.exec(sql), e)
+			continue
+		}
+		if c.Default.CastOfLiteral() {
+			// SQLite computes it, and stops only where a NULL breaks NOT NULL.
+			if err := d.exec(sql); err != nil {
+				is.True(t, c.NotNull, sql)
+				sqliteError(t, sql, err, 1, "NOT NULL constraint failed")
+			}
+			continue
+		}
+		d.must(sql)
+		var want stmt.Value = stmt.Null{}
+		if c.Default.Value != nil {
+			want = c.Default.Value
+		}
+		is.Equal(t, show(withoutNegativeZero(want)), show(d.value("select "+quote(c.Name.Value)+" from "+quote(table))), sql)
+	}
+	is.Equal(t, c.Default.Parameters, s.Parameters(), src)
+}
+
+// withoutNegativeZero is v, or 0.0 for a -0.0, which SQLite stores as 0.0.
+func withoutNegativeZero(v stmt.Value) stmt.Value {
+	if r, ok := v.(stmt.Real); ok && r == 0 {
+		return stmt.Real(0)
+	}
+	return v
 }
 
 // checkCreateTable is [checkMeaning] of a CREATE TABLE: the schema that SQLite records for src is
@@ -2294,9 +2468,19 @@ func firstValueColumn(s *stmt.Insert) string {
 	return err.Error()
 }
 
+// conflictKey is the name of the column that the tables of the checks of s, an insert with ON CONFLICT,
+// have as their primary key: the first of its target, and without a target the first of its list, or the
+// zero Name without a list.
+func conflictKey(s *stmt.Insert) stmt.Name {
+	if named := slices.Concat(s.Conflict.Target, s.Columns); len(named) > 0 {
+		return named[0]
+	}
+	return stmt.Name{}
+}
+
 // checkUpsert is [checkMeaning] of an INSERT with ON CONFLICT. Each literal has the value that SQLite
 // gives its text, and SQLite gives `no such table` for src without the table. On a table of a column
-// of the type ANY for each name of the statement, with the column of the target as its primary key,
+// of the type ANY for each name of the statement, with the column of [conflictKey] as its primary key,
 // src does what its canonical text does, and what the text does in which every operator of the clause
 // has parentheses of its own, so that SQLite reads the clause with the tree of s: on the empty table,
 // which takes the row, and on tables with a row of the key of the row of the insert, with values from
@@ -2391,7 +2575,7 @@ func checkUpsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.In
 		key = 0
 	}
 	for i, c := range s.Columns {
-		if c.Fold() == s.Conflict.Target[0].Fold() {
+		if c.Fold() == conflictKey(s).Fold() {
 			key = i
 		}
 	}
@@ -5037,7 +5221,8 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 	// statement with an error of its columns, or of its rows, stops SQLite's parse before its end.
 	ct, table := s.(*stmt.CreateTable)
 	insert, rows := s.(*stmt.Insert)
-	if (!table || ct.ColumnsError() == nil) && (!rows || insert.RowsError() == nil) {
+	add, column := s.(*stmt.AddColumn)
+	if (!table || ct.ColumnsError() == nil) && (!rows || insert.RowsError() == nil) && (!column || !add.Column.Default.NotConstant) {
 		tail := oracle.Judge(src).Tail
 		if src[b.End-1] == ';' && tail != b.End || src[b.End-1] != ';' && tail != len(src) {
 			t.Fatalf("%q: span %v, SQLite's tail %v", src, b, tail)
@@ -5141,6 +5326,12 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		}
 	case *stmt.DropIndex:
 		names = []stmt.Name{s.Index}
+	case *stmt.AddColumn:
+		names = []stmt.Name{s.Table, s.Column.Name}
+		if s.Column.Name.Offset < s.Table.Offset+len(s.Table.Raw) {
+			t.Fatalf("%q: column %q at %v", src, s.Column.Name.Raw, s.Column.Name.Offset)
+		}
+		checkDefault(t, src, b, s.Column)
 	}
 	for _, n := range names {
 		if n.Offset < b.Start || n.Offset+len(n.Raw) > b.End || src[n.Offset:n.Offset+len(n.Raw)] != n.Raw {
@@ -5503,8 +5694,8 @@ func checkConflict(t testing.TB, src string, b stmt.Span, end, parameters *int, 
 	if sp.Start < *end || sp.End > b.End || sp.Start+len("on") > sp.End || !strings.EqualFold(src[sp.Start:sp.Start+len("on")], "on") {
 		t.Fatalf("%q: ON CONFLICT at %v, after %v", src, sp, *end)
 	}
-	if len(c.Target) == 0 {
-		t.Fatalf("%q: ON CONFLICT without a target", src)
+	if len(c.Target) == 0 && c.Action != stmt.DoNothing {
+		t.Fatalf("%q: %v without a target", src, c.Action)
 	}
 	checkOnce(t, src, c.Target)
 	names := slices.Clone(c.Target)
@@ -5525,7 +5716,11 @@ func checkConflict(t testing.TB, src string, b stmt.Span, end, parameters *int, 
 				words = append(words, strings.ToLower(tk.Text(src[at:sp.End])))
 			}
 		}
-		if c.Set != nil || c.Where != nil || fmt.Sprint(words) != "[) do nothing]" {
+		want := "[) do nothing]"
+		if c.Target == nil {
+			want = "[conflict do nothing]"
+		}
+		if c.Set != nil || c.Where != nil || fmt.Sprint(words) != want {
 			t.Fatalf("%q: DO NOTHING at %v, with %v after the target", src, sp, words)
 		}
 	case stmt.DoUpdate:
@@ -5916,6 +6111,72 @@ func sameType(typ stmt.Type, v stmt.Value) bool {
 	return false
 }
 
+// checkWindow checks a function over a window e, as [checkExpression] does: the text of its span is the
+// call and the clauses of its window around its terms, with only spaces, comments, and parentheses
+// between the tokens. It gives the names of its columns.
+func checkWindow(t testing.TB, src string, end, parameters *int, e stmt.Expression) []stmt.Name {
+	t.Helper()
+	sp, w := e.Span, e.Window
+	if e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 || w.Partitions > len(e.Operands) || len(e.OrderBy()) != len(w.Descending) {
+		t.Fatalf("%q: the window function %+v", src, e)
+	}
+	// between gives the texts of the tokens of src from start to end.
+	between := func(start, end int) string {
+		var texts []string
+		for _, tk := range token.Tokens(src[start:end]) {
+			if tk.Kind != token.Space && tk.Kind != token.Comment {
+				texts = append(texts, strings.ToLower(tk.Text(src[start:end])))
+			}
+		}
+		return strings.Join(texts, " ")
+	}
+	if w.Function == stmt.WindowCount {
+		if text := strings.Replace(between(sp.Start, sp.End), `"count"`, "count", 1); text != "count ( * ) over ( )" || e.Operands != nil {
+			t.Fatalf("%q: the window function %q with %v terms", src, text, len(e.Operands))
+		}
+		*end = sp.End
+		return nil
+	}
+	if w.Function != stmt.WindowRowNumber || len(w.Descending) == 0 {
+		t.Fatalf("%q: the window function %+v", src, e)
+	}
+	var names []stmt.Name
+	*end = sp.Start
+	var before string
+	for _, x := range e.Operands {
+		before += " " + between(*end, x.Span.Start)
+		names = append(names, checkExpression(t, src, sp, end, parameters, x)...)
+		if !x.HasColumn() || x.Random() || x.HasAggregate() {
+			t.Fatalf("%q: the term %+v of a window", src, x)
+		}
+		before += " ?"
+	}
+	before += " " + between(*end, sp.End)
+	// Parentheses around an operator are in no span, so they are left out on both sides.
+	want := "row_number over"
+	for i := range e.Operands {
+		switch {
+		case i == w.Partitions && i > 0:
+			want += " order by ?"
+		case i == 0 && w.Partitions > 0:
+			want += " partition by ?"
+		case i == 0:
+			want += " order by ?"
+		default:
+			want += " , ?"
+		}
+		if i >= w.Partitions && w.Descending[i-w.Partitions] {
+			want += " desc"
+		}
+	}
+	got := strings.Join(strings.Fields(strings.NewReplacer(" asc", "", "(", "", ")", "", `"row_number"`, "row_number").Replace(before)), " ")
+	if got != want {
+		t.Fatalf("%q: the window function %q, not %q", src, got, want)
+	}
+	*end = sp.End
+	return names
+}
+
 // checkExpression e of a statement of src in the bounds b, after the end of what comes before it and
 // after as many parameters: its span is after end and in b, its operands come in the order of the
 // text inside its span, with only parentheses, spaces, and comments around them and its operator
@@ -5932,6 +6193,9 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	}
 	if e.Kind != stmt.ExprAggregate && (e.Aggregate != 0 || e.Name != (stmt.Name{})) {
 		t.Fatalf("%q: the expression %v with the aggregate %v %+v", src, e.Kind, e.Aggregate, e.Name)
+	}
+	if e.Kind != stmt.ExprWindow && (e.Window.Function != 0 || e.Window.Partitions != 0 || e.Window.Descending != nil) {
+		t.Fatalf("%q: the expression %v with the window %+v", src, e.Kind, e.Window)
 	}
 	if e.Kind != stmt.ExprCompare && e.Kind != stmt.ExprIsNull && e.Kind != stmt.ExprIn && e.Kind != stmt.ExprLike && e.Operator != 0 || e.Subquery != 0 {
 		t.Fatalf("%q: the expression %v with the operator %v and the subquery %v", src, e.Kind, e.Operator, e.Subquery)
@@ -6125,6 +6389,10 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 		names = checkExpression(t, src, sp, end, parameters, x)
 		checkPlace(t, src, e.Kind, 0, x)
 	case stmt.ExprCall:
+		if e.Function.Computes() {
+			names = checkComputed(t, src, e, end, func(x stmt.Expression) []stmt.Name { return operand(x) })
+			break
+		}
 		if e.Function.Current() {
 			if e.Operands != nil || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || currentFunction(src[sp.Start:sp.End]) != e.Function {
 				t.Fatalf("%q: the call %+v", src, e)
@@ -6150,6 +6418,8 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 		*end = sp.Start
 		names = checkExpression(t, src, sp, end, parameters, x)
 		checkPlace(t, src, e.Kind, e.Function, x)
+	case stmt.ExprWindow:
+		names = checkWindow(t, src, end, parameters, e)
 	case stmt.ExprAggregate:
 		if e.Aggregate.String() == "" || e.Name.Offset != sp.Start || src[sp.Start:sp.Start+len(e.Name.Raw)] != e.Name.Raw ||
 			e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 {
@@ -6375,6 +6645,77 @@ func oneToken(text string, k token.Kind) bool {
 	return n == 1
 }
 
+// checkComputed checks the call or the CAST e of a function that computes its value from all of its
+// arguments: the name, the parentheses, and the commas around its arguments, how many they are, and the
+// type of a CAST. operand checks an argument.
+func checkComputed(t testing.TB, src string, e stmt.Expression, end *int, operand func(stmt.Expression) []stmt.Name) []stmt.Name {
+	t.Helper()
+	sp := e.Span
+	least, most := e.Function.Arguments()
+	if n := len(e.Operands); n < least || most > 0 && n > most || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) {
+		t.Fatalf("%q: the call %+v", src, e)
+	}
+	words := func(from, to int) string {
+		var ws []string
+		for _, tk := range token.Tokens(src[from:to]) {
+			if tk.Kind != token.Space && tk.Kind != token.Comment {
+				ws = append(ws, strings.ToLower(strings.Trim(tk.Text(src[from:to]), `"`)))
+			}
+		}
+		return strings.Join(ws, " ")
+	}
+	last := ")"
+	switch e.Function.Cast() {
+	case stmt.TypeInteger:
+		last = "as integer )"
+		if words(e.Operands[0].Span.End, sp.End) == "as int )" {
+			last = "as int )"
+		}
+	case stmt.TypeReal:
+		last = "as real )"
+	case stmt.TypeText:
+		last = "as text )"
+	case stmt.TypeBlob:
+		last = "as blob )"
+	}
+	*end = sp.Start
+	var names []stmt.Name
+	at, want := sp.Start, e.Function.String()+" ("
+	for i, x := range e.Operands {
+		if got := words(at, x.Span.Start); got != want {
+			t.Fatalf("%q: %q before the argument of %v at %v", src, got, e.Function, x.Span)
+		}
+		names = append(names, operand(x)...)
+		if _, null := x.Value.(stmt.Null); !null {
+			checkArgument(t, src, e.Function, i, x)
+		} else if e.Function.Argument(i) != stmt.ArgAny {
+			t.Fatalf("%q: NULL as an argument of %v", src, e.Function)
+		}
+		at, want = x.Span.End, ","
+	}
+	if got := words(at, sp.End); got != last {
+		t.Fatalf("%q: %q after the arguments of %v", src, got, e.Function)
+	}
+	return names
+}
+
+// checkArgument checks that the text of x, the argument of f at i, shows no type that f does not take.
+func checkArgument(t testing.TB, src string, f stmt.Function, i int, x stmt.Expression) {
+	t.Helper()
+	takes := map[stmt.Argument][]stmt.Type{
+		stmt.ArgText: {stmt.TypeText}, stmt.ArgTextOrBlob: {stmt.TypeText, stmt.TypeBlob}, stmt.ArgInteger: {stmt.TypeInteger},
+		stmt.ArgNumber: {stmt.TypeInteger, stmt.TypeReal}, stmt.ArgAny: {stmt.TypeInteger, stmt.TypeReal, stmt.TypeText, stmt.TypeBlob},
+	}[f.Argument(i)]
+	typ := stmt.TypeOf(x)
+	// Such a real shows in no literal, and the pass leaves it to be refused with the types of the columns.
+	if typ == stmt.TypeReal && f.Argument(i) == stmt.ArgInteger && x.Kind != stmt.ExprValue {
+		return
+	}
+	if typ != 0 && !slices.Contains(takes, typ) {
+		t.Fatalf("%q: %v as an argument of %v", src, typ, f)
+	}
+}
+
 // checkPlace of the operand x of a node of the kind k, of the function f for a call: arithmetic and
 // text never meet. An operand of arithmetic is no concatenation and no call of text, and its literal is a
 // number; an operand of || and the argument of a function but randomblob are no arithmetic, and
@@ -6405,6 +6746,14 @@ func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function
 	if x.Kind == stmt.ExprCall && (x.Function == stmt.FuncUnixepoch || x.Function == stmt.FuncJulianday) {
 		if text || length && x.Function == stmt.FuncJulianday {
 			t.Fatalf("%q: %v as an operand of %v %v", src, x.Function, k, f)
+		}
+		return
+	}
+	if x.Kind == stmt.ExprCall && x.Function.Computes() {
+		typ := stmt.TypeOf(x)
+		switch {
+		case text && (typ == stmt.TypeInteger || typ == stmt.TypeReal), text && f != stmt.FuncHex && typ == stmt.TypeBlob, !text && (typ == stmt.TypeText || typ == stmt.TypeBlob):
+			t.Fatalf("%q: %v of %v as an operand of %v %v", src, typ, x.Function, k, f)
 		}
 		return
 	}
@@ -6813,10 +7162,10 @@ func TestExpressionKind_String(t *testing.T) {
 		var got []string
 		for _, k := range []stmt.ExpressionKind{0, stmt.ExprValue, stmt.ExprParameter, stmt.ExprColumn, stmt.ExprNegate, stmt.ExprAdd,
 			stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat, stmt.ExprCall, stmt.ExprExcluded, stmt.ExprCompare,
-			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAggregate, stmt.ExprOr, stmt.ExprAnd, stmt.ExprCase, stmt.ExprMatch, stmt.ExprLike, stmt.ExprSubquery, stmt.ExprSubquery + 1} {
+			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAggregate, stmt.ExprOr, stmt.ExprAnd, stmt.ExprCase, stmt.ExprMatch, stmt.ExprLike, stmt.ExprSubquery, stmt.ExprWindow, stmt.ExprWindow + 1} {
 			got = append(got, k.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", "aggregate", "OR", "AND", "CASE", "CASE", "LIKE", "subquery", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", "aggregate", "OR", "AND", "CASE", "CASE", "LIKE", "subquery", "window function", ""}), fmt.Sprint(got))
 		is.True(t, !stmt.Expression{}.Present())
 	})
 }
@@ -6855,10 +7204,10 @@ func TestExpression_Equal(t *testing.T) {
 func TestFunction_String(t *testing.T) {
 	t.Run("should give each function by its name, and nothing for no function", func(t *testing.T) {
 		var got []string
-		for f := stmt.Function(0); f <= stmt.FuncIf+1; f++ {
+		for f := stmt.Function(0); f <= stmt.FuncMax+1; f++ {
 			got = append(got, f.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", "randomblob", "date", "time", "datetime", "unixepoch", "julianday", "coalesce", "ifnull", "nullif", "iif", "if", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", "randomblob", "date", "time", "datetime", "unixepoch", "julianday", "coalesce", "ifnull", "nullif", "iif", "if", "length", "upper", "substr", "substring", "replace", "trim", "ltrim", "rtrim", "instr", "abs", "round", "unicode", "char", "typeof", "octet_length", "cast", "cast", "cast", "cast", "min", "max", ""}), fmt.Sprint(got))
 	})
 }
 
@@ -7030,6 +7379,12 @@ func TestTypeOf(t *testing.T) {
 			{"hex of randomblob", call(stmt.FuncHex, call(stmt.FuncRandomblob, integer)), stmt.TypeText},
 			{"a sum with NULL", op(stmt.ExprAdd, integer, null), stmt.TypeInteger},
 			{"coalesce of a type and NULL", choose(stmt.FuncCoalesce, null, real, real), stmt.TypeReal},
+			{"length", call(stmt.FuncLength, text), stmt.TypeInteger},
+			{"round of an integer", call(stmt.FuncRound, integer), stmt.TypeReal},
+			{"substr of a blob", choose(stmt.FuncSubstr, blob, integer), stmt.TypeBlob},
+			{"abs of a real", call(stmt.FuncAbs, real), stmt.TypeReal},
+			{"a cast of text to a blob", call(stmt.FuncCastBlob, text), stmt.TypeBlob},
+			{"max of texts", choose(stmt.FuncMax, text, text), stmt.TypeText},
 			{"ifnull of texts", choose(stmt.FuncIfnull, text, text), stmt.TypeText},
 			{"nullif by its first argument", choose(stmt.FuncNullif, blob, text), stmt.TypeBlob},
 			{"iif by its values", choose(stmt.FuncIif, compared, text, text), stmt.TypeText},
@@ -7058,7 +7413,7 @@ func TestTypeOf(t *testing.T) {
 			{"a parameter on the right", op(stmt.ExprAdd, real, parameter)},
 			{"a text in arithmetic", op(stmt.ExprAdd, text, integer)},
 			{"a blob in arithmetic", op(stmt.ExprAdd, integer, blob)},
-			{"a function without a type", call(stmt.FuncIf+1, text)},
+			{"a function without a type", call(stmt.FuncMax+1, text)},
 			{"a comparison", stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{integer, integer}}},
 			{"EXISTS", stmt.Expression{Kind: stmt.ExprExists, Subquery: 1}},
 			{"coalesce of two types", choose(stmt.FuncCoalesce, integer, real)},

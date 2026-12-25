@@ -138,6 +138,11 @@ func (w *CommitWriter) DropIndex(index string) error {
 	return w.change(s4qlpb.Change_builder{DropIndex: s4qlpb.DropIndex_builder{Index: &index}.Build()}.Build())
 }
 
+// AddColumn as the next change.
+func (w *CommitWriter) AddColumn(ac *s4qlpb.AddColumn) error {
+	return w.change(s4qlpb.Change_builder{AddColumn: ac}.Build())
+}
+
 // change that is not a batch: write the batch before it, then the change.
 func (w *CommitWriter) change(c *s4qlpb.Change) error {
 	if err := w.startChange(); err != nil {

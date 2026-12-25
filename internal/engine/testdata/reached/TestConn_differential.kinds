@@ -1677,6 +1677,570 @@
 71	reached: like: update with like that changes no row
 10	reached: like: update with like that computes a value
 3	reached: like: update with like that fails
+
+# The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
+244	reached: functions: a function in an aggregate
+410	reached: functions: a function in DEFAULT
+75	reached: functions: a function in DO UPDATE
+152	reached: functions: a function in GROUP BY
+55	reached: functions: a function in HAVING
+159	reached: functions: a function in ON
+287	reached: functions: a function in ORDER BY
+134	reached: functions: a function in SET
+2202	reached: functions: a function in the select list
+889	reached: functions: a function in WHERE
+241	reached: functions: a function of an aggregate
+176	reached: functions: abs
+11	reached: functions: advice followed: a blob for a text
+4	reached: functions: advice followed: a column of numbers for a text
+6	reached: functions: advice followed: a column of numbers for a text in WHERE
+3	reached: functions: advice followed: a column of reals for an integer
+6	reached: functions: advice followed: a number for a text
+4	reached: functions: advice followed: a number for a text in SET
+7	reached: functions: advice followed: a text and a blob in instr
+5	reached: functions: advice followed: a text for a number
+6	reached: functions: advice followed: a text for an integer
+4	reached: functions: advice followed: another type of CAST for integers
+7	reached: functions: advice followed: another type of CAST for text
+8	reached: functions: advice followed: arithmetic of reals for an integer
+8	reached: functions: advice followed: CAST to numeric
+7	reached: functions: advice followed: char without an argument
+5	reached: functions: advice followed: NULL as the replacement
+6	reached: functions: advice followed: NULL for a text
+6	reached: functions: advice followed: several types in max
+242	reached: functions: cast as BLOB
+224	reached: functions: cast as INTEGER
+157	reached: functions: cast as REAL
+170	reached: functions: cast as TEXT
+101	reached: functions: char
+4	reached: functions: error of cast as REAL
+2	reached: functions: error of cast as TEXT
+8	reached: functions: error of char
+222	reached: functions: instr
+479	reached: functions: length
+123	reached: functions: ltrim
+182	reached: functions: max
+173	reached: functions: min
+96	reached: functions: octet_length
+11	reached: functions: refused: a blob for a text
+4	reached: functions: refused: a column of numbers for a text
+6	reached: functions: refused: a column of numbers for a text in WHERE
+3	reached: functions: refused: a column of reals for an integer
+8	reached: functions: refused: a number for a text
+4	reached: functions: refused: a number for a text in SET
+7	reached: functions: refused: a text and a blob in instr
+5	reached: functions: refused: a text for a number
+7	reached: functions: refused: a text for an integer
+5	reached: functions: refused: another type of CAST for integers
+8	reached: functions: refused: another type of CAST for text
+8	reached: functions: refused: arithmetic of reals for an integer
+9	reached: functions: refused: CAST to numeric
+8	reached: functions: refused: char without an argument
+7	reached: functions: refused: NULL as the replacement
+7	reached: functions: refused: NULL for a text
+6	reached: functions: refused: several types in max
+286	reached: functions: replace
+270	reached: functions: round
+112	reached: functions: rtrim
+566	reached: functions: substr
+223	reached: functions: substring
+176	reached: functions: trim
+178	reached: functions: typeof
+115	reached: functions: unicode
+331	reached: functions: upper
+# ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
+11	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
+16	addcolumn 1/1: Cannot add a PRIMARY KEY column
+21	addcolumn 1/1: Cannot add a column with non-constant default
+116	addcolumn attempt to write a readonly database
+64	addcolumn duplicate column name
+109	addcolumn no such table
+7	addcolumn not supported
+234	addcolumn ok
+4	reached: addcolumn: advice followed: add the column without UNIQUE
+4	reached: addcolumn: advice followed: give the column a constant default
+4	reached: addcolumn: advice followed: put the comment after a semicolon
+2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
+1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: duplicate column name
+4	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
+1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: attempt to write a readonly database
+2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
+4	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on no table: no such table
+6	reached: addcolumn: column with DEFAULT NULL, on a table with rows: added
+1	reached: addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
+3	reached: addcolumn: column with DEFAULT NULL, on a table without rows: added
+3	reached: addcolumn: column with DEFAULT NULL, on a table without rows: attempt to write a readonly database
+1	reached: addcolumn: column with DEFAULT NULL, on a table without rows: duplicate column name
+3	reached: addcolumn: column with DEFAULT NULL, on no table: no such table
+6	reached: addcolumn: column with a default of a column, on a table with rows: default value is not constant
+6	reached: addcolumn: column with a default of a column, on a table without rows: default value is not constant
+1	reached: addcolumn: column with a default of a column, on a table without rows: duplicate column name
+4	reached: addcolumn: column with a default of a column, on no table: no such table
+5	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
+1	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: attempt to write a readonly database
+1	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
+4	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
+1	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: attempt to write a readonly database
+2	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
+3	reached: addcolumn: column with a default of blob and NOT NULL, on no table: no such table
+3	reached: addcolumn: column with a default of blob, on a table with rows: added
+4	reached: addcolumn: column with a default of blob, on a table without rows: added
+2	reached: addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
+1	reached: addcolumn: column with a default of blob, on a table without rows: duplicate column name
+3	reached: addcolumn: column with a default of blob, on no table: no such table
+1	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+10	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
+5	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: attempt to write a readonly database
+2	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: duplicate column name
+1	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
+16	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
+5	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
+5	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
+10	reached: addcolumn: column with a default of integer and NOT NULL, on no table: no such table
+10	reached: addcolumn: column with a default of integer, on a table with rows: added
+3	reached: addcolumn: column with a default of integer, on a table with rows: attempt to write a readonly database
+1	reached: addcolumn: column with a default of integer, on a table with rows: duplicate column name
+1	reached: addcolumn: column with a default of integer, on a table without rows: Cannot add a PRIMARY KEY column
+9	reached: addcolumn: column with a default of integer, on a table without rows: added
+5	reached: addcolumn: column with a default of integer, on a table without rows: attempt to write a readonly database
+2	reached: addcolumn: column with a default of integer, on a table without rows: duplicate column name
+9	reached: addcolumn: column with a default of integer, on no table: no such table
+2	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: added
+2	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: attempt to write a readonly database
+1	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: duplicate column name
+4	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: added
+1	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: attempt to write a readonly database
+2	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
+3	reached: addcolumn: column with a default of real and NOT NULL, on no table: no such table
+3	reached: addcolumn: column with a default of real, on a table with rows: added
+2	reached: addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
+6	reached: addcolumn: column with a default of real, on a table without rows: added
+1	reached: addcolumn: column with a default of real, on a table without rows: attempt to write a readonly database
+1	reached: addcolumn: column with a default of real, on a table without rows: duplicate column name
+2	reached: addcolumn: column with a default of real, on no table: no such table
+10	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: added
+6	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: attempt to write a readonly database
+10	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: added
+5	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: attempt to write a readonly database
+6	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
+10	reached: addcolumn: column with a default of text and NOT NULL, on no table: no such table
+11	reached: addcolumn: column with a default of text, on a table with rows: added
+4	reached: addcolumn: column with a default of text, on a table with rows: attempt to write a readonly database
+2	reached: addcolumn: column with a default of text, on a table with rows: duplicate column name
+13	reached: addcolumn: column with a default of text, on a table without rows: added
+5	reached: addcolumn: column with a default of text, on a table without rows: attempt to write a readonly database
+1	reached: addcolumn: column with a default of text, on a table without rows: duplicate column name
+5	reached: addcolumn: column with a default of text, on no table: no such table
+11	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a column with non-constant default
+5	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: attempt to write a readonly database
+2	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: duplicate column name
+14	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: added
+7	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: attempt to write a readonly database
+3	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: duplicate column name
+4	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
+9	reached: addcolumn: column with an expression for a default and NOT NULL, on no table: no such table
+1	reached: addcolumn: column with an expression for a default, on a table with rows: Cannot add a PRIMARY KEY column
+10	reached: addcolumn: column with an expression for a default, on a table with rows: Cannot add a column with non-constant default
+7	reached: addcolumn: column with an expression for a default, on a table with rows: attempt to write a readonly database
+1	reached: addcolumn: column with an expression for a default, on a table with rows: duplicate column name
+16	reached: addcolumn: column with an expression for a default, on a table without rows: added
+5	reached: addcolumn: column with an expression for a default, on a table without rows: attempt to write a readonly database
+4	reached: addcolumn: column with an expression for a default, on a table without rows: duplicate column name
+1	reached: addcolumn: column with an expression for a default, on a table without rows: refused, since the transaction emptied the table
+8	reached: addcolumn: column with an expression for a default, on no table: no such table
+8	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+5	reached: addcolumn: column without a default and NOT NULL, on a table with rows: attempt to write a readonly database
+1	reached: addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
+15	reached: addcolumn: column without a default and NOT NULL, on a table without rows: added
+4	reached: addcolumn: column without a default and NOT NULL, on a table without rows: attempt to write a readonly database
+4	reached: addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
+1	reached: addcolumn: column without a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
+10	reached: addcolumn: column without a default and NOT NULL, on no table: no such table
+1	reached: addcolumn: column without a default, on a table with rows: Cannot add a PRIMARY KEY column
+26	reached: addcolumn: column without a default, on a table with rows: added
+8	reached: addcolumn: column without a default, on a table with rows: attempt to write a readonly database
+4	reached: addcolumn: column without a default, on a table with rows: duplicate column name
+1	reached: addcolumn: column without a default, on a table without rows: Cannot add a PRIMARY KEY column
+23	reached: addcolumn: column without a default, on a table without rows: added
+11	reached: addcolumn: column without a default, on a table without rows: attempt to write a readonly database
+7	reached: addcolumn: column without a default, on a table without rows: duplicate column name
+21	reached: addcolumn: column without a default, on no table: no such table
+3	reached: addcolumn: createindex that names an added column: attempt to write a readonly database
+16	reached: addcolumn: createindex that names an added column: no such column
+7	reached: addcolumn: createindex that names an added column: no such table
+14	reached: addcolumn: createindex that names an added column: ok
+6	reached: addcolumn: delete that names an added column: attempt to write a readonly database
+31	reached: addcolumn: delete that names an added column: no such column
+10	reached: addcolumn: delete that names an added column: no such table
+25	reached: addcolumn: delete that names an added column: ok
+10	reached: addcolumn: insert that names an added column: NOT NULL constraint failed
+3	reached: addcolumn: insert that names an added column: UNIQUE constraint failed
+15	reached: addcolumn: insert that names an added column: attempt to write a readonly database
+84	reached: addcolumn: insert that names an added column: has no column named
+17	reached: addcolumn: insert that names an added column: no such column
+31	reached: addcolumn: insert that names an added column: no such table
+30	reached: addcolumn: insert that names an added column: ok
+25	reached: addcolumn: insert that names an added column: values were supplied
+12	reached: addcolumn: refused: add the column without UNIQUE
+9	reached: addcolumn: refused: check the values in the application
+12	reached: addcolumn: refused: drop no constraint
+9	reached: addcolumn: refused: make the table under the new name
+12	reached: addcolumn: refused: make the table with NOT NULL
+12	reached: addcolumn: refused: make the table with the new name of the column
+11	reached: addcolumn: refused: make the table without NOT NULL
+8	reached: addcolumn: refused: make the table without the column
+10	reached: addcolumn: refused: put the comment after a semicolon
+59	reached: addcolumn: select that names an added column: no such column
+21	reached: addcolumn: select that names an added column: no such table
+60	reached: addcolumn: select that names an added column: ok
+14	reached: addcolumn: update that names an added column: attempt to write a readonly database
+72	reached: addcolumn: update that names an added column: no such column
+24	reached: addcolumn: update that names an added column: no such table
+49	reached: addcolumn: update that names an added column: ok
+# Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
+4	reached: unique: advice followed: add the key to the ORDER BY of a unique column
+117	reached: unique: create unique index
+10	reached: unique: create unique index that fails: UNIQUE constraint failed of a unique set
+6	reached: unique: create unique index that fails: already exists
+19	reached: unique: create unique index that fails: attempt to write a readonly database
+32	reached: unique: create unique index that fails: no such table
+73	reached: unique: delete that changes no row
+68	reached: unique: delete that changes rows
+38	reached: unique: delete that fails: attempt to write a readonly database
+6	reached: unique: delivered order
+1	reached: unique: do nothing on the columns of a unique set of several rows that changes no row
+2	reached: unique: do nothing on the columns of a unique set of several rows that changes rows
+2	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+4	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+4	reached: unique: do nothing on the columns of a unique set of several rows that fails: attempt to write a readonly database
+2	reached: unique: do nothing on the columns of a unique set that changes no row
+2	reached: unique: do nothing on the columns of a unique set that changes rows
+3	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of the key
+3	reached: unique: do nothing on the columns of a unique set that fails: attempt to write a readonly database
+3	reached: unique: do nothing on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+2	reached: unique: do nothing on the columns of no set that fails: ON CONFLICT clause does not match
+3	reached: unique: do nothing on the columns of the key of several rows that changes rows
+4	reached: unique: do nothing on the columns of the key of several rows that fails: attempt to write a readonly database
+2	reached: unique: do nothing on the columns of the key that changes no row
+1	reached: unique: do nothing on the columns of the key that changes rows
+2	reached: unique: do nothing on the columns of the key that fails: attempt to write a readonly database
+5	reached: unique: do nothing without a target of several rows that changes no row
+72	reached: unique: do nothing without a target of several rows that changes rows
+15	reached: unique: do nothing without a target of several rows that fails: attempt to write a readonly database
+277	reached: unique: do nothing without a target that changes no row
+331	reached: unique: do nothing without a target that changes rows
+100	reached: unique: do nothing without a target that fails: attempt to write a readonly database
+15	reached: unique: do update on the columns of a unique set of several rows that changes rows
+4	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+13	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+12	reached: unique: do update on the columns of a unique set of several rows that fails: attempt to write a readonly database
+1	reached: unique: do update on the columns of a unique set that changes no row
+8	reached: unique: do update on the columns of a unique set that changes rows
+2	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+4	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
+8	reached: unique: do update on the columns of a unique set that fails: attempt to write a readonly database
+8	reached: unique: do update on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+7	reached: unique: do update on the columns of no set that fails: ON CONFLICT clause does not match
+5	reached: unique: do update on the columns of the key of several rows that changes rows
+2	reached: unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+3	reached: unique: do update on the columns of the key of several rows that fails: attempt to write a readonly database
+9	reached: unique: do update on the columns of the key that changes rows
+2	reached: unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
+7	reached: unique: do update on the columns of the key that fails: attempt to write a readonly database
+36	reached: unique: drop index
+3	reached: unique: drop index that fails: attempt to write a readonly database
+4	reached: unique: drop index that fails: index of a constraint cannot be dropped
+13	reached: unique: drop index that fails: no such index
+11	reached: unique: inner join
+1	reached: unique: inner join in delivered order
+1	reached: unique: inner join in sorted order
+19	reached: unique: inner join that looks up by an index
+7	reached: unique: inner join with rows
+9	reached: unique: inner join without a row
+6	reached: unique: inner join: a NULL that supplies the lookup
+10	reached: unique: inner join: lookup by an index
+1	reached: unique: inner join: lookup by the primary key
+1	reached: unique: inner join: several matches of one row by an index
+6	reached: unique: insert of several rows that changes rows
+32	reached: unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
+19	reached: unique: insert of several rows that fails: UNIQUE constraint failed of the key
+25	reached: unique: insert of several rows that fails: attempt to write a readonly database
+26	reached: unique: insert that changes rows
+16	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
+17	reached: unique: insert that fails: UNIQUE constraint failed of the key
+17	reached: unique: insert that fails: attempt to write a readonly database
+13	reached: unique: left join
+6	reached: unique: left join in delivered order
+1	reached: unique: left join in sorted order
+17	reached: unique: left join that looks up by an index
+9	reached: unique: left join with rows
+1	reached: unique: left join without a row
+7	reached: unique: left join: a NULL that supplies the lookup
+12	reached: unique: left join: lookup by an index
+1	reached: unique: left join: lookup by the primary key
+1	reached: unique: left join: several matches of one row by an index
+6	reached: unique: left row with a match
+28	reached: unique: left row without a match
+7	reached: unique: lookup by two columns
+1	reached: unique: loops backward and backward
+2	reached: unique: loops backward and forward
+1	reached: unique: loops forward and backward
+1	reached: unique: loops forward and forward
+4	reached: unique: refused by the rules: LIMIT under an ORDER BY that can tie
+1	reached: unique: refused by the rules: left join without a lookup
+4	reached: unique: refused: add the key to the ORDER BY of a unique column
+6	reached: unique: refused: leave DESC out of a UNIQUE
+7	reached: unique: refused: leave UNIQUE out on the key
+5	reached: unique: refused: leave a second UNIQUE out
+8	reached: unique: refused: leave the name of a UNIQUE out
+4	reached: unique: refused: name the target of DO UPDATE
+5	reached: unique: refused: write one ON CONFLICT DO NOTHING
+55	reached: unique: select by a key of one column
+4	reached: unique: select by a range of the first column of the key
+51	reached: unique: select by an index
+14	reached: unique: select by an index and a range
+2	reached: unique: select by every column of the key
+16	reached: unique: select by every row
+67	reached: unique: select in a read-only transaction
+36	reached: unique: select in a write transaction
+51	reached: unique: select in a write transaction after a change of rows
+9	reached: unique: select in delivered order
+1	reached: unique: select in delivered order backward
+1	reached: unique: select in delivered order backward with LIMIT
+7	reached: unique: select in delivered order with LIMIT
+11	reached: unique: select in sorted order
+7	reached: unique: select in sorted order with LIMIT
+24	reached: unique: select with GROUP BY
+21	reached: unique: select with an aggregate
+28	reached: unique: select with rows
+34	reached: unique: select without a row
+1	reached: unique: sorted order
+70	reached: unique: update of a unique column that changes no row
+116	reached: unique: update of a unique column that changes rows
+2	reached: unique: update of a unique column that fails: NOT NULL constraint failed
+53	reached: unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
+63	reached: unique: update of a unique column that fails: attempt to write a readonly database
+9	reached: unique: update of no unique column that changes no row
+12	reached: unique: update of no unique column that changes rows
+9	reached: unique: update of no unique column that fails: attempt to write a readonly database
+12	reached: unique: update of the key and of a unique column that changes no row
+11	reached: unique: update of the key and of a unique column that changes rows
+4	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
+6	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
+13	reached: unique: update of the key and of a unique column that fails: attempt to write a readonly database
+11	reached: unique: update of the key that changes no row
+13	reached: unique: update of the key that changes rows
+9	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
+11	reached: unique: update of the key that fails: attempt to write a readonly database
+35	reached: unique: update that fails for its own order of rows, with the advice
+7	reached: unique: update that the order of an index decides, which fails
+6	reached: unique: update that the order of an index decides, which succeeds
+# Compounds with UNION ALL and UNION, of the profile union: a third of what it reaches.
+11	reached: distinct: advice followed: write IN for INTERSECT
+13	reached: distinct: advice followed: write NOT IN for EXCEPT
+13	reached: or: advice followed: write an EXISTS for each select
+179	reached: union: LIMIT that cuts a compound
+51	reached: union: ORDER BY of a name of a later arm
+59	reached: union: ORDER BY of a name with its table
+27	reached: union: SQLite's error of a compound: do not have the same number of result columns
+11	reached: union: SQLite's error of a compound: does not match any column
+238	reached: union: SQLite's error of a compound: no such
+10	reached: union: SQLite's error of a compound: term out of range
+42	reached: union: UNION ALL and UNION as a body
+37	reached: union: UNION ALL and UNION as a statement
+484	reached: union: UNION ALL as a body
+452	reached: union: UNION ALL as a statement
+308	reached: union: UNION as a body
+302	reached: union: UNION as a statement
+16	reached: union: advice followed: group for EXCEPT
+11	reached: union: advice followed: group for INTERSECT
+10	reached: union: advice followed: move the order out of the compound
+14	reached: union: advice followed: order by every column for a LIMIT
+17	reached: union: advice followed: order the compound for a LIMIT
+13	reached: union: advice followed: write a select for the row of VALUES
+7	reached: union: advice followed: write one type for ORDER BY
+10	reached: union: advice followed: write one type for UNION
+7	reached: union: advice followed: write one type in a body
+7	reached: union: advice followed: write one type in an arm of a body
+364	reached: union: arm with DISTINCT
+487	reached: union: arm with GROUP BY
+537	reached: union: arm with a body
+271	reached: union: arm with a join
+166	reached: union: arm with a join of three tables
+240	reached: union: arm with an aggregate
+1894	reached: union: arm with no clause
+239	reached: union: arm with no table
+189	reached: union: common table expression that several arms read
+165	reached: union: compound in an arm of another
+1039	reached: union: compound of 2 arms
+416	reached: union: compound of 3 arms
+171	reached: union: compound of 4 arms
+395	reached: union: compound select in a read-only transaction
+399	reached: union: compound select in a write transaction
+176	reached: union: compound select in a write transaction after a change of rows
+107	reached: union: compound that is not run
+526	reached: union: compound whose rows can come in several orders
+198	reached: union: compound with ORDER BY
+395	reached: union: compound with ORDER BY and LIMIT
+1033	reached: union: compound with no ORDER BY
+491	reached: union: condition over a compound
+54	reached: union: duplicates that a UNION drops: across arms
+21	reached: union: duplicates that a UNION drops: across arms, with NULL
+370	reached: union: duplicates that a UNION drops: none
+79	reached: union: duplicates that a UNION drops: within an arm
+50	reached: union: duplicates that a UNION drops: within an arm and across arms
+28	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
+48	reached: union: duplicates that a UNION drops: within an arm, with NULL
+136	reached: union: error in a compound: s4ql: division by zero
+34	reached: union: error of the last arm of a UNION
+65	reached: union: integers and reals in a column of a compound
+3	reached: union: refused by the rules: join without a lookup on notes
+2	reached: union: refused by the rules: left join without a lookup on notes
+9	reached: union: refused by the rules: left join without a lookup on tags
+18	reached: union: refused: group for EXCEPT
+14	reached: union: refused: group for INTERSECT
+11	reached: union: refused: move the order out of the compound
+15	reached: union: refused: order by every column for a LIMIT
+18	reached: union: refused: order the compound for a LIMIT
+13	reached: union: refused: write IN for INTERSECT
+16	reached: union: refused: write NOT IN for EXCEPT
+14	reached: union: refused: write a select for the row of VALUES
+15	reached: union: refused: write an EXISTS for each select
+7	reached: union: refused: write one type for ORDER BY
+10	reached: union: refused: write one type for UNION
+7	reached: union: refused: write one type in a body
+7	reached: union: refused: write one type in an arm of a body
+71	reached: union: rows before the error of a compound
+79	reached: union: select over a compound with DISTINCT
+192	reached: union: select over a compound with GROUP BY
+76	reached: union: select over a compound with ORDER BY and LIMIT
+109	reached: union: select over a compound with an aggregate
+378	reached: union: select over a compound with no clause
+
+# Window functions, of the profile windows: a third of what it reaches.
+16	reached: windows: LIMIT 0
+140	reached: windows: NULL in the ORDER BY of a window
+9	reached: windows: a merged body under a window function
+1	reached: windows: a merged body under a window function and LIMIT
+5	reached: windows: a streamed body under DISTINCT
+2	reached: windows: a streamed body under DISTINCT and LIMIT
+5	reached: windows: a streamed body under GROUP BY
+6	reached: windows: a streamed body under GROUP BY and LIMIT
+55	reached: windows: a streamed body under ORDER BY
+54	reached: windows: a streamed body under ORDER BY and LIMIT
+22	reached: windows: a streamed body under a window function
+8	reached: windows: a streamed body under a window function and LIMIT
+1	reached: windows: a streamed body under a window function over GROUP BY
+2	reached: windows: a streamed body under a window function over GROUP BY and LIMIT
+8	reached: windows: a streamed body under an aggregate
+33	reached: windows: a streamed body under no clause
+3	reached: windows: advice followed: compute with the number around it
+2	reached: windows: advice followed: drop the duplicates around a count
+2	reached: windows: advice followed: end the ORDER BY of a LIMIT with the key
+2	reached: windows: advice followed: end the ORDER BY of a LIMIT with the rest of the key
+1	reached: windows: advice followed: end the ORDER BY of a window over a body with its key
+3	reached: windows: advice followed: end the ORDER BY of the window with every column of the keys
+1	reached: windows: advice followed: end the ORDER BY of the window with the key
+2	reached: windows: advice followed: end the ORDER BY of the window with the rest of the key
+3	reached: windows: advice followed: filter around a number
+2	reached: windows: advice followed: give the window an ORDER BY
+5	reached: windows: advice followed: leave out DISTINCT before a number
+2	reached: windows: advice followed: leave out the frame
+2	reached: windows: advice followed: leave the count out of ORDER BY
+4	reached: windows: advice followed: list the key of a body for a window over it
+2	reached: windows: advice followed: number the groups around them
+2	reached: windows: advice followed: number the groups, and compute with the number, around them
+2	reached: windows: advice followed: order by the alias of the number
+5	reached: windows: advice followed: put NULL last with a term
+2	reached: windows: advice followed: run a subquery of IN with a number first
+5	reached: windows: advice followed: write the window in OVER
+10	reached: windows: body merged
+227	reached: windows: body streamed
+75	reached: windows: condition on the number of a row in its partition
+3	reached: windows: condition over a merged body: full scan
+2	reached: windows: condition over a merged body: index
+5	reached: windows: condition that drops rows of a streamed body with GROUP BY
+17	reached: windows: condition that drops rows of a streamed body with a window function
+3	reached: windows: condition that drops rows of a streamed body with a window function and LIMIT
+1	reached: windows: condition that drops rows of a streamed body with a window function over GROUP BY
+38	reached: windows: count beside a number
+28	reached: windows: count of rows that the LIMIT leaves out
+14	reached: windows: count(*) over () over a left join
+92	reached: windows: count(*) over () over a table
+10	reached: windows: count(*) over () over an inner join
+8	reached: windows: count(*) over () over groups of a left join
+38	reached: windows: count(*) over () over groups of a table
+5	reached: windows: count(*) over () over groups of an inner join
+4	reached: windows: error of a streamed body: s4ql: division by zero
+6	reached: windows: error of a streamed body: s4ql: integer overflow
+54	reached: windows: one window function twice
+73	reached: windows: partition of NULL with several rows
+157	reached: windows: partitions of several rows
+4	reached: windows: refused by the rules: LIMIT under an ORDER BY that can tie
+6	reached: windows: refused by the rules: row_number over a body whose rows can tie
+8	reached: windows: refused by the rules: row_number under an ORDER BY that can tie
+5	reached: windows: refused: compute a running sum in the application
+4	reached: windows: refused: compute another window function in the application
+4	reached: windows: refused: compute with the number around it
+3	reached: windows: refused: drop the duplicates around a count
+2	reached: windows: refused: end the ORDER BY of a LIMIT with the key
+2	reached: windows: refused: end the ORDER BY of a LIMIT with the rest of the key
+1	reached: windows: refused: end the ORDER BY of a window over a body with its key
+3	reached: windows: refused: end the ORDER BY of the window with every column of the keys
+1	reached: windows: refused: end the ORDER BY of the window with the key
+3	reached: windows: refused: end the ORDER BY of the window with the rest of the key
+3	reached: windows: refused: filter around a number
+3	reached: windows: refused: give the window an ORDER BY
+7	reached: windows: refused: leave out DISTINCT before a number
+3	reached: windows: refused: leave out the frame
+2	reached: windows: refused: leave the count out of ORDER BY
+4	reached: windows: refused: list the key of a body for a window over it
+2	reached: windows: refused: number the groups around them
+2	reached: windows: refused: number the groups, and compute with the number, around them
+2	reached: windows: refused: order by the alias of the number
+5	reached: windows: refused: put NULL last with a term
+2	reached: windows: refused: run a subquery of IN with a number first
+2	reached: windows: refused: select an aggregate over a partition with GROUP BY
+5	reached: windows: refused: write the window in OVER
+40	reached: windows: row_number over a left join
+248	reached: windows: row_number over a table
+25	reached: windows: row_number over an inner join
+1	reached: windows: rows before the error of a streamed body
+1	reached: windows: rows before the error of a window function
+43	reached: windows: rows in the order of a number
+8	reached: windows: rows in the order of the position of a number
+30	reached: windows: rows that tie in the ORDER BY
+12	reached: windows: rows that tie in the order of a streamed body
+68	reached: windows: rows without an ORDER BY
+50	reached: windows: select over a body in a read-only transaction
+66	reached: windows: select over a body in a write transaction
+17	reached: windows: select over a body in a write transaction after a change of rows
+191	reached: windows: selects in a chain: 2
+23	reached: windows: selects in a chain: 3
+85	reached: windows: several windows
+163	reached: windows: streamed body in a drawn direction
+6	reached: windows: streamed body that is not run
+30	reached: windows: streamed body with GROUP BY
+23	reached: windows: streamed body with ORDER BY and LIMIT
+162	reached: windows: streamed body with a window function
+7	reached: windows: streamed body with a window function and LIMIT
+4	reached: windows: streamed body with a window function over GROUP BY
+30	reached: windows: total of a body whose rows a LIMIT leaves out
+151	reached: windows: window by an expression
+37	reached: windows: window function beside a *
+95	reached: windows: window function in a read-only transaction
+139	reached: windows: window function in a write transaction
+42	reached: windows: window function in a write transaction after a change of rows
+56	reached: windows: window function over no row
+1	reached: windows: window function that fails: 1/1: integer overflow
+14	reached: windows: window function that fails: s4ql: division by zero
+5	reached: windows: window function that fails: s4ql: integer overflow
+106	reached: windows: window function with LIMIT
+268	reached: windows: window in another order than that of the scan
+205	reached: windows: window whose first term ties
+204	reached: windows: window with a descending term
 9	reached: correlated: EXISTS in ON of a left join
 4	reached: correlated: EXISTS in ON of an inner join
 70	reached: correlated: EXISTS in WHERE

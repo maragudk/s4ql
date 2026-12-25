@@ -19,12 +19,13 @@ permissions:
   contents: read
 
 # The packages whose tests have jobs of their own, because they take the longest: test-core and
-# test-engine under the race detector, and asan-core and asan-engine under the address sanitizer.
-# All but test-core split TestSimulation_plantedBugs into shards. The jobs test and asan run every
-# other package.
+# test-engine under the race detector, and asan-core, asan-engine, and asan-drivercheck under the
+# address sanitizer. All but test-core and asan-drivercheck split TestSimulation_plantedBugs into
+# shards. The jobs test, asan, and crosscheck run every other package.
 env:
   CORE: maragu.dev/s4ql/internal/core
   ENGINE: maragu.dev/s4ql/internal/engine
+  DRIVERCHECK: maragu.dev/s4ql/internal/sqlite/crosscheck/drivercheck
 
 # Each job sets timeout-minutes to about three times the longest it took in 194 runs of 2026-11-18
 # to 2026-11-20, and at least 5. A job whose go test has a -timeout of its own gets more, so that
@@ -178,10 +179,9 @@ jobs:
   # assigns planted bugs by index, with the shard count from the matrix. Each shard runs its share
   # of them, and then, in a second go test, its group of the other tests, whole: the first shard
   # every test in no group of RACEGROUPS in the Makefile, and shard k+1 its k-th group, so the
-  # matrix has one shard more than RACEGROUPS has groups, which the Makefile checks. On #355 the
-  # planted bugs took 303, 189, and 182 s, and the other tests 480 s, all in the first shard, which
-  # took 14.3 minutes. The groups split those 480 s by the times of the tests locally into about 82,
-  # 200, and 197 s, for about 7.5 minutes per job. The job allows for two 20-minute timeouts.
+  # matrix has one shard more than RACEGROUPS has groups, which the Makefile checks. With three
+  # shards, the planted bugs of one took 929 s on 2026-12-24, so there are four: see docs/todo/ci.md.
+  # The job allows for two 20-minute timeouts.
   test-engine:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -190,7 +190,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v7
@@ -261,15 +261,16 @@ jobs:
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
 
-  # Most tests of the SQL front end compare with SQLite on a tenth of the corpus and of the generated
-  # texts under the race detector, which the job test uses, and under the address sanitizer, and
-  # leave out the checks that need all of them. This job runs them without either. It leaves out the
-  # planted bugs of the engine, which test-engine runs in shards on the same seeds.
+  # Most tests of the SQL front end and of the engine compare with SQLite on a tenth of the corpus
+  # and of the generated texts under the race detector, which the jobs test and test-engine use, and
+  # under the address sanitizer, and leave out the checks that need all of them. The jobs sql and
+  # sql-engine run them without either: sql the front end, whose longest package takes about 5 minutes
+  # on a slow runner.
   sql:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v7
@@ -281,10 +282,45 @@ jobs:
           cache: sql
 
       - name: Test the SQL front end on the whole corpus
-        run: make test-sql
+        run: make test-sql-front
 
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
+
+  # The tests of the engine without the race detector and the address sanitizer, in shards that run at
+  # the same time: the first runs every test in no group of SQLENGINEGROUPS in the Makefile, and shard
+  # k+1 its k-th group, so the matrix has one shard more than there are groups, which the Makefile
+  # checks. They leave out the planted bugs of the simulation, which test-engine runs on the same
+  # seeds. On 2026-12-24 the engine's tests, one after another in the job sql, passed their timeout of
+  # 30 minutes. The generated tests are most of the time, and grow with each profile of the generator.
+  # They check totals over all profiles, so each runs whole in one shard, with its sequences in
+  # parallel on the runner's cores: see docs/todo/ci.md.
+  sql-engine:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/go
+        with:
+          cache: sql-engine
+
+      - name: Test the engine on every generated sequence
+        run: make test-sql-engine SQLENGINESHARD=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - uses: ./.github/actions/go-save
+        if: ${{ !cancelled() }}
+        with:
+          save: ${{ matrix.shard == 1 }}
 
   # The schema of the commit object: Buf's lint, and a check that the committed generated code is what
   # the schema generates.
@@ -361,10 +397,10 @@ jobs:
 
   # The SQLite binding is memory-unsafe code, so the tests of both modules also go under the C address
   # sanitizer. It finds faults in C code only, so make asan-test runs the packages whose test binaries
-  # link C, and the job test alone runs the others. The jobs asan, asan-core, asan-engine, asan-fuzz,
-  # and fuzz together run what make test-asan runs, and fuzz also checks the heap of a large
-  # transaction. This job runs every package that links C but those of CORE and ENGINE,
-  # and make asan-test fails if a name there is not such a package.
+  # link C, and the job test alone runs the others. The jobs asan, asan-core, asan-engine,
+  # asan-drivercheck, asan-fuzz, and fuzz together run what make test-asan runs, and fuzz also checks
+  # the heap of a large transaction. This job runs every package that links C but those of CORE,
+  # ENGINE, and DRIVERCHECK, and make asan-test fails if a name there is not such a package.
   asan:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -381,10 +417,44 @@ jobs:
           cache: asan
 
       - name: Test under the address sanitizer
-        run: make asan-test ASANSKIPPKGS="$CORE $ENGINE" ASANTIMEOUT=20m
+        run: make asan-test ASANSKIPPKGS="$CORE $ENGINE $DRIVERCHECK" ASANTIMEOUT=20m
 
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
+
+  # The driver check under the address sanitizer, in shards by profile: TestGenerated gives its
+  # profiles to the shards with internal/testshard, and the first shard also runs every other test. A
+  # shard checks what its own profiles reach, and the job crosscheck, which runs the same sequences
+  # under the race detector, what they reach together. In the job asan, beside the other packages, it
+  # took 961 s of a timeout of 1,200 on 2026-12-24, on every core of the runner, and it grows with
+  # each profile.
+  asan-drivercheck:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/go
+        with:
+          cache: asan-drivercheck
+
+      - name: Test the driver check under the address sanitizer
+        run: make asan-test ASANPKGS="$DRIVERCHECK" ASANSHARDED=TestGenerated ASANSHARD=${{ matrix.shard }}/${{ strategy.job-total }} ASANTIMEOUT=20m
+
+      # The shards build the same, so the first saves for all.
+      - uses: ./.github/actions/go-save
+        if: ${{ !cancelled() }}
+        with:
+          save: ${{ matrix.shard == 1 }}
 
   # The tests of the storage core under the address sanitizer, in shards that run at the same time:
   # each runs its share of the planted bugs of TestSimulation_plantedBugs, which internal/testshard
@@ -425,8 +495,8 @@ jobs:
   # Makefile, so the matrix has one shard more than there are groups, which the Makefile checks.
   # On 2026-12-21 and 2026-12-22, with two shards, the first one's planted bugs and fuzz seeds took
   # up to 895 s, and four times more than the timeout of 900 s. With four shards, the longest go test
-  # should take about 560 s on a runner as slow as those: see docs/todo/ci.md. The timeout of 20
-  # minutes is twice that, and the job allows for two.
+  # took 1,109 s of its 1,200 on 2026-12-24, as the planted bugs had doubled, so there are six: see
+  # docs/todo/ci.md. The job allows for two timeouts of go test.
   asan-engine:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -435,7 +505,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
 
     steps:
       - uses: actions/checkout@v7

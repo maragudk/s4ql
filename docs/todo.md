@@ -36,7 +36,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [slice-14.md](todo/slice-14.md): slice 14 of the roadmap, `returning` on `insert`, `update`, and `delete`.
 - [slice-15.md](todo/slice-15.md): slice 15 of the roadmap, a scalar subquery in a `where`.
 - [arithmetic.md](todo/arithmetic.md): the piece of work arithmetic, `+`, `-`, `*`, and `/` in `set` and in `where`.
-- [text-functions.md](todo/text-functions.md): the piece of work text functions, `||`, `lower`, and `hex` in `set` and in `where`, and the piece of work `like`, `like` and `not like` with `escape`, a filter that serves no access.
+- [text-functions.md](todo/text-functions.md): the piece of work text functions, `||`, `lower`, and `hex` in `set` and in `where`, and the piece of work `like`, `like` and `not like` with `escape`, a filter that serves no access; and the later functions, such as `length` and `substr`, and `cast`.
 - [generated-workload.md](todo/generated-workload.md): the profiles and the random streams of the generated checks.
 - [several-statements.md](todo/several-statements.md): the piece of work several statements in one `Exec`.
 - [upserts.md](todo/upserts.md): the piece of work upserts, `insert ... on conflict (key) do nothing` and `do update`.
@@ -56,11 +56,12 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [randomness.md](todo/randomness.md): the piece of work randomness, `randomblob` with the host's random bytes, computed anew for each row and each call.
 - [in-list.md](todo/in-list.md): the piece of work IN of a list, `x in (a, b, ...)` and `x not in (...)` in a `where` and as a value, and then IN of a subquery, `x in (select ...)`, as a condition.
 - [subqueries.md](todo/subqueries.md): the piece of work correlated subqueries, subqueries that name columns of the statement around them, in `where`, `on`, the select list, and `set`.
-- [aggregates.md](todo/aggregates.md): the piece of work aggregates, `count`, `min`, `max`, `sum`, and `avg`, and then `group by` with `having`.
+- [aggregates.md](todo/aggregates.md): the piece of work aggregates, `count`, `min`, `max`, `sum`, and `avg`, then `group by` with `having`, and the window functions `count(*) over ()` and `row_number()`.
 - [joins.md](todo/joins.md) covers inner and left joins of two to eight tables, the order of the loops, and the index required for the inner lookup.
 - [agent-skill.md](todo/agent-skill.md): an agent skill for s4ql's dialect, the forms it supports and the rewrites of those it refuses, agreed and not built.
 - [or.md](todo/or.md): the piece of work `or`, `or` and parentheses around conditions in `where`, `on`, and `having`, a filter that serves no access.
 - [distinct.md](todo/distinct.md): the piece of work `select distinct`, its refusals with their rewrites, its known differences from SQLite, and `count(distinct x)`.
 - [cte.md](todo/cte.md): common table expressions and subqueries in `from`, alone there built, in joins agreed and not built, and `with recursive` refused.
-- [schema.md](todo/schema.md): `unique` constraints, primary keys of several columns, `alter table ... add column`, and foreign keys, agreed and not built.
+- [union.md](todo/union.md): the piece of work `union all` and `union`, its decisions, its known differences from SQLite, and `intersect` and `except`, refused with a rewrite.
+- [schema.md](todo/schema.md): foreign keys, agreed and not built, and the decisions on primary keys of several columns, on `unique` constraints, and on `alter table ... add column`, all three built.
 - [next-forms.md](todo/next-forms.md): the order of the next forms of queries, and the forms that stay refused, agreed and not built.

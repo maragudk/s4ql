@@ -55,27 +55,23 @@ func (q *Query) resolved(ctx context.Context, r reader, b nameBugs) (*Query, err
 // the columns of the body that the level reads. The query is planned again then, since the terms of a GROUP BY
 // decide with the others whether a level holds its body.
 func (q *Query) resolvedBodies(ctx context.Context, r reader, b nameBugs) (*Query, error) {
-	levels := []*level{{query: q, last: true}}
-	aliased, correlated := q.aliased != nil, q.Body.Merged && q.Subqueries != nil
-	for in := q.Body; in != nil; in = in.Query.Body {
-		levels = append(levels, &level{query: in.Query})
-		aliased = aliased || in.Query.aliased != nil
-		correlated = correlated || in.Query.Body != nil && in.Query.Body.Merged && in.Query.Subqueries != nil
-	}
-	slices.Reverse(levels)
-	// refused holds what is not supported in the GROUP BY of each level.
-	refused := make([]*stmt.NotSupportedError, len(levels))
-	if aliased {
-		var inner *stmt.Select
-		for i, l := range levels {
+	root := levelsOf(q)
+	levels := root.each()
+	if slices.ContainsFunc(levels, func(l *level) bool { return l.query.aliased != nil }) {
+		// selects holds that of each level, resolved.
+		selects := map[*level]*stmt.Select{}
+		for _, l := range levels {
 			if err := (build{r: r}).check(ctx, l, stageTables); err != nil {
 				// The build of the query gives the error.
 				return q, nil
 			}
 			s := *l.query.Select
-			if i > 0 {
+			if l.in != nil {
 				body := *s.Body
-				body.Select = inner
+				body.Select, body.Arms = selects[l.in[0]], slices.Clone(body.Arms)
+				for i := range body.Arms {
+					body.Arms[i].Select = selects[l.in[i+1]]
+				}
 				s.Body = &body
 			}
 			of := columnPositions(l.table)
@@ -91,64 +87,86 @@ func (q *Query) resolvedBodies(ctx context.Context, r reader, b nameBugs) (*Quer
 				}
 				return 0
 			})
-			if err != nil && !errors.As(err, &refused[i]) {
+			if err != nil && !errors.As(err, &l.refused) {
 				return nil, err
 			}
-			if inner = resolved; err != nil {
-				inner = &s
+			if selects[l] = resolved; err != nil {
+				selects[l] = &s
 			}
-			if !l.last {
-				if err := l.show(levels[i+1]); err != nil {
+			if l.first {
+				if err := l.show(l.around); err != nil {
 					return q, nil
 				}
 			}
 		}
-		planned := selectOf(inner)
-		planned.Unread, planned.WithError, planned.Select = q.Unread, q.WithError, inner
+		planned := selectOf(selects[root])
+		planned.Unread, planned.WithError, planned.Select = q.Unread, q.WithError, selects[root]
 		q = planned
 	}
-
-	// streams tells the levels with a subquery that names a column of their body. No such name survives in a
-	// merged select, so the level streams its body.
-	streams := make([]bool, len(levels))
-	if correlated {
-		for i, l := range levels {
-			if err := (build{r: r}).check(ctx, l, stageTables); err != nil {
-				return q, nil
-			}
-			names, err := l.correlated(ctx, r)
-			if err != nil {
-				return nil, err
-			}
-			streams[i] = names
-			if !l.last {
-				if err := l.show(levels[i+1]); err != nil {
-					return q, nil
-				}
-			}
-		}
+	streams, err := q.streamed(ctx, r)
+	if streams == nil || err != nil {
+		return q, err
 	}
+	for i, l := range levels {
+		l.streams = streams[i]
+	}
+	return q.resolvedLevel(ctx, r, root, b)
+}
 
-	resolved := *q
-	at := &resolved
-	for i := len(levels) - 1; ; i-- {
+// streamed reports for each level of the query q, in the order of [level.each], whether a subquery of it names a
+// column of its body. No such name survives in a merged select, so the level streams its body. It gives nil where
+// the build of the query gives an error.
+func (q *Query) streamed(ctx context.Context, r reader) ([]bool, error) {
+	levels := levelsOf(q).each()
+	streams := make([]bool, len(levels))
+	if !slices.ContainsFunc(levels, func(l *level) bool { return l.query.Body != nil && l.query.Subqueries != nil }) {
+		return streams, nil
+	}
+	for i, l := range levels {
+		if err := (build{r: r}).check(ctx, l, stageTables); err != nil {
+			return nil, nil
+		}
 		var err error
-		if at.Subqueries, err = resolvedSubqueries(ctx, r, at.Subqueries, b); err != nil {
+		if streams[i], err = l.correlated(ctx, r); err != nil {
 			return nil, err
 		}
-		if at.aliased = nil; refused[i] != nil {
-			a, _ := at.aggregate()
-			a.Refused = refused[i]
+		if l.first {
+			if err := l.show(l.around); err != nil {
+				return nil, nil
+			}
 		}
-		if at.Body == nil {
-			return &resolved, nil
-		}
-		body := *at.Body
-		body.Merged = body.Merged && !streams[i]
-		query := *body.Query
-		body.Query, at.Body = &query, &body
-		at = &query
 	}
+	return streams, nil
+}
+
+// resolvedLevel gives the query q of the level l with the subqueries of each level resolved, and with the
+// refusal of what is not supported in the GROUP BY of each.
+func (q *Query) resolvedLevel(ctx context.Context, r reader, l *level, b nameBugs) (*Query, error) {
+	resolved := *q
+	var err error
+	if resolved.Subqueries, err = resolvedSubqueries(ctx, r, q.Subqueries, b); err != nil {
+		return nil, err
+	}
+	if resolved.aliased = nil; l.refused != nil {
+		a, _ := resolved.aggregate()
+		a.Refused = l.refused
+	}
+	if q.Body == nil {
+		return &resolved, nil
+	}
+	body := *q.Body
+	body.Merged = body.Merged && !l.streams
+	resolved.Body = &body
+	if body.Query, err = body.Query.resolvedLevel(ctx, r, l.in[0], b); err != nil {
+		return nil, err
+	}
+	body.Arms = slices.Clone(body.Arms)
+	for i, a := range body.Arms {
+		if body.Arms[i].Query, err = a.Query.resolvedLevel(ctx, r, l.in[i+1], b); err != nil {
+			return nil, err
+		}
+	}
+	return &resolved, nil
 }
 
 // correlated reports whether a subquery of the level, whose table is found, names a column of that table.

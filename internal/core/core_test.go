@@ -346,17 +346,36 @@ func describe(ct *s4qlpb.CreateTable) string {
 				columns[i] += fmt.Sprint("*", position)
 			}
 		}
-		if c.GetType() != s4qlpb.Type_TYPE_INT {
-			columns[i] += ":" + typeName(c.GetType())
-		}
-		if c.GetNullable() {
-			columns[i] += "?"
-		}
-		if c.HasDefault() {
-			columns[i] += "=" + expressionText(c.GetDefault())
+		columns[i] += describeType(c)
+	}
+	var unique strings.Builder
+	for i, u := range ct.GetUnique() {
+		fmt.Fprint(&unique, " unique", u.GetColumns())
+		if i < int(ct.GetUniqueBeforePrimaryKey()) {
+			unique.WriteString(" before")
 		}
 	}
-	return fmt.Sprint(ct.GetTable(), "(", strings.Join(columns, ","), ")")
+	return fmt.Sprint(ct.GetTable(), "(", strings.Join(columns, ","), ")", unique.String())
+}
+
+// describeColumn as [describe] does, for a column outside the primary key.
+func describeColumn(c *s4qlpb.Column) string {
+	return c.GetName() + describeType(c)
+}
+
+// describeType of a column, with whether it takes NULL and its default, as [describe] says.
+func describeType(c *s4qlpb.Column) string {
+	var s string
+	if c.GetType() != s4qlpb.Type_TYPE_INT {
+		s += ":" + typeName(c.GetType())
+	}
+	if c.GetNullable() {
+		s += "?"
+	}
+	if c.HasDefault() {
+		s += "=" + expressionText(c.GetDefault())
+	}
+	return s
 }
 
 // expressionText of an expression: a literal as [text] writes a value, and an operation and a call
@@ -385,9 +404,13 @@ func expressionText(e *s4qlpb.Expression) string {
 
 // describeIndex describes an index: its name, its table, and its columns as positions in the
 // columns of the table, each with "desc" if the index holds it in descending order, as in
-// "i on t1(1,0 desc)".
+// "i on t1(1,0 desc)", with "unique " first for a unique index.
 func describeIndex(ci *s4qlpb.CreateIndex) string {
-	return fmt.Sprint(ci.GetIndex(), " on ", ci.GetTable(), "(", indexColumns(ci), ")")
+	unique := ""
+	if ci.GetUnique() {
+		unique = "unique "
+	}
+	return fmt.Sprint(unique, ci.GetIndex(), " on ", ci.GetTable(), "(", indexColumns(ci), ")")
 }
 
 // indexColumns of an index, as [describeIndex] gives them.
@@ -403,11 +426,20 @@ func indexColumns(ci *s4qlpb.CreateIndex) string {
 }
 
 // describeIndexes of a table, in their order, as the description of the table in a dump ends: each
-// with a plus sign, its name, and its columns, as in " +i(1,0 desc) +j(0)", and nothing for none.
+// with a plus sign, or two for a unique index, its name, and its columns, as in " +i(1,0 desc) ++j(0)",
+// and nothing for none. The index of a constraint of uniqueness is left out, since [describe] gives the
+// constraint.
 func describeIndexes(indexes []*s4qlpb.CreateIndex) string {
 	var b strings.Builder
 	for _, ci := range indexes {
-		fmt.Fprint(&b, " +", ci.GetIndex(), "(", indexColumns(ci), ")")
+		if strings.HasPrefix(ci.GetIndex(), "sqlite_autoindex_") {
+			continue
+		}
+		plus := " +"
+		if ci.GetUnique() {
+			plus = " ++"
+		}
+		fmt.Fprint(&b, plus, ci.GetIndex(), "(", indexColumns(ci), ")")
 	}
 	return b.String()
 }
