@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -412,6 +414,142 @@ func TestEngine_foreignKeyMiscounted(t *testing.T) {
 	}
 }
 
+// foreignReplay runs the writes of the sequence of the profile of foreign keys with the seed on an instance and,
+// if it has no planted bug, on SQLite, in transactions that commit and that roll back and alone, and replays the
+// log onto the cache that the instance had at some point and into an empty one. It gives how the tables differ
+// between the instance, SQLite, and each replay, or which row of a cache lacks its parent, or "".
+func foreignReplay(t *testing.T, seed uint64, engineBug string, coreBugs ...string) string {
+	t.Helper()
+	var options engine.Options
+	if engineBug != "" {
+		options.Plant(engineBug)
+	}
+	i := newInstanceDirected(t, options, 0, seed)
+	defer i.close()
+	planted := engineBug != "" || coreBugs != nil
+	if i.planted, i.coreBugs = planted, coreBugs; coreBugs != nil {
+		i.restart(true, options)
+	}
+	o := newOracle(t)
+	defer o.close()
+	q := newSequence(t, seed)
+	r := q.Stream("transactions")
+	kept := filepath.Join(i.dir, "kept.db")
+	keep := func() {
+		i.close()
+		is.NotError(t, copyCache(i.path, kept))
+		i.open(false, options)
+	}
+	keep()
+	open := false
+	for range 50 {
+		switch n := r.IntN(12); {
+		case !open && n < 3:
+			is.NotError(t, i.c.Begin(t.Context()))
+			is.Equal(t, "", o.run(t, "begin").err)
+			open = true
+		case !open && n == 3:
+			keep()
+		case open && n == 4:
+			is.NotError(t, i.c.Rollback(t.Context()))
+			is.Equal(t, "", o.run(t, "rollback").err)
+			open = false
+		case open && n < 7:
+			is.NotError(t, i.c.Commit(t.Context()))
+			is.Equal(t, "", o.run(t, "commit").err)
+			open = false
+		}
+		c := q.Next()
+		if c.Query {
+			// A statement with RETURNING runs as any other, and a select changes nothing.
+			if s, _ := stmt.Check(c.Src); s == nil {
+				continue
+			} else if _, ok := s.(*stmt.Select); ok {
+				continue
+			}
+		}
+		srcs := []string{c.Src}
+		if parts, err := stmt.Split(c.Src); err == nil && len(parts) > 1 {
+			srcs = nil
+			for _, part := range parts {
+				srcs = append(srcs, c.Src[part.Span.Start:part.Span.End])
+			}
+		}
+		for _, src := range srcs {
+			i.queryValues(src, values(c.Args))
+			if s, _ := stmt.Check(src); s != nil && !planted {
+				o.keyed(t, s, src, oracleArgs(c.Args), false)
+			}
+		}
+	}
+	if open {
+		if err := i.c.Commit(t.Context()); err != nil && planted {
+			// The core refuses to commit a row without its parent.
+			return err.Error()
+		} else {
+			is.NotError(t, err)
+		}
+		is.Equal(t, "", o.run(t, "commit").err)
+	}
+	live := i.state()
+	if want := o.state(t); !planted && live != want {
+		return fmt.Sprintf("the instance holds\n%v\nand SQLite\n%v", live, want)
+	}
+	last := i.path
+	for _, path := range []string{last, kept, ""} {
+		i.close()
+		if i.path = path; path != last {
+			i.open(false, options)
+			if got := i.state(); got != live {
+				return fmt.Sprintf("the instance holds\n%v\nand after a replay, into an empty cache: %v,\n%v", live, path == "", got)
+			}
+			i.close()
+		}
+		faults, err := integrityCheck(i.path)
+		is.NotError(t, err)
+		if len(faults) > 0 {
+			return fmt.Sprintf("the cache %v: %v", path, strings.Join(faults, "; "))
+		}
+	}
+	return ""
+}
+
+func TestEngine_foreignKeyReplay(t *testing.T) {
+	n := uint64(*sequences)
+	if slow() {
+		n = 4
+	}
+	t.Run("should have the rows of SQLite and of the instance after replays onto a kept cache and into an empty one, each with its parent", func(t *testing.T) {
+		for k := range n {
+			seed := stmttest.ForeignKeys.Seed(3_000_000 + k)
+			t.Run(fmt.Sprint(seed), func(t *testing.T) {
+				t.Parallel()
+				is.Equal(t, "", foreignReplay(t, seed, ""))
+			})
+		}
+	})
+
+	for _, bug := range []struct {
+		engine string
+		core   []string
+		finds  string
+	}{
+		{"foreignActionsLost", []string{"cacheActs"}, "after a replay, "},
+		{"", []string{"keysForgotten"}, "after a replay, "},
+	} {
+		t.Run(fmt.Sprint("should find the planted bugs ", bug.engine, " ", bug.core), func(t *testing.T) {
+			found := 0
+			for k := range uint64(20) {
+				if failure := foreignReplay(t, stmttest.ForeignKeys.Seed(3_000_000+k), bug.engine, bug.core...); strings.Contains(failure, bug.finds) {
+					found++
+				}
+			}
+			t.Logf("%v of 20 sequences find it", found)
+			is.True(t, found >= 2, fmt.Sprint(found))
+		})
+	}
+}
+
 func TestEngine_foreignKeyEvent(t *testing.T) {
 	t.Run("should log the rows that the actions of a delete changed, for a table that a key with an action references", func(t *testing.T) {
 		h := &events{}
@@ -755,6 +893,59 @@ func (o *oracle) totalChanges(t testing.TB) int64 {
 	return n
 }
 
+// readsHost matches a text that reads the clock or draws random bytes.
+var readsHost = regexp.MustCompile(`(?i)\b(randomblob|strftime|date|time|datetime|julianday|unixepoch|current_\w+)\b`)
+
+// fuzzKeyed is [pair.checkKeyed] for a call c of [FuzzSQL], and reports whether it held it: a statement that
+// declares a foreign key, that changes the rows or the schema of a table with one, or that drops an index. It
+// leaves to the other checks a statement that the engine refuses for its types or that fails with an error of
+// evaluation, which the keys do not decide, and does not run one that reads the clock or draws random bytes,
+// whose values would differ between the two.
+func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
+	t := p.t
+	t.Helper()
+	s, _ := stmt.Check(c.Src)
+	var table stmt.Name
+	var declares bool
+	switch s := s.(type) {
+	case *stmt.CreateTable:
+		declares = s.ForeignKeys != nil
+	case *stmt.AddColumn:
+		table, declares = s.Table, s.ForeignKeys != nil
+	case *stmt.DropTable:
+		table = s.Table
+	case *stmt.Insert:
+		table = s.Table
+	case *stmt.Update:
+		table = s.Table
+	case *stmt.Delete:
+		table = s.Table
+	case *stmt.DropIndex:
+		table.Value = keyed{t, p.o}.IndexTable(s.Index.Value)
+	}
+	if !declares && !slices.ContainsFunc(keyed{t, p.o}.Keys(), func(k stmttest.TableKey) bool {
+		return strings.EqualFold(k.Child, table.Value) || strings.EqualFold(k.Parent, table.Value)
+	}) {
+		return "", false
+	}
+	if readsHost.MatchString(c.Src) {
+		p.y.excused("foreign keys: a statement of the fuzzer that reads the clock or draws random bytes")
+		return "", true
+	}
+	if kind, _ := checkArguments(c, answer{}); kind != "" {
+		return "", false
+	}
+	if stmttest.KeyRefusal(s, keyed{t, p.o}) == "" {
+		is.NotError(t, p.i.c.Begin(t.Context()))
+		got := p.i.queryValues(c.Src, values(c.Args))
+		is.NotError(t, p.i.c.Rollback(t.Context()))
+		if got.err == "not supported" || got.err == evaluationError {
+			return "", false
+		}
+	}
+	return p.checkKeyed(c), true
+}
+
 // checkKeyed runs the call c of the profile of foreign keys, which is no select, on both instances of the pair
 // and in SQLite, and compares what each gives: the rows of a RETURNING, the error with its offset, the count of
 // changes, and the rows that the event says the actions of a delete changed. A statement on the schema that the
@@ -768,7 +959,7 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		return fmt.Sprintf("%q with the arguments %v: %v", c.Src, args, fmt.Sprintf(format, a...))
 	}
 	instances := []*instance{p.i, p.other}
-	if p.walking {
+	if p.walking || p.other == nil {
 		// The other instance runs the whole text, after the instance has run its statements.
 		instances = instances[:1]
 	}

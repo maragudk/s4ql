@@ -858,6 +858,8 @@ type instance struct {
 	opens uint64
 	// planted is set for an instance whose engine has a planted bug, which can cause an internal error.
 	planted bool
+	// coreBugs are the planted bugs of the core of the instance from the next open on.
+	coreBugs []string
 	// events records the events of the statements of the engines of the instance whose options have
 	// no logger of their own, while it is on, or is nil before the first such engine.
 	events *recorder
@@ -985,6 +987,9 @@ func (i *instance) open(empty bool, options engine.Options) {
 	// longer than any statement takes. No sync fails and no crash loses what the operating system
 	// holds, so syncs of the cache would check nothing.
 	coreOptions := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit, SpoolLimit: i.spoolLimit})
+	for _, bug := range i.coreBugs {
+		is.True(i.t, coretest.PlantHandover(&coreOptions, bug), bug)
+	}
 	d, err := core.Open(ctx, i.host, i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil), i.path, "db", coreOptions)
 	is.NotError(i.t, err)
 	is.NotError(i.t, d.Wait(ctx))
@@ -1540,6 +1545,8 @@ type pair struct {
 	// foreigns is set for a sequence of [stmttest.ForeignKeys], whose statements other than selects
 	// [pair.checkKeyed] judges.
 	foreigns bool
+	// fuzzed is set for the texts of [FuzzSQL], which meet tables with foreign keys in no profile.
+	fuzzed bool
 	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
 	// for one of [stmttest.Union].
 	bodies, unions bool
@@ -1751,6 +1758,11 @@ func (p *pair) step(c stmttest.Call) string {
 		s, _ := stmt.Check(c.Src)
 		if _, ok := s.(*stmt.Select); !ok {
 			return p.checkKeyed(c)
+		}
+	}
+	if p.fuzzed {
+		if failure, held := p.fuzzKeyed(c); held {
+			return failure
 		}
 	}
 	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
@@ -6212,6 +6224,10 @@ var fuzzSetUp = []string{
 	"create table u2 (k int primary key, e text unique, a int, b int, unique (a, b)) strict, without rowid",
 	"create unique index u2k on u2 (b desc, k)",
 	"insert into u2 values (1, 'x', 1, 1), (2, null, 1, 2), (3, 'y', null, 1), (4, 'z', 4, 4)",
+	"create table fp (k int primary key, u int unique, up int references fp (u)) strict, without rowid",
+	"create table fc (a int, b int, p int references fp (k) on delete cascade, q int references fp (u) on delete set null, c text, primary key (a, b)) strict, without rowid",
+	"insert into fp values (1, 10, null), (2, 20, 10), (3, 30, 30)",
+	"insert into fc values (1, 1, 1, 10, 'x'), (1, 2, 2, null, 'y'), (2, 1, null, 30, null)",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -6247,7 +6263,7 @@ func FuzzSQL_core(f *testing.F) {
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
 // common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the current time, of
 // randomblob, of a primary
-// key of several columns, and of constraints of uniqueness. The clock of the instance moves
+// key of several columns, of constraints of uniqueness, and of foreign keys. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6389,6 +6405,33 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"drop index u2k",
 		"drop index sqlite_autoindex_u2_1",
 		"create table d (k int primary key, v int unique, w text, unique (w, v)) strict, without rowid",
+		// Foreign keys, which the pair judges by [pair.fuzzKeyed].
+		"create table d (k int primary key references fp (k), v int, foreign key (v) references fp (u) on delete set null) strict, without rowid",
+		"create table d (k int primary key, v int, foreign key (v) references d (k) on delete cascade) strict, without rowid",
+		"create table d (k int primary key, v text references fp (u)) strict, without rowid",
+		"create table d (k int primary key, v int references nosuch (u) on delete restrict) strict, without rowid",
+		"create table d (a int, b int, v text, primary key (a, b), foreign key (b, a) references fc (b, a)) strict, without rowid",
+		"alter table ts add column x int references fp (u) on delete cascade",
+		"alter table ts add column x int not null default 1 references fp (k)",
+		"insert into fp values (4, 40, 50), (5, 50, 40), (6, 60, null) returning k, up",
+		"insert into fp values (4, 40, 41)",
+		"insert into fp values (1, 11, 11) on conflict (k) do update set u = excluded.u, up = excluded.up",
+		"insert into fc values (3, 3, 3, 30, 'z'), (3, 4, 1, null, 'z') on conflict do nothing",
+		"insert into fc values (1, 1, 3, 20, 'z') on conflict (a, b) do update set p = excluded.p, q = excluded.q + 0 returning *",
+		"insert into fc (a, b, p) values (7, 7, 7)",
+		"update fp set u = u + 1 where k = 2",
+		"update fp set u = u, up = u",
+		"update fp set k = k + 1 returning *",
+		"update fc set p = 3, q = 6 / (a - 2)",
+		"update fc set q = p where c = 'x'",
+		"delete from fp where k = 1 returning k, u",
+		"delete from fp where k >= 2",
+		"delete from fp",
+		"delete from fc where p in (select k from fp where up is null)",
+		"select x.k, y.c from fp x left join fc y on y.p = x.k order by x.k, y.a, y.b",
+		"drop table fp",
+		"drop table fc",
+		"drop index sqlite_autoindex_fp_2",
 		"select 0 from t1 a order by a.v1 limit 0",
 		"select a.* from t1 a limit 0",
 		"select count(*) from t1 a group by a.v1",
@@ -6853,6 +6896,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 				t.Fatalf("the set-up: %v", failure)
 			}
 		}
+		p.fuzzed = true
 		if failure := p.step(stmttest.Call{Src: src, Query: !exec}); failure != "" {
 			t.Fatal(failure)
 		}
