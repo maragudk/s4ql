@@ -179,6 +179,12 @@ func listRefusals(results []stmt.ResultColumn, columns []TableColumn, args []any
 		}
 		switch e.Kind {
 		case 0, stmt.ExprExists:
+		case stmt.ExprWindow:
+			for _, o := range e.Operands {
+				if o.Kind != stmt.ExprColumn {
+					refusals = append(refusals, listRefusals([]stmt.ResultColumn{{Value: stmt.Term{Expression: o}}}, columns, args)...)
+				}
+			}
 		case stmt.ExprAggregate:
 			_, _, refused := aggregateClass(e, columns, args)
 			refusals = append(refusals, refused...)

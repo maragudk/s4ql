@@ -518,6 +518,12 @@ func misuseAliasedAggregate(name string) error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "misuse of aliased aggregate " + name, Offset: -1}
 }
 
+// misuseAliasedWindow is `misuse of aliased window function %s`, which SQLite gives when an alias of
+// a window function appears outside the ORDER BY. SQLite keeps no offset for it.
+func misuseAliasedWindow(name string) error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "misuse of aliased window function " + name, Offset: -1}
+}
+
 // checkInRecordLength checks that a text or blob value v fits inside SQLite's 1-column ephemeral
 // index record under limit, failing with SQLite's step-time `string or blob too big` otherwise.
 func checkInRecordLength(v *s4qlpb.Value, limit int) error {

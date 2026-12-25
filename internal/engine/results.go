@@ -274,6 +274,8 @@ type resultList struct {
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
 	predicates []stmt.Expression
+	// windows are the window functions of the list, in the order of the text.
+	windows []*window
 }
 
 // resultAlias records the spelling and scope of an aliased result.
@@ -287,6 +289,8 @@ type resultAlias struct {
 type expressionScope struct {
 	local, outer  bool
 	agg, outerAgg bool
+	// window is set for the alias of a window function.
+	window bool
 }
 
 func (s *expressionScope) include(child expressionScope) {
@@ -338,6 +342,8 @@ type resultItem struct {
 	bound       *expr.Bound
 	exists      *inner
 	key         int
+	// window of an item of a window function, whose value is at position, or nil.
+	window *window
 }
 
 // newResultList of the select list of p, on the table t, in the transaction of the build b: SQLite's
@@ -422,6 +428,12 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 					scope, aliased = aliasScope(v.Expression, of, nil), aliasScope(v.Expression, of, values)
 				}
 				item.arithmetic = v
+				if v.Expression.Kind == stmt.ExprWindow {
+					item.window, scope.window, aliased.window = r.addWindow(v.Expression, t), true, true
+					if b.agg == nil {
+						item.position = item.window.position
+					}
+				}
 			case *Integer, *Real, *Text, *Blob, *Null, *Parameter:
 				item.plain = v
 			case *Exists:
@@ -471,6 +483,9 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			if alias, ok := r.aliases[name.Fold()]; ok {
 				if !allowAgg && alias.agg {
 					return misuseAliasedAggregate(alias.name)
+				}
+				if alias.window {
+					return misuseAliasedWindow(alias.name)
 				}
 				r.refuseAlias(name, "HAVING")
 				return nil
@@ -541,6 +556,9 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 	if !allowAgg && alias.agg {
 		return -1, misuseAliasedAggregate(alias.name)
 	}
+	if alias.window {
+		return -1, misuseAliasedWindow(alias.name)
+	}
 	r.aggregateAliasMisused = r.aggregateAliasMisused || alias.agg
 	clause := "WHERE"
 	if r.inOn {
@@ -579,7 +597,8 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	total = []core.KeyColumn{}
 	// computed is the position in a row of a sort of the value of the next expression, after the
 	// columns of the table.
-	computed := len(t.GetColumns())
+	width := r.sortWidth(t)
+	computed := width
 	for i, c := range o.Columns {
 		if c.Position != 0 {
 			if err := o.misplaced(i); err != nil {
@@ -601,6 +620,10 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 				return nil, nil, nil, err
 			}
 			switch it := &r.items[i]; {
+			case it.window != nil && it.window.expression.Window.Function == stmt.WindowCount:
+				// The pass refuses it where no * hides which result column the term is.
+				r.refuse(&stmt.NotSupportedError{What: stmt.WindowCountInOrder, Offset: c.Column.Offset})
+				continue
 			case it.position >= 0:
 				position = it.position
 			case it.arithmetic != nil:
@@ -621,7 +644,7 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	if err := o.beyond(); err != nil {
 		return nil, nil, nil, err
 	}
-	if computed == len(t.GetColumns()) {
+	if computed == width && !r.windowed() {
 		if len(total) == 0 {
 			// An ORDER BY of literals and parameters alone orders nothing, so the rows come as
 			// without one.
@@ -745,6 +768,12 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 			}
 			continue
 		}
+		if it.window != nil {
+			if err := it.window.bind(b, t); err != nil {
+				return err
+			}
+			continue
+		}
 		if it.arithmetic == nil {
 			continue
 		}
@@ -839,6 +868,13 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			}
 			continue
 		}
+		if it.window != nil {
+			// The groups are counted in place of the aggregate that holds the place of the window
+			// functions, the last.
+			it.window.position = len(agg.Aggregates) - 1
+			it.position, it.resultClass = it.window.position, columnClass(s4qlpb.Type_TYPE_INTEGER)
+			continue
+		}
 		if it.position >= 0 {
 			col, ok := columns[r.results[i].Column.Fold()]
 			if !ok {
@@ -856,7 +892,9 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			continue
 		}
 		e := it.arithmetic.Expression
-		if e.Group != 0 && last[e.Group] == i && !r.inputs.sortedResults[i+1] {
+		// Beside a window function SQLite computes the terms of GROUP BY again from the columns of the
+		// row that stands for the group.
+		if e.Group != 0 && last[e.Group] == i && !r.inputs.sortedResults[i+1] && !r.windowed() {
 			it.position = len(agg.Aggregates) + e.Group - 1
 			it.resultClass = expressionClass(e, r.inputs.bound[e.Group-1])
 			continue

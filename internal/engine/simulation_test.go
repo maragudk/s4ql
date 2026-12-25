@@ -605,7 +605,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows {
 		event = map[string]string{}
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -2550,7 +2550,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.Union:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.Union, stmttest.Windows:
 		// The probes of these have no use for the sample of the sorter. A sort of their rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
@@ -2666,7 +2666,7 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options
 	options.Seed(r.seed)
-	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged", "unionUncharged"} {
+	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged", "windowUncharged", "unionUncharged"} {
 		// The planted bugs of the engine that break nothing but the budget.
 		if slices.Contains(r.w.bugs, bug) {
 			options.Plant(bug)
@@ -2787,6 +2787,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		checkDistinctSpools(check)
 	} else if r.q.Profile() == stmttest.CountDistinct {
 		checkCountDistinctSpools(check)
+	} else if r.q.Profile() == stmttest.Windows {
+		checkWindowSpools(check)
 	} else if r.q.Profile() == stmttest.CTE {
 		checkBodySpools(check)
 	} else if r.q.Profile() == stmttest.Union {
@@ -2935,6 +2937,19 @@ func checkCountDistinctSpools(check func(src, kind string, refuse bool)) {
 	check("select count(distinct g) from spool_probe", "one copy of the texts of a count(distinct x)", false)
 	check(copies, "two copies of the texts of a count(distinct x)", true)
 	check(copies+" group by k order by k", "two copies of the texts of a count(distinct x) in groups", false)
+}
+
+// checkWindowSpools probes the rows that the window functions hold: each sort and the last spool have a
+// copy of each text that the statement reads, and none of one that it does not. The rows fit once, and
+// not twice, and a LIMIT leaves the last spool its rows alone.
+func checkWindowSpools(check func(src, kind string, refuse bool)) {
+	check("select k, count(*) over () from spool_probe order by k", "keys beside a count over a window", false)
+	check("select k, g, count(*) over () from spool_probe order by k limit 3", "rows of a LIMIT beside a count over a window", false)
+	check("select k, g, row_number() over (order by k) from spool_probe order by k limit 1", "texts of one sort of a window", false)
+	check("select k, g, row_number() over (order by k desc) from spool_probe order by k", "texts of a window and of its statement", true)
+	check("select k, g, row_number() over (order by k), row_number() over (order by k desc) from spool_probe order by k limit 1", "texts of two windows", true)
+	const latest = "(select k, g, row_number() over (order by k desc) as n from spool_probe) where n = 1"
+	check("select k from "+latest, "texts of a window in a body and of the body", true)
 }
 
 // checkBodySpools probes the spools of a streamed body, which count with those of the select around it.
@@ -4544,8 +4559,9 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 // modelled reports whether s is a join of a profile whose joins have a model, a select of the profile of joins
 // that [ordersStar] knows, a select with an OR or a LIKE of the profiles of OR and LIKE, a SELECT DISTINCT of the profile of
 // DISTINCT, a count(distinct x) of its own or a SELECT DISTINCT beside those, a select over a body or a join
-// of that of common table expressions, a join or a select with a condition between values of that of the
-// time, or a select of a table of that of keys of several columns or of that of uniqueness, which
+// of that of common table expressions, a select with a window function of its own or a SELECT DISTINCT beside
+// those, a join or a select with a condition between values of that of the time, or a select of a table of
+// that of keys of several columns or of that of uniqueness, which
 // [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
@@ -4561,6 +4577,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 	case stmttest.CountDistinct:
 		// Its advice leads to a SELECT DISTINCT.
 		return countsDistinct(s) || distincts(s)
+	case stmttest.Windows:
+		return hasWindow(s) || bodies(s)
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
 	case stmttest.Keys, stmttest.Unique:
@@ -4811,6 +4829,11 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 			return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
 		}
 		return modelNames{"count(distinct x)", "count(distinct x)s", "countdistinct: "}
+	case stmttest.Windows:
+		if bodies(s) {
+			return modelNames{"select over a body", "selects over a body", "windows: "}
+		}
+		return modelNames{"window function", "window functions", "windows: "}
 	case stmttest.Time:
 		return modelNames{"join", "joins", "time: "}
 	case stmttest.Or, stmttest.Like:
@@ -4839,9 +4862,9 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 	return modelNames{"join", "joins", "joins: "}
 }
 
-// model checks the attempt a of s, a join, a SELECT DISTINCT, a count(distinct x), or a select over a body,
-// against SQLite on the database of o, the state that it saw, as [judgeJoin], [judgeDistinct],
-// [judgeCountDistinct], and [judgeBody] say, by the path that its engine is forced to. A select of the
+// model checks the attempt a of s, a join, a SELECT DISTINCT, a count(distinct x), a select over a body, or a
+// window function, against SQLite on the database of o, the state that it saw, as [judgeJoin], [judgeDistinct],
+// [judgeCountDistinct], [judgeBody], and [judgeWindow] say, by the path that its engine is forced to. A select of the
 // profile of the time, whose functions and types the model of joins does not hold, is compared with
 // SQLite's answer to its text, as [judgeValues] and [pair.unmodelled] say. It gives what is wrong, or "".
 func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
@@ -4872,6 +4895,8 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 		if r.q.Profile() == stmttest.InSubquery || r.q.Profile() == stmttest.Union {
 			prefix = "distinct: "
 		}
+	case r.q.Profile() == stmttest.Windows:
+		judge = judgeWindow
 	case r.q.Profile() == stmttest.CountDistinct, countsDistinct(s):
 		judge = judgeCountDistinct
 	case filtersOf(r.q.Profile()) != "" && stmttest.FormOf(s) == "":
@@ -5843,11 +5868,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 
@@ -6450,6 +6475,28 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	everything := append(slices.Clone(anywhere), groupsAlone...)
 	anyCount := []string{"with other rows", "without some rows", "with rows too many", "with its rows in another order", "with another error", "with other rows before its error"}
 	const held = `the event of the count(distinct x) has statement.spool_rows "`
+	// windowFinds are the differences of a window function from its model, as [stmttest.WindowModel] names
+	// them, over each source, the first one first.
+	windowFinds := func(over []string, differences ...string) []string {
+		var finds []string
+		for _, difference := range differences {
+			for _, source := range over {
+				finds = append(finds, "window function over "+source+" "+difference+": the engine gives")
+			}
+		}
+		return finds
+	}
+	// Another number can change the order of the rows, by its alias, and so those that a LIMIT takes and
+	// where one fails. A term that is not computed loses its error, and one of another place gives it to
+	// another row.
+	numbered := windowFinds(anywhere, "with other numbers", "with its rows in another order", "with other rows", "with another error", "with other rows before its error")
+	// inside are the differences of a select over a body where a number or a count of either is wrong, which its
+	// conditions, its ORDER BY, and the values that can fail read.
+	wrongNumber := []string{"with rows too many", "without some rows", "with other rows", "with its rows in another order", "with another error", "with other rows before its error"}
+	inside := append(bodyFinds(running, wrongNumber...), bodyEvents("windows.rows")...)
+	// A window can also be around a merged body, which has none of its own.
+	around := append(bodyFinds([]string{merged}, wrongNumber...), inside...)
+	numbered = append(numbered, around...)
 	// A subquery whose count is another one has the statement around it judged by its rules, or gives it
 	// other rows, which can have fewer values.
 	countedElsewhere := append(countFinds(everything, "with a lower count"), held, "for subquery 1, and the rules [")
@@ -7258,6 +7305,30 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"valueSetForgotten", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), countedElsewhere...)},
 		{"valueSetUncharged", hammerWorkload, "hammer", stmttest.CountDistinct, []string{"two copies of the texts of a count(distinct x) exceeded"}},
 		{"valueSetKept", hammerWorkload, "hammer", stmttest.CountDistinct, []string{"two copies of the texts of a count(distinct x) in groups fits but was refused"}},
+		// The bugs of the window functions.
+		// The rows before the error of a later one have the wrong count too.
+		{"windowCountAfterLimit", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a lower count", "with other rows before its error"), around...)},
+		// The event of a row_number has the number of the rows too.
+		{"windowCountUnfiltered", defaultWorkload, "default", stmttest.Windows, append(append(windowFinds(table, "with a higher count", "with other rows before its error"), `the event of the window function has statement.windows.rows "`), around...)},
+		{"windowCountRunning", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a lower count", "with other rows before its error"), around...)},
+		{"windowCountGroupRows", defaultWorkload, "default", stmttest.Windows, append(windowFinds(groupsAlone, "with a higher count", "with other rows before its error"), around...)},
+		{"windowPartitionLost", defaultWorkload, "default", stmttest.Windows, numbered},
+		{"windowPartitionNull", defaultWorkload, "default", stmttest.Windows, numbered},
+		{"windowRestartAlways", defaultWorkload, "default", stmttest.Windows, numbered},
+		{"windowStatementOrder", defaultWorkload, "default", stmttest.Windows, numbered},
+		// The rows before the error of a later one have the wrong numbers too, as in seed 4611686018427400387.
+		{"windowOutputOrder", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with other numbers", "with other rows before its error"), around...)},
+		{"windowDescAscends", defaultWorkload, "default", stmttest.Windows, numbered},
+		{"windowNullsLast", defaultWorkload, "default", stmttest.Windows, numbered},
+		// It saves the sort of the window, and that alone where two windows differ only in the parameter that a
+		// ? of each is, with one value, as in seed 4611686018427387939.
+		{"windowSecondShared", defaultWorkload, "default", stmttest.Windows, append(slices.Clone(numbered), `the event of the window function has statement.spool_rows "`)},
+		{"windowUncharged", hammerWorkload, "hammer", stmttest.Windows, []string{"texts of a window and of its statement exceeded", "texts of two windows exceeded", "texts of a window in a body and of the body exceeded"}},
+		// The bugs of a window function in a body.
+		// Its conditions come first, so fewer rows see the window, and other rows have the first numbers.
+		{"bodyWindowMerged", defaultWorkload, "default", stmttest.Windows, slices.Concat(inside, bodyEvents("bodies.rows", "access", "index"))},
+		{"bodyNumberOnce", defaultWorkload, "default", stmttest.Windows, slices.Concat(bodyFinds(running, "without some rows"), inside)},
+		{"bodyTotalLimited", defaultWorkload, "default", stmttest.Windows, slices.Concat(bodyFinds(running, "with other rows"), inside)},
 		// The bugs of the time of a statement, by what [shiftOf] says of the values.
 		// A later reading of the last millisecond of the range is outside it.
 		{"timePerExpression", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "a moment later", "less than a second", "a moment earlier", "another time"), outside)...)},
@@ -7551,6 +7622,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const anyCase = `\bcase\b|\bi?if\(`
 	forms := map[string]string{
 		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
+		// The ORDER BY of the statement comes after the FROM, and that of a window before it.
+		"windowStatementOrder": `row_number\(\).* from .* order by `, "windowDescAscends": `row_number\(\) over \(([^()]|\([^()]*\))* desc\b`,
 		"caseLastTrue": anyCase, "caseNullTrue": anyCase, "caseElseZero": anyCase, "caseNullsEqual": `\bcase\b`, "caseFirstType": anyCase + `|coalesce\(|ifnull\(`,
 		"lengthBytes": `\blength\(`, "substrZero": `substr(ing)?\(`, "substrStart": `substr(ing)?\(`, "upperUnicode": `upper\(`, "trimSpaces": `trim\(`,
 		"replaceEmpty": `replace\(`, "castRounds": ` as int(eger)?\)`, "castHex": ` as int(eger)?\)`, "instrBytes": `instr\(`,
@@ -7589,6 +7662,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"countDistinctKeepSet":    " group by ",
 		"countDistinctFirstGroup": " group by ",
 		"valueSetForgotten":       "count(distinct ",
+		"windowCountAfterLimit":   " limit ",
+		"windowCountRunning":      "count(*) over ()",
+		"windowCountGroupRows":    " group by ",
+		"windowPartitionLost":     "partition by ",
+		"windowPartitionNull":     "partition by ",
+		"windowRestartAlways":     "row_number()",
+		"windowStatementOrder":    "row_number()",
+		"windowOutputOrder":       "row_number()",
+		"windowDescAscends":       "row_number()",
+		"windowNullsLast":         "row_number()",
+		"windowSecondShared":      "row_number()",
+		"bodyWindowMerged":        " over (",
+		"bodyNumberOnce":          "partition by ",
+		"bodyTotalLimited":        " limit ",
 		"returningOld":            "update ",
 		"returningGone":           "delete ",
 		"returningNothing":        " do nothing returning ",
@@ -7630,6 +7717,27 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	witness := map[string]*regexp.Regexp{
 		"uniqueSelfCollides": update, "uniqueKeyOrder": update,
 		"uniqueAnyIsKey": regexp.MustCompile(` on conflict do nothing`), "uniqueBuildBlind": regexp.MustCompile(`unique index `),
+	}
+	number := regexp.MustCompile(`row_number\(\) over \(([^()]|\([^()]*\))*\)`)
+	oneWindow := func(v string) bool {
+		all := number.FindAllString(v, -1)
+		// Each ? is a parameter of its own, so windows of one text with one are two.
+		return !slices.ContainsFunc(all, func(w string) bool { return w != all[0] || len(all) > 1 && strings.Contains(w, "?") })
+	}
+	// byNumber reports whether the violation v is of a select in the order of a row_number, or of a position after
+	// a *, which can be one.
+	byNumber := func(v string) bool {
+		_, v, _ = strings.Cut(v, `: "select `)
+		quoted, err := strconv.QuotedPrefix(`"select ` + v)
+		if err != nil {
+			return false
+		}
+		src, err := strconv.Unquote(quoted)
+		is.NotError(t, err)
+		s, ok := stmtOf(src).(*stmt.Select)
+		return ok && slices.ContainsFunc(s.OrderBy, func(c stmt.OrderColumn) bool {
+			return c.Position != 0 || c.Result > 0 && s.Results[c.Result-1].Value.Expression.Window.Function == stmt.WindowRowNumber
+		})
 	}
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)
@@ -7690,6 +7798,28 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					bug == "orErrorLost" && (strings.Contains(v, `SQLite the error ""`) || strings.Contains(v, `the rows of its condition the error ""`)) {
 					// The first gives an error that no row has, and the second loses one, and not the other way round.
 					return false
+				}
+				if bug == "windowSecondShared" && oneWindow(v) ||
+					strings.HasPrefix(bug, "windowCount") && strings.Contains(v, " before its error: ") && !strings.Contains(v, "count(*) over ()") {
+					return false
+				}
+				if strings.HasPrefix(bug, "window") && b.profile == stmttest.Windows && strings.Contains(v, "a select over ") {
+					// The bugs of a count change what reads one, and those of a number what reads that.
+					if form := map[bool]string{true: "count(*) over ()", false: "row_number()"}[strings.HasPrefix(bug, "windowCount")]; !strings.Contains(v, form) {
+						return false
+					}
+				} else if b.profile == stmttest.Windows && strings.Contains(v, "window function over ") && !byNumber(v) {
+					// Another number moves a row only where the rows come in the order of the number.
+					if strings.Contains(v, " with its rows in another order: ") || strings.Contains(v, " with other rows: ") {
+						return false
+					}
+					// Another error comes from terms that are not computed or in another order, which takes a second
+					// window where the sort alone is wrong. These bugs only number the rows wrong.
+					only := bug == "windowPartitionNull" || bug == "windowRestartAlways"
+					one := (bug == "windowDescAscends" || bug == "windowNullsLast") && oneWindow(v)
+					if strings.Contains(v, " with another error: ") && (only || one) {
+						return false
+					}
 				}
 				if strings.HasPrefix(bug, "like") && strings.Contains(v, otherRow) {
 					// The violation of a commit names no statement.
