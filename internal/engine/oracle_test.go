@@ -96,6 +96,34 @@ func TestPair_invented(t *testing.T) {
 	}
 }
 
+// The rows that a select gives before its error are SQLite's rows for the values that do not fail.
+func TestPair_rowsBeforeError(t *testing.T) {
+	for _, test := range []struct {
+		src  string
+		args []any
+	}{
+		{src: "select k from t where k = 1 or 6 / (k - 2) > 0"},
+		{src: "select k from t where k = 1 or s like ? escape ?", args: []any{"%", "ab"}},
+	} {
+		t.Run("should refuse a row before the error that SQLite does not have for "+test.src, func(t *testing.T) {
+			c := stmttest.Call{Src: test.src, Args: test.args, Query: true}
+			p := newInventedPair(t)
+			is.Equal(t, "", p.step(c))
+			is.EqualSlice(t, []string{"1"}, p.last.before)
+			for _, before := range [][]string{{"2"}, {"1", "1"}} {
+				p := newInventedPair(t)
+				for _, i := range []*instance{p.i, p.other} {
+					i.overlay = func(_ string, a answer) answer {
+						a.before = before
+						return a
+					}
+				}
+				is.True(t, strings.Contains(p.step(c), "before its error"), fmt.Sprint(before))
+			}
+		})
+	}
+}
+
 // An error of the right kind at the second of two operators that have it passes neither.
 func TestPair_firstDue(t *testing.T) {
 	// The row of k = 1 fails at the first operator, and that of k = 2 at the second.
@@ -222,7 +250,8 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		if len(got.before) == 0 {
 			return ""
 		}
-		soft := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}}), args, false)
+		fails := func(src string) bool { return o.trial(t, src, args, false).err != "" }
+		soft := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}, Quiet: fails}), args, false)
 		// The rows of a DISTINCT or a group decide the sign of a zero.
 		plain := func(rows []string) []string {
 			rows = slices.Clone(rows)

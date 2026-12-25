@@ -1995,8 +1995,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	} else if err == nil && p.namedTwice(c, s) {
 		return ""
-	} else if err == nil && (testsValue(s) || aliased(s)) {
-		// The models of one table know no alias of it.
+	} else if err == nil && (testsValue(s) || p.crosses && aliased(s)) {
 		return p.checkValues(c, s)
 	} else if err == nil && listedStatement(s) {
 		return p.checkListed(c, s)
