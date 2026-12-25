@@ -807,8 +807,8 @@ type Expression struct {
 	// Aggregate of [ExprAggregate], and 0 for every other kind.
 	Aggregate Aggregate
 	// Name of the aggregate function of [ExprAggregate], as the text writes it, bare or in double
-	// quotes, which SQLite prints in `misuse of aggregate function` and `misuse of aggregate`. The
-	// zero Name for every other kind.
+	// quotes, which SQLite prints in `misuse of aggregate function` and `misuse of aggregate`; or the
+	// operator of a call of [FuncJSON] or [FuncJSONValue]. The zero Name for every other kind.
 	Name Name
 	// Operator of [ExprCompare], one of [OpEqual] to [OpGreaterOrEqual], as it compares the left
 	// operand with the right one, of [ExprIsNull], [OpIsNull] or [OpIsNotNull], of [ExprIn],
@@ -1052,6 +1052,13 @@ const (
 	FuncCastText
 	// FuncCastBlob is CAST(x AS BLOB).
 	FuncCastBlob
+	// FuncJSON is x -> path, the JSON text of the value at the path, a literal [Text] that
+	// [jsondoc.ParsePath] takes, in the document x, or NULL where x has none.
+	FuncJSON
+	// FuncJSONValue is x ->> path, that value itself, or NULL where x has none or a JSON null. It has no type
+	// of its own, and is only the operand of a [FuncCastInteger], [FuncCastReal], or [FuncCastText], which the
+	// value must have the type of, and of a test for NULL.
+	FuncJSONValue
 	// FuncMin is min(x, y, ...), the least of its arguments, two or more, of one type, or NULL where one
 	// is NULL. All are computed. min of one argument is an aggregate, [AggMin].
 	FuncMin
@@ -1141,6 +1148,10 @@ func (f Function) String() string {
 		return "octet_length"
 	case FuncCastInteger, FuncCastReal, FuncCastText, FuncCastBlob:
 		return "cast"
+	case FuncJSON:
+		return "->"
+	case FuncJSONValue:
+		return "->>"
 	case FuncMin:
 		return "min"
 	case FuncMax:

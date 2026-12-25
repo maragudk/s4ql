@@ -639,7 +639,7 @@ func expressionTree(t testing.TB, e stmt.Expression) string {
 		if e.Function.Current() {
 			return e.Function.String() + "()"
 		}
-		return e.Function.Call(strings.Join(of, ", "))
+		return e.Function.Call(of...)
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		return "(" + of[0] + " " + e.Kind.String() + " " + of[1] + ")"
 	case stmt.ExprCompare:
@@ -1557,6 +1557,8 @@ type pair struct {
 	bodies, unions bool
 	// bodyJoins is set for a sequence of [stmttest.BodyJoins].
 	bodyJoins bool
+	// json is set for a sequence of [stmttest.JSON], for [pair.stepJSON].
+	json bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
 	// adds is set for a sequence of [stmttest.AddColumns], whose statements SQLite runs on a twin too, as
@@ -1720,6 +1722,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.foreigns = profile == stmttest.ForeignKeys
 	p.keys = profile == stmttest.Keys || p.uniques || p.foreigns
 	p.unions, p.bodyJoins = profile == stmttest.Union, profile == stmttest.BodyJoins
+	p.json = profile == stmttest.JSON
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1785,7 +1788,11 @@ func (p *pair) step(c stmttest.Call) string {
 		return p.checkInsertValues(c, s.(*stmt.Insert))
 	}
 	walk := p.walkInsert(c)
-	failure := p.stepAlone(c)
+	step := p.stepAlone
+	if p.json {
+		step = p.stepJSON
+	}
+	failure := step(c)
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
 	}
@@ -2119,7 +2126,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	// SQLite's count of changes: the engine's result sets it, and a statement that fails keeps it,
 	// except one that fails while SQLite steps it, which sets it to 0: a broken constraint, an insert,
 	// an update, or a delete in a read-only transaction, a change that computes abs of the smallest
-	// integer, and an insert or an update of a row whose record is too long, while its value, which
+	// integer or reads a text that is no JSON, and an insert or an update of a row whose record is too long, while its value, which
 	// SQLite would refuse when it binds it, is not.
 	changes, rowid := o.changes(t)
 	p.prev = changes
@@ -2127,9 +2134,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	// A create of a unique index that rows break leaves the count, as every statement that writes no rows does.
 	switch {
 	case changesRows(src) && strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeConstraint, "/")), strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeReadOnly, "/")) && changesRows(src),
-		want.err == "1/1: integer overflow" && changesRows(src), recordTooBig:
+		(want.err == "1/1: integer overflow" || want.err == malformedJSON) && changesRows(src), recordTooBig:
 		if changes != 0 {
-			return fmt.Sprintf("%q: SQLite counts %v changes after a broken constraint, a refused change, an overflow, or a record that is too long", src, changes)
+			return fmt.Sprintf("%q: SQLite counts %v changes after a broken constraint, a refused change, an overflow, a text that is no JSON, or a record that is too long", src, changes)
 		}
 	case want.err != "" && changes != before:
 		return fmt.Sprintf("%q: SQLite counts %v changes after its error, and %v before", src, changes, before)
@@ -5018,6 +5025,9 @@ func (p *pair) longCondition(src string) bool {
 // tooBig is the err of an [answer] of SQLite's error of a text or a blob that is too long.
 const tooBig = "18/18: string or blob too big"
 
+// malformedJSON is SQLite's error for a text that is no JSON, as an [answer] has it.
+const malformedJSON = "1/1: malformed JSON"
+
 // reachedUpdateOrder is the kind of an update whose rows fail with different errors in the order of
 // the key and in the order in which SQLite changes them, as [pair.checkUpdateOrder] counts it.
 const reachedUpdateOrder = "update whose first row to fail is another in SQLite's order than in the order of the key"
@@ -5299,7 +5309,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Time, stmttest.ReturningExprs:
 		// Include each form in each place, or each error of each statement.
 		n *= 2
-	case stmttest.Conditional, stmttest.TextFns:
+	case stmttest.Conditional, stmttest.TextFns, stmttest.JSON:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
 	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
@@ -6221,7 +6231,7 @@ func FuzzDifferential_core(f *testing.F) {
 // fuzzSetUp is the database that [FuzzSQL] runs each text on: tables with names in different cases
 // and in quotes, some with rows, a table whose defaults are expressions, with a row, one whose
 // defaults are expressions that s4ql cannot compute, one whose defaults call strftime and
-// randomblob, with a row, and one whose defaults are the current time, with a row.
+// randomblob, with a row, one whose defaults are the current time, with a row, and one with documents.
 var fuzzSetUp = []string{
 	"create table t1 (v1 int primary key) strict, without rowid",
 	"insert into t1 (v1) values (1)",
@@ -6250,6 +6260,8 @@ var fuzzSetUp = []string{
 	"create table fc (a int, b int, p int references fp (k) on delete cascade, q int references fp (u) on delete set null, c text, primary key (a, b)) strict, without rowid",
 	"insert into fp values (1, 10, null), (2, 20, 10), (3, 30, 30)",
 	"insert into fc values (1, 1, 1, 10, 'x'), (1, 2, 2, null, 'y'), (2, 1, null, 30, null)",
+	"create table j1 (k int primary key, d text) strict, without rowid",
+	`insert into j1 values (1, '{"a":"x\u0031","n":3,"b":true,"l":[1,[2]],"o":{"p":null}}'), (2, ' {"a":null, "n" : 1.5 } '), (3, null), (4, '{a:1}'), (5, '{"a":1,"a":2}'), (6, '{"a"')`,
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -6284,7 +6296,7 @@ func FuzzSQL_core(f *testing.F) {
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
 // common table expressions, alone and in joins, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
-// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, and of foreign keys, and with
+// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, of foreign keys, and of JSON, and with
 // correlated subqueries. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
@@ -6372,6 +6384,20 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k in (select v1 from t1) from ts",
 		"update ts set s = 'z' where k in (select k from ts where s <> 'z') returning *",
 		"delete from ts where k not in (select v1 from t1 order by v1 desc limit 1)",
+		// -> and ->>, whose errors the pair judges by SQLite's value of the operator.
+		"select d -> '$.a', cast(d ->> '$.a' as text), cast(d ->> '$.n' as real) as n, d ->> '$.o.p' is null from j1 where k < 4 order by n, k",
+		"select d -> '$' from j1 order by k desc",
+		`select cast(d ->> '$."n"' as integer) from j1`,
+		"select k from j1 where k < 3 and d -> '$.l[#-1][0]' in ('2', 'null') or d ->> '$.a' is null order by k",
+		"select d -> '$.b' as b, count(*), max(cast(d ->> '$.b' as int)) from j1 where k = ? group by d -> '$.b' order by b",
+		"select x.k, y.k from ts as x left join j1 as y on y.k = x.k and cast(y.d ->> '$.a' as text) = x.s order by x.k",
+		"select k from j1 where d ->> '$.a' = 'x'",
+		"select k from j1 where d -> 'a' = 1",
+		"select json_extract(d, '$.a') from j1",
+		`select '{"a":[1,"x"]}' -> '$.a', cast(? ->> '$[0]' as text)`,
+		"update j1 set d = d -> '$.o' where k = 1 returning cast(d ->> '$.p' as text)",
+		`insert into j1 values (7, '[1, 2]' -> '$') on conflict (k) do update set d = excluded.d -> '$[0]'`,
+		"delete from j1 where k > 3 and cast(d ->> '$.a' as integer) = 1",
 		// OR, which the pair judges by the rules of or_test.go.
 		"select * from ts where k = 1 or s = 'a'",
 		"select k from ts where k > 1 and (s = 'a' or s is null and k <> 2 or 6 / (k - 2) < 0) order by k desc limit 2",

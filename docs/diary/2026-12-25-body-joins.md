@@ -228,6 +228,10 @@ Foreign keys (#406) came to `main` in the middle of this, so the branch was merg
 
 The run at the nightly's sizes in CI found one more, in sequence 35292 of the profile `cte`, which none of my sizes had: the model of a join said that a body with a constant is merged under an `order by` of an alias beside a `*`, and the engine streams it, as it does for a select over one body. The rows were right. `besideStar` in `/internal/sql/stmt/stmttest/bodyjoinmodel.go` has the rule now.
 
+The planted bugs at 1,000 seeds, in the same run, stopped at two seeds that find something without a bug, and both are faults of the checks. Seed 18236 is the rule above. In seed 5756, the generator in `/internal/sql/stmt/stmttest/besides.go` took the first column of a body for an integer and wrote `x.s <= (select max(k) from items)` for a body whose first column is a text. s4ql refuses that, and the model of joins does not know the refusal inside an `or`. The generator takes an integer column now. Each planted bug of `cte` that found one of the two seeds stopped there, so I ran the 1,000 seeds without a bug again on the fixed code.
+
+JSON (#408) came to `main` with a profile of its own, and the branch was merged a third time, with the seeds of `TestSimulation` counted again. `->` and `->>` run in a body of a join and over its columns with no change to either.
+
 ### What warrants review
 
 `level.correlated` and `Query.resolvedLevel` in `/internal/engine/names.go`, and `nestedLoop.source`, `nestedLoop.pins`, and `nestedLoop.adviceOn` in `/internal/engine/join.go`.

@@ -1324,7 +1324,6 @@
 9	values: do nothing of several rows: refused
 6	values: do nothing with RETURNING of one row: NOT NULL constraint failed
 2	values: do nothing with RETURNING of one row: evaluation error
-2	values: do nothing with RETURNING of one row: evaluation error of a default
 225	values: do nothing with RETURNING of one row: ok
 3	values: do nothing with RETURNING of one row: refused
 9	values: do nothing with RETURNING of several rows: NOT NULL constraint failed
@@ -1428,7 +1427,6 @@
 8	keys: inner join: several matches of one row by 1 of 2 columns of the key
 4	keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
 6	keys: inner join: several matches of one row by 1 of 3 columns of the key
-2	keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
 2	keys: inner join: several matches of one row by an index
 3	keys: join of 3 tables in delivered order
 3	keys: join of 3 tables in delivered order backward
@@ -1892,7 +1890,6 @@
 6	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
 6	addcolumn: column with DEFAULT NULL and NOT NULL, on no table: no such table
 5	addcolumn: column with DEFAULT NULL, on a table with rows: added
-1	addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
 2	addcolumn: column with DEFAULT NULL, on a table with rows: duplicate column name
 12	addcolumn: column with DEFAULT NULL, on a table without rows: added
 3	addcolumn: column with DEFAULT NULL, on a table without rows: attempt to write a readonly database
@@ -1911,7 +1908,6 @@
 5	addcolumn: column with a default of blob and NOT NULL, on no table: no such table
 6	addcolumn: column with a default of blob, on a table with rows: added
 2	addcolumn: column with a default of blob, on a table with rows: attempt to write a readonly database
-1	addcolumn: column with a default of blob, on a table with rows: duplicate column name
 1	addcolumn: column with a default of blob, on a table without rows: Cannot add a PRIMARY KEY column
 9	addcolumn: column with a default of blob, on a table without rows: added
 2	addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
@@ -1924,7 +1920,6 @@
 10	addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
 37	addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
 20	addcolumn: column with a default of integer and NOT NULL, on no table: no such table
-1	addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
 19	addcolumn: column with a default of integer, on a table with rows: added
 5	addcolumn: column with a default of integer, on a table with rows: attempt to write a readonly database
 8	addcolumn: column with a default of integer, on a table with rows: duplicate column name
@@ -2368,7 +2363,6 @@
 7	windows: advice followed: leave the count out of ORDER BY
 4	windows: advice followed: list the key of a body for a window over it
 1	windows: advice followed: number the groups around them
-1	windows: advice followed: number the groups, and compute with the number, around them
 4	windows: advice followed: order by the alias of the number
 4	windows: advice followed: put NULL last with a term
 3	windows: advice followed: run a subquery of IN with a number first
@@ -2391,7 +2385,6 @@
 8	windows: count(*) over () over groups of an inner join
 5	windows: error of a streamed body: s4ql: division by zero
 11	windows: error of a streamed body: s4ql: integer overflow
-1	windows: error over a merged body: s4ql: integer overflow
 78	windows: one window function twice
 97	windows: partition of NULL with several rows
 199	windows: partitions of several rows
@@ -2446,7 +2439,6 @@
 228	windows: window by an expression
 65	windows: window function beside a *
 138	windows: window function over no row
-1	windows: window function that fails: 1/1: integer overflow
 31	windows: window function that fails: s4ql: division by zero
 11	windows: window function that fails: s4ql: integer overflow
 179	windows: window function with LIMIT
@@ -2585,7 +2577,6 @@
 2	foreign keys: inner join that looks up by a key of one column
 7	foreign keys: inner join that looks up by an index
 4	foreign keys: inner join that looks up by every column of the key
-2	foreign keys: inner join without a row
 11	foreign keys: inner join: a NULL that supplies the lookup
 7	foreign keys: inner join: lookup by an index
 8	foreign keys: inner join: lookup by the primary key
@@ -2674,3 +2665,70 @@
 2	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
 20	foreign keys: upsert of no column of a key that changes rows
 3	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
+# Left out on 2026-12-25, when a catch-up came to download each commit object once, which moves
+# the draws of the seeds with the engine unchanged. Each was reached three or four
+# times by one environment before, and is still reached, but by none three times:
+#   foreign keys: inner join without a row
+#   values: do nothing with RETURNING of one row: evaluation error of a default
+#   keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+#   addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
+#   addcolumn: column with a default of blob, on a table with rows: duplicate column name
+#   addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
+#   windows: advice followed: number the groups, and compute with the number, around them
+#   windows: error over a merged body: s4ql: integer overflow
+#   windows: window function that fails: 1/1: integer overflow
+# -> and ->> of JSON, of the profile json: a third of what it reaches.
+1005	json: ->
+617	json: ->> in a cast as INTEGER
+317	json: ->> in a cast as REAL
+738	json: ->> in a cast as TEXT
+206	json: ->> tested for NULL
+203	json: a document within a string of another
+36	json: an operator in DO UPDATE
+36	json: an operator in GROUP BY
+6	json: an operator in HAVING
+80	json: an operator in ON
+174	json: an operator in ORDER BY
+145	json: an operator in SET
+50	json: an operator in VALUES
+757	json: an operator in WHERE
+131	json: an operator in an aggregate
+1465	json: an operator in the select list
+85	json: error of ->
+12	json: error of ->> in a cast as INTEGER
+11	json: error of ->> in a cast as REAL
+38	json: error of ->> in a cast as TEXT
+125	json: error of the document of ->>
+48	json: error: JSON value of another type than its CAST
+76	json: error: document that is JSON5 and no JSON
+57	json: error: document with a name twice in one object
+28	json: error: document with an unpaired surrogate
+35	json: error: document with the character NUL in a name
+2	json: error: text that is not valid UTF-8 or has the character NUL
+16	json: refused: -> after ->
+15	json: refused: -> after ->>
+16	json: refused: -> as a condition
+14	json: refused: -> compared by its order
+11	json: refused: -> compared with a number
+14	json: refused: -> compared with a value that is no JSON
+14	json: refused: -> in arithmetic
+12	json: refused: ->> after ->
+12	json: refused: ->> as a condition
+9	json: refused: ->> without a CAST
+14	json: refused: ->> without a CAST in SET
+15	json: refused: ->> without a CAST in WHERE
+13	json: refused: a CAST of -> to INTEGER
+17	json: refused: a CAST of -> to TEXT
+15	json: refused: a CAST of ->> tested for NULL
+13	json: refused: a CAST of ->> to BLOB
+19	json: refused: a path that is a parameter
+12	json: refused: a path that is an index
+15	json: refused: a path with a name that needs quotes
+14	json: refused: a path without $
+13	json: refused: json
+14	json: refused: json_array_length
+12	json: refused: json_each
+12	json: refused: json_extract
+14	json: refused: json_extract tested for NULL
+14	json: refused: json_set
+13	json: refused: json_type

@@ -17,6 +17,14 @@ import (
 // computed gives the value of the call n of a function that [stmt.Function.Computes] on the row. Every
 // argument is computed, from the left, before the function.
 func (b Bound) computed(n *node, row []*s4qlpb.Value) (Value, error) {
+	if n.function.ReadsJSON() {
+		return b.json(n, row)
+	}
+	if n.function.Cast() != 0 {
+		if read := &b.x.nodes[n.list[0]]; read.function == stmt.FuncJSONValue {
+			return b.field(n, read, row)
+		}
+	}
 	var few [3]Value
 	args := few[:0]
 	blob := false
