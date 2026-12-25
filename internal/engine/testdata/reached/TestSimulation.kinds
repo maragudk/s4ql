@@ -2660,7 +2660,7 @@
 # Snapshots, of the profile snapshots: a third of what it reaches.
 186	snapshots: UNIQUE after the key
 82	snapshots: UNIQUE before the key
-31	snapshots: a commit whose snapshot two caches gave
+30	snapshots: a commit whose snapshot two caches gave
 193	snapshots: a default that is a constant
 150	snapshots: a default that is computed
 128	snapshots: a foreign key after the columns

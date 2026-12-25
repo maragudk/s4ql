@@ -8065,16 +8065,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
 		// The bugs of a snapshot. The first seven are in what it says, which [run.checkSnapshots] compares with
 		// SQLite's state after its commit.
-		{"snapshotNoUnique", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n"}},
+		// A table without its last set can still count one before the key, which the head does not take.
+		{"snapshotNoUnique", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n", ".table.unique_before_primary_key is "}},
 		{"snapshotNoForeignKey", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n"}},
-		{"snapshotSwapped", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n"}},
+		{"snapshotSwapped", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n", " is not after the one before it in the order of the key"}},
 		{"snapshotAddedNull", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n"}},
 		{"snapshotPartCut", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n"}},
 		// The commit before the first is the empty log, of which there is no snapshot.
 		{"snapshotStale", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote says the commit ", " cannot write a snapshot: invalid: malformed: snapshot.header.commit is the empty log"}},
 		{"commitsMiscounted", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote says a log of ", " invalid: malformed: snapshot.header counts 0 commit objects of "}},
 		// The next three are in the load, which every seed with a commit runs at its end.
-		{"loadPosition", defaultWorkload, "default", stmttest.Snapshots, []string{"the cache of a snapshot, after the rest of the log, gives the snapshot ", "the cache of a snapshot does not serve: "}},
+		{"loadPosition", defaultWorkload, "default", stmttest.Snapshots, []string{"the cache of a snapshot, after the rest of the log, gives the snapshot ", "the cache of a snapshot does not serve: ", "it records no commit object, and holds the table "}},
 		{"loadUnchecked", defaultWorkload, "default", stmttest.Snapshots, []string{" loads although its object "}},
 		{"loadCommitsEarly", defaultWorkload, "default", stmttest.Snapshots, []string{", and a snapshot is loaded into an empty one"}},
 	}
