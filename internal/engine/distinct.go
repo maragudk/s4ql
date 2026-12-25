@@ -47,6 +47,8 @@ type distinct struct {
 	// resolved holds the expression of each item that has one, with the positions of its columns in place of
 	// their names, so that `a + 1` and `p.a + 1` are one key.
 	resolved map[int]stmt.Expression
+	// spelled is the planted bug nestedSpellings.
+	spelled bool
 	// starts are the indexes in items of the first item of each result column.
 	starts []int
 	// labels name the items of the select list that are expressions in an ORDER BY, and texts are what
@@ -85,14 +87,21 @@ type distinctKey struct {
 
 // newDistinct of the select list for the DISTINCT at offset, of the scan s of from, before its ORDER BY is
 // known. A value without a column is the same in every row, so it is no key.
-func newDistinct(offset int, from *Scan, s *scan, list *resultList) *distinct {
+func newDistinct(offset int, from *Scan, s *scan, list *resultList, planted bugs) *distinct {
 	t := s.table
-	d := &distinct{offset: offset, table: t, items: list.items, starts: list.starts, resolved: map[int]stmt.Expression{}, labels: map[int]string{}, texts: map[int]string{}, aliases: map[string]int{}, starred: len(list.items), from: from.Table.Value}
+	d := &distinct{offset: offset, table: t, items: list.items, starts: list.starts, resolved: map[int]stmt.Expression{}, labels: map[int]string{}, texts: map[int]string{}, aliases: map[string]int{}, starred: len(list.items), from: from.Table.Value, spelled: planted.nestedSpellings}
 	if from.Alias != (stmt.Name{}) {
 		d.from = from.Alias.Value
 	}
 	for _, j := range s.join.loops() {
 		d.joined = append(d.joined, j.width())
+	}
+	if planted.nestedKeysMerged {
+		name := func(position int) string {
+			name, _, _ := strings.Cut(t.GetColumns()[position].GetName(), "\x00")
+			return name
+		}
+		d.joined = slices.DeleteFunc(d.joined, func(first int) bool { return name(first) == name(first-1) })
 	}
 	of := columnPositions(t)
 	for i, it := range list.items {
@@ -100,7 +109,7 @@ func newDistinct(offset int, from *Scan, s *scan, list *resultList) *distinct {
 		case it.position >= 0:
 			d.add(distinctKey{position: it.position, item: i})
 		case it.arithmetic != nil && it.arithmetic.Expression.PerRow():
-			d.resolved[i] = resolvedExpression(it.arithmetic.Expression, of)
+			d.resolved[i] = d.expression(it.arithmetic.Expression, of)
 			if d.computed(d.resolved[i]) < 0 {
 				d.keys = append(d.keys, distinctKey{position: -1, item: i})
 			}
@@ -201,6 +210,14 @@ func (d *distinct) find(position int) int {
 	return slices.IndexFunc(d.keys, func(k distinctKey) bool { return k.position == position })
 }
 
+// expression is e with the positions of its columns, which of gives, in place of their names.
+func (d *distinct) expression(e stmt.Expression, of map[string]int) stmt.Expression {
+	if d.spelled {
+		return e
+	}
+	return resolvedExpression(e, of)
+}
+
 // computed finds the key of the expression e, a resolved one, which the select list may hold several times,
 // or -1.
 func (d *distinct) computed(e stmt.Expression) int {
@@ -237,7 +254,7 @@ func (d *distinct) order(o *Order, columns []core.KeyColumn, keys []sortKey) err
 		}
 		var at int
 		if k.item != nil {
-			at = d.computed(resolvedExpression(k.item.arithmetic.Expression, of))
+			at = d.computed(d.expression(k.item.arithmetic.Expression, of))
 		} else {
 			at = d.find(k.position)
 		}
@@ -376,7 +393,7 @@ func (d *distinct) names(c OrderColumn, k distinctKey, of map[string]int) bool {
 	if k.position >= 0 {
 		return position == k.position
 	}
-	return e.Present() && d.resolved[k.item].Equal(resolvedExpression(e, of))
+	return e.Present() && d.resolved[k.item].Equal(d.expression(e, of))
 }
 
 // name of the column at the position of the table as an ORDER BY can write it: with its table in a join,

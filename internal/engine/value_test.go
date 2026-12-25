@@ -831,6 +831,10 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 				return excusedValueClass, ""
 			}
 		}
+		if strings.Contains(got.message, " outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT ") &&
+			slices.ContainsFunc(subqueriesIn(s), func(q stmt.Select) bool { return q.Distinct && q.OrderBy != nil && !q.Limited() }) {
+			return "an ORDER BY of a DISTINCT in IN outside its list", ""
+		}
 		if joins(s) {
 			return "a refusal of a join, which no rule of the tests predicts", ""
 		}

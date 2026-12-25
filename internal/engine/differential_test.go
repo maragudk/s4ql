@@ -6306,8 +6306,8 @@ func FuzzSQL_core(f *testing.F) {
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
 // common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
-// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, and of foreign keys, and with
-// correlated subqueries. The clock of the instance moves
+// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, and of foreign keys, with
+// correlated subqueries, and with names in subqueries. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6425,6 +6425,19 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.v, y.v from m2 as x join m2 as y on y.b = x.b and y.a = x.v",
 		"select a, b, row_number() over (partition by b order by a), count(*) over () from m2 order by a, b",
 		"select a, row_number() over (order by a) from m2",
+		// Names in a subquery that several tables have or none, and values where they do not stand alone.
+		"delete from ts where k in (select k from ts as x join t1 as y on y.v1 = x.k and x.k = ts.k)",
+		"select k from ts where nope is null and k in (select k from ts as x join m2 as y on y.a = x.k join m2 as z on z.a = x.k where v = 1)",
+		"select k from ts where k in (select x.k from ts as x join ts as y on y.k = x.k where nope = 1 order by ts.s, x.k, y.k limit 2)",
+		"select k from ts where nope is null and not exists (select nada from t1)",
+		"select k from ts where k in (select case when nope is null then ts.k else nada end from t1)",
+		"select (select max(k) from ts where s = 'a' group by s order by s)",
+		"delete from ts where k > 1 returning k, k in (7, case when 1 = 1 then 1 else 1 / (1 - 1) end, 3)",
+		"select distinct x.k, x.s from ts as x left join m2 as x on x.a = x.k order by x.k limit 1",
+		"select distinct x.k, x.s from ts as x join m2 as x on x.v = 1 order by x.k limit 1",
+		"select distinct ts.k + 1, k + 1 from ts order by k + 1 limit 1",
+		"select k from ts where k in (select distinct a from m2 order by v)",
+		"select s, count(*) from ts group by s having 1 is null and count(nope) = 1",
 		// LIKE, which the pair judges by the same rules.
 		"select * from ts where s like 'A%' and k > 0",
 		`select k from ts where k like ? or s not like '%\_a' escape '\' order by k desc limit 2`,

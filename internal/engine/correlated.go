@@ -263,7 +263,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	switch {
 	case refused == nil:
 		l.refused = alias
-	case in.set == nil || aggregated:
+	case in.set == nil || aggregated || s.bugs.nestedNamesLost:
 		// With parameters in it, an aggregate of the statement would be taken for one of the subquery.
 		return nil
 	default:
@@ -272,12 +272,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 		selected = localTerms(selected, in.s.table, outside)
 	}
 	selected = selected.WithArguments(func(n stmt.Name) int {
-		if _, local := of[n.Fold()]; local && !s.bugs.outward(in, n, outer) || own[n.Fold()] && !listed[n.Fold()] {
-			return 0
-		}
-		if ambiguousColumn(of, n) {
-			// SQLite looks no further out for a name that several tables of the subquery have, also where the
-			// subquery names the column of the statement with its table as well.
+		if _, local := of[n.Fold()]; local && !s.bugs.outward(in, n, outer) || ambiguousColumn(of, n) && !s.bugs.nestedNameArgument || own[n.Fold()] && !listed[n.Fold()] {
 			return 0
 		}
 		position, ok := outer[n.Fold()]
@@ -497,6 +492,9 @@ func (l *lateral) build(b build, row []*s4qlpb.Value) build {
 	}
 	r := build{r: l.tables, args: args, limit: b.limit, env: b.env, how: b.how, subs: newSubqueries([]*Query{query}), columns: len(b.args) + 1}
 	r.env.Set = nil
+	if b.how.bugs.nestedColumnEnds {
+		r.columns = 0
+	}
 	// The set of a run is closed after it.
 	r.how.sets = nil
 	r.subs.outer = &s4qlpb.CreateTable{}

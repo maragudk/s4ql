@@ -11676,72 +11676,72 @@ foreignkeys	45	15	reached: several statements: stopped at a middle statement: a 
 foreignkeys	117	39	reached: several statements: stopped at the first statement: a constraint
 foreignkeys	27	9	reached: several statements: stopped at the last statement: a constraint
 nested	141	=	excused: a statement of the profile of nested names that s4ql refuses with advice
-nested	174	58	reached: nested: DISTINCT of one expression in two spellings: rows
-nested	200	66	reached: nested: DISTINCT over two tables with one alias: rows
-nested	9	3	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
-nested	36	12	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
-nested	12	4	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
-nested	28	9	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
-nested	5	1	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
-nested	78	26	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
-nested	7	2	reached: nested: a group as a value in SET: no rows
-nested	55	18	reached: nested: a group as a value in SET: rows
-nested	17	5	reached: nested: a group as a value in WHERE: no rows
-nested	11	3	reached: nested: a group as a value in WHERE: rows
-nested	37	12	reached: nested: a group as a value in a compound: rows
-nested	25	8	reached: nested: a group as a value in the list: rows
-nested	70	23	reached: nested: a group as a value without FROM: rows
-nested	71	23	reached: nested: a missing name in a test for NULL before EXISTS: no such column
-nested	89	29	reached: nested: a missing name in a test for NULL before IN: no such column
-nested	68	22	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such column
-nested	84	28	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
+nested	141	47	reached: nested: DISTINCT of one expression in two spellings: rows
+nested	167	55	reached: nested: DISTINCT over two tables with one alias: rows
+nested	11	3	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+nested	53	17	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+nested	20	6	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+nested	49	16	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+nested	8	2	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+nested	129	43	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+nested	6	2	reached: nested: a group as a value in SET: no rows
+nested	67	22	reached: nested: a group as a value in SET: rows
+nested	18	6	reached: nested: a group as a value in WHERE: no rows
+nested	10	3	reached: nested: a group as a value in WHERE: rows
+nested	32	10	reached: nested: a group as a value in a compound: rows
+nested	24	8	reached: nested: a group as a value in the list: rows
+nested	79	26	reached: nested: a group as a value without FROM: rows
+nested	74	24	reached: nested: a missing name in a test for NULL before EXISTS: no such column
+nested	8	2	reached: nested: a missing name in a test for NULL before IN: ambiguous column name
+nested	73	24	reached: nested: a missing name in a test for NULL before IN: no such column
+nested	73	24	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such column
+nested	85	28	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
 nested	87	29	reached: nested: a missing name in a test for NULL before a value: no such column
-nested	12	4	reached: nested: a name in one table in GROUP BY of a subquery: no rows
-nested	17	5	reached: nested: a name in one table in GROUP BY of a subquery: rows
-nested	15	5	reached: nested: a name in one table in HAVING of a subquery: no rows
-nested	25	8	reached: nested: a name in one table in HAVING of a subquery: rows
-nested	9	3	reached: nested: a name in one table in ON of a subquery: no rows
+nested	10	3	reached: nested: a name in one table in GROUP BY of a subquery: no rows
+nested	13	4	reached: nested: a name in one table in GROUP BY of a subquery: rows
+nested	12	4	reached: nested: a name in one table in HAVING of a subquery: no rows
+nested	26	8	reached: nested: a name in one table in HAVING of a subquery: rows
+nested	6	2	reached: nested: a name in one table in ON of a subquery: no rows
 nested	22	7	reached: nested: a name in one table in ON of a subquery: rows
-nested	9	3	reached: nested: a name in one table in ORDER BY of a subquery: no rows
-nested	14	4	reached: nested: a name in one table in ORDER BY of a subquery: rows
-nested	24	8	reached: nested: a name in one table in WHERE of a subquery: no rows
-nested	28	9	reached: nested: a name in one table in WHERE of a subquery: rows
-nested	8	2	reached: nested: a name in one table in an expression of the list of a subquery: no rows
-nested	27	9	reached: nested: a name in one table in an expression of the list of a subquery: rows
-nested	15	5	reached: nested: a name in one table in the list of a subquery: no rows
-nested	22	7	reached: nested: a name in one table in the list of a subquery: rows
-nested	35	11	reached: nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
-nested	39	13	reached: nested: a name in two tables in HAVING of a subquery: ambiguous column name
-nested	32	10	reached: nested: a name in two tables in ON of a subquery: ambiguous column name
-nested	43	14	reached: nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
-nested	82	27	reached: nested: a name in two tables in WHERE of a subquery: ambiguous column name
-nested	41	13	reached: nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
-nested	40	13	reached: nested: a name in two tables in the list of a subquery: ambiguous column name
+nested	7	2	reached: nested: a name in one table in ORDER BY of a subquery: no rows
+nested	13	4	reached: nested: a name in one table in ORDER BY of a subquery: rows
+nested	23	7	reached: nested: a name in one table in WHERE of a subquery: no rows
+nested	26	8	reached: nested: a name in one table in WHERE of a subquery: rows
+nested	9	3	reached: nested: a name in one table in an expression of the list of a subquery: no rows
+nested	23	7	reached: nested: a name in one table in an expression of the list of a subquery: rows
+nested	14	4	reached: nested: a name in one table in the list of a subquery: no rows
+nested	21	7	reached: nested: a name in one table in the list of a subquery: rows
+nested	32	10	reached: nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+nested	36	12	reached: nested: a name in two tables in HAVING of a subquery: ambiguous column name
+nested	31	10	reached: nested: a name in two tables in ON of a subquery: ambiguous column name
+nested	40	13	reached: nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+nested	75	25	reached: nested: a name in two tables in WHERE of a subquery: ambiguous column name
+nested	40	13	reached: nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+nested	36	12	reached: nested: a name in two tables in the list of a subquery: ambiguous column name
 nested	9	3	reached: nested: a name missing in GROUP BY of a subquery: no such column
 nested	13	4	reached: nested: a name missing in HAVING of a subquery: no such column
-nested	12	4	reached: nested: a name missing in ON of a subquery: no such column
-nested	15	5	reached: nested: a name missing in ORDER BY of a subquery: no such column
-nested	28	9	reached: nested: a name missing in WHERE of a subquery: no such column
-nested	16	5	reached: nested: a name missing in an expression of the list of a subquery: no such column
-nested	14	4	reached: nested: a name missing in the list of a subquery: no such column
-nested	6	2	reached: nested: a name outside in ON of a subquery: no rows
-nested	13	4	reached: nested: a name outside in ON of a subquery: rows
-nested	3	1	reached: nested: a name outside in WHERE of a subquery: no rows
-nested	8	2	reached: nested: a name outside in WHERE of a subquery: rows
-nested	5	1	reached: nested: a name outside in an expression of the list of a subquery: no rows
+nested	11	3	reached: nested: a name missing in ON of a subquery: no such column
+nested	13	4	reached: nested: a name missing in ORDER BY of a subquery: no such column
+nested	27	9	reached: nested: a name missing in WHERE of a subquery: no such column
+nested	15	5	reached: nested: a name missing in an expression of the list of a subquery: no such column
+nested	13	4	reached: nested: a name missing in the list of a subquery: no such column
+nested	7	2	reached: nested: a name outside in ON of a subquery: no rows
+nested	12	4	reached: nested: a name outside in ON of a subquery: rows
+nested	7	2	reached: nested: a name outside in WHERE of a subquery: rows
+nested	4	1	reached: nested: a name outside in an expression of the list of a subquery: no rows
 nested	10	3	reached: nested: a name outside in an expression of the list of a subquery: rows
 nested	8	2	reached: nested: a name outside in the list of a subquery: no rows
-nested	9	3	reached: nested: a name outside in the list of a subquery: rows
-nested	8	2	reached: nested: a value with a branch that is not taken in RETURNING of a delete: rows
-nested	5	1	reached: nested: a value with a branch that is not taken in RETURNING of an insert: rows
-nested	4	1	reached: nested: a value with a branch that is not taken in RETURNING of an update: no rows
-nested	26	8	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
+nested	7	2	reached: nested: a name outside in the list of a subquery: rows
+nested	18	6	reached: nested: a value with a branch that is not taken in RETURNING of a delete: rows
+nested	3	1	reached: nested: a value with a branch that is not taken in RETURNING of an insert: no rows
+nested	3	1	reached: nested: a value with a branch that is not taken in RETURNING of an insert: rows
+nested	23	7	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
 nested	17	5	reached: nested: advice followed: group by a condition for a column of the statement
 nested	30	10	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
 nested	28	9	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
 nested	19	6	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
-nested	57	19	reached: nested: advice followed: no rows
-nested	78	26	reached: nested: advice followed: rows
+nested	56	18	reached: nested: advice followed: no rows
+nested	79	26	reached: nested: advice followed: rows
 nested	22	7	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
 nested	19	6	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
 nested	17	5	reached: nested: refused: group by a condition for a column of the statement
@@ -11750,12 +11750,12 @@ nested	28	9	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
 nested	20	6	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
 nested	23	7	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
 nested	22	7	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
-nested	2719	906	reached: nested: write: no rows
-nested	3463	1154	reached: nested: write: rows
+nested	2685	895	reached: nested: write: no rows
+nested	3497	1165	reached: nested: write: rows
 nested	130	43	reached: replay of indexes into an empty cache
 nested	145	48	reached: restart with indexes in the cache
-nested	58	19	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+nested	61	20	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 nested	2025	675	reached: several statements: a statement that ran on a table that an earlier statement of the text created
-nested	153	51	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
-nested	45	15	reached: several statements: one commit of a text outside a transaction
-nested	307	102	select no such column
+nested	174	58	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+nested	42	14	reached: several statements: one commit of a text outside a transaction
+nested	293	97	select no such column

@@ -45,6 +45,7 @@ type returning struct {
 	// gone is set for a delete; drawn holds the values of returningDrawsOnce, and late the error of
 	// returningErrorLate.
 	planted returningBugs
+	nested  nestedBugs
 	was     []*s4qlpb.Value
 	gone    bool
 	drawn   map[int]*s4qlpb.Value
@@ -122,7 +123,7 @@ func (b build) qualify(ctx context.Context, ret *returning) error {
 
 // returnedList is the [returning] of the list of p, [Project.Results], as [buildReturning] says.
 func (b build) returnedList(ctx context.Context, t *s4qlpb.CreateTable, p *Project, qualified bool) (*returning, error) {
-	ret := &returning{table: t, planted: b.bugs.returningBugs}
+	ret := &returning{table: t, planted: b.bugs.returningBugs, nested: b.bugs.nestedBugs}
 	if ret.planted != (returningBugs{}) {
 		p.Results = ret.planted.plantResults(p.Results)
 	}
@@ -255,6 +256,9 @@ func (r *returning) eachEarly(e stmt.Expression, bind func(stmt.Expression) erro
 			continue
 		case table:
 			inside = o.Operands[:o.Always()]
+			if r.nested.nestedBranchEarly {
+				inside = o.Operands
+			}
 		}
 		for _, o := range inside {
 			if err := r.eachEarly(o, bind); err != nil {

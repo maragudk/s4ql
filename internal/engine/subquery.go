@@ -419,7 +419,7 @@ func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name s
 	if ok {
 		return position, ok
 	}
-	if ambiguousColumn(of, name) {
+	if ambiguousColumn(of, name) && (s == nil || !s.bugs.nestedNameOutward) {
 		// SQLite looks no further out for a name that several tables of the subquery have.
 		return 0, false
 	}
@@ -556,7 +556,7 @@ func (s *subqueries) itsNames(ctx context.Context, b build, in *inner) error {
 				}
 			}
 		}
-		in.by.scalar = true
+		in.by.scalar = s.outer != nil || !b.how.bugs.nestedScalarOrder
 		if err := in.by.group(t, in.agg, in.list, s.outer, outerBuild); err != nil {
 			return err
 		}

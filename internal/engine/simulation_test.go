@@ -7959,6 +7959,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"foreignActionsCounted", defaultWorkload, "default", stmttest.ForeignKeys, []string{toldOther}},
 		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
 		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
+		// The bugs of the names of a subquery, and of a value, a condition, or a DISTINCT where it does not stand alone.
+		{"nestedNameOutward", defaultWorkload, "default", stmttest.Nested, []string{"\nand SQLite\n1/1: ambiguous column name: "}},
+		{"nestedNameArgument", defaultWorkload, "default", stmttest.Nested, []string{"\nand SQLite\n1/1: ambiguous column name: ", ": SQLite gives 1/1: ambiguous column name: ", "the engine refuses it: s4ql: not supported: column outside a subquery in its "}},
+		{"nestedNamesLost", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: column outside a subquery in its "}},
+		{"nestedColumnEnds", defaultWorkload, "default", stmttest.Nested, []string{"\nand SQLite\n1/1: no such column: nada"}},
+		{"nestedScalarOrder", defaultWorkload, "default", stmttest.Nested, []string{"invalid: invalid read spool candidate"}},
+		{"nestedBranchEarly", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives evaluation error (s4ql: division by zero in /", "the engine counts 0 changes, and SQLite "}},
+		// The subquery of the NOT EXISTS can be of a table that is dropped.
+		{"nestedNotGoesOn", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives\n1/1: no such column: nada", ": the engine gives\n1/1: no such table: "}},
+		{"nestedKeysMerged", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add "}},
+		{"nestedSpellings", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add ", "the engine refuses it: s4ql: not supported: ORDER BY "}},
+		{"nestedOrderDropped", defaultWorkload, "default", stmttest.Nested, []string{`the engine refuses the statement with "", and the advice is "outside the list of SELECT DISTINCT; `}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
 	// affect: its form in the statement, or a table that the profile writes with one.
@@ -8059,6 +8071,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"likeSwapped":             " like ",
 		"likeNumber":              " like ",
 		"likePrefix":              " like ",
+		"nestedNameOutward":       " join ",
+		"nestedNameArgument":      " join ",
+		"nestedNamesLost":         " on r.k = q.g",
+		"nestedColumnEnds":        "nope",
+		"nestedScalarOrder":       " group by q.",
+		"nestedBranchEarly":       " returning k, ",
+		"nestedNotGoesOn":         " not exists (",
+		"nestedKeysMerged":        " as x on x.",
+		"nestedSpellings":         " distinct ",
+		"nestedOrderDropped":      "(select distinct ",
 	}
 	// witness matches the statement of the violations that count as a bug's own, where the text of
 	// the violation says nothing of the statement that the bug breaks.

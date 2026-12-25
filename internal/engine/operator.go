@@ -2562,7 +2562,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			}
 			b.list = list
 			if n.Distinct {
-				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan), list)
+				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan), list, b.how.bugs)
 				b.order.distinct.limited = l != nil
 				b.order.distinct.unkeyed = b.level != nil && b.level.unkeyed != nil
 				b.order.distinct.union = b.level.compound()
@@ -2663,7 +2663,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		l = nil
 	}
 	if b.first != nil && l == nil {
-		if d := b.order.distinct; d != nil {
+		if d := b.order.distinct; d != nil && !b.how.bugs.nestedOrderDropped {
 			if err := d.outsideList(o, b.order.columns, keys); err != nil {
 				refused, ok := err.(*stmt.NotSupportedError)
 				if !ok {
@@ -3115,7 +3115,7 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 			if !ok || c.Expression.Present() || c.Column != (stmt.Name{}) {
 				return nil, internalError("EXISTS of a value of type %T", c.Value)
 			}
-			if c.Not && n.pending != nil {
+			if c.Not && n.pending != nil && !b.how.bugs.nestedNotGoesOn {
 				// NOT is a node of its own, which ends the walk.
 				return nil, n.pending
 			}

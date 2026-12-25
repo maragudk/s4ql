@@ -47,13 +47,13 @@ func (s *nestedSequence) next(r Rand) Call {
 		return s.tables.write(r)
 	case n < 9:
 		return d.refused()
-	case n < 24:
+	case n < 23:
 		return d.named()
-	case n < 32:
+	case n < 31:
 		return d.pending()
-	case n < 37:
+	case n < 36:
 		return d.grouped()
-	case n < 41:
+	case n < 42:
 		return d.returned()
 	}
 	return d.distinct()
@@ -193,6 +193,13 @@ func (d *nestedDraw) named() Call {
 		case 6:
 			tail = " group by q.k having " + d.pick("max("+name+") > 1", "count("+name+") = 1")
 		}
+		if (where == "missing" || where == "in two tables") && at < 4 && d.r.IntN(3) == 0 {
+			// s4ql refuses a column of the statement there, after SQLite's error of the name.
+			tail = " order by " + d.pick(o.column("h"), o.column("k")) + ", q.k, r.k limit 2"
+			if at > 0 && at < 3 && d.r.IntN(2) == 0 {
+				list, tail = "count(*)", " group by "+o.column("h")
+			}
+		}
 		if d.r.IntN(2) == 0 {
 			slices.Reverse(cond)
 		}
@@ -220,7 +227,7 @@ func (d *nestedDraw) pending() Call {
 			not := []string{"not ", ""}[form]
 			return in(not + "exists (select " + d.pick(second+" from "+q.from(), "1 from "+q.from()+" where "+second+" = 1", "1 from "+q.from()+" where q.k = "+o.column("k")+" and "+second+" is null") + ")")
 		case 2:
-			return in(o.column("k") + d.pick(" in (select "+second+" from "+q.from()+")", " not in (select q.k from "+q.from()+" where "+second+" = 1)", " in (1, nada)", " in (select r.k from "+q.from()+" join authors as r on r.k = q.g where "+d.pick("g", "nope")+" is null and "+second+" = 1)"))
+			return in(o.column("k") + d.pick(" in (select "+second+" from "+q.from()+")", " not in (select q.k from "+q.from()+" where "+second+" = 1)", " in (1, nada)", " in (select "+d.pick("k", "g")+" from "+q.from()+" join authors as r on r.k = q.g)", " in (select r.k from "+q.from()+" join authors as r on r.k = q.g where "+d.pick("g", "nope")+" is null and "+second+" = 1)"))
 		case 3:
 			return in(d.pick("nada = 1", o.column("k")+" = nada", "1 = 1 and nada = 1", "nada is null and "+o.column("k")+" = 1", "coalesce("+o.column("g")+", nada) = 1"))
 		}
@@ -274,10 +281,15 @@ func (d *nestedDraw) returned() Call {
 		return d.pick("case when 1 = 1 then 1 else "+fails+" end", "coalesce(1, "+fails+")", "coalesce(k, "+fails+")", "ifnull(2, "+fails+")", "iif(1 = 0, "+fails+", 2)",
 			"case 1 when 1 then 2 when "+fails+" then 3 end", "case when k is null then "+fails+" else k end", "case when 1 = 0 then "+fails+" when 1 = 1 then 3 end")
 	}
-	list := d.pick("k", "g", "coalesce(g, 0)") + d.pick(" in (7, ", " not in (", " in (g, ") + value() + d.pick("", ", 3") + ")"
-	form := "IN of a list"
-	if d.r.IntN(4) == 0 {
+	list, form := "", "IN of a list"
+	switch d.r.IntN(6) {
+	case 0:
 		list, form = value(), "a value"
+	case 1, 2:
+		list = d.pick("k", "g", "coalesce(g, 0)") + d.pick(" in (7, ", " not in (", " in (g, ") + value() + d.pick("", ", 3") + ")"
+	default:
+		// SQLite keeps the values of such a list in a table, some of which it computes before the change.
+		list = d.pick("k", "g", "coalesce(g, 0)") + d.pick(" in (7, ", " not in (7, ") + d.pick("case when 1 = 1 then 1 else 1 / (1 - 1) end", "case 1 when 1 then 2 when 1 / (2 - 2) then 3 end", "case when 1 = 0 then 1 / (1 - 1) when 1 = 1 then 3 end") + ", 3)"
 	}
 	o := d.pick("authors", "posts")
 	c := Call{Supported: true, Query: true, Nested: form + " with a branch that is not taken in RETURNING of "}

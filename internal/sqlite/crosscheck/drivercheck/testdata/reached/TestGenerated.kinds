@@ -2681,97 +2681,96 @@
 8	reached: foreign keys: upsert of no column of a key
 5	reached: foreign keys: upsert of no column of a key of several rows
 4	reached: foreign keys: upsert of no column of a key of several rows that fails
-2	reached: nested: DISTINCT of one expression in two spellings: no rows
-8	reached: nested: DISTINCT of one expression in two spellings: no such table
-74	reached: nested: DISTINCT of one expression in two spellings: rows
+1	reached: nested: DISTINCT of one expression in two spellings: no rows
+7	reached: nested: DISTINCT of one expression in two spellings: no such table
+59	reached: nested: DISTINCT of one expression in two spellings: rows
 5	reached: nested: DISTINCT over two tables with one alias: no rows
-28	reached: nested: DISTINCT over two tables with one alias: no such table
-59	reached: nested: DISTINCT over two tables with one alias: rows
-2	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
-4	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+24	reached: nested: DISTINCT over two tables with one alias: no such table
+50	reached: nested: DISTINCT over two tables with one alias: rows
+3	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
+8	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
 2	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
-9	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
-1	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
-3	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
-1	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
-10	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
-3	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
-5	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
-3	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
-27	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
-7	reached: nested: a group as a value in SET: attempt to write a readonly database
-22	reached: nested: a group as a value in SET: no rows
-4	reached: nested: a group as a value in SET: no such table
+17	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+4	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
+5	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+3	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
+20	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+9	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+10	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+4	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
+39	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+9	reached: nested: a group as a value in SET: attempt to write a readonly database
+23	reached: nested: a group as a value in SET: no rows
+5	reached: nested: a group as a value in SET: no such table
 6	reached: nested: a group as a value in WHERE: no rows
-1	reached: nested: a group as a value in WHERE: no such table
-4	reached: nested: a group as a value in WHERE: rows
+2	reached: nested: a group as a value in WHERE: no such table
+3	reached: nested: a group as a value in WHERE: rows
 1	reached: nested: a group as a value in a compound: no such table
-13	reached: nested: a group as a value in a compound: rows
-1	reached: nested: a group as a value in the list: no such table
-10	reached: nested: a group as a value in the list: rows
+10	reached: nested: a group as a value in a compound: rows
+8	reached: nested: a group as a value in the list: rows
 5	reached: nested: a group as a value without FROM: no such table
-30	reached: nested: a group as a value without FROM: rows
-28	reached: nested: a missing name in a test for NULL before EXISTS: no such column
+35	reached: nested: a group as a value without FROM: rows
+29	reached: nested: a missing name in a test for NULL before EXISTS: no such column
 7	reached: nested: a missing name in a test for NULL before EXISTS: no such table
-35	reached: nested: a missing name in a test for NULL before IN: no such column
-6	reached: nested: a missing name in a test for NULL before IN: no such table
-30	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such column
+3	reached: nested: a missing name in a test for NULL before IN: ambiguous column name
+30	reached: nested: a missing name in a test for NULL before IN: no such column
+5	reached: nested: a missing name in a test for NULL before IN: no such table
+31	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such column
 7	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such table
 33	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
-6	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
-30	reached: nested: a missing name in a test for NULL before a value: no such column
+7	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
+32	reached: nested: a missing name in a test for NULL before a value: no such column
 7	reached: nested: a missing name in a test for NULL before a value: no such table
 5	reached: nested: a name in one table in GROUP BY of a subquery: no rows
 3	reached: nested: a name in one table in GROUP BY of a subquery: no such table
-5	reached: nested: a name in one table in GROUP BY of a subquery: rows
-10	reached: nested: a name in one table in HAVING of a subquery: no rows
+4	reached: nested: a name in one table in GROUP BY of a subquery: rows
+9	reached: nested: a name in one table in HAVING of a subquery: no rows
 3	reached: nested: a name in one table in HAVING of a subquery: no such table
 4	reached: nested: a name in one table in HAVING of a subquery: rows
-7	reached: nested: a name in one table in ON of a subquery: no rows
+6	reached: nested: a name in one table in ON of a subquery: no rows
 4	reached: nested: a name in one table in ON of a subquery: no such table
-5	reached: nested: a name in one table in ON of a subquery: rows
-6	reached: nested: a name in one table in ORDER BY of a subquery: no rows
-1	reached: nested: a name in one table in ORDER BY of a subquery: no such table
+6	reached: nested: a name in one table in ON of a subquery: rows
+5	reached: nested: a name in one table in ORDER BY of a subquery: no rows
+2	reached: nested: a name in one table in ORDER BY of a subquery: no such table
 5	reached: nested: a name in one table in ORDER BY of a subquery: rows
 1	reached: nested: a name in one table in WHERE of a subquery: attempt to write a readonly database
 13	reached: nested: a name in one table in WHERE of a subquery: no rows
-9	reached: nested: a name in one table in WHERE of a subquery: no such table
-6	reached: nested: a name in one table in WHERE of a subquery: rows
+8	reached: nested: a name in one table in WHERE of a subquery: no such table
+5	reached: nested: a name in one table in WHERE of a subquery: rows
 5	reached: nested: a name in one table in an expression of the list of a subquery: no rows
-4	reached: nested: a name in one table in an expression of the list of a subquery: no such table
+3	reached: nested: a name in one table in an expression of the list of a subquery: no such table
 5	reached: nested: a name in one table in an expression of the list of a subquery: rows
 1	reached: nested: a name in one table in the list of a subquery: attempt to write a readonly database
-9	reached: nested: a name in one table in the list of a subquery: no rows
-5	reached: nested: a name in one table in the list of a subquery: no such table
-4	reached: nested: a name in one table in the list of a subquery: rows
-16	reached: nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+7	reached: nested: a name in one table in the list of a subquery: no rows
+4	reached: nested: a name in one table in the list of a subquery: no such table
+5	reached: nested: a name in one table in the list of a subquery: rows
+13	reached: nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
 3	reached: nested: a name in two tables in GROUP BY of a subquery: no such table
-15	reached: nested: a name in two tables in HAVING of a subquery: ambiguous column name
-3	reached: nested: a name in two tables in HAVING of a subquery: no such table
+14	reached: nested: a name in two tables in HAVING of a subquery: ambiguous column name
+2	reached: nested: a name in two tables in HAVING of a subquery: no such table
 13	reached: nested: a name in two tables in ON of a subquery: ambiguous column name
-2	reached: nested: a name in two tables in ON of a subquery: no such table
-16	reached: nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+1	reached: nested: a name in two tables in ON of a subquery: no such table
+14	reached: nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
 3	reached: nested: a name in two tables in ORDER BY of a subquery: no such table
-33	reached: nested: a name in two tables in WHERE of a subquery: ambiguous column name
+30	reached: nested: a name in two tables in WHERE of a subquery: ambiguous column name
 7	reached: nested: a name in two tables in WHERE of a subquery: no such table
-22	reached: nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
-2	reached: nested: a name in two tables in an expression of the list of a subquery: no such table
-14	reached: nested: a name in two tables in the list of a subquery: ambiguous column name
+19	reached: nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+1	reached: nested: a name in two tables in an expression of the list of a subquery: no such table
+12	reached: nested: a name in two tables in the list of a subquery: ambiguous column name
 4	reached: nested: a name in two tables in the list of a subquery: no such table
 6	reached: nested: a name missing in GROUP BY of a subquery: no such column
 5	reached: nested: a name missing in HAVING of a subquery: no such column
-6	reached: nested: a name missing in ON of a subquery: no such column
-5	reached: nested: a name missing in ORDER BY of a subquery: no such column
+5	reached: nested: a name missing in ON of a subquery: no such column
+4	reached: nested: a name missing in ORDER BY of a subquery: no such column
 1	reached: nested: a name missing in ORDER BY of a subquery: no such table
 8	reached: nested: a name missing in WHERE of a subquery: no such column
 2	reached: nested: a name missing in WHERE of a subquery: no such table
-7	reached: nested: a name missing in an expression of the list of a subquery: no such column
+6	reached: nested: a name missing in an expression of the list of a subquery: no such column
 1	reached: nested: a name missing in an expression of the list of a subquery: no such table
 4	reached: nested: a name missing in the list of a subquery: no such column
-1	reached: nested: a name missing in the list of a subquery: no such table
-2	reached: nested: a name outside in ON of a subquery: no rows
+3	reached: nested: a name outside in ON of a subquery: no rows
 1	reached: nested: a name outside in ON of a subquery: no such table
-3	reached: nested: a name outside in ON of a subquery: rows
+2	reached: nested: a name outside in ON of a subquery: rows
 2	reached: nested: a name outside in WHERE of a subquery: no rows
 1	reached: nested: a name outside in WHERE of a subquery: no such table
 3	reached: nested: a name outside in WHERE of a subquery: rows
@@ -2779,29 +2778,30 @@
 1	reached: nested: a name outside in an expression of the list of a subquery: no such table
 3	reached: nested: a name outside in an expression of the list of a subquery: rows
 2	reached: nested: a name outside in the list of a subquery: no rows
-2	reached: nested: a name outside in the list of a subquery: no such table
+1	reached: nested: a name outside in the list of a subquery: no such table
 1	reached: nested: a name outside in the list of a subquery: rows
-3	reached: nested: a value with a branch that is not taken in RETURNING of a delete: rows
-4	reached: nested: a value with a branch that is not taken in RETURNING of an insert: rows
+1	reached: nested: a value with a branch that is not taken in RETURNING of a delete: no rows
+6	reached: nested: a value with a branch that is not taken in RETURNING of a delete: rows
+2	reached: nested: a value with a branch that is not taken in RETURNING of an insert: no rows
+2	reached: nested: a value with a branch that is not taken in RETURNING of an insert: rows
 2	reached: nested: a value with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
-2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no rows
-2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no such table
-10	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
+3	reached: nested: a value with a branch that is not taken in RETURNING of an update: no rows
+5	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
 1	reached: nested: advice followed: attempt to write a readonly database
 9	reached: nested: advice followed: group by a condition for a column of the statement
 13	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
-11	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+12	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
 12	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
-36	reached: nested: advice followed: no rows
+34	reached: nested: advice followed: no rows
 9	reached: nested: advice followed: no such table
-28	reached: nested: advice followed: rows
-10	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
+30	reached: nested: advice followed: rows
+9	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
 8	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
 7	reached: nested: refused: group by a condition for a column of the statement
 14	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
-11	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
+10	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
 11	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
 11	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
-11	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
-323	reached: nested: select compared with SQLite
+10	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
+294	reached: nested: select compared with SQLite
 6	reached: nested: write: no such table

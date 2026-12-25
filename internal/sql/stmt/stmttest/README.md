@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, and `correlated` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, and `correlated` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, `keys`, and `unique` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, `union`, and `correlated` write an OR, only `returningexprs`, `like`, and `union` write a LIKE, only `cte`, `union`, and `correlated` generate a CTE or a subquery in FROM, only `union` generates a compound that runs, only `valuesexprs` writes an expression in VALUES that runs, and only `insubquery` and `correlated` write IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, `correlated`, and `nested` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, `correlated`, and `nested` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, `keys`, and `unique` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, `union`, `correlated`, and `nested` write an OR, only `returningexprs`, `like`, and `union` write a LIKE, only `cte`, `union`, and `correlated` generate a CTE or a subquery in FROM, only `union` generates a compound that runs, only `valuesexprs` writes an expression in VALUES that runs, and only `insubquery` and `correlated` write IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -69,8 +69,9 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 39 | `correlated` | [Correlated subqueries](#correlated-subqueries), scalar, of EXISTS, and of IN, in WHERE, ON, the select list, and SET, alone and inside an OR, on the tables of `joins`: selects of one table, of a join, and of a body in FROM, updates, and deletes. Its subqueries find no row, one, and several, meet NULL on either side, and some fail. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `correlated` |
 | 40 | `union` | [UNION ALL and UNION](#compounds) between two to four selects of two tables of its own, with NULL and with rows that repeat within an arm and across arms. An arm is plain or has DISTINCT, GROUP BY, or an aggregate, and reads a table, a join, a body, or nothing. The compound is the statement, a CTE, or a subquery in FROM under a select of any form, with and without ORDER BY and LIMIT. Also errors of an arm behind the rows of another, the errors that SQLite gives for the columns and the ORDER BY, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `union` |
 | 41 | `foreignkeys` | [Foreign keys](#foreign-keys) of three tables that reference each other, themselves, and now and then in a circle, by one column and by several, to the primary key and to other unique columns, with each action of ON DELETE. Inserts, upserts, updates, and deletes that break a key and that do not, chains of rows, and joins of a child and its parent. Also the parents that s4ql refuses, and ten refusals with advice, each followed by the statement that the advice leads to. | `foreignkeys` |
+| 60 | `nested` | [Names in a subquery](#nested-names) that SQLite finds in one table, in several, in the statement around, or nowhere, in each clause of a subquery, also after a missing name in a test for NULL; scalar subqueries with GROUP BY and ORDER BY, also without FROM; a `case` in a list of IN in RETURNING; DISTINCT over two tables of one alias and of one expression in two spellings. Also six refusals with advice, each followed by the statement that the advice leads to. | `nested` |
 
-No profile has the slot 38, which is kept for a branch to come.
+No profile has the slot 38 or one from 42 to 59, which are kept for branches to come.
 
 ### The fields of a profile
 
@@ -124,6 +125,7 @@ No profile has the slot 38, which is kept for a branch to come.
 | `CTE` | With `true`, every call of the sequence comes from `cteSequence`, as [A CTE or a subquery in FROM](#a-cte-or-a-subquery-in-from) says, and the sequence draws from the area `cte` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Union` | With `true`, every call of the sequence comes from `unionSequence`, as [Compounds](#compounds) says, and the sequence draws from the area `union` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `ForeignKeys` | With `true`, every call of the sequence comes from `foreignSequence`, as [Foreign keys](#foreign-keys) says, and the sequence draws from the area `foreignkeys` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
+| `Nested` | With `true`, every call of the sequence comes from `nestedSequence`, as [Nested names](#nested-names) says, and the sequence draws from the area `nested` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Rows` | One insert in `Rows` has several rows, as [Inserts of several rows](#inserts-of-several-rows) says, and one call in `16*Rows` is a text of `InsertRefused`, which the statement pass refuses. The area `rows` is off with 0, as it is in every profile but `inserts`, `mixed` among them. |
 | `Ors` | With `true`, every call of the sequence comes from `orSequence`, as [OR](#or) says, and the sequence draws from the area `ors` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 | `ReturningExprs` | With `true`, every call of the sequence comes from `returningSequence`, as [Expressions in RETURNING](#expressions-in-returning) says, and the sequence draws from the area `returningexprs` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
@@ -763,6 +765,19 @@ A sequence of `foreignkeys` does not go through the `Generator` either. `foreign
 - **`foreignDraw.refused` draws a form that s4ql refuses** and queues what the message says to write.
 
 `KeyRefusal` is the rule for the statements on the schema. It reads the tables through `ForeignSchema`, which each check implements on SQLite. SQLite judges the writes, but for one fault. It miscounts the broken keys of some updates of a table that references itself, and so refuses a statement that breaks no key or accepts one that does. `CountedRight` writes such an update so that SQLite counts right.
+
+### Nested names
+
+A sequence of `nested` does not go through the `Generator` either. `nestedSequence` in `nested.go` writes each call as text, on the tables of `joins` and on `tags`, whose columns have names of their own.
+
+- **`nestedDraw.named` puts one name in one clause of a subquery of IN over a join:** the list, an expression of it, ON, WHERE, GROUP BY, HAVING, or ORDER BY. `nestedDraw.name` draws whether two tables have it, one, the statement alone, or none. Most subqueries also name a column of the statement with its table. One in three with a wrong name also orders or groups by a column of the statement, which s4ql refuses after SQLite's error of the name.
+- **`nestedDraw.pending` puts a missing name in a test for NULL,** after which SQLite goes on to some of the names behind it: in NOT EXISTS, EXISTS, IN, and values.
+- **`nestedDraw.grouped` draws a scalar subquery with GROUP BY and ORDER BY,** most often in a statement without FROM.
+- **`nestedDraw.returned` draws a RETURNING with a branch that fails and that no row takes.**
+- **`nestedDraw.distinct` draws the two forms of DISTINCT.**
+- **`nestedDraw.refused` draws a form that s4ql refuses** and queues what the message says to write.
+
+There is no model. No statement of the profile fails for a row, and an ORDER BY of a statement leaves only equal rows in any order. So SQLite's answer is the only right one, and the checks compare the error with its offset, the rows, the count of changes, and the event. `Call.NestedKind` names what a statement reached, by its form and its end.
 
 ### CASE and its functions
 
