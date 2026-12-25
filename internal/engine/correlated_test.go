@@ -3,7 +3,9 @@ package engine_test
 import (
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -548,15 +550,23 @@ func TestEngine_correlatedRefusals(t *testing.T) {
 			src := "select k from t where " + fmt.Sprintf(c.condition, c.outer)
 			want := d.o.runAsWritten(t, src+" order by k")
 			is.Equal(t, "", want.err, src)
-			is.True(t, strings.HasPrefix(d.i.query(src).message, "s4ql: not supported: subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, and run the SELECT around it for each of them in the same transaction, with the columns of the row as arguments (at offset "), src)
+			is.True(t, strings.HasPrefix(d.i.query(src).message, "s4ql: not supported: subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments (at offset "), src)
 			var rows []string
-			for _, row := range d.i.query("select k, n, a from t order by k").rows {
-				values := strings.Split(row, ",")
-				one := strings.NewReplacer("t.k", values[0], "t.n", values[1], "t.a", values[2]).Replace(c.outer)
-				got := d.i.query(one)
+			outside := regexp.MustCompile(`\bt\.[kna]\b`)
+			read := d.i.query("select k, n, a from t order by k")
+			is.Equal(t, "", read.err)
+			for _, row := range read.rows {
+				columns := strings.Split(row, ",")
+				var args []any
+				one := outside.ReplaceAllStringFunc(c.outer, func(name string) string {
+					v, err := strconv.ParseInt(columns[strings.Index("kna", name[2:])], 10, 64)
+					args = append(args, map[bool]any{true: v, false: nil}[err == nil])
+					return "?"
+				})
+				got := d.i.queryValues(one, values(args))
 				is.Equal(t, "", got.err, one, got.message)
-				if c.holds(values[0], got.rows) {
-					rows = append(rows, values[0])
+				if c.holds(columns[0], got.rows) {
+					rows = append(rows, columns[0])
 				}
 			}
 			is.EqualSlice(t, want.rows, rows, src)

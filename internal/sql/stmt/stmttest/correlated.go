@@ -473,7 +473,7 @@ func (d *correlatedDraw) refused() Call {
 	}
 	switch d.r.IntN(14) {
 	case 0:
-		return refuse("run the outer of two levels for each row", "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, and run the SELECT around it for each of them in the same transaction, with the columns of the row as arguments",
+		return refuse("run the outer of two levels for each row", "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments",
 			"select k from authors x where exists (select 1 from posts q where q.p = x.k and exists (select 1 from authors r where r.k = q.g))", "select k from authors x", "select 1 from posts q where q.p = 1 and exists (select 1 from authors r where r.k = q.g)", "select 1 from posts q where q.p = 2 and exists (select 1 from authors r where r.k = q.g)")
 	case 1:
 		return refuse("write IN for EXISTS of a join", "join in a subquery that names a table outside it; write 1 IN (SELECT 1 FROM ...) in place of EXISTS",

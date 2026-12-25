@@ -63,7 +63,7 @@ delete from users where k not in (select orders.user from orders where orders.da
 | `select k from t order by (select count(*) from u where u.t = t.k), k` | Select the subquery with an alias, and order by the alias |
 | `select not exists (select 1 from u where u.t = t.k) from t` | Select `exists (...)`, and test the value in the application |
 
-An aggregate of the statement's columns alone, as in `(select max(t.a) from u)`, is one of the rows of the statement in SQLite. It is refused, with the advice to select it there. A subquery in `returning`, in `values`, and in `do update` is refused. The [README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has the messages of the pass.
+An aggregate of the statement's columns alone, as in `(select max(t.a) from u)`, is one of the rows of the statement in SQLite. It is refused, with the advice to select it there. In a subquery that has another in it, the refusal of the two levels comes first, and its advice does not hold for such an aggregate. A subquery in `returning`, in `values`, and in `do update` is refused. The [README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has the messages of the pass.
 
 ### Known differences of correlated subqueries from SQLite
 

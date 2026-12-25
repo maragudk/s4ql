@@ -1837,10 +1837,7 @@ func hasAggregate(results []ResultColumn) bool {
 // and gives its number, its span from EXISTS to the closing parenthesis, and its height as SQLite
 // counts it, one more than that of its select. deep names what is deeper than SQLite's limit there.
 func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int) {
-	if r.inBody {
-		r.reject("subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments")
-	}
-	if r.inner.Present() {
+	if r.inSubquery() {
 		r.reject(nestedSubquery)
 	}
 	r.accept(e)
@@ -1861,7 +1858,7 @@ func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int)
 }
 
 // nestedSubquery refuses a subquery of a subquery, with what to write instead.
-const nestedSubquery = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, and run the SELECT around it for each of them in the same transaction, with the columns of the row as arguments"
+const nestedSubquery = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments"
 
 // subquery sq, the value of a comparison, of a result column, or of an assignment: SELECT and its clauses
 // in parentheses, as [recognizer.selectOf] reads them, in a statement and not in a subquery. It
@@ -1869,10 +1866,7 @@ const nestedSubquery = "subquery in a subquery, where s4ql runs one level; run t
 // height as SQLite counts it, one more than that of its select. deep names what is deeper than SQLite's
 // limit there.
 func (r *recognizer) subquery(sq *ast.Subquery, deep string) (Term, int) {
-	if r.inBody {
-		r.reject("subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments")
-	}
-	if r.inner.Present() {
+	if r.inSubquery() {
 		r.reject(nestedSubquery)
 	}
 	r.accept(sq)

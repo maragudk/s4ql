@@ -1010,7 +1010,7 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where k = (select max(k) from u where k in " + list(t, d, "select k from t") + ")"}
 			}},
-		{"select k from t where k in (select k from u where a = (select min(a) from t))", "subquery in a subquery; " + inner + "write what it gives as arguments",
+		{"select k from t where k in (select k from u where a = (select min(a) from t))", "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments",
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where k in (select k from u where a = " + strings.Trim(list(t, d, "select min(a) from t"), "()") + ")"}
 			}},
