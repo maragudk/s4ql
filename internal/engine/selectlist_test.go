@@ -571,6 +571,16 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		if len(sel.GroupBy) > 0 {
 			return p.grouped(c, sel, args, a, other)
 		}
+		if len(sel.Having) > 0 && c.Query && a.err == "" {
+			// A HAVING without GROUP BY takes the one row or leaves it out, which no order of the rows changes.
+			if want := o.run(t, c.Src, args...); want.err == "" {
+				if a.String() != want.String() {
+					return fmt.Sprintf("the engine gives %v, and SQLite %v", a, want)
+				}
+				p.count("listed: HAVING without GROUP BY")
+				return ""
+			}
+		}
 		if a.access != nil || c.Query || !sel.HasTable() {
 			return p.listedRows(c, s, sel, args, a, true, other, aggSubEmpty)
 		}
