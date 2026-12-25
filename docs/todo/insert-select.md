@@ -14,8 +14,10 @@
 - **Types are checked before anything runs,** from the type of each result column, as for `values`. SQLite would convert some values and refuse others row by row.
 - **`where true` is supported in one place,** as the whole `where` of a `select` of an `insert`, an arm of its compound included. SQLite reads the `on` of an `on conflict` that comes right after a `from` as that of a join, and its documentation gives `where true` as the way out. Without it, s4ql gives SQLite's syntax error and adds what to write.
 - **The commit object holds the rows,** as for every other write, so a replay does not run the `select`. No format changed.
+- **Foreign keys are judged when the statement ends,** as for every other write, so its rows can reference each other in any order, and rows of the table that it reads.
+- **The advice of the refused `alter table` forms copies the rows with this form,** through a second table without foreign keys, since a second table that references the first would stand in the way of its `drop`.
 - **The event of the `insert` has the attributes of its `select` too.** The direction of the `select` is `statement.insert.direction`, since `statement.direction` is that of `returning`.
-- **The profile `insertselect` has slot 47 of `stmttest.Slots`,** and its shard is 41 of 41.
+- **The profile `insertselect` has slot 47 of `stmttest.Slots`,** and its shard is 42 of 42.
 - **The profile `inserts` has another text for its refusal of `insert ... select`,** `values` before a `union all`, since the old one now runs. This text alone moved the digest and the counts of `inserts`.
 
 ### Refusals that name a rewrite

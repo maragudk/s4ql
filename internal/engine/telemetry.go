@@ -236,6 +236,12 @@ const (
 	// first row, as for a name, for the type of a value, or for what it computes or measures before
 	// it writes, has none.
 	attrInsertFailedRow = "statement.insert.failed_row"
+	// attrDeleteCascaded and attrDeleteNulled are the numbers of rows that the actions ON DELETE of foreign
+	// keys deleted and set to NULL for a delete, which [attrRows] does not count: a delete of one row can
+	// write a large commit. They are 0 for a delete that failed, as [attrRows] is. Only a delete from a table
+	// that a key with an action references has them.
+	attrDeleteCascaded = "statement.delete.cascaded"
+	attrDeleteNulled   = "statement.delete.nulled"
 	// attrPosition is the last commit object of the state that the statement saw: the position of its
 	// read transaction, or the parent of its write transaction.
 	attrPosition = "statement.position"
@@ -365,6 +371,8 @@ type report struct {
 	selects       bool
 	from, scanned string
 	insert        insertCounts
+	// acts holds what the actions of foreign keys did for a delete, or is nil where none can act.
+	acts *actions
 	// target holds the columns of the conflict target of an insert, as [attrInsertConflict] gives them, and
 	// unique is whether a create index makes a unique one.
 	target string
@@ -705,15 +713,18 @@ func drawnDirection(how reading) string {
 	return "forward"
 }
 
-// inserted records what the sink s counted, if it is that of an insert, and how its select read its rows, if it has
-// one that began.
-func (r *report) inserted(s sink) {
+// wrote records what the sink s counted beside its rows, if it is that of an insert or a delete, and how the select of
+// an insert read its rows, if it has one that began.
+func (r *report) wrote(s sink) {
 	var i *insert
 	switch s := s.(type) {
 	case *insert:
 		i = s
 	case *upsert:
 		i = &s.insert
+	case *remove:
+		r.acts = s.acts
+		return
 	default:
 		return
 	}
@@ -967,6 +978,13 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.insert.failed > 0 {
 		attrs = append(attrs, slog.Int(attrInsertFailedRow, r.insert.failed))
+	}
+	if r.acts != nil {
+		cascaded, nulled := r.acts.deleted, r.acts.nulled
+		if err != nil {
+			cascaded, nulled = 0, 0
+		}
+		attrs = append(attrs, slog.Int64(attrDeleteCascaded, cascaded), slog.Int64(attrDeleteNulled, nulled))
 	}
 	if r.looked {
 		attrs = append(attrs, slog.Bool(attrNothing, r.nothing))

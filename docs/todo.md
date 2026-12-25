@@ -14,6 +14,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [sql-front-end.md](todo/sql-front-end.md): the tokenizer, the parser, and the pass after it, what is open in them, and the known differences from SQLite.
 - [driver.md](todo/driver.md): the public package and the `database/sql` driver.
 - [storage-core.md](todo/storage-core.md): what is open or not built in the storage core.
+- [snapshots.md](todo/snapshots.md): the piece of work snapshots, which shorten the open of an empty cache, agreed and not built: the format, writing, opening, the tests, and the steps.
 - [storage-core-tests.md](todo/storage-core-tests.md): what the tests of the storage core and the simulation harness do not show yet.
 - [ci.md](todo/ci.md): faults seen in CI's jobs that are not fixed, and what is open in the rounds of mutation testing in CI.
 - [performance.md](todo/performance.md): performance measurement.
@@ -55,6 +56,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [date-functions.md](todo/date-functions.md): the piece of work date functions, `strftime`, `current_timestamp`, `date()`, and the others of the current time, read from the host's clock once for each statement.
 - [randomness.md](todo/randomness.md): the piece of work randomness, `randomblob` with the host's random bytes, computed anew for each row and each call.
 - [in-list.md](todo/in-list.md): the piece of work IN of a list, `x in (a, b, ...)` and `x not in (...)` in a `where` and as a value, and then IN of a subquery, `x in (select ...)`, as a condition.
+- [key-lookups.md](todo/key-lookups.md): lookups by key for `in`, `min`, and `max`, and the `limit`s that the text decides, with the rule that a `limit` runs where tied rows cannot be told apart.
 - [subqueries.md](todo/subqueries.md): the piece of work correlated subqueries, subqueries that name columns of the statement around them, in `where`, `on`, the select list, and `set`.
 - [aggregates.md](todo/aggregates.md): the piece of work aggregates, `count`, `min`, `max`, `sum`, and `avg`, then `group by` with `having`, and the window functions `count(*) over ()` and `row_number()`.
 - [joins.md](todo/joins.md) covers inner and left joins of two to eight tables, the order of the loops, and the index required for the inner lookup.
@@ -65,5 +67,5 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [cte.md](todo/cte.md): common table expressions and subqueries in `from`, alone there built, in joins agreed and not built, and `with recursive` refused.
 - [union.md](todo/union.md): the piece of work `union all` and `union`, its decisions, its known differences from SQLite, and `intersect` and `except`, refused with a rewrite.
 - [insert-select.md](todo/insert-select.md): the piece of work `insert ... select`, its decisions, its refusals with their rewrites, and its known differences from SQLite.
-- [schema.md](todo/schema.md): foreign keys, agreed and not built, and the decisions on primary keys of several columns, on `unique` constraints, and on `alter table ... add column`, all three built.
+- [schema.md](todo/schema.md): the decisions on foreign keys, primary keys of several columns, `unique` constraints, and `alter table ... add column`, all built, and what is open for each.
 - [next-forms.md](todo/next-forms.md): the order of the next forms of queries, and the forms that stay refused, agreed and not built.

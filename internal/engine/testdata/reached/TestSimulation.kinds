@@ -2466,6 +2466,139 @@
 7	correlated: write of its own that fails
 129	correlated: write of the log
 935	correlated: write of the log before a transaction
+# Foreign keys, of the profile foreignkeys: a third of what it reaches.
+52	foreign keys: delete from a child that changes no row
+83	foreign keys: delete from a child that changes rows
+23	foreign keys: delete from a parent, with cascade and set null that changes no row
+27	foreign keys: delete from a parent, with cascade and set null that changes rows
+17	foreign keys: delete from a parent, with cascade and set null that fails: 19/787: FOREIGN KEY constraint failed
+18	foreign keys: delete from a parent, with cascade and set null whose actions delete rows
+15	foreign keys: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+16	foreign keys: delete from a parent, with cascade and set null whose actions set rows to NULL
+54	foreign keys: delete from a parent, with cascade that changes no row
+34	foreign keys: delete from a parent, with cascade that changes rows
+15	foreign keys: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+40	foreign keys: delete from a parent, with cascade whose actions delete rows
+3	foreign keys: delete from a parent, with cascade whose actions delete rows and set others to NULL
+42	foreign keys: delete from a parent, with no action that changes no row
+59	foreign keys: delete from a parent, with no action that changes rows
+44	foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+31	foreign keys: delete from a parent, with set null that changes no row
+50	foreign keys: delete from a parent, with set null that changes rows
+23	foreign keys: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+59	foreign keys: delete from a parent, with set null whose actions set rows to NULL
+23	foreign keys: delivered order
+152	foreign keys: do nothing into a child and parent of several rows that changes no row
+209	foreign keys: do nothing into a child and parent of several rows that changes rows
+33	foreign keys: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+24	foreign keys: do nothing into a child and parent that changes no row
+86	foreign keys: do nothing into a child and parent that changes rows
+4	foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+115	foreign keys: do nothing into a child of several rows that changes no row
+192	foreign keys: do nothing into a child of several rows that changes rows
+28	foreign keys: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+3	foreign keys: do nothing into a child that changes no row
+17	foreign keys: do nothing into a child that changes rows
+5	foreign keys: do nothing into a child that fails: 19/787: FOREIGN KEY constraint failed
+86	foreign keys: do nothing into a parent of several rows that changes no row
+58	foreign keys: do nothing into a parent of several rows that changes rows
+18	foreign keys: do nothing into a parent that changes no row
+78	foreign keys: do nothing into a parent that changes rows
+15	foreign keys: inner join
+11	foreign keys: inner join in delivered order
+7	foreign keys: inner join of a table with itself
+2	foreign keys: inner join that looks up by a key of one column
+7	foreign keys: inner join that looks up by an index
+4	foreign keys: inner join that looks up by every column of the key
+2	foreign keys: inner join without a row
+11	foreign keys: inner join: a NULL that supplies the lookup
+7	foreign keys: inner join: lookup by an index
+8	foreign keys: inner join: lookup by the primary key
+77	foreign keys: insert into a child and parent of several rows that changes rows
+13	foreign keys: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+8	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+19	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+47	foreign keys: insert into a child and parent that changes rows
+15	foreign keys: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+4	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of a unique set
+10	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of the key
+14	foreign keys: insert into a child of several rows that changes rows
+18	foreign keys: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+16	foreign keys: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+49	foreign keys: insert into a child that changes rows
+12	foreign keys: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+9	foreign keys: insert into a child that fails: UNIQUE constraint failed of the key
+10	foreign keys: insert into a parent of several rows that changes rows
+3	foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of a unique set
+6	foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+25	foreign keys: insert into a parent that changes rows
+3	foreign keys: insert into a parent that fails: UNIQUE constraint failed of a unique set
+4	foreign keys: insert into a parent that fails: UNIQUE constraint failed of the key
+46	foreign keys: left join
+13	foreign keys: left join in delivered order
+22	foreign keys: left join of a table with itself
+9	foreign keys: left join that looks up by a key of one column
+20	foreign keys: left join that looks up by an index
+15	foreign keys: left join that looks up by every column of the key
+31	foreign keys: left join without a row
+7	foreign keys: left join: a NULL that supplies the lookup
+20	foreign keys: left join: lookup by an index
+25	foreign keys: left join: lookup by the primary key
+39	foreign keys: left row with a match
+16	foreign keys: left row without a match
+12	foreign keys: lookup by two columns
+9	foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+15	foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+17	foreign keys: refused: give the two the same type
+11	foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
+10	foreign keys: refused: leave MATCH out
+12	foreign keys: refused: leave ON DELETE SET DEFAULT out
+11	foreign keys: refused: leave ON UPDATE CASCADE out
+12	foreign keys: refused: leave ON UPDATE NO ACTION out
+10	foreign keys: refused: leave SET NULL out for a NOT NULL column
+14	foreign keys: refused: leave one of two actions on a column out
+12	foreign keys: refused: leave the name of a FOREIGN KEY out
+12	foreign keys: refused: name the columns of the parent
+23	foreign keys: refused: that are not unique together
+26	foreign keys: refused: which does not exist; create it first
+6	foreign keys: refused: which the table firms does not have
+13	foreign keys: refused: write NO ACTION for RESTRICT
+26	foreign keys: select by 1 of 2 columns of the key
+119	foreign keys: select by a key of one column
+10	foreign keys: select by a range of the first column of the key
+7	foreign keys: select by an index
+23	foreign keys: select by every row
+8	foreign keys: select in delivered order
+6	foreign keys: select in delivered order backward
+3	foreign keys: select in sorted order
+68	foreign keys: select with an aggregate
+50	foreign keys: select with rows
+53	foreign keys: select without a row
+35	foreign keys: update of columns that are referenced that changes no row
+25	foreign keys: update of columns that are referenced that changes rows
+15	foreign keys: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+5	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+8	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of the key
+10	foreign keys: update of columns that reference and are referenced that changes no row
+8	foreign keys: update of columns that reference and are referenced that changes rows
+7	foreign keys: update of columns that reference and are referenced that fails: 19/787: FOREIGN KEY constraint failed
+2	foreign keys: update of columns that reference and are referenced that fails: UNIQUE constraint failed of a unique set
+55	foreign keys: update of columns that reference that changes no row
+67	foreign keys: update of columns that reference that changes rows
+19	foreign keys: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+33	foreign keys: update of no column of a key that changes no row
+65	foreign keys: update of no column of a key that changes rows
+8	foreign keys: update of no column of a key that fails: UNIQUE constraint failed of the key
+3	foreign keys: upsert of columns that reference and are referenced that changes rows
+11	foreign keys: upsert of columns that reference of several rows that changes rows
+8	foreign keys: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+18	foreign keys: upsert of columns that reference that changes rows
+5	foreign keys: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+12	foreign keys: upsert of no column of a key of several rows that changes rows
+2	foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
+2	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
+20	foreign keys: upsert of no column of a key that changes rows
+3	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
 # Inserts of the rows of a select, of the profile insertselect: a third of what it reaches.
 6	budget: rows of the select of an insert
 6	budget: rows of the select of an insert and its groups

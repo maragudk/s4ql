@@ -680,6 +680,7 @@ type bugs struct {
 	returningBugs
 	valueBugs
 	uniqueBugs
+	foreignKeyBugs
 	selectedBugs
 }
 
@@ -849,6 +850,182 @@ type uniqueBugs struct {
 	// uniqueOrderTotal takes an ORDER BY for total once it holds the columns of a unique index, and leaves
 	// out what comes after them, also for the rows with NULL there.
 	uniqueOrderTotal bool
+}
+
+// foreignKeyBugs are the planted bugs of foreign keys, which change nothing for tables without one.
+type foreignKeyBugs struct {
+	// foreignInsertBlind lets an insert, also an upsert, leave a row without its parent.
+	foreignInsertBlind bool
+	// foreignChildBlind lets an update do so that sets a column of a foreign key of its table.
+	foreignChildBlind bool
+	// foreignParentBlind lets an update do so that sets a column that a foreign key references.
+	foreignParentBlind bool
+	// foreignDeleteBlind lets a delete do so.
+	foreignDeleteBlind bool
+	// foreignNullRefused refuses a row with NULL in a column of a foreign key.
+	foreignNullRefused bool
+	// foreignFirstColumn takes a row of the parent for the one that a key of several columns references if it
+	// has the value of the first.
+	foreignFirstColumn bool
+	// foreignPerRow judges the keys after each row that an insert or an update writes.
+	foreignPerRow bool
+	// foreignNullsNext makes ON DELETE SET NULL set the column after that of the key, in the first child alone.
+	foreignNullsNext bool
+	// foreignOneLevel runs the actions for the rows that the statement deletes, and not for those that an action
+	// does.
+	foreignOneLevel bool
+	// foreignFirstChild runs an action for the first child of a row alone.
+	foreignFirstChild bool
+	// foreignNullDeletes runs ON DELETE SET NULL as CASCADE.
+	foreignNullDeletes bool
+	// foreignActionsLost leaves every action to the cache, which with the planted bug cacheActs of the core runs
+	// them, so that no commit object has them.
+	foreignActionsLost bool
+	// foreignActionsCounted counts the rows that an action deleted among the changes of the statement.
+	foreignActionsCounted bool
+	// foreignTakenFails fails a delete of a row that an action of the statement deleted first.
+	foreignTakenFails bool
+}
+
+// keyFaults is the writer of one statement with the planted bugs of a write of [foreignKeyBugs].
+type keyFaults struct {
+	writer
+	bugs foreignKeyBugs
+}
+
+// plantKeys is w for a statement, with the planted bugs of a write if there is one.
+func (b foreignKeyBugs) plantKeys(w writer) writer {
+	if _, lookups := w.(readOnly); lookups || !b.foreignPerRow && !b.foreignNullRefused {
+		return w
+	}
+	return &keyFaults{writer: w, bugs: b}
+}
+
+func (f *keyFaults) upsert(ctx context.Context, name string, row []*s4qlpb.Value) error {
+	if err := f.writer.upsert(ctx, name, row); err != nil {
+		return err
+	}
+	return f.judge(ctx, name, row)
+}
+
+func (f *keyFaults) insertNew(ctx context.Context, name string, row []*s4qlpb.Value, on core.Conflict) (bool, error) {
+	inserted, err := f.writer.insertNew(ctx, name, row, on)
+	if err != nil || !inserted {
+		return inserted, err
+	}
+	return true, f.judge(ctx, name, row)
+}
+
+// judge the row of the table with the name, which was written.
+func (f *keyFaults) judge(ctx context.Context, name string, row []*s4qlpb.Value) error {
+	if f.bugs.foreignPerRow {
+		if broken, err := f.foreignKeysBroken(ctx); err != nil || !broken {
+			return err
+		}
+		return foreignKeyFailed("")
+	}
+	t, err := f.table(ctx, name)
+	if err != nil {
+		return err
+	}
+	for _, k := range t.GetForeignKeys() {
+		if slices.ContainsFunc(k.GetColumns(), func(c uint32) bool { return row[c].HasNull() }) {
+			return foreignKeyFailed("")
+		}
+	}
+	return nil
+}
+
+// passes reports whether a planted bug lets the statement of the sink s leave a row without its parent.
+func (b foreignKeyBugs) passes(ctx context.Context, w writer, s sink) (bool, error) {
+	if b == (foreignKeyBugs{}) {
+		return false, nil
+	}
+	switch s := s.(type) {
+	case *insert, *upsert:
+		if b.foreignInsertBlind {
+			return true, nil
+		}
+	case *remove:
+		if b.foreignDeleteBlind {
+			return true, nil
+		}
+	case *update:
+		if b.foreignChildBlind && slices.ContainsFunc(s.table.GetForeignKeys(), func(k *s4qlpb.ForeignKey) bool {
+			return slices.ContainsFunc(k.GetColumns(), func(c uint32) bool { return slices.Contains(s.positions, int(c)) })
+		}) {
+			return true, nil
+		}
+		references, err := w.references(ctx, s.table.GetTable())
+		if err != nil {
+			return false, err
+		}
+		if b.foreignParentBlind && slices.ContainsFunc(references, func(r core.Reference) bool {
+			return slices.ContainsFunc(r.Parent, func(c int) bool { return slices.Contains(s.positions, c) })
+		}) {
+			return true, nil
+		}
+	}
+	if !b.foreignFirstColumn {
+		return false, nil
+	}
+	return holdByFirst(ctx, w, s)
+}
+
+// holdByFirst reports whether each row of the table of the sink s, and of those that reference it, has a
+// row with the value of the first column of each key.
+func holdByFirst(ctx context.Context, w writer, s sink) (bool, error) {
+	var t *s4qlpb.CreateTable
+	switch s := s.(type) {
+	case *insert:
+		t = s.table
+	case *upsert:
+		t = s.table
+	case *update:
+		t = s.table
+	case *remove:
+		t = s.table
+	}
+	children := []string{t.GetTable()}
+	references, err := w.references(ctx, t.GetTable())
+	if err != nil {
+		return false, err
+	}
+	for _, r := range references {
+		children = append(children, r.Child)
+	}
+	for _, name := range children {
+		child, err := w.table(ctx, name)
+		if err != nil {
+			return false, err
+		}
+		for _, k := range child.GetForeignKeys() {
+			parent, err := w.table(ctx, k.GetParent())
+			if err != nil {
+				return false, err
+			}
+			from, to := int(k.GetColumns()[0]), columnPositions(parent)[fold(k.GetParentColumns()[0])]
+			for row, err := range w.scan(ctx, name, core.IndexScan{}) {
+				if err != nil {
+					return false, err
+				}
+				if slices.ContainsFunc(k.GetColumns(), func(c uint32) bool { return row[c].HasNull() }) {
+					continue
+				}
+				found := false
+				for other, err := range w.scan(ctx, k.GetParent(), core.IndexScan{}) {
+					if err != nil {
+						return false, err
+					}
+					found = found || !other[to].HasNull() && equalValues(other[to], row[from])
+				}
+				if !found {
+					return false, nil
+				}
+			}
+		}
+	}
+	return true, nil
 }
 
 // totalAfter is the ORDER BY by without the columns after those of a unique index of the indexes, for the

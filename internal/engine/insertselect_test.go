@@ -117,6 +117,39 @@ func TestEngine_insertSelect(t *testing.T) {
 		d.same()
 	})
 
+	t.Run("should judge the foreign keys of the rows when the statement ends", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		d.run("create table n (k int primary key, up int references n (k), s int references s (k) on delete cascade) strict, without rowid").ok()
+		const broken = "19/787: FOREIGN KEY constraint failed"
+		for _, c := range []struct{ src, err string }{
+			{"insert into n (k, s) select k, k from s order by k", ""},
+			{"insert into n (k, s) select k + 10, k + 1 from s order by k", broken},
+			{"insert into n (k, up) select k + 10, k from n order by k", ""},
+			// The rows of one statement, a child before its parent and after it.
+			{"insert into n (k, up) select k + 100, case when k < 12 then k + 101 end from n where k > 10 order by k", ""},
+			{"insert into n (k, up) select k + 200, k + 199 from n where k > 100 order by k desc", broken},
+			{"insert into n (k, up) select 300 + k, 301 from s order by k desc", ""},
+			{"insert into n (k, up) select 400 + k, 405 from s", broken},
+			{"insert into n (k, up) select 500, 501 union all select 501, 500", ""},
+			{"insert into n (k, up) select k, 999 from n where true on conflict (k) do nothing", ""},
+			{"insert into n (k, up) select k, 500 from n where k < 3 order by k on conflict (k) do update set up = excluded.up returning k, up", ""},
+			{"insert into n (k, up) select k, 999 from n where k < 3 order by k on conflict (k) do update set up = excluded.up returning k", broken},
+			{"insert into n (k) select null from s where k = 1", "19/1299: NOT NULL constraint failed: n.k"},
+			{"insert into n (k, up) select k, 999 from n where k in (1, 2) order by k", "19/1555: UNIQUE constraint failed: n.k"},
+			// A parent that other rows then reference.
+			{"insert into s (k) select k + 1000 from s where k = 1", ""},
+			{"insert into n (k, s) select k, k from s where k > 1000", ""},
+			{"delete from s where k = 1001", ""},
+		} {
+			got := d.run(c.src).got
+			is.Equal(t, c.err, got.err, c.src)
+			if c.err == broken {
+				is.True(t, strings.Contains(got.message, "a row with the values must be in the table that is referenced when the statement ends"), got.message)
+			}
+			d.same()
+		}
+	})
+
 	t.Run("should take back every row where a row violates a constraint, and count no change", func(t *testing.T) {
 		d := selectDuo(t, 0)
 		d.run("insert into t (k, u) values (3, 30)").ok()

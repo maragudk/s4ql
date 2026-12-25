@@ -188,3 +188,45 @@ SQLite gives some errors in the actions of its parser, in the order of the text.
 ### Future work
 
 None beyond the open points in `/docs/todo/insert-select.md`.
+
+## Step 5: Foreign keys from `main`
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same as in step 1.
+**Interpretation:** Merge `main` before finishing, and check the form against foreign keys, which had landed.
+**Inferred intent:** Two features that were built side by side must hold together.
+
+### What I did
+
+I merged `main` with foreign keys, #406, and tested an insert of a select into a table that references another and itself: a child before its parent and after it, a broken key, upserts, and a cascade. I merged the advice of `alter table` of both branches and followed it for a table that references itself and for a parent.
+
+### Why
+
+Both branches had rewritten the advice, and both had added a profile, planted bugs, and counts.
+
+### What worked
+
+The engine needed no change, since it judges the keys at the end of every statement. The counts of `TestSimulation` for `insertselect` were the same before and after the merge.
+
+### What didn't work
+
+The first version of the advice, `create a second table like it`, does not hold for a table that references itself: the copy would reference the table that is to be dropped, and s4ql refuses that drop. It now says `but without its foreign keys`.
+
+### What I learned
+
+One `insert ... select` copies a whole tree of rows that reference each other, which rows inserted one at a time do not.
+
+### What was tricky
+
+The files of counts conflict in every total. A script added the changes of both branches to the counts of their base, and CI checks the result.
+
+### What warrants review
+
+The advice in `recognizer.alterTable`, and `TestEngine_foreignKeyRewrites`, which follows it.
+
+### Future work
+
+None.
