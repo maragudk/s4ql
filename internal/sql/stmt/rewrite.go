@@ -349,20 +349,21 @@ func plainCondition(e ast.Expr, column func(ref *ast.ColumnRef) bool) bool {
 		ref, ok := e.(*ast.ColumnRef)
 		return ok && column(ref)
 	}
-	return !slices.ContainsFunc(joinedIn(e, token.And, token.Or), func(e ast.Expr) bool {
+	plain := func(e ast.Expr) bool {
 		switch e := e.(type) {
 		case *ast.Binary:
 			switch e.Op.Kind {
 			case token.EQ, token.NE, token.LT, token.LE, token.GT, token.GE:
-				return !(is(e.X) && (is(e.Y) || isLiteral(e.Y)) || isLiteral(e.X) && is(e.Y))
+				return is(e.X) && (is(e.Y) || isLiteral(e.Y)) || isLiteral(e.X) && is(e.Y)
 			}
 		case *ast.Is:
-			return !is(e.X) || !isNull(e.Y) || e.Distinct.Present()
+			return is(e.X) && isNull(e.Y) && !e.Distinct.Present()
 		case *ast.InList:
-			return !is(e.X) || slices.ContainsFunc(e.List, func(e ast.Expr) bool { return !isLiteral(e) })
+			return is(e.X) && !slices.ContainsFunc(e.List, func(e ast.Expr) bool { return !isLiteral(e) })
 		}
-		return true
-	})
+		return false
+	}
+	return !slices.ContainsFunc(joinedIn(e, token.And, token.Or), func(e ast.Expr) bool { return !plain(e) })
 }
 
 // withOnlyBodies reports whether each common table expression of WITH is a body of an item of FROM. They are
