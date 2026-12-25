@@ -6387,8 +6387,8 @@ var (
 )
 
 // replaySeed runs the seed of the flag -replay, with the profile of the seed, of the workload of
-// the flag -workload, with the bug of the flag -bug and without what -once leaves out, and logs its trace. [replayCommand] gives the
-// command.
+// the flag -workload, with the bug of the flag -bug and without what -once leaves out, and logs its
+// trace. [replayCommand] gives the command.
 func replaySeed(t *testing.T) {
 	t.Helper()
 	seed, err := strconv.ParseUint(*replay, 10, 64)

@@ -146,11 +146,11 @@ Built on 2026-12-20. In `select g, lower(name) as n, count(*) from t group by g,
   In these forms beside a `min` or `max`, how SQLite runs the statement decides which row shows:
 
   - a body that SQLite merges and s4ql streams, as `(select a, r * 0.0 as z, 1 as one from t)`, which the constant keeps from merging here;
-  - a term with an operator or a function in an arm of a compound;
+  - a term with an operator or a function in an arm whose rows SQLite sorts: one of a `union`, or of a compound with an `order by`;
   - two terms that are the same expression after the merge, and two calls of `min` or `max` that are, since SQLite compares `1.0` with `1.00` as they are written;
   - beside a window function, a term that reads both a computed column that is a term and a column that is none, as `z * b` in `group by z * b, z`.
 
-  There s4ql refuses a term that is a computed real, whatever the rows hold: "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement". The message says to add `0.0` to the term where the `select` computes it, and in `group by` unless that has its alias or its position: `z + 0.0` is never `-0.0`. A column of a table never is either, so a body that only passes one on is not refused.
+  There s4ql refuses a term that is a computed real, whatever the rows hold: "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement". The message says to add `0.0` to the expression that computes it, since `r * 0.0 + 0.0` is never `-0.0`. A column of a table never is either, nor a sum with one of them, nor a `coalesce` of such values, so none of those is refused.
 - **Record length.** SQLite can include more source columns in its grouping record than the input spool needs. A partial or reordered `order by` can also give SQLite a separate result record where the engine streams the groups. The [length checks](../../internal/engine/README.md#aggregates) account for both. Only bytes the spools retain count against `SpoolLimit`.
 - **Scalar record length.** SQLite adds `limit 1` to a scalar subquery and keeps its `order by`. Even without an explicit limit, the engine counts the source columns of those terms in the grouping record and the sequence number in a separate result record. With several plain columns in the same order in both clauses, SQLite can read the groups from an index in a different order and sort them again. If that optional record would exceed the length limit, the engine refuses the query. A required record that is too large gives `string or blob too big` and resets the change count of an update or delete to zero.
 

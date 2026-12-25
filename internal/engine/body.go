@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -266,22 +267,48 @@ func mergeable(b *stmt.Body) bool {
 	return len(b.Arms) == 0 && s.HasTable() && !s.Compound && !s.HasAggregate() && s.GroupBy == nil && s.Having == nil && !s.Distinct && !s.Limited() && !s.HasWindow()
 }
 
-// computes reports whether a body in the level computes the column at the position of the rows that the level reads,
-// which is else one of a table, and that holds no -0.0.
+// computes reports whether a body in the level can give -0.0 for the column at the position of the rows that the level
+// reads. One of a table holds none.
 func (l *level) computes(position int) bool {
-	return len(l.in) > 0 && l.in[0].gives(position)
+	return slices.ContainsFunc(l.in, func(in *level) bool { return in.gives(position) })
 }
 
-// gives reports whether the result column of the level at the position is computed, there or in one of its bodies.
+// gives reports whether the result column of the level at the position can be -0.0.
 func (l *level) gives(position int) bool {
 	if l.compound() {
-		return slices.ContainsFunc(l.in, func(arm *level) bool { return arm.gives(position) })
+		return l.computes(position)
 	}
-	if l.list == nil || position >= len(l.list.items) {
+	results := l.expanded(nameBugs{}).Results
+	if position >= len(results) {
 		return true
 	}
-	at := l.list.items[position].position
-	return at < 0 || at >= len(l.table.GetColumns()) || l.computes(at)
+	if r := results[position]; r.Column != (stmt.Name{}) {
+		return l.signed(stmt.Expression{Kind: stmt.ExprColumn, Column: r.Column})
+	} else if v := r.Value.Value; v != nil {
+		return l.signed(stmt.Expression{Kind: stmt.ExprValue, Value: v})
+	} else {
+		return l.signed(r.Value.Expression)
+	}
+}
+
+// signed reports whether the expression e over the rows that the level reads can be -0.0, as far as its text says: a
+// sum is, of two that are, and one with 0.0 never.
+func (l *level) signed(e stmt.Expression) bool {
+	switch e.Kind {
+	case stmt.ExprValue:
+		v, real := e.Value.(stmt.Real)
+		return real && math.Signbit(float64(v))
+	case stmt.ExprColumn:
+		at, ok := columnPositions(l.table)[e.Column.Fold()]
+		return !ok || l.computes(at)
+	case stmt.ExprAdd:
+		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !l.signed(o) })
+	case stmt.ExprCall:
+		if e.Function == stmt.FuncCoalesce || e.Function == stmt.FuncIfnull {
+			return slices.ContainsFunc(e.Operands, l.signed)
+		}
+	}
+	return true
 }
 
 // oneOf reports whether the column n of a body can be one of the names. Every name with a colon can,
@@ -328,8 +355,9 @@ type level struct {
 	in     []*level
 	around *level
 	first  bool
-	// arm is whether the level is one of a compound.
-	arm bool
+	// sorted is whether the level is an arm of a compound for which SQLite sorts its rows: of a UNION, or of one
+	// with an ORDER BY, or of a compound that is such an arm.
+	sorted bool
 	// next is the arm after this one in the text of a compound, or nil, and operator the one between
 	// them, at the offset.
 	next     *level
@@ -531,12 +559,19 @@ func levelsOf(q *Query) *level {
 			if i > 0 {
 				next.operator = q.Body.Arms[i-1].Operator
 			}
-			l.in[i].around, l.in[i].first, l.in[i].arm = l, i == 0, l.compound()
+			l.in[i].around, l.in[i].first = l, i == 0
 		}
 		return l
 	}
 	root := of(q)
 	root.last = true
+	for _, l := range slices.Backward(root.each()) {
+		if s := l.query.Select; l.compound() {
+			for _, arm := range l.in {
+				arm.sorted = l.sorted || s.Distinct || s.OrderBy != nil
+			}
+		}
+	}
 	return root
 }
 
@@ -576,7 +611,7 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q := queryOf(s)
 	q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
 	// The merged level has the table of the level that it holds, by whose names it is written.
-	return &level{query: q, from: inner.from, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden, arm: l.arm}
+	return &level{query: q, from: inner.from, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden, sorted: l.sorted}
 }
 
 // stream the rows of the segment l, which reads those of the segments in it as they come.

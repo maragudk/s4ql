@@ -1354,12 +1354,16 @@ func TestEngine_groupOfBody(t *testing.T) {
 		{"select z * r, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r, z", "select z * r + 0.0, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r + 0.0, z + 0.0"},
 		{"select r * 0.0 as z, max(a) from t group by r * 0.0 union select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by r * 0.0 + 0.0 union select 5.0, 1"},
 		{"select z, max(a) from (select a, r * 0.0 as z from t) group by z union select 5.0, 1", "select z + 0.0, max(a) from (select a, r * 0.0 as z from t) group by z + 0.0 union select 5.0, 1"},
-		{"select 5.0, 1 union all select z * 1.0, max(a) from (select a, r * 0.0 as z from t) group by z * 1.0", "select 5.0, 1 union all select z * 1.0 + 0.0, max(a) from (select a, r * 0.0 as z from t) group by z * 1.0 + 0.0"},
+		{"select 5.0, 1 union select z * 1.0, max(a) from (select a, r * 0.0 as z from t) group by z * 1.0", "select 5.0, 1 union select z * 1.0 + 0.0, max(a) from (select a, r * 0.0 as z from t) group by z * 1.0 + 0.0"},
 		{"select z from (select r * 0.0 as z, max(a) as m from t group by r * 0.0 union all select 5.0, 1 order by z, m limit 5)", "select z from (select r * 0.0 + 0.0 as z, max(a) as m from t group by r * 0.0 + 0.0 union all select 5.0, 1 order by z, m limit 5)"},
 		{"select z * r, max(k), count(*) over () from (select k, r, r * 0.0 as z from t) group by z, z * r", "select z * r + 0.0, max(k), count(*) over () from (select k, r, r * 0.0 as z from t) group by z, z * r + 0.0"},
 		{"select z, max(k) from (select k, r * 0.0 as z, k - k as x, k - k as y from t) group by z, x, y order by z, x", "select z + 0.0, max(k) from (select k, r * 0.0 as z, k - k as x, k - k as y from t) group by z + 0.0, x, y order by z + 0.0, x"},
 		{"select z, max(k) from (select k, r * 0.0 as z, 1 as one from t) group by 1", "select z + 0.0, max(k) from (select k, r * 0.0 as z, 1 as one from t) group by 1"},
-		{"select r * 0.0 as z, max(a) from t group by z union all select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by z union all select 5.0, 1"},
+		{"select r * 0.0 as z, max(a) from t group by z union select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by z union select 5.0, 1"},
+		{"select z, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z having z > -1.0 order by z", "select z, max(a) from (select a, r * 0.0 + 0.0 as z, 1 as one from t) group by z having z > -1.0 order by z"},
+		{"select z, max(k) from (select k, z, 1 as one from (select k, r as z from t union all select k, r * 0.0 from t)) group by z", "select z, max(k) from (select k, z, 1 as one from (select k, r as z from t union all select k, r * 0.0 + 0.0 from t)) group by z"},
+		{"select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 as z, k as m from t group by r * 0.0, k)) group by z", "select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 + 0.0 as z, k as m from t group by r * 0.0 + 0.0, k)) group by z"},
+		{"select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) as z, k from t group by k)) group by z", "select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) + 0.0 as z, k from t group by k)) group by z"},
 		{"select z, z2, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z, z2", "select z + 0.0, z2 + 0.0, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z + 0.0, z2 + 0.0"},
 	} {
 		src, advised := test[0], test[1]
@@ -1381,6 +1385,11 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"select z, max(a) from (select distinct a, k, r * 0.0 as z from t) group by z union select 2.0, 3 order by 1",
 			"select g, max(k) from (select g, k, 1 as one from t) group by g",
 			"select r, max(k) from (select r, k, 1 as one from (select r, k, 'x' as one from t)) group by r",
+			"select r, max(m) from (select r, m, 'x' as one from (select r, max(k) as m, min(k) as n, count(*) as c, sum(a) as s, avg(a) as v from t group by r)) group by r",
+			"select r * 0.0, max(k) from t group by r * 0.0 union all select 5.0, 1",
+			"select z, m from (select r * 0.0 as z, max(k) as m from t group by r * 0.0 union all select 5.0, 1) order by m desc",
+			"select coalesce(r, 0.0), max(k) from t group by coalesce(r, 0.0) union select 5.0, 1",
+			"select k = null, max(k) from t group by k = null union select 5, 1",
 			"select g * 2, max(k) from (select g, k, 1 as one from t) group by g * 2 union all select g + 0, min(k) from t group by g + 0",
 		} {
 			is.Equal(t, d.o.run(t, src).String(), d.i.queryValues(src, nil).String())

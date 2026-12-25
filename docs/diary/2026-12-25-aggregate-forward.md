@@ -162,11 +162,13 @@ The first two designs failed at run time, for a group that had zeros of both sig
 
 ### What worked
 
-A search of 40,000 grouped statements over bodies, arms, and windows, compared with SQLite by their rows with the sign of each zero. It ended with no difference in 23,373 statements that both ran, and a second search over other bodies with none in 14,001.
+A search of 40,000 grouped statements over bodies, arms, and windows, compared with SQLite by their rows with the sign of each zero. It ended with no difference in 23,373 statements that both ran, and a second search over other bodies with none in 14,001. After the last review I widened that one to bodies of groups, of `union all`, and of columns given twice, and it found none in another 14,001.
 
 ### What didn't work
 
 The first form of the error compared the key of the first row with that of the row s4ql had chosen. The codex reviewer found three statements in which SQLite chooses a third row, such as `select z, z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z`. SQLite merges the body, takes `min(k2)` for `min(k)`, and so ends with `max(k)`. The second form counted any row of the group. The Opus reviewer broke that one with `select z * r, max(k), count(*) over () from (select k, r, r * 0.0 as z from t) group by z, z * r`: SQLite reads `z` from one row and `r` from another, and shows a `-0.0` that no row of the group has.
+
+The refusal at planning time first took the position of a body's column for one of the table. Both reviewers found that a `max(r * 0.0) as z` in an inner body then passed as a stored column. `level.signed` in `/internal/engine/body.go` reads the text of the expression in place of positions. My two searches had missed it, since neither wrote groups under a body with a constant.
 
 The first advice was to add `0.0` where the body computes the value. Both reviewers found `z * b`, whose zero gets its sign outside the body. The advice names the grouping term now.
 

@@ -315,7 +315,7 @@ func (d *forwardDraw) zeroGroups() string {
 	}
 	if !strings.Contains(text, " order by") && d.one(4) {
 		// An arm with such a group.
-		text += " union all select " + arm
+		text += d.pick(" union ", " union all ") + "select " + arm
 	}
 	return text
 }

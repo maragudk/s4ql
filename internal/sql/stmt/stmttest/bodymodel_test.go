@@ -186,7 +186,9 @@ func TestBodyModel_Judge(t *testing.T) {
 		refused := stmttest.JoinOutcome{Refused: stmttest.MixedZeros + ", of which SQLite shows one"}
 		for src, want := range map[string]string{
 			"select z, max(k) from (select k, (h - 1) * 0.0 as z, 1 as one from a where k < 3) as x group by z":   "",
-			"select z, max(k) from (select k, (h - 1) * 0.0 as z from a order by k limit 9) as x group by z":     "the engine refuses the select with ",
+			"select z, max(k) from (select k, (h - 1) * 0.0 as z from a order by k limit 9) as x group by z":      "the engine refuses the select with ",
+			"select z, max(k) from (select k, (h - 1) * 0.0 as z from a where k < 3) as x group by z":             "the engine refuses the select with ",
+			"select h, max(k) from (select k, h, 1 as one from a where k < 3) as x group by h":                    "the engine refuses the select with ",
 			"select z, count(k) from (select k, (h - 1) * 0.0 as z, 1 as one from a where k < 3) as x group by z": "the engine refuses the select with ",
 		} {
 			got, err := planBody(t, src).Judge(refused, nil)

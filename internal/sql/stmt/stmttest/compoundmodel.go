@@ -32,8 +32,11 @@ type CompoundModel struct {
 	drawn bool
 	// reals is whether a table is one of [JoinTable.Reals].
 	reals bool
-	// refuses is that of [BodyModel], of any select that ran.
-	refuses bool
+	// refuses is that of [BodyModel], and mixes whether [BodyModel.mixes] holds, of any select that ran.
+	refuses, mixes bool
+	// sorted are the arms whose rows SQLite can sort: those of a UNION, or of a compound with an ORDER BY, and the
+	// arms in them.
+	sorted map[*stmt.Select]bool
 	// made holds the answers of the selects that are run already: several arms can read one.
 	made map[settledSelect]compoundAnswer
 }
@@ -69,9 +72,21 @@ type compoundRows struct {
 // PlanCompound models the select q, which has a compound in it, with the arguments args, as [PlanBody]
 // models one with a body. An error is a statement that it does not model.
 func PlanCompound(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery) (*CompoundModel, error) {
-	m := &CompoundModel{sel: q, args: args, table: table, forced: forced, query: query, arms: Arms(q), made: map[settledSelect]compoundAnswer{}}
+	m := &CompoundModel{sel: q, args: args, table: table, forced: forced, query: query, arms: Arms(q), made: map[settledSelect]compoundAnswer{}, sorted: map[*stmt.Select]bool{}}
+	m.sorts(q)
 	m.reals = slices.ContainsFunc(m.arms, func(s *stmt.Select) bool { return s.HasTable() && table(s.Table).Reals })
 	return m, nil
+}
+
+// sorts puts the arms in the select s, or in its bodies, into [CompoundModel.sorted].
+func (m *CompoundModel) sorts(s *stmt.Select) {
+	if s.Body == nil {
+		return
+	}
+	for _, arm := range append([]stmt.Arm{{Select: s.Body.Select}}, s.Body.Arms...) {
+		m.sorted[arm.Select] = s.Compound && (m.sorted[s] || s.Distinct || s.OrderBy != nil)
+		m.sorts(arm.Select)
+	}
 }
 
 // Compounds reports whether the select, or a body in it, is a compound.
@@ -197,7 +212,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 	if c := CompoundOf(s); c != nil {
 		b.turns = !c.Distinct && c.OrderBy == nil && !c.Limited()
 	}
-	b.drawn = m.drawn
+	b.drawn, b.sorted = m.drawn, m.sorted[s]
 	loops := len(b.segments[0].tables) - 1
 	bits := len(b.segments) + loops
 	if settled {
@@ -219,7 +234,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 		if err != nil {
 			return a, err
 		}
-		m.refuses = m.refuses || b.refuses
+		m.refuses, m.mixes = m.refuses || b.refuses, m.mixes || b.mixes()
 		o := compoundRows{rows: out.Rows, err: out.Err, given: []int{len(out.Rows)}}
 		if names != nil {
 			o.given = slices.Clone(given.given)
@@ -559,7 +574,8 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		return "", err
 	}
 	if strings.HasPrefix(got.Refused, MixedZeros) {
-		if mixes := mixesZeros(m.sel, false); !mixes || len(got.Rows) > 0 {
+		// A select that the rules refuse for another reason too has not run.
+		if mixes := m.mixes || m.refusals != nil; !mixes || len(got.Rows) > 0 {
 			return fmt.Sprintf("the engine refuses the compound select with %q after the rows %v, and the model has such a GROUP BY: %v", got.Refused, got.Rows, mixes), nil
 		}
 		count("refused: " + MixedZeros)

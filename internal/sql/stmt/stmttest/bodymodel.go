@@ -48,8 +48,8 @@ type BodyModel struct {
 	reals bool
 	// signs is whether a group beside a min or max has a term of both 0.0 and -0.0.
 	signs bool
-	// mixes is whether the statement is one of [mixesZeros].
-	mixes bool
+	// sorted is whether the select is an arm of a compound for which SQLite sorts its rows.
+	sorted bool
 	// refuses is whether such a group is over a body that SQLite merges and s4ql does not, so that s4ql refuses the
 	// statement.
 	refuses bool
@@ -72,6 +72,10 @@ type bodySegment struct {
 	doubled bool
 	// merges is whether SQLite merges the segment before it into it, where s4ql streams its rows.
 	merges bool
+	// extremum is whether it has a min or max, and whole whether each term of its GROUP BY was seen to be a value
+	// other than a real in every row.
+	extremum bool
+	whole    *bool
 	// ordered is whether it has an ORDER BY, also one of values alone, which is not in sel.
 	ordered bool
 	// around is the number of its conditions that come from the selects around the innermost.
@@ -132,7 +136,7 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 // planBody is [PlanBody] for a select whose innermost body can be a compound with the rows given, whose
 // columns have the names.
 func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery, given *bodyRows, names []string) (*BodyModel, error) {
-	b := &BodyModel{args: args, query: query, forced: forced, given: given, mixes: mixesZeros(q, false)}
+	b := &BodyModel{args: args, query: query, forced: forced, given: given}
 	levels := []*stmt.Select{q}
 	for s := q; s.Body != nil && !s.Body.Select.Compound; s = s.Body.Select {
 		levels = append(levels, s.Body.Select)
@@ -232,7 +236,9 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 				seen[asciiFold(c.name)] = true
 			}
 		}
-		out, err := b.segments[len(b.segments)-1].add(s, from, i == 0 && given == nil)
+		g := b.segments[len(b.segments)-1]
+		g.extremum = g.extremum || s.GroupExtremum.Present()
+		out, err := g.add(s, from, i == 0 && given == nil)
 		if err != nil {
 			return nil, err
 		}
@@ -289,6 +295,9 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	}
 	for _, c := range columns {
 		b.columns = append(b.columns, c.name)
+	}
+	for _, g := range b.segments {
+		g.whole = new(bool)
 	}
 	for i, g := range b.segments[1:] {
 		in := b.segments[i]
@@ -1098,6 +1107,16 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		rows        []string
 	}
 	var groups []group
+	// The copy of a segment with a window has the whole of the segment.
+	sorts := b.segments[len(b.segments)-1].whole == g.whole && b.sorted && !slices.ContainsFunc(g.sel.GroupBy, func(e stmt.Expression) bool { return e.Kind == stmt.ExprColumn })
+	if extremum && (g.merges || g.windowed() || g.doubled || b.sorted) {
+		var other []string
+		for _, e := range m.q.GroupBy {
+			other = append(other, "typeof("+m.expression(e)+") in ('real', 'null')")
+		}
+		other, err := b.query("select 1 from "+from+" group by 1 having max("+strings.Join(other, " or ")+") = 0", args)
+		*g.whole = err == nil && len(other) == 1
+	}
 	for _, text := range rows {
 		key, row, err := cutRow(text, len(keys))
 		if err != nil {
@@ -1119,7 +1138,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		}
 		if signed != groups[at].signed && extremum {
 			b.signs = true
-			b.refuses = b.refuses || g.merges
+			b.refuses = b.refuses || g.merges || sorts
 		}
 		groups[at].rows = append(groups[at].rows, row)
 	}
@@ -1651,19 +1670,20 @@ func (b *BodyModel) Result(event map[string]string) (JoinOutcome, bool, error) {
 // MixedZeros starts the refusal of a GROUP BY of which s4ql does not know which zero SQLite shows.
 const MixedZeros = "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"
 
-// mixesZeros reports whether s4ql can refuse the select s, an arm of a compound or not, with [MixedZeros] if one of its
-// terms is a real: where it, or a select in it, groups beside a min or max over a body that SQLite merges, or as an arm
-// by a term that is no column.
-func mixesZeros(s *stmt.Select, arm bool) bool {
-	merges := false
-	if s.Body != nil {
-		if mixesZeros(s.Body.Select, s.Compound) || slices.ContainsFunc(s.Body.Arms, func(a stmt.Arm) bool { return mixesZeros(a.Select, true) }) {
-			return true
+// mixes reports whether s4ql can refuse the select with [MixedZeros]: where one of its segments groups beside a min or
+// max, by a term that is a real in a row or that no row was seen of, and SQLite's plan decides which zero it shows.
+func (b *BodyModel) mixes() bool {
+	return slices.ContainsFunc(b.segments, func(g *bodySegment) bool {
+		if g.sel.GroupBy == nil || !g.extremum || *g.whole {
+			return false
 		}
-		in := bodySegment{sel: s.Body.Select}
-		merges = in.sel.HasTable() && !in.sel.Compound && !in.grouped() && !in.sel.Distinct && !in.sel.Limited() && !in.windowed()
-	}
-	return s.GroupExtremum.Present() && slices.ContainsFunc(s.GroupBy, func(e stmt.Expression) bool { return merges || arm && e.Kind != stmt.ExprColumn })
+		return g.merges || g.windowed() || g.doubled || b.sorts(g)
+	})
+}
+
+// sorts reports whether SQLite can sort the rows of the segment g as those of an arm, and then computes the terms again.
+func (b *BodyModel) sorts(g *bodySegment) bool {
+	return b.sorted && g == b.segments[len(b.segments)-1] && slices.ContainsFunc(g.sel.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn })
 }
 
 // Judge compares the outcome got and its event with the model, as [JoinModel.Judge]
@@ -1673,8 +1693,11 @@ func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		count = func(string) {}
 	}
 	if strings.HasPrefix(got.Refused, MixedZeros) {
-		if !b.mixes || len(got.Rows) > 0 {
-			return fmt.Sprintf("the engine refuses the select with %q after the rows %v, and the model has such a GROUP BY: %v", got.Refused, got.Rows, b.mixes), nil
+		if _, _, err := b.Outcome(got.Event); err != nil && b.refusal == "" {
+			return "", err
+		}
+		if mixes := b.mixes(); !mixes || len(got.Rows) > 0 {
+			return fmt.Sprintf("the engine refuses the select with %q after the rows %v, and the model has such a GROUP BY: %v", got.Refused, got.Rows, mixes), nil
 		}
 		count("refused: " + MixedZeros)
 		return "", nil

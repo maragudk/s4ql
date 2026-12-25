@@ -837,9 +837,9 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 
 // checkZeros refuses a term of GROUP BY that can be both 0.0 and -0.0 in one group, where how SQLite runs the select
 // decides of which row it shows the zero. SQLite may merge a body that s4ql streams, and take two calls of min or max
-// for one or not, and then shows the row of another call. It can sort the rows of an arm of a compound, and then
-// computes a term again that is no column. Two equal terms change which result columns have the key of the first row.
-// Beside a window function, a term can read one row for one of its columns and another row for another.
+// for one or not, and then shows the row of another call. Where it sorts the rows of an arm of a compound, it computes
+// a term again that is no column. Two equal terms change which result columns have the key of the first row. Beside a
+// window function, a term can read one row for one of its columns and another row for another.
 func (r *resultList) checkZeros(b build, t *s4qlpb.CreateTable, agg *Aggregate, of map[string]int) error {
 	// Before that stage, a level can still be merged with the one around it.
 	if agg.Extremum == 0 || b.level == nil || b.level.stage != stagePlanned && b.level.stage != stageAll || r.bugs.groupZerosTaken {
@@ -848,31 +848,21 @@ func (r *resultList) checkZeros(b build, t *s4qlpb.CreateTable, agg *Aggregate, 
 	if own, _ := b.level.query.aggregate(); own != agg {
 		return nil
 	}
-	twice := slices.ContainsFunc(agg.GroupReads, func(g stmt.GroupRead) bool { return g&stmt.GroupReadsTwice != 0 })
+	unsure := agg.ExtremumUnsure || slices.ContainsFunc(agg.GroupReads, func(g stmt.GroupRead) bool { return g&stmt.GroupReadsTwice != 0 })
 	for i, e := range agg.GroupBy {
-		const mixed = stmt.GroupReadsTerms | stmt.GroupReadsOthers
-		unsure := agg.ExtremumUnsure || twice || r.windowed() && agg.GroupReads != nil && agg.GroupReads[i]&mixed == mixed
+		var real, decided bool
 		if e.Kind == stmt.ExprColumn {
-			pos := of[e.Column.Fold()]
-			if unsure && t.GetColumns()[pos].GetType() == s4qlpb.Type_TYPE_REAL && b.level.computes(pos) {
-				return bothZeros(agg.GroupOffsets[i])
-			}
-			continue
+			real, decided = t.GetColumns()[of[e.Column.Fold()]].GetType() == s4qlpb.Type_TYPE_REAL, !unsure
+		} else {
+			const mixed = stmt.GroupReadsTerms | stmt.GroupReadsOthers
+			c := expressionClass(e, r.inputs.bound[i])
+			real, decided = c == classReal || c.several(), !unsure && !b.level.sorted && !(r.windowed() && agg.GroupReads != nil && agg.GroupReads[i]&mixed == mixed)
 		}
-		switch expressionClass(e, r.inputs.bound[i]) {
-		case classInteger, classText, classBlob:
-			continue
-		}
-		if zero := len(e.Operands) == 2 && e.Kind == stmt.ExprAdd && e.Operands[1].Equal(stmt.Expression{Kind: stmt.ExprValue, Value: stmt.Real(0)}); !zero && (unsure || b.level.arm) {
-			return bothZeros(agg.GroupOffsets[i])
+		if real && !decided && b.level.signed(e) {
+			return &stmt.NotSupportedError{What: "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the expression that computes it, as in x * y + 0.0, everywhere the statement has it, and keep its name with AS", Offset: agg.GroupOffsets[i]}
 		}
 	}
 	return nil
-}
-
-// bothZeros refuses the term of GROUP BY at the offset.
-func bothZeros(offset int) error {
-	return &stmt.NotSupportedError{What: "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to it, as in x + 0.0, both where the SELECT computes it and in GROUP BY, unless GROUP BY has its alias or its position", Offset: offset}
 }
 
 // bindAggregate checks and binds each aggregate term of agg and each result expression of r in the
