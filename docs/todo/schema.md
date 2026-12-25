@@ -1,6 +1,6 @@
 # The schema
 
-**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, and `alter table ... add column` are built, and the others are not. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). The others change a storage format, and formats still break freely (see [AGENTS.md](../../AGENTS.md)).
+**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, `alter table ... add column`, and foreign keys are built. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). Formats still break freely (see [AGENTS.md](../../AGENTS.md)).
 
 ## `unique` constraints
 
@@ -111,7 +111,7 @@ Decided by the lead: a transaction that empties a table and then adds a `not nul
 - A row of an earlier commit can be longer than a lowered length limit with the default of an added column, and SQLite then fails the statements that copy it: with a row of 700 bytes under a limit of 1,000, after `alter table t add c text default '<400 bytes>'`, `create index i on t (a, c)` and `select k from t order by c, a` give `string or blob too big`, and s4ql runs them. Under the default limit that takes a row of a gigabyte.
 - `alter table nosuch add c int x` gives `near "x": syntax error`, where SQLite gives `no such table: nosuch`, and likewise for a column that exists and for a default that is not constant: the [gap of a syntax error](sql-front-end.md) that every statement has.
 - `alter table t add c int default (?)` without an argument gives the driver's wrong number of arguments, as `create table` does. SQLite gives `default value of column [c] is not constant`, and so does s4ql with the argument.
-- The forms that `create table` refuses in a column are refused here, with the same messages: `check`, `references`, `collate`, `constraint nn not null`, `null`, `not null on conflict`, generated columns, and types other than the five.
+- The forms that `create table` refuses in a column are refused here, with the same messages: `check`, `collate`, `constraint nn not null`, `null`, `not null on conflict`, generated columns, and types other than the five.
 
 ### A failed read of the check that SQLite makes
 
@@ -123,8 +123,43 @@ SQLite checks a strict table with `pragma quick_check` after it adds a column, a
 
 ## Foreign keys
 
-Enforced always, as SQLite does with `pragma foreign_keys = on`, never accepted and ignored. 15 of 24, 13 with `on delete cascade`.
+Built on 2026-12-25. 15 of 24, 13 with `on delete cascade`. **Agreed** with Markus on 2026-12-23: enforced always, as SQLite does with `pragma foreign_keys = on`, never accepted and ignored. What runs and the rule are in [the roadmap](../roadmap.md#schema), the design in [the study](../research/foreign-keys-2026-12-25.md), and what the core does in [its README](../../internal/core/README.md).
 
-- Built after `unique` and keys of several columns, since a parent key must be a primary key or unique.
-- A design study comes at that point.
-- Until then `references` stays refused, and its message names the rewrite.
+Decided by the lead: the three actions of this step; a parent that is missing, or that has no key with the columns, is refused where the child is created; a referenced table cannot be dropped; and replay trusts the log, with no check there and none at an open.
+
+### Decisions of the builder of foreign keys
+
+- **SQLite counts, and s4ql judges.** The cache declares each key `deferrable initially deferred` and without its action, which it keeps in the table `s4ql_foreign_keys`. A write of the cache then never fails for a key. SQLite counts the broken ones of the transaction, and the engine reads the count when a statement ends. The core refuses a commit while the count is above zero, which only a fault of the engine can cause.
+- **The engine runs the actions,** so every row that they change is in the commit object. The cache fires none.
+- **Replay switches the enforcement off** with `pragma foreign_keys = off` before its transaction and on again after it, and reads the setting back both times, since SQLite ignores the pragma inside a transaction. If it cannot, the instance stops.
+- **The formats.** `CreateTable` and `AddColumn` of a commit object got the list of foreign keys. The layout of the cache went from version 6 to 7, so a cache of before is refused and built again from the log. Logs of before still read. An s4ql from before refuses a log at its first foreign key, with the error for a newer version.
+- **The cache writes a row whole** where an update sets a referenced column of a table that references itself, since SQLite's count is wrong otherwise. See the known differences.
+- **`on delete no action` is not exact for `on delete restrict`,** and the message says so. `restrict` fails as soon as the row goes, also when the same statement deletes the rows that reference it. The oracle cannot be followed there without a second rule of when a key is judged.
+- **What an action reads is found by an index of the child** whose first columns are those of the key, in any order. Without one, each deleted row reads the child, as in SQLite. s4ql does not require the index, since the answer does not depend on it.
+- **An action holds one row for each level,** at most 1,000. The changed rows count against the size of the commit as those of any `delete`, and the time against the context of the statement, which ends an action between two rows. Nothing goes to a spool.
+- **Two keys that would make the order of the actions matter are refused.** The study asks for the same action on both, which is not enough: the rows that stay also depend on the order where both set a column in common to `null`, and where a key references a column that another sets to `null`.
+- **The advice of the refused `alter table` forms and of `drop table`** says what to do with the tables that reference the one that is rebuilt.
+- **The error has the keys beside it:** `Error.Message` is SQLite's text, and the advice names the keys that the statement can break and what to do. SQLite names none, and s4ql does not know which one broke.
+- **Telemetry:** `statement.delete.cascaded` and `statement.delete.nulled`, the rows that the actions changed, for a `delete` from a table that a key with an action references. The duration, the size of the commit, and the count of changes do not explain each other without them.
+
+### Known differences from SQLite of foreign keys
+
+With `p (id int primary key, u int unique)`:
+
+- **SQLite's own count is wrong for some updates of a table that references itself,** which set a referenced column and no column of the key. s4ql follows the rule in both directions.
+  - It refuses a statement that breaks nothing. With `t (k int primary key, a int, b int unique, d int references t (b))` and the rows `(1, 1, 1, 1)` and `(2, 2, 2, 1)`, `update t set b = a` changes no value, and SQLite gives `FOREIGN KEY constraint failed`. `update t set b = a, d = d` runs there.
+  - It takes one that breaks a key. With `t (k int primary key, u int, a int, unique (k, u), foreign key (a, k) references t (u, k))` and the rows `(3, 1, 1)` and `(4, 0, 0)`, `update t set u = 0` leaves the row of 3 without its parent, as `pragma foreign_key_check` then says.
+- `create table c (k int primary key, a int references nosuch (id))` is refused, as are a key to columns that are not unique together, to a column that the parent does not have, and to one of another type, such as `a text references p (id)`. SQLite takes them all.
+- `drop table p` with a table `c` that references it is refused. SQLite deletes the rows first, and drops the table if that breaks no key.
+- `drop index` of the last unique index of referenced columns is refused. SQLite drops it.
+- `changes()` after `drop table t` of a table that references itself is what it was before. SQLite gives the number of its rows.
+- `drop table t` of a table whose rows reference each other over more than 1,000 levels by `on delete cascade` runs. SQLite gives `triggers nested too deep`.
+- Where two ways lead to the same row, of which only one is deeper than 1,000 rows, whether a `delete` gives `triggers nested too deep` depends on which key comes first. SQLite takes the one declared last first.
+- `on delete set null` on a `not null` column is refused. SQLite takes the declaration, and gives `NOT NULL constraint failed` for each `delete` of a referenced row.
+
+### Open for foreign keys
+
+- **Two tables that reference each other cannot be dropped,** and no rewrite is known, since s4ql cannot drop a column or a key. `alter table ... drop column`, or a `drop table` of several tables in one statement, would solve it.
+- **`on update cascade`,** which the lead has put to Markus. Its rewrite takes four statements where the parent has another unique column.
+- `statement.rows_read` counts the rows that an action reads. Those that SQLite reads to count a broken key, which is the whole child without an index on the key, show only in the duration.
+- Mutation testing of the new code, in the workflow in CI.
