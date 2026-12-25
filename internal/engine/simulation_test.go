@@ -2666,7 +2666,7 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options
 	options.Seed(r.seed)
-	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged", "windowUncharged", "unionUncharged"} {
+	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged", "windowUncharged", "unionUncharged", "joinedUncharged"} {
 		// The planted bugs of the engine that break nothing but the budget.
 		if slices.Contains(r.w.bugs, bug) {
 			options.Plant(bug)
@@ -2981,11 +2981,13 @@ func checkCompoundSpools(check func(src, kind string, refuse bool)) {
 
 // checkBodyJoinSpools probes the rows of the bodies of a join, which count with the spools of the select around them.
 func checkBodyJoinSpools(check func(src, kind string, refuse bool)) {
-	const all = "(select k, g from spool_probe union all select k, g from spool_probe where k < 0) as "
-	check("select a.k from spool_probe as a join "+all+"x on x.k = a.k where a.k < 0", "held body of a join", false)
-	check("select a.k from "+all+"x join "+all+"y on y.k = x.k join "+all+"z on z.k = y.k", "two held bodies of a join", true)
-	check("with x as (select k, g from spool_probe union all select k, g from spool_probe where k < 0) select x.k from x join x as y on y.k = x.k", "held body that a join reads twice", false)
-	check("select a.k from spool_probe as a join "+all+"x on x.k = a.k order by x.g, a.k", "held body and the sort of its join", true)
+	const all = "select k, g from spool_probe union all select k, g from spool_probe where k < 0"
+	const twice = " from (" + all + ") as x join (" + all + ") as y on y.k = x.k"
+	check("select a.k from spool_probe as a join ("+all+") as x on x.k = a.k order by a.k", "held body of a join", false)
+	check("select count(*)"+twice, "streamed body beside a held one", false)
+	check("select count(*)"+twice+" join ("+all+") as z on z.k = y.k", "held bodies of a join", true)
+	check("with x as ("+all+") select count(*) from x join x as y on y.k = x.k", "held body that a join reads twice", false)
+	check("select a.k from spool_probe as a join ("+all+") as x on x.k = a.k order by x.g, a.k", "held body and the sort of its join", true)
 }
 
 // readsFree requires of each live instance that no statement of the workload left a read
@@ -6480,6 +6482,22 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		return finds
 	}
 	const armRows = `the event of the compound select has statement.arms.rows "`
+	// joinedFinds are the differences of a join of a body from its model, by how its bodies run, with and without aggregates,
+	// and joinedEvents those of its event. One that the model does not hold is compared with SQLite's rows alone, joinedRows.
+	const heldBody, streamedBody, mergedBodies = "join of a held body", "join of a streamed body", "join of merged bodies"
+	joinedFinds := func(over []string, differences ...string) []string {
+		var finds []string
+		for _, difference := range differences {
+			for _, how := range over {
+				finds = append(finds, how+" "+difference+": the engine gives", how+" with aggregates "+difference+": the engine gives")
+			}
+		}
+		return finds
+	}
+	const joinedRows, heldRows = `], and SQLite columns "`, `the event of the select over a body has statement.bodies.held_rows "`
+	// Other rows of a body have other lookups, and other rows of a left join without a match.
+	joinedOther := append(joinedFinds([]string{heldBody}, "with rows too many", "without some rows", "with other rows", "with another error", "with other rows before its error", "with its rows in another order"),
+		joinedRows, `the event of the join has statement.join.table_lookups "`, `the event of the join has statement.join.unmatched "`)
 	compoundRows := append(compoundFinds("with rows too many", "with other rows", "with other rows before its error", "without some rows", "with another error"),
 		armRows, `the event of the compound select has statement.distinct.rows "`)
 	const merged, streamed, mixed = "a merged body", "a streamed body", "bodies of both kinds"
@@ -7572,6 +7590,21 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionLimitPerArm", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionOrderFirst", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order"), compoundRows...)},
 		{"unionUncharged", hammerWorkload, "hammer", stmttest.Union, []string{"spools of an arm and around it exceeded "}},
+		// The bugs of a body as a table of a join.
+		{"joinedPerRow", defaultWorkload, "default", stmttest.BodyJoins, []string{"the event of the join has statement.rows_read "}},
+		{"joinedTwice", defaultWorkload, "default", stmttest.BodyJoins, []string{heldRows, "the event of the join has statement.rows_read "}},
+		{"joinedTwoStates", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "without some rows"), joinedOther, []string{heldRows, "the event of the join has statement.rows_read "})},
+		{"joinedLimitLate", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody, streamedBody}, "with rows too many", "without some rows", "with other rows", "with another error"), joinedOther, []string{heldRows})},
+		{"joinedUnmatchedLost", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "without some rows"), joinedOther)},
+		{"joinedUnmatchedTwice", defaultWorkload, "default", stmttest.BodyJoins, joinedOther},
+		{"joinedAcross", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{mergedBodies, streamedBody}, "without some rows", "with other rows"), joinedOther, []string{`the engine refuses the join of a body with "left join without a lookup on `})},
+		{"joinedWindowLate", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "with other rows"), joinedOther)},
+		{"joinedGroupsSplit", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody, streamedBody}, "with other rows", "with rows too many", "without some rows"), joinedOther, []string{heldRows})},
+		{"joinedNullsMatch", defaultWorkload, "default", stmttest.BodyJoins, joinedOther},
+		// A held body that nothing looks a row up in is not computed, and its error is lost.
+		{"joinedLazy", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat([]string{heldRows}, joinedFinds([]string{heldBody}, "with another error", "with other rows before its error"), []string{joinedRows})},
+		{"joinedTurned", defaultWorkload, "default", stmttest.BodyJoins, joinedFinds([]string{heldBody}, "with its rows in another order", "with other rows", "with other rows before its error", "with another error")},
+		{"joinedUncharged", hammerWorkload, "hammer", stmttest.BodyJoins, []string{"held bodies of a join exceeded "}},
 		// The bugs of the expressions of VALUES, on the profile whose inserts have them. Each is found by
 		// the insert itself first, and then by what a later statement or the replay of the log makes of its
 		// rows. The first two shift a time, as [shiftOf] says: a value of the shift can also be a key or

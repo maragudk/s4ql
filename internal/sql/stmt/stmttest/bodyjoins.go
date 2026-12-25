@@ -47,7 +47,7 @@ func newBodyJoinSequence(r Rand) *bodyJoinSequence {
 	return s
 }
 
-// next call: one of the queue, a join of a body, a write, or the setup.
+// next call: one of the queue, a join of a body, of which some join the children of a row, a write, or the setup.
 func (s *bodyJoinSequence) next(r Rand) Call {
 	if len(s.queue) > 0 {
 		c := s.queue[0]
@@ -65,8 +65,41 @@ func (s *bodyJoinSequence) next(r Rand) Call {
 		return s.write(r)
 	case 3, 4:
 		return s.refused(r)
+	case 5, 6, 7:
+		return children(r)
 	}
 	return (&bodyJoinDraw{r: r}).statement()
+}
+
+// children joins the rows of lines that a body gives to those of teams, several to one, in an order that leaves those of one
+// row of teams to the body: the numbered, the last, some, or the different ones.
+func children(r Rand) Call {
+	pick := func(options ...string) string { return options[r.IntN(len(options))] }
+	by := pick("p", "p", "g")
+	where := pick("", "", " where h > 0", " where k > 2", " where s is not null")
+	number, on, body := "", "", ""
+	switch r.IntN(7) {
+	case 0, 1, 2:
+		number = pick("row_number() over (partition by "+by+" order by h desc, k)", "row_number() over (partition by "+by+" order by k desc)", "row_number() over (order by h, k)", "row_number() over (order by k desc)")
+		body = "select k, " + by + ", " + number + " as n from lines" + where
+		on = pick("", "", " and x.n = 1", " and x.n = 2", " and x.n <= 2", " and 1 = x.n")
+	case 3:
+		body = "select k, " + by + ", h as n from lines" + where + " order by " + pick("h, k desc", "h desc, k", "k desc", "k") + " limit " + pick("4", "6", "20")
+		on = pick("", "", " and x.n > 1")
+	case 4, 5:
+		// A plain body, whose conditions leave out the only match of some rows.
+		body = "select k, " + by + ", h as n from lines where " + pick("h > 1", "h < 3", "k > 3", "s = 'a'")
+		on = pick("", "", " and x.n <> 2")
+	default:
+		body = "select distinct " + by + ", h as n from lines" + where
+		on = pick("", "", " and x.n <> teams.h")
+	}
+	join, order := " join x on ", pick("", "", " order by teams.k", " order by teams.k desc")
+	if r.IntN(2) == 0 {
+		join = " left join x on "
+	}
+	list := pick("teams.k, x.n", "x.*, teams.k", "teams.g, x.n, x."+by, "*")
+	return Call{Src: "with x as (" + body + ") select " + list + " from teams" + join + "x." + by + " = teams." + pick("k", "k", "g") + on + order, Query: true, Supported: true}
 }
 
 func (s *bodyJoinSequence) write(r Rand) Call {
@@ -636,7 +669,7 @@ func (s *bodyJoinSequence) refused(r Rand) Call {
 	}
 	switch r.IntN(8) {
 	case 0:
-		const q = "with x as (select p, h%v from lines%v) select teams.k, x.h from teams join x on x.p = teams.k order by x.h, teams.k%v limit 2"
+		const q = "with x as (select p, h%v from lines%v) select teams.k, x.h from x join teams on teams.k = x.p order by x.h, teams.k%v limit 2"
 		return refuse("show the key of the body and order by it", fmt.Sprintf(q, "", where, ""), "; add k to the list of x, under a name of its own, and order by it too", fmt.Sprintf(q, ", k as k2", where, ", x.k2"), true)
 	case 1:
 		const q = "with x as (%v) select teams.k, x.n from teams join x on x.%v = teams.%v order by teams.k%v limit 2"
@@ -657,7 +690,7 @@ func (s *bodyJoinSequence) refused(r Rand) Call {
 		body, on := fmt.Sprintf(grouped, ""), "on x."+g+" = t."+map[string]string{"g": "g", "p": "k", "s": "s"}[g]
 		return refuse("swap the tables of a RIGHT join", fmt.Sprintf(q, body, "x right join teams as t "+on), "RIGHT join; swap the tables and write LEFT JOIN", fmt.Sprintf(q, body, "teams as t left join x "+on), false)
 	case 6:
-		const q = "with x as (select p, h%v from lines%v) select teams.k, row_number() over (order by x.h%v) from teams join x on x.p = teams.k"
+		const q = "with x as (select p, h%v from lines%v) select teams.k, row_number() over (order by x.h%v) from x join teams on teams.k = x.p"
 		return refuse("number the rows by the keys of both", fmt.Sprintf(q, "", where, ""), "; add k to the list of x, under a name of its own, and order its window by it and teams.k too", fmt.Sprintf(q, ", k as k2", where, ", x.k2, teams.k"), true)
 	}
 	// The body names a table of the join, which it does not have in SQLite either.

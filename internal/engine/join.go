@@ -828,7 +828,7 @@ func (j *nestedLoop) lookup(row []*s4qlpb.Value) (access, error) {
 				*op = map[bool]stmt.Operator{true: stmt.OpIsNull, false: stmt.OpEqual}[row[p.outer].HasNull()]
 			}
 		}
-		if j.constraints[i].value.HasNull() && j.constraints[i].op != stmt.OpIsNull {
+		if j.constraints[i].value.HasNull() && j.constraints[i].op != stmt.OpIsNull && (!j.bugs.joinedNullsMatch || j.inner.held == nil) {
 			return access{none: true}, nil
 		}
 	}
@@ -861,7 +861,10 @@ func (j *nestedLoop) fill(ctx context.Context, needed bool) error {
 	for _, l := range j.chain {
 		held = append(held, l.inner.held)
 	}
-	for _, h := range held {
+	for i, h := range held {
+		if j.bugs.joinedLazy && i > 0 {
+			break
+		}
 		if h != nil && (needed || h.shared) {
 			if err := h.fill(ctx); err != nil {
 				return err
@@ -875,9 +878,16 @@ func (j *nestedLoop) fill(ctx context.Context, needed bool) error {
 func (j *nestedLoop) open(ctx context.Context) error {
 	if h := j.inner.held; h != nil && j.inner.found == nil {
 		var err error
+		if j.bugs.joinedLazy {
+			if err := h.fill(ctx); err != nil {
+				return err
+			}
+		}
 		if j.inner.found, err = h.table.Reader(ctx, j.inner.by); err != nil {
 			return fromCore(err)
 		}
+	} else if h != nil && j.bugs.joinedPerRow {
+		return h.again(ctx)
 	}
 	return nil
 }
@@ -982,6 +992,9 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 					break
 				}
 				row := append(slices.Clip(tested), right...)
+				if j.bugs.joinedNullsMatch && j.inner.held != nil {
+					j.equalNulls(row, len(tested))
+				}
 				if j.bugs.joinWhereFirst {
 					// The planted bug lets an error of WHERE come before ON.
 					if _, err := j.right.holds(row); err != nil {
@@ -1009,7 +1022,7 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 					continue
 				}
 				matched = true
-				if j.bugs.chainEarlierRow {
+				if j.bugs.chainEarlierRow || j.bugs.joinedNullsMatch {
 					// The planted bug tests the conditions on another row than the one it gives.
 					row = append(slices.Clip(outer), right...)
 				}
@@ -1026,7 +1039,7 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 			if j.leftJoin {
 				j.unmatched++
 			}
-			if j.bugs.joinUnmatchedLost {
+			if j.bugs.joinUnmatchedLost || j.bugs.joinedUnmatchedLost && j.inner.held != nil {
 				continue
 			}
 			row := slices.Clip(outer)
@@ -1041,6 +1054,9 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 			// With the planted bug joinWhereMatches, WHERE has made its choice on the pairs. The other one
 			// keeps the row of NULLs that the ON of the inner join removes.
 			if (ok || j.bugs.joinWhereMatches || !j.leftJoin && j.bugs.chainNullsSurvive) && !yield(row, nil) {
+				return
+			}
+			if ok && j.leftJoin && j.bugs.joinedUnmatchedTwice && j.inner.held != nil && !yield(row, nil) {
 				return
 			}
 			if ok && j.bugs.chainUnmatchedTwice && j.nullsBefore(outer) && !yield(row, nil) {

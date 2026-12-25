@@ -8131,7 +8131,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
+			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union || q.Profile() == stmttest.BodyJoins, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
 		}
 		_, failure := p.stepRuns(src, c, supported, runs)
 		p.supports, p.join, p.distinct, p.body, p.union = nil, stmttest.Call{}, false, false, false
@@ -8406,7 +8406,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Keys, stmttest.Unique:
 		// Include each advice that is followed.
 		return 150
-	case stmttest.CTE, stmttest.Union:
+	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins:
 		// Include each error, and each advice that is followed.
 		return 150
 	}

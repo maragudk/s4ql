@@ -363,8 +363,12 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 			shown = append(shown, c.GetName())
 		}
 		var hidden int
+		before := s
 		s, hidden = s.MergeItem(inner.item, body, shown)
 		out.hidden += hidden
+		if n := inner.item; bugs.joinedAcross && n > 0 && s.Joins[n-1].Left {
+			s = across(s, n, len(s.Joins[n-1].On)-len(before.Joins[n-1].On))
+		}
 		out.items[inner.item] = bodyRead{table: inner.table}
 	}
 	out.query = queryOf(s)
@@ -398,15 +402,28 @@ type heldBody struct {
 	shared bool
 	// finished is set once the body is computed.
 	finished bool
+	// number is the position of the row_number of the body for the planted bug joinedWindowLate, and stale whether it is
+	// computed from the other state of joinedTwoStates.
+	number int
+	stale  bool
 }
 
 // hold the rows of the level in, which body gives, or those that another place that reads it holds.
 func (b build) hold(in *level, body *lazy) *heldBody {
-	if !in.held() {
-		return &heldBody{lazy: body}
+	h := &heldBody{lazy: body, shared: in.held(), number: -1}
+	if body.how.bugs.joinedWindowLate {
+		h.number = in.numbered()
 	}
-	if b.held[in.of] == nil {
-		b.held[in.of] = &heldBody{lazy: body, shared: true}
+	if !h.shared {
+		return h
+	}
+	before := b.held[in.of]
+	if bugs := body.how.bugs; before != nil && (bugs.joinedTwice || bugs.joinedTwoStates) {
+		h.stale = bugs.joinedTwoStates
+		return h
+	}
+	if before == nil {
+		b.held[in.of] = h
 	}
 	return b.held[in.of]
 }
@@ -422,15 +439,26 @@ func (h *heldBody) fill(ctx context.Context) error {
 		return internalError("missing row table")
 	}
 	var err error
-	if h.table, err = e.newRowTable(h.how.usage, e.sortBuffer); err != nil {
+	usage := h.how.usage
+	if h.how.bugs.joinedUncharged {
+		usage = &core.SpoolUsage{}
+	}
+	if h.table, err = e.newRowTable(usage, e.sortBuffer); err != nil {
 		return fromCore(err)
 	}
 	if h.how.sets != nil {
 		*h.how.sets = append(*h.how.sets, h)
 	}
+	var last []*s4qlpb.Value
 	for row, err := range h.lazy.rows(ctx) {
 		if err != nil {
 			return err
+		}
+		if h.stale {
+			// The planted bug.
+			if last, row = row, last; row == nil {
+				continue
+			}
 		}
 		if err := h.table.Put(ctx, row); err != nil {
 			return fromCore(err)
@@ -466,6 +494,10 @@ func (h *heldBody) find(ctx context.Context, s *scan) iter.Seq2[[]*s4qlpb.Value,
 		}
 		if err != nil {
 			yield(nil, err)
+			return
+		}
+		if h.planted() {
+			h.misfound(ctx, s)(yield)
 			return
 		}
 		for row, err := range s.found.Rows(ctx, s.access.equal) {

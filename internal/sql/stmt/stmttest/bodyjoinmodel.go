@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -406,7 +407,8 @@ func (c bodyColumn) computed() bool { return c.value.Kind != stmt.ExprColumn }
 //
 //   - each item has a name of its own,
 //   - no ON names a value that the body computes,
-//   - on the right of a left join the body shows columns alone, and has no subquery, and
+//   - on the right of a left join the body shows columns alone, and has no subquery,
+//   - the text tells which names are those of the values that it computes, and
 //   - another place of the statement does not read the body too, or the body computes nothing.
 func (b *BodyJoinModel) holds(s *stmt.Select, i int) bool {
 	it := b.items[i]
@@ -449,7 +451,21 @@ func (b *BodyJoinModel) holds(s *stmt.Select, i int) bool {
 	if i > 0 && s.Joins[i-1].Left && (computes || len(it.merged.Subqueries) > 0) {
 		return false
 	}
-	return !it.body.Shared || !calculates(it.body.Select)
+	return !b.unnamed(it.body) && (!it.body.Shared || !calculates(it.body.Select))
+}
+
+// unnamed reports whether the body, or one in it, has a * under a list of names and shows a value that it computes: the
+// text does not tell which of the names that is.
+func (b *BodyJoinModel) unnamed(of *stmt.Body) bool {
+	s := of.Select
+	if s.Body != nil && b.unnamed(s.Body) {
+		return true
+	}
+	if of.Columns == nil || s.Results != nil && !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Star }) || s.Results == nil && s.Columns != nil {
+		return false
+	}
+	m, err := planBody(s, b.args, b.table, nil, b.query, nil, nil)
+	return err != nil || slices.ContainsFunc(m.out, bodyColumn.computed)
 }
 
 // calculates reports whether the select s, or a body in it, has a value in its list or in a condition that is no column, no
@@ -823,7 +839,56 @@ func (b *BodyJoinModel) judgeEvent(got JoinOutcome, m *JoinModel, outcomes map[*
 			want["statement.bodies.held_rows"] = fmt.Sprint(rows)
 		}
 	}
-	return differs(want, got.Event)
+	if wrong := differs(want, got.Event); wrong != "" || got.Event["statement.rows_read"] == "" {
+		return wrong
+	}
+	read, err := strconv.ParseInt(got.Event["statement.rows_read"], 10, 64)
+	if most, sure := b.readsAtMost(); err != nil || sure && read > most {
+		return fmt.Sprintf("the event of the join has statement.rows_read %v, and the tables of its bodies, each read once, have %v rows", read, most)
+	}
+	return ""
+}
+
+// readsAtMost gives the most rows that the join reads if it computes each body once, or false where it can read a row more
+// often: a join that looks up the rows of a table, a body with a join, and a subquery.
+func (b *BodyJoinModel) readsAtMost() (int64, bool) {
+	total, sure := int64(0), len(b.join.Subqueries) == 0
+	count := func(table stmt.Name) {
+		rows, err := b.query("select count(*) from "+table.Raw, nil)
+		if err != nil || len(rows) != 1 {
+			sure = false
+			return
+		}
+		n, err := strconv.ParseInt(rows[0], 10, 64)
+		total, sure = total+n, sure && err == nil
+	}
+	var within func(s *stmt.Select)
+	within = func(s *stmt.Select) {
+		switch {
+		case s.Joins != nil || len(s.Subqueries) > 0:
+			sure = false
+		case s.Body != nil:
+			within(s.Body.Select)
+			for _, a := range s.Body.Arms {
+				within(a.Select)
+			}
+		case s.HasTable():
+			count(s.Table)
+		}
+	}
+	seen := map[*joinedRows]bool{}
+	for i, it := range b.items {
+		switch {
+		case it.rows != nil && !seen[it.rows]:
+			seen[it.rows] = true
+			within(wholeOf(it.body))
+		case it.rows == nil && i == 0:
+			count(it.source)
+		case it.rows == nil:
+			return 0, false
+		}
+	}
+	return total, sure
 }
 
 // form of the body, as a kind names it.
@@ -941,4 +1006,14 @@ func (b *BodyJoinModel) kinds(m *JoinModel, o JoinOutcome, outcomes map[*joinedR
 		}
 	}
 	return nil
+}
+
+// Early reports whether the join fails as soon as it runs, before a row of a table or a body is read.
+func (b *BodyJoinModel) Early() bool {
+	choices, err := b.choices()
+	if err != nil || len(choices) == 0 {
+		return false
+	}
+	m, err := b.plan(choices[0])
+	return err == nil && m.Failed != ""
 }

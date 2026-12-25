@@ -1088,7 +1088,7 @@ func (p *pair) checkBodyModel(c stmttest.Call, s *stmt.Select) string {
 	})
 }
 
-// checkBody runs the call c of the select s over a body, which no profile wrote for the model: its rows
+// checkBody runs the call c of the select s over a body, or of the join of one, which no profile wrote for the model: its rows
 // are compared with SQLite's as a multiset, and an error that s4ql has alone with what the text can fail by.
 func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	t := p.t

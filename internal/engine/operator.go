@@ -2753,7 +2753,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err != nil {
 			return nil, err
 		}
-		keys = nil
+		src, keys = b.level.taking(src), nil
 	} else if s.streams {
 		var err error
 		if src, err = b.passing(s, conditions, keys, n); err != nil {

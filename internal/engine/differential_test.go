@@ -1737,7 +1737,10 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		}
 	}
 	if s, err := stmt.Check(src); err == nil && joinsBodies(s) {
-		return p.checkBodyJoin(c, s.(*stmt.Select))
+		if p.bodyJoins || p.bodies {
+			return p.checkBodyJoin(c, s.(*stmt.Select))
+		}
+		return p.checkBody(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && bodies(s) {
 		if p.bodies || p.windows {
@@ -6221,7 +6224,7 @@ func FuzzSQL_core(f *testing.F) {
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
-// common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the current time, of
+// common table expressions, alone and in joins, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the current time, of
 // randomblob, of a primary
 // key of several columns, and of constraints of uniqueness. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
@@ -6577,6 +6580,27 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"update d1 set r = 2.0 returning case when k > 0 then r + 0.0 end, r",
 		"delete from d1 returning iif(k > 0, r, 0.5)",
 		"delete from ts where k = 9 returning 'a' like 'a' escape 'ab'",
+		// Common table expressions and subqueries in FROM as tables of a join, which the pair judges by [pair.checkBodyJoin].
+		"with x as (select s, count(*) as n from ts group by s) select ts.k, x.n from ts join x on x.s = ts.s order by ts.k, x.s",
+		"with x as (select k, s, row_number() over (partition by s order by k desc) as rn from ts) select t1.v1, x.k from t1 left join x on x.k = t1.v1 and x.rn = 1 order by t1.v1, x.k desc",
+		"with x as (select k, s from ts where k > 1) select x.s, y.k from x left join x as y on y.k = x.k where x.k < ? order by x.k, y.k limit 2",
+		"with x as (select max(k) as m from ts) select x.m, ts.k from ts join x on 1 = 1 where ts.k = x.m",
+		"with x as (select k, 6 / (k - 2) as n from ts) select t1.v1, x.k from t1 left join x on x.k = t1.v1 and x.n > 0",
+		"with x as (select k from ts order by k desc limit 2) select x.k, y.k from x join x as y on y.k = x.k + 1",
+		"select a.k, b.v1 from (select k from ts union select v1 from t1) as a join t1 as b on b.v1 = a.k order by a.k",
+		"select a.s, b.n from ts as a join (select s, count(*) as n from ts group by s having count(*) > 0) as b on b.s = a.s and b.n in (1, 2)",
+		"select count(*), max(b.k) from t1 cross join (select distinct k, s from ts) as b on b.k = t1.v1",
+		"select a.k from ts as a left join (select k from ts where s is null) as b on b.k = a.k where b.k is null order by a.k",
+		"with x as (select v1 as k from t1), ts as (select k from x union all select k + 1 from x) select x.k, ts.k from x join ts on ts.k = x.k",
+		"select a.k from ts as a join (select 1 as n, ? as m) as b on b.n = a.k and b.m > 0",
+		"select a.k, b.n from ts as a join (select k, count(*) over () as n from ts) as b on b.n > a.k",
+		"with x as (select s, count(*) as n from ts group by s) select ts.k, x.n from ts join x on x.s = ts.s order by ts.k limit 1",
+		"with x as (select k from ts) select x.k from x join t1 using (k)",
+		"with x as (select k from ts) select k from x join x as y on y.k = x.k",
+		"select * from ts as a join (select * from ts where 6 / (k - 2) > 0) as b on b.k = a.k",
+		"with x as (select k from ts where s = 'a') delete from t1 where v1 in (select x.k from x join ts on ts.k = x.k)",
+		"select a.k from ts as a join (select ts.k from ts where ts.k = a.k) as b on b.k = a.k",
+		"select distinct b.s from t1 join (select s, max(k) as m from ts group by s) as b on b.m = t1.v1 order by b.s",
 	} {
 		// The models of joins, of DISTINCT, and of compounds judge rows, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct") && !strings.Contains(src, " union "))
