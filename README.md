@@ -50,6 +50,6 @@ As of 2026-12-25:
   - Observability: structured log events through `log/slog`, and, if the caller passes a tracer provider in the options, OpenTelemetry spans for statements, transactions, commits, the lease, and each request to S3.
 - **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. The storage is also tested against a real S3-compatible bucket in CI.
 - **Not built:** `not` of a condition, other functions, such as `quote`, and other operators, bare columns beside aggregates, `total`, and `distinct` in other aggregates, `offset`, `right` and `full join`, `using`, joins in parentheses or in subqueries and writes, comma joins, `with recursive`, a common table expression or a subquery in `from` beside another table, `intersect` and `except`, `with` before a write, and a statement while rows of the same transaction are open.
-- **Next:** foreign keys, in progress. The rest, by area, is in the [roadmap](docs/roadmap.md#at-a-glance).
+- **Next:** foreign keys, a common table expression or a subquery as a table of a join, and a rewrite in every refusal, all in progress. The rest, by area, is in the [roadmap](docs/roadmap.md#at-a-glance).
 
 The roadmap by area, and the slices that were built with how each is checked, are in [docs/roadmap.md](docs/roadmap.md). What is open in detail is in [docs/todo.md](docs/todo.md).
