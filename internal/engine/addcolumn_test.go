@@ -856,7 +856,19 @@ func (r *run) newOracle() *oracle {
 	if r.q.Profile() == stmttest.AddColumns {
 		o.twin = newOracle(r.t)
 	}
+	if n := r.lengthLimit(); n > 0 {
+		o.lengthLimit(r.t, n)
+	}
 	return o
+}
+
+// lengthLimit of the databases of the run, or 0 for the ordinary one: that of [stmttest.Crossed] is low, since
+// its texts are long only for that.
+func (r *run) lengthLimit() int {
+	if r.q.Profile() == stmttest.Crossed {
+		return stmttest.LengthLimit
+	}
+	return 0
 }
 
 // addColumn runs s, of the text src, on the database of o, as [judgeAdd] says, and checks the answer of the

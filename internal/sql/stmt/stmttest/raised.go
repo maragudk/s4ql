@@ -394,8 +394,46 @@ func (r *Raised) queries(of ast.Node, f RaisedForm) []string {
 // the last that the condition names, with the conditions that name none after it: s4ql tests those before it looks up a
 // row of the next table.
 func (r *Raised) Lookups(i int) []string {
+	return r.lookups(RaisedForm{Hard: []int{i}}, func(x ast.Expr, f RaisedForm) bool { return r.fails(x, f) })
+}
+
+// LikeLookups is [Raised.Lookups] for each LIKE with an ESCAPE, whose own error SQLite gives.
+func (r *Raised) LikeLookups() []string {
 	var texts []string
-	f := RaisedForm{Hard: []int{i}}
+	seen := map[ast.Expr]bool{}
+	for {
+		var found ast.Expr
+		more := r.lookups(RaisedForm{Hard: []int{}, Likes: true}, func(x ast.Expr, _ RaisedForm) bool {
+			if found != nil || seen[x] || !escapes(x) {
+				return false
+			}
+			found = x
+			return true
+		})
+		if found == nil {
+			return texts
+		}
+		seen[found] = true
+		texts = append(texts, more...)
+	}
+}
+
+// escapes reports whether x has a LIKE with an ESCAPE.
+func escapes(x ast.Expr) bool {
+	found := false
+	ast.Walk(x, func(n ast.Node) bool {
+		if l, ok := n.(*ast.Like); ok && l.EscapeX != nil {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// lookups gives, for the first condition of the WHERE of each join that fails is true for, the select that
+// [Raised.Lookups] describes, in the form f.
+func (r *Raised) lookups(f RaisedForm, fails func(ast.Expr, RaisedForm) bool) []string {
+	var texts []string
 	ast.Walk(r.root, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SimpleSelect)
 		if !ok || sel.Where == nil || sel.From == nil || len(sel.From.Items) < 2 {
@@ -426,7 +464,7 @@ func (r *Raised) Lookups(i int) []string {
 			return last
 		}
 		conditions := split(sel.Where.X)
-		at := slices.IndexFunc(conditions, func(x ast.Expr) bool { return r.fails(x, f) })
+		at := slices.IndexFunc(conditions, func(x ast.Expr) bool { return fails(x, f) })
 		if at < 0 || last(conditions[at]) == len(items)-1 {
 			return true
 		}
@@ -575,11 +613,12 @@ func (r *Raised) text(n ast.Node, f RaisedForm) string {
 	}
 	plain := r.splice(n, soft)
 	code := ""
-	if op.Kind == stmt.ExprSubquery {
+	switch op.Kind {
+	case stmt.ExprSubquery:
 		code = fmt.Sprintf("case when (select count(*) from %v) > 1 then %v end", plain, rowsCode)
-	} else if op.Kind == stmt.ExprAggregate {
+	case stmt.ExprAggregate:
 		code = fmt.Sprintf("case when abs(%v) = 9e999 then %v end", plain, aggregateCode)
-	} else {
+	default:
 		w := walk{limit: r.limit}
 		code, _ = w.quirkCode(op, nil)
 		for i, o := range operands {

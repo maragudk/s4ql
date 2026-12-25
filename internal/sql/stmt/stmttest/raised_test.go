@@ -172,3 +172,22 @@ func TestRaised_Lookups(t *testing.T) {
 		})
 	}
 }
+
+func TestRaised_LikeLookups(t *testing.T) {
+	t.Run("should test each LIKE with an ESCAPE on the first table without a row of the second", func(t *testing.T) {
+		c, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		t.Cleanup(func() { _ = c.Close() })
+		for _, src := range []string{"create table t (k int primary key, s text) strict, without rowid", "create table u (k int primary key, s text) strict, without rowid", "insert into t values (1, 'a')"} {
+			is.NotError(t, c.Exec(src))
+		}
+		r, err := stmttest.Raise("select 1 from t join u on u.k = t.k where t.s like 'a' escape '!' and t.s like '_' escape 'ab' and u.s like 'a' escape 'ab' and t.s like 'a'", 0)
+		is.NotError(t, err)
+		texts := r.LikeLookups()
+		is.Equal(t, 2, len(texts))
+		for _, text := range texts {
+			err := c.Exec(text)
+			is.True(t, err != nil && strings.Contains(err.Error(), "ESCAPE expression must be a single character"), text)
+		}
+	})
+}

@@ -348,7 +348,7 @@ func (o *oracle) due(t testing.TB, r *stmttest.Raised, s stmt.Statement, args []
 		return true
 	}
 	if likeFailed(message) {
-		for _, text := range append(r.Queries(), r.Text(stmttest.RaisedForm{Hard: []int{}, Likes: true})) {
+		for _, text := range append(append(r.Queries(), r.LikeLookups()...), r.Text(stmttest.RaisedForm{Hard: []int{}, Likes: true})) {
 			if o.trial(t, text, args, false).err == message {
 				return true
 			}
@@ -545,9 +545,7 @@ func settleText(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.St
 	args := oracleArgs(c.Args)
 	want := o.unlimited(t, c.Src, args...)
 	if want.err != "" {
-		r, err := stmttest.Raise(c.Src, 0)
-		is.NotError(t, err)
-		want = o.unlimited(t, r.Text(stmttest.RaisedForm{Hard: []int{}}), args...)
+		want = o.unlimited(t, raisedText(t, c.Src), args...)
 	}
 	is.Equal(t, "", want.err, c.Src)
 	if changes, _ := o.changes(t); changes != i.changes {
@@ -679,4 +677,13 @@ func shortColumns(n int) string {
 		fmt.Fprintf(&b, ",c%v int", i)
 	}
 	return b.String()
+}
+
+// raisedText is the text src with NULL for what fails in it, which SQLite runs where a statement that the engine made
+// fails in SQLite's own order.
+func raisedText(t testing.TB, src string) string {
+	t.Helper()
+	r, err := stmttest.Raise(src, 0)
+	is.NotError(t, err)
+	return r.Text(stmttest.RaisedForm{Hard: []int{}})
 }
