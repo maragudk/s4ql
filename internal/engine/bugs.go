@@ -1656,7 +1656,7 @@ type bodyBugs struct {
 	bodyListByName bool
 	// bodyShadowIgnored reads the table whose name a common table expression has in place of that.
 	bodyShadowIgnored bool
-	// bodyTurned reads the rows of a body with ORDER BY backward where the draw of the body is.
+	// bodyTurned gives the rows of a body with ORDER BY from the last to the first.
 	bodyTurned bool
 	// bodyUncharged charges the spools of a body to no budget of the statement.
 	bodyUncharged bool

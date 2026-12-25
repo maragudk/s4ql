@@ -83,6 +83,9 @@ type workload struct {
 	turns bool
 	// bugs planted in the engine or its storage core.
 	bugs []string
+	// once leaves out [run.determined], so that a planted bug that another check is there to find is not found by
+	// that one first.
+	once bool
 	// idlers is the number of callers of each instance that hold a write transaction open and idle
 	// across a cut-off of their instance from the store, for up to idle, and leave the last one open
 	// after the end of the workload: see [run.idler].
@@ -2604,7 +2607,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	}
 	// Some live instance must run a write transaction soon: the store is calm, and nothing crashes.
 	// A drop of a table that does not exist runs one and changes nothing.
-	served, determined := false, false
+	served, determined := false, r.w.once
 	for ended := world.Monotonic(); (!served || !determined) && world.Monotonic()-ended < 10*time.Minute; {
 		for _, n := range live {
 			n.do(ctx, "end", func(ctx context.Context) {
@@ -8197,6 +8200,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			}
 			w := *b.w
 			w.bugs = []string{bug}
+			w.once = !slices.Contains(b.finds, drawn)
 			scope := must[bug]
 			form := regexp.MustCompile(forms[bug])
 			tables := map[*stmttest.Profile]string{stmttest.Conditional: "goods|parts", stmttest.TextFns: "texts|words|marks"}[b.profile]

@@ -648,7 +648,7 @@ func joinTexts(tb testing.TB, rows []string) []string {
 }
 
 func TestPair_joins(t *testing.T) {
-	t.Run("should take an error of a join that runs again in another direction", func(t *testing.T) {
+	t.Run("should leave the rows of a join under a LIMIT open each time that it runs again", func(t *testing.T) {
 		p := newPair(t, newWorld(t), false, tally{})
 		defer p.close()
 		step := func(src string, c call) outcome {
@@ -664,20 +664,13 @@ func TestPair_joins(t *testing.T) {
 			step(src, callExec)
 		}
 		step("", callBegin)
-		// Backward, the row that divides by zero is the first for a while. Each direction is a draw, so the
-		// query runs until it gives a row and then fails when it runs again, which leaves no rows open.
-		reached := 0
-		for range 1000 {
+		// Backward, the row that divides by zero would be the first for a while. A LIMIT reads forward, whatever
+		// is drawn.
+		for range 40 {
 			got := step("select a.k, b.k, 6 / b.h from a join b on b.k = a.k order by b.k, a.k limit 1", callQueryOpen)
-			if got.failed == "" && len(got.rows) == 1 && p.tx.sRows == nil {
-				reached++
-			}
+			is.True(t, got.failed == "" && len(got.rows) == 1 && p.tx.sRows != nil, got.full())
 			step("select k from a", callQuery)
-			if reached > 0 {
-				break
-			}
 		}
-		is.True(t, reached > 0, "no query failed when it ran again")
 		step("", callCommit)
 	})
 }

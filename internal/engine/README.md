@@ -2171,7 +2171,7 @@ The layers:
    | `bodyConditionInGroup` | A condition on a `min`, `max`, or `sum` of a body is tested on each row under the aggregate, as if it were on the column that the aggregate takes. | Default, `cte` |
    | `bodyListByName` | A name of a column list goes to the result column that has the name, if one does. | Default, `cte` |
    | `bodyShadowIgnored` | A select reads the table whose name a CTE has, in place of the CTE. | Default, `cte` |
-   | `bodyTurned` | The rows of a body with ORDER BY are read backward where the draw of the body is. | Hammer, as `chainOnFilters`; `cte` |
+   | `bodyTurned` | The rows of a body with ORDER BY come from the last to the first. | Hammer, as `chainOnFilters`; `cte` |
    | `bodyUncharged` | The spools of a body are charged to no budget of the statement. | Hammer, `cte` |
    | `bodyStarts` | A streamed body starts before anything asks for its first row. | Default, `cte` |
    | `adviceComputes` | The refusal of a body beside another table writes a statement for a body that computes a value of its list too, which gives the value in a row without a match, where SQLite gives NULL. | Hammer, as `chainOnFilters`; `cte` |

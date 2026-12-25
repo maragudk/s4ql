@@ -594,7 +594,7 @@ func (b build) stream(ctx context.Context, l *level) (source, error) {
 		inner := b
 		inner.how = b.how.ofBody(i)
 		body := &lazy{how: inner.how, tables: before.textTables(), grouped: before.query.Select.GroupBy != nil, build: func(ctx context.Context) (source, error) { return inner.stream(ctx, before) }}
-		if bugs := b.how.bugs; bugs.bodyTurned && inner.how.backward && before.query.Select.OrderBy != nil {
+		if bugs := b.how.bugs; bugs.bodyTurned && before.query.Select.OrderBy != nil {
 			body.build = func(ctx context.Context) (source, error) {
 				src, err := inner.stream(ctx, before)
 				return &turned{source: src}, err

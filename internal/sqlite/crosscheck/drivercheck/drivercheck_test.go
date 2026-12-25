@@ -2121,30 +2121,17 @@ func (p *pair) changedRows(st stmt.Statement, runOut outcome, o runner) bool {
 // two first rows need not be the same row, since each side reads in an order of its own: both sides
 // must have a first row or neither, and s4ql's, with its scan, must be one of the rows of compared.
 // [pair.closeRows] reads the rest. If s4ql's query fails, before its first row or with it, no rows are
-// left open, and that is a failure, as [pair.reopened] says, but for a DISTINCT or a join, whose error
-// [pair.listedRun] judges.
+// left open, and that is a failure, as [pair.reopened] says.
 func (p *pair) openRows(src string, args []any, compared outcome) string {
 	tb := p.tb
 	tb.Helper()
 	t := p.tx
 	st, _ := stmt.Check(src)
-	fails := func(err error, failed, where string) string {
-		if !p.modelled(st) && !p.lateral(st, inTx{Tx: t.o, outer: p.o}) {
-			return p.reopened(src, args, err, where)
-		}
-		// The directions that s4ql draws again decide which rows a join computes under a LIMIT, and which of
-		// those of a DISTINCT come before an error.
-		run := outcome{call: callQuery, event: t.openedEvent, failed: failed, err: s4qlText(tb, err)}
-		if why := p.listedRun(src, callQuery, st, args, run, inTx{Tx: t.o, outer: p.o}); why != "" {
-			return fmt.Sprintf("%q with the arguments %#v: s4ql's query run again in the transaction gives %v, and %v", src, args, run.full(), why)
-		}
-		return ""
-	}
 	var err error
 	t.sRows, err = t.s.QueryContext(eventContext(tb.Context(), src, &t.openedEvent), src, args...)
 	if err != nil {
 		t.sRows = nil
-		return fails(err, "query", "before their first row")
+		return p.reopened(src, args, err, "before their first row")
 	}
 	var got, row, scan string
 	found := t.sRows.Next()
@@ -2157,7 +2144,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 		// database/sql closes rows whose Next found no row.
 		is.NotError(tb, t.sRows.Close())
 		t.sRows = nil
-		return fails(err, "rows", "with their first row")
+		return p.reopened(src, args, err, "with their first row")
 	}
 	var want string
 	var wanted bool
