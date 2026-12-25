@@ -854,6 +854,10 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 			count("LIMIT under an ORDER BY that can tie not supported")
 		}
 	}
+	if p.crossed(src) {
+		// [pair.textOutcome] counts it by its form.
+		return
+	}
 	if statementKind(src) == "several statements" {
 		// Through every call but Exec, which [pair.reachSeveral] counts.
 		count(fmt.Sprintf("several statements through %v %v", got.call, kind(got)))
@@ -1340,6 +1344,12 @@ func goqiteReceive(s stmt.Statement, columns []stmttest.TableColumn, runs [][]an
 	return pin && next
 }
 
+// crossed reports whether src is a statement of [stmttest.Crossed] that [pair.textOutcome] judges.
+func (p *pair) crossed(src string) bool {
+	s, _ := stmt.Check(src)
+	return p.crosses && stmttest.CrossedForm(s) != ""
+}
+
 // isInsert reports whether s is an insert.
 func isInsert(s stmt.Statement) bool {
 	_, ok := s.(*stmt.Insert)
@@ -1774,6 +1784,8 @@ type pair struct {
 	keys, uniques bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
 	correlated bool
+	// crosses is set for a sequence of [stmttest.Crossed], whose statements [pair.textOutcome] judges.
+	crosses bool
 	// foreigns is set for a sequence of [stmttest.ForeignKeys].
 	foreigns bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
@@ -2650,7 +2662,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	}
 	// A select list, a select without FROM, and EXISTS are judged by the rules, also for another
 	// number of arguments than parameters.
-	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o)) {
+	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o) || p.crossed(src)) {
 		return p.checkListed(src, c, s, runs, got, o)
 	}
 	// Another number of arguments than parameters goes to [pair.checkArguments], since SQLite does
@@ -8119,6 +8131,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.uniques = q.Profile() == stmttest.Unique
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
+	p.crosses = q.Profile() == stmttest.Crossed
 	p.foreigns = q.Profile() == stmttest.ForeignKeys
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {

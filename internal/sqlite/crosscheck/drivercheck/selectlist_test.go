@@ -182,6 +182,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		}
 		return ""
 	}
+	if p.crosses && stmttest.CrossedForm(s) != "" {
+		return p.textOutcome(src, c, s, bound, args, r, o)
+	}
 	if sel, ok := s.(*stmt.Select); p.lateral(s, o) || p.correlated && ok && sel.Body != nil {
 		return p.lateralOutcome(src, c, s, bound, args, r, o)
 	}
@@ -909,6 +912,10 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 		}
 	}
 	want := run(p.tb, o, callQuery, first, [][]any{raw}, mattnText)
+	if want.failed != "" && p.crosses {
+		// SQLite fails in an order of its own, and gives no columns.
+		return ""
+	}
 	if want.failed != "" {
 		p.tb.Fatalf("%q with %#v: SQLite gives %v", src, args, want)
 	}

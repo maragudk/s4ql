@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -13,8 +12,6 @@ import (
 
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
-	"maragu.dev/s4ql/internal/sql/ast"
-	"maragu.dev/s4ql/internal/sql/parser"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -249,25 +246,12 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 // nothing of it.
 func (o *oracle) trial(t testing.TB, src string, args []any, limited bool) answer {
 	t.Helper()
-	used := 0
-	root, _, err := parser.Parse(src)
-	is.NotError(t, err, src)
-	ast.Walk(root, func(n ast.Node) bool {
-		if v, ok := n.(*ast.Variable); ok {
-			if n, err := strconv.Atoi(v.Name.Text[1:]); err == nil {
-				used = max(used, n)
-			} else {
-				used++
-			}
-		}
-		return true
-	})
 	is.NotError(t, o.c.Exec("savepoint s4ql_trial"))
 	run := o.unlimited
 	if limited {
 		run = o.runAsWritten
 	}
-	a := run(t, src, args[:min(used, len(args))]...)
+	a := run(t, src, stmttest.Used(src, args)...)
 	is.NotError(t, o.c.Exec("rollback to s4ql_trial"))
 	is.NotError(t, o.c.Exec("release s4ql_trial"))
 	return a
@@ -348,27 +332,14 @@ func (o *oracle) due(t testing.TB, r *stmttest.Raised, s stmt.Statement, args []
 		return true
 	}
 	if likeFailed(message) {
-		for _, text := range append(append(r.Queries(), r.LikeLookups()...), r.Text(stmttest.RaisedForm{Hard: []int{}, Likes: true})) {
+		for _, text := range r.LikeDues() {
 			if o.trial(t, text, args, false).err == message {
 				return true
 			}
 		}
 	}
 	for i := range r.Operators {
-		texts := []string{r.Text(stmttest.RaisedForm{Hard: []int{i}}), r.Text(stmttest.RaisedForm{Hard: []int{i}, Exhausted: true})}
-		if sel, ok := s.(*stmt.Select); ok && sel.Body != nil && sel.OrderBy != nil {
-			// s4ql sorts what a body gives, also where that is in the order.
-			texts = append(texts, r.Text(stmttest.RaisedForm{Hard: []int{i}, Sorted: true}))
-		}
-		if !r.Operators[i].Constant {
-			texts = append(texts, r.Text(stmttest.RaisedForm{Hard: []int{i}, AsPlanned: true}))
-		}
-		texts = append(texts, r.Subqueries(i)...)
-		texts = append(texts, r.Lookups(i)...)
-		if alone := r.Alone(i); alone != "" {
-			texts = append(texts, alone)
-		}
-		if slices.ContainsFunc(texts, func(text string) bool {
+		if slices.ContainsFunc(r.Dues(i, s), func(text string) bool {
 			a := o.trial(t, text, args, false)
 			if likeFailed(a.err) {
 				// The engine can have read another row before the one with the error of the LIKE.
@@ -424,7 +395,7 @@ func (o *oracle) disagrees(got, want answer) {
 // SQLite binds them.
 func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []string {
 	t.Helper()
-	s = withLeaves(s)
+	s = stmttest.WithLeaves(s)
 	rules := listedRefusals(t, o, s, args)
 	if table, _ := tableWhere(s); table.Raw != "" {
 		rules = append(rules, arithmeticRefusals(t, o, s, args, false)...)
@@ -462,28 +433,6 @@ func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, go
 		return judgeJoin(t, o, c, sel, got, nil, nil, nil)
 	}
 	return "no model holds it"
-}
-
-// withLeaves is s with the conditions of each OR in its place, whose refusals are those that each has alone.
-func withLeaves(s stmt.Statement) stmt.Statement {
-	switch s := s.(type) {
-	case *stmt.Select:
-		all := *s
-		all.Where, all.Subqueries = stmttest.Leaves(s.Where), slices.Clone(s.Subqueries)
-		for i, q := range all.Subqueries {
-			all.Subqueries[i] = *withLeaves(&q).(*stmt.Select)
-		}
-		return &all
-	case *stmt.Update:
-		all := *s
-		all.Where = stmttest.Leaves(s.Where)
-		return &all
-	case *stmt.Delete:
-		all := *s
-		all.Where = stmttest.Leaves(s.Where)
-		return &all
-	}
-	return s
 }
 
 // showsOne reports whether the select s, or one that it reads, shows one of several rows that are equal, so that

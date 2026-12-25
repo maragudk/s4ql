@@ -357,6 +357,51 @@ func (r *Raised) Alone(i int) string {
 	return "select " + r.text(r.Operators[i].whole, RaisedForm{Hard: []int{i}})
 }
 
+// Dues gives the texts of the statement s, that of r, which each fail where the operator at the place i does for a row
+// that s4ql computes it for: in the orders in which s4ql can come to it, in each subquery alone, before a join looks up
+// a row, and once for the statement.
+func (r *Raised) Dues(i int, s stmt.Statement) []string {
+	hard := []int{i}
+	texts := []string{r.Text(RaisedForm{Hard: hard}), r.Text(RaisedForm{Hard: hard, Exhausted: true})}
+	if sel, ok := s.(*stmt.Select); ok && sel.Body != nil && sel.OrderBy != nil {
+		// s4ql sorts what a body gives, also where that is in the order.
+		texts = append(texts, r.Text(RaisedForm{Hard: hard, Sorted: true}))
+	}
+	if !r.Operators[i].Constant {
+		texts = append(texts, r.Text(RaisedForm{Hard: hard, AsPlanned: true}))
+	}
+	texts = append(append(texts, r.Subqueries(i)...), r.Lookups(i)...)
+	if alone := r.Alone(i); alone != "" {
+		texts = append(texts, alone)
+	}
+	return texts
+}
+
+// LikeDues is [Raised.Dues] for the errors of a LIKE, which SQLite gives itself.
+func (r *Raised) LikeDues() []string {
+	return append(append(r.Queries(), r.LikeLookups()...), r.Text(RaisedForm{Hard: []int{}, Likes: true}))
+}
+
+// Used gives those of the arguments args that the text src has a parameter for.
+func Used(src string, args []any) []any {
+	root, _, err := parser.Parse(src)
+	if err != nil {
+		return args
+	}
+	used := 0
+	ast.Walk(root, func(n ast.Node) bool {
+		if v, ok := n.(*ast.Variable); ok {
+			if n, err := strconv.Atoi(v.Name.Text[1:]); err == nil {
+				used = max(used, n)
+			} else {
+				used++
+			}
+		}
+		return true
+	})
+	return args[:min(used, len(args))]
+}
+
 // Subqueries gives the text of every select in parentheses that holds the operator at the place i, each alone,
 // the innermost last. One that names a column of the select around it does not prepare.
 func (r *Raised) Subqueries(i int) []string {
@@ -892,4 +937,26 @@ func (r *Raised) rank(x ast.Expr, on bool, f RaisedForm) int {
 		return 1
 	}
 	return 2
+}
+
+// WithLeaves is s with the conditions of each OR in its place, whose refusals are those that each has alone.
+func WithLeaves(s stmt.Statement) stmt.Statement {
+	switch s := s.(type) {
+	case *stmt.Select:
+		all := *s
+		all.Where, all.Subqueries = Leaves(s.Where), slices.Clone(s.Subqueries)
+		for i, q := range all.Subqueries {
+			all.Subqueries[i] = *WithLeaves(&q).(*stmt.Select)
+		}
+		return &all
+	case *stmt.Update:
+		all := *s
+		all.Where = Leaves(s.Where)
+		return &all
+	case *stmt.Delete:
+		all := *s
+		all.Where = Leaves(s.Where)
+		return &all
+	}
+	return s
 }
