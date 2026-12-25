@@ -1394,7 +1394,11 @@ func TestTx_Commit_readsAlone(t *testing.T) {
 			s.on("swap", "", drop, -1)
 			s.on("get", "", drop, -1)
 			done := make(chan error, 1)
-			go func() { done <- tx.Commit(t.Context()) }()
+			go func() {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+				defer cancel()
+				done <- tx.Commit(ctx)
+			}()
 			time.Sleep(time.Second)
 			data, _, ok := w.store.Object("db/manifest.json")
 			is.True(t, ok)
@@ -1704,6 +1708,38 @@ func TestDB_Begin(t *testing.T) {
 		transact(t, d, upsert("t1", 2))
 		is.Equal(t, "t1(k*0): 1 | 2", read(t, d))
 	})
+
+	t.Run("should let the next writer begin after a logger that panics at the event of a begin that found the cache busy", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{BusyTimeout: 50 * time.Millisecond, Logger: slog.New(busyPanics{slog.DiscardHandler})})
+		transact(t, d, create("t1", 1, "k"))
+		other, err := sqlite.Open(filepath.Join(w.dir, "a.db"))
+		is.NotError(t, err)
+		defer func() { is.NotError(t, other.Close()) }()
+		is.NotError(t, other.Exec("begin immediate"))
+		func() {
+			defer func() { is.Equal(t, "busy", fmt.Sprint(recover())) }()
+			_, _ = d.Begin(t.Context())
+		}()
+		is.NotError(t, other.Exec("rollback"))
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		tx, err := d.Begin(ctx)
+		is.NotError(t, err)
+		is.NotError(t, tx.Rollback(t.Context()))
+	})
+}
+
+// busyPanics is a handler of a logger that panics at the event that the cache is busy.
+type busyPanics struct{ slog.Handler }
+
+func (h busyPanics) Enabled(context.Context, slog.Level) bool { return true }
+func (h busyPanics) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h busyPanics) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == core.EventBusy {
+		panic("busy")
+	}
+	return nil
 }
 
 func TestTx_CreateTable(t *testing.T) {

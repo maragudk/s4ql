@@ -321,14 +321,20 @@ func TestDB_checkpoint(t *testing.T) {
 	})
 }
 
-// checkpointHandler is a handler of a logger that calls failed at the event of a checkpoint that failed.
+// checkpointHandler is a handler of a logger that calls asked whenever it is asked for a level of warnings,
+// and failed at the event of a checkpoint that failed.
 type checkpointHandler struct {
-	failed func()
+	asked, failed func()
 }
 
-func (h *checkpointHandler) Enabled(context.Context, slog.Level) bool { return true }
-func (h *checkpointHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
-func (h *checkpointHandler) WithGroup(string) slog.Handler            { return h }
+func (h *checkpointHandler) Enabled(_ context.Context, level slog.Level) bool {
+	if level >= slog.LevelWarn {
+		h.asked()
+	}
+	return true
+}
+func (h *checkpointHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *checkpointHandler) WithGroup(string) slog.Handler      { return h }
 func (h *checkpointHandler) Handle(_ context.Context, r slog.Record) error {
 	if r.Message == core.EventCheckpoint && r.Level >= slog.LevelWarn {
 		h.failed()
@@ -341,8 +347,11 @@ func TestDB_checkpoint_stop(t *testing.T) {
 		w := newWorld(t)
 		vfs, options := checkpointFaults(t, 8)
 		var d *core.DB
-		var reads []error
-		options.Logger = slog.New(&checkpointHandler{failed: func() { reads = append(reads, readErr(t, d)) }})
+		var asked, reads []error
+		options.Logger = slog.New(&checkpointHandler{
+			asked:  func() { asked = append(asked, readErr(t, d)) },
+			failed: func() { reads = append(reads, readErr(t, d)) },
+		})
 		d = w.serve(t, "a", options)
 		transact(t, d, create("t1", 1, "k", "v"))
 		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Sync, Files: faultvfs.MainDB, Times: 1})
@@ -350,6 +359,10 @@ func TestDB_checkpoint_stop(t *testing.T) {
 		is.True(t, isDone(d))
 		is.Equal(t, 1, len(reads))
 		is.Error(t, core.ErrLocal, reads[0])
+		is.True(t, len(asked) > 0)
+		for _, err := range asked {
+			is.Error(t, core.ErrLocal, err)
+		}
 	})
 }
 

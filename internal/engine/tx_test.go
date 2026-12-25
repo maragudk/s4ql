@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1467,6 +1468,26 @@ func leaseLost(t *testing.T, f func(t *testing.T, ca *simstore.Client, a, b func
 	})
 }
 
+// lossHandler is a handler of a logger that closes lost at the event of the loss of the lease, and then
+// waits for resume.
+type lossHandler struct {
+	slog.Handler
+	lost, resume chan struct{}
+}
+
+func (h *lossHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *lossHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *lossHandler) Handle(_ context.Context, r slog.Record) error {
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "lease.transition" && a.Value.String() == "lost" {
+			close(h.lost)
+			<-h.resume
+		}
+		return true
+	})
+	return nil
+}
+
 // isLeaseLost checks that err is the error of a write transaction that the instance ended because it
 // lost its lease.
 func isLeaseLost(t *testing.T, err error) {
@@ -1621,6 +1642,51 @@ func TestConn_leaseLost(t *testing.T) {
 				// The event of a RETURNING is that of its statement, which ran.
 				is.Equal(t, test.outcome, e[engine.AttrOutcome])
 				is.NotError(t, rows.Close())
+				is.NotError(t, c.Rollback(t.Context()))
+			})
+		})
+	}
+
+	for _, test := range []struct{ name, sql string }{
+		{"a scan", "select v1 from t1"},
+		{"an ORDER BY", "select v1, v1 + 1 as n from t1 order by n"},
+		{"a RETURNING", "update t1 set v1 = v1 + 10 where v1 > 0 returning v1"},
+	} {
+		t.Run("should give no row of "+test.name+" in the transaction while the loss of the lease is logged", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := sim.NewFree(sim.Buggify{})
+				s := simstore.New(h, simstore.Options{})
+				ca := s.Client("a", nil)
+				dir := t.TempDir()
+				loss := &lossHandler{Handler: slog.DiscardHandler, lost: make(chan struct{}), resume: make(chan struct{})}
+				a, err := core.Open(t.Context(), h, ca, filepath.Join(dir, "a.db"), "db", coretest.SyncOff(core.Options{Logger: slog.New(loss)}))
+				is.NotError(t, err)
+				defer func() { is.NotError(t, a.Close(t.Context())) }()
+				is.NotError(t, a.Wait(t.Context()))
+				c := engine.New(a, h, forward()).Conn()
+				defer func() { is.NotError(t, c.Close(t.Context())) }()
+				is.Equal(t, "", do(t, c, t1))
+				is.NotError(t, c.Begin(t.Context()))
+				is.Equal(t, "", do(t, c, "insert into t1 (v1) values (1), (2), (3)"))
+				rows, err := c.Query(t.Context(), test.sql)
+				is.NotError(t, err)
+				next, stop := iter.Pull2(rows.All())
+				defer stop()
+				_, err, ok := next()
+				is.True(t, ok)
+				is.NotError(t, err)
+
+				ca.CutOff(t.Context(), 5*time.Minute)
+				b, err := core.Open(t.Context(), h, s.Client("b", nil), filepath.Join(dir, "b.db"), "db", coretest.SyncOff(core.Options{}))
+				is.NotError(t, err)
+				defer func() { is.NotError(t, b.Close(t.Context())) }()
+				resume := sync.OnceFunc(func() { close(loss.resume) })
+				defer resume()
+				<-loss.lost
+				_, err, ok = next()
+				is.True(t, ok)
+				isLeaseLost(t, err)
+				resume()
 				is.NotError(t, c.Rollback(t.Context()))
 			})
 		})

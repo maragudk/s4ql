@@ -3,9 +3,10 @@
 // database as the local cache that serves reads, and a lease in the manifest that lets one instance
 // at a time read and write.
 //
-// A [DB] is one instance of one database. [Open] opens its cache and starts the one goroutine of
-// the package, which takes the lease, catches the cache up from the log, renews the lease, and
-// finds out what became of a manifest swap whose outcome is unknown. [DB.Begin] starts a write
+// A [DB] is one instance of one database. [Open] opens its cache and starts the lease task, a
+// goroutine that takes the lease, catches the cache up from the log, renews the lease, and finds out
+// what became of a manifest swap whose outcome is unknown. During a catch-up it has a second goroutine
+// renew the lease. [DB.Begin] starts a write
 // transaction, of which one runs at a time. [DB.Reader] opens a [Reader], a connection to the cache
 // that runs one read transaction at a time, and the read transactions of the readers run in
 // parallel. A transaction changes and reads tables and rows; the package knows no SQL but what it
@@ -340,7 +341,7 @@ type DB struct {
 	// racy is the counter of the planted data race.
 	racy int
 
-	// leaseTask is the one goroutine of the instance.
+	// leaseTask is the goroutine that runs for as long as the instance does: see [DB.leaseLoop].
 	leaseTask host.Task
 }
 

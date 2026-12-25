@@ -275,7 +275,7 @@ func (d *DB) lose(ctx context.Context, m format.Manifest) {
 	d.spanFacts(ctx, attribute.String(attrTransition, "lost"), attribute.String(attrLeaseHolder, holder))
 }
 
-// leaseLoop is the one goroutine of the instance. Until the instance stops, it takes the lease
+// leaseLoop is the lease task of the instance. Until the instance stops, it takes the lease
 // when the instance does not hold it, catches the cache up and settles the swaps whose outcome is
 // unknown when the instance holds the lease and does not serve, and renews the lease while the
 // instance serves. When the instance has stopped, it tries once to release the lease, unless
@@ -516,7 +516,6 @@ func (d *DB) endForLease(ctx context.Context) {
 	}
 	reason := d.refusalLocked()
 	tx.lease = &leaseEnd{err: fmt.Errorf("%w: %v", ErrTxLeaseLost, reason), reason: reason, at: d.host.Monotonic()}
-	tx.marked.Store(true)
 	idle := tx.c.users == 0
 	if idle {
 		// The lease task uses the connection for the roll back.

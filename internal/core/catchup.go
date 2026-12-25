@@ -94,6 +94,9 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 			// The head can be an old one: where no renewal got an answer for a while, another instance
 			// can have taken the lease and committed to the log, and to this cache if both share it.
 			endRenewals()
+			if err := d.stillHolds(); err != nil {
+				return err
+			}
 			if !d.bugs.staleHead {
 				switch o, _, _, err := d.observe(ctx); o {
 				case observedNothing, observedUnreadable:

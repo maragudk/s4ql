@@ -81,6 +81,18 @@ func (d *DB) checkpoint(ctx context.Context) error {
 	case after.checkpointed < after.log:
 		outcome = "held_back"
 	}
+	// The instance stops for a failure before the logger learns of it, so that nothing is served meanwhile.
+	var cause, stopped error
+	var first bool
+	if err != nil {
+		cause = fmt.Errorf("%w: a checkpoint of the cache: %w", ErrLocal, err)
+		if !d.bugs.checkpointStopsLate {
+			// (With checkpointStopsLate, the planted bug.)
+			d.mu.Lock()
+			first, stopped = d.stopLocked(cause)
+			d.mu.Unlock()
+		}
+	}
 	var attrs []slog.Attr
 	if clock.wanted(ctx, level) {
 		attrs = []slog.Attr{slog.String(attrOutcome, outcome), clock.total(), errAttr(err)}
@@ -88,22 +100,11 @@ func (d *DB) checkpoint(ctx context.Context) error {
 			attrs = append(attrs, slog.Int(attrCheckpointLog, after.log), slog.Int(attrCheckpointMoved, max(0, after.checkpointed-before.checkpointed)))
 		}
 	}
-	if err == nil {
-		d.finish(ctx, &clock, level, eventCheckpoint, nil, attrs...)
-		return nil
-	}
-	cause := fmt.Errorf("%w: a checkpoint of the cache: %w", ErrLocal, err)
-	if d.bugs.checkpointStopsLate {
-		// The planted bug.
-		d.finish(ctx, &clock, level, eventCheckpoint, err, attrs...)
-		return d.stop(unit, cause)
-	}
-	// The instance stops before the event of the checkpoint, so that nothing is served while it is logged.
-	d.mu.Lock()
-	first, stopped := d.stopLocked(cause)
-	d.mu.Unlock()
 	d.finish(ctx, &clock, level, eventCheckpoint, err, attrs...)
-	if first {
+	switch {
+	case cause != nil && d.bugs.checkpointStopsLate:
+		return d.stop(unit, cause)
+	case first:
 		d.stopEvent(unit, cause)
 	}
 	return stopped

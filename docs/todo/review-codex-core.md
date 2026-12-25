@@ -9,14 +9,14 @@ A second review of s4ql by codex on 2026-12-25, at 1964588a, checked claim by cl
 | Finding | What was wrong | Now |
 |---|---|---|
 | 2 | A commit object that takes longer to download than the lease lasts kept a holder and a spare from ever serving. | A task of its own renews the lease during the whole catch-up (`DB.keepRenewing`). |
-| 4 | The rows of an `order by`, a `distinct`, a `union`, and every other query of a write transaction that is read to its end before its first row went on after the lease was lost, and ended without an error. | They end at their next row with the lease error (`Rows.aborted`). |
+| 4 | The rows of an `order by`, a `distinct`, a `union`, and every other query of a write transaction that is read to its end before its first row went on after the lease was lost, and ended without an error. | They end at their next row with the lease error (`Rows.aborted`). Those of a RETURNING, which did already, also end while the loss is logged. |
 | 5 | A commit whose first swap was applied without an answer waited until its context ended while only writes of the manifest failed. | It reads the manifest after its second try without an answer. |
 | 6 | A commit waited until its context ended where the manifest can never be read. | "Outcome unknown" at once. |
 | 9 | A stop did not release a lease whose take, or whose last renewal, had no answer. | The one try to release reads the manifest first then. |
 | 10 | An empty file in the place of the cache gave a raw SQLite error, and the instance went on. | It stops, as for every other file that is not the writer's. |
 | 11 | A catch-up over a shared cache stopped for good over a stale head. | It reads the manifest again before it stops with `ErrCacheNotInLog`. |
 | 12 | `DB.Wait` slept on after a wall clock that jumped and came back. | Every wait is woken by the first call that finds the lease expired, and by the renewal that this call causes. |
-| 13 | A writer that waits for the lock got its own deadline when the wall clock jumped. | It gets the lease error once any call has looked at the clock. See the open point below. |
+| 13 | A writer that waits for the lock got its own deadline when the wall clock jumped. | It gets the lease error when another call finds that, unless the renewal comes first. See the open point below. |
 | 14 | `Tx.Serving` could pass for a transaction that had been ended. | One critical section. |
 | 15 | The second opener of a new cache failed with `database is locked`. | It looks again whether the cache has been made. |
 | 16 | Columns added to two tables in turn are logged by table. | Not fixed here: the branch `alter-rename` records the changes of the schema in one list. |
@@ -39,6 +39,10 @@ A fault of the new renewal task was found and fixed before it was merged: a rene
 - **No new attribute or event.** The events of the lease, the commit, the catch-up, and the stop say what an operator needs. The order of the event of a failed checkpoint and the stop is as before: the checkpoint's comes first.
 - **No profile, and nothing in `stmttest`.** No SQL form was added, so the generated statements have nothing new to draw. Slot 61 stays unused.
 
+### Proposed for the spec
+
+The spec says of an unknown outcome: "`Commit` returns an "outcome unknown" error only if the caller gives up first, or if the instance has to look for the transaction in a log that it cannot read." The fix of 6 gives that error also where the manifest is what the instance cannot read. Proposed: "... or if the instance has to look for the transaction in a manifest or a log that it cannot read." It is not agreed yet.
+
 ### The checks
 
 Each fix has a scenario test that fails with the fault planted. Eight faults are also planted in the core's simulation, and one, `heldRowsGoOn`, in the engine's; the counts are in the two READMEs. Three have only scenario tests:
@@ -49,4 +53,7 @@ Each fix has a scenario test that fails with the fault planted. Eight faults are
 ### Open
 
 - **A writer that waits for the lock behind an open transaction, while no other call looks at the clock, still waits by the monotonic clock** (the rest of 13). It gets its own deadline and not the lease error. Judged not worth a timer that looks at the wall clock again and again: the writer in front must sit idle, the wall clock must jump past the lease, and nothing else may call the instance. No answer is wrong.
+- **A write transaction can keep the writer lock for good** when its last call leaves at the moment at which the lease task ends the transaction (`Tx.leave` looks and gives back the connection in two critical sections). The branch `review-fixes-2` has the fix, so it is not made here a second time. A scan that ends as soon as the lease is lost leaves near that moment, so that branch should be merged with this one or before it.
+- **A loss of the lease does not cut off a download of a catch-up.** The instance finds the loss while the download goes on, and watches the lease again only when it ends, as before. The holder serves meanwhile. Only if the holder leaves within that download is there a wait. Not changed: a download that is let finish can complete a walk, which the next catch-up keeps.
+- **A file that replaces the cache and has a table `s4ql_cache` with other columns gives SQLite's raw error,** and the instance does not stop. No version of s4ql has written such a table.
 - **16 is open until `alter-rename` is merged.** Its result is the same today, because no change of the schema depends on the order across two tables.

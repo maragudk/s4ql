@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -76,8 +75,6 @@ type Tx struct {
 	ending      bool
 	lease       *leaseEnd
 	waitRelease bool
-	// marked is set when lease is, so that a scan looks at each row without the mutex.
-	marked atomic.Bool
 }
 
 // leaseEnd is the end of a write transaction by the lease task, because the instance lost its
@@ -148,22 +145,14 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 			d.host.Yield(ctx, "core: a begin between the writer lock and the stop")
 			return nil, d.cacheError(ctx, "begin", err)
 		}
-		// The stop for a local failure comes before the lock is free, so that no other writer begins, and
-		// commits, on a cache that has failed.
-		err = d.cacheError(ctx, "begin", err)
-		d.unuse(d.w)
-		d.writerLock.Release(ctx)
-		return nil, err
+		return nil, d.beginError(ctx, err)
 	}
 	parent, err := d.w.position()
 	if err != nil {
 		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
 			err = rollbackErr
 		}
-		err = d.cacheError(ctx, "begin", err)
-		d.unuse(d.w)
-		d.writerLock.Release(ctx)
-		return nil, err
+		return nil, d.beginError(ctx, err)
 	}
 
 	// The transaction is recorded, and the connection given back, in the critical section that finds
@@ -186,6 +175,15 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 		return nil, d.refused(ctx, "begin", err)
 	}
 	return tx, nil
+}
+
+// beginError turns an error of the cache in [DB.Begin] into the error to return, gives back the write
+// connection, and frees the writer lock, also if the logger panics. The stop for a local failure comes
+// before the lock is free, so that no other writer begins, and commits, on a cache that has failed.
+func (d *DB) beginError(ctx context.Context, err error) error {
+	defer d.writerLock.Release(ctx)
+	defer d.unuse(d.w)
+	return d.cacheError(ctx, "begin", err)
 }
 
 // Position of the cache when the transaction began: the name of the commit object whose state the
@@ -515,9 +513,9 @@ func (tx *Tx) aborted() error {
 	if tx.done {
 		return ErrTxDone
 	}
-	if tx.d.bugs.scanLeaseOverStop && tx.marked.Load() {
+	if lost := tx.Lost(); lost != nil && tx.d.bugs.scanLeaseOverStop {
 		// The planted bug.
-		return tx.Lost()
+		return lost
 	}
 	// A scan is a call that the caller can keep running for long, so it looks at each row. One that is
 	// running when the instance stops is aborted, as one of a read is.

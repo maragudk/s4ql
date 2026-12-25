@@ -129,6 +129,8 @@ type workload struct {
 	// closes of a random instance while its callers run, each followed by opening it again, as an
 	// application that shuts down cleanly and starts again.
 	closes int
+	// down is how long an instance stays closed before it is opened again.
+	down time.Duration
 	// buggify for the run.
 	buggify bool
 	// steady says that nothing in the workload can keep an instance from renewing its lease in
@@ -1950,6 +1952,9 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 				c.world.Trace(ctx, "%v is closed and opened again", n.name)
 				r.close(ctx, n, n.current())
 				r.o.reopens.Add(1)
+				if w.down > 0 {
+					_ = n.host.Sleep(ctx, w.down)
+				}
 				r.reopen(ctx, n)
 				n.reopening.Store(false)
 			}

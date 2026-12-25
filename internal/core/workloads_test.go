@@ -1796,7 +1796,7 @@ var plantedBugs = []plantedBug{
 		// A download takes longer than the lease lasts, and nothing else is in the way of a renewal.
 		bug:      "walkWithoutRenewal",
 		name:     "a catch-up that does not renew the lease while it downloads",
-		workload: plant(slowDownloads(50*time.Second), "walkWithoutRenewal"),
+		workload: plant(slowDownloads(35*time.Second), "walkWithoutRenewal"),
 		control:  new(plant(slowDownloads(0), "walkWithoutRenewal")),
 		symptoms: []string{"with nothing in the way of a renewal"},
 	},
@@ -1847,9 +1847,11 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"gave a row after the instance had lost the lease"},
 	},
 	{
+		// The check of a statement stalls between its two looks for long enough that the instance loses the
+		// lease and takes it back.
 		bug:      "servingInTwoLooks",
 		name:     "a check of a write transaction that looks at the transaction and at the instance apart",
-		workload: plant(scanning(0, stalledCheck), "servingInTwoLooks"),
+		workload: plant(scanning(0, map[string]time.Duration{"core: the check of a statement between its two looks": 3 * time.Minute}), "servingInTwoLooks"),
 		control:  new(plant(scanning(0, nil), "servingInTwoLooks")),
 		symptoms: []string{"had ended the transaction for the lease"},
 	},
@@ -1862,22 +1864,19 @@ var plantedBugs = []plantedBug{
 			return w
 		}(), "checkpointStopsLate"),
 		control:  new(plant(disking("sync"), "checkpointStopsLate")),
-		symptoms: []string{"was served after a checkpoint had failed"},
+		symptoms: []string{"was served after a checkpoint had failed", "and the instance did not stop for it"},
 	},
 }
 
-// stalledCheck stalls the check of a statement between its two looks, for long enough that the instance
-// loses the lease and takes it back.
-var stalledCheck = map[string]time.Duration{"core: the check of a statement between its two looks": 3 * time.Minute}
-
 // slowDownloads is a workload of two instances on a store without faults that are closed and opened again,
-// so that they take the lease from each other, with a download that takes the given time.
+// so that they take the lease from each other, with a download that takes the given time. Each stays closed
+// for long enough that the other one takes the lease.
 func slowDownloads(download time.Duration) workload {
 	w := calm(competing(func(w *workload) {}))
 	w.callers, w.ops, w.closes, w.writes, w.think = 2, 20, 12, 60, 60*time.Second
 	w.durations = []time.Duration{30 * time.Second}
 	w.timeout, w.options.ObjectTimeout = 5*time.Minute, time.Minute
-	w.steady, w.download = true, download
+	w.steady, w.download, w.down = true, download, 10*time.Second
 	return w
 }
 

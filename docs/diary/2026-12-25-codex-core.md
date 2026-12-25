@@ -69,3 +69,90 @@ A message from the lead while I was reading:
 
 > Lead here: the machine is loaded (about 50 on twelve cores). Locally run only the tests your change touches, one process at a time. For everything whole (the -short suites, full-size differential and simulation, race, asan, nightly sizes) push your branch, open a DRAFT pull request (title starting with "Draft:"), and read its checks with gh pr checks. Do not merge it; name it in your report.
 
+
+**Interpretation:** Reproduce the findings about the core, fix what a caller or an operator can meet, plant each fault again as a permanent bug, and let CI do everything whole.
+**Inferred intent:** The core is where a fault costs data or availability, and a second model family found places where the spec is not kept. Each fix should stay checked by the simulation, not only by a test that knows the answer.
+
+### What I did
+
+I merged `review-fixes`, whose changes to `/internal/core/catchup.go` the fix of finding 2 builds on. Then I ran the review's own reproductions and wrote runs for the four plausible findings. All were true. The fixes are in 6545f8dd: a task that renews the lease during a catch-up (`DB.keepRenewing`), a lease that stays expired until a renewal once a clock has found it so, commits and releases that read the manifest when an answer is missing, rows that end when the lease is lost, and stops that come before the lock is free or the logger is called. After that I merged `main` at 6ee3d0d5, which had moved the catch-up to one GET per commit object.
+
+In the core's simulation I added slow downloads that cut off renewals, a clock that jumps and comes back, slow log events, a scanner, and seven new checks, and planted eight of the faults. One more is planted in the engine's simulation.
+
+### Why
+
+The findings all come down to one of three things: the instance learns something late (2, 9, 11, 12, 13), it does not ask (5, 6), or it lets somebody in between learning and acting (4, 14, and the four plausible ones). So the fixes share a few rules instead of thirteen special cases.
+
+### What worked
+
+Planting each fault next to its fix showed twice that a check was not looking at what I thought. Replaying one seed with `-bug NAME` and then with `-clean` answers at once whether a surprising violation belongs to the bug.
+
+### What didn't work
+
+- `lostWhileCaughtUp` was found by 0 of 200 seeds at first: "200 seeds did not find the bug four times". A renewal has to be on its way at the moment at which the catch-up ends. It took downloads during which no swap is answered, and renewals ten times a second.
+- `beginStopsLate` stayed at 0 of 200 with a workload made for it, and I took the entry out. SQLite's `begin immediate` reads a page only at the first begin of a connection, when nobody waits. The scenario test plants it.
+- `walkWithoutRenewal` was found by only 8 of 200 seeds, and by 6 when I made the downloads longer, which was a guess. The trace showed why: an instance that was closed was opened again at once and took its own lease back, so nobody ever had anything to catch up. With ten seconds of downtime, 120 of 200 seeds find it.
+- The control of `releaseUnaware` found the bug. That was no fault of the bug: a stop cancels a renewal that is on its way, so an unknown outcome needs no fault of the store. The bug has no control now.
+- The engine's first version of the held rows, with `iter.Pull2` in the idler, ended with "panic: deadlock: main bubble goroutine has exited but blocked goroutines remain". A pulled iterator is a goroutine, and a transaction that ended early left it. The idler now sits inside the loop over the rows.
+- `checkpointStopsLate` passed at its default size, and failed at 200 seeds: "seed 71 found something else: [the cache of b2 failed 1 syncs, and the instance did not stop for it: <nil>]". The instance was closed while the event was logged. It is the same bug by an older check, and counts as a symptom now.
+
+### What I learned
+
+A logger is a caller's code that runs in the middle of the core. Four of the faults are only a slow or a blocked handler wide. `slog.Handler.Enabled` is such a call too.
+
+### What was tricky
+
+The renewal task and the catch-up share the fields that the manifest lock guards. The rule that keeps it simple is that the task has all of them until the catch-up has waited for its end. Forgetting to look at the lease once more after that end was a fault of my own, which the simulation now plants as `lostWhileCaughtUp`.
+
+### What warrants review
+
+`DB.keepRenewing` and its two ends in `/internal/core/catchup.go`; `DB.refusalLocked`, which now changes state; `DB.releaseRead` in `/internal/core/lease.go`; and `Tx.publish`. `/docs/todo/review-codex-core.md` has what was decided and what was left.
+
+### Future work
+
+What is open is in `/docs/todo/review-codex-core.md`.
+
+## Step 2: The review by two families
+
+**Author:** codex-core builder
+
+### Prompt Context
+
+**Verbatim prompt:** see the section "Review" of the brief in step 1, and this message of the lead:
+
+> Lead here, to every builder: codex usage ran out for a while today and has been refilled. If your codex reviewer failed or returned nothing in a review round, run it again before you report; say in your report which commits both families reviewed.
+
+**Interpretation:** One reviewer on Opus and one from OpenAI, on the same brief, and again on whatever changes after them.
+**Inferred intent:** Reviewers of different families miss different things.
+
+### What I did
+
+Both reviewed the files of this task against `main` at 6ee3d0d5. Both found that the rows of a RETURNING still went on while the loss of the lease was logged, that a placeholder of mine stood in the README's table, and that a field and some comments were out of date. Opus found that a catch-up could log the loss of one lease twice. Codex found that the logger is asked for its level before a failed checkpoint stops the instance, and that a logger that panics during a failed begin would keep the writer lock, which my own reordering had caused. Each has a test that failed first.
+
+### Why
+
+The last three are again the logger, which I had thought of only as `Handle`.
+
+### What worked
+
+The two lists overlap in three points and differ in the rest, and every serious claim held when I read the lines.
+
+### What didn't work
+
+My first test of the panicking logger passed no panic on: "Expected "busy", but got "<nil>"". The core calls `With` on the logger, and the embedded `slog.DiscardHandler` returns itself from `WithAttrs`.
+
+### What I learned
+
+Moving a call in front of a cleanup makes the cleanup depend on it. `DB.beginError` defers both cleanups.
+
+### What was tricky
+
+Codex's first finding, a writer lock that is never freed when `Tx.leave` meets the lease task, is right and is fixed on the branch `review-fixes-2`. The brief says not to fix the same lines twice, so it is named as a condition of the merge and not fixed here.
+
+### What warrants review
+
+Three findings were left, with the reasons in `/docs/todo/review-codex-core.md`: a download that goes on after the lease is lost, a foreign file with a table `s4ql_cache` of other columns, and the exact moment at which a waiting writer learns of an expiry.
+
+### Future work
+
+Merge `review-fixes-2` with this branch or before it.

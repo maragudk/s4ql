@@ -371,7 +371,8 @@ func TestDB_catchUp_renewals(t *testing.T) {
 
 			// The next catch-up takes a while, and the instance serves only after it.
 			s.on("get", "commits/", hold, -1, 5*time.Second)
-			for !serves(t, a) {
+			for i := 0; !serves(t, a); i++ {
+				is.True(t, i < 3000, "the instance does not serve again within five minutes")
 				time.Sleep(100 * time.Millisecond)
 			}
 			is.Equal(t, "t1(k*0): \nt2(k*0): ", read(t, a))
@@ -394,6 +395,29 @@ func TestDB_catchUp_renewals(t *testing.T) {
 			defer cancel()
 			is.NotError(t, a.Wait(ctx))
 			is.Equal(t, "t1(k*0): ", read(t, a))
+		})
+	})
+
+	t.Run("should log the loss of the lease once when a renewal finds it during the walk of a log that does not hold the position of the cache", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			// As above, and a has a commit object to download, during which its renewal finds that the lease
+			// is lost.
+			logged(t, w)
+			s := newScriptStore(w.client())
+			s.on("swap", "manifest", hold, 1, 45*time.Second)
+			s.on("swap", "manifest", drop, 1)
+			s.on("get", "commits/", hold, 1, 5*time.Second)
+			rec := &recorder{}
+			a := w.openOn(t, "shared", s, core.Options{StoreTimeout: time.Minute, Logger: rec.logger()})
+			time.Sleep(time.Second)
+			b := w.serve(t, "shared", core.Options{})
+			transact(t, b, create("t2", 1, "k"))
+			is.NotError(t, b.Close(t.Context()))
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			defer cancel()
+			is.NotError(t, a.Wait(ctx))
+			is.Equal(t, 1, len(rec.with(core.EventLease, core.AttrTransition, "lost")))
+			is.Equal(t, "t1(k*0): \nt2(k*0): ", read(t, a))
 		})
 	})
 }
