@@ -3035,13 +3035,13 @@ func (p *pair) checkPlan(src, table string, a engine.Access, ct *s4qlpb.CreateTa
 // wantPlans are the rows of SQLite's plan of the statement of the cache for the scan a
 // on the table ct with the indexes cis: the row of [wantPlan], and then SQLite's sort exactly where a
 // is sorted and can read more than one row. A scan that pins every column of a unique index to a
-// value other than NULL reads one row at most, and so does one of every column of the primary key, for
+// value other than NULL, and none of them to one of several values, reads one row at most, and so does one of every column of the primary key, for
 // which SQLite plans no sort.
 func wantPlans(a core.IndexScan, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) []string {
 	plan := []string{wantPlan(a, ct, cis)}
 	oneRow := slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
 		n := len(ci.GetColumns())
-		return ci.GetIndex() == a.Index && ci.GetUnique() && len(a.Equal) >= n && !slices.ContainsFunc(a.Equal[:n], (*s4qlpb.Value).HasNull)
+		return ci.GetIndex() == a.Index && ci.GetUnique() && len(a.Equal) >= n && (len(a.In) == 0 || a.InAt >= n) && !slices.ContainsFunc(a.Equal[:n], (*s4qlpb.Value).HasNull)
 	})
 	if held := len(a.Equal) + min(len(a.In), 1); len(a.In) == 1 {
 		oneRow = a.Index == "" && held == len(ct.GetPrimaryKey()) || slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
@@ -6524,6 +6524,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"delete from fp where k >= 2",
 		"delete from fp",
 		"delete from fc where p in (select k from fp where up is null)",
+		"select * from fc where a in (1, 2) and b = 1 order by c",
 		"select x.k, y.c from fp x left join fc y on y.p = x.k order by x.k, y.a, y.b",
 		"drop table fp",
 		"drop table fc",

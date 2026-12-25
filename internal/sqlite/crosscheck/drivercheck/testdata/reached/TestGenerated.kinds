@@ -2714,10 +2714,10 @@
 1	reached: inlookup: left join with an aggregate
 1	reached: inlookup: left join without a row
 1	reached: inlookup: left row without a match
-23	reached: inlookup: list with NULL
-38	reached: inlookup: list with a value twice
-39	reached: inlookup: list with its values out of order
-45	reached: inlookup: list with literals and arguments
+21	reached: inlookup: list with NULL
+34	reached: inlookup: list with a value twice
+36	reached: inlookup: list with its values out of order
+41	reached: inlookup: list with literals and arguments
 16	reached: inlookup: order delivered
 4	reached: inlookup: order delivered, descending first
 2	reached: inlookup: order delivered, with LIMIT

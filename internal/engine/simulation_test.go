@@ -6843,6 +6843,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// misread are what every select can show of such rows.
 	misread := append(keyReads("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count", "with a lower count"), compared, lookups, unmatched)
 	const exists = "UNIQUE constraint failed: li"
+	// touched are the misread and the miswritten, and the row of an update that meets the key of one that
+	// only the engine or only SQLite has changed.
+	touched := slices.Concat(misread, miswritten, []string{"UNIQUE constraint failed: "})
 	// otherOrder are the differences of a read whose rows come in another order, which gives a LIMIT and an
 	// error other rows, and placedOther those of the event that says the wrong order.
 	otherOrder := append([]string{" with its rows in another order: the engine gives"}, keyReads("with its rows in another order", "with other rows", "with other rows before its error", "with another error")...)
@@ -7870,15 +7873,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of the values that an access looks up for IN of a list. Those that change the order alone
 		// change no write.
 		{"pointsTwice", defaultWorkload, "default", stmttest.InLookups, append(append([]string{" with rows too many: the engine gives"}, keyReads("with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count", "with a lower count")...), lookups)},
-		{"pointsNull", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" with rows too many: the engine gives"}, misread, miswritten)},
+		{"pointsNull", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" with rows too many: the engine gives"}, touched)},
 		{"pointsAsWritten", defaultWorkload, "default", stmttest.InLookups, otherOrder},
-		{"pointsLast", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" without some rows: the engine gives"}, misread, miswritten)},
+		{"pointsLast", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" without some rows: the engine gives"}, touched)},
 		{"pointsPin", defaultWorkload, "default", stmttest.InLookups, append(slices.Clone(otherOrder), placedOther...)},
 		{"pointsForward", defaultWorkload, "default", stmttest.InLookups, otherOrder},
 		{"pointsDescending", defaultWorkload, "default", stmttest.InLookups, otherOrder},
-		{"pointsWrongColumn", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" without some rows: the engine gives"}, misread, miswritten)},
+		{"pointsWrongColumn", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" without some rows: the engine gives"}, touched)},
 		{"pointsOneRow", defaultWorkload, "default", stmttest.InLookups, append([]string{" with its rows in another order: the engine gives"}, append(placedOther, otherOrder...)...)},
-		{"pointsTrusted", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" with rows too many: the engine gives"}, misread, miswritten)},
+		{"pointsTrusted", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" with rows too many: the engine gives"}, touched)},
 		// The bugs of LIKE, on the profile that has one in most statements.
 		{"likeCase", defaultWorkload, "default", stmttest.Like, likeFinds},
 		// This one, likeByte, and likeNullFalse run in the hammer environment, as turnMixed does. In the

@@ -505,24 +505,24 @@ func TestPair_in(t *testing.T) {
 	})
 }
 
-// lookupSetUp are tables whose rows an IN of a list finds by a key: w, by its key of one column, by an
-// index with a descending second column, by a unique one, and by a descending one, with NULL in each but
-// the last, and m, by a key of three columns and by an index that holds the key in another order.
-var lookupSetUp = []string{
-	"create table w (k int primary key, g int, h text, u int, d int not null, r real, b blob) strict, without rowid",
-	"create index w_gh on w (g, h desc)",
-	"create unique index w_u on w (u)",
-	"create index w_d on w (d desc)",
-	"create index w_r on w (r)",
-	"create index w_b on w (b)",
-	"insert into w values (1, 1, 'a', 10, 3, 0.0, x''), (2, 1, 'b', 20, 1, 1.5, x'00'), (3, 1, 'b', null, 2, null, null), (4, 2, 'a', 40, 3, 1.5, x'01'), " +
-		"(5, 2, null, null, 2, -2.0, x'00'), (6, null, 'a', 60, 1, 1.5, x''), (7, null, null, 70, 3, 0.0, x'ff'), (8, 3, 'c', 80, 2, 1e300, x'0000'), (9, 3, 'a', 90, 1, null, x'')",
-	"create table m (a int, b text, c int, v int, primary key (a, b, c)) strict, without rowid",
-	"create index m_cb on m (c, b desc)",
-	"insert into m values (1, 'x', 1, 5), (1, 'x', 2, 4), (1, 'y', 1, 3), (1, 'z', 3, 2), (2, 'x', 1, 1), (2, 'y', 2, 0), (2, 'z', 1, null), (3, 'x', 3, 7), (3, 'y', 1, 8)",
-}
-
 func TestEngine_inLookups(t *testing.T) {
+	// lookupSetUp are tables whose rows an IN of a list finds by a key: w, by its key of one column, by an
+	// index with a descending second column, by a unique one, and by a descending one, with NULL in each but
+	// the last, and m, by a key of three columns and by an index that holds the key in another order.
+	lookupSetUp := []string{
+		"create table w (k int primary key, g int, h text, u int, d int not null, r real, b blob) strict, without rowid",
+		"create index w_gh on w (g, h desc)",
+		"create unique index w_u on w (u)",
+		"create index w_d on w (d desc)",
+		"create index w_r on w (r)",
+		"create index w_b on w (b)",
+		"insert into w values (1, 1, 'a', 10, 3, 0.0, x''), (2, 1, 'b', 20, 1, 1.5, x'00'), (3, 1, 'b', null, 2, null, null), (4, 2, 'a', 40, 3, 1.5, x'01'), " +
+			"(5, 2, null, null, 2, -2.0, x'00'), (6, null, 'a', 60, 1, 1.5, x''), (7, null, null, 70, 3, 0.0, x'ff'), (8, 3, 'c', 80, 2, 1e300, x'0000'), (9, 3, 'a', 90, 1, null, x'')",
+		"create table m (a int, b text, c int, v int, primary key (a, b, c)) strict, without rowid",
+		"create index m_cb on m (c, b desc)",
+		"insert into m values (1, 'x', 1, 5), (1, 'x', 2, 4), (1, 'y', 1, 3), (1, 'z', 3, 2), (2, 'x', 1, 1), (2, 'y', 2, 0), (2, 'z', 1, null), (3, 'x', 3, 7), (3, 'y', 1, 8)",
+	}
+
 	t.Run("should give SQLite's rows in SQLite's order for an IN that a key serves, in every direction and by every path", func(t *testing.T) {
 		d := newDuo(t, 0, lookupSetUp...)
 		for _, c := range []struct {
@@ -678,6 +678,22 @@ func TestEngine_inLookups(t *testing.T) {
 			d.i.e.SetPath(c.path)
 			got := d.i.query("select k from z where k in (4, 2, 3) and (n + 1) / n > 0")
 			is.True(t, strings.Contains(got.message, c.want), got.message)
+		}
+	})
+
+	t.Run("should sort the rows of several values of a unique index, also where = holds a column of the primary key after them", func(t *testing.T) {
+		d := newDuo(t, 0, "create table p (a int, b int, u int, v int, primary key (a, b)) strict, without rowid", "create unique index p_u on p (u)",
+			"insert into p values (7, 1, 1, 5), (7, 2, 2, 4), (8, 1, 3, 3)")
+		d.draws(true, "select b, v from p where u in (1, 2, 3) and a = 7 order by v")
+		seven, one, two := s4qlpb.Value_builder{Integer: new(int64(7))}.Build(), s4qlpb.Value_builder{Integer: new(int64(1))}.Build(), s4qlpb.Value_builder{Integer: new(int64(2))}.Build()
+		order := []core.KeyColumn{{Position: 3}}
+		for _, scan := range []core.IndexScan{
+			{Index: "p_u", In: []*s4qlpb.Value{one, two}, Equal: []*s4qlpb.Value{seven}, Order: order},
+			{Index: "p_u", In: []*s4qlpb.Value{one, two}, InAt: 1, Equal: []*s4qlpb.Value{one}, Order: order},
+			{Index: "p_u", In: []*s4qlpb.Value{one}, Equal: []*s4qlpb.Value{seven}, Order: order},
+		} {
+			sql, plan := scanPlan(t, d.i, "p", scan)
+			is.EqualSlice(t, wantPlans(scan, d.table("p"), d.indexes("p")), plan, sql)
 		}
 	})
 

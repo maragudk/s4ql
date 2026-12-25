@@ -253,16 +253,20 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) iter.Seq2
 	if call != "range "+name {
 		x.f.calls = append(x.f.calls, call)
 	}
+	in, pins := lookedUp(key, s)
 	within := func(row []*s4qlpb.Value) bool {
+		if in >= 0 && !slices.ContainsFunc(s.In, func(v *s4qlpb.Value) bool { return row[in].GetInteger() == v.GetInteger() }) {
+			return false
+		}
 		for i, v := range s.Equal {
-			if row[key[i]].GetInteger() != v.GetInteger() {
+			if row[pins[i]].GetInteger() != v.GetInteger() {
 				return false
 			}
 		}
 		if s.Lower.Value == nil && s.Upper.Value == nil {
 			return true
 		}
-		k := row[key[len(s.Equal)]].GetInteger()
+		k := row[pins[len(s.Equal)]].GetInteger()
 		below := s.Lower.Value != nil && (k < s.Lower.Value.GetInteger() || k == s.Lower.Value.GetInteger() && s.Lower.Open)
 		above := s.Upper.Value != nil && (k > s.Upper.Value.GetInteger() || k == s.Upper.Value.GetInteger() && s.Upper.Open)
 		return !below && !above

@@ -2559,10 +2559,10 @@
 1	reached: inlookup: left join with rows
 5	reached: inlookup: left join without a row
 3	reached: inlookup: left row without a match
-124	reached: inlookup: list with NULL
-201	reached: inlookup: list with a value twice
-203	reached: inlookup: list with its values out of order
-249	reached: inlookup: list with literals and arguments
+119	reached: inlookup: list with NULL
+195	reached: inlookup: list with a value twice
+195	reached: inlookup: list with its values out of order
+241	reached: inlookup: list with literals and arguments
 73	reached: inlookup: order delivered
 45	reached: inlookup: order delivered, descending first
 18	reached: inlookup: order delivered, descending first, with LIMIT
@@ -2610,14 +2610,14 @@
 62	reached: inlookup: select with rows
 4	reached: inlookup: select with rows before its error
 79	reached: inlookup: select without a row
+1	reached: inlookup: update by no value of the primary key
 5	reached: inlookup: update by one value of the primary key
 2	reached: inlookup: update by one value of the primary key that fails
 1	reached: inlookup: update by several values of an index
 1	reached: inlookup: update by several values of an index that fails
 15	reached: inlookup: update by several values of the primary key
-4	reached: inlookup: update by several values of the primary key that fails
+5	reached: inlookup: update by several values of the primary key that fails
 1	reached: inlookup: update of the column of IN by many values of the primary key that fails
-1	reached: inlookup: update of the column of IN by no value of the primary key
 4	reached: inlookup: update of the column of IN by one value of an index
 1	reached: inlookup: update of the column of IN by one value of an index that fails
 3	reached: inlookup: update of the column of IN by one value of the primary key
@@ -2625,6 +2625,6 @@
 6	reached: inlookup: update of the column of IN by several values of an index
 1	reached: inlookup: update of the column of IN by several values of an index that fails
 5	reached: inlookup: update of the column of IN by several values of the primary key
-9	reached: inlookup: update of the column of IN by several values of the primary key that fails
+8	reached: inlookup: update of the column of IN by several values of the primary key that fails
 30	reached: inlookup: update of the column of IN whose IN looks nothing up
 16	reached: inlookup: update whose IN looks nothing up

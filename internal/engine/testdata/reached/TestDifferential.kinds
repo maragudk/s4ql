@@ -3306,10 +3306,10 @@
 1	reached: inlookup: left join without a row
 1	reached: inlookup: left join: several matches of one row by 1 of 2 columns of the key
 3	reached: inlookup: left row without a match
-54	reached: inlookup: list with NULL
-97	reached: inlookup: list with a value twice
-96	reached: inlookup: list with its values out of order
-121	reached: inlookup: list with literals and arguments
+52	reached: inlookup: list with NULL
+95	reached: inlookup: list with a value twice
+93	reached: inlookup: list with its values out of order
+117	reached: inlookup: list with literals and arguments
 35	reached: inlookup: order delivered
 22	reached: inlookup: order delivered, descending first
 6	reached: inlookup: order delivered, descending first, with LIMIT
@@ -3351,12 +3351,13 @@
 24	reached: inlookup: select without a row
 1	reached: inlookup: update by many values of the primary key
 2	reached: inlookup: update by one value of the primary key
-5	reached: inlookup: update by several values of the primary key
+6	reached: inlookup: update by several values of the primary key
+1	reached: inlookup: update by several values of the primary key that fails
 2	reached: inlookup: update of the column of IN by one value of an index
 2	reached: inlookup: update of the column of IN by one value of the primary key
 1	reached: inlookup: update of the column of IN by one value of the primary key that fails
 7	reached: inlookup: update of the column of IN by several values of an index
-4	reached: inlookup: update of the column of IN by several values of the primary key
+3	reached: inlookup: update of the column of IN by several values of the primary key
 3	reached: inlookup: update of the column of IN by several values of the primary key that fails
 6	reached: inlookup: update of the column of IN whose IN looks nothing up
 4	reached: inlookup: update whose IN looks nothing up

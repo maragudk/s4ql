@@ -802,11 +802,15 @@ func scanConditions(names []string, key []KeyColumn, scan IndexScan, bugs bugs) 
 		args = append(args, scan.In[0], scan.In[n-1])
 		conditions = append(conditions, fmt.Sprintf("%v between ?%v and ?%v", names[scan.InAt], len(args)-1, len(args)))
 	case n > 0:
-		// The last value fills the list up to a power of two, so that the lists of all lengths need few
-		// statements. SQLite looks each value up once.
+		// NULL, which no value equals, fills the list up to a power of two, so that the lists of all lengths
+		// need few statements.
 		var list []string
 		for i := range 1 << bits.Len(uint(n-1)) {
-			args = append(args, scan.In[min(i, n-1)])
+			v := s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+			if i < n {
+				v = scan.In[i]
+			}
+			args = append(args, v)
 			list = append(list, fmt.Sprint("?", len(args)))
 		}
 		conditions = append(conditions, fmt.Sprint(names[scan.InAt], " in (", strings.Join(list, ", "), ")"))
@@ -1313,7 +1317,7 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 		read := tx.rowsRead()
 		var given int64
 		stopped := false
-		// in is the position of the column of a scan for more values than SQLite looks up.
+		// in is the position of the column of a scan for more values than its statement binds.
 		in := -1
 		if len(scan.In) > maxScanValues {
 			in = int(t.scanKey(ix, c.bugs)[scan.InAt].Position)

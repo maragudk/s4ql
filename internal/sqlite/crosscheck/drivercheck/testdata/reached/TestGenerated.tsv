@@ -10744,7 +10744,6 @@ correlated	206	68	reached: several statements: update that ran
 correlated	13	4	reached: table read back after an evaluation error of an update or a delete, outside a transaction
 correlated	1507	502	reached: table read back after an update or a delete
 correlated	312	104	reached: update WHERE that reads a get of one key ok, rows changed
-correlated	19	6	reached: update WHERE that reads a scan of every row ok, rows changed
 correlated	53	17	reached: update with WHERE attempt to write a readonly database
 correlated	163	54	reached: update with WHERE ok, no row found
 correlated	331	110	reached: update with WHERE ok, rows changed
@@ -11491,10 +11490,10 @@ inlookup	3	1	reached: inlookup: left join with GROUP BY
 inlookup	4	1	reached: inlookup: left join with an aggregate
 inlookup	4	1	reached: inlookup: left join without a row
 inlookup	5	1	reached: inlookup: left row without a match
-inlookup	71	23	reached: inlookup: list with NULL
-inlookup	114	38	reached: inlookup: list with a value twice
-inlookup	117	39	reached: inlookup: list with its values out of order
-inlookup	135	45	reached: inlookup: list with literals and arguments
+inlookup	64	21	reached: inlookup: list with NULL
+inlookup	104	34	reached: inlookup: list with a value twice
+inlookup	108	36	reached: inlookup: list with its values out of order
+inlookup	125	41	reached: inlookup: list with literals and arguments
 inlookup	49	16	reached: inlookup: order delivered
 inlookup	14	4	reached: inlookup: order delivered, descending first
 inlookup	6	2	reached: inlookup: order delivered, with LIMIT

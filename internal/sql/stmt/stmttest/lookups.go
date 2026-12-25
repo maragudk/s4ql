@@ -275,11 +275,16 @@ func (d *lookupDraw) nested() Call {
 // a list that serves an access, or nothing for a statement without an IN of a list on a column in its WHERE.
 func LookupKinds(s stmt.Statement, args []any, event map[string]string, failed bool) []string {
 	where, _ := whereOf(s)
+	// in is the first IN, which is the one that serves where one does, unless another is on another column.
 	var in *stmt.Condition
+	several := false
 	for i, c := range where {
-		if c.Operator == stmt.OpIn && c.Column.Raw != "" && c.Value.Subquery == 0 {
+		switch {
+		case c.Operator != stmt.OpIn || c.Column.Raw == "" || c.Value.Subquery != 0:
+		case in == nil:
 			in = &where[i]
-			break
+		default:
+			several = several || c.Column.Fold() != in.Column.Fold()
 		}
 	}
 	if in == nil {
@@ -290,7 +295,7 @@ func LookupKinds(s stmt.Statement, args []any, event map[string]string, failed b
 	switch s := s.(type) {
 	case *stmt.Update:
 		what = "update"
-		if slices.ContainsFunc(s.Set, func(a stmt.Assignment) bool { return a.Column.Fold() == in.Column.Fold() }) {
+		if !several && slices.ContainsFunc(s.Set, func(a stmt.Assignment) bool { return a.Column.Fold() == in.Column.Fold() }) {
 			what = "update of the column of IN"
 		}
 	case *stmt.Delete:
@@ -318,7 +323,7 @@ func LookupKinds(s stmt.Statement, args []any, event map[string]string, failed b
 	null, twice, turned, parameter, literal := false, false, false, false, false
 	var before []any
 	for _, e := range in.List {
-		if e.Expression.Present() {
+		if several || e.Expression.Present() {
 			continue
 		}
 		parameter, literal = parameter || e.Parameter > 0, literal || e.Parameter == 0

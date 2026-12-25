@@ -4800,10 +4800,10 @@ inlookup	4	1	reached: inlookup: left join with an aggregate
 inlookup	3	1	reached: inlookup: left join with rows
 inlookup	15	5	reached: inlookup: left join without a row
 inlookup	11	3	reached: inlookup: left row without a match
-inlookup	374	124	reached: inlookup: list with NULL
-inlookup	603	201	reached: inlookup: list with a value twice
-inlookup	610	203	reached: inlookup: list with its values out of order
-inlookup	747	249	reached: inlookup: list with literals and arguments
+inlookup	358	119	reached: inlookup: list with NULL
+inlookup	586	195	reached: inlookup: list with a value twice
+inlookup	586	195	reached: inlookup: list with its values out of order
+inlookup	723	241	reached: inlookup: list with literals and arguments
 inlookup	220	73	reached: inlookup: order delivered
 inlookup	136	45	reached: inlookup: order delivered, descending first
 inlookup	56	18	reached: inlookup: order delivered, descending first, with LIMIT
@@ -4851,14 +4851,14 @@ inlookup	39	13	reached: inlookup: select with an aggregate
 inlookup	186	62	reached: inlookup: select with rows
 inlookup	14	4	reached: inlookup: select with rows before its error
 inlookup	239	79	reached: inlookup: select without a row
+inlookup	3	1	reached: inlookup: update by no value of the primary key
 inlookup	16	5	reached: inlookup: update by one value of the primary key
 inlookup	7	2	reached: inlookup: update by one value of the primary key that fails
 inlookup	4	1	reached: inlookup: update by several values of an index
 inlookup	4	1	reached: inlookup: update by several values of an index that fails
 inlookup	46	15	reached: inlookup: update by several values of the primary key
-inlookup	12	4	reached: inlookup: update by several values of the primary key that fails
+inlookup	15	5	reached: inlookup: update by several values of the primary key that fails
 inlookup	4	1	reached: inlookup: update of the column of IN by many values of the primary key that fails
-inlookup	3	1	reached: inlookup: update of the column of IN by no value of the primary key
 inlookup	14	4	reached: inlookup: update of the column of IN by one value of an index
 inlookup	3	1	reached: inlookup: update of the column of IN by one value of an index that fails
 inlookup	11	3	reached: inlookup: update of the column of IN by one value of the primary key
@@ -4866,7 +4866,7 @@ inlookup	8	2	reached: inlookup: update of the column of IN by one value of the p
 inlookup	20	6	reached: inlookup: update of the column of IN by several values of an index
 inlookup	3	1	reached: inlookup: update of the column of IN by several values of an index that fails
 inlookup	16	5	reached: inlookup: update of the column of IN by several values of the primary key
-inlookup	29	9	reached: inlookup: update of the column of IN by several values of the primary key that fails
+inlookup	26	8	reached: inlookup: update of the column of IN by several values of the primary key that fails
 inlookup	92	30	reached: inlookup: update of the column of IN whose IN looks nothing up
 inlookup	49	16	reached: inlookup: update whose IN looks nothing up
 inlookup	13	4	reached: roll back of a transaction whose statement with RETURNING gave rows
