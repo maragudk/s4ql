@@ -376,7 +376,7 @@ func TestEngine_dropColumnRewrites(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		rnd := rand.New(rand.NewPCG(1, 2))
 		// advice is what the refusal says to do before the statement.
-		advice := regexp.MustCompile("(?:; first break the cycle with (.*)|; drop ([^ ]*)(?: and .*)? first, .*) \\(at offset [0-9]+\\)$")
+		advice := regexp.MustCompile(`(?:; first break the cycle with (.*)|; drop ([^ ]*)(?: and .*)? first, .*) \(at offset [0-9]+\)$`)
 		cycles, longest := 0, 0
 		for range 60 {
 			// Each table has an int key k, and unique int columns, on which later keys are.
