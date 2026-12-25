@@ -2375,8 +2375,8 @@ cte	16	5	reached: roll back of a transaction whose update or delete changed rows
 cte	30	10	reached: roll back of a transaction with a create index or a drop index
 cte	17	5	reached: roll back of a transaction with an evaluation error
 cte	30	10	reached: select read by the access that the model chooses
-cte	10	3	reached: select without ORDER BY whose rows came in the order of the key of its access
-cte	14	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+cte	11	3	reached: select without ORDER BY whose rows came in the order of the key of its access
+cte	13	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 cte	38	12	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 cte	2968	989	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 cte	984	328	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed

@@ -7626,11 +7626,11 @@ cte	493	164	call prepare, exec several times
 cte	31	10	call prepare, exec several times with arguments
 cte	44	14	call prepare, exec with arguments
 cte	473	157	call prepare, query
-cte	188	62	call prepare, query with arguments
+cte	189	63	call prepare, query with arguments
 cte	882	294	call query
 cte	480	160	call query row
-cte	184	61	call query row with arguments
-cte	336	112	call query with arguments
+cte	185	61	call query row with arguments
+cte	335	111	call query with arguments
 cte	42	14	createindex attempt to write a readonly database
 cte	70	23	createindex no such table
 cte	499	166	createindex ok
@@ -7834,7 +7834,7 @@ cte	11	3	write transaction: call prepare, exec with arguments
 cte	25	8	write transaction: call prepare, query with arguments
 cte	30	10	write transaction: call query beside the transaction
 cte	18	6	write transaction: call query row with arguments
-cte	24	8	write transaction: call query with arguments
+cte	23	7	write transaction: call query with arguments
 cte	279	93	write transaction: call query, rows left open
 cte	24	8	write transaction: createtable ok
 cte	94	31	write transaction: insert no such table
