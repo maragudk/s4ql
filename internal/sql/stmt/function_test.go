@@ -12,7 +12,7 @@ import (
 )
 
 // arguments of f, n of them, as SQL writes them, with NULL at null, or -1 for none.
-func arguments(f stmt.Function, n, null int) string {
+func arguments(f stmt.Function, n, null int) []string {
 	samples := map[stmt.Argument]string{stmt.ArgText: "'a'", stmt.ArgTextOrBlob: "'a'", stmt.ArgInteger: "1", stmt.ArgNumber: "2", stmt.ArgAny: "1"}
 	var texts []string
 	for i := range n {
@@ -23,10 +23,15 @@ func arguments(f stmt.Function, n, null int) string {
 		case f == stmt.FuncReplace && i == 1:
 			// With an empty pattern, replace gives its text also for a NULL after it.
 			text = "''"
+		case f.ReadsJSON():
+			text = `'"a"'`
+			if i == 1 {
+				text = "'$'"
+			}
 		}
 		texts = append(texts, text)
 	}
-	return strings.Join(texts, ", ")
+	return texts
 }
 
 func TestFunction_Computes(t *testing.T) {
@@ -45,6 +50,14 @@ func TestFunction_Computes(t *testing.T) {
 		return s.ColumnText(0)
 	}
 
+	// textOf a call of f, an operator of JSON as the function of its name, with any number of arguments.
+	textOf := func(f stmt.Function, arguments []string) string {
+		if f.ReadsJSON() {
+			return `"` + f.String() + `"(` + strings.Join(arguments, ", ") + ")"
+		}
+		return f.Call(arguments...)
+	}
+
 	for f := stmt.FuncLower; f <= stmt.FuncMax; f++ {
 		if !f.Computes() {
 			continue
@@ -57,7 +70,7 @@ func TestFunction_Computes(t *testing.T) {
 				want = map[stmt.Argument]string{stmt.ArgTextOrBlob: "text", stmt.ArgNumber: "integer"}[f.Argument(0)]
 			}
 			for n := least; n <= max(most, least+2); n++ {
-				call := f.Call(arguments(f, n, -1))
+				call := textOf(f, arguments(f, n, -1))
 				if most > 0 && n > most {
 					if f.Cast() == 0 {
 						is.True(t, strings.Contains(typeOf(call), "wrong number of arguments"), call)
@@ -66,12 +79,12 @@ func TestFunction_Computes(t *testing.T) {
 				}
 				is.Equal(t, want, typeOf(call), call)
 				for i := range n {
-					call := f.Call(arguments(f, n, i))
+					call := textOf(f, arguments(f, n, i))
 					is.Equal(t, f.GivesNull(i), typeOf(call) == "null", call)
 				}
 			}
 			if least > 1 {
-				call := f.Call(arguments(f, least-1, -1))
+				call := textOf(f, arguments(f, least-1, -1))
 				is.True(t, strings.Contains(typeOf(call), "wrong number of arguments"), call)
 			}
 		})
@@ -93,5 +106,7 @@ func TestFunction_Call(t *testing.T) {
 	t.Run("should write a call, and a cast with its type", func(t *testing.T) {
 		is.Equal(t, "substr(v, 1)", stmt.FuncSubstr.Call("v, 1"))
 		is.Equal(t, "cast(v as REAL)", stmt.FuncCastReal.Call("v"))
+		is.Equal(t, "substr(v, 1)", stmt.FuncSubstr.Call("v", "1"))
+		is.Equal(t, "(v ->> '$.a')", stmt.FuncJSONValue.Call("v", "'$.a'"))
 	})
 }

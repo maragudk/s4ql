@@ -3258,6 +3258,89 @@
 6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
 2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 10	reached: foreign keys: upsert of no column of a key that changes rows
+# -> and ->> of JSON, of the profile json: a third of what it reaches.
+674	reached: json: ->
+381	reached: json: ->> in a cast as INTEGER
+199	reached: json: ->> in a cast as REAL
+465	reached: json: ->> in a cast as TEXT
+133	reached: json: ->> tested for NULL
+121	reached: json: a document within a string of another
+5	reached: json: advice followed: -> after ->
+3	reached: json: advice followed: -> after ->>
+5	reached: json: advice followed: -> as a condition
+5	reached: json: advice followed: -> compared by its order
+5	reached: json: advice followed: -> compared with a number
+3	reached: json: advice followed: -> compared with a value that is no JSON
+6	reached: json: advice followed: -> in arithmetic
+6	reached: json: advice followed: ->> after ->
+5	reached: json: advice followed: ->> as a condition
+6	reached: json: advice followed: ->> without a CAST
+5	reached: json: advice followed: ->> without a CAST in SET
+5	reached: json: advice followed: ->> without a CAST in WHERE
+8	reached: json: advice followed: a CAST of -> to INTEGER
+5	reached: json: advice followed: a CAST of -> to TEXT
+5	reached: json: advice followed: a CAST of ->> tested for NULL
+8	reached: json: advice followed: a CAST of ->> to BLOB
+3	reached: json: advice followed: a path that is a parameter
+6	reached: json: advice followed: a path that is an index
+5	reached: json: advice followed: a path with a name that needs quotes
+5	reached: json: advice followed: a path without $
+5	reached: json: advice followed: json
+5	reached: json: advice followed: json_array_length
+6	reached: json: advice followed: json_each
+5	reached: json: advice followed: json_extract
+5	reached: json: advice followed: json_extract tested for NULL
+6	reached: json: advice followed: json_set
+5	reached: json: advice followed: json_type
+38	reached: json: an operator in DO UPDATE
+21	reached: json: an operator in GROUP BY
+4	reached: json: an operator in HAVING
+73	reached: json: an operator in ON
+108	reached: json: an operator in ORDER BY
+125	reached: json: an operator in SET
+52	reached: json: an operator in VALUES
+490	reached: json: an operator in WHERE
+90	reached: json: an operator in an aggregate
+852	reached: json: an operator in the select list
+84	reached: json: error of ->
+28	reached: json: error of ->> in a cast as INTEGER
+22	reached: json: error of ->> in a cast as REAL
+73	reached: json: error of ->> in a cast as TEXT
+153	reached: json: error of the document of ->>
+87	reached: json: error: JSON value of another type than its CAST
+103	reached: json: error: document that is JSON5 and no JSON
+47	reached: json: error: document with a name twice in one object
+45	reached: json: error: document with an unpaired surrogate
+26	reached: json: error: document with the character NUL in a name
+1	reached: json: error: real result that is not finite
+2	reached: json: error: text that is not valid UTF-8 or has the character NUL
+7	reached: json: refused: -> after ->
+4	reached: json: refused: -> after ->>
+5	reached: json: refused: -> as a condition
+7	reached: json: refused: -> compared by its order
+5	reached: json: refused: -> compared with a number
+4	reached: json: refused: -> compared with a value that is no JSON
+7	reached: json: refused: -> in arithmetic
+7	reached: json: refused: ->> after ->
+6	reached: json: refused: ->> as a condition
+7	reached: json: refused: ->> without a CAST
+8	reached: json: refused: ->> without a CAST in SET
+6	reached: json: refused: ->> without a CAST in WHERE
+8	reached: json: refused: a CAST of -> to INTEGER
+5	reached: json: refused: a CAST of -> to TEXT
+5	reached: json: refused: a CAST of ->> tested for NULL
+8	reached: json: refused: a CAST of ->> to BLOB
+5	reached: json: refused: a path that is a parameter
+7	reached: json: refused: a path that is an index
+7	reached: json: refused: a path with a name that needs quotes
+7	reached: json: refused: a path without $
+8	reached: json: refused: json
+7	reached: json: refused: json_array_length
+6	reached: json: refused: json_each
+5	reached: json: refused: json_extract
+6	reached: json: refused: json_extract tested for NULL
+7	reached: json: refused: json_set
+7	reached: json: refused: json_type
 # Renames, of the profile alterrename: a third of what it reaches.
 3	reached: renames: column of a unique set, of an index: renamed
 2	reached: renames: column of a unique set, that is referenced: renamed

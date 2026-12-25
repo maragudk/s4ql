@@ -34,6 +34,7 @@ import (
 	"time"
 	"unsafe"
 
+	"maragu.dev/s4ql/internal/jsondoc"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -297,6 +298,8 @@ type node struct {
 	list []int32
 	// set is the number of the subquery of IN, whose list is nil then, or 0.
 	set int
+	// path of a function that [stmt.Function.ReadsJSON], or nil.
+	path *jsondoc.Path
 	// choices are the operands in list whose value the node may give, as [stmt.Expression.Choices] says.
 	choices []int
 	// span of the node in the text of the statement.
@@ -621,6 +624,12 @@ func (x *Program) addComputed(e stmt.Expression, p place, columns map[string]Col
 		return 0, internalError("%v %v", e.Function, p)
 	}
 	n := node{kind: e.Kind, function: e.Function, place: p, span: e.Span}
+	if e.Function.ReadsJSON() {
+		var err error
+		if n.path, err = pathOf(e); err != nil {
+			return 0, err
+		}
+	}
 	for i, o := range e.Operands {
 		j, err := x.add(o, argumentPlace(e.Function, i), columns, slot)
 		if err != nil {

@@ -3,8 +3,8 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-default	11163	3721	NULL values in the log
-default	45809	15269	SQLite's error
+default	11742	3914	NULL values in the log
+default	47023	15674	SQLite's error
 default	13	4	addcolumn: advice followed: add the column without UNIQUE
 default	11	3	addcolumn: advice followed: give the column a constant default
 default	10	3	addcolumn: advice followed: put the comment after a semicolon
@@ -160,58 +160,58 @@ default	20	6	aggregates: avg subquery in DELETE
 default	20	6	aggregates: avg subquery in SELECT
 default	16	5	aggregates: avg subquery in UPDATE
 default	43	14	aggregates: avg with NULL left out
-default	10	3	aggregates: count(x) all NULL
+default	11	3	aggregates: count(x) all NULL
 default	9	3	aggregates: count(x) blob
 default	30	10	aggregates: count(x) integer
 default	101	33	aggregates: count(x) no rows
 default	4	1	aggregates: count(x) real
-default	12	4	aggregates: count(x) text
-default	14	4	aggregates: count(x) with NULL left out
+default	16	5	aggregates: count(x) text
+default	15	5	aggregates: count(x) with NULL left out
 default	28	9	aggregates: evaluation error in argument
 default	34	11	aggregates: evaluation error over results
-default	294	98	aggregates: expression over results
+default	297	99	aggregates: expression over results
 default	94	31	aggregates: expression over sum
 default	34	11	aggregates: max tied signed zeros
-default	6	2	aggregates: max(x) all NULL
+default	7	2	aggregates: max(x) all NULL
 default	6	2	aggregates: max(x) blob
 default	84	28	aggregates: max(x) integer
-default	120	40	aggregates: max(x) no rows
+default	121	40	aggregates: max(x) no rows
 default	51	17	aggregates: max(x) real
-default	43	14	aggregates: max(x) text
-default	28	9	aggregates: max(x) with NULL left out
+default	45	15	aggregates: max(x) text
+default	29	9	aggregates: max(x) with NULL left out
 default	34	11	aggregates: min tied signed zeros
 default	9	3	aggregates: min(x) all NULL
 default	10	3	aggregates: min(x) blob
 default	34	11	aggregates: min(x) integer
-default	108	36	aggregates: min(x) no rows
-default	44	14	aggregates: min(x) real
+default	109	36	aggregates: min(x) no rows
+default	45	15	aggregates: min(x) real
 default	82	27	aggregates: min(x) text
-default	27	9	aggregates: min(x) with NULL left out
+default	28	9	aggregates: min(x) with NULL left out
 default	116	38	aggregates: min/max tie at winner
-default	16	5	aggregates: min/max winner first
+default	17	5	aggregates: min/max winner first
 default	75	25	aggregates: min/max winner in the middle
-default	40	13	aggregates: min/max winner last
+default	41	13	aggregates: min/max winner last
 default	96	32	aggregates: ok in a write transaction after its own writes
 default	7	2	aggregates: refused for competing subquery errors in WHERE
-default	85	28	aggregates: repeated aggregate
+default	86	28	aggregates: repeated aggregate
 default	159	53	aggregates: subquery in DELETE
-default	236	78	aggregates: subquery in SELECT
+default	244	81	aggregates: subquery in SELECT
 default	153	51	aggregates: subquery in UPDATE
-default	131	43	aggregates: subquery in a write transaction after its own writes
-default	142	47	aggregates: subquery with empty inner result
+default	132	44	aggregates: subquery in a write transaction after its own writes
+default	144	48	aggregates: subquery with empty inner result
 default	24	8	aggregates: subquery with index used by outer access
 default	39	13	aggregates: sum after own writes
-default	19	6	aggregates: sum all NULL
-default	176	58	aggregates: sum by full table scan
+default	22	7	aggregates: sum all NULL
+default	183	61	aggregates: sum by full table scan
 default	12	4	aggregates: sum by index equality
 default	23	7	aggregates: sum by index range
 default	26	8	aggregates: sum by no-row access
 default	19	6	aggregates: sum by primary key get
 default	60	20	aggregates: sum by primary key range
 default	15	5	aggregates: sum fits but reverse overflows
-default	107	35	aggregates: sum integer
+default	108	36	aggregates: sum integer
 default	51	17	aggregates: sum integer overflow
-default	139	46	aggregates: sum no rows
+default	143	47	aggregates: sum no rows
 default	14	4	aggregates: sum non-finite result
 default	77	25	aggregates: sum real
 default	50	16	aggregates: sum real bits differ in reverse
@@ -385,17 +385,17 @@ default	3	1	case: refused: a condition beside the operand of CASE
 default	17	5	case: refused: a condition without a comparison
 default	11	3	case: refused: a literal before IS in CASE
 default	9	3	case: refused: a subquery in a function
-default	1469	489	close and open
-default	14827	4942	commits
+default	1531	510	close and open
+default	15110	5036	commits
 default	1249	416	commits of an insert that computed a default expression
-default	3049	1016	commits of more than one statement
-default	4764	1588	commits with a parameter
-default	35070	11690	committed writes
+default	3083	1027	commits of more than one statement
+default	4841	1613	commits with a parameter
+default	35532	11844	committed writes
 default	345	115	compound selects in a read-only transaction compared with SQLite
 default	986	328	compound selects in a write transaction compared with SQLite
 default	926	308	compound selects of their own compared with SQLite
 default	59	19	compound selects of their own refused or failed, checked by the rules
-default	3	1	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+default	14	4	correlated subqueries of the generators of other profiles, in a select compared with SQLite
 default	6	2	correlated subqueries of the generators of other profiles, in a write compared with SQLite
 default	13	4	correlated subqueries of the generators of other profiles, refused
 default	12	4	correlated subqueries of the generators of other profiles, with SQLite's error
@@ -473,13 +473,13 @@ default	86	28	correlated: write of its own that changes nothing
 default	8	2	correlated: write of its own that fails
 default	139	46	correlated: write of the log
 default	554	184	correlated: write of the log before a transaction
-default	535	178	count(*) selects by full table scan
+default	547	182	count(*) selects by full table scan
 default	19	6	count(*) selects by index equality
 default	30	10	count(*) selects by index range
 default	66	22	count(*) selects by no-row access
 default	34	11	count(*) selects by primary key get
 default	87	29	count(*) selects by primary key range
-default	155	51	count(*) selects in a read-only transaction
+default	159	53	count(*) selects in a read-only transaction
 default	96	32	count(*) selects in a write transaction after its own writes
 default	44	14	count(*) selects refused for alias in WHERE
 default	56	18	count(*) selects refused for second aggregate in WHERE
@@ -534,17 +534,17 @@ default	13	4	countdistinct: rows before the error of a count(distinct x)
 default	188	62	countdistinct: several count(distinct x)
 default	44	14	countdistinct: value of another count(distinct x)
 default	241	80	countdistinct: value of the group before
-default	548	182	crash, then a copy of the cache
-default	558	186	crash, then an empty cache
-default	260	86	crash, then an empty cache, of a log with an index
+default	569	189	crash, then a copy of the cache
+default	577	192	crash, then an empty cache
+default	270	90	crash, then an empty cache, of a log with an index
 default	272	90	create index: 1/1: index … already exists
 default	93	31	create index: 1/1: no such column: …
-default	1560	520	create index: 1/1: no such table: …
+default	1587	529	create index: 1/1: no such table: …
 default	236	78	create index: 1/1: there is already a table named …
-default	301	100	create index: 8/8: attempt to write a readonly database
-default	6167	2055	create index: ok
-default	440	146	create tables with a default expression in the log
-default	737	245	create tables with a default in the log
+default	304	101	create index: 8/8: attempt to write a readonly database
+default	6273	2091	create index: ok
+default	438	146	create tables with a default expression in the log
+default	736	245	create tables with a default in the log
 default	102	34	cte: CTE that shadows a table for a later one
 default	4	1	cte: a merged body under DISTINCT
 default	8	2	cte: a merged body under DISTINCT and LIMIT
@@ -628,10 +628,10 @@ default	93	31	cte: streamed body with an aggregate
 default	64	21	cte: streamed body with no clause
 default	114	38	cte: streamed body with no table
 default	358	119	deletes read by an index
-default	55	18	deletes with arithmetic that changed rows in a transaction
-default	51	17	deletes with arithmetic that changed rows of their own
-default	217	72	deletes with arithmetic that succeeded in a transaction
-default	192	64	deletes with arithmetic that succeeded of their own
+default	59	19	deletes with arithmetic that changed rows in a transaction
+default	54	18	deletes with arithmetic that changed rows of their own
+default	227	75	deletes with arithmetic that succeeded in a transaction
+default	207	69	deletes with arithmetic that succeeded of their own
 default	10	3	deletes with subqueries and RETURNING that gave rows
 default	33	11	deletes with subqueries that changed rows in a transaction
 default	16	5	deletes with subqueries that changed rows of their own
@@ -698,22 +698,22 @@ default	7	2	distinct: ties backward
 default	3	1	distinct: ties forward
 default	501	167	drop index: 1/1: no such index: …
 default	30	10	drop index: 8/8: attempt to write a readonly database
-default	920	306	drop index: ok
-default	99	33	evaluation errors that SQLite's result of their operator justifies
-default	3770	1256	failed: no lease
-default	203	67	failed: stopped
-default	1533	511	failed: timeout
-default	1116	372	fault: broken read
-default	403	134	fault: conflict
-default	548	182	fault: cut-off
-default	2123	707	fault: lost request
-default	2018	672	fault: lost response
-default	1871	623	fault: no answer
-default	246	82	fault: outage
-default	4214	1404	fault: slow way
-default	147	49	fault: write applied after a crash
-default	475	158	fault: write applied after its caller gave up
-default	1385	461	fault: write stuck in the network
+default	921	307	drop index: ok
+default	178	59	evaluation errors that SQLite's result of their operator justifies
+default	3913	1304	failed: no lease
+default	219	73	failed: stopped
+default	1561	520	failed: timeout
+default	1154	384	fault: broken read
+default	404	134	fault: conflict
+default	560	186	fault: cut-off
+default	2176	725	fault: lost request
+default	2084	694	fault: lost response
+default	1932	644	fault: no answer
+default	251	83	fault: outage
+default	4357	1452	fault: slow way
+default	151	50	fault: write applied after a crash
+default	485	161	fault: write applied after its caller gave up
+default	1407	469	fault: write stuck in the network
 default	73	24	foreign keys: delete from a child that changes no row
 default	90	30	foreign keys: delete from a child that changes rows
 default	29	9	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -1097,18 +1097,18 @@ default	75	25	in: write of its own that changes nothing
 default	20	6	in: write of its own that fails
 default	146	48	in: write of the log
 default	681	227	in: write of the log before a transaction
-default	520	173	indexes dropped while the rows of a query that read by them were open
+default	521	173	indexes dropped while the rows of a query that read by them were open
 default	55	18	inserts that compute a default judged by the rules
 default	12	4	inserts with an evaluation error of a default: s4ql: division by zero
 default	52	17	inserts with an evaluation error of a default: s4ql: integer overflow
 default	8	2	inserts with an evaluation error of a default: s4ql: length of randomblob that is NULL or below 1
-default	1106	=	integrity checks after a crash
-default	1106	=	integrity checks after the replay
-default	2212	=	integrity checks at the end
-default	1264	421	joins in a read-only transaction compared with SQLite
-default	3684	1228	joins in a write transaction compared with SQLite
-default	3154	1051	joins of their own compared with SQLite
-default	357	119	joins of their own refused or failed, checked by the rules
+default	1146	=	integrity checks after a crash
+default	1146	=	integrity checks after the replay
+default	2292	=	integrity checks at the end
+default	1367	455	joins in a read-only transaction compared with SQLite
+default	3940	1313	joins in a write transaction compared with SQLite
+default	3377	1125	joins of their own compared with SQLite
+default	376	125	joins of their own refused or failed, checked by the rules
 default	18	6	joins: LIMIT 0
 default	6	2	joins: advice followed: chain: compare the key with a column alone
 default	9	3	joins: advice followed: chain: join the first tables alone
@@ -1286,6 +1286,60 @@ default	83	27	joins: row of NULLs that WHERE rejects
 default	5	1	joins: rows before the error of a join
 default	107	35	joins: sorted order
 default	26	8	joins: sorted order with LIMIT
+default	940	313	json: ->
+default	584	194	json: ->> in a cast as INTEGER
+default	323	107	json: ->> in a cast as REAL
+default	671	223	json: ->> in a cast as TEXT
+default	193	64	json: ->> tested for NULL
+default	191	63	json: a document within a string of another
+default	42	14	json: an operator in DO UPDATE
+default	30	10	json: an operator in GROUP BY
+default	5	1	json: an operator in HAVING
+default	75	25	json: an operator in ON
+default	159	53	json: an operator in ORDER BY
+default	167	55	json: an operator in SET
+default	59	19	json: an operator in VALUES
+default	677	225	json: an operator in WHERE
+default	113	37	json: an operator in an aggregate
+default	1384	461	json: an operator in the select list
+default	103	34	json: error of ->
+default	10	3	json: error of ->> in a cast as INTEGER
+default	11	3	json: error of ->> in a cast as REAL
+default	47	15	json: error of ->> in a cast as TEXT
+default	130	43	json: error of the document of ->>
+default	50	16	json: error: JSON value of another type than its CAST
+default	105	35	json: error: document that is JSON5 and no JSON
+default	35	11	json: error: document with a name twice in one object
+default	44	14	json: error: document with an unpaired surrogate
+default	37	12	json: error: document with the character NUL in a name
+default	4	1	json: error: text that is not valid UTF-8 or has the character NUL
+default	20	6	json: refused: -> after ->
+default	22	7	json: refused: -> after ->>
+default	14	4	json: refused: -> as a condition
+default	19	6	json: refused: -> compared by its order
+default	15	5	json: refused: -> compared with a number
+default	18	6	json: refused: -> compared with a value that is no JSON
+default	13	4	json: refused: -> in arithmetic
+default	12	4	json: refused: ->> after ->
+default	16	5	json: refused: ->> as a condition
+default	8	2	json: refused: ->> without a CAST
+default	20	6	json: refused: ->> without a CAST in SET
+default	16	5	json: refused: ->> without a CAST in WHERE
+default	11	3	json: refused: a CAST of -> to INTEGER
+default	17	5	json: refused: a CAST of -> to TEXT
+default	23	7	json: refused: a CAST of ->> tested for NULL
+default	8	2	json: refused: a CAST of ->> to BLOB
+default	28	9	json: refused: a path that is a parameter
+default	14	4	json: refused: a path that is an index
+default	14	4	json: refused: a path with a name that needs quotes
+default	15	5	json: refused: a path without $
+default	10	3	json: refused: json
+default	17	5	json: refused: json_array_length
+default	13	4	json: refused: json_each
+default	18	6	json: refused: json_extract
+default	17	5	json: refused: json_extract tested for NULL
+default	10	3	json: refused: json_set
+default	12	4	json: refused: json_type
 default	5	1	keys: advice followed: create an index
 default	5	1	keys: advice followed: write the tables in the other order
 default	4	1	keys: groups that are sorted
@@ -1483,7 +1537,7 @@ default	4	1	names: error: a position out of range in GROUP BY
 default	28	9	names: error: a position out of range in ORDER BY
 default	4	1	names: error: an aggregate in GROUP BY
 default	58	19	names: the select list a grouping term in another writing for one table
-default	13616	4538	not run
+default	13715	4571	not run
 default	9	3	or: advice followed: write OR as a condition of its own
 default	12	4	or: advice followed: write the opposite operator
 default	626	208	or: and in an or
@@ -1547,10 +1601,10 @@ default	78	26	or: write of its own that changes nothing
 default	12	4	or: write of its own that fails
 default	106	35	or: write of the log
 default	549	183	or: write of the log before a transaction
-default	1444	481	pending
-default	7084	2361	query not read to its end
-default	4848	1616	read-only transactions
-default	3457	1152	refused for the type
+default	1487	495	pending
+default	7475	2491	query not read to its end
+default	4995	1665	read-only transactions
+default	3471	1157	refused for the type
 default	236	78	renames in a read-only transaction, judged by the rules
 default	750	250	renames in a write transaction, judged by the rules
 default	142	47	renames of its own that changes nothing, judged by the rules
@@ -1639,7 +1693,7 @@ default	4	1	renames: update that names what a rename named: no such column
 default	26	8	renames: update that names what a rename named: no such table
 default	10	3	renames: update that names what a rename named: ok
 default	5	1	renames: upsert of no column of a key of several rows that changes rows
-default	741	247	replays of a log with an index
+default	772	257	replays of a log with an index
 default	577	192	returning: * beside other result columns
 default	32	10	returning: SQLite's error: ESCAPE expression must be a single character
 default	69	23	returning: SQLite's error: NOT NULL constraint failed
@@ -1726,11 +1780,11 @@ default	811	270	returning: write of its own that changes nothing
 default	53	17	returning: write of its own that fails
 default	752	250	returning: write of the log
 default	4352	1450	returning: write of the log before a transaction
-default	19171	6390	rows of several columns
+default	19725	6575	rows of several columns
 default	42	14	rows: RETURNING in the order of the text
 default	34	11	rows: RETURNING in the reverse of the order of the text
 default	45	15	rows: a default with randomblob for each row
-default	73	24	rows: do nothing that writes some of its rows
+default	83	27	rows: do nothing that writes some of its rows
 default	45	15	rows: do nothing whose row meets an earlier one
 default	19	6	rows: do nothing with RETURNING that writes some of its rows
 default	11	3	rows: do nothing with RETURNING whose row meets an earlier one
@@ -1740,7 +1794,7 @@ default	107	35	rows: do nothing with parameters
 default	12	4	rows: do nothing: fails on a later row
 default	16	5	rows: do nothing: fails on a later row: NOT NULL constraint failed
 default	10	3	rows: do nothing: fails on the first row: NOT NULL constraint failed
-default	394	131	rows: do nothing: ok
+default	506	168	rows: do nothing: ok
 default	78	26	rows: do update that changes a row
 default	19	6	rows: do update that writes some of its rows
 default	47	15	rows: do update whose row meets an earlier one
@@ -1758,16 +1812,16 @@ default	22	7	rows: do update: fails on the first row: NOT NULL constraint failed
 default	158	52	rows: do update: ok
 default	10	3	rows: fails before its rows:  values for 
 default	83	27	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
-default	223	74	rows: fails before its rows: attempt to write a readonly database
+default	236	78	rows: fails before its rows: attempt to write a readonly database
 default	16	5	rows: fails before its rows: evaluation error
 default	159	53	rows: fails before its rows: has no column named
 default	32	10	rows: fails before its rows: no such column
-default	703	234	rows: fails before its rows: no such table
+default	741	247	rows: fails before its rows: no such table
 default	143	47	rows: fails before its rows: not supported
 default	117	39	rows: fails before its rows: values were supplied
 default	17	5	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
-default	223	74	rows: insert in a read-only transaction: attempt to write a readonly database
-default	124	41	rows: insert in a read-only transaction: no such table
+default	236	78	rows: insert in a read-only transaction: attempt to write a readonly database
+default	136	45	rows: insert in a read-only transaction: no such table
 default	5	1	rows: insert in a write transaction:  values for 
 default	45	15	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
 default	71	23	rows: insert in a write transaction: NOT NULL constraint failed
@@ -1775,9 +1829,9 @@ default	169	56	rows: insert in a write transaction: UNIQUE constraint failed
 default	10	3	rows: insert in a write transaction: evaluation error
 default	93	31	rows: insert in a write transaction: has no column named
 default	18	6	rows: insert in a write transaction: no such column
-default	335	111	rows: insert in a write transaction: no such table
+default	349	116	rows: insert in a write transaction: no such table
 default	71	23	rows: insert in a write transaction: not supported
-default	521	173	rows: insert in a write transaction: ok
+default	582	194	rows: insert in a write transaction: ok
 default	74	24	rows: insert in a write transaction: values were supplied
 default	32	10	rows: insert with RETURNING with parameters
 default	50	16	rows: insert with RETURNING: fails on a later row
@@ -1804,86 +1858,86 @@ default	354	118	selects over a body in a read-only transaction compared with SQL
 default	952	317	selects over a body in a write transaction compared with SQLite
 default	918	306	selects over a body of their own compared with SQLite
 default	56	18	selects over a body of their own refused or failed, checked by the rules
-default	2351	783	selects read by an index
+default	2362	787	selects read by an index
 default	94	31	selects refused for a LIMIT whose ORDER BY can tie
 default	48	16	selects with LIMIT and without ORDER BY with SQLite's error
-default	3977	1325	selects with LIMIT that succeeded
-default	3438	1146	selects with ORDER BY that gave rows
-default	6017	2005	selects with ORDER BY with SQLite's error
-default	3737	1245	selects with WHERE in a transaction compared with SQLite
+default	4140	1380	selects with LIMIT that succeeded
+default	3535	1178	selects with ORDER BY that gave rows
+default	6289	2096	selects with ORDER BY with SQLite's error
+default	4093	1364	selects with WHERE in a transaction compared with SQLite
 default	517	172	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-default	958	319	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-default	183	61	selects with WHERE in a transaction compared with SQLite, read by an index
-default	918	306	selects with WHERE in a transaction that give rows, compared with SQLite
-default	1589	529	selects with WHERE of their own compared with SQLite
+default	1119	373	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+default	189	63	selects with WHERE in a transaction compared with SQLite, read by an index
+default	985	328	selects with WHERE in a transaction that give rows, compared with SQLite
+default	1873	624	selects with WHERE of their own compared with SQLite
 default	210	70	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
-default	420	140	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+default	543	181	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 default	59	19	selects with WHERE of their own compared with SQLite, read by an index
-default	396	132	selects with WHERE of their own that give rows, compared with SQLite
-default	2269	756	selects with arithmetic that succeeded in a transaction
-default	1475	491	selects with arithmetic that succeeded of their own
+default	449	149	selects with WHERE of their own that give rows, compared with SQLite
+default	2581	860	selects with arithmetic that succeeded in a transaction
+default	1693	564	selects with arithmetic that succeeded of their own
 default	76	25	selects with subqueries that failed with ErrSubqueryRows
-default	653	217	selects with subqueries that gave rows
-default	1748	582	selects with subqueries that succeeded
-default	1057	352	selects with subqueries that succeeded in a transaction
-default	691	230	selects with subqueries that succeeded of their own
+default	661	220	selects with subqueries that gave rows
+default	1769	589	selects with subqueries that succeeded
+default	1073	357	selects with subqueries that succeeded in a transaction
+default	696	232	selects with subqueries that succeeded of their own
 default	247	82	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	116	38	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 default	4	1	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-default	1178	392	selects with subqueries with SQLite's error
-default	10814	3604	skipped
-default	94181	31393	statements in a transaction
-default	7906	2635	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	5637	1879	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	1832	610	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	1196	398	selects with subqueries with SQLite's error
+default	11523	3841	skipped
+default	96481	32160	statements in a transaction
+default	8043	2681	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	5770	1923	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	1873	624	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	219	73	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	13	4	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	118	39	statements of the select list judged by the rules, listed: EXISTS gave 0
 default	100	33	statements of the select list judged by the rules, listed: EXISTS gave 1
-default	15	5	statements of the select list judged by the rules, listed: a failure at a later row
-default	118	39	statements of the select list judged by the rules, listed: a failure at the first row
-default	4	1	statements of the select list judged by the rules, listed: a key of the sort failed
+default	83	27	statements of the select list judged by the rules, listed: a failure at a later row
+default	217	72	statements of the select list judged by the rules, listed: a failure at the first row
+default	13	4	statements of the select list judged by the rules, listed: a key of the sort failed
 default	132	44	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
 default	45	15	statements of the select list judged by the rules, listed: a select of LIMIT 0
-default	79	26	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
-default	183	61	statements of the select list judged by the rules, listed: a select without FROM
-default	249	83	statements of the select list judged by the rules, listed: no row
-default	1499	499	statements of the select list judged by the rules, listed: rows
+default	125	41	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
+default	308	102	statements of the select list judged by the rules, listed: a select without FROM
+default	385	128	statements of the select list judged by the rules, listed: no row
+default	1739	579	statements of the select list judged by the rules, listed: rows
 default	381	127	statements of the select list judged by the rules, refused by the rules
-default	913	304	statements of the select list judged by the rules, select read by the access that the model chooses
+default	1081	360	statements of the select list judged by the rules, select read by the access that the model chooses
 default	57	19	statements of the select list of their own in the log, checked by the rules
-default	199	66	statements of the select list of their own refused or failed, checked by the rules
-default	533	177	statements of the select list refused or failed in a transaction, checked by the rules
-default	18576	6192	statements on an engine that forces an index path
+default	261	87	statements of the select list of their own refused or failed, checked by the rules
+default	623	207	statements of the select list refused or failed in a transaction, checked by the rules
+default	18578	6192	statements on an engine that forces an index path
 default	718	239	statements read by the index that their engine forces
-default	5181	1727	statements that do nothing in a transaction, compared with SQLite
-default	2725	908	statements that do nothing, compared with SQLite
-default	10455	3485	statements with RETURNING
-default	776	258	statements with RETURNING in a transaction whose rows are compared with SQLite
-default	622	207	statements with RETURNING of their own that gave rows
+default	5261	1753	statements that do nothing in a transaction, compared with SQLite
+default	2782	927	statements that do nothing, compared with SQLite
+default	10499	3499	statements with RETURNING
+default	783	261	statements with RETURNING in a transaction whose rows are compared with SQLite
+default	628	209	statements with RETURNING of their own that gave rows
 default	76	25	statements with RETURNING of their own through Query that failed in their write transaction
 default	57	19	statements with RETURNING of their own through Query whose outcome is unknown
-default	276	92	statements with RETURNING of their own whose rows are compared with the log
-default	710	236	statements with RETURNING that gave rows in a transaction
+default	282	94	statements with RETURNING of their own whose rows are compared with the log
+default	713	237	statements with RETURNING that gave rows in a transaction
 default	240	80	statements with RETURNING that gave rows in a transaction that was rolled back
-default	5069	1689	statements with RETURNING with SQLite's error
+default	5090	1696	statements with RETURNING with SQLite's error
 default	23	7	statements with a subquery of another type than its column, refused
-default	3404	1134	statements with a value on the left
-default	502	167	statements with a value on the left read by a key or an index
-default	364	121	statements with a value on the left that found rows
-default	1484	494	statements with a value on the left with SQLite's error
-default	14474	4824	statements with arithmetic
+default	3504	1168	statements with a value on the left
+default	511	170	statements with a value on the left read by a key or an index
+default	370	123	statements with a value on the left that found rows
+default	1514	504	statements with a value on the left with SQLite's error
+default	15941	5313	statements with arithmetic
 default	341	113	statements with arithmetic refused by the rules of its types
-default	441	147	statements with arithmetic refused for its types in a transaction
-default	277	92	statements with arithmetic refused for its types of their own
-default	284	94	statements with arithmetic refused or failed in a transaction, checked by the rules
+default	444	148	statements with arithmetic refused for its types in a transaction
+default	281	93	statements with arithmetic refused for its types of their own
+default	327	109	statements with arithmetic refused or failed in a transaction, checked by the rules
 default	140	46	statements with arithmetic that failed: s4ql: division by zero in a transaction
 default	77	25	statements with arithmetic that failed: s4ql: division by zero of their own
 default	75	25	statements with arithmetic that failed: s4ql: integer overflow in a transaction
 default	39	13	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	25	8	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	9	3	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	5147	1715	statements with arithmetic with SQLite's error
+default	5673	1891	statements with arithmetic with SQLite's error
 default	22	7	statements with randomblob in SET refused for the type
 default	5	1	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 default	46	15	statements with randomblob in SET that found no row
@@ -1892,14 +1946,14 @@ default	31	10	statements with randomblob in WHERE refused for the type
 default	5	1	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 default	41	13	statements with randomblob in WHERE that found no row
 default	25	8	statements with randomblob in WHERE that found rows
-default	4798	1599	statements with subqueries
+default	4841	1613	statements with subqueries
 default	24	8	statements with subqueries and an argument of LIMIT that s4ql refuses
 default	229	76	statements with subqueries in a transaction whose values are checked against SQLite's
 default	80	26	statements with subqueries of the log whose values are checked against SQLite's
 default	103	34	statements with subqueries of their own whose values are checked against SQLite's
-default	114	38	statements with subqueries that failed: no lease
-default	38	12	statements with subqueries that failed: timeout
-default	1715	571	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default	116	38	statements with subqueries that failed: no lease
+default	39	13	statements with subqueries that failed: timeout
+default	1736	578	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default	469	156	statements with two subqueries or more that succeeded
 default	18	6	subqueries in a transaction: subquery that gave ErrSubqueryRows
 default	126	42	subqueries in a transaction: subquery whose value was NULL
@@ -1909,23 +1963,23 @@ default	61	20	subqueries of the log: subquery whose value was that of its one ro
 default	5	1	subqueries of their own: subquery that gave ErrSubqueryRows
 default	67	22	subqueries of their own: subquery whose value was NULL
 default	46	15	subqueries of their own: subquery whose value was that of its one row
-default	76287	25429	succeeded
-default	3087	1029	texts of several statements in a transaction
-default	1772	590	texts of several statements of their own
+default	78245	26081	succeeded
+default	3139	1046	texts of several statements in a transaction
+default	1819	606	texts of several statements of their own
 default	143	47	texts of several statements refused before any statement ran
-default	566	188	texts of several statements that failed after a statement succeeded in a transaction
-default	603	201	texts of several statements that failed after a statement succeeded of their own
-default	566	188	texts of several statements that failed after a statement succeeded, as SQLite's error
-default	296	98	texts of several statements that failed after a statement succeeded, as failed
+default	576	192	texts of several statements that failed after a statement succeeded in a transaction
+default	615	205	texts of several statements that failed after a statement succeeded of their own
+default	576	192	texts of several statements that failed after a statement succeeded, as SQLite's error
+default	304	101	texts of several statements that failed after a statement succeeded, as failed
 default	137	45	texts of several statements that failed after a statement succeeded, as skipped
-default	170	56	texts of several statements that failed after a statement succeeded, as unknown
-default	944	314	texts of several statements that failed at their first statement in a transaction
-default	562	187	texts of several statements that failed at their first statement of their own
-default	1485	495	texts of several statements that ran to their end in a transaction
-default	500	166	texts of several statements that ran to their end of their own
+default	174	58	texts of several statements that failed after a statement succeeded, as unknown
+default	958	319	texts of several statements that failed at their first statement in a transaction
+default	573	191	texts of several statements that failed at their first statement of their own
+default	1513	504	texts of several statements that ran to their end in a transaction
+default	523	174	texts of several statements that ran to their end of their own
 default	22	7	texts of several statements whose call did not return after a statement succeeded
-default	589	196	texts of several statements with a commit of each of two statements or more
-default	276	92	texts of several statements with one commit
+default	612	204	texts of several statements with a commit of each of two statements or more
+default	281	93	texts of several statements with one commit
 default	353	117	texts with aggregate that s4ql does not support
 default	9	3	time: advice followed: leave the column out of an insert
 default	16	5	time: advice followed: leave the modifier out
@@ -1993,10 +2047,10 @@ default	43	14	time: unixepoch in a subquery
 default	46	15	time: unixepoch in the WHERE of DO UPDATE
 default	112	37	time: unixepoch in the argument of an aggregate
 default	120	40	time: unixepoch in the select list
-default	12180	4060	transactions committed
-default	401	133	transactions not committed
-default	4423	1474	transactions rolled back
-default	322	107	transactions unknown
+default	12550	4183	transactions committed
+default	414	138	transactions not committed
+default	4559	1519	transactions rolled back
+default	325	108	transactions unknown
 default	132	44	union: LIMIT that cuts a compound
 default	32	10	union: ORDER BY of a name of a later arm
 default	57	19	union: ORDER BY of a name with its table
@@ -2185,18 +2239,18 @@ default	23	7	unique: update of the key that changes no row
 default	50	16	unique: update of the key that changes rows
 default	15	5	unique: update of the key that fails: UNIQUE constraint failed of the key
 default	8	2	unique: update of the key that fails: attempt to write a readonly database
-default	750	250	unknown
-default	19904	6634	updates and deletes
-default	4315	1438	updates and deletes in a transaction whose count of changes is compared with SQLite
-default	1199	399	updates and deletes of their own whose count of changes is compared with SQLite
-default	1421	473	updates and deletes that change no row, compared with SQLite
-default	4275	1425	updates and deletes that succeeded and changed rows
-default	7467	2489	updates and deletes with SQLite's error
-default	622	207	updates read by an index
-default	1008	336	updates with arithmetic that changed rows in a transaction
-default	539	179	updates with arithmetic that changed rows of their own
-default	1611	537	updates with arithmetic that succeeded in a transaction
-default	961	320	updates with arithmetic that succeeded of their own
+default	767	255	unknown
+default	20279	6759	updates and deletes
+default	4416	1472	updates and deletes in a transaction whose count of changes is compared with SQLite
+default	1224	408	updates and deletes of their own whose count of changes is compared with SQLite
+default	1476	492	updates and deletes that change no row, compared with SQLite
+default	4351	1450	updates and deletes that succeeded and changed rows
+default	7612	2537	updates and deletes with SQLite's error
+default	623	207	updates read by an index
+default	1053	351	updates with arithmetic that changed rows in a transaction
+default	560	186	updates with arithmetic that changed rows of their own
+default	1699	566	updates with arithmetic that succeeded in a transaction
+default	1024	341	updates with arithmetic that succeeded of their own
 default	28	9	updates with subqueries and RETURNING that gave rows
 default	65	21	updates with subqueries that changed rows in a transaction
 default	55	18	updates with subqueries that changed rows of their own
@@ -2207,20 +2261,20 @@ default	139	46	updates with subqueries that succeeded of their own
 default	86	28	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	54	18	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 default	358	119	updates with subqueries with SQLite's error
-default	43321	14440	upserts
-default	14664	4888	upserts in a transaction whose count of changes is compared with SQLite
+default	43864	14621	upserts
+default	14770	4923	upserts in a transaction whose count of changes is compared with SQLite
 default	88	29	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	25	8	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	3247	1082	upserts of their own in the log, checked by the rules
-default	3139	1046	upserts of their own whose count of changes is compared with SQLite
+default	3327	1109	upserts of their own in the log, checked by the rules
+default	3215	1071	upserts of their own whose count of changes is compared with SQLite
 default	188	62	upserts refused by s4ql's rules
-default	3777	1259	upserts that change no row, compared with SQLite
-default	10889	3629	upserts with DO NOTHING that succeeded and changed a row
-default	10463	3487	upserts with DO NOTHING that succeeded and changed no row
-default	1166	388	upserts with DO UPDATE that succeeded and changed a row
-default	62	20	upserts with DO UPDATE that succeeded and changed no row
-default	9975	3325	upserts with SQLite's error
-default	173	57	upserts with an evaluation error
+default	3802	1267	upserts that change no row, compared with SQLite
+default	10985	3661	upserts with DO NOTHING that succeeded and changed a row
+default	10522	3507	upserts with DO NOTHING that succeeded and changed no row
+default	1253	417	upserts with DO UPDATE that succeeded and changed a row
+default	70	23	upserts with DO UPDATE that succeeded and changed no row
+default	10163	3387	upserts with SQLite's error
+default	177	59	upserts with an evaluation error
 default	1511	503	values of a default in the log
 default	202	67	values: NULL of an expression for a column with a default
 default	165	55	values: NULL of an expression for a column without a default
@@ -2426,7 +2480,7 @@ default	166	55	windows: window function with LIMIT
 default	371	123	windows: window in another order than that of the scan
 default	289	96	windows: window whose first term ties
 default	306	102	windows: window with a descending term
-default	1188	396	writes with arithmetic in the log
+default	1248	416	writes with arithmetic in the log
 default/mixed	35	11	NULL values in the log
 default/mixed	1570	523	SQLite's error
 default/mixed	46	15	close and open
@@ -7972,7 +8026,7 @@ default/addcolumn	34	11	create index: 1/1: no such column: …
 default/addcolumn	32	10	create index: 1/1: no such table: …
 default/addcolumn	14	4	create index: 8/8: attempt to write a readonly database
 default/addcolumn	119	39	create index: ok
-default/addcolumn	36	12	create tables with a default expression in the log
+default/addcolumn	34	11	create tables with a default expression in the log
 default/addcolumn	105	35	create tables with a default in the log
 default/addcolumn	6	2	deletes read by an index
 default/addcolumn	3	1	drop index: 8/8: attempt to write a readonly database
@@ -8788,7 +8842,7 @@ default/foreignkeys	24	8	crash, then a copy of the cache
 default/foreignkeys	16	5	crash, then an empty cache
 default/foreignkeys	9	3	crash, then an empty cache, of a log with an index
 default/foreignkeys	366	122	create index: ok
-default/foreignkeys	5	1	create tables with a default in the log
+default/foreignkeys	4	1	create tables with a default in the log
 default/foreignkeys	28	9	deletes read by an index
 default/foreignkeys	133	44	failed: no lease
 default/foreignkeys	92	30	failed: timeout
@@ -9001,14 +9055,223 @@ default/foreignkeys	57	19	upserts with DO UPDATE that succeeded and changed a ro
 default/foreignkeys	345	115	upserts with SQLite's error
 default/foreignkeys	6	2	values of a default in the log
 default/foreignkeys	60	20	writes with arithmetic in the log
-default/alterrename	215	71	NULL values in the log
+default/json	569	189	NULL values in the log
+default/json	1214	404	SQLite's error
+default/json	4	1	aggregates: count(x) text
+default/json	3	1	aggregates: expression over results
+default/json	8	2	aggregates: subquery in SELECT
+default/json	3	1	aggregates: sum all NULL
+default/json	7	2	aggregates: sum by full table scan
+default/json	4	1	aggregates: sum no rows
+default/json	62	20	close and open
+default/json	283	94	commits
+default/json	34	11	commits of more than one statement
+default/json	77	25	commits with a parameter
+default/json	458	152	committed writes
+default/json	11	3	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+default/json	12	4	count(*) selects by full table scan
+default/json	4	1	count(*) selects in a read-only transaction
+default/json	21	7	crash, then a copy of the cache
+default/json	19	6	crash, then an empty cache
+default/json	10	3	crash, then an empty cache, of a log with an index
+default/json	27	9	create index: 1/1: no such table: …
+default/json	3	1	create index: 8/8: attempt to write a readonly database
+default/json	106	35	create index: ok
+default/json	4	1	deletes with arithmetic that changed rows in a transaction
+default/json	3	1	deletes with arithmetic that changed rows of their own
+default/json	10	3	deletes with arithmetic that succeeded in a transaction
+default/json	15	5	deletes with arithmetic that succeeded of their own
+default/json	79	26	evaluation errors that SQLite's result of their operator justifies
+default/json	143	47	failed: no lease
+default/json	16	5	failed: stopped
+default/json	28	9	failed: timeout
+default/json	38	12	fault: broken read
+default/json	12	4	fault: cut-off
+default/json	53	17	fault: lost request
+default/json	66	22	fault: lost response
+default/json	61	20	fault: no answer
+default/json	5	1	fault: outage
+default/json	143	47	fault: slow way
+default/json	4	1	fault: write applied after a crash
+default/json	10	3	fault: write applied after its caller gave up
+default/json	22	7	fault: write stuck in the network
+default/json	40	=	integrity checks after a crash
+default/json	40	=	integrity checks after the replay
+default/json	80	=	integrity checks at the end
+default/json	103	34	joins in a read-only transaction compared with SQLite
+default/json	256	85	joins in a write transaction compared with SQLite
+default/json	223	74	joins of their own compared with SQLite
+default/json	19	6	joins of their own refused or failed, checked by the rules
+default/json	940	313	json: ->
+default/json	584	194	json: ->> in a cast as INTEGER
+default/json	323	107	json: ->> in a cast as REAL
+default/json	671	223	json: ->> in a cast as TEXT
+default/json	193	64	json: ->> tested for NULL
+default/json	191	63	json: a document within a string of another
+default/json	42	14	json: an operator in DO UPDATE
+default/json	30	10	json: an operator in GROUP BY
+default/json	5	1	json: an operator in HAVING
+default/json	75	25	json: an operator in ON
+default/json	159	53	json: an operator in ORDER BY
+default/json	167	55	json: an operator in SET
+default/json	59	19	json: an operator in VALUES
+default/json	677	225	json: an operator in WHERE
+default/json	113	37	json: an operator in an aggregate
+default/json	1384	461	json: an operator in the select list
+default/json	103	34	json: error of ->
+default/json	10	3	json: error of ->> in a cast as INTEGER
+default/json	11	3	json: error of ->> in a cast as REAL
+default/json	47	15	json: error of ->> in a cast as TEXT
+default/json	130	43	json: error of the document of ->>
+default/json	50	16	json: error: JSON value of another type than its CAST
+default/json	105	35	json: error: document that is JSON5 and no JSON
+default/json	35	11	json: error: document with a name twice in one object
+default/json	44	14	json: error: document with an unpaired surrogate
+default/json	37	12	json: error: document with the character NUL in a name
+default/json	4	1	json: error: text that is not valid UTF-8 or has the character NUL
+default/json	20	6	json: refused: -> after ->
+default/json	22	7	json: refused: -> after ->>
+default/json	14	4	json: refused: -> as a condition
+default/json	19	6	json: refused: -> compared by its order
+default/json	15	5	json: refused: -> compared with a number
+default/json	18	6	json: refused: -> compared with a value that is no JSON
+default/json	13	4	json: refused: -> in arithmetic
+default/json	12	4	json: refused: ->> after ->
+default/json	16	5	json: refused: ->> as a condition
+default/json	8	2	json: refused: ->> without a CAST
+default/json	20	6	json: refused: ->> without a CAST in SET
+default/json	16	5	json: refused: ->> without a CAST in WHERE
+default/json	11	3	json: refused: a CAST of -> to INTEGER
+default/json	17	5	json: refused: a CAST of -> to TEXT
+default/json	23	7	json: refused: a CAST of ->> tested for NULL
+default/json	8	2	json: refused: a CAST of ->> to BLOB
+default/json	28	9	json: refused: a path that is a parameter
+default/json	14	4	json: refused: a path that is an index
+default/json	14	4	json: refused: a path with a name that needs quotes
+default/json	15	5	json: refused: a path without $
+default/json	10	3	json: refused: json
+default/json	17	5	json: refused: json_array_length
+default/json	13	4	json: refused: json_each
+default/json	18	6	json: refused: json_extract
+default/json	17	5	json: refused: json_extract tested for NULL
+default/json	10	3	json: refused: json_set
+default/json	12	4	json: refused: json_type
+default/json	84	28	not run
+default/json	43	14	pending
+default/json	391	130	query not read to its end
+default/json	147	49	read-only transactions
+default/json	14	4	refused for the type
+default/json	31	10	replays of a log with an index
+default/json	554	184	rows of several columns
+default/json	10	3	rows: do nothing that writes some of its rows
+default/json	112	37	rows: do nothing: ok
+default/json	13	4	rows: fails before its rows: attempt to write a readonly database
+default/json	38	12	rows: fails before its rows: no such table
+default/json	13	4	rows: insert in a read-only transaction: attempt to write a readonly database
+default/json	12	4	rows: insert in a read-only transaction: no such table
+default/json	14	4	rows: insert in a write transaction: no such table
+default/json	61	20	rows: insert in a write transaction: ok
+default/json	11	3	selects read by an index
+default/json	163	54	selects with LIMIT that succeeded
+default/json	97	32	selects with ORDER BY that gave rows
+default/json	272	90	selects with ORDER BY with SQLite's error
+default/json	356	118	selects with WHERE in a transaction compared with SQLite
+default/json	161	53	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+default/json	6	2	selects with WHERE in a transaction compared with SQLite, read by an index
+default/json	67	22	selects with WHERE in a transaction that give rows, compared with SQLite
+default/json	284	94	selects with WHERE of their own compared with SQLite
+default/json	123	41	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+default/json	53	17	selects with WHERE of their own that give rows, compared with SQLite
+default/json	312	104	selects with arithmetic that succeeded in a transaction
+default/json	218	72	selects with arithmetic that succeeded of their own
+default/json	8	2	selects with subqueries that gave rows
+default/json	21	7	selects with subqueries that succeeded
+default/json	16	5	selects with subqueries that succeeded in a transaction
+default/json	5	1	selects with subqueries that succeeded of their own
+default/json	18	6	selects with subqueries with SQLite's error
+default/json	709	236	skipped
+default/json	2285	761	statements in a transaction
+default/json	137	45	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/json	133	44	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/json	41	13	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/json	68	22	statements of the select list judged by the rules, listed: a failure at a later row
+default/json	99	33	statements of the select list judged by the rules, listed: a failure at the first row
+default/json	9	3	statements of the select list judged by the rules, listed: a key of the sort failed
+default/json	46	15	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
+default/json	125	41	statements of the select list judged by the rules, listed: a select without FROM
+default/json	136	45	statements of the select list judged by the rules, listed: no row
+default/json	240	80	statements of the select list judged by the rules, listed: rows
+default/json	168	56	statements of the select list judged by the rules, select read by the access that the model chooses
+default/json	62	20	statements of the select list of their own refused or failed, checked by the rules
+default/json	90	30	statements of the select list refused or failed in a transaction, checked by the rules
+default/json	80	26	statements that do nothing in a transaction, compared with SQLite
+default/json	57	19	statements that do nothing, compared with SQLite
+default/json	44	14	statements with RETURNING
+default/json	7	2	statements with RETURNING in a transaction whose rows are compared with SQLite
+default/json	6	2	statements with RETURNING of their own that gave rows
+default/json	6	2	statements with RETURNING of their own whose rows are compared with the log
+default/json	3	1	statements with RETURNING that gave rows in a transaction
+default/json	21	7	statements with RETURNING with SQLite's error
+default/json	100	33	statements with a value on the left
+default/json	9	3	statements with a value on the left read by a key or an index
+default/json	6	2	statements with a value on the left that found rows
+default/json	30	10	statements with a value on the left with SQLite's error
+default/json	1467	489	statements with arithmetic
+default/json	3	1	statements with arithmetic refused for its types in a transaction
+default/json	4	1	statements with arithmetic refused for its types of their own
+default/json	43	14	statements with arithmetic refused or failed in a transaction, checked by the rules
+default/json	526	175	statements with arithmetic with SQLite's error
+default/json	43	14	statements with subqueries
+default/json	21	7	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default/json	1953	651	succeeded
+default/json	37	12	texts of several statements in a transaction
+default/json	42	14	texts of several statements of their own
+default/json	10	3	texts of several statements that failed after a statement succeeded in a transaction
+default/json	12	4	texts of several statements that failed after a statement succeeded of their own
+default/json	10	3	texts of several statements that failed after a statement succeeded, as SQLite's error
+default/json	8	2	texts of several statements that failed after a statement succeeded, as failed
+default/json	4	1	texts of several statements that failed after a statement succeeded, as unknown
+default/json	4	1	texts of several statements that failed at their first statement in a transaction
+default/json	6	2	texts of several statements that failed at their first statement of their own
+default/json	23	7	texts of several statements that ran to their end in a transaction
+default/json	23	7	texts of several statements that ran to their end of their own
+default/json	23	7	texts of several statements with a commit of each of two statements or more
+default/json	5	1	texts of several statements with one commit
+default/json	370	123	transactions committed
+default/json	13	4	transactions not committed
+default/json	136	45	transactions rolled back
+default/json	3	1	transactions unknown
+default/json	17	5	unknown
+default/json	375	125	updates and deletes
+default/json	101	33	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/json	25	8	updates and deletes of their own whose count of changes is compared with SQLite
+default/json	55	18	updates and deletes that change no row, compared with SQLite
+default/json	76	25	updates and deletes that succeeded and changed rows
+default/json	145	48	updates and deletes with SQLite's error
+default/json	45	15	updates with arithmetic that changed rows in a transaction
+default/json	21	7	updates with arithmetic that changed rows of their own
+default/json	88	29	updates with arithmetic that succeeded in a transaction
+default/json	63	21	updates with arithmetic that succeeded of their own
+default/json	543	181	upserts
+default/json	106	35	upserts in a transaction whose count of changes is compared with SQLite
+default/json	80	26	upserts of their own in the log, checked by the rules
+default/json	76	25	upserts of their own whose count of changes is compared with SQLite
+default/json	25	8	upserts that change no row, compared with SQLite
+default/json	96	32	upserts with DO NOTHING that succeeded and changed a row
+default/json	59	19	upserts with DO NOTHING that succeeded and changed no row
+default/json	87	29	upserts with DO UPDATE that succeeded and changed a row
+default/json	8	2	upserts with DO UPDATE that succeeded and changed no row
+default/json	188	62	upserts with SQLite's error
+default/json	4	1	upserts with an evaluation error
+default/json	60	20	writes with arithmetic in the log
+default/alterrename	225	75	NULL values in the log
 default/alterrename	3145	1048	SQLite's error
 default/alterrename	44	14	close and open
 default/alterrename	645	215	commits
 default/alterrename	52	17	commits of an insert that computed a default expression
 default/alterrename	227	75	commits of more than one statement
 default/alterrename	161	53	commits with a parameter
-default/alterrename	1456	485	committed writes
+default/alterrename	1460	486	committed writes
 default/alterrename	19	6	crash, then a copy of the cache
 default/alterrename	21	7	crash, then an empty cache
 default/alterrename	19	6	crash, then an empty cache, of a log with an index
@@ -9040,7 +9303,7 @@ default/alterrename	12	4	indexes dropped while the rows of a query that read by 
 default/alterrename	40	=	integrity checks after a crash
 default/alterrename	40	=	integrity checks after the replay
 default/alterrename	80	=	integrity checks at the end
-default/alterrename	614	204	not run
+default/alterrename	629	209	not run
 default/alterrename	51	17	pending
 default/alterrename	182	60	query not read to its end
 default/alterrename	294	98	read-only transactions
@@ -9139,11 +9402,11 @@ default/alterrename	98	32	selects read by an index
 default/alterrename	34	11	selects with ORDER BY that gave rows
 default/alterrename	96	32	selects with ORDER BY with SQLite's error
 default/alterrename	52	17	skipped
-default/alterrename	5839	1946	statements in a transaction
+default/alterrename	5854	1951	statements in a transaction
 default/alterrename	939	313	statements of IF NOT EXISTS or IF EXISTS that did nothing
 default/alterrename	439	146	statements of IF NOT EXISTS or IF EXISTS that did their work
 default/alterrename	93	31	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-default/alterrename	785	261	statements on an engine that forces an index path
+default/alterrename	787	262	statements on an engine that forces an index path
 default/alterrename	759	253	statements that do nothing in a transaction, compared with SQLite
 default/alterrename	180	60	statements that do nothing, compared with SQLite
 default/alterrename	619	206	statements with RETURNING
@@ -9157,18 +9420,18 @@ default/alterrename	16	5	statements with RETURNING that gave rows in a transacti
 default/alterrename	409	136	statements with RETURNING with SQLite's error
 default/alterrename	54	18	statements with arithmetic
 default/alterrename	37	12	statements with arithmetic with SQLite's error
-default/alterrename	3512	1170	succeeded
-default/alterrename	542	180	texts of several statements in a transaction
-default/alterrename	185	61	texts of several statements of their own
+default/alterrename	3517	1172	succeeded
+default/alterrename	557	185	texts of several statements in a transaction
+default/alterrename	190	63	texts of several statements of their own
 default/alterrename	90	30	texts of several statements that failed after a statement succeeded in a transaction
 default/alterrename	47	15	texts of several statements that failed after a statement succeeded of their own
 default/alterrename	53	17	texts of several statements that failed after a statement succeeded, as SQLite's error
 default/alterrename	28	9	texts of several statements that failed after a statement succeeded, as failed
 default/alterrename	40	13	texts of several statements that failed after a statement succeeded, as skipped
 default/alterrename	16	5	texts of several statements that failed after a statement succeeded, as unknown
-default/alterrename	111	37	texts of several statements that failed at their first statement in a transaction
-default/alterrename	61	20	texts of several statements that failed at their first statement of their own
-default/alterrename	341	113	texts of several statements that ran to their end in a transaction
+default/alterrename	121	40	texts of several statements that failed at their first statement in a transaction
+default/alterrename	66	22	texts of several statements that failed at their first statement of their own
+default/alterrename	346	115	texts of several statements that ran to their end in a transaction
 default/alterrename	71	23	texts of several statements that ran to their end of their own
 default/alterrename	3	1	texts of several statements whose call did not return after a statement succeeded
 default/alterrename	56	18	texts of several statements with a commit of each of two statements or more
@@ -9641,8 +9904,8 @@ idle/transactions	6	2	updates and deletes that change no row, compared with SQLi
 idle/transactions	18	6	updates and deletes that succeeded and changed rows
 idle/transactions	124	41	updates and deletes with SQLite's error
 idle/transactions	11	3	updates read by an index
-hammer	17645	5881	NULL values in the log
-hammer	107759	35919	SQLite's error
+hammer	18421	6140	NULL values in the log
+hammer	109914	36638	SQLite's error
 hammer	11	3	addcolumn: advice followed: add the column without UNIQUE
 hammer	18	6	addcolumn: advice followed: give the column a constant default
 hammer	12	4	addcolumn: advice followed: put the comment after a semicolon
@@ -9803,58 +10066,58 @@ hammer	31	10	aggregates: avg subquery in DELETE
 hammer	50	16	aggregates: avg subquery in SELECT
 hammer	37	12	aggregates: avg subquery in UPDATE
 hammer	84	28	aggregates: avg with NULL left out
-hammer	31	10	aggregates: count(x) all NULL
+hammer	34	11	aggregates: count(x) all NULL
 hammer	27	9	aggregates: count(x) blob
-hammer	85	28	aggregates: count(x) integer
-hammer	298	99	aggregates: count(x) no rows
+hammer	86	28	aggregates: count(x) integer
+hammer	301	100	aggregates: count(x) no rows
 hammer	24	8	aggregates: count(x) real
-hammer	59	19	aggregates: count(x) text
-hammer	42	14	aggregates: count(x) with NULL left out
+hammer	63	21	aggregates: count(x) text
+hammer	46	15	aggregates: count(x) with NULL left out
 hammer	117	39	aggregates: evaluation error in argument
 hammer	167	55	aggregates: evaluation error over results
-hammer	1067	355	aggregates: expression over results
+hammer	1076	358	aggregates: expression over results
 hammer	273	91	aggregates: expression over sum
 hammer	67	22	aggregates: max tied signed zeros
-hammer	35	11	aggregates: max(x) all NULL
+hammer	36	12	aggregates: max(x) all NULL
 hammer	28	9	aggregates: max(x) blob
 hammer	183	61	aggregates: max(x) integer
-hammer	365	121	aggregates: max(x) no rows
-hammer	114	38	aggregates: max(x) real
-hammer	114	38	aggregates: max(x) text
-hammer	65	21	aggregates: max(x) with NULL left out
+hammer	366	122	aggregates: max(x) no rows
+hammer	115	38	aggregates: max(x) real
+hammer	117	39	aggregates: max(x) text
+hammer	66	22	aggregates: max(x) with NULL left out
 hammer	66	22	aggregates: min tied signed zeros
-hammer	45	15	aggregates: min(x) all NULL
+hammer	47	15	aggregates: min(x) all NULL
 hammer	34	11	aggregates: min(x) blob
 hammer	83	27	aggregates: min(x) integer
-hammer	368	122	aggregates: min(x) no rows
+hammer	370	123	aggregates: min(x) no rows
 hammer	107	35	aggregates: min(x) real
-hammer	157	52	aggregates: min(x) text
-hammer	67	22	aggregates: min(x) with NULL left out
+hammer	162	54	aggregates: min(x) text
+hammer	69	23	aggregates: min(x) with NULL left out
 hammer	293	97	aggregates: min/max tie at winner
 hammer	40	13	aggregates: min/max winner first
-hammer	115	38	aggregates: min/max winner in the middle
-hammer	65	21	aggregates: min/max winner last
-hammer	342	114	aggregates: ok in a write transaction after its own writes
+hammer	120	40	aggregates: min/max winner in the middle
+hammer	66	22	aggregates: min/max winner last
+hammer	344	114	aggregates: ok in a write transaction after its own writes
 hammer	55	18	aggregates: refused for competing subquery errors in WHERE
 hammer	417	139	aggregates: repeated aggregate
 hammer	311	103	aggregates: subquery in DELETE
-hammer	664	221	aggregates: subquery in SELECT
+hammer	683	227	aggregates: subquery in SELECT
 hammer	388	129	aggregates: subquery in UPDATE
-hammer	239	79	aggregates: subquery in a write transaction after its own writes
-hammer	545	181	aggregates: subquery with empty inner result
+hammer	240	80	aggregates: subquery in a write transaction after its own writes
+hammer	551	183	aggregates: subquery with empty inner result
 hammer	53	17	aggregates: subquery with index used by outer access
-hammer	124	41	aggregates: sum after own writes
-hammer	55	18	aggregates: sum all NULL
-hammer	384	128	aggregates: sum by full table scan
+hammer	125	41	aggregates: sum after own writes
+hammer	56	18	aggregates: sum all NULL
+hammer	393	131	aggregates: sum by full table scan
 hammer	34	11	aggregates: sum by index equality
 hammer	53	17	aggregates: sum by index range
 hammer	118	39	aggregates: sum by no-row access
 hammer	69	23	aggregates: sum by primary key get
-hammer	183	61	aggregates: sum by primary key range
+hammer	184	61	aggregates: sum by primary key range
 hammer	35	11	aggregates: sum fits but reverse overflows
-hammer	219	73	aggregates: sum integer
+hammer	224	74	aggregates: sum integer
 hammer	94	31	aggregates: sum integer overflow
-hammer	444	148	aggregates: sum no rows
+hammer	448	149	aggregates: sum no rows
 hammer	30	10	aggregates: sum non-finite result
 hammer	174	58	aggregates: sum real
 hammer	97	32	aggregates: sum real bits differ in reverse
@@ -9862,7 +10125,7 @@ hammer	26	8	aggregates: sum subquery after own writes
 hammer	45	15	aggregates: sum subquery in DELETE
 hammer	91	30	aggregates: sum subquery in SELECT
 hammer	48	16	aggregates: sum subquery in UPDATE
-hammer	75	25	aggregates: sum with NULL left out
+hammer	78	26	aggregates: sum with NULL left out
 hammer	320	106	aggregates: value beside aggregate
 hammer	10	3	budget: UNION ALL that keeps nothing
 hammer	11	3	budget: a text of each run of a subquery
@@ -10028,16 +10291,16 @@ hammer	28	9	case: refused: a condition beside the operand of CASE
 hammer	15	5	case: refused: a condition without a comparison
 hammer	26	8	case: refused: a literal before IS in CASE
 hammer	22	7	case: refused: a subquery in a function
-hammer	22151	7383	commits
-hammer	1966	655	commits of an insert that computed a default expression
-hammer	4921	1640	commits of more than one statement
-hammer	9369	3123	commits with a parameter
-hammer	55738	18579	committed writes
+hammer	22529	7509	commits
+hammer	1967	655	commits of an insert that computed a default expression
+hammer	4983	1661	commits of more than one statement
+hammer	9498	3166	commits with a parameter
+hammer	56454	18818	committed writes
 hammer	762	254	compound selects in a read-only transaction compared with SQLite
 hammer	1723	574	compound selects in a write transaction compared with SQLite
 hammer	2035	678	compound selects of their own compared with SQLite
 hammer	224	74	compound selects of their own refused or failed, checked by the rules
-hammer	14	4	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+hammer	40	13	correlated subqueries of the generators of other profiles, in a select compared with SQLite
 hammer	5	1	correlated subqueries of the generators of other profiles, in a write compared with SQLite
 hammer	31	10	correlated subqueries of the generators of other profiles, refused
 hammer	39	13	correlated subqueries of the generators of other profiles, with SQLite's error
@@ -10118,14 +10381,14 @@ hammer	181	60	correlated: write of its own that changes nothing
 hammer	13	4	correlated: write of its own that fails
 hammer	269	89	correlated: write of the log
 hammer	2417	805	correlated: write of the log before a transaction
-hammer	1428	476	count(*) selects by full table scan
+hammer	1445	481	count(*) selects by full table scan
 hammer	63	21	count(*) selects by index equality
 hammer	74	24	count(*) selects by index range
 hammer	314	104	count(*) selects by no-row access
 hammer	169	56	count(*) selects by primary key get
-hammer	321	107	count(*) selects by primary key range
-hammer	524	174	count(*) selects in a read-only transaction
-hammer	342	114	count(*) selects in a write transaction after its own writes
+hammer	323	107	count(*) selects by primary key range
+hammer	527	175	count(*) selects in a read-only transaction
+hammer	344	114	count(*) selects in a write transaction after its own writes
 hammer	199	66	count(*) selects refused for alias in WHERE
 hammer	248	82	count(*) selects refused for second aggregate in WHERE
 hammer	974	324	count(*) selects that failed with an evaluation error
@@ -10181,12 +10444,12 @@ hammer	100	33	countdistinct: value of another count(distinct x)
 hammer	435	145	countdistinct: value of the group before
 hammer	958	319	create index: 1/1: index … already exists
 hammer	210	70	create index: 1/1: no such column: …
-hammer	3408	1136	create index: 1/1: no such table: …
+hammer	3443	1147	create index: 1/1: no such table: …
 hammer	590	196	create index: 1/1: there is already a table named …
-hammer	649	216	create index: 8/8: attempt to write a readonly database
-hammer	10547	3515	create index: ok
-hammer	571	190	create tables with a default expression in the log
-hammer	951	317	create tables with a default in the log
+hammer	654	218	create index: 8/8: attempt to write a readonly database
+hammer	10739	3579	create index: ok
+hammer	570	190	create tables with a default expression in the log
+hammer	946	315	create tables with a default in the log
 hammer	222	74	cte: CTE that shadows a table for a later one
 hammer	12	4	cte: a merged body under DISTINCT
 hammer	18	6	cte: a merged body under DISTINCT and LIMIT
@@ -10274,11 +10537,11 @@ hammer	868	289	cte: streamed body with ORDER BY and LIMIT
 hammer	206	68	cte: streamed body with an aggregate
 hammer	154	51	cte: streamed body with no clause
 hammer	236	78	cte: streamed body with no table
-hammer	678	226	deletes read by an index
-hammer	137	45	deletes with arithmetic that changed rows in a transaction
-hammer	95	31	deletes with arithmetic that changed rows of their own
-hammer	436	145	deletes with arithmetic that succeeded in a transaction
-hammer	321	107	deletes with arithmetic that succeeded of their own
+hammer	677	225	deletes read by an index
+hammer	142	47	deletes with arithmetic that changed rows in a transaction
+hammer	104	34	deletes with arithmetic that changed rows of their own
+hammer	464	154	deletes with arithmetic that succeeded in a transaction
+hammer	347	115	deletes with arithmetic that succeeded of their own
 hammer	29	9	deletes with subqueries and RETURNING that gave rows
 hammer	79	26	deletes with subqueries that changed rows in a transaction
 hammer	42	14	deletes with subqueries that changed rows of their own
@@ -10344,21 +10607,21 @@ hammer	164	54	distinct: sorted order with LIMIT
 hammer	15	5	distinct: ties backward
 hammer	12	4	distinct: ties forward
 hammer	1393	464	drop index: 1/1: no such index: …
-hammer	93	31	drop index: 8/8: attempt to write a readonly database
-hammer	1834	611	drop index: ok
-hammer	237	79	evaluation errors that SQLite's result of their operator justifies
-hammer	5437	1812	failed: no lease
-hammer	14457	4819	failed: timeout
-hammer	83	27	fault: broken read
-hammer	772	257	fault: conflict
-hammer	302	100	fault: cut-off
-hammer	1108	369	fault: lost request
-hammer	1081	360	fault: lost response
-hammer	1265	421	fault: no answer
-hammer	122	40	fault: outage
-hammer	2372	790	fault: slow way
-hammer	503	167	fault: write applied after its caller gave up
-hammer	2211	737	fault: write stuck in the network
+hammer	92	30	drop index: 8/8: attempt to write a readonly database
+hammer	1845	615	drop index: ok
+hammer	338	112	evaluation errors that SQLite's result of their operator justifies
+hammer	5556	1852	failed: no lease
+hammer	14710	4903	failed: timeout
+hammer	85	28	fault: broken read
+hammer	782	260	fault: conflict
+hammer	307	102	fault: cut-off
+hammer	1129	376	fault: lost request
+hammer	1104	368	fault: lost response
+hammer	1280	426	fault: no answer
+hammer	123	41	fault: outage
+hammer	2415	805	fault: slow way
+hammer	512	170	fault: write applied after its caller gave up
+hammer	2228	742	fault: write stuck in the network
 hammer	98	32	foreign keys: delete from a child that changes no row
 hammer	159	53	foreign keys: delete from a child that changes rows
 hammer	43	14	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -10752,17 +11015,17 @@ hammer	155	51	in: write of its own that changes nothing
 hammer	51	17	in: write of its own that fails
 hammer	251	83	in: write of the log
 hammer	2279	759	in: write of the log before a transaction
-hammer	971	323	indexes dropped while the rows of a query that read by them were open
+hammer	978	326	indexes dropped while the rows of a query that read by them were open
 hammer	58	19	inserts that compute a default judged by the rules
 hammer	24	8	inserts with an evaluation error of a default: s4ql: division by zero
 hammer	109	36	inserts with an evaluation error of a default: s4ql: integer overflow
 hammer	6	2	inserts with an evaluation error of a default: s4ql: real result that is not finite
-hammer	1253	=	integrity checks after the replay
-hammer	1253	=	integrity checks at the end
-hammer	3127	1042	joins in a read-only transaction compared with SQLite
-hammer	7376	2458	joins in a write transaction compared with SQLite
-hammer	7969	2656	joins of their own compared with SQLite
-hammer	1226	408	joins of their own refused or failed, checked by the rules
+hammer	1293	=	integrity checks after the replay
+hammer	1293	=	integrity checks at the end
+hammer	3319	1106	joins in a read-only transaction compared with SQLite
+hammer	7872	2624	joins in a write transaction compared with SQLite
+hammer	8523	2841	joins of their own compared with SQLite
+hammer	1297	432	joins of their own refused or failed, checked by the rules
 hammer	38	12	joins: LIMIT 0
 hammer	19	6	joins: advice followed: chain: compare the key with a column alone
 hammer	22	7	joins: advice followed: chain: join the first tables alone
@@ -10949,6 +11212,60 @@ hammer	175	58	joins: row of NULLs that WHERE rejects
 hammer	17	5	joins: rows before the error of a join
 hammer	227	75	joins: sorted order
 hammer	71	23	joins: sorted order with LIMIT
+hammer	2059	686	json: ->
+hammer	1273	424	json: ->> in a cast as INTEGER
+hammer	643	214	json: ->> in a cast as REAL
+hammer	1518	506	json: ->> in a cast as TEXT
+hammer	427	142	json: ->> tested for NULL
+hammer	407	135	json: a document within a string of another
+hammer	69	23	json: an operator in DO UPDATE
+hammer	79	26	json: an operator in GROUP BY
+hammer	15	5	json: an operator in HAVING
+hammer	163	54	json: an operator in ON
+hammer	356	118	json: an operator in ORDER BY
+hammer	276	92	json: an operator in SET
+hammer	98	32	json: an operator in VALUES
+hammer	1569	523	json: an operator in WHERE
+hammer	280	93	json: an operator in an aggregate
+hammer	3015	1005	json: an operator in the select list
+hammer	159	53	json: error of ->
+hammer	28	9	json: error of ->> in a cast as INTEGER
+hammer	24	8	json: error of ->> in a cast as REAL
+hammer	56	18	json: error of ->> in a cast as TEXT
+hammer	235	78	json: error of the document of ->>
+hammer	86	28	json: error: JSON value of another type than its CAST
+hammer	128	42	json: error: document that is JSON5 and no JSON
+hammer	126	42	json: error: document with a name twice in one object
+hammer	53	17	json: error: document with an unpaired surrogate
+hammer	64	21	json: error: document with the character NUL in a name
+hammer	5	1	json: error: text that is not valid UTF-8 or has the character NUL
+hammer	30	10	json: refused: -> after ->
+hammer	25	8	json: refused: -> after ->>
+hammer	37	12	json: refused: -> as a condition
+hammer	25	8	json: refused: -> compared by its order
+hammer	19	6	json: refused: -> compared with a number
+hammer	24	8	json: refused: -> compared with a value that is no JSON
+hammer	32	10	json: refused: -> in arithmetic
+hammer	25	8	json: refused: ->> after ->
+hammer	23	7	json: refused: ->> as a condition
+hammer	20	6	json: refused: ->> without a CAST
+hammer	24	8	json: refused: ->> without a CAST in SET
+hammer	32	10	json: refused: ->> without a CAST in WHERE
+hammer	28	9	json: refused: a CAST of -> to INTEGER
+hammer	35	11	json: refused: a CAST of -> to TEXT
+hammer	23	7	json: refused: a CAST of ->> tested for NULL
+hammer	32	10	json: refused: a CAST of ->> to BLOB
+hammer	30	10	json: refused: a path that is a parameter
+hammer	23	7	json: refused: a path that is an index
+hammer	32	10	json: refused: a path with a name that needs quotes
+hammer	28	9	json: refused: a path without $
+hammer	30	10	json: refused: json
+hammer	30	10	json: refused: json_array_length
+hammer	23	7	json: refused: json_each
+hammer	19	6	json: refused: json_extract
+hammer	24	8	json: refused: json_extract tested for NULL
+hammer	31	10	json: refused: json_set
+hammer	30	10	json: refused: json_type
 hammer	16	5	keys: advice followed: add the rest of the key to the ORDER BY
 hammer	3	1	keys: advice followed: create an index
 hammer	5	1	keys: advice followed: order by the whole key
@@ -11171,7 +11488,7 @@ hammer	16	5	names: error: a position out of range in GROUP BY
 hammer	38	12	names: error: a position out of range in ORDER BY
 hammer	7	2	names: error: an aggregate in GROUP BY
 hammer	150	50	names: the select list a grouping term in another writing for one table
-hammer	37774	12591	not run
+hammer	37946	12648	not run
 hammer	15	5	or: advice followed: write OR as a condition of its own
 hammer	20	6	or: advice followed: write the opposite operator
 hammer	1299	433	or: and in an or
@@ -11235,100 +11552,100 @@ hammer	132	44	or: write of its own that changes nothing
 hammer	25	8	or: write of its own that fails
 hammer	167	55	or: write of the log
 hammer	1305	435	or: write of the log before a transaction
-hammer	15635	5211	query not read to its end
-hammer	12096	4032	read-only transactions
-hammer	8420	2806	refused for the type
-hammer	468	156	renames in a read-only transaction, judged by the rules
-hammer	1132	377	renames in a write transaction, judged by the rules
-hammer	212	70	renames of its own that changes nothing, judged by the rules
+hammer	16465	5488	query not read to its end
+hammer	12392	4130	read-only transactions
+hammer	8465	2821	refused for the type
+hammer	469	156	renames in a read-only transaction, judged by the rules
+hammer	1131	377	renames in a write transaction, judged by the rules
+hammer	213	71	renames of its own that changes nothing, judged by the rules
 hammer	96	32	renames of the log, judged by the rules
 hammer	39	13	renames: column of a unique set: renamed
 hammer	12	4	renames: column of an index, that references: renamed
 hammer	9	3	renames: column of an index, with a default: renamed
 hammer	5	1	renames: column of an index: attempt to write a readonly database
 hammer	28	9	renames: column of an index: renamed
-hammer	12	4	renames: column of the key, that is referenced: attempt to write a readonly database
-hammer	23	7	renames: column of the key, that is referenced: renamed
-hammer	11	3	renames: column of the key: attempt to write a readonly database
+hammer	13	4	renames: column of the key, that is referenced: attempt to write a readonly database
+hammer	24	8	renames: column of the key, that is referenced: renamed
+hammer	12	4	renames: column of the key: attempt to write a readonly database
 hammer	63	21	renames: column of the key: renamed
-hammer	11	3	renames: column that references: renamed
-hammer	14	4	renames: column with a default: attempt to write a readonly database
-hammer	7	2	renames: column with a default: duplicate column name
-hammer	71	23	renames: column with a default: renamed
-hammer	12	4	renames: column: attempt to write a readonly database
-hammer	139	46	renames: column: no such column
-hammer	461	153	renames: column: no such table
-hammer	19	6	renames: column: renamed
+hammer	14	4	renames: column that references: renamed
+hammer	15	5	renames: column with a default: attempt to write a readonly database
+hammer	6	2	renames: column with a default: duplicate column name
+hammer	70	23	renames: column with a default: renamed
+hammer	11	3	renames: column: attempt to write a readonly database
+hammer	138	46	renames: column: no such column
+hammer	455	151	renames: column: no such table
+hammer	20	6	renames: column: renamed
 hammer	9	3	renames: createindex that names what a rename named: no such table
-hammer	18	6	renames: delete from a child that changes no row
+hammer	17	5	renames: delete from a child that changes no row
 hammer	11	3	renames: delete from a child that changes rows
 hammer	16	5	renames: delete from a parent, with cascade that changes no row
-hammer	4	1	renames: delete from a parent, with cascade that changes rows
+hammer	6	2	renames: delete from a parent, with cascade that changes rows
 hammer	11	3	renames: delete from a parent, with no action that changes no row
 hammer	12	4	renames: delete from a parent, with no action that changes rows
 hammer	11	3	renames: delete from a parent, with set null that changes rows
-hammer	13	4	renames: delete that names what a rename named: no such column
-hammer	54	18	renames: delete that names what a rename named: no such table
-hammer	16	5	renames: delete that names what a rename named: ok
+hammer	14	4	renames: delete that names what a rename named: no such column
+hammer	55	18	renames: delete that names what a rename named: no such table
+hammer	15	5	renames: delete that names what a rename named: ok
 hammer	17	5	renames: do nothing into a child and parent of several rows that changes no row
-hammer	79	26	renames: do nothing into a child and parent of several rows that changes rows
-hammer	21	7	renames: do nothing into a child of several rows that changes no row
+hammer	80	26	renames: do nothing into a child and parent of several rows that changes rows
+hammer	24	8	renames: do nothing into a child of several rows that changes no row
 hammer	62	20	renames: do nothing into a child of several rows that changes rows
 hammer	13	4	renames: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
-hammer	92	30	renames: do nothing into a parent of several rows that changes no row
-hammer	44	14	renames: do nothing into a parent of several rows that changes rows
-hammer	13	4	renames: do nothing into a parent that changes rows
+hammer	89	29	renames: do nothing into a parent of several rows that changes no row
+hammer	45	15	renames: do nothing into a parent of several rows that changes rows
+hammer	12	4	renames: do nothing into a parent that changes rows
 hammer	8	2	renames: dropindex that names what a rename named: index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped
-hammer	10	3	renames: inner join
+hammer	11	3	renames: inner join
 hammer	10	3	renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
 hammer	27	9	renames: insert into a child and parent that changes rows
-hammer	12	4	renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+hammer	11	3	renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
 hammer	11	3	renames: insert into a child and parent that fails: NOT NULL constraint failed
-hammer	22	7	renames: insert into a child that changes rows
+hammer	23	7	renames: insert into a child that changes rows
 hammer	6	2	renames: insert into a parent of several rows that changes rows
-hammer	24	8	renames: insert into a parent that changes rows
-hammer	13	4	renames: insert that names what a rename named: attempt to write a readonly database
+hammer	22	7	renames: insert into a parent that changes rows
+hammer	12	4	renames: insert that names what a rename named: attempt to write a readonly database
 hammer	94	31	renames: insert that names what a rename named: has no column named
-hammer	236	78	renames: insert that names what a rename named: no such table
-hammer	119	39	renames: insert that names what a rename named: ok
-hammer	11	3	renames: left join
-hammer	8	2	renames: left row with a match
-hammer	362	120	renames: select by a key of one column
-hammer	93	31	renames: select by an index
-hammer	22	7	renames: select by an index and a range
+hammer	235	78	renames: insert that names what a rename named: no such table
+hammer	120	40	renames: insert that names what a rename named: ok
+hammer	12	4	renames: left join
+hammer	9	3	renames: left row with a match
+hammer	361	120	renames: select by a key of one column
+hammer	91	30	renames: select by an index
+hammer	21	7	renames: select by an index and a range
 hammer	125	41	renames: select by every row
-hammer	18	6	renames: select by no row
-hammer	45	15	renames: select in sorted order
-hammer	169	56	renames: select that names what a rename named: no such column
-hammer	517	172	renames: select that names what a rename named: no such table
+hammer	17	5	renames: select by no row
+hammer	44	14	renames: select in sorted order
+hammer	173	57	renames: select that names what a rename named: no such column
+hammer	514	171	renames: select that names what a rename named: no such table
 hammer	193	64	renames: select that names what a rename named: ok
-hammer	74	24	renames: select with an aggregate
-hammer	316	105	renames: select with rows
-hammer	191	63	renames: select without a row
+hammer	72	24	renames: select with an aggregate
+hammer	317	105	renames: select with rows
+hammer	188	62	renames: select without a row
 hammer	18	6	renames: table that is referenced: attempt to write a readonly database
-hammer	37	12	renames: table that is referenced: renamed
+hammer	38	12	renames: table that is referenced: renamed
 hammer	10	3	renames: table that is referenced: there is already another table or index with this name
-hammer	17	5	renames: table that references and is referenced: attempt to write a readonly database
-hammer	64	21	renames: table that references and is referenced: renamed
-hammer	47	15	renames: table that references and is referenced: there is already another table or index with this name
+hammer	19	6	renames: table that references and is referenced: attempt to write a readonly database
+hammer	63	21	renames: table that references and is referenced: renamed
+hammer	48	16	renames: table that references and is referenced: there is already another table or index with this name
 hammer	10	3	renames: table that references: attempt to write a readonly database
-hammer	31	10	renames: table that references: renamed
-hammer	46	15	renames: table that references: there is already another table or index with this name
-hammer	21	7	renames: table: attempt to write a readonly database
-hammer	374	124	renames: table: no such table
+hammer	32	10	renames: table that references: renamed
+hammer	48	16	renames: table that references: there is already another table or index with this name
+hammer	22	7	renames: table: attempt to write a readonly database
+hammer	367	122	renames: table: no such table
 hammer	116	38	renames: table: renamed
-hammer	58	19	renames: table: there is already another table or index with this name
-hammer	21	7	renames: update of columns that are referenced that changes no row
+hammer	59	19	renames: table: there is already another table or index with this name
+hammer	22	7	renames: update of columns that are referenced that changes no row
 hammer	16	5	renames: update of columns that reference that changes no row
-hammer	8	2	renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+hammer	10	3	renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
 hammer	10	3	renames: update of no column of a key that changes no row
-hammer	23	7	renames: update of no column of a key that changes rows
+hammer	19	6	renames: update of no column of a key that changes rows
 hammer	15	5	renames: update that names what a rename named: no such column
 hammer	64	21	renames: update that names what a rename named: no such table
 hammer	17	5	renames: update that names what a rename named: ok
 hammer	7	2	renames: upsert of no column of a key of several rows that changes rows
 hammer	10	3	renames: upsert of no column of a key that changes rows
-hammer	880	293	replays of a log with an index
+hammer	911	303	replays of a log with an index
 hammer	1769	589	returning: * beside other result columns
 hammer	43	14	returning: SQLite's error: ESCAPE expression must be a single character
 hammer	126	42	returning: SQLite's error: NOT NULL constraint failed
@@ -11416,11 +11733,11 @@ hammer	1240	413	returning: write of its own that changes nothing
 hammer	120	40	returning: write of its own that fails
 hammer	1346	448	returning: write of the log
 hammer	12497	4165	returning: write of the log before a transaction
-hammer	30378	10126	rows of several columns
+hammer	31060	10353	rows of several columns
 hammer	78	26	rows: RETURNING in the order of the text
 hammer	64	21	rows: RETURNING in the reverse of the order of the text
 hammer	56	18	rows: a default with randomblob for each row
-hammer	130	43	rows: do nothing that writes some of its rows
+hammer	148	49	rows: do nothing that writes some of its rows
 hammer	61	20	rows: do nothing whose row meets an earlier one
 hammer	40	13	rows: do nothing with RETURNING that writes some of its rows
 hammer	19	6	rows: do nothing with RETURNING whose row meets an earlier one
@@ -11430,7 +11747,7 @@ hammer	176	58	rows: do nothing with parameters
 hammer	21	7	rows: do nothing: fails on a later row
 hammer	21	7	rows: do nothing: fails on a later row: NOT NULL constraint failed
 hammer	11	3	rows: do nothing: fails on the first row: NOT NULL constraint failed
-hammer	618	206	rows: do nothing: ok
+hammer	797	265	rows: do nothing: ok
 hammer	139	46	rows: do update that changes a row
 hammer	29	9	rows: do update that writes some of its rows
 hammer	77	25	rows: do update whose row meets an earlier one
@@ -11448,16 +11765,16 @@ hammer	35	11	rows: do update: fails on the first row: NOT NULL constraint failed
 hammer	263	87	rows: do update: ok
 hammer	23	7	rows: fails before its rows:  values for 
 hammer	191	63	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
-hammer	530	176	rows: fails before its rows: attempt to write a readonly database
+hammer	539	179	rows: fails before its rows: attempt to write a readonly database
 hammer	24	8	rows: fails before its rows: evaluation error
 hammer	261	87	rows: fails before its rows: has no column named
 hammer	52	17	rows: fails before its rows: no such column
-hammer	1408	469	rows: fails before its rows: no such table
+hammer	1467	489	rows: fails before its rows: no such table
 hammer	295	98	rows: fails before its rows: not supported
 hammer	182	60	rows: fails before its rows: values were supplied
 hammer	46	15	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
-hammer	530	176	rows: insert in a read-only transaction: attempt to write a readonly database
-hammer	329	109	rows: insert in a read-only transaction: no such table
+hammer	539	179	rows: insert in a read-only transaction: attempt to write a readonly database
+hammer	331	110	rows: insert in a read-only transaction: no such table
 hammer	11	3	rows: insert in a write transaction:  values for 
 hammer	97	32	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
 hammer	122	40	rows: insert in a write transaction: NOT NULL constraint failed
@@ -11465,9 +11782,9 @@ hammer	379	126	rows: insert in a write transaction: UNIQUE constraint failed
 hammer	16	5	rows: insert in a write transaction: evaluation error
 hammer	141	47	rows: insert in a write transaction: has no column named
 hammer	32	10	rows: insert in a write transaction: no such column
-hammer	611	203	rows: insert in a write transaction: no such table
+hammer	624	208	rows: insert in a write transaction: no such table
 hammer	181	60	rows: insert in a write transaction: not supported
-hammer	847	282	rows: insert in a write transaction: ok
+hammer	979	326	rows: insert in a write transaction: ok
 hammer	99	33	rows: insert in a write transaction: values were supplied
 hammer	57	19	rows: insert with RETURNING with parameters
 hammer	109	36	rows: insert with RETURNING: fails on a later row
@@ -11494,81 +11811,81 @@ hammer	914	304	selects over a body in a read-only transaction compared with SQLi
 hammer	2166	722	selects over a body in a write transaction compared with SQLite
 hammer	2601	867	selects over a body of their own compared with SQLite
 hammer	148	49	selects over a body of their own refused or failed, checked by the rules
-hammer	5331	1777	selects read by an index
+hammer	5381	1793	selects read by an index
 hammer	295	98	selects refused for a LIMIT whose ORDER BY can tie
 hammer	189	63	selects with LIMIT and without ORDER BY with SQLite's error
-hammer	9076	3025	selects with LIMIT that succeeded
-hammer	6805	2268	selects with ORDER BY that gave rows
-hammer	15569	5189	selects with ORDER BY with SQLite's error
-hammer	10830	3610	selects with WHERE in a transaction compared with SQLite
-hammer	421	140	selects with WHERE in a transaction compared with SQLite, read by an index
-hammer	2124	708	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer	5373	1791	selects with WHERE of their own compared with SQLite
-hammer	170	56	selects with WHERE of their own compared with SQLite, read by an index
-hammer	1054	351	selects with WHERE of their own that give rows, compared with SQLite
-hammer	5125	1708	selects with arithmetic that succeeded in a transaction
-hammer	3789	1263	selects with arithmetic that succeeded of their own
+hammer	9423	3141	selects with LIMIT that succeeded
+hammer	7013	2337	selects with ORDER BY that gave rows
+hammer	16148	5382	selects with ORDER BY with SQLite's error
+hammer	11475	3825	selects with WHERE in a transaction compared with SQLite
+hammer	433	144	selects with WHERE in a transaction compared with SQLite, read by an index
+hammer	2267	755	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer	5974	1991	selects with WHERE of their own compared with SQLite
+hammer	174	58	selects with WHERE of their own compared with SQLite, read by an index
+hammer	1184	394	selects with WHERE of their own that give rows, compared with SQLite
+hammer	5760	1920	selects with arithmetic that succeeded in a transaction
+hammer	4319	1439	selects with arithmetic that succeeded of their own
 hammer	169	56	selects with subqueries that failed with ErrSubqueryRows
-hammer	1422	474	selects with subqueries that gave rows
+hammer	1443	481	selects with subqueries that gave rows
 hammer	15	5	selects with subqueries that gave rows in a read-only transaction after a write was committed
-hammer	4356	1452	selects with subqueries that succeeded
-hammer	2427	809	selects with subqueries that succeeded in a transaction
-hammer	1929	643	selects with subqueries that succeeded of their own
+hammer	4410	1470	selects with subqueries that succeeded
+hammer	2458	819	selects with subqueries that succeeded in a transaction
+hammer	1952	650	selects with subqueries that succeeded of their own
 hammer	683	227	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	424	141	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	67	22	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-hammer	3185	1061	selects with subqueries with SQLite's error
-hammer	26769	8923	skipped
-hammer	195334	65111	statements in a transaction
-hammer	16311	5437	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	7145	2381	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer	2997	999	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer	3221	1073	selects with subqueries with SQLite's error
+hammer	28012	9337	skipped
+hammer	199355	66451	statements in a transaction
+hammer	16603	5534	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	7325	2441	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	3040	1013	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 hammer	882	294	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	61	20	statements of the select list judged by the rules, listed: EXISTS failed before any row
 hammer	520	173	statements of the select list judged by the rules, listed: EXISTS gave 0
 hammer	455	151	statements of the select list judged by the rules, listed: EXISTS gave 1
-hammer	30	10	statements of the select list judged by the rules, listed: a failure at a later row
-hammer	461	153	statements of the select list judged by the rules, listed: a failure at the first row
-hammer	13	4	statements of the select list judged by the rules, listed: a key of the sort failed
+hammer	150	50	statements of the select list judged by the rules, listed: a failure at a later row
+hammer	615	205	statements of the select list judged by the rules, listed: a failure at the first row
+hammer	32	10	statements of the select list judged by the rules, listed: a key of the sort failed
 hammer	310	103	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
 hammer	103	34	statements of the select list judged by the rules, listed: a select of LIMIT 0
-hammer	167	55	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
-hammer	406	135	statements of the select list judged by the rules, listed: a select without FROM
-hammer	868	289	statements of the select list judged by the rules, listed: no row
-hammer	3804	1268	statements of the select list judged by the rules, listed: rows
+hammer	258	86	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
+hammer	646	215	statements of the select list judged by the rules, listed: a select without FROM
+hammer	1178	392	statements of the select list judged by the rules, listed: no row
+hammer	4323	1441	statements of the select list judged by the rules, listed: rows
 hammer	1197	399	statements of the select list judged by the rules, refused by the rules
-hammer	3618	1206	statements of the select list judged by the rules, select read by the access that the model chooses
+hammer	4327	1442	statements of the select list judged by the rules, select read by the access that the model chooses
 hammer	94	31	statements of the select list of their own in the log, checked by the rules
-hammer	698	232	statements of the select list of their own refused or failed, checked by the rules
-hammer	1713	571	statements of the select list refused or failed in a transaction, checked by the rules
-hammer	9536	3178	statements that do nothing in a transaction, compared with SQLite
-hammer	6775	2258	statements that do nothing, compared with SQLite
-hammer	21626	7208	statements with RETURNING
-hammer	1465	488	statements with RETURNING in a transaction whose rows are compared with SQLite
-hammer	1144	381	statements with RETURNING of their own that gave rows
-hammer	200	66	statements with RETURNING of their own through Query that failed in their write transaction
+hammer	814	271	statements of the select list of their own refused or failed, checked by the rules
+hammer	1852	617	statements of the select list refused or failed in a transaction, checked by the rules
+hammer	9702	3234	statements that do nothing in a transaction, compared with SQLite
+hammer	6901	2300	statements that do nothing, compared with SQLite
+hammer	21676	7225	statements with RETURNING
+hammer	1472	490	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer	1147	382	statements with RETURNING of their own that gave rows
+hammer	199	66	statements with RETURNING of their own through Query that failed in their write transaction
 hammer	117	39	statements with RETURNING of their own through Query whose outcome is unknown
-hammer	526	175	statements with RETURNING of their own whose rows are compared with the log
-hammer	1245	415	statements with RETURNING that gave rows in a transaction
+hammer	529	176	statements with RETURNING of their own whose rows are compared with the log
+hammer	1249	416	statements with RETURNING that gave rows in a transaction
 hammer	413	137	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer	10698	3566	statements with RETURNING with SQLite's error
+hammer	10721	3573	statements with RETURNING with SQLite's error
 hammer	87	29	statements with a subquery of another type than its column, refused
-hammer	12058	4019	statements with a value on the left
-hammer	1935	645	statements with a value on the left read by a key or an index
-hammer	1069	356	statements with a value on the left that found rows
-hammer	5830	1943	statements with a value on the left with SQLite's error
-hammer	34953	11651	statements with arithmetic
+hammer	12263	4087	statements with a value on the left
+hammer	1961	653	statements with a value on the left read by a key or an index
+hammer	1086	362	statements with a value on the left that found rows
+hammer	5902	1967	statements with a value on the left with SQLite's error
+hammer	37720	12573	statements with arithmetic
 hammer	774	258	statements with arithmetic refused by the rules of its types
-hammer	1288	429	statements with arithmetic refused for its types in a transaction
-hammer	671	223	statements with arithmetic refused for its types of their own
-hammer	668	222	statements with arithmetic refused or failed in a transaction, checked by the rules
+hammer	1292	430	statements with arithmetic refused for its types in a transaction
+hammer	682	227	statements with arithmetic refused for its types of their own
+hammer	727	242	statements with arithmetic refused or failed in a transaction, checked by the rules
 hammer	338	112	statements with arithmetic that failed: s4ql: division by zero in a transaction
 hammer	217	72	statements with arithmetic that failed: s4ql: division by zero of their own
 hammer	278	92	statements with arithmetic that failed: s4ql: integer overflow in a transaction
 hammer	163	54	statements with arithmetic that failed: s4ql: integer overflow of their own
 hammer	67	22	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 hammer	34	11	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer	13479	4493	statements with arithmetic with SQLite's error
+hammer	14392	4797	statements with arithmetic with SQLite's error
 hammer	42	14	statements with randomblob in SET refused for the type
 hammer	11	3	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	104	34	statements with randomblob in SET that found no row
@@ -11577,14 +11894,14 @@ hammer	124	41	statements with randomblob in WHERE refused for the type
 hammer	12	4	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	176	58	statements with randomblob in WHERE that found no row
 hammer	60	20	statements with randomblob in WHERE that found rows
-hammer	13217	4405	statements with subqueries
+hammer	13309	4436	statements with subqueries
 hammer	105	35	statements with subqueries and an argument of LIMIT that s4ql refuses
 hammer	849	283	statements with subqueries in a transaction whose values are checked against SQLite's
 hammer	266	88	statements with subqueries of the log whose values are checked against SQLite's
 hammer	384	128	statements with subqueries of their own whose values are checked against SQLite's
-hammer	151	50	statements with subqueries that failed: no lease
-hammer	469	156	statements with subqueries that failed: timeout
-hammer	3899	1299	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer	152	50	statements with subqueries that failed: no lease
+hammer	470	156	statements with subqueries that failed: timeout
+hammer	3953	1317	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer	1099	366	statements with two subqueries or more that succeeded
 hammer	41	13	subqueries in a transaction: subquery that gave ErrSubqueryRows
 hammer	530	176	subqueries in a transaction: subquery whose value was NULL
@@ -11594,22 +11911,22 @@ hammer	157	52	subqueries of the log: subquery whose value was that of its one ro
 hammer	39	13	subqueries of their own: subquery that gave ErrSubqueryRows
 hammer	296	98	subqueries of their own: subquery whose value was NULL
 hammer	127	42	subqueries of their own: subquery whose value was that of its one row
-hammer	141968	47322	succeeded
-hammer	4754	1584	texts of several statements in a transaction
-hammer	3181	1060	texts of several statements of their own
+hammer	145944	48648	succeeded
+hammer	4854	1618	texts of several statements in a transaction
+hammer	3260	1086	texts of several statements of their own
 hammer	133	44	texts of several statements refused before any statement ran
-hammer	908	302	texts of several statements that failed after a statement succeeded in a transaction
-hammer	1711	570	texts of several statements that failed after a statement succeeded of their own
-hammer	926	308	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer	1415	471	texts of several statements that failed after a statement succeeded, as failed
+hammer	922	307	texts of several statements that failed after a statement succeeded in a transaction
+hammer	1749	583	texts of several statements that failed after a statement succeeded of their own
+hammer	940	313	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer	1447	482	texts of several statements that failed after a statement succeeded, as failed
 hammer	106	35	texts of several statements that failed after a statement succeeded, as skipped
-hammer	172	57	texts of several statements that failed after a statement succeeded, as unknown
-hammer	1333	444	texts of several statements that failed at their first statement in a transaction
-hammer	934	311	texts of several statements that failed at their first statement of their own
-hammer	2439	813	texts of several statements that ran to their end in a transaction
-hammer	477	159	texts of several statements that ran to their end of their own
-hammer	636	212	texts of several statements with a commit of each of two statements or more
-hammer	607	202	texts of several statements with one commit
+hammer	178	59	texts of several statements that failed after a statement succeeded, as unknown
+hammer	1351	450	texts of several statements that failed at their first statement in a transaction
+hammer	952	317	texts of several statements that failed at their first statement of their own
+hammer	2507	835	texts of several statements that ran to their end in a transaction
+hammer	500	166	texts of several statements that ran to their end of their own
+hammer	652	217	texts of several statements with a commit of each of two statements or more
+hammer	622	207	texts of several statements with one commit
 hammer	1460	486	texts with aggregate that s4ql does not support
 hammer	7	2	time: advice followed: leave the column out of an insert
 hammer	24	8	time: advice followed: leave the modifier out
@@ -11677,10 +11994,10 @@ hammer	62	20	time: unixepoch in a subquery
 hammer	85	28	time: unixepoch in the WHERE of DO UPDATE
 hammer	251	83	time: unixepoch in the argument of an aggregate
 hammer	227	75	time: unixepoch in the select list
-hammer	26740	8913	transactions committed
-hammer	943	314	transactions not committed
-hammer	9377	3125	transactions rolled back
-hammer	539	179	transactions unknown
+hammer	27405	9135	transactions committed
+hammer	955	318	transactions not committed
+hammer	9620	3206	transactions rolled back
+hammer	546	182	transactions unknown
 hammer	243	81	union: LIMIT that cuts a compound
 hammer	59	19	union: ORDER BY of a name of a later arm
 hammer	107	35	union: ORDER BY of a name with its table
@@ -11887,18 +12204,18 @@ hammer	64	21	unique: update of the key that changes no row
 hammer	66	22	unique: update of the key that changes rows
 hammer	44	14	unique: update of the key that fails: UNIQUE constraint failed of the key
 hammer	35	11	unique: update of the key that fails: attempt to write a readonly database
-hammer	1086	362	unknown
-hammer	45642	15214	updates and deletes
-hammer	8228	2742	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer	1921	640	updates and deletes of their own whose count of changes is compared with SQLite
-hammer	2752	917	updates and deletes that change no row, compared with SQLite
-hammer	7501	2500	updates and deletes that succeeded and changed rows
-hammer	18505	6168	updates and deletes with SQLite's error
-hammer	1150	383	updates read by an index
-hammer	1808	602	updates with arithmetic that changed rows in a transaction
-hammer	827	275	updates with arithmetic that changed rows of their own
-hammer	2980	993	updates with arithmetic that succeeded in a transaction
-hammer	1682	560	updates with arithmetic that succeeded of their own
+hammer	1110	370	unknown
+hammer	46373	15457	updates and deletes
+hammer	8390	2796	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer	1983	661	updates and deletes of their own whose count of changes is compared with SQLite
+hammer	2845	948	updates and deletes that change no row, compared with SQLite
+hammer	7632	2544	updates and deletes that succeeded and changed rows
+hammer	18771	6257	updates and deletes with SQLite's error
+hammer	1153	384	updates read by an index
+hammer	1870	623	updates with arithmetic that changed rows in a transaction
+hammer	876	292	updates with arithmetic that changed rows of their own
+hammer	3114	1038	updates with arithmetic that succeeded in a transaction
+hammer	1800	600	updates with arithmetic that succeeded of their own
 hammer	75	25	updates with subqueries and RETURNING that gave rows
 hammer	125	41	updates with subqueries that changed rows in a transaction
 hammer	102	34	updates with subqueries that changed rows of their own
@@ -11909,21 +12226,21 @@ hammer	362	120	updates with subqueries that succeeded of their own
 hammer	332	110	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	183	61	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	1249	416	updates with subqueries with SQLite's error
-hammer	82974	27658	upserts
-hammer	23675	7891	upserts in a transaction whose count of changes is compared with SQLite
+hammer	83909	27969	upserts
+hammer	23886	7962	upserts in a transaction whose count of changes is compared with SQLite
 hammer	229	76	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 hammer	31	10	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-hammer	2726	908	upserts of their own in the log, checked by the rules
-hammer	2626	875	upserts of their own whose count of changes is compared with SQLite
+hammer	2828	942	upserts of their own in the log, checked by the rules
+hammer	2723	907	upserts of their own whose count of changes is compared with SQLite
 hammer	405	135	upserts refused by s4ql's rules
-hammer	5570	1856	upserts that change no row, compared with SQLite
-hammer	14474	4824	upserts with DO NOTHING that succeeded and changed a row
-hammer	16868	5622	upserts with DO NOTHING that succeeded and changed no row
-hammer	2059	686	upserts with DO UPDATE that succeeded and changed a row
-hammer	112	37	upserts with DO UPDATE that succeeded and changed no row
-hammer	16357	5452	upserts with SQLite's error
-hammer	336	112	upserts with an evaluation error
-hammer	2570	856	values of a default in the log
+hammer	5605	1868	upserts that change no row, compared with SQLite
+hammer	14595	4865	upserts with DO NOTHING that succeeded and changed a row
+hammer	16984	5661	upserts with DO NOTHING that succeeded and changed no row
+hammer	2221	740	upserts with DO UPDATE that succeeded and changed a row
+hammer	117	39	upserts with DO UPDATE that succeeded and changed no row
+hammer	16657	5552	upserts with SQLite's error
+hammer	342	114	upserts with an evaluation error
+hammer	2569	856	values of a default in the log
 hammer	603	201	values: NULL of an expression for a column with a default
 hammer	337	112	values: NULL of an expression for a column without a default
 hammer	87	29	values: a later row fails: NOT NULL constraint failed
@@ -12140,7 +12457,7 @@ hammer	380	126	windows: window function with LIMIT
 hammer	690	230	windows: window in another order than that of the scan
 hammer	544	181	windows: window whose first term ties
 hammer	568	189	windows: window with a descending term
-hammer	2042	680	writes with arithmetic in the log
+hammer	2163	721	writes with arithmetic in the log
 hammer/mixed	56	18	NULL values in the log
 hammer/mixed	2871	957	SQLite's error
 hammer/mixed	548	182	commits
@@ -17723,8 +18040,8 @@ hammer/addcolumn	72	24	create index: 1/1: no such column: …
 hammer/addcolumn	89	29	create index: 1/1: no such table: …
 hammer/addcolumn	27	9	create index: 8/8: attempt to write a readonly database
 hammer/addcolumn	121	40	create index: ok
-hammer/addcolumn	48	16	create tables with a default expression in the log
-hammer/addcolumn	106	35	create tables with a default in the log
+hammer/addcolumn	46	15	create tables with a default expression in the log
+hammer/addcolumn	102	34	create tables with a default in the log
 hammer/addcolumn	10	3	deletes read by an index
 hammer/addcolumn	99	33	drop index: ok
 hammer/addcolumn	111	37	failed: no lease
@@ -18538,7 +18855,7 @@ hammer/foreignkeys	397	132	commits with a parameter
 hammer/foreignkeys	2811	937	committed writes
 hammer/foreignkeys	9	3	create index: 8/8: attempt to write a readonly database
 hammer/foreignkeys	634	211	create index: ok
-hammer/foreignkeys	12	4	create tables with a default in the log
+hammer/foreignkeys	11	3	create tables with a default in the log
 hammer/foreignkeys	56	18	deletes read by an index
 hammer/foreignkeys	8	2	drop index: 8/8: attempt to write a readonly database
 hammer/foreignkeys	7	2	drop index: ok
@@ -18755,127 +19072,335 @@ hammer/foreignkeys	87	29	upserts with DO UPDATE that succeeded and changed a row
 hammer/foreignkeys	715	238	upserts with SQLite's error
 hammer/foreignkeys	18	6	values of a default in the log
 hammer/foreignkeys	99	33	writes with arithmetic in the log
-hammer/alterrename	268	89	NULL values in the log
-hammer/alterrename	5782	1927	SQLite's error
-hammer/alterrename	816	272	commits
-hammer/alterrename	60	20	commits of an insert that computed a default expression
-hammer/alterrename	311	103	commits of more than one statement
-hammer/alterrename	217	72	commits with a parameter
-hammer/alterrename	1932	644	committed writes
+hammer/json	782	260	NULL values in the log
+hammer/json	2178	726	SQLite's error
+hammer/json	3	1	aggregates: count(x) all NULL
+hammer/json	3	1	aggregates: count(x) no rows
+hammer/json	4	1	aggregates: count(x) text
+hammer/json	4	1	aggregates: count(x) with NULL left out
+hammer/json	9	3	aggregates: expression over results
+hammer/json	3	1	aggregates: max(x) text
+hammer/json	5	1	aggregates: min(x) text
+hammer/json	5	1	aggregates: min/max winner in the middle
+hammer/json	19	6	aggregates: subquery in SELECT
+hammer/json	6	2	aggregates: subquery with empty inner result
+hammer/json	9	3	aggregates: sum by full table scan
+hammer/json	5	1	aggregates: sum integer
+hammer/json	4	1	aggregates: sum no rows
+hammer/json	3	1	aggregates: sum with NULL left out
+hammer/json	372	124	commits
+hammer/json	58	19	commits of more than one statement
+hammer/json	130	43	commits with a parameter
+hammer/json	704	234	committed writes
+hammer/json	26	8	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+hammer/json	17	5	count(*) selects by full table scan
+hammer/json	3	1	count(*) selects in a read-only transaction
+hammer/json	35	11	create index: 1/1: no such table: …
+hammer/json	5	1	create index: 8/8: attempt to write a readonly database
+hammer/json	189	63	create index: ok
+hammer/json	5	1	deletes with arithmetic that changed rows in a transaction
+hammer/json	9	3	deletes with arithmetic that changed rows of their own
+hammer/json	28	9	deletes with arithmetic that succeeded in a transaction
+hammer/json	26	8	deletes with arithmetic that succeeded of their own
+hammer/json	10	3	drop index: ok
+hammer/json	101	33	evaluation errors that SQLite's result of their operator justifies
+hammer/json	119	39	failed: no lease
+hammer/json	255	85	failed: timeout
+hammer/json	10	3	fault: conflict
+hammer/json	6	2	fault: cut-off
+hammer/json	21	7	fault: lost request
+hammer/json	24	8	fault: lost response
+hammer/json	21	7	fault: no answer
+hammer/json	42	14	fault: slow way
+hammer/json	9	3	fault: write applied after its caller gave up
+hammer/json	20	6	fault: write stuck in the network
+hammer/json	8	2	indexes dropped while the rows of a query that read by them were open
+hammer/json	40	=	integrity checks after the replay
+hammer/json	40	=	integrity checks at the end
+hammer/json	192	64	joins in a read-only transaction compared with SQLite
+hammer/json	496	165	joins in a write transaction compared with SQLite
+hammer/json	554	184	joins of their own compared with SQLite
+hammer/json	71	23	joins of their own refused or failed, checked by the rules
+hammer/json	2059	686	json: ->
+hammer/json	1273	424	json: ->> in a cast as INTEGER
+hammer/json	643	214	json: ->> in a cast as REAL
+hammer/json	1518	506	json: ->> in a cast as TEXT
+hammer/json	427	142	json: ->> tested for NULL
+hammer/json	407	135	json: a document within a string of another
+hammer/json	69	23	json: an operator in DO UPDATE
+hammer/json	79	26	json: an operator in GROUP BY
+hammer/json	15	5	json: an operator in HAVING
+hammer/json	163	54	json: an operator in ON
+hammer/json	356	118	json: an operator in ORDER BY
+hammer/json	276	92	json: an operator in SET
+hammer/json	98	32	json: an operator in VALUES
+hammer/json	1569	523	json: an operator in WHERE
+hammer/json	280	93	json: an operator in an aggregate
+hammer/json	3015	1005	json: an operator in the select list
+hammer/json	159	53	json: error of ->
+hammer/json	28	9	json: error of ->> in a cast as INTEGER
+hammer/json	24	8	json: error of ->> in a cast as REAL
+hammer/json	56	18	json: error of ->> in a cast as TEXT
+hammer/json	235	78	json: error of the document of ->>
+hammer/json	86	28	json: error: JSON value of another type than its CAST
+hammer/json	128	42	json: error: document that is JSON5 and no JSON
+hammer/json	126	42	json: error: document with a name twice in one object
+hammer/json	53	17	json: error: document with an unpaired surrogate
+hammer/json	64	21	json: error: document with the character NUL in a name
+hammer/json	5	1	json: error: text that is not valid UTF-8 or has the character NUL
+hammer/json	30	10	json: refused: -> after ->
+hammer/json	25	8	json: refused: -> after ->>
+hammer/json	37	12	json: refused: -> as a condition
+hammer/json	25	8	json: refused: -> compared by its order
+hammer/json	19	6	json: refused: -> compared with a number
+hammer/json	24	8	json: refused: -> compared with a value that is no JSON
+hammer/json	32	10	json: refused: -> in arithmetic
+hammer/json	25	8	json: refused: ->> after ->
+hammer/json	23	7	json: refused: ->> as a condition
+hammer/json	20	6	json: refused: ->> without a CAST
+hammer/json	24	8	json: refused: ->> without a CAST in SET
+hammer/json	32	10	json: refused: ->> without a CAST in WHERE
+hammer/json	28	9	json: refused: a CAST of -> to INTEGER
+hammer/json	35	11	json: refused: a CAST of -> to TEXT
+hammer/json	23	7	json: refused: a CAST of ->> tested for NULL
+hammer/json	32	10	json: refused: a CAST of ->> to BLOB
+hammer/json	30	10	json: refused: a path that is a parameter
+hammer/json	23	7	json: refused: a path that is an index
+hammer/json	32	10	json: refused: a path with a name that needs quotes
+hammer/json	28	9	json: refused: a path without $
+hammer/json	30	10	json: refused: json
+hammer/json	30	10	json: refused: json_array_length
+hammer/json	23	7	json: refused: json_each
+hammer/json	19	6	json: refused: json_extract
+hammer/json	24	8	json: refused: json_extract tested for NULL
+hammer/json	31	10	json: refused: json_set
+hammer/json	30	10	json: refused: json_type
+hammer/json	170	56	not run
+hammer/json	827	275	query not read to its end
+hammer/json	295	98	read-only transactions
+hammer/json	43	14	refused for the type
+hammer/json	31	10	replays of a log with an index
+hammer/json	682	227	rows of several columns
+hammer/json	18	6	rows: do nothing that writes some of its rows
+hammer/json	179	59	rows: do nothing: ok
+hammer/json	9	3	rows: fails before its rows: attempt to write a readonly database
+hammer/json	59	19	rows: fails before its rows: no such table
+hammer/json	9	3	rows: insert in a read-only transaction: attempt to write a readonly database
+hammer/json	13	4	rows: insert in a write transaction: no such table
+hammer/json	132	44	rows: insert in a write transaction: ok
+hammer/json	50	16	selects read by an index
+hammer/json	347	115	selects with LIMIT that succeeded
+hammer/json	209	69	selects with ORDER BY that gave rows
+hammer/json	582	194	selects with ORDER BY with SQLite's error
+hammer/json	645	215	selects with WHERE in a transaction compared with SQLite
+hammer/json	12	4	selects with WHERE in a transaction compared with SQLite, read by an index
+hammer/json	143	47	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer/json	601	200	selects with WHERE of their own compared with SQLite
+hammer/json	4	1	selects with WHERE of their own compared with SQLite, read by an index
+hammer/json	130	43	selects with WHERE of their own that give rows, compared with SQLite
+hammer/json	635	211	selects with arithmetic that succeeded in a transaction
+hammer/json	530	176	selects with arithmetic that succeeded of their own
+hammer/json	21	7	selects with subqueries that gave rows
+hammer/json	54	18	selects with subqueries that succeeded
+hammer/json	31	10	selects with subqueries that succeeded in a transaction
+hammer/json	23	7	selects with subqueries that succeeded of their own
+hammer/json	36	12	selects with subqueries with SQLite's error
+hammer/json	1241	413	skipped
+hammer/json	4039	1346	statements in a transaction
+hammer/json	297	99	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/json	177	59	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/json	49	16	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/json	120	40	statements of the select list judged by the rules, listed: a failure at a later row
+hammer/json	154	51	statements of the select list judged by the rules, listed: a failure at the first row
+hammer/json	19	6	statements of the select list judged by the rules, listed: a key of the sort failed
+hammer/json	91	30	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
+hammer/json	240	80	statements of the select list judged by the rules, listed: a select without FROM
+hammer/json	310	103	statements of the select list judged by the rules, listed: no row
+hammer/json	519	173	statements of the select list judged by the rules, listed: rows
+hammer/json	709	236	statements of the select list judged by the rules, select read by the access that the model chooses
+hammer/json	116	38	statements of the select list of their own refused or failed, checked by the rules
+hammer/json	139	46	statements of the select list refused or failed in a transaction, checked by the rules
+hammer/json	171	57	statements that do nothing in a transaction, compared with SQLite
+hammer/json	126	42	statements that do nothing, compared with SQLite
+hammer/json	49	16	statements with RETURNING
+hammer/json	9	3	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer/json	3	1	statements with RETURNING of their own that gave rows
+hammer/json	3	1	statements with RETURNING of their own whose rows are compared with the log
+hammer/json	5	1	statements with RETURNING that gave rows in a transaction
+hammer/json	19	6	statements with RETURNING with SQLite's error
+hammer/json	205	68	statements with a value on the left
+hammer/json	26	8	statements with a value on the left read by a key or an index
+hammer/json	17	5	statements with a value on the left that found rows
+hammer/json	72	24	statements with a value on the left with SQLite's error
+hammer/json	2768	922	statements with arithmetic
+hammer/json	4	1	statements with arithmetic refused for its types in a transaction
+hammer/json	11	3	statements with arithmetic refused for its types of their own
+hammer/json	59	19	statements with arithmetic refused or failed in a transaction, checked by the rules
+hammer/json	912	304	statements with arithmetic with SQLite's error
+hammer/json	92	30	statements with subqueries
+hammer/json	54	18	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer/json	3962	1320	succeeded
+hammer/json	87	29	texts of several statements in a transaction
+hammer/json	64	21	texts of several statements of their own
+hammer/json	16	5	texts of several statements that failed after a statement succeeded in a transaction
+hammer/json	41	13	texts of several statements that failed after a statement succeeded of their own
+hammer/json	16	5	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/json	34	11	texts of several statements that failed after a statement succeeded, as failed
+hammer/json	7	2	texts of several statements that failed after a statement succeeded, as unknown
+hammer/json	6	2	texts of several statements that failed at their first statement in a transaction
+hammer/json	6	2	texts of several statements that failed at their first statement of their own
+hammer/json	65	21	texts of several statements that ran to their end in a transaction
+hammer/json	17	5	texts of several statements that ran to their end of their own
+hammer/json	11	3	texts of several statements with a commit of each of two statements or more
+hammer/json	17	5	texts of several statements with one commit
+hammer/json	669	223	transactions committed
+hammer/json	14	4	transactions not committed
+hammer/json	243	81	transactions rolled back
+hammer/json	6	2	transactions unknown
+hammer/json	25	8	unknown
+hammer/json	730	243	updates and deletes
+hammer/json	167	55	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/json	62	20	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/json	91	30	updates and deletes that change no row, compared with SQLite
+hammer/json	133	44	updates and deletes that succeeded and changed rows
+hammer/json	263	87	updates and deletes with SQLite's error
+hammer/json	63	21	updates with arithmetic that changed rows in a transaction
+hammer/json	49	16	updates with arithmetic that changed rows of their own
+hammer/json	136	45	updates with arithmetic that succeeded in a transaction
+hammer/json	118	39	updates with arithmetic that succeeded of their own
+hammer/json	941	313	upserts
+hammer/json	215	71	upserts in a transaction whose count of changes is compared with SQLite
+hammer/json	100	33	upserts of their own in the log, checked by the rules
+hammer/json	95	31	upserts of their own whose count of changes is compared with SQLite
+hammer/json	36	12	upserts that change no row, compared with SQLite
+hammer/json	120	40	upserts with DO NOTHING that succeeded and changed a row
+hammer/json	120	40	upserts with DO NOTHING that succeeded and changed no row
+hammer/json	162	54	upserts with DO UPDATE that succeeded and changed a row
+hammer/json	5	1	upserts with DO UPDATE that succeeded and changed no row
+hammer/json	299	99	upserts with SQLite's error
+hammer/json	6	2	upserts with an evaluation error
+hammer/json	122	40	writes with arithmetic in the log
+hammer/alterrename	262	87	NULL values in the log
+hammer/alterrename	5759	1919	SQLite's error
+hammer/alterrename	822	274	commits
+hammer/alterrename	61	20	commits of an insert that computed a default expression
+hammer/alterrename	315	105	commits of more than one statement
+hammer/alterrename	216	72	commits with a parameter
+hammer/alterrename	1944	648	committed writes
 hammer/alterrename	39	13	create index: 1/1: no such column: …
 hammer/alterrename	46	15	create index: 1/1: no such table: …
 hammer/alterrename	13	4	create index: 8/8: attempt to write a readonly database
-hammer/alterrename	1108	369	create index: ok
-hammer/alterrename	133	44	create tables with a default expression in the log
+hammer/alterrename	1111	370	create index: ok
+hammer/alterrename	134	44	create tables with a default expression in the log
 hammer/alterrename	282	94	create tables with a default in the log
-hammer/alterrename	32	10	deletes read by an index
-hammer/alterrename	58	19	drop index: ok
+hammer/alterrename	31	10	deletes read by an index
+hammer/alterrename	59	19	drop index: ok
 hammer/alterrename	148	49	failed: no lease
-hammer/alterrename	575	191	failed: timeout
+hammer/alterrename	573	191	failed: timeout
 hammer/alterrename	3	1	fault: broken read
 hammer/alterrename	19	6	fault: conflict
-hammer/alterrename	11	3	fault: cut-off
+hammer/alterrename	10	3	fault: cut-off
 hammer/alterrename	36	12	fault: lost request
-hammer/alterrename	31	10	fault: lost response
-hammer/alterrename	45	15	fault: no answer
+hammer/alterrename	30	10	fault: lost response
+hammer/alterrename	39	13	fault: no answer
 hammer/alterrename	3	1	fault: outage
-hammer/alterrename	96	32	fault: slow way
+hammer/alterrename	97	32	fault: slow way
 hammer/alterrename	23	7	fault: write applied after its caller gave up
-hammer/alterrename	105	35	fault: write stuck in the network
+hammer/alterrename	102	34	fault: write stuck in the network
 hammer/alterrename	25	8	foreign keys: refused: that are not unique together
 hammer/alterrename	5	1	foreign keys: refused: which does not exist; create it first
-hammer/alterrename	19	6	indexes dropped while the rows of a query that read by them were open
+hammer/alterrename	18	6	indexes dropped while the rows of a query that read by them were open
 hammer/alterrename	40	=	integrity checks after the replay
 hammer/alterrename	40	=	integrity checks at the end
-hammer/alterrename	1443	481	not run
-hammer/alterrename	289	96	query not read to its end
-hammer/alterrename	597	199	read-only transactions
-hammer/alterrename	57	19	refused for the type
-hammer/alterrename	468	156	renames in a read-only transaction, judged by the rules
-hammer/alterrename	1132	377	renames in a write transaction, judged by the rules
-hammer/alterrename	212	70	renames of its own that changes nothing, judged by the rules
+hammer/alterrename	1445	481	not run
+hammer/alterrename	292	97	query not read to its end
+hammer/alterrename	598	199	read-only transactions
+hammer/alterrename	59	19	refused for the type
+hammer/alterrename	469	156	renames in a read-only transaction, judged by the rules
+hammer/alterrename	1131	377	renames in a write transaction, judged by the rules
+hammer/alterrename	213	71	renames of its own that changes nothing, judged by the rules
 hammer/alterrename	96	32	renames of the log, judged by the rules
 hammer/alterrename	39	13	renames: column of a unique set: renamed
 hammer/alterrename	12	4	renames: column of an index, that references: renamed
 hammer/alterrename	9	3	renames: column of an index, with a default: renamed
 hammer/alterrename	5	1	renames: column of an index: attempt to write a readonly database
 hammer/alterrename	28	9	renames: column of an index: renamed
-hammer/alterrename	12	4	renames: column of the key, that is referenced: attempt to write a readonly database
-hammer/alterrename	23	7	renames: column of the key, that is referenced: renamed
-hammer/alterrename	11	3	renames: column of the key: attempt to write a readonly database
+hammer/alterrename	13	4	renames: column of the key, that is referenced: attempt to write a readonly database
+hammer/alterrename	24	8	renames: column of the key, that is referenced: renamed
+hammer/alterrename	12	4	renames: column of the key: attempt to write a readonly database
 hammer/alterrename	63	21	renames: column of the key: renamed
-hammer/alterrename	11	3	renames: column that references: renamed
-hammer/alterrename	14	4	renames: column with a default: attempt to write a readonly database
-hammer/alterrename	7	2	renames: column with a default: duplicate column name
-hammer/alterrename	71	23	renames: column with a default: renamed
-hammer/alterrename	12	4	renames: column: attempt to write a readonly database
-hammer/alterrename	139	46	renames: column: no such column
-hammer/alterrename	461	153	renames: column: no such table
-hammer/alterrename	19	6	renames: column: renamed
+hammer/alterrename	14	4	renames: column that references: renamed
+hammer/alterrename	15	5	renames: column with a default: attempt to write a readonly database
+hammer/alterrename	6	2	renames: column with a default: duplicate column name
+hammer/alterrename	70	23	renames: column with a default: renamed
+hammer/alterrename	11	3	renames: column: attempt to write a readonly database
+hammer/alterrename	138	46	renames: column: no such column
+hammer/alterrename	455	151	renames: column: no such table
+hammer/alterrename	20	6	renames: column: renamed
 hammer/alterrename	9	3	renames: createindex that names what a rename named: no such table
-hammer/alterrename	18	6	renames: delete from a child that changes no row
+hammer/alterrename	17	5	renames: delete from a child that changes no row
 hammer/alterrename	11	3	renames: delete from a child that changes rows
 hammer/alterrename	16	5	renames: delete from a parent, with cascade that changes no row
-hammer/alterrename	4	1	renames: delete from a parent, with cascade that changes rows
+hammer/alterrename	6	2	renames: delete from a parent, with cascade that changes rows
 hammer/alterrename	11	3	renames: delete from a parent, with no action that changes no row
 hammer/alterrename	12	4	renames: delete from a parent, with no action that changes rows
 hammer/alterrename	11	3	renames: delete from a parent, with set null that changes rows
-hammer/alterrename	13	4	renames: delete that names what a rename named: no such column
-hammer/alterrename	54	18	renames: delete that names what a rename named: no such table
-hammer/alterrename	16	5	renames: delete that names what a rename named: ok
+hammer/alterrename	14	4	renames: delete that names what a rename named: no such column
+hammer/alterrename	55	18	renames: delete that names what a rename named: no such table
+hammer/alterrename	15	5	renames: delete that names what a rename named: ok
 hammer/alterrename	17	5	renames: do nothing into a child and parent of several rows that changes no row
-hammer/alterrename	79	26	renames: do nothing into a child and parent of several rows that changes rows
-hammer/alterrename	21	7	renames: do nothing into a child of several rows that changes no row
+hammer/alterrename	80	26	renames: do nothing into a child and parent of several rows that changes rows
+hammer/alterrename	24	8	renames: do nothing into a child of several rows that changes no row
 hammer/alterrename	62	20	renames: do nothing into a child of several rows that changes rows
 hammer/alterrename	13	4	renames: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
-hammer/alterrename	92	30	renames: do nothing into a parent of several rows that changes no row
-hammer/alterrename	44	14	renames: do nothing into a parent of several rows that changes rows
-hammer/alterrename	13	4	renames: do nothing into a parent that changes rows
+hammer/alterrename	89	29	renames: do nothing into a parent of several rows that changes no row
+hammer/alterrename	45	15	renames: do nothing into a parent of several rows that changes rows
+hammer/alterrename	12	4	renames: do nothing into a parent that changes rows
 hammer/alterrename	8	2	renames: dropindex that names what a rename named: index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped
-hammer/alterrename	10	3	renames: inner join
+hammer/alterrename	11	3	renames: inner join
 hammer/alterrename	10	3	renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
 hammer/alterrename	27	9	renames: insert into a child and parent that changes rows
-hammer/alterrename	12	4	renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+hammer/alterrename	11	3	renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
 hammer/alterrename	11	3	renames: insert into a child and parent that fails: NOT NULL constraint failed
-hammer/alterrename	22	7	renames: insert into a child that changes rows
+hammer/alterrename	23	7	renames: insert into a child that changes rows
 hammer/alterrename	6	2	renames: insert into a parent of several rows that changes rows
-hammer/alterrename	24	8	renames: insert into a parent that changes rows
-hammer/alterrename	13	4	renames: insert that names what a rename named: attempt to write a readonly database
+hammer/alterrename	22	7	renames: insert into a parent that changes rows
+hammer/alterrename	12	4	renames: insert that names what a rename named: attempt to write a readonly database
 hammer/alterrename	94	31	renames: insert that names what a rename named: has no column named
-hammer/alterrename	236	78	renames: insert that names what a rename named: no such table
-hammer/alterrename	119	39	renames: insert that names what a rename named: ok
-hammer/alterrename	11	3	renames: left join
-hammer/alterrename	8	2	renames: left row with a match
-hammer/alterrename	362	120	renames: select by a key of one column
-hammer/alterrename	93	31	renames: select by an index
-hammer/alterrename	22	7	renames: select by an index and a range
+hammer/alterrename	235	78	renames: insert that names what a rename named: no such table
+hammer/alterrename	120	40	renames: insert that names what a rename named: ok
+hammer/alterrename	12	4	renames: left join
+hammer/alterrename	9	3	renames: left row with a match
+hammer/alterrename	361	120	renames: select by a key of one column
+hammer/alterrename	91	30	renames: select by an index
+hammer/alterrename	21	7	renames: select by an index and a range
 hammer/alterrename	125	41	renames: select by every row
-hammer/alterrename	18	6	renames: select by no row
-hammer/alterrename	45	15	renames: select in sorted order
-hammer/alterrename	169	56	renames: select that names what a rename named: no such column
-hammer/alterrename	517	172	renames: select that names what a rename named: no such table
+hammer/alterrename	17	5	renames: select by no row
+hammer/alterrename	44	14	renames: select in sorted order
+hammer/alterrename	173	57	renames: select that names what a rename named: no such column
+hammer/alterrename	514	171	renames: select that names what a rename named: no such table
 hammer/alterrename	193	64	renames: select that names what a rename named: ok
-hammer/alterrename	74	24	renames: select with an aggregate
-hammer/alterrename	316	105	renames: select with rows
-hammer/alterrename	191	63	renames: select without a row
+hammer/alterrename	72	24	renames: select with an aggregate
+hammer/alterrename	317	105	renames: select with rows
+hammer/alterrename	188	62	renames: select without a row
 hammer/alterrename	18	6	renames: table that is referenced: attempt to write a readonly database
-hammer/alterrename	37	12	renames: table that is referenced: renamed
+hammer/alterrename	38	12	renames: table that is referenced: renamed
 hammer/alterrename	10	3	renames: table that is referenced: there is already another table or index with this name
-hammer/alterrename	17	5	renames: table that references and is referenced: attempt to write a readonly database
-hammer/alterrename	64	21	renames: table that references and is referenced: renamed
-hammer/alterrename	47	15	renames: table that references and is referenced: there is already another table or index with this name
+hammer/alterrename	19	6	renames: table that references and is referenced: attempt to write a readonly database
+hammer/alterrename	63	21	renames: table that references and is referenced: renamed
+hammer/alterrename	48	16	renames: table that references and is referenced: there is already another table or index with this name
 hammer/alterrename	10	3	renames: table that references: attempt to write a readonly database
-hammer/alterrename	31	10	renames: table that references: renamed
-hammer/alterrename	46	15	renames: table that references: there is already another table or index with this name
-hammer/alterrename	21	7	renames: table: attempt to write a readonly database
-hammer/alterrename	374	124	renames: table: no such table
+hammer/alterrename	32	10	renames: table that references: renamed
+hammer/alterrename	48	16	renames: table that references: there is already another table or index with this name
+hammer/alterrename	22	7	renames: table: attempt to write a readonly database
+hammer/alterrename	367	122	renames: table: no such table
 hammer/alterrename	116	38	renames: table: renamed
-hammer/alterrename	58	19	renames: table: there is already another table or index with this name
-hammer/alterrename	21	7	renames: update of columns that are referenced that changes no row
+hammer/alterrename	59	19	renames: table: there is already another table or index with this name
+hammer/alterrename	22	7	renames: update of columns that are referenced that changes no row
 hammer/alterrename	16	5	renames: update of columns that reference that changes no row
-hammer/alterrename	8	2	renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+hammer/alterrename	10	3	renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
 hammer/alterrename	10	3	renames: update of no column of a key that changes no row
-hammer/alterrename	23	7	renames: update of no column of a key that changes rows
+hammer/alterrename	19	6	renames: update of no column of a key that changes rows
 hammer/alterrename	15	5	renames: update that names what a rename named: no such column
 hammer/alterrename	64	21	renames: update that names what a rename named: no such table
 hammer/alterrename	17	5	renames: update that names what a rename named: ok
@@ -18884,67 +19409,66 @@ hammer/alterrename	10	3	renames: upsert of no column of a key that changes rows
 hammer/alterrename	40	13	replays of a log with an index
 hammer/alterrename	1063	354	rows of several columns
 hammer/alterrename	180	60	selects read by an index
-hammer/alterrename	48	16	selects with ORDER BY that gave rows
-hammer/alterrename	203	67	selects with ORDER BY with SQLite's error
-hammer/alterrename	57	19	skipped
-hammer/alterrename	9799	3266	statements in a transaction
-hammer/alterrename	1729	576	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer/alterrename	564	188	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer/alterrename	225	75	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-hammer/alterrename	1320	440	statements that do nothing in a transaction, compared with SQLite
+hammer/alterrename	47	15	selects with ORDER BY that gave rows
+hammer/alterrename	200	66	selects with ORDER BY with SQLite's error
+hammer/alterrename	59	19	skipped
+hammer/alterrename	9781	3260	statements in a transaction
+hammer/alterrename	1724	574	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/alterrename	567	189	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/alterrename	219	73	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/alterrename	1315	438	statements that do nothing in a transaction, compared with SQLite
 hammer/alterrename	409	136	statements that do nothing, compared with SQLite
-hammer/alterrename	1088	362	statements with RETURNING
-hammer/alterrename	131	43	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer/alterrename	1089	363	statements with RETURNING
+hammer/alterrename	129	43	statements with RETURNING in a transaction whose rows are compared with SQLite
 hammer/alterrename	18	6	statements with RETURNING of their own that gave rows
-hammer/alterrename	3	1	statements with RETURNING of their own through Query that failed in their write transaction
 hammer/alterrename	3	1	statements with RETURNING of their own through Query whose outcome is unknown
 hammer/alterrename	18	6	statements with RETURNING of their own whose rows are compared with the log
-hammer/alterrename	81	27	statements with RETURNING that gave rows in a transaction
-hammer/alterrename	22	7	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer/alterrename	776	258	statements with RETURNING with SQLite's error
-hammer/alterrename	105	35	statements with arithmetic
-hammer/alterrename	74	24	statements with arithmetic with SQLite's error
-hammer/alterrename	5277	1759	succeeded
-hammer/alterrename	933	311	texts of several statements in a transaction
-hammer/alterrename	342	114	texts of several statements of their own
-hammer/alterrename	156	52	texts of several statements that failed after a statement succeeded in a transaction
-hammer/alterrename	123	41	texts of several statements that failed after a statement succeeded of their own
-hammer/alterrename	124	41	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer/alterrename	95	31	texts of several statements that failed after a statement succeeded, as failed
+hammer/alterrename	80	26	statements with RETURNING that gave rows in a transaction
+hammer/alterrename	21	7	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer/alterrename	780	260	statements with RETURNING with SQLite's error
+hammer/alterrename	104	34	statements with arithmetic
+hammer/alterrename	75	25	statements with arithmetic with SQLite's error
+hammer/alterrename	5291	1763	succeeded
+hammer/alterrename	946	315	texts of several statements in a transaction
+hammer/alterrename	357	119	texts of several statements of their own
+hammer/alterrename	154	51	texts of several statements that failed after a statement succeeded in a transaction
+hammer/alterrename	120	40	texts of several statements that failed after a statement succeeded of their own
+hammer/alterrename	122	40	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/alterrename	93	31	texts of several statements that failed after a statement succeeded, as failed
 hammer/alterrename	49	16	texts of several statements that failed after a statement succeeded, as skipped
-hammer/alterrename	11	3	texts of several statements that failed after a statement succeeded, as unknown
-hammer/alterrename	232	77	texts of several statements that failed at their first statement in a transaction
-hammer/alterrename	125	41	texts of several statements that failed at their first statement of their own
-hammer/alterrename	545	181	texts of several statements that ran to their end in a transaction
-hammer/alterrename	94	31	texts of several statements that ran to their end of their own
-hammer/alterrename	41	13	texts of several statements with a commit of each of two statements or more
-hammer/alterrename	63	21	texts of several statements with one commit
-hammer/alterrename	1247	415	transactions committed
-hammer/alterrename	65	21	transactions not committed
+hammer/alterrename	10	3	texts of several statements that failed after a statement succeeded, as unknown
+hammer/alterrename	244	81	texts of several statements that failed at their first statement in a transaction
+hammer/alterrename	137	45	texts of several statements that failed at their first statement of their own
+hammer/alterrename	548	182	texts of several statements that ran to their end in a transaction
+hammer/alterrename	100	33	texts of several statements that ran to their end of their own
+hammer/alterrename	46	15	texts of several statements with a commit of each of two statements or more
+hammer/alterrename	61	20	texts of several statements with one commit
+hammer/alterrename	1243	414	transactions committed
+hammer/alterrename	63	21	transactions not committed
 hammer/alterrename	427	142	transactions rolled back
-hammer/alterrename	19	6	transactions unknown
-hammer/alterrename	34	11	unknown
-hammer/alterrename	886	295	updates and deletes
-hammer/alterrename	138	46	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/alterrename	20	6	transactions unknown
+hammer/alterrename	33	11	unknown
+hammer/alterrename	887	295	updates and deletes
+hammer/alterrename	133	44	updates and deletes in a transaction whose count of changes is compared with SQLite
 hammer/alterrename	16	5	updates and deletes of their own whose count of changes is compared with SQLite
-hammer/alterrename	24	8	updates and deletes that change no row, compared with SQLite
-hammer/alterrename	85	28	updates and deletes that succeeded and changed rows
-hammer/alterrename	606	202	updates and deletes with SQLite's error
-hammer/alterrename	30	10	updates read by an index
-hammer/alterrename	13	4	updates with arithmetic that changed rows in a transaction
-hammer/alterrename	19	6	updates with arithmetic that succeeded in a transaction
+hammer/alterrename	26	8	updates and deletes that change no row, compared with SQLite
+hammer/alterrename	83	27	updates and deletes that succeeded and changed rows
+hammer/alterrename	609	203	updates and deletes with SQLite's error
+hammer/alterrename	31	10	updates read by an index
+hammer/alterrename	12	4	updates with arithmetic that changed rows in a transaction
+hammer/alterrename	17	5	updates with arithmetic that succeeded in a transaction
 hammer/alterrename	5	1	updates with arithmetic that succeeded of their own
-hammer/alterrename	2028	676	upserts
-hammer/alterrename	418	139	upserts in a transaction whose count of changes is compared with SQLite
-hammer/alterrename	54	18	upserts of their own in the log, checked by the rules
-hammer/alterrename	51	17	upserts of their own whose count of changes is compared with SQLite
-hammer/alterrename	56	18	upserts that change no row, compared with SQLite
-hammer/alterrename	215	71	upserts with DO NOTHING that succeeded and changed a row
-hammer/alterrename	291	97	upserts with DO NOTHING that succeeded and changed no row
+hammer/alterrename	2022	674	upserts
+hammer/alterrename	414	138	upserts in a transaction whose count of changes is compared with SQLite
+hammer/alterrename	56	18	upserts of their own in the log, checked by the rules
+hammer/alterrename	53	17	upserts of their own whose count of changes is compared with SQLite
+hammer/alterrename	55	18	upserts that change no row, compared with SQLite
+hammer/alterrename	216	72	upserts with DO NOTHING that succeeded and changed a row
+hammer/alterrename	287	95	upserts with DO NOTHING that succeeded and changed no row
 hammer/alterrename	26	8	upserts with DO UPDATE that succeeded and changed a row
-hammer/alterrename	1298	432	upserts with SQLite's error
-hammer/alterrename	135	45	values of a default in the log
-hammer/alterrename	10	3	writes with arithmetic in the log
+hammer/alterrename	1299	433	upserts with SQLite's error
+hammer/alterrename	134	44	values of a default in the log
+hammer/alterrename	9	3	writes with arithmetic in the log
 turns	1907	635	NULL values in the log
 turns	631	210	SQLite's error
 turns	5	1	addcolumn: advice followed: put the comment after a semicolon

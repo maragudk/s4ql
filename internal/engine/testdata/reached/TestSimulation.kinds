@@ -2602,8 +2602,63 @@
 #   windows: advice followed: number the groups, and compute with the number, around them
 #   windows: error over a merged body: s4ql: integer overflow
 #   windows: window function that fails: 1/1: integer overflow
+# -> and ->> of JSON, of the profile json: a third of what it reaches.
+1005	json: ->
+617	json: ->> in a cast as INTEGER
+317	json: ->> in a cast as REAL
+738	json: ->> in a cast as TEXT
+206	json: ->> tested for NULL
+203	json: a document within a string of another
+36	json: an operator in DO UPDATE
+36	json: an operator in GROUP BY
+6	json: an operator in HAVING
+80	json: an operator in ON
+174	json: an operator in ORDER BY
+145	json: an operator in SET
+50	json: an operator in VALUES
+757	json: an operator in WHERE
+131	json: an operator in an aggregate
+1465	json: an operator in the select list
+85	json: error of ->
+12	json: error of ->> in a cast as INTEGER
+11	json: error of ->> in a cast as REAL
+38	json: error of ->> in a cast as TEXT
+125	json: error of the document of ->>
+48	json: error: JSON value of another type than its CAST
+76	json: error: document that is JSON5 and no JSON
+57	json: error: document with a name twice in one object
+28	json: error: document with an unpaired surrogate
+35	json: error: document with the character NUL in a name
+2	json: error: text that is not valid UTF-8 or has the character NUL
+16	json: refused: -> after ->
+15	json: refused: -> after ->>
+16	json: refused: -> as a condition
+14	json: refused: -> compared by its order
+11	json: refused: -> compared with a number
+14	json: refused: -> compared with a value that is no JSON
+14	json: refused: -> in arithmetic
+12	json: refused: ->> after ->
+12	json: refused: ->> as a condition
+9	json: refused: ->> without a CAST
+14	json: refused: ->> without a CAST in SET
+15	json: refused: ->> without a CAST in WHERE
+13	json: refused: a CAST of -> to INTEGER
+17	json: refused: a CAST of -> to TEXT
+15	json: refused: a CAST of ->> tested for NULL
+13	json: refused: a CAST of ->> to BLOB
+19	json: refused: a path that is a parameter
+12	json: refused: a path that is an index
+15	json: refused: a path with a name that needs quotes
+14	json: refused: a path without $
+13	json: refused: json
+14	json: refused: json_array_length
+12	json: refused: json_each
+12	json: refused: json_extract
+14	json: refused: json_extract tested for NULL
+14	json: refused: json_set
+13	json: refused: json_type
 # Renames, of the profile alterrename: a third of what it reaches.
-234	renames in a read-only transaction, judged by the rules
+235	renames in a read-only transaction, judged by the rules
 627	renames in a write transaction, judged by the rules
 118	renames of its own that changes nothing, judged by the rules
 58	renames of the log, judged by the rules
@@ -2614,40 +2669,40 @@
 15	renames: column of an index: renamed
 6	renames: column of the key, that is referenced: attempt to write a readonly database
 17	renames: column of the key, that is referenced: renamed
-5	renames: column of the key: attempt to write a readonly database
+6	renames: column of the key: attempt to write a readonly database
 32	renames: column of the key: renamed
-6	renames: column that references: renamed
+7	renames: column that references: renamed
 7	renames: column with a default: attempt to write a readonly database
 4	renames: column with a default: duplicate column name
 47	renames: column with a default: renamed
-5	renames: column: attempt to write a readonly database
+4	renames: column: attempt to write a readonly database
 68	renames: column: no such column
-251	renames: column: no such table
+249	renames: column: no such table
 11	renames: column: renamed
 4	renames: createindex that names what a rename named: no such table
 10	renames: delete from a child that changes no row
 9	renames: delete from a child that changes rows
 9	renames: delete from a parent, with cascade that changes no row
-4	renames: delete from a parent, with cascade that changes rows
+5	renames: delete from a parent, with cascade that changes rows
 6	renames: delete from a parent, with no action that changes no row
 7	renames: delete from a parent, with no action that changes rows
 5	renames: delete from a parent, with set null that changes rows
 5	renames: delete that names what a rename named: no such column
 29	renames: delete that names what a rename named: no such table
-7	renames: delete that names what a rename named: ok
+6	renames: delete that names what a rename named: ok
 16	renames: do nothing into a child and parent of several rows that changes no row
 55	renames: do nothing into a child and parent of several rows that changes rows
-13	renames: do nothing into a child of several rows that changes no row
+14	renames: do nothing into a child of several rows that changes no row
 39	renames: do nothing into a child of several rows that changes rows
 7	renames: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
-51	renames: do nothing into a parent of several rows that changes no row
-29	renames: do nothing into a parent of several rows that changes rows
+50	renames: do nothing into a parent of several rows that changes no row
+30	renames: do nothing into a parent of several rows that changes rows
 7	renames: do nothing into a parent that changes rows
 4	renames: dropindex that names what a rename named: index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped
 5	renames: inner join
 5	renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
 15	renames: insert into a child and parent that changes rows
-7	renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+6	renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
 5	renames: insert into a child and parent that fails: NOT NULL constraint failed
 15	renames: insert into a child that changes rows
 4	renames: insert into a parent of several rows that changes rows
@@ -2663,33 +2718,33 @@
 11	renames: select by an index and a range
 68	renames: select by every row
 8	renames: select by no row
-26	renames: select in sorted order
-79	renames: select that names what a rename named: no such column
-267	renames: select that names what a rename named: no such table
+25	renames: select in sorted order
+80	renames: select that names what a rename named: no such column
+266	renames: select that names what a rename named: no such table
 102	renames: select that names what a rename named: ok
-36	renames: select with an aggregate
+35	renames: select with an aggregate
 175	renames: select with rows
-98	renames: select without a row
+97	renames: select without a row
 8	renames: table that is referenced: attempt to write a readonly database
 21	renames: table that is referenced: renamed
 10	renames: table that is referenced: there is already another table or index with this name
 9	renames: table that references and is referenced: attempt to write a readonly database
 34	renames: table that references and is referenced: renamed
-22	renames: table that references and is referenced: there is already another table or index with this name
+23	renames: table that references and is referenced: there is already another table or index with this name
 8	renames: table that references: attempt to write a readonly database
 22	renames: table that references: renamed
-19	renames: table that references: there is already another table or index with this name
+20	renames: table that references: there is already another table or index with this name
 10	renames: table: attempt to write a readonly database
-196	renames: table: no such table
+194	renames: table: no such table
 64	renames: table: renamed
 29	renames: table: there is already another table or index with this name
 8	renames: update of columns that are referenced that changes no row
 7	renames: update of columns that reference that changes no row
 4	renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
 8	renames: update of no column of a key that changes no row
-14	renames: update of no column of a key that changes rows
+12	renames: update of no column of a key that changes rows
 6	renames: update that names what a rename named: no such column
 30	renames: update that names what a rename named: no such table
 9	renames: update that names what a rename named: ok
 4	renames: upsert of no column of a key of several rows that changes rows
-4	renames: upsert of no column of a key that changes rows
+3	renames: upsert of no column of a key that changes rows
