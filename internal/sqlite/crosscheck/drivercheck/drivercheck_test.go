@@ -2656,6 +2656,32 @@ func (p *pair) finish() string {
 	return failure
 }
 
+// orderedReached counts what the runs of got, a call of the statement src of [stmttest.Ordered], gave.
+func (p *pair) orderedReached(src string, got outcome) {
+	s, _ := stmt.Check(src)
+	form := stmttest.OrderedForm(s)
+	if form == "" {
+		return
+	}
+	for _, r := range got.runs() {
+		what := "several rows"
+		switch {
+		case r.notSupported():
+			what = "refused"
+		case r.err != "":
+			what = messageKind(r.err)
+			if len(r.before) > 0 {
+				what += " after a row"
+			}
+		case r.columns == "":
+			what = "ran without its rows"
+		case len(r.rows) < 2:
+			what = []string{"no row", "one row"}[len(r.rows)]
+		}
+		p.y.reached("ordered: " + form + ": " + what)
+	}
+}
+
 // compare s4ql's outcome got of src through the call c, with the arguments of each run, with
 // SQLite's on o, as [pair.stepRuns] describes.
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
@@ -8375,7 +8401,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		if src == next.Src {
 			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
 		}
-		_, failure := p.stepRuns(src, c, supported, runs)
+		got, failure := p.stepRuns(src, c, supported, runs)
+		if q.Profile() == stmttest.Ordered && src == next.Src {
+			p.orderedReached(src, got)
+		}
 		p.supports, p.join, p.distinct, p.body, p.union = nil, stmttest.Call{}, false, false, false
 		if failure != "" {
 			fail(failure)
