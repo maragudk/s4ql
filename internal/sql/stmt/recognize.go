@@ -193,8 +193,8 @@ func (r *recognizer) reject(what string) {
 	panic(stop{&NotSupportedError{What: what, Offset: r.at()}})
 }
 
-// rejectAt rejects the statement as not supported, with what, at the offset of a token that is taken
-// already.
+// rejectAt rejects the statement as not supported, with what, at the offset of another token than the
+// next.
 func (r *recognizer) rejectAt(what string, offset int) {
 	panic(stop{&NotSupportedError{What: what, Offset: offset}})
 }

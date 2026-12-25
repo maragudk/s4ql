@@ -171,8 +171,19 @@ func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []a
 	want, err := p.joinQuery(o)(firstStatement(src), args)
 	if err != nil {
 		if p.json && r.failed == "" && r.err == "" && err.Error() == "1/1: malformed JSON" {
+			var lists [][]string
+			if c == callQueryRow || s.Limited() || s.Joins != nil || s.Body != nil || len(s.Subqueries) > 0 || len(s.Where) > 1 || len(s.Where) == 1 && s.Where[0].Operator == stmt.OpOr {
+				// s4ql can leave out the row that fails in SQLite.
+				lists = p.withoutMalformed(src, args, o)
+			}
+			if r.affected != "" && len(lists) > 0 {
+				// An Exec gives no rows.
+				return ""
+			}
+			if c == callQueryRow {
+				lists = append(lists, want)
+			}
 			// The row that fails in SQLite comes after the one that s4ql gives, in one of the orders of the key.
-			lists := p.withoutMalformed(src, args, o)
 			for _, order := range []string{" order by k", " order by k desc"} {
 				if c == callQueryRow && s.OrderBy == nil && s.Joins == nil && !s.Limited() {
 					rows, _ := p.joinQuery(o)(firstStatement(src)+order, args)
@@ -180,7 +191,7 @@ func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []a
 				}
 			}
 			got := joinTexts(tb, r.rows)
-			if slices.ContainsFunc(append(lists, want), func(rows []string) bool {
+			if slices.ContainsFunc(lists, func(rows []string) bool {
 				switch {
 				case c != callQueryRow && s.OrderBy == nil:
 					slices.Sort(got)

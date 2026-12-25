@@ -2,7 +2,9 @@ package drivercheck_test
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -192,9 +194,10 @@ func (p *pair) beyondRules(s stmt.Statement) bool {
 	return filterChange(s) || slices.ContainsFunc(where, stmt.Condition.TestsValue)
 }
 
-// malformedArgument reports whether the outcomes got of s4ql and want of SQLite of a write of the profile of JSON
-// differ only in runs that fail in s4ql for an argument that is no JSON, and change nothing in SQLite.
-func (p *pair) malformedArgument(runs [][]any, got, want outcome, o runner) bool {
+// malformedArgument reports whether the outcomes got of s4ql and want of SQLite of the write src of the profile
+// of JSON differ only in runs that fail in s4ql for an argument that is the document of an operator and no JSON, and
+// change nothing in SQLite.
+func (p *pair) malformedArgument(src string, runs [][]any, got, want outcome, o runner) bool {
 	p.tb.Helper()
 	gots, wants := got.runs(), want.runs()
 	if !p.json || len(gots) != len(wants) || len(gots) != len(runs) {
@@ -208,11 +211,12 @@ func (p *pair) malformedArgument(runs [][]any, got, want outcome, o runner) bool
 		if r.err != "1/1: malformed JSON" || w.failed != "" || w.affected != "0" || len(w.rows) > 0 {
 			return false
 		}
-		if !slices.ContainsFunc(boundArgs(runs[i]), func(a any) bool {
-			_, isText := a.(string)
-			bad, _ := p.finds(o)("select 1 where not json_valid(?, 2)", []any{a})
-			return isText && bad
-		}) {
+		malformed := false
+		for _, at := range regexp.MustCompile(`\? ->`).FindAllStringIndex(src, -1) {
+			bad, _ := p.finds(o)("select 1 where not json_valid(?, 2)", []any{boundArgs(runs[i])[strings.Count(src[:at[0]], "?")]})
+			malformed = malformed || bad
+		}
+		if !malformed {
 			return false
 		}
 	}
@@ -221,14 +225,14 @@ func (p *pair) malformedArgument(runs [][]any, got, want outcome, o runner) bool
 
 // compareBeyond is [pair.compare] for a change s of [pair.beyondRules]: SQLite gives the same outcome of each run, but
 // for one with an evaluation error, which changes nothing, does not run in SQLite, is none of a sound call, and is
-// one that [stmttest.RowFailure] takes, or for an upsert [pair.hasFault].
+// one that [stmttest.RowFailure] takes.
 func (p *pair) compareBeyond(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
 	p.tb.Helper()
 	first := firstStatement(src)
 	if !slices.ContainsFunc(got.runs(), evaluated) {
 		p.y.compared()
 		want := p.poolAffected(s, p.runSQLite(o, c, s, first, runs))
-		if got = p.poolAffected(s, got); got.full() != want.full() && !atPrepare(c, got, want) && !p.malformedArgument(runs, got, want, o) {
+		if got = p.poolAffected(s, got); got.full() != want.full() && !atPrepare(c, got, want) && !p.malformedArgument(src, runs, got, want, o) {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs, got.full(), want.full())
 		}
 		return ""
@@ -243,11 +247,7 @@ func (p *pair) compareBeyond(src string, c call, s stmt.Statement, runs [][]any,
 			}
 			e, ok := stmttest.EvaluationOf(r.err)
 			is.True(p.tb, ok, r.err)
-			if _, upsert := s.(*stmt.Insert); upsert {
-				if !p.hasFault(src, boundArgs(runs[i]), e.Kind, o) {
-					return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and no document has that fault", src, runs[i], r)
-				}
-			} else if why := stmttest.RowFailure(s, boundArgs(runs[i]), e, p.finds(o)); why != "" {
+			if why := stmttest.RowFailure(s, boundArgs(runs[i]), e, p.finds(o)); why != "" {
 				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, which is %v", src, runs[i], r, why)
 			}
 			p.y.excused(excusedEvaluation)
@@ -257,7 +257,7 @@ func (p *pair) compareBeyond(src string, c call, s stmt.Statement, runs [][]any,
 		if returns(s) {
 			want = execByQuery(p.tb, o, callPrepareExec, first, runs[i:i+1])
 		}
-		if want.call, want.next = "", nil; r.full() != want.full() && !p.malformedArgument(runs[i:i+1], r, want, o) {
+		if want.call, want.next = "", nil; r.full() != want.full() && !p.malformedArgument(src, runs[i:i+1], r, want, o) {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs[i], r.full(), want.full())
 		}
 	}

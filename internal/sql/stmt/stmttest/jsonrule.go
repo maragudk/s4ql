@@ -80,7 +80,7 @@ type Finds func(src string, args []any) (found, malformed bool)
 
 // RowFailure judges the evaluation error got of the select, the update, or the delete s of one table, with the
 // arguments args, by its operator, as [JoinFailure] does: SQLite's result of it must show the error for a row
-// that WHERE holds for in the select list and in SET, and that a LIMIT of an ORDER BY of columns leaves, and in WHERE for some row of the table, whatever the other
+// that WHERE holds for in the select list and in SET, and that a LIMIT leaves, but for what ORDER BY orders by, and in WHERE for some row of the table, whatever the other
 // conditions say of that row, or, without a column, for its one value. Where another row has a text that is no JSON,
 // which fails WHERE in SQLite, any row of the table will do. It gives what is wrong, or "". An operator of
 // RETURNING or of a subquery is none that it takes.
@@ -113,10 +113,9 @@ func RowFailure(s stmt.Statement, args []any, got *expr.Error, finds Finds) stri
 	// The select list of a table is computed for a row alone, also a constant.
 	sel, listed := s.(*stmt.Select)
 	listed = listed && sel.HasTable()
+	left, leftArgs := held, heldArgs
 	if listed {
-		if keys := limitedKeys(sel, held); keys != "" {
-			held, heldArgs = keys, slices.Clone(heldArgs)
-		}
+		left, leftArgs = limitedKeys(sel, held, heldArgs, args)
 	}
 	at := false
 	for i, root := range roots {
@@ -131,6 +130,10 @@ func RowFailure(s stmt.Statement, args []any, got *expr.Error, finds Finds) stri
 			from := ""
 			if root.PerRow() || listed && i < decided {
 				from = " from " + Quote(tableOf(s).Value)
+			}
+			held, heldArgs := held, heldArgs
+			if !listed || !slices.ContainsFunc(sel.OrderBy, func(c stmt.OrderColumn) bool { return c.Result == i+1 }) {
+				held, heldArgs = left, leftArgs
 			}
 			if i < decided && from != "" && held != "" {
 				found, malformed := finds("select 1"+from+held+" and "+condition+" limit 1", slices.Concat(heldArgs, bound))
@@ -153,28 +156,36 @@ func RowFailure(s stmt.Statement, args []any, got *expr.Error, finds Finds) stri
 }
 
 // limitedKeys gives the condition, after " where ", that the row of the table docs is one that the LIMIT of the
-// select s leaves of those that the condition held takes, with the arguments of held, or "" where its LIMIT or
-// ORDER BY is another than a number of rows in the order of columns of the table.
-func limitedKeys(s *stmt.Select, held string) string {
+// select s, with the arguments args, leaves of those that the condition held takes, and its arguments, or held and its
+// arguments heldArgs where s has no LIMIT of a number of rows in the order of columns of the table and of results.
+func limitedKeys(s *stmt.Select, held string, heldArgs, args []any) (string, []any) {
 	limit, ok := s.Limit.Value.(stmt.Integer)
 	if !ok || s.OrderBy == nil || s.Distinct || len(s.GroupBy) > 0 {
-		return ""
+		return held, heldArgs
 	}
 	var terms []string
+	bound := slices.Clone(heldArgs)
 	for _, c := range s.OrderBy {
-		if c.Expression.Present() || c.Group > 0 || c.Result > 0 || c.Position != 0 {
-			return ""
+		term := Quote(c.Name.Value)
+		switch {
+		case c.Expression.Present() || c.Group > 0 || c.Position != 0:
+			return held, heldArgs
+		case c.Result > 0:
+			var termArgs []any
+			term, termArgs = ExpressionText(s.Results[c.Result-1].Value.Expression, args)
+			bound = append(bound, termArgs...)
 		}
-		terms = append(terms, Quote(c.Name.Value)+map[bool]string{true: " desc", false: ""}[c.Descending])
+		terms = append(terms, term+map[bool]string{true: " desc", false: ""}[c.Descending])
 	}
-	return fmt.Sprintf(" where k in (select k from docs%v order by %v limit %v)", held, strings.Join(terms, ", "), limit)
+	return fmt.Sprintf(" where k in (select k from docs%v order by %v limit %v)", held, strings.Join(terms, ", "), limit), bound
 }
 
 // JoinFailure judges by the operators and the calls of the join s, of two tables of the columns of tables, whether the
 // answer to it with the arguments args can have the evaluation error got, or, for nil, none, and gives what is
 // wrong, or "". SQLite's result of the operator of an error must show it for a row of the join in the select
-// list, and in a condition for a pair of rows that the first condition of ON takes, or a row alone. Without an error, unless a LIMIT ends the rows, no such operator may show one of the select list for a
-// row of the join, of the first condition of WHERE for a pair that ON takes, or of the second of ON
+// list, and in a condition for a pair of rows that the first condition of ON takes, or a row of the first
+// table alone; in ON of a left join for such a pair, and in its WHERE for a row of the join. Without an error,
+// unless a LIMIT ends the rows, no such operator may show one of the select list for a row of the join, of the first condition of WHERE for a pair that ON takes, or of the second of ON
 // for a pair that the first takes and WHERE keeps. Where a text that is no JSON fails the conditions in SQLite, such
 // a pair will do for the select list too.
 func JoinFailure(s *stmt.Select, tables []JoinTable, args []any, got *expr.Error, finds Finds) string {
@@ -248,24 +259,35 @@ func JoinFailure(s *stmt.Select, tables []JoinTable, args []any, got *expr.Error
 						}
 						continue
 					}
-					if site.result {
-						from := site.from + " where "
-						if site.where != "" {
-							from = site.from + site.where + " and "
-						}
-						found, malformed := finds("select 1"+from+condition, slices.Concat(site.args, bound))
+					// The engine can test a condition of a row of the first table before it looks for one of the second.
+					type query struct {
+						from string
+						args []any
+					}
+					alone, looked := query{" from (" + left + ") join (" + nothing + ") where ", nil}, query{pairs + " where ", keyArgs}
+					var queries []query
+					switch {
+					case site.result && site.where != "":
+						queries = []query{{site.from + site.where + " and ", site.args}}
+					case site.result:
+						queries = []query{{site.from + " where ", site.args}}
+					case !s.Joins[0].Left:
+						// ON and WHERE of an inner join are conditions alike, tested in any order.
+						queries = []query{looked, alone}
+					case site.from == joined:
+						queries = []query{{site.from + " where ", site.args}, alone}
+					default:
+						queries = []query{looked}
+					}
+					for i := 0; i < len(queries); i++ {
+						q := queries[i]
+						found, malformed := finds("select 1"+q.from+condition, slices.Concat(q.args, bound))
 						if found {
 							return ""
 						}
-						if !malformed {
-							continue
+						if i == 0 && malformed {
+							queries = append(queries, looked, alone)
 						}
-					}
-					if found, _ := finds("select 1"+pairs+" where "+condition, slices.Concat(keyArgs, bound)); found {
-						return ""
-					}
-					if found, _ := finds("select 1 from ("+left+") join ("+nothing+") where "+condition, bound); found {
-						return ""
 					}
 					continue
 				}

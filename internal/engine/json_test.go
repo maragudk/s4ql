@@ -561,33 +561,48 @@ func TestPair_finds_json(t *testing.T) {
 			is.Equal(t, "", p.o.run(t, src).err, src)
 		}
 		const read = "cast(d ->> '$.n' as integer)"
-		for src, want := range map[string]bool{
-			"select k, " + read + " from docs":                                                                      true,
-			"select k, " + read + " from docs where k <> 2":                                                         false,
-			"select k, " + read + " from docs order by k limit 1":                                                   false,
-			"select k, " + read + " from docs order by k limit 2":                                                   true,
-			"select k, " + read + " from docs order by n, k limit 1":                                                true,
-			"select k, " + read + " from docs order by n desc, k limit 2":                                           false,
-			"select k, " + read + " from docs where k > 1 order by k limit 1":                                       true,
-			"select k, " + read + " as x from docs order by x, k limit 1":                                           true,
-			"select x.k, cast(x.d ->> '$.n' as integer) from docs as x left join tags as y on y.doc = x.k":          true,
-			"select x.k from docs as x left join tags as y on y.doc = x.k and cast(y.d ->> '$.n' as integer) = 1":   false,
-			"select x.k from docs as x left join tags as y on y.k = x.k and cast(y.d ->> '$.n' as integer) = 1":     true,
-			"select x.k from docs as x left join tags as y on y.doc = x.k and cast(x.d ->> '$.n' as integer) = 1":   true,
-			"select x.k from docs as x left join tags as y on y.doc = x.k where cast(y.d ->> '$.n' as integer) = 1": false,
-			"select x.k from docs as x left join tags as y on y.doc = x.k where cast(x.d ->> '$.n' as integer) = 1": true,
-		} {
+		justified := func(src string) string {
 			s, err := stmt.Check(src)
 			is.NotError(t, err, src)
 			sel := s.(*stmt.Select)
 			e := &expr.Error{Kind: expr.ErrJSONType, Op: stmt.ExprCall, Function: stmt.FuncCastInteger, Span: stmt.Span{Start: strings.Index(src, "cast(")}}
-			why := ""
 			if joins(s) {
-				why = stmttest.JoinFailure(sel, p.o.joinTables(t, sel), nil, e, p.finds)
-			} else {
-				why = stmttest.RowFailure(s, nil, e, p.finds)
+				return stmttest.JoinFailure(sel, p.o.joinTables(t, sel), nil, e, p.finds)
 			}
+			return stmttest.RowFailure(s, nil, e, p.finds)
+		}
+		for src, want := range map[string]bool{
+			"select k, " + read + " from docs":                                                                                true,
+			"select k, " + read + " from docs where k <> 2":                                                                   false,
+			"select k, " + read + " from docs order by k limit 1":                                                             false,
+			"select k, " + read + " from docs order by k limit 2":                                                             true,
+			"select k, " + read + " from docs order by n, k limit 1":                                                          true,
+			"select k, " + read + " from docs order by n desc, k limit 2":                                                     false,
+			"select k, " + read + " from docs where k > 1 order by k limit 1":                                                 true,
+			"select k, " + read + " as x from docs order by x, k limit 1":                                                     true,
+			"select x.k, cast(x.d ->> '$.n' as integer) from docs as x left join tags as y on y.doc = x.k":                    true,
+			"select x.k from docs as x left join tags as y on y.doc = x.k and cast(y.d ->> '$.n' as integer) = 1":             false,
+			"select x.k from docs as x left join tags as y on y.k = x.k and cast(y.d ->> '$.n' as integer) = 1":               true,
+			"select x.k from docs as x left join tags as y on y.doc = x.k and cast(x.d ->> '$.n' as integer) = 1":             false,
+			"select x.k from docs as x left join tags as y on y.k = x.k and cast(x.d ->> '$.n' as integer) = 1":               true,
+			"select x.k from docs as x left join tags as y on y.k = x.k and y.k = 1 where cast(y.d ->> '$.n' as integer) = 1": false,
+			"select x.k from docs as x join tags as y on y.k = x.k and y.k = 1 where cast(y.d ->> '$.n' as integer) = 1":      true,
+			"select k, n - 5 as x, " + read + " from docs order by x, k limit 1":                                              true,
+			"select k, n + 5 as x, " + read + " from docs order by x desc, k limit 2":                                         false,
+			"select x.k from docs as x left join tags as y on y.doc = x.k where cast(y.d ->> '$.n' as integer) = 1":           false,
+			"select x.k from docs as x left join tags as y on y.doc = x.k where cast(x.d ->> '$.n' as integer) = 1":           true,
+		} {
+			why := justified(src)
 			is.Equal(t, want, why == "", src+": "+why)
+		}
+		// A row whose WHERE fails in SQLite, for a text that is no JSON, does not hide the row that shows the error.
+		is.Equal(t, "", p.o.run(t, "update docs set d = 'a' where k = 1").err)
+		is.Equal(t, "", p.o.run(t, "update tags set d = 'a' where k = 1").err)
+		for _, src := range []string{
+			"select k, " + read + " from docs where d ->> '$.a' is null",
+			"select x.k, cast(x.d ->> '$.n' as integer) from docs as x left join tags as y on y.k = x.k where y.d ->> '$.a' is null",
+		} {
+			is.Equal(t, "", justified(src), src)
 		}
 	})
 }

@@ -2776,7 +2776,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	case atPrepare(c, got, want):
 		p.y.excused(excusedPrepare)
 		return ""
-	case p.malformedArgument(runs, got, want, o):
+	case p.malformedArgument(src, runs, got, want, o):
 		p.y.excused(excusedMalformed)
 		return ""
 	case p.startedTable(src, c, mattnRuns, got, want):
@@ -3924,7 +3924,7 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 	}
 	want := outs[0]
 	want.call, want.next = c, outs[1:]
-	if want, got := p.poolAffected(s, want), p.poolAffected(s, got); want.full() != got.full() {
+	if want, got := p.poolAffected(s, want), p.poolAffected(s, got); want.full() != got.full() && !p.malformedArgument(src, runs, got, want, o) {
 		return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite, but for the runs that failed with an evaluation error,\n%v", src, runs, got.full(), want.full())
 	}
 	if arithmetic {
