@@ -139,3 +139,51 @@ The operators group from the left, so in `a union all b union c` the rows of `c`
 ### Future work
 
 None.
+
+## Step 4: The key of a group over a body, and CI
+
+**Author:** aggregate-forward builder
+
+### Prompt Context
+
+**Verbatim prompt:** (b) A new fault your branch does not fix: a group over a body shows the first row key where SQLite shows the key of the min/max row. [...] fix it so the grouping column comes from the row SQLite takes it from (one min or max beside it: that row; measure what SQLite does with both a min and a max, or two of them, and where that is a quirk, refuse a body whose grouping column can hold both zeros rather than give another answer), with tests against SQLite.
+
+**Interpretation:** Show a grouping column of a body as the row of the last `min` or `max` has it, and refuse what follows SQLite's plan.
+
+**Inferred intent:** No statement gives a zero of another sign than SQLite's.
+
+### What I did
+
+A column of a body takes the value of the row that the last `min` or `max` selects (`bindAggregate` in `/internal/engine/results.go`). Where s4ql cannot know that row, `aggregate.rows` in `/internal/engine/operator.go` fails for a group that holds zeros of both signs. The models in `/internal/sql/stmt/stmttest` take that error, and ask for it where they know the form. I also merged `main` twice, and used the draft pull request #418 for the whole suites, on the lead's order.
+
+### Why
+
+A static refusal would have hit every statement that groups by a computed real beside a `max`. The error at run time hits only a group whose answer is in doubt.
+
+### What worked
+
+A search of 40,000 grouped statements over bodies, arms, and windows, compared with SQLite by their rows with the sign of each zero. It ended with no difference in 24,539 statements that both ran.
+
+### What didn't work
+
+The first form of the error compared the key of the first row with that of the row s4ql had chosen. The codex reviewer found three statements in which SQLite chooses a third row, such as `select z, z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z`. SQLite merges the body, takes `min(k2)` for `min(k)`, and so ends with `max(k)`. Now any row of the group counts.
+
+The first advice was to add `0.0` where the body computes the value. Both reviewers found `z * b`, whose zero gets its sign outside the body. The advice names the grouping term now.
+
+CI found what my runs of single shards could not. `TestEngine_aliasSpool`, `TestEngine_aliasSpoolErrors`, and `TestEngine_wideSortLimit` forced a direction under a LIMIT, which now reads forward. `TestPair_joins` waited for a query to fail when it runs again: "no query failed when it ran again". The planted bug `bodyTurned` was dead, since it turned a body only where that drew backward. `joinSecondMatch`, `joinMatchKept`, and `keyLookupUnique` failed with "finds the bug by another violation", because the run of every select in both directions found them first. A planted bug now has that run only if it is there to find it.
+
+### What I learned
+
+SQLite compares the literals of two calls as they are written, so `max(k * 1.0)` and `max(k * 1.00)` are two calls.
+
+### What was tricky
+
+The rule for one term has three parts: whether the body is merged, whether the term is a column, and in which result column it stands last. Every attempt to know SQLite's row in the mixed forms failed on another statement, which is why they fail in s4ql.
+
+### What warrants review
+
+`mergeable` in `/internal/engine/body.go`, which must hold for every body that SQLite merges and s4ql does not, and `BodyModel.merges`, which says the same in the model.
+
+### Future work
+
+The error also comes where the zero does not show, or where `having` drops the group. `/docs/todo/aggregates.md` says so.
