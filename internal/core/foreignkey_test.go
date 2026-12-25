@@ -313,10 +313,11 @@ func TestTx_DropIndex_referenced(t *testing.T) {
 }
 
 func TestTx_References(t *testing.T) {
-	t.Run("should give the keys to a table by the names of their children, the one that the child declares last first, and forget them when the schema changes", func(t *testing.T) {
+	t.Run("should give the keys to a table from the child that was created last to the first, the one that the child declares last first, and forget them when the schema changes", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
-		transact(t, d, append(family(), createWith(withKeys(nullableTable(tableOf("B", 1, "k", "x"), 1), keyTo(setNull, []uint32{1}, "P", "K"))))...)
+		transact(t, d, append(family(), createWith(withKeys(nullableTable(tableOf("B", 1, "k", "x"), 1), keyTo(setNull, []uint32{1}, "P", "K"))),
+			createWith(withKeys(nullableTable(tableOf("d", 1, "k", "x"), 1), keyTo(setNull, []uint32{1}, "P", "K"))))...)
 		write(t, d, func(tx *core.Tx) {
 			references := func(table string) []string {
 				all, err := tx.References(t.Context(), table)
@@ -327,10 +328,10 @@ func TestTx_References(t *testing.T) {
 				}
 				return texts
 			}
-			is.EqualSlice(t, []string{"B[1][0]set null", "c[3][0]no action", "c[2][1]set null", "c[1][0]cascade"}, references("p"))
+			is.EqualSlice(t, []string{"d[1][0]set null", "B[1][0]set null", "c[3][0]no action", "c[2][1]set null", "c[1][0]cascade"}, references("p"))
 			is.EqualSlice(t, []string{}, references("c"))
 			is.NotError(t, tx.DropTable(t.Context(), "b"))
-			is.EqualSlice(t, []string{"c[3][0]no action", "c[2][1]set null", "c[1][0]cascade"}, references("p"))
+			is.EqualSlice(t, []string{"d[1][0]set null", "c[3][0]no action", "c[2][1]set null", "c[1][0]cascade"}, references("p"))
 			_, err := tx.References(t.Context(), "zz")
 			is.Error(t, core.ErrNoTable, err)
 		})

@@ -1470,7 +1470,8 @@ type CreateTable_builder struct {
 	// the type INTEGER, whose index comes last. Where a row breaks several
 	// constraints, the last made gives the error, so this decides which one.
 	UniqueBeforePrimaryKey *uint32
-	// The foreign keys of the table. Their order means nothing.
+	// The foreign keys of the table. Their order, and that in which the tables
+	// of the log were created, is the order in which their actions run.
 	ForeignKeys []*ForeignKey
 }
 
@@ -1747,9 +1748,9 @@ type ForeignKey_builder struct {
 	// deleted.
 	OnDelete *DeleteAction
 	// Whether the key was written after the columns, as FOREIGN KEY (a) ..., and
-	// not with its one column, as a INT REFERENCES .... The two mean the same for
-	// the rows, but only the second kind goes with its column when the column is
-	// dropped. A reader refuses a key of several columns without it, and a key of
+	// not with its one column, as a INT REFERENCES .... The actions of the first
+	// kind run before those of the second, and only the second kind goes with its
+	// column when the column is dropped. A reader refuses a key of several columns without it, and a key of
 	// an added column with it.
 	TableConstraint *bool
 	// What happens to the rows of the child when an update changes the parent

@@ -123,12 +123,14 @@ func keyText(t *s4qlpb.CreateTable, k *s4qlpb.ForeignKey) string {
 
 // keysOfUpdate are the keys that an update of the columns sets of the table t can break through the rows that
 // reference its rows: given holds those of the tables that a cascade gives new values, other than the one
-// that cascades, and left those to a table whose values change that do not cascade.
+// that cascades, and left those to a table whose values change that do not cascade. Where there is neither, a
+// cascade can only break the keys that cascade, by moving a row that another is to change, and given holds those.
 func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []int) (given, left []string, err error) {
 	type change struct {
 		table *s4qlpb.CreateTable
 		sets  []int
 	}
+	var cascading []string
 	seen := map[string]bool{}
 	for next := []change{{t, sets}}; len(next) > 0; next = next[1:] {
 		p := next[0]
@@ -145,15 +147,19 @@ func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []i
 				return nil, nil, err
 			}
 			text := fmt.Sprintf("%v (%v) REFERENCES %v (%v)", r.Child, columnList(c, r.Columns), p.table.GetTable(), columnList(p.table, r.Parent))
-			of := fmt.Sprint(r.OnUpdate, text)
+			of := fmt.Sprintf("%v %v %q %v %q", r.OnUpdate, r.Columns, fold(r.Child), r.Parent, fold(p.table.GetTable()))
 			if seen[of] {
 				continue
 			}
 			seen[of] = true
 			if r.OnUpdate != s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE {
-				left = append(left, text)
+				// Another key of the same columns can cascade, which keeps this one whole.
+				if !slices.ContainsFunc(references, func(o core.Reference) bool { return o.OnUpdate != r.OnUpdate && sameColumnsAs(o, r) }) {
+					left = append(left, text)
+				}
 				continue
 			}
+			cascading = append(cascading, text)
 			for _, k := range c.GetForeignKeys() {
 				if other := keyText(c, k); other != text && !slices.Contains(given, other) && slices.ContainsFunc(k.GetColumns(), func(p uint32) bool { return slices.Contains(r.Columns, int(p)) }) {
 					given = append(given, other)
@@ -161,6 +167,9 @@ func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []i
 			}
 			next = append(next, change{c, r.Columns})
 		}
+	}
+	if given == nil && left == nil {
+		given = cascading
 	}
 	return given, left, nil
 }
@@ -172,6 +181,11 @@ func childOf(ctx context.Context, w writer, r core.Reference, parent *s4qlpb.Cre
 		err = internalError("the table %v, which references %v, is gone", r.Child, parent.GetTable())
 	}
 	return c, err
+}
+
+// sameColumnsAs reports whether a and b, two references to one table, have the same columns of the same child.
+func sameColumnsAs(a, b core.Reference) bool {
+	return fold(a.Child) == fold(b.Child) && slices.Equal(a.Columns, b.Columns) && slices.Equal(a.Parent, b.Parent)
 }
 
 // meet reports whether a and b have a position in common.
@@ -203,7 +217,10 @@ func keysOfDelete(ctx context.Context, w writer, t *s4qlpb.CreateTable) ([]strin
 				}
 				continue
 			}
-			keys = append(keys, fmt.Sprintf("%v (%v) REFERENCES %v (%v)", r.Child, columnList(c, r.Columns), p.GetTable(), columnList(p, r.Parent)))
+			text := fmt.Sprintf("%v (%v) REFERENCES %v (%v)", r.Child, columnList(c, r.Columns), p.GetTable(), columnList(p, r.Parent))
+			if !slices.Contains(keys, text) && !slices.ContainsFunc(references, func(o core.Reference) bool { return o.OnDelete != r.OnDelete && sameColumnsAs(o, r) }) {
+				keys = append(keys, text)
+			}
 		}
 	}
 	return keys, nil

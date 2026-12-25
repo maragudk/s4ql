@@ -487,17 +487,19 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 
 	t.Run("should name the keys that an update can break through a cascade beside SQLite's message", func(t *testing.T) {
 		d := newDuo(t, 0, "create table p (id int primary key) strict, without rowid", "create table r (id int primary key) strict, without rowid",
-			"create table c (id int primary key references p (id) on update cascade references r (id) references p (id), v int, w int references r (id)) strict, without rowid",
+			"create table c (id int primary key references p (id) on update cascade references r (id) references p (id) references p (id), v int, w int references r (id)) strict, without rowid",
 			"create table e (id int primary key references c (id)) strict, without rowid",
 			"insert into p values (1), (2)", "insert into r values (1), (2), (3)", "insert into c values (1, 1, null), (2, 2, null)", "insert into e values (2)")
 		for _, c := range []struct{ src, advice string }{
 			// The key of w is not among them, since the update does not set it.
 			{"update c set id = 1 + id where id = 2", "a row with the values must be in the table that is referenced when the statement ends: c (id) REFERENCES p (id), c (id) REFERENCES r (id); " +
 				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (id) REFERENCES c (id)"},
+			// The rows of c get the value over the key that cascades, so the other key of the same columns holds too.
 			{"update p set id = 9 where id = 1", "a row with the values must be in the table that is referenced when the statement ends: c (id) REFERENCES r (id); " +
-				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: c (id) REFERENCES p (id), e (id) REFERENCES c (id)"},
+				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (id) REFERENCES c (id)"},
 			{"update p set id = 3 where id = 2", "a row with the values must be in the table that is referenced when the statement ends: c (id) REFERENCES r (id); " +
-				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: c (id) REFERENCES p (id), e (id) REFERENCES c (id)"},
+				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (id) REFERENCES c (id)"},
+			{"delete from p", "before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: c (id) REFERENCES p (id)"},
 		} {
 			d.run(c.src).is(keyFailed)
 			_, err := d.i.c.Exec(t.Context(), c.src)
@@ -507,6 +509,15 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 		}
 		d.run("update p set id = 3 where id = 1").ok()
 		d.same()
+		// The cascade of x moves the second row before it comes to it, over the other key, so the row keeps its x.
+		d = newDuo(t, 0, "create table t (k int primary key, p int unique, x int references t (p) on update cascade, v int, z int, unique (x, v), foreign key (k, z) references t (x, v) on update cascade) strict, without rowid",
+			"insert into t values (9, 1, null, null, null), (0, null, 1, 10, null), (1, null, 1, 20, 10)")
+		const src = "update t set p = 2 where k = 9"
+		d.run(src).is(keyFailed)
+		_, err := d.i.c.Exec(t.Context(), src)
+		e, ok := errors.AsType[*sqlerr.Error](err)
+		is.True(t, ok, src)
+		is.Equal(t, "a row with the values must be in the table that is referenced when the statement ends: t (x) REFERENCES t (p), t (k, z) REFERENCES t (x, v)", e.Advice)
 	})
 }
 
@@ -1615,7 +1626,10 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 				return fail("the engine gives no event")
 			}
 			deleted, acts := event["statement.delete.cascaded"]
-			if acts != k.acts || acts && (deleted != fmt.Sprint(k.cascaded) || event["statement.delete.nulled"] != fmt.Sprint(k.nulled)) {
+			nulled, _ := strconv.ParseInt(event["statement.delete.nulled"], 10, 64)
+			// A row that one action deletes and another sets to NULL is set to NULL only if that action comes first,
+			// in the order of the rows of one key, which is another than SQLite's by an index with more columns.
+			if off := nulled - k.nulled; acts != k.acts || acts && (deleted != fmt.Sprint(k.cascaded) || max(off, -off) > k.cascaded) {
 				return fail("the event says that the actions deleted %q rows and set %q to NULL, and SQLite %v and %v", deleted, event["statement.delete.nulled"], k.cascaded, k.nulled)
 			}
 			if updated, updates := event["statement.update.cascaded"]; updates != k.updates || updates && updated != fmt.Sprint(k.updated) {

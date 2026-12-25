@@ -909,7 +909,7 @@ func (t *table) createSQL(acts bool) (string, error) {
 }
 
 // declare the column in b, as [table.createSQL] says: inKey is whether it is in the primary key of its
-// table, alone whether that key has one column, keys are the foreign keys of the column alone,
+// table, alone whether that key has one column, keys are the foreign keys that were written with it,
 // and acts is for [foreignKey.referencesSQL].
 func (c column) declare(b *strings.Builder, inKey, alone bool, keys []foreignKey, acts bool) error {
 	typ, err := typeSQL(c.typ)
@@ -1228,7 +1228,7 @@ func (c *conn) load(name string) (*table, error) {
 			return nil, err
 		}
 		if len(t.foreignKeys) > 0 {
-			// The statement depends on where a key was written, which is with its actions.
+			// The statement declares a key where it was written, which s4ql_foreign_keys says beside the actions.
 			if err := c.loadActions(t); err != nil {
 				return nil, err
 			}

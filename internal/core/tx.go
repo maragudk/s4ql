@@ -43,7 +43,8 @@ type Tx struct {
 	parent format.Name
 
 	// tables that the transaction has changed, by their folded names, and in the order in which it
-	// first changed them.
+	// first changed them, or created those that it created. The order can also hold an older entry of a
+	// name for its drop, as [Tx.creating] says.
 	tables map[string]*txTable
 	order  []*txTable
 	// temps counts the temporary tables that the transaction has made.

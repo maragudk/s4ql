@@ -806,14 +806,6 @@ func (d *foreignDraw) takesNullOf(t *foreignTable, names []string) bool {
 func (d *foreignDraw) schema() Call {
 	switch d.r.IntN(8) {
 	case 0, 1:
-		if d.s.updates {
-			// The tables after it go first, so that they are the newer ones again.
-			for i := len(d.s.tables) - 1; d.s.tables[i] != d.t; i-- {
-				d.s.queue = append(d.s.queue, d.call("drop table if exists "+d.s.tables[i].name))
-			}
-			d.s.queue = append(d.s.queue, d.call("drop table if exists "+d.t.name), batch(d.s.setup))
-			return d.call("drop table if exists extras")
-		}
 		d.s.queue = append(d.s.queue, batch(d.s.setup))
 		return d.call("drop table " + d.pick("", "if exists ") + d.t.name)
 	case 2, 3:
