@@ -1711,7 +1711,7 @@ func TestDB_Begin(t *testing.T) {
 
 	t.Run("should let the next writer begin after a logger that panics at the event of a begin that found the cache busy", func(t *testing.T) {
 		w := newWorld(t)
-		d := w.serve(t, "a", core.Options{BusyTimeout: 50 * time.Millisecond, Logger: slog.New(busyPanics{slog.DiscardHandler})})
+		d := w.serve(t, "a", core.Options{BusyTimeout: 50 * time.Millisecond, Logger: slog.New(busyHandler{slog.DiscardHandler, func() { panic("busy") }})})
 		transact(t, d, create("t1", 1, "k"))
 		other, err := sqlite.Open(filepath.Join(w.dir, "a.db"))
 		is.NotError(t, err)
@@ -1728,16 +1728,43 @@ func TestDB_Begin(t *testing.T) {
 		is.NotError(t, err)
 		is.NotError(t, tx.Rollback(t.Context()))
 	})
+
+	t.Run("should let the next writer begin while the event of a begin that found the cache busy is logged", func(t *testing.T) {
+		w := newWorld(t)
+		var d *core.DB
+		var other *sqlite.Conn
+		logged := 0
+		d = w.serve(t, "a", core.Options{BusyTimeout: 50 * time.Millisecond, Logger: slog.New(busyHandler{slog.DiscardHandler, func() {
+			logged++
+			is.NotError(t, other.Exec("rollback"))
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			tx, err := d.Begin(ctx)
+			is.NotError(t, err)
+			is.NotError(t, tx.Rollback(t.Context()))
+		}})})
+		transact(t, d, create("t1", 1, "k"))
+		var err error
+		other, err = sqlite.Open(filepath.Join(w.dir, "a.db"))
+		is.NotError(t, err)
+		defer func() { is.NotError(t, other.Close()) }()
+		is.NotError(t, other.Exec("begin immediate"))
+		is.Error(t, core.ErrBusy, beginErr(t, d))
+		is.Equal(t, 1, logged)
+	})
 }
 
-// busyPanics is a handler of a logger that panics at the event that the cache is busy.
-type busyPanics struct{ slog.Handler }
+// busyHandler is a handler of a logger that calls busy at the event that the cache is busy.
+type busyHandler struct {
+	slog.Handler
+	busy func()
+}
 
-func (h busyPanics) Enabled(context.Context, slog.Level) bool { return true }
-func (h busyPanics) WithAttrs([]slog.Attr) slog.Handler       { return h }
-func (h busyPanics) Handle(_ context.Context, r slog.Record) error {
+func (h busyHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h busyHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h busyHandler) Handle(_ context.Context, r slog.Record) error {
 	if r.Message == core.EventBusy {
-		panic("busy")
+		h.busy()
 	}
 	return nil
 }

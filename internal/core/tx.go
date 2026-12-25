@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -168,7 +169,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 	d.mu.Unlock()
 	if err != nil {
 		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
-			err = d.cacheError(ctx, "begin", rollbackErr)
+			return nil, d.refused(ctx, "begin", d.beginError(ctx, rollbackErr))
 		}
 		d.unuse(d.w)
 		d.writerLock.Release(ctx)
@@ -179,10 +180,17 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 
 // beginError turns an error of the cache in [DB.Begin] into the error to return, gives back the write
 // connection, and frees the writer lock, also if the logger panics. The stop for a local failure comes
-// before the lock is free, so that no other writer begins, and commits, on a cache that has failed.
+// before the lock is free, so that no other writer begins, and commits, on a cache that has failed. An
+// error that says that the cache is busy stops nothing, so no other writer waits while it is logged.
 func (d *DB) beginError(ctx context.Context, err error) error {
-	defer d.writerLock.Release(ctx)
-	defer d.unuse(d.w)
+	free := sync.OnceFunc(func() {
+		d.unuse(d.w)
+		d.writerLock.Release(ctx)
+	})
+	defer free()
+	if classify(err) == kindBusy {
+		free()
+	}
 	return d.cacheError(ctx, "begin", err)
 }
 
@@ -513,9 +521,11 @@ func (tx *Tx) aborted() error {
 	if tx.done {
 		return ErrTxDone
 	}
-	if lost := tx.Lost(); lost != nil && tx.d.bugs.scanLeaseOverStop {
+	if tx.d.bugs.scanLeaseOverStop {
 		// The planted bug.
-		return lost
+		if lost := tx.Lost(); lost != nil {
+			return lost
+		}
 	}
 	// A scan is a call that the caller can keep running for long, so it looks at each row. One that is
 	// running when the instance stops is aborted, as one of a read is.

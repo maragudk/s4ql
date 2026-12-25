@@ -512,7 +512,7 @@ func (c *Conn) queryText(ctx context.Context, r *report, src string, args []*s4q
 	// as those of a query do. A standalone write is already committed.
 	rows := &Rows{ctx: ctx, tx: ret, src: ret, columns: ret.columns(), report: r, result: res, free: c.tx == nil}
 	if c.tx != nil {
-		ret.tx, ret.db = c.tx.write, c.e.db
+		ret.tx, ret.db, rows.write = c.tx.write, c.e.db, c.tx.write
 		c.rows = rows
 	}
 	ret = nil

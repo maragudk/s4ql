@@ -31,6 +31,9 @@ type transaction struct {
 	span   trace.Span
 	wall   time.Time
 	logged bool
+	// lost is the error of the loss of the lease, if the instance had lost it when the caller rolled the
+	// transaction back.
+	lost error
 }
 
 // trace the transaction, which began in ctx, with a span that starts at its start, on an engine with
@@ -85,17 +88,20 @@ func (t *transaction) serving(ctx context.Context) error {
 // transaction.
 func (t *transaction) end(ctx context.Context) error {
 	if t.write != nil {
+		if err := t.write.aborted(); errors.Is(err, core.ErrTxLeaseLost) {
+			t.lost = err
+		}
 		return t.write.rollback(ctx)
 	}
 	return t.read.end(ctx)
 }
 
 // ended is the error of the event of a transaction that ended without a commit with err: err, or
-// for a write transaction that the instance ended because it lost its lease, whose roll back
-// returns nil, the error of that end, so that the event says how the transaction ended.
+// for a write transaction that the instance ended because it lost its lease, or was about to end,
+// whose roll back returns nil, the error of that end, so that the event says how the transaction ended.
 func (t *transaction) ended(err error) error {
 	if err == nil && t.write != nil {
-		return t.write.lost()
+		return first(t.write.lost(), t.lost)
 	}
 	return err
 }

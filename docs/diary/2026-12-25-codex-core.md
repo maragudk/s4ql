@@ -133,6 +133,8 @@ Both reviewed the files of this task against `main` at 6ee3d0d5. Both found that
 
 The last three are again the logger, which I had thought of only as `Handle`.
 
+A second round, on the diff of those fixes alone, gave smaller faults that the fixes had made or left: a begin that found the cache busy held the writer lock while its event was logged; the third error path of `DB.Begin` still leaked it on a panic; a scan took the mutex twice for each row; a transaction that the caller rolled back while the loss was being logged ended as `ok` in its event; and a reason in the to-do file rested on a walk that is kept only under a planted bug. All are fixed, those that change what happens with tests that failed first.
+
 ### What worked
 
 The two lists overlap in three points and differ in the rest, and every serious claim held when I read the lines.
