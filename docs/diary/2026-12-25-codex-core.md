@@ -192,6 +192,8 @@ A script compared the counts before and after: the sum moved by 0.07 percent, an
 
 The first recount wrote nothing: "no run reaches "keys: join of 3 tables in sorted order with LIMIT", which is required, three times: the runs reach it default 1, default/keys 1, hammer 2, hammer/keys 2 times; testdata/reached/TestSimulation.tsv is not written", and the same for four other kinds. All five stood at exactly three on `main`. They are left out by name, as #414 did, and a second recount wrote the file. Each took 18 minutes.
 
+CI's job `sql` failed: "no such mutant: internal/core/cache.go conn.setUp remove statement: c.forget() =>". The list of equivalent mutants names them by function and number, and `makeOnce` had taken a part of `setUp`. Two entries beside those had come to name other lines earlier, without a test that could tell, and are right again.
+
 ### What I learned
 
 A change of the core that starts a task moves every seed of the engine. Kinds that are required at three are one such change away from failing.
