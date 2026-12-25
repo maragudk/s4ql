@@ -17,6 +17,7 @@ import (
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
@@ -969,6 +970,23 @@ func isLeaseEnded(t *testing.T, err error) {
 	is.True(t, strings.Contains(fmt.Sprint(err), "the transaction was ended because the instance lost its lease"), fmt.Sprint(err))
 }
 
+// leaveHost is a host on which a call of a write transaction that leaves in two critical sections,
+// under the planted bug leaveInTwoLooks, stands still between them until resume is closed.
+type leaveHost struct {
+	host.Host
+	resume chan struct{}
+	// held is closed once such a call stands still.
+	held chan struct{}
+}
+
+func (h *leaveHost) Yield(ctx context.Context, site string) {
+	if site == "core: a call of a write transaction between its two looks" {
+		close(h.held)
+		<-h.resume
+	}
+	h.Host.Yield(ctx, site)
+}
+
 func TestLease_openTx(t *testing.T) {
 	t.Run("should stop when the rollback of an idle writer cannot be prepared after losing the lease", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
@@ -1392,6 +1410,51 @@ func TestLease_openTx(t *testing.T) {
 			is.Equal(t, "upsert t1 [0] 1, upsert t1 [0] 2, upsert t1 [0] 3", strings.Join(commits[1], ", "))
 		})
 	})
+
+	// Found by the review of 2026-12-25: a call looked for the end by the lease task in one critical
+	// section and gave back the connection in another, and an end between the two left the roll back
+	// and the writer lock to a call that had looked already.
+	for _, planted := range []bool{false, true} {
+		name := "should serve again after a call of an open write transaction left as the instance lost the lease"
+		if planted {
+			name = "should never serve again after such a call under the planted bug, by which it leaves in two critical sections"
+		}
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world) {
+				var o core.Options
+				if planted {
+					o.Plant("leaveInTwoLooks")
+				}
+				h := &leaveHost{Host: w.host, resume: make(chan struct{}), held: make(chan struct{})}
+				s := newScriptStore(w.client())
+				a := w.openWith(t, "a", h, s, o)
+				is.NotError(t, a.Wait(t.Context()))
+				tx, err := a.Begin(t.Context())
+				is.NotError(t, err)
+				left := make(chan error, 1)
+				go func() {
+					left <- tx.CreateTable(t.Context(), tableOf("t1", 1, "k"))
+				}()
+				if planted {
+					<-h.held
+				}
+				synctest.Wait()
+
+				s.on("swap", "", drop, -1)
+				s.on("get", "", drop, -1)
+				b := w.serve(t, "b", core.Options{})
+				s.clear()
+				time.Sleep(6 * time.Second)
+				isLeaseEnded(t, tx.Lost())
+				close(h.resume)
+				is.NotError(t, <-left)
+				is.NotError(t, tx.Rollback(t.Context()))
+				is.NotError(t, b.Close(t.Context()))
+				time.Sleep(time.Hour)
+				is.Equal(t, !planted, serves(t, a))
+			})
+		})
+	}
 
 	t.Run("should keep the transaction open under the planted bug, so that the instance does not serve again", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {

@@ -1,0 +1,66 @@
+# Diary: Fixes for the findings of the codex review
+
+A review of s4ql by another model family confirmed seven findings by running them: a writer lock that can stay held for ever, an error of an insert that comes in the wrong order, and five refusals whose advised rewrite does something else than the refused statement. This task fixes them, each with a test that fails first, a planted bug where a generated check can find it, and a profile of generated statements of its own.
+
+## Step 1: The brief and the reading
+
+**Author:** review-fixes-2 builder
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-review-fixes-2/brief.md and carry it out.
+
+The brief:
+
+> # Brief: fixes for the findings of the codex review
+>
+> You are a builder for s4ql (`maragu.dev/s4ql`). You work in the git worktree `/Users/maragubot/Developer/s4ql/.claude/worktrees/review-fixes-2`, on the branch `review-fixes-2`, new from `main` at 1964588a. Work only there. Commit; do not push and open no pull request: the lead does. No attribution lines. Interact with no project outside this repository (reading is fine).
+>
+> Read first: `AGENTS.md` (its Memory section binds you: SQLite's answer or an error; prefer one supported form and a refusal that names a rewrite that runs; no skipped or timing-dependent tests; `encoding/json/v2`; the nightly entry; formats break freely and no migration is built; the browser simulator never decides a design; compute is not free; scratch only in `~/scratch/s4ql/review-fixes-2/`, delete only that), `docs/spec.md`, `docs/roadmap.md`, `docs/todo/review-fixes-2.md`, `docs/research/refusals-2026-12-22.md`, `internal/engine/README.md`, and how the last feature was built and checked: `docs/todo/joins.md` and pull requests #372 and #374 (`git log`). Use fabrik's `go`, `git`, `sql`, `observability`, and `diary` skills. Write the first step of this work's diary from this brief before you start.
+>
+> Several other builders work at the same time, each in a worktree of its own: on `or` in conditions, on `select distinct`, and on others named below. All touch the statement pass, the engine, and `internal/sql/stmt/stmttest`. To keep the merges small: add a profile of your own (`mixed`) **in slot 59 of the profiles, which is reserved for you: a profile's seeds derive from its slot, and the slots below it that are unused on `main` are reserved for branches that merge before yours, so leave them unused**, and move no other profile (no pinned digest of another profile, no row of another profile in the count files under `testdata/reached`: show it by script); keep changes to shared functions minimal and local; do not reformat or reorder what you do not change. The machine is shared with them: **at most two test processes at once, and `-p 2` on every `go test` over several packages.**
+>
+> ## What to fix: findings of a review by another model family, each confirmed by a run
+>
+> A review by OpenAI's model through codex, verified claim by claim by an Opus agent, confirmed these. The findings, with reproductions and codex's raw output, are in `~/scratch/s4ql/review-codex/findings.md` (read only). Reproduce each first; for every fix plant the fault again, show the new test fails, and take it out. Another builder (branch `review-fixes`) fixes other findings and a third (`refusals`) reworks refusal messages: keep your changes narrow.
+>
+> 1. **The writer lock can stay held for ever (matters most).** `Tx.leave` (`internal/core/tx.go` near 269) checks `tx.lease` and lowers `users` in separate critical sections. If the lease task ends the transaction between them, nobody releases the writer lock, and the instance never serves again until reopened. No wrong data. The reviewer forced the window with a hook; how often it occurs naturally is unmeasured. Fix the race itself (one critical section, or an ownership rule that makes exactly one side release), then look for the same pattern everywhere a transaction's end can come from two sides (the lease task, the caller's commit or rollback, a cancelled context, the stop of the instance): read `tx.go`, the lease's code, and the stop path with that question. Tests: deterministic, by a hook or the simulation's scheduler at exactly that point, never by timing (AGENTS.md "A test must not depend on timing"); run under `-race` with `-count=50`; a planted bug in the core simulation that reintroduces the window, found by its seeds.
+> 2. **A wrong error first:** `insert into t (nope) values (cast(1 as int)), (2, 3)` gives the VALUES-width error; SQLite gives the missing column. Follow SQLite's order of these checks ("Errors match SQLite's"); look at the neighbouring checks of an insert for the same kind of misorder (measure SQLite for each pair of errors an insert's text can have) and fix what differs.
+> 3. **Refusals whose advised rewrite behaves differently.** The project's rule: advice that can give other rows is worse than none; a rewrite is named only where an allow-list shows it equal, and a test follows every named rewrite. For each, narrow the advice to the cases where it is equal or drop it, with tests on the case found: `REPLACE` / `OR IGNORE` with `ON CONFLICT`, given a second unique column; `ON UPDATE SET DEFAULT`, when the new parent key is the default; `ON UPDATE RESTRICT`, when parent and child move together; `INSERT OR FAIL` with a foreign key violation. (`CAST` with a comment inside the type: negligible; fix only if it is a line.)
+>
+> In the same review an interim lead on the lease and commit path was cut off by codex's filter before it finished: it is in the raw outputs beside the findings; read it, and confirm or refute it by a run.
+>
+> ## How it is checked (all of it is part of the task)
+>
+> 1. **Hand-written tests** for each rule, each compared with SQLite 3.54.1 through the tests' oracle helpers.
+> 2. **A search of your own against SQLite,** not committed: several thousand generated statements of the new form, in every draw of directions, comparing rows, order, error with code and offset, the rows before an error, and for writes the table's contents afterwards. Report counts by kind. Each difference is a fault to fix, a refusal to add, or a difference to record with its statement; none is excused silently.
+> 3. **Generated checks:** the profile `mixed` in `internal/sql/stmt/stmttest`, drawn by every generated check (`TestDifferential`, `TestConn_differential`, `TestSimulation`, the driver's `TestGenerated`), with kinds and floors in `testdata/reached`, and seeds for `FuzzSQL`. Follow how the profile `joins` and `stmttest.JoinModel` did it in #374, including its review's lessons: the oracle compares operator and offset of an error, a missing event fails, and a model hands what it cannot hold to the direct comparison with SQLite.
+> 4. **Permanent planted bugs** behind the `bugs` struct: at least eight, taken from published bugs in other engines for this feature and from the rules above, each with narrow accepted symptoms and a count at 1,000 seeds in the README's table. A bug found by fewer than about one seed in twenty means the profile is too weak: strengthen it.
+> 5. **The oracle checked by overlay** (nothing left in the tree): an engine that ignores the new form, SQLite failing on every such statement, and one fault of your choice in the model. Each must be reported.
+> 6. **Refusals:** every form that stays refused has a message that names a rewrite that runs, and a test that follows the advice and compares the rewrite's result with SQLite's for the refused statement.
+> 7. **Telemetry:** decide with the observability skill what the statement's span should say about the new form, keep it to what an operator needs, and test it.
+>
+> ## Runs, on the final code
+>
+> `go build ./...`, `go vet ./...`, `make lint`, `make check-browser`; `go test -p 2 -count=1 -short -timeout 40m . ./internal/engine/ ./internal/core/ ./internal/expr/ ./internal/sql/...`; `go test -p 2 -timeout 20m ./...` in `internal/sqlite/crosscheck`; `go test -count=1 -run '^TestDifferential$' -timeout 120m ./internal/engine/ -sequences 400` and `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 120m ./internal/engine/`, each **only for the shard that holds your profile**, with `S4QL_TEST_SHARD=i/n` (see `docs/todo/ci.md` and `internal/engine/README.md`; with n equal to the number of profiles a shard is one profile), since CI and the nightly run the others; your planted bugs at 1,000 seeds (`S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -timeout 180m -v -run '^TestSimulation_plantedBugs$/^(your bugs)$' ./internal/engine/`) and those existing bugs whose code you changed; `FuzzSQL` for ten minutes; new tests under `-race -count=50`; `make test-engine-race RACESHARD=i/3` timed against `main`. Not the sanitizer, no mutation testing.
+>
+> ## If the right behaviour is not decided
+>
+> By this brief, the roadmap, or SQLite: write the question in the report (first line `STATUS: question`), with the statement, SQLite's answer, and your proposal, and wait in your tab. Do not guess on anything that changes what a caller sees beyond this brief, or that changes a storage format. Details (names, messages, which rare single forms are refused) are yours: decide by SQLite's behaviour and the agreed rules, and record them. If you find a fault in existing engine code, reduce it to one statement with SQLite's answer and s4ql's, fix it with a test that fails first if the roadmap decides the behaviour, and put it first in the report.
+>
+> ## Review
+>
+> fabrik's `code-review` skill (`fabrik:code-review`), whose panel spans Claude, OpenAI, and Gemini. **Gemini is cancelled: do not start the agy reviewer. The panel is two reviewers: one Claude sub-agent on Opus and one OpenAI reviewer (codex). Say in the report which ran on which commit.** Run its Claude reviewer on Opus (a sub-agent with model opus), not Fable, and any other reviewer sub-agent too: Markus on 2026-12-23, to spare Fable usage. Fix what is right, each fix with a test that fails first. If you change engine code after the panel, run the panel again on that diff. Say in the report which state each family reviewed.
+>
+> ## Records
+>
+> `docs/roadmap.md`: the rule, and what is refused, where the roadmap records such things. `docs/todo/review-fixes-2.md`: under a heading for this step, the decisions, the known differences from SQLite with a statement each, and what is open; delete what the step closes. `internal/engine/README.md`: the profile and the bugs' table. The diary. Not `README.md`, `docs/spec.md`, `AGENTS.md`, or `site/`; if you think the spec needs a change, say so in the report.
+>
+> ## Report
+>
+> `/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-review-fixes-2/report.md`, first line `STATUS: done` or `STATUS: question`: any fault found in existing engine code first; what runs now and what is refused, with the messages; the rule as written; known differences from SQLite; the search's counts; kinds and floors; planted bugs with counts; the oracle's checks; what moved in other profiles (nothing, shown how); every command with result and duration; the review by family; open points; commits. Under 900 words. Commit everything.
+
+A message from the lead while I was reading:
+
+> Lead here: the machine is loaded (about 50 on twelve cores). Locally run only the tests your change touches, one process at a time. For everything whole (the -short suites, full-size differential and simulation, race, asan, nightly sizes) push your branch, open a DRAFT pull request (title starting with "Draft:"), and read its checks with gh pr checks. Do not merge it; name it in your report.
+

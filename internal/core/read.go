@@ -388,23 +388,17 @@ func (r *ReadTx) leave(_ context.Context) {
 	r.c.leaveBudget()
 	d := r.d
 	d.mu.Lock()
-	release := r.waitRelease && r.c.users == 1
-	if release {
+	if r.waitRelease && r.c.users == 1 {
 		r.waitRelease = false
-	}
-	d.mu.Unlock()
-	if release {
+		d.mu.Unlock()
 		r.c.forget()
 		d.mu.Lock()
 		r.rd.tx = nil
-		r.c.users--
-		if d.closing {
-			d.closeIdleLocked()
-		}
-		d.mu.Unlock()
-		return
 	}
-	d.unuse(r.c)
+	// A call that finds nothing to clean up gives back the connection in the critical section in
+	// which it looked, as [Tx.leave] does.
+	d.unuseLocked(r.c)
+	d.mu.Unlock()
 }
 
 // fail turns an error of the cache during the given operation into the error to return.
