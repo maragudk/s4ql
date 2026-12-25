@@ -168,10 +168,10 @@ type actionTable struct {
 	references []core.Reference
 }
 
-// newActions of the foreign keys that reference the table with the name, or nil if none has one.
-func newActions(ctx context.Context, w writer, name string, b foreignKeyBugs) (*actions, error) {
+// newActions of the foreign keys that reference the table t, or nil if none has one.
+func newActions(ctx context.Context, w writer, t *s4qlpb.CreateTable, b foreignKeyBugs) (*actions, error) {
 	a := &actions{w: w, tables: map[string]actionTable{}, bugs: b}
-	if t, err := a.of(ctx, name); err != nil || len(t.references) == 0 || b.foreignActionsLost {
+	if found, err := a.look(ctx, t); err != nil || len(found.references) == 0 || b.foreignActionsLost {
 		// With the planted bug foreignActionsLost, none is run.
 		return nil, err
 	}
@@ -190,14 +190,19 @@ func (a *actions) of(ctx context.Context, name string) (actionTable, error) {
 	if t == nil {
 		return actionTable{}, internalError("the table %v of a foreign key is gone", name)
 	}
-	references, err := a.w.references(ctx, name)
+	return a.look(ctx, t)
+}
+
+// look up the keys that reference the table t.
+func (a *actions) look(ctx context.Context, t *s4qlpb.CreateTable) (actionTable, error) {
+	references, err := a.w.references(ctx, t.GetTable())
 	if err != nil {
 		return actionTable{}, err
 	}
 	found := actionTable{key: primaryKey(t), references: slices.DeleteFunc(references, func(r core.Reference) bool {
 		return r.OnDelete == s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION
 	})}
-	a.tables[fold(name)] = found
+	a.tables[fold(t.GetTable())] = found
 	return found, nil
 }
 

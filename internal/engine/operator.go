@@ -4408,7 +4408,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if ret != nil {
 			ret.gone = b.bugs.returningGone
 		}
-		acts, err := newActions(ctx, w, t.GetTable(), b.bugs.foreignKeyBugs)
+		acts, err := newActions(ctx, w, t, b.bugs.foreignKeyBugs)
 		if err != nil {
 			return nil, err
 		}
