@@ -298,11 +298,15 @@ The search ran 10,000 statements on 500 databases, and no answer differed.
 
 `go test -short` failed twice. `TestIn` in `/conn_test.go` still expected the refusal of a correlated IN. `TestSimulation_plantedBugs/lateralFirstTaken` gave `the bug is found by "select of one table in the drawn order with another error: the engine gives" too rarely`, with 3 of 100 seeds: at 1,000 seeds the default workload found it in 49. In the hammer workload 78 of 1,000 find it, 59 by its own violation. `lateralOutward` failed at 1,000 seeds with `finds the bug by another violation`: the bug can take a name from a table that is joined later, which the engine then refuses. That is now one of its symptoms.
 
+The planted bug `existsAgain`, of the profile `selectlist`, failed at 1,000 seeds with `seed 11153 finds something without the bug`: `select of one table in the drawn order with its rows in another order`. The statement names a column outside its EXISTS, so only this branch runs it, and `run.strayed` judged it. The engine had read the table backward and said so in its event. The handler of the simulation keeps the event of a statement only for the profiles whose judges read it, and `selectlist` is none, so the judge took the rows for forward. The handler now keeps it for `run.strayed` in every profile. No run at 100 seeds had found this. The profiles `selectlist`, `subquery`, and `aggregates`, whose generators write such statements, then ran 1,000 seeds without a bug. `aggregates` found three more gaps in what judges a refusal: `text in avg`, a correlated EXISTS beside an aggregate, and the same in a statement that SQLite refuses for another reason (seeds 9609747, 9610899, and 9627795 of the hammer workload). `run.strayed` now asks of a refusal only that it comes before any row, because the profile `correlated` judges by the model which refusal a statement gets. After that the three profiles passed at 1,000 seeds, and `aggregates` at 2,000.
+
+One of those seeds, 3222545 in the default workload, fails with `gives not supported ("s4ql: not supported: column named twice in ORDER BY; leave out the later one (at offset 473)"), and the rules []`. It fails in the same way on main.
+
 `TestSimulation` at 100 seeds of every profile fails for seed 12801490 of the workload `turns` with `the engine says no direction of its rows`. It fails in the same way on main at f231dc9f.
 
 ### What I learned
 
-A bug that few seeds find needs its count at the size of the short run too.
+A bug that few seeds find needs its count at the size of the short run too. A form that starts to run also reaches the judges of the profiles that used to see it refused, and 100 seeds are too few to show it.
 
 ### What was tricky
 
@@ -314,4 +318,4 @@ The rows of other profiles that moved in `/internal/engine/testdata/reached`. Th
 
 ### Future work
 
-Seed 12801490 of `turns` is a gap in the oracle of `returning` with `randomblob`, and open on main.
+`FuzzSQL` stops at `seleCt Count(0)from t1 hAving Count(0)in(0)` with `the engine gives the rows [], and the rules, in their order, [2]`. SQLite gives no row either, and main fails on the same input, so the rules of the test are wrong and the engine is right. Seed 12801490 of `turns`, and seed 3222545 of the default workload, fail on main too, and are open.

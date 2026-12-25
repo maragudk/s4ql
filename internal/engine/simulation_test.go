@@ -4760,19 +4760,23 @@ func (r *run) forcedIndex(o *oracle, a *attempt, s stmt.Statement) *stmttest.Acc
 
 // stray reports whether the statement s, of the attempt a or of the log, is one that [lateral] reports on the
 // tables of o, and of a profile whose judges know no correlated subquery, so that [run.strayed] judges it: but for
-// one that the engine refuses and SQLite does not prepare.
+// one that SQLite does not prepare and the engine refuses. One that the engine refuses as correlated always is.
 func (r *run) stray(o *oracle, a *attempt, s stmt.Statement) bool {
-	if r.q.Profile() == stmttest.CorrelatedSubqueries || r.modelled(s) || r.judged(s) || returnsMore(s) || !lateral(r.t, o, s) {
+	if r.q.Profile() == stmttest.CorrelatedSubqueries || r.modelled(s) || r.judged(s) || returnsMore(s) {
 		return false
 	}
-	return a == nil || a.answer.err != "not supported" || o.prepare(r.t, a.src) == nil
+	refused := a != nil && a.answer.err == "not supported"
+	if refused && strings.Contains(a.answer.message, ": correlated subquery ") {
+		return true
+	}
+	return lateral(r.t, o, s) && (!refused || o.prepare(r.t, a.src) == nil)
 }
 
 // strayed runs the statement s of the text src, as [run.stray] says, with the arguments args on the database of o,
 // the state that it saw, in a read-only transaction if readOnly, and checks what the engine gave for its attempt a:
 // by [judgeJoin] or [judgeOrWrite] where the model of joins holds it, and else by [judgeValues] and
-// [pair.unmodelled]. An attempt that is nil, or whose outcome is unknown, is one of the log, which succeeded. It
-// gives what is wrong, or "".
+// [pair.unmodelled]. A refusal must come before any row. An attempt that is nil, or whose outcome is unknown, is one
+// of the log, which succeeded. It gives what is wrong, or "".
 func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool) string {
 	r.t.Helper()
 	sel, isSelect := s.(*stmt.Select)
@@ -4781,10 +4785,9 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 		if len(a.answer.before) > 0 {
 			return fmt.Sprintf("the engine refuses it after the rows %q", a.answer.before)
 		}
-		changes, _ := o.changes(r.t)
-		_, failure := judgeValues(r.t, &instance{changes: changes}, o, a.call, s, a.answer, r.computed(a), false)
+		// The profile of correlated subqueries judges which refusal a statement gets, by the model.
 		r.event("correlated subqueries of the generators of other profiles, refused")
-		return failure
+		return ""
 	}
 	if err := o.prepare(r.t, src); !known || err != nil || readOnly && !isSelect {
 		want := o.run(r.t, src, args...)
