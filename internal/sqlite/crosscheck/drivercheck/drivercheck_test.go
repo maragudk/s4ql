@@ -1690,9 +1690,12 @@ const (
 	// real, NULL, or an infinity: it is checked by [pair.checkEvaluation] against SQLite's own result
 	// of the operator that failed, as [stmttest.Justify] says, and not run in SQLite.
 	excusedEvaluation = "an evaluation error of arithmetic, which SQLite's result of its operator justifies"
-	// excusedJSON is a join of the profile of JSON that fails for a text that is no JSON, in a row that the plan of
+	// excusedJSON is a join, or a select with a subquery or a body, of the profile of JSON that fails for a text that is no JSON, in a row that the plan of
 	// SQLite leaves out, by [pair.timeJoinOutcome].
-	excusedJSON = "a join that fails for a text that is no JSON, in a row that SQLite's plan leaves out"
+	excusedJSON = "a select that fails for a text that is no JSON, in a row that SQLite's plan leaves out"
+	// excusedMalformed is a write of the profile of JSON that fails for an argument that is no JSON, which s4ql reads
+	// before any row, where SQLite finds no row, by [pair.malformedArgument].
+	excusedMalformed = "a write that fails for an argument that is no JSON, where SQLite finds no row"
 	// excusedSubqueryRows is a statement whose scalar subquery finds a second row, which fails with
 	// [s4ql.ErrSubqueryRows] where SQLite gives the value of the first row: it is checked by
 	// [pair.subqueryRowsWrong] against the rows that SQLite finds for each subquery alone, and not run
@@ -2772,6 +2775,9 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	switch {
 	case atPrepare(c, got, want):
 		p.y.excused(excusedPrepare)
+		return ""
+	case p.malformedArgument(runs, got, want, o):
+		p.y.excused(excusedMalformed)
 		return ""
 	case p.startedTable(src, c, mattnRuns, got, want):
 		p.y.excused(excusedStartedTable)
@@ -8164,7 +8170,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
 		}
 		p.join.Sound = p.join.Sound && !p.unsound
-		p.unsound = p.unsound || len(runs) > 1 && !next.Query
+		p.unsound = p.unsound || len(runs) > 1 && len(next.Args) > 0 && !next.Query
 		_, failure := p.stepRuns(src, c, supported, runs)
 		p.supports, p.join, p.distinct, p.body, p.union = nil, stmttest.Call{}, false, false, false
 		if failure != "" {

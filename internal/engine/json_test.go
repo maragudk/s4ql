@@ -14,6 +14,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -546,6 +547,49 @@ func jsonReadsOf(src string) int {
 		}
 	}
 	return n
+}
+
+func TestPair_finds_json(t *testing.T) {
+	t.Run("should justify an error by a row that computes the operator, and by no other", func(t *testing.T) {
+		p := &pair{t: t, o: newOracle(t)}
+		for _, src := range []string{
+			"create table docs (k int primary key, d text, n int) strict, without rowid",
+			"create table tags (k int primary key, doc int, d text) strict, without rowid",
+			`insert into docs values (1, '{"n":1}', 7), (2, '{"n":"x"}', 5), (3, '{"n":3}', 6)`,
+			`insert into tags values (1, 1, '{"n":1}'), (2, 9, '{"n":"x"}')`,
+		} {
+			is.Equal(t, "", p.o.run(t, src).err, src)
+		}
+		const read = "cast(d ->> '$.n' as integer)"
+		for src, want := range map[string]bool{
+			"select k, " + read + " from docs":                                                                      true,
+			"select k, " + read + " from docs where k <> 2":                                                         false,
+			"select k, " + read + " from docs order by k limit 1":                                                   false,
+			"select k, " + read + " from docs order by k limit 2":                                                   true,
+			"select k, " + read + " from docs order by n, k limit 1":                                                true,
+			"select k, " + read + " from docs order by n desc, k limit 2":                                           false,
+			"select k, " + read + " from docs where k > 1 order by k limit 1":                                       true,
+			"select k, " + read + " as x from docs order by x, k limit 1":                                           true,
+			"select x.k, cast(x.d ->> '$.n' as integer) from docs as x left join tags as y on y.doc = x.k":          true,
+			"select x.k from docs as x left join tags as y on y.doc = x.k and cast(y.d ->> '$.n' as integer) = 1":   false,
+			"select x.k from docs as x left join tags as y on y.k = x.k and cast(y.d ->> '$.n' as integer) = 1":     true,
+			"select x.k from docs as x left join tags as y on y.doc = x.k and cast(x.d ->> '$.n' as integer) = 1":   true,
+			"select x.k from docs as x left join tags as y on y.doc = x.k where cast(y.d ->> '$.n' as integer) = 1": false,
+			"select x.k from docs as x left join tags as y on y.doc = x.k where cast(x.d ->> '$.n' as integer) = 1": true,
+		} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			sel := s.(*stmt.Select)
+			e := &expr.Error{Kind: expr.ErrJSONType, Op: stmt.ExprCall, Function: stmt.FuncCastInteger, Span: stmt.Span{Start: strings.Index(src, "cast(")}}
+			why := ""
+			if joins(s) {
+				why = stmttest.JoinFailure(sel, p.o.joinTables(t, sel), nil, e, p.finds)
+			} else {
+				why = stmttest.RowFailure(s, nil, e, p.finds)
+			}
+			is.Equal(t, want, why == "", src+": "+why)
+		}
+	})
 }
 
 func TestJSONReadsOf(t *testing.T) {

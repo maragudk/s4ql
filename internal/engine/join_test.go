@@ -1462,7 +1462,7 @@ func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
 	case a.eval != nil && a.eval.Kind == expr.ErrTimeRange:
 		// No statement runs at a time outside the range.
 		fails = false
-	case a.eval != nil && slices.Contains(stmttest.JSONKinds, a.eval.Kind):
+	case a.eval != nil && (slices.Contains(stmttest.JSONKinds, a.eval.Kind) || (a.eval.Kind == expr.ErrNotFinite || a.eval.Kind == expr.ErrInvalidText) && strings.Contains(c.Src, "->")):
 		fails = strings.Contains(c.Src, "->")
 		if s, _ := stmt.Check(c.Src); fails && s != nil {
 			sel := s.(*stmt.Select)

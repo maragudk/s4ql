@@ -80,7 +80,7 @@ type Finds func(src string, args []any) (found, malformed bool)
 
 // RowFailure judges the evaluation error got of the select, the update, or the delete s of one table, with the
 // arguments args, by its operator, as [JoinFailure] does: SQLite's result of it must show the error for a row
-// that WHERE holds for in the select list and in SET, and in WHERE for some row of the table, whatever the other
+// that WHERE holds for in the select list and in SET, and that a LIMIT of an ORDER BY of columns leaves, and in WHERE for some row of the table, whatever the other
 // conditions say of that row, or, without a column, for its one value. Where another row has a text that is no JSON,
 // which fails WHERE in SQLite, any row of the table will do. It gives what is wrong, or "". An operator of
 // RETURNING or of a subquery is none that it takes.
@@ -113,6 +113,11 @@ func RowFailure(s stmt.Statement, args []any, got *expr.Error, finds Finds) stri
 	// The select list of a table is computed for a row alone, also a constant.
 	sel, listed := s.(*stmt.Select)
 	listed = listed && sel.HasTable()
+	if listed {
+		if keys := limitedKeys(sel, held); keys != "" {
+			held, heldArgs = keys, slices.Clone(heldArgs)
+		}
+	}
 	at := false
 	for i, root := range roots {
 		for _, n := range Operators(root) {
@@ -147,25 +152,44 @@ func RowFailure(s stmt.Statement, args []any, got *expr.Error, finds Finds) stri
 	return "an error that SQLite's result of its operator shows for no row"
 }
 
+// limitedKeys gives the condition, after " where ", that the row of the table docs is one that the LIMIT of the
+// select s leaves of those that the condition held takes, with the arguments of held, or "" where its LIMIT or
+// ORDER BY is another than a number of rows in the order of columns of the table.
+func limitedKeys(s *stmt.Select, held string) string {
+	limit, ok := s.Limit.Value.(stmt.Integer)
+	if !ok || s.OrderBy == nil || s.Distinct || len(s.GroupBy) > 0 {
+		return ""
+	}
+	var terms []string
+	for _, c := range s.OrderBy {
+		if c.Expression.Present() || c.Group > 0 || c.Result > 0 || c.Position != 0 {
+			return ""
+		}
+		terms = append(terms, Quote(c.Name.Value)+map[bool]string{true: " desc", false: ""}[c.Descending])
+	}
+	return fmt.Sprintf(" where k in (select k from docs%v order by %v limit %v)", held, strings.Join(terms, ", "), limit)
+}
+
 // JoinFailure judges by the operators and the calls of the join s, of two tables of the columns of tables, whether the
 // answer to it with the arguments args can have the evaluation error got, or, for nil, none, and gives what is
 // wrong, or "". SQLite's result of the operator of an error must show it for a row of the join in the select
-// list, and in a condition for some pair of rows, or a row alone. Without an error, unless a LIMIT ends the rows, no such operator may show one of the select list for a
+// list, and in a condition for a pair of rows that the first condition of ON takes, or a row alone. Without an error, unless a LIMIT ends the rows, no such operator may show one of the select list for a
 // row of the join, of the first condition of WHERE for a pair that ON takes, or of the second of ON
-// for a pair that the first takes and WHERE keeps. Where a text that is no JSON fails the conditions in SQLite, any
-// pair of rows will do for an error.
+// for a pair that the first takes and WHERE keeps. Where a text that is no JSON fails the conditions in SQLite, such
+// a pair will do for the select list too.
 func JoinFailure(s *stmt.Select, tables []JoinTable, args []any, got *expr.Error, finds Finds) string {
 	names := []string{s.Alias.Value, s.Joins[0].Alias.Value}
-	of := func(i int, name stmt.Name) (read, none string) {
+	of := func(i int, name stmt.Name) (read, nothing string) {
 		var columns, nulls []string
 		for _, c := range tables[i].Columns {
-			columns, nulls = append(columns, Quote(c.Name)+" as "+Quote(names[i]+"."+c.Name)), append(nulls, "null")
+			as := " as " + Quote(names[i]+"."+c.Name)
+			columns, nulls = append(columns, Quote(c.Name)+as), append(nulls, "null"+as)
 		}
 		read = "select " + strings.Join(columns, ", ") + " from " + Quote(name.Value)
-		return read, read + " union all select " + strings.Join(nulls, ", ")
+		return read, "select " + strings.Join(nulls, ", ")
 	}
 	left, _ := of(0, s.Table)
-	right, orNone := of(1, s.Joins[0].Table)
+	right, nothing := of(1, s.Joins[0].Table)
 	on, onArgs := whereText(qualified(s.Joins[0].On), nil, args)
 	key, keyArgs := whereText(qualified(s.Joins[0].On[:1]), nil, args)
 	where, whereArgs := whereText(qualified(s.Where), nil, args)
@@ -237,7 +261,10 @@ func JoinFailure(s *stmt.Select, tables []JoinTable, args []any, got *expr.Error
 							continue
 						}
 					}
-					if found, _ := finds("select 1 from ("+left+") join ("+orNone+") where "+condition, bound); found {
+					if found, _ := finds("select 1"+pairs+" where "+condition, slices.Concat(keyArgs, bound)); found {
+						return ""
+					}
+					if found, _ := finds("select 1 from ("+left+") join ("+nothing+") where "+condition, bound); found {
 						return ""
 					}
 					continue

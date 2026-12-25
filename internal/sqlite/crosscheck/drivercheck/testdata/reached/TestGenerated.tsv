@@ -11426,7 +11426,7 @@ json	146	48	createindex ok
 json	229	76	createtable ok
 json	38	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 json	17	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-json	2	=	excused: a join that fails for a text that is no JSON, in a row that SQLite's plan leaves out
+json	2	=	excused: a select that fails for a text that is no JSON, in a row that SQLite's plan leaves out
 json	2	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 json	105	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 json	439	146	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
@@ -11436,7 +11436,6 @@ json	242	80	insert ok
 json	22	7	insert with a parameter no such table
 json	190	63	insert with a parameter ok
 json	387	129	other not supported
-json	18	6	reached: correlated: select beyond the model
 json	1224	408	reached: json: ->
 json	724	241	reached: json: ->> in a cast as INTEGER
 json	359	119	reached: json: ->> in a cast as REAL

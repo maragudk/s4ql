@@ -46,9 +46,6 @@ func (r *recognizer) json(b *ast.Binary, deep string) (Expression, int) {
 	if b.Op.Text == "->>" {
 		f = FuncJSONValue
 	}
-	if r.inDefault {
-		r.reject(jsonInDefault)
-	}
 	if readsJSON(withoutParentheses(b.X)) != nil {
 		r.reject(chain(b))
 	}
@@ -169,8 +166,16 @@ func pathError(s string) *jsondoc.PathError {
 	return nil
 }
 
-// jsonInDefault is the refusal of an operator in a DEFAULT.
-const jsonInDefault = "-> or ->> in a DEFAULT; leave the DEFAULT out, read the document in the application, and pass the value as a ? in each INSERT"
+// rejectJSONInDefault refuses the expression e of a DEFAULT where it has an operator -> or ->>, before any
+// refusal of the operator itself, whose advice would be refused in the DEFAULT too.
+func (r *recognizer) rejectJSONInDefault(e ast.Expr) {
+	ast.Walk(e, func(n ast.Node) bool {
+		if x, ok := n.(ast.Expr); ok && readsJSON(x) != nil {
+			r.rejectAt("-> or ->> in a DEFAULT; leave the DEFAULT out, read the document in the application, and pass the value as a ? in each INSERT", spanOf(x).Start)
+		}
+		return true
+	})
+}
 
 // castJSON is what a refusal says to write for the value of a field.
 const castJSON = "write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field"
@@ -220,9 +225,6 @@ func (r *recognizer) jsonCondition(e ast.Expr) {
 	b := readsJSON(withoutParentheses(e))
 	if b == nil {
 		return
-	}
-	if r.inDefault {
-		r.reject(jsonInDefault)
 	}
 	what := "->> as a condition"
 	if b.Op.Text == "->" {

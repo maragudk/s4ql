@@ -702,6 +702,7 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	r.take(d.LParen)
 	r.parentheses++
 	r.inDefault = true
+	r.rejectJSONInDefault(d.X)
 	before := r.parameters
 	var def Default
 	switch x := d.X.(type) {

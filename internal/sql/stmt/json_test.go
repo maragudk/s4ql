@@ -180,6 +180,14 @@ func TestJSON(t *testing.T) {
 			{"create table t (k int primary key, v int default (case when '{}' ->> '$.a' then 1 end)) strict, without rowid", inDef, "'{}'"},
 			{"create table t (k int primary key, v text default ('{}' -> '$.a')) strict, without rowid", inDef, "'{}'"},
 			{"create table t (k int primary key, v text default (cast('{}' ->> '$.a' as text))) strict, without rowid", inDef, "'{}'"},
+			{"create table t (k int primary key, v text default ('{}' ->> '$.a')) strict, without rowid", inDef, "'{}'"},
+			{"create table t (k int primary key, v text default (cast('{}' -> '$.a' as text))) strict, without rowid", inDef, "'{}'"},
+			{"create table t (k int primary key, v text default (cast('{}' ->> '$.a' as blob))) strict, without rowid", inDef, "'{}'"},
+			{"create table t (k int primary key, v text default (1 + ('{}' -> '$.a'))) strict, without rowid", inDef, "'{}'"},
+			{"create table t (k int primary key, v text default (nullif('{}' -> '$.a', 1))) strict, without rowid", inDef, "'{}'"},
+			{"create table t (k int primary key, v text default (case when '{}' -> '$.a' < 'x' then 1 end)) strict, without rowid", inDef, "'{}'"},
+			{"create table t (k int primary key, v text default (length('{}' ->> '$.a'))) strict, without rowid", inDef, "'{}'"},
+			{"create table t (k int primary key, v text default (cast(('{}' ->> '$.a') as text))) strict, without rowid", inDef, "'{}'"},
 			{"create table t (k int primary key, v text default (json_object())) strict, without rowid", "function of JSON in a DEFAULT; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT", "json_"},
 		} {
 			t.Run(test.src[:min(len(test.src), 80)], func(t *testing.T) {
