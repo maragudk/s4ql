@@ -18,6 +18,18 @@ func (o *Options) Plant(name string) {
 	set(&o.bugs)
 }
 
+// ChildPlan appends SQLite's plan of [Tx.NextChild] after a first child of the reference r to plan.
+func (tx *Tx) ChildPlan(r Reference, plan *[]string) error {
+	t, err := tx.table(context.Background(), "plan", r.Child)
+	if err != nil {
+		return err
+	}
+	return tx.c.query("explain query plan "+t.childSQL(r.Columns, true), func(s *sqlite.Stmt) error {
+		*plan = append(*plan, s.ColumnText(3))
+		return nil
+	})
+}
+
 // plantable bugs, by the names of the fields of [bugs].
 var plantable = map[string]func(b *bugs){
 	"renewOutsideLock":      func(b *bugs) { b.renewOutsideLock = true },

@@ -1396,6 +1396,11 @@ func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 	if err != nil {
 		return err
 	}
+	if len(kept) > 0 && len(kept)+len(t.key) == len(t.columns) {
+		// Nothing changes, but only a write has SQLite refuse a row that is larger than it takes, which an added
+		// column can have made it, and which a replay could not write.
+		kept, whole = nil, true
+	}
 	var sets, conditions []string
 	var args []any
 	for position, column := range t.columns {

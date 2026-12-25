@@ -441,7 +441,7 @@ func TestEngine_addColumn(t *testing.T) {
 // and compares the table with what SQLite's own form gives.
 func TestEngine_alterRewrites(t *testing.T) {
 	const rebuild = "; in one transaction, read all rows, drop the table, create it "
-	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way"
+	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT"
 	for _, c := range []struct {
 		name, src, message string
 		// texts are what s4ql runs in one transaction in place of src: one with %v inserts the rows that

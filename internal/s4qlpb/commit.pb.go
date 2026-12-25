@@ -37,7 +37,7 @@ const (
 type DeleteAction int32
 
 const (
-	// No action, which a reader refuses.
+	// Not set, which a reader refuses.
 	DeleteAction_DELETE_ACTION_UNSPECIFIED DeleteAction = 0
 	// Nothing: the statement fails if a row of the child is left without its
 	// parent at its end.

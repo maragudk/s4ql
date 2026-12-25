@@ -665,7 +665,7 @@ func (x *memTx) references(_ context.Context, name string) ([]core.Reference, er
 	parent := x.tables[fold(name)].ct
 	for _, child := range slices.Sorted(maps.Keys(x.tables)) {
 		ct := x.tables[child].ct
-		for _, k := range ct.GetForeignKeys() {
+		for _, k := range slices.Backward(ct.GetForeignKeys()) {
 			if fold(k.GetParent()) != fold(name) {
 				continue
 			}

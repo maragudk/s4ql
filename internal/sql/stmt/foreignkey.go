@@ -109,7 +109,18 @@ func (r *recognizer) references(f *ast.References, key *ForeignKey) {
 			case event == "insert":
 				r.reject("ON INSERT of a FOREIGN KEY; leave it out, since it changes nothing")
 			case event == "update":
-				r.reject(updateActions[action])
+				switch action {
+				case "no action":
+					r.reject("ON UPDATE NO ACTION; leave it out, since it changes nothing")
+				case "restrict":
+					r.reject("ON UPDATE RESTRICT; leave it out, since an UPDATE fails without it too if a row references a value that is gone at the end of the statement")
+				case "cascade":
+					r.reject("ON UPDATE CASCADE; leave it out, and to change a value that rows reference, in one transaction read the keys of those rows, set their columns to NULL, UPDATE the value, and set the columns to the new one; where they are NOT NULL and no row references another column of the row, insert a copy of the row with the new value, and with other values in any other unique column, set the columns to the new value, delete the old row, and give the new one its other unique values")
+				case "set null":
+					r.reject("ON UPDATE SET NULL; leave it out, and before the UPDATE, in the same transaction, set the columns of the rows that reference the value to NULL")
+				case "set default":
+					r.reject("ON UPDATE SET DEFAULT; leave it out, and before the UPDATE, in the same transaction, set the columns of the rows that reference the value to their defaults")
+				}
 			case seen:
 				r.reject("second ON DELETE of a FOREIGN KEY; write the last one alone, since it is the one that counts")
 			}
@@ -134,15 +145,6 @@ func (r *recognizer) references(f *ast.References, key *ForeignKey) {
 	}
 }
 
-// updateActions are the names of the rejects for an ON UPDATE, by its action in lower case.
-var updateActions = map[string]string{
-	"no action":   "ON UPDATE NO ACTION; leave it out, since it changes nothing",
-	"restrict":    "ON UPDATE RESTRICT; leave it out, since an UPDATE fails without it too if a row references a value that is gone at the end of the statement",
-	"cascade":     "ON UPDATE CASCADE; leave it out, and to change a value that rows reference, in one transaction insert a copy of the row with the new value, and with other values in any other unique column, set the columns of the rows that reference it to the new value, delete the old row, and give the new one its other unique values",
-	"set null":    "ON UPDATE SET NULL; leave it out, and before the UPDATE, in the same transaction, set the columns of the rows that reference the value to NULL",
-	"set default": "ON UPDATE SET DEFAULT; leave it out, and before the UPDATE, in the same transaction, set the columns of the rows that reference the value to their defaults",
-}
-
 // deferrable rejects the DEFERRABLE d of a foreign key. SQLite defers a key only for DEFERRABLE INITIALLY
 // DEFERRED, and takes every other form for none.
 func (r *recognizer) deferrable(d *ast.Deferrable) {
@@ -150,7 +152,7 @@ func (r *recognizer) deferrable(d *ast.Deferrable) {
 		r.unexpected()
 	}
 	if !d.Not.Present() && isWord(d.Mode, "deferred") {
-		r.reject("DEFERRABLE INITIALLY DEFERRED; leave it out, and in a transaction insert a row before those that reference it and delete it after them, and where two rows reference each other, insert the first with NULL in its key, and set the key once the second is there")
+		r.reject("DEFERRABLE INITIALLY DEFERRED; leave it out, and in a transaction insert a row before those that reference it and delete it after them, and where two rows reference each other, insert both in one INSERT, or if they are of two tables, insert the first with NULL in its key, and set the key once the second is there")
 	}
 	if d.Not.Present() {
 		r.reject("NOT DEFERRABLE; leave it out, since it changes nothing")
@@ -174,7 +176,7 @@ func (r *recognizer) foreignKeyColumns(c *ast.ColumnNames) []Name {
 		}
 		r.accept(n)
 		if r.isNext(n.Name) && quotingName(n.Name) == "" && seen[asciiLower(dequote(n.Name))] {
-			r.reject("column named twice in a FOREIGN KEY; name it once")
+			r.reject("column named twice in a FOREIGN KEY; give the second a column of its own with the same value")
 		}
 		name := r.name(n.Name)
 		seen[name.Fold()] = true
@@ -197,7 +199,7 @@ func (r *recognizer) foreignKeyActions(s *CreateTable) {
 		for _, n := range k.Columns {
 			c := s.column(n)
 			if k.OnDelete == SetNull && c >= 0 && (s.Columns[c].NotNull || s.Columns[c].PrimaryKey) {
-				r.rejectAt("ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY; leave it out, since a row that others reference then stays too", k.Offset)
+				r.rejectAt("ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY; leave it out, since a row that others reference then stays too, unless the same DELETE takes all of them", k.Offset)
 			}
 		}
 		for _, other := range s.ForeignKeys[:i] {

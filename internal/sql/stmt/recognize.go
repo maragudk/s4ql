@@ -5009,7 +5009,7 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 	// The rows are read in full before the table is dropped, since the drop deletes them.
 	const rebuild = "; in one transaction, read all rows, drop the table, create it "
 	// A table that another references cannot be dropped.
-	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way"
+	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT"
 	switch a := c.Action.(type) {
 	case *ast.RenameTable:
 		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one" + children)

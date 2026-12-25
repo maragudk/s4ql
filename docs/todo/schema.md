@@ -135,7 +135,7 @@ Decided by the lead: the three actions of this step; a parent that is missing, o
 - **The formats.** `CreateTable` and `AddColumn` of a commit object got the list of foreign keys. The layout of the cache went from version 6 to 7, so a cache of before is refused and built again from the log. Logs of before still read. An s4ql from before refuses a log at its first foreign key, with the error for a newer version.
 - **The cache writes a row whole** where an update sets a referenced column of a table that references itself, since SQLite's count is wrong otherwise. See the known differences.
 - **`on delete no action` is not exact for `on delete restrict`,** and the message says so. `restrict` fails as soon as the row goes, also when the same statement deletes the rows that reference it. The oracle cannot be followed there without a second rule of when a key is judged.
-- **What an action reads is found by an index of the child** whose first columns are those of the key, in any order. Without one, each deleted row reads the child, as in SQLite. s4ql does not require the index, since the answer does not depend on it.
+- **What an action reads is found by an index of the child** whose first columns are those of the key, in any order. Without one, each deleted row reads the child, as in SQLite. s4ql does not require the index, since the answer does not depend on it. With an index of some of the columns of a key and then of others, each referencing row that an action changes reads and sorts all rows with the same values in the first ones.
 - **An action holds one row for each level,** at most 1,000. The changed rows count against the size of the commit as those of any `delete`, and the time against the context of the statement, which ends an action between two rows. Nothing goes to a spool.
 - **Two keys that would make the order of the actions matter are refused.** The study asks for the same action on both, which is not enough: the rows that stay also depend on the order where both set a column in common to `null`, and where a key references a column that another sets to `null`.
 - **The advice of the refused `alter table` forms and of `drop table`** says what to do with the tables that reference the one that is rebuilt.
@@ -154,12 +154,13 @@ With `p (id int primary key, u int unique)`:
 - `drop index` of the last unique index of referenced columns is refused. SQLite drops it.
 - `changes()` after `drop table t` of a table that references itself is what it was before. SQLite gives the number of its rows.
 - `drop table t` of a table whose rows reference each other over more than 1,000 levels by `on delete cascade` runs. SQLite gives `triggers nested too deep`.
-- Where two ways lead to the same row, of which only one is deeper than 1,000 rows, whether a `delete` gives `triggers nested too deep` depends on which key comes first. SQLite takes the one declared last first.
+- Where two ways lead to the same row, of which only one is deeper than 1,000 rows, whether a `delete` gives `triggers nested too deep` depends on which key comes first. Of the keys of one table both take the one declared last first. Of the keys of two tables s4ql takes them by the names of the tables, and SQLite by the order in which it read them, which changes when the database is opened again.
 - `on delete set null` on a `not null` column is refused. SQLite takes the declaration, and gives `NOT NULL constraint failed` for each `delete` of a referenced row.
 
 ### Open for foreign keys
 
 - **Two tables that reference each other cannot be dropped,** and no rewrite is known, since s4ql cannot drop a column or a key. `alter table ... drop column`, or a `drop table` of several tables in one statement, would solve it.
 - **`on update cascade`,** which the lead has put to Markus. Its rewrite takes four statements where the parent has another unique column.
+- **`drop table` of a table that references itself, without an index on the key,** reads the table once for each row, as in SQLite: 7.8 seconds for 16,000 rows. A context does not end it.
 - `statement.rows_read` counts the rows that an action reads. Those that SQLite reads to count a broken key, which is the whole child without an index on the key, show only in the duration.
 - Mutation testing of the new code, in the workflow in CI.

@@ -224,7 +224,7 @@ func TestEngine_foreignKeyWrites(t *testing.T) {
 			{"update p set id = 9 where id = 1", "before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: c (a) REFERENCES p (id), n (a) REFERENCES p (id), s (y, x) REFERENCES p (y, x)"},
 			{"update g set k = 9 where v = 1", "a row with the values must be in the table that is referenced when the statement ends: g (k) REFERENCES c (k)"},
 			{"update t set k = 10 where k = 6", "a row with the values must be in the table that is referenced when the statement ends: t (up) REFERENCES t (k), t (next) REFERENCES t (k); and before the values of a row go, " +
-				"delete the rows that reference them, or set their columns to NULL or to those of another row: t (up) REFERENCES t (k), t (next) REFERENCES t (k)"},
+				"delete the rows that reference them, or set their columns to NULL or to those of another row: t (next) REFERENCES t (k), t (up) REFERENCES t (k)"},
 		} {
 			i := newInstance(t, engine.Options{})
 			for _, s := range foreignTables {
@@ -302,6 +302,8 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 		{"create table c (k int primary key, a int references zz (id))" + tail, "FOREIGN KEY to the table zz, which does not exist; create it first, and where the two reference each other, create both without this key and then add its column with ALTER TABLE ADD COLUMN", "zz"},
 		{"alter table p add column a int references zz (id)", "FOREIGN KEY to the table zz, which does not exist; create it first, and where the two reference each other, create both without this key and then add its column with ALTER TABLE ADD COLUMN", "zz"},
 		{"create table c (k int primary key, a int references pw (id))" + tail, "FOREIGN KEY to the table pw, which does not exist; create it first, and where the two reference each other, create both without this key and then add its column with ALTER TABLE ADD COLUMN", "pw"},
+		{"create table c (k int primary key, a int, b int, foreign key (a, b) references zz (id, x))" + tail, "FOREIGN KEY to the table zz, which does not exist; create it first, and where the two reference each other, one of the two keys must have one column that is not in the PRIMARY KEY, since only such a key can be added later, with ALTER TABLE ADD COLUMN", "zz"},
+		{"create table c (k int primary key references zz (id))" + tail, "FOREIGN KEY to the table zz, which does not exist; create it first, and where the two reference each other, one of the two keys must have one column that is not in the PRIMARY KEY, since only such a key can be added later, with ALTER TABLE ADD COLUMN", "zz"},
 		{"create table c (k int primary key, a int references p (zz))" + tail, "FOREIGN KEY to the column zz, which the table p does not have; name columns of its PRIMARY KEY or of a UNIQUE", "zz"},
 		{"create table c (k int primary key, a int references p (w))" + tail, "FOREIGN KEY to columns of the table p that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them", "p (w)"},
 		{"create table c (k int primary key, a int references p (x))" + tail, "FOREIGN KEY to columns of the table p that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them", "p (x)"},
@@ -311,7 +313,7 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 		{"create table c (k int primary key, a int references p (r))" + tail, "FOREIGN KEY from the column a of the type INT to r of the type REAL; give the two the same type", "r))"},
 		{"create table c (k int primary key, a int references q (z))" + tail, "FOREIGN KEY to the column z, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before the DELETE, in the same transaction, set the column to NULL with an UPDATE", "q (z)"},
 		{"create table c (k int primary key, a int unique references p (id) on delete set null, b int references c (a))" + tail, "FOREIGN KEY to the column a, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before the DELETE, in the same transaction, set the column to NULL with an UPDATE", "c (a)"},
-		{"drop table p", "DROP TABLE of a table that a FOREIGN KEY references; drop q first, or to keep its rows, in one transaction read them, drop it, and after the DROP TABLE create it again and insert them", "p"},
+		{"drop table p", "DROP TABLE of a table that a FOREIGN KEY references; drop q first, and to make this table again and keep the rows, in one transaction read those of both, drop q and then this table, create this table and then q, and insert the rows in that order", "p"},
 	} {
 		t.Run("should refuse "+c.src, func(t *testing.T) {
 			i := newInstance(t, engine.Options{})
@@ -606,6 +608,11 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 		{"on delete set default", child("on delete set default"), "ON DELETE SET DEFAULT; ", []string{parent, rows},
 			[]string{children, "delete from p where id = 1"},
 			[]string{child(""), children, "update c set a = 3 where a = 1", "delete from p where id = 1"}},
+		{"set null of a column that is not null, of a table that references itself", "create table t (k int primary key, up int not null references t (k) on delete set null" + tail, "ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY; ", nil,
+			[]string{"insert into t values (1, 1), (2, 1), (3, 2)", "delete from t where k = 2"},
+			[]string{"create table t (k int primary key, up int not null references t (k)" + tail, "insert into t values (1, 1), (2, 1), (3, 2)", "-delete from t where k = 2"}},
+		{"rebuild a table that references itself", "alter table t rename column up to above", "ALTER TABLE RENAME COLUMN; ", []string{"create table t (k int primary key, up int references t (k)" + tail, "insert into t values (1, 2), (2, null)"}, nil,
+			[]string{"drop table t", "create table t (k int primary key, above int references t (k)" + tail, "-insert into t values (1, 2)", "insert into t values (1, 2), (2, null)"}},
 		{"on update no action", child("on update no action"), "ON UPDATE NO ACTION; ", []string{parent, rows},
 			[]string{children, "update p set id = 9 where id = 1", "update p set id = 9 where id = 3"},
 			[]string{child(""), children, "-update p set id = 9 where id = 1", "update p set id = 9 where id = 3"}},
@@ -615,6 +622,9 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 		{"on update cascade", child("on update cascade"), "ON UPDATE CASCADE; ", []string{parent, rows},
 			[]string{children, "update p set id = 9 where id = 1"},
 			[]string{child(""), children, "insert into p values (9, null)", "update c set a = 9 where a = 1", "delete from p where id = 1", "update p set u = 10 where id = 9"}},
+		{"on update cascade of a value of a row whose other column is referenced too", child("on update cascade"), "ON UPDATE CASCADE; ", []string{parent, rows, "create table e (k int primary key, u int references p (u) on delete cascade" + tail, "insert into e values (1, 10)"},
+			[]string{children, "update p set id = 9 where id = 1"},
+			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 9 where id = 1", "update c set a = 9 where k in (1, 2)"}},
 		{"on update set null", child("on update set null"), "ON UPDATE SET NULL; ", []string{parent, rows},
 			[]string{children, "update p set id = 9 where id = 1"},
 			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 9 where id = 1"}},
@@ -626,7 +636,7 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 			[]string{child(""), rows, children, "delete from c where a = 2", "delete from p where id = 2"}},
 		{"deferrable for two rows that reference each other", "create table t (k int primary key, a int references t (k) deferrable initially deferred" + tail, "DEFERRABLE INITIALLY DEFERRED; ", nil,
 			[]string{"begin", "insert into t values (1, 2)", "insert into t values (2, 1)", "commit"},
-			[]string{"create table t (k int primary key, a int references t (k)" + tail, "insert into t values (1, null)", "insert into t values (2, 1)", "update t set a = 2 where k = 1"}},
+			[]string{"create table t (k int primary key, a int references t (k)" + tail, "insert into t values (1, 2), (2, 1)"}},
 		{"deferrable", child("deferrable"), "DEFERRABLE without INITIALLY DEFERRED; ", []string{parent, rows}, []string{children}, []string{child(""), children}},
 		{"not deferrable", child("not deferrable"), "NOT DEFERRABLE; ", []string{parent, rows}, []string{children}, []string{child(""), children}},
 		{"match", child("match full"), "MATCH; ", []string{parent, rows}, []string{children}, []string{child(""), children}},
@@ -636,8 +646,8 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 		{"a parent without its columns", "create table c (k int primary key, a int default 3 references p" + tail, "REFERENCES without the columns of the parent; ", []string{parent, rows}, []string{children}, []string{child(""), children}},
 		{"a name", "create table c (k int primary key, a int default 3 constraint x references p (id)" + tail, "CONSTRAINT name of a FOREIGN KEY; ", []string{parent, rows}, []string{children}, []string{child(""), children}},
 		{"a column named twice", "create table c (k int primary key, a int, foreign key (a, a) references q (x, y)" + tail, "column named twice in a FOREIGN KEY; ",
-			[]string{"create table q (x int, y int, primary key (x, y), unique (x)" + tail, "insert into q values (1, 1)"}, []string{"insert into c values (1, 1)"},
-			[]string{"create table c (k int primary key, a int, foreign key (a) references q (x)" + tail, "insert into c values (1, 1)"}},
+			[]string{"create table q (x int, y int, primary key (x, y)" + tail, "insert into q values (1, 1), (1, 2)"}, []string{"alter table c add column b int", "insert into c values (1, 1, 1)", "insert into c values (2, 2, 2)"},
+			[]string{"create table c (k int primary key, a int, b int, foreign key (a, b) references q (x, y)" + tail, "insert into c values (1, 1, 1)", "-insert into c values (2, 2, 2)"}},
 		{"set null of a column that is not null", "create table c (k int primary key, a int not null references p (id) on delete set null" + tail, "ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY; ", []string{parent, rows},
 			[]string{"insert into c values (1, 1), (2, 2)", "delete from p where id = 1", "delete from p where id = 3"},
 			[]string{"create table c (k int primary key, a int not null references p (id)" + tail, "insert into c values (1, 1), (2, 2)", "-delete from p where id = 1", "delete from p where id = 3"}},

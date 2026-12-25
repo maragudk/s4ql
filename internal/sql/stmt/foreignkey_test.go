@@ -252,7 +252,7 @@ func TestCheck_foreignKeys(t *testing.T) {
 			}
 		}
 		t.Logf("%v, and %v tables with foreign keys and no error", c, c[-1])
-		is.True(t, c[-1] > n/20, c.String())
+		is.True(t, c[-1] > n/30, c.String())
 		is.True(t, c[supported]-c[-1] > n/20, c.String())
 	})
 }

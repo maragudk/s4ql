@@ -242,7 +242,7 @@ func TestTx_DropIndex_referenced(t *testing.T) {
 }
 
 func TestTx_References(t *testing.T) {
-	t.Run("should give the keys to a table by the names of their children, and forget them when the schema changes", func(t *testing.T) {
+	t.Run("should give the keys to a table by the names of their children, the one that the child declares last first, and forget them when the schema changes", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
 		transact(t, d, append(family(), createWith(withKeys(nullableTable(tableOf("B", 1, "k", "x"), 1), keyTo(setNull, []uint32{1}, "P", "K"))))...)
@@ -256,10 +256,10 @@ func TestTx_References(t *testing.T) {
 				}
 				return texts
 			}
-			is.EqualSlice(t, []string{"B[1][0]set null", "c[1][0]cascade", "c[2][1]set null", "c[3][0]no action"}, references("p"))
+			is.EqualSlice(t, []string{"B[1][0]set null", "c[3][0]no action", "c[2][1]set null", "c[1][0]cascade"}, references("p"))
 			is.EqualSlice(t, []string{}, references("c"))
 			is.NotError(t, tx.DropTable(t.Context(), "b"))
-			is.EqualSlice(t, []string{"c[1][0]cascade", "c[2][1]set null", "c[3][0]no action"}, references("p"))
+			is.EqualSlice(t, []string{"c[3][0]no action", "c[2][1]set null", "c[1][0]cascade"}, references("p"))
 			_, err := tx.References(t.Context(), "zz")
 			is.Error(t, core.ErrNoTable, err)
 		})
@@ -271,20 +271,32 @@ func deleteText(a s4qlpb.DeleteAction) string {
 }
 
 func TestTx_NextChild(t *testing.T) {
-	t.Run("should give the children of the values one by one in the order of the primary key, read as rows, with and without an index", func(t *testing.T) {
-		for _, indexed := range []bool{false, true} {
+	t.Run("should give the children of the values one by one, each read as a row, as the transaction deletes them, with and without an index", func(t *testing.T) {
+		for _, test := range []struct {
+			index []any
+			want  []string
+			plan  []string
+		}{
+			{nil, []string{"1,2,1,1", "2,0,1,1", "2,1,1,1"}, []string{"SEARCH t USING PRIMARY KEY ((a,b)>(?,?))"}},
+			{[]any{2, 3}, []string{"1,2,1,1", "2,0,1,1", "2,1,1,1"}, []string{"SEARCH t USING COVERING INDEX i (x=? AND y=?)"}},
+			// The children come in the order of the index, so that each is found without a look at the others.
+			{[]any{3, 2, 1}, []string{"2,0,1,1", "2,1,1,1", "1,2,1,1"}, []string{"SEARCH t USING COVERING INDEX i (y=? AND x=?)"}},
+		} {
 			w := newWorld(t)
 			d := w.serve(t, "a", core.Options{})
 			transact(t, d, createWith(tableOf("p", 2, "k", "l")), upsert("p", 1, 1), upsert("p", 1, 2),
 				createWith(withKeys(nullableTable(tableOf("c", 2, "a", "b", "x", "y"), 2, 3), keyTo(cascade, []uint32{3, 2}, "p", "k", "l"))),
 				upsert("c", 2, 1, 1, 1), upsert("c", 1, 2, 1, 1), upsert("c", 1, 1, 2, 1), upsert("c", 1, 3, nil, 1), upsert("c", 2, 0, 1, 1))
-			if indexed {
-				transact(t, d, createIndex("i", "c", 2, 3))
+			if test.index != nil {
+				transact(t, d, createIndex("i", "c", test.index...))
 			}
 			write(t, d, func(tx *core.Tx) {
 				all, err := tx.References(t.Context(), "p")
 				is.NotError(t, err)
 				is.Equal(t, 1, len(all))
+				var plan []string
+				is.NotError(t, tx.ChildPlan(all[0], &plan))
+				is.EqualSlice(t, test.plan, plan)
 				children := func(of []*s4qlpb.Value) []string {
 					var got []string
 					var after []*s4qlpb.Value
@@ -295,10 +307,12 @@ func TestTx_NextChild(t *testing.T) {
 							return got
 						}
 						got, after = append(got, text(next)), next[:2]
+						_, err = tx.Delete(t.Context(), "c", after)
+						is.NotError(t, err)
 					}
 				}
 				before := tx.RowsRead()
-				is.EqualSlice(t, []string{"1,2,1,1", "2,0,1,1", "2,1,1,1"}, children(row(1, 1)))
+				is.EqualSlice(t, test.want, children(row(1, 1)))
 				is.Equal(t, int64(3), tx.RowsRead()-before)
 				is.EqualSlice(t, []string{"1,1,2,1"}, children(row(1, 2)))
 				is.Equal(t, 0, len(children(row(1, nil))))
@@ -306,6 +320,13 @@ func TestTx_NextChild(t *testing.T) {
 				is.Error(t, core.ErrInvalid, err)
 				_, err = tx.NextChild(t.Context(), all[0], row(1, 1), row(1))
 				is.Error(t, core.ErrInvalid, err)
+				_, err = tx.NextChild(t.Context(), all[0], row("1", 1), nil)
+				is.Error(t, core.ErrInvalid, err)
+				// A child that stays as it is would come again and again by an index.
+				is.NotError(t, tx.Upsert(t.Context(), "p", row(5, 5)))
+				is.NotError(t, tx.Upsert(t.Context(), "c", row(9, 9, 5, 5)))
+				_, err = tx.NextChild(t.Context(), all[0], row(5, 5), row(9, 9))
+				is.Equal(t, test.index != nil, errors.Is(err, core.ErrInvalid))
 				_, err = tx.NextChild(t.Context(), core.Reference{Child: "zz"}, nil, nil)
 				is.Error(t, core.ErrNoTable, err)
 			})
@@ -329,10 +350,10 @@ func TestTx_NextChild_context(t *testing.T) {
 			is.NotError(t, err)
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
-			_, err = tx.NextChild(ctx, all[0], row(1), nil)
+			_, err = tx.NextChild(ctx, all[len(all)-1], row(1), nil)
 			is.Error(t, context.Canceled, err)
 			upsert("c", 5000, 1, nil, nil)(t, tx)
-			next, err := tx.NextChild(t.Context(), all[0], row(1), nil)
+			next, err := tx.NextChild(t.Context(), all[len(all)-1], row(1), nil)
 			is.NotError(t, err)
 			is.Equal(t, "5000,1,null,null", text(next))
 		})
@@ -395,6 +416,28 @@ func TestTx_Upsert_referenced(t *testing.T) {
 		transact(t, d, createWith(withKeys(nullableTable(withUnique(tableOf("t", 1, "k", "v", "u"), 0, []uint32{2}), 1, 2), keyTo(cascade, []uint32{2}, "t", "u"))),
 			upsert("t", 1, 1, 1), upsert("t", 1, 2, 1), upsert("t", 1, 2, 1), broken(false))
 		is.True(t, strings.HasSuffix(read(t, d), ": 1,2,1"), read(t, d))
+	})
+
+	t.Run("should refuse a row of an earlier commit that an added column has made larger than the limit, also where every column is referenced and keeps its value, since the commit could not be replayed", func(t *testing.T) {
+		w := newWorld(t)
+		options := core.Options{LengthLimit: 1000}
+		d := w.serve(t, "a", options)
+		x, y := strings.Repeat("x", 600), strings.Repeat("d", 500)
+		transact(t, d, createWith(typedTable("t", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT)), upsert("t", 1, x))
+		w500 := column("w", s4qlpb.Type_TYPE_TEXT)
+		w500.SetDefault(constant(y))
+		transact(t, d, addColumn("t", w500))
+		texts := func(name, column string) step {
+			return createWith(withKeys(typedTable(name, s4qlpb.Type_TYPE_TEXT), keyTo(noAction, []uint32{0}, "t", column)))
+		}
+		v := typedTable("t", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT).GetColumns()[1].GetName()
+		uniques := func(t *testing.T, tx *core.Tx) {
+			is.NotError(t, tx.CreateIndex(t.Context(), uniqueOf("tv", "t", 1)))
+			is.NotError(t, tx.CreateIndex(t.Context(), uniqueOf("tw", "t", 2)))
+		}
+		transact(t, d, uniques, texts("a", v), texts("b", "w"), func(t *testing.T, tx *core.Tx) {
+			is.Error(t, core.ErrTooBig, tx.Upsert(t.Context(), "t", row(1, x, y)))
+		})
 	})
 }
 
@@ -712,6 +755,7 @@ func TestOpen_foreignKeys(t *testing.T) {
 		{"has an action too many", "insert into s4ql_foreign_keys values ('c', 3, 'p', 'cascade')"},
 		{"has an action that is none", "update s4ql_foreign_keys set on_delete = 'restrict' where id = 0"},
 		{"has a key to another parent", "update s4ql_foreign_keys set parent = 'q' where id = 0"},
+		{"has an action before the first", "insert into s4ql_foreign_keys values ('q', -1, 'p', 'cascade')"},
 		{"has a key of a table that is not there", "insert into s4ql_foreign_keys values ('zz', 0, 'p', 'cascade')"},
 		{"declares a key with an action", "update sqlite_schema set sql = replace(sql, '(\"k\") def', '(\"k\") on delete cascade def') where name = 'c'"},
 	} {

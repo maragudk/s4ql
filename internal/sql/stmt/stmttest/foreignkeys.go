@@ -826,6 +826,10 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 	// declared are the keys that the statement gives the table of the columns.
 	declared := func(table stmt.Name, columns []TableColumn, sets [][]string, keys []stmt.ForeignKey) string {
 		for _, k := range keys {
+			if len(k.Columns) != len(k.ParentColumns) || slices.ContainsFunc(k.Columns, func(n stmt.Name) bool { return ColumnOf(columns, n) < 0 }) {
+				// SQLite's error for the columns comes first.
+				return ""
+			}
 			parent, of := db.Columns(k.Parent.Value)
 			own := strings.EqualFold(k.Parent.Value, table.Value)
 			var uniques [][]string
@@ -839,7 +843,7 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 				for _, set := range db.UniqueSets(parent, of) {
 					var names []string
 					for _, position := range set.Columns {
-						names = append(names, strings.ToLower(of[position].Name))
+						names = append(names, stmt.Name{Value: of[position].Name}.Fold())
 					}
 					uniques = append(uniques, names)
 				}
@@ -949,7 +953,7 @@ func CountedRight(s stmt.Statement, src string, db ForeignSchema) string {
 	name, columns := db.Columns(table.Value)
 	var own string
 	for _, k := range db.Keys() {
-		if k.Child != name || k.Parent != name {
+		if !strings.EqualFold(k.Child, name) || !strings.EqualFold(k.Parent, name) {
 			continue
 		}
 		for _, c := range k.Columns {
@@ -962,5 +966,5 @@ func CountedRight(s stmt.Statement, src string, db ForeignSchema) string {
 	if own == "" {
 		return ""
 	}
-	return fmt.Sprintf("%v%q = %q, %v", src[:set[0].Column.Offset], own, own, src[set[0].Column.Offset:])
+	return fmt.Sprint(src[:set[0].Column.Offset], Quote(own), " = ", Quote(own), ", ", src[set[0].Column.Offset:])
 }

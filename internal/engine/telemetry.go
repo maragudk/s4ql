@@ -649,8 +649,8 @@ func (r *report) drew(how reading) {
 	}
 }
 
-// inserted records what the sink s counted, if it is that of an insert or a delete.
-func (r *report) inserted(s sink) {
+// wrote records what the sink s counted beside its rows, if it is that of an insert or a delete.
+func (r *report) wrote(s sink) {
 	switch s := s.(type) {
 	case *insert:
 		r.insert = s.insertCounts

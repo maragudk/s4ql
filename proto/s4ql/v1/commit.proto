@@ -146,7 +146,7 @@ message ForeignKey {
 // What the delete of a row of the parent does to the rows of the child that
 // reference it.
 enum DeleteAction {
-  // No action, which a reader refuses.
+  // Not set, which a reader refuses.
   DELETE_ACTION_UNSPECIFIED = 0;
   // Nothing: the statement fails if a row of the child is left without its
   // parent at its end.

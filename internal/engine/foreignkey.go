@@ -146,9 +146,9 @@ func setsForeignKey(ctx context.Context, w writer, t *s4qlpb.CreateTable, positi
 
 // actions runs the actions ON DELETE of the foreign keys that reference the rows that a delete deletes: it
 // deletes each of their children, whose own children follow at once, or sets its columns of the key to NULL.
-// The keys come in the order of [core.Tx.References], and the children of one in the order of their primary
-// key. The rows that are left do not depend on the order of the keys, since the pass refuses two keys that
-// set a column to NULL that another action reads or writes, and [build.foreignKeys] one that sets a column
+// The keys come in the order of [core.Tx.References], and the children of one in that of [core.Tx.NextChild].
+// The rows that are left do not depend on the order of the keys, since the pass refuses two keys that
+// set a column to NULL that another action reads or writes, and [foreignKeys] one that sets a column
 // to NULL that a key references.
 type actions struct {
 	w writer
@@ -231,8 +231,8 @@ func (a *actions) act(ctx context.Context, r core.Reference, values []*s4qlpb.Va
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if a.bugs.foreignFirstChild && last != nil {
-			// The planted bug.
+		if (a.bugs.foreignFirstChild || a.bugs.foreignNullsNext && r.OnDelete == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL) && last != nil {
+			// The planted bugs.
 			return nil
 		}
 		row, err := a.w.nextChild(ctx, r, values, last)
@@ -291,7 +291,11 @@ func foreignKeys(ctx context.Context, w writer, t *s4qlpb.CreateTable, keys []st
 				return nil, err
 			}
 			if parent == nil {
-				return nil, &stmt.NotSupportedError{Offset: k.Parent.Offset, What: fmt.Sprintf("FOREIGN KEY to the table %v, which does not exist; create it first, and where the two reference each other, create both without this key and then add its column with ALTER TABLE ADD COLUMN", k.Parent.Value)}
+				advice := "create both without this key and then add its column with ALTER TABLE ADD COLUMN"
+				if len(k.Columns) > 1 || slices.Contains(primaryKey(t), of[k.Columns[0].Fold()]) {
+					advice = "one of the two keys must have one column that is not in the PRIMARY KEY, since only such a key can be added later, with ALTER TABLE ADD COLUMN"
+				}
+				return nil, &stmt.NotSupportedError{Offset: k.Parent.Offset, What: fmt.Sprintf("FOREIGN KEY to the table %v, which does not exist; create it first, and where the two reference each other, "+advice, k.Parent.Value)}
 			}
 		}
 		refuse := func(n stmt.Name, what string, args ...any) error {
@@ -406,7 +410,7 @@ func referencedByOthers(ctx context.Context, w writer, t *s4qlpb.CreateTable, na
 	if children == nil {
 		return nil
 	}
-	advice := "; drop %[1]v first, or to keep its rows, in one transaction read them, drop it, and after the DROP TABLE create it again and insert them"
+	advice := "; drop %[1]v first, and to make this table again and keep the rows, in one transaction read those of both, drop %[1]v and then this table, create this table and then %[1]v, and insert the rows in that order"
 	cycle, err := reaches(ctx, w, t, children)
 	if err != nil {
 		return err
