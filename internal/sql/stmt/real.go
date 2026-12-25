@@ -75,7 +75,8 @@ func atof(z string) float64 {
 			exp := uint64(at(i) - '0')
 			i++
 			for isDigit(at(i)) {
-				// SQLite adds the bits from 32 to 39 again, so that an exponent of many digits stays large, whatever overflows.
+				// SQLite adds the bits from 32 to 39 again, which keeps most exponents of many digits large. Some wrap
+				// to a small one, as 1e228951821647873, which is 10.0.
 				exp = exp*10 + uint64(at(i)-'0') + exp&(0xff<<32)
 				i++
 			}

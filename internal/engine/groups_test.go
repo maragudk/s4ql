@@ -838,3 +838,36 @@ func diagnoseFirstTerm(arrival, ranked, ranks []string, n int, match func(string
 	}
 	match("ranked by the first term alone", rows)
 }
+
+// TestEngine_groupZeros compares the sign of the zero that a group by a REAL column shows with SQLite's: that
+// of the row of the last min or max, and without one that of the first row of the group.
+func TestEngine_groupZeros(t *testing.T) {
+	for _, indexes := range [][]string{nil, {"create index tr on t (r)"}, {"create index trw on t (r, w desc)"}} {
+		d := newDuo(t, 0, append([]string{"create table t (k int primary key, r real, w int) strict, without rowid", "create table u (k int primary key, w int) strict, without rowid",
+			"insert into t values (1, 0.0, null), (2, -0.0, 2), (3, 0.0, 5), (4, -0.0, 5), (5, -1.5, 1), (6, null, 3), (7, null, 1)", "insert into u values (1, 3), (2, 2), (3, 7), (4, 7), (5, 1)"}, indexes...)...)
+		for _, src := range []string{
+			"select r, min(w) from t group by r order by r",
+			"select r, max(w) from t group by r order by r",
+			"select r, r, min(w) from t group by 1 order by 1",
+			"select r as x, r, min(w) from t group by x order by x desc",
+			"select r, max(w) + min(w) from t group by r order by r",
+			"select r, min(w) + max(w) from t group by r order by r",
+			"select r * 1.0, min(w), count(*) from t group by r order by r",
+			"select r, count(*) from t group by r having min(w) = 2",
+			"select r, count(*) from t group by r order by min(w), r",
+			"select r, count(distinct w) from t group by r order by max(w) desc, r limit 1",
+			"select r, w is null, min(k) from t group by r, w is null order by r, w is null",
+			"select r, max(k) from t group by r, k * 0 order by r",
+			"select r, min(w) from t where w is null group by r order by r",
+			"select r, min(r) from t group by r order by r",
+			"select r, sum(w) from t group by r order by r",
+			"select t.r, min(u.w) from t join u on u.k = t.k group by t.r order by t.r",
+			"select t.r, max(u.w) from t left join u on u.k = t.k group by t.r order by t.r",
+			"select k, (select r from t group by r order by max(w) desc, r limit 1) from u where k = 1",
+		} {
+			got := d.i.query(src)
+			is.Equal(t, "", got.err, src+got.message)
+			is.EqualSlice(t, d.o.run(t, src).rows, got.rows, fmt.Sprint(src, indexes))
+		}
+	}
+}

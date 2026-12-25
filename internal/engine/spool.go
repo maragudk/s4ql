@@ -607,7 +607,6 @@ type groupInputs struct {
 	keys          []stmt.Expression
 	bound         []*expr.Bound
 	width         int
-	extremum      int
 	sortedResults map[int]bool
 	sortKeys      []groupKey
 	recordOnly    []int
@@ -733,7 +732,6 @@ func (b build) groupedRows(src source) *aggregate {
 		// The planted bug loses the predicate on the completed group.
 		a.having.group = nil
 	}
-	a.extremum = g.extremum
 	g.having, a.having.row = a.having.row, nil
 	return a
 }

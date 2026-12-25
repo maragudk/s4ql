@@ -16,6 +16,8 @@ SQLite 3.55.0 is the oracle of the generated checks and the engine of the cache,
 | `substr(x'', 1)`, `substr(x'', 1, 1)`, `substring(x'', 0)` | NULL | `x''` | follows |
 | `substr('abc', -9223372036854775808)`, also of a blob | `'ab'` | `'abc'` | follows |
 | `cast('inf' as real)`, in any case and with a sign or spaces before it | 0.0 | an infinity | refuses, `real result that is not finite in cast`, as for `cast('1e999' as real)`. `cast('inf' as integer)` stays 0 |
+| `select r, min(w) from t group by r`, where a group holds both zeros | 0.0, since a column held no -0.0 | the zero of the row that the last `min` or `max` takes, and without one that of the first row | follows |
+| `1e228951821647873`, and other exponents of 15 digits or more, whose arithmetic wraps around 48 bits | an infinity | `10.0` | follows. It refused the literal before, as it still does `1e999` |
 | `strftime('%Y')`, `'%F'`, and `'%G'` before the year 0 | `-005` | `-0005` | follows. No host's clock gives such a year |
 | `strftime('%g')` before the year 0 | `-13` | `13` | follows |
 | `strftime('%J')` | 16 digits of the number | 16 digits of its 18, so the last can differ: `2461377.500005174` for `…173` | follows |
@@ -38,7 +40,7 @@ Outside s4ql, `mattn/go-sqlite3` v1.14.55 gives for a text that ends in an empty
 By the lead on 2026-12-25, but for the second:
 
 - **s4ql keeps the transaction where SQLite ends it for `string or blob too big`.** [The spec](../spec.md) says that a statement that fails leaves its transaction as it was. The core writes the cache in forms for which SQLite holds a statement journal: `insert ... select ... where true`, and `update ... where k between ? and ?` for one key. So SQLite's own order of errors still decides between `UNIQUE constraint failed`, `do nothing`, and `string or blob too big`, which a length computed in Go would have to copy.
-- **A `real` column keeps the sign of a zero.** Markus decided it, to match SQLite. The commit object holds -0.0. Its version is not raised, since a build from before refuses such an object as malformed and does not misread it. The live cache, a replay from the start, and a cache that is opened again agree bit for bit.
+- **A `real` column keeps the sign of a zero.** Markus decided it, to match SQLite. The commit object holds -0.0. Its version is not raised, since a build from before refuses it as malformed in a row, a primary key, and a default that is the literal alone. It reads a default that is an expression, and stores 0.0 where that gives -0.0. The live cache, a replay from the start, and a cache that is opened again agree bit for bit.
 - **The advice for a `real` column in a `case` or a function of `returning` is `r * 1.0`** and no longer `r + 0.0`, which loses the sign of -0.0.
 - **`round`, `abs`, `substr`, and `strftime` follow, and `cast` of a text `inf` is refused,** since an infinity is refused everywhere else.
 - **A stored default is redefined in place,** as the next section says.

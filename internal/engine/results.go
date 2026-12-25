@@ -281,7 +281,9 @@ type resultList struct {
 	// holds their values after the aggregate slots.
 	group  []int
 	inputs *groupInputs
-	record *groupResultRecord
+	// extremum is the [aggregate.extremum] of the groups.
+	extremum int
+	record   *groupResultRecord
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
 	predicates []stmt.Expression
@@ -846,11 +848,17 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 				terms[of[e.Column.Fold()]] = i
 			}
 		}
+		// A min or max selects the row whose keys a result, a sort term, and a HAVING read, after those of the
+		// first row.
+		first := len(agg.Aggregates)
+		if r.extremum != 0 {
+			first += len(r.group)
+		}
 		// A column has a name with its table and one without, and the statement can write either in each place.
 		columns = make(map[string]expr.Column, len(of))
 		for name, pos := range of {
 			if i, ok := terms[pos]; ok && (!r.bugs.nameOneSpelling || name == agg.GroupBy[i].Column.Fold()) {
-				columns[name] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
+				columns[name] = expr.Column{Position: first + i, Type: t.GetColumns()[pos].GetType()}
 			}
 		}
 	}
@@ -890,7 +898,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 	lookup := func(e stmt.Expression) (expr.Slot, error) {
 		if e.Group != 0 {
 			pos := len(agg.Aggregates) + e.Group - 1
-			if r.inputs.extremum != 0 {
+			if r.extremum != 0 {
 				pos += len(r.group)
 			}
 			return r.inputs.bound[e.Group-1].Slot(pos), nil

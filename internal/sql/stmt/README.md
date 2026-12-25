@@ -1312,7 +1312,7 @@ They come after [strftime](#strftime), whose rules for the clock hold for them; 
 Not supported, each at the argument unless it says otherwise:
 
 - A time value other than `'now'`, by the names of a `time value other than 'now'`: `date('2026-12-23')`, `datetime(v)`, and `date('subsec')`.
-- A modifier, by the names of a `modifier of a date and time function`, at the first. The name says what to write instead: `strftime` for the milliseconds of `time` and `datetime`, after `date()` for the latter, since `%Y` writes a year before 0 with a digit less, arithmetic for `unixepoch`, and nothing for `date` and `julianday`, whose value `'subsec'` does not change.
+- A modifier, by the names of a `modifier of a date and time function`, at the first. The name says what to write instead: `strftime` for the milliseconds of `time` and `datetime`, after `date()` for the latter, arithmetic for `unixepoch`, and nothing for `date` and `julianday`, whose value `'subsec'` does not change.
 - `timediff`, at its name.
 - The select list of a scalar subquery, at the name or the keyword, as a `date or time in the select list of a subquery`. `(select max(current_date) from t)` is supported, as every other aggregate.
 - `order by current_timestamp` is `value in ORDER BY; leave out the term, which orders nothing`, `current_date is null` in a WHERE is `value before IS`, `create index i on t (date())` is `index on an expression`, and `(current_time)` as a value is `parentheses`, as for every other expression there.
