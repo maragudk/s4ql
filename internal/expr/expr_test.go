@@ -1954,7 +1954,7 @@ func TestCheckAggregate(t *testing.T) {
 			e := parseSelect(t, c.src)
 			_, err := expr.CheckAggregate(e, func(stmt.Expression) (expr.Slot, error) { return c.slot, nil })
 			is.True(t, errors.Is(err, stmt.ErrNotSupported), c.src)
-			is.Equal(t, c.want, err.Error(), c.src)
+			is.Equal(t, c.want, stmt.Plain(err.Error()), c.src)
 		}
 	})
 

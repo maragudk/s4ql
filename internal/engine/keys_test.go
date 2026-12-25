@@ -689,16 +689,16 @@ func TestEngine_limitWithKeyOfSeveralColumns(t *testing.T) {
 		access, ok := engine.PathAccessOf(`select * from t where a = 1 order by "order", a limit 2`, d.table("t"), nil, nil, engine.Path{})
 		is.True(t, ok && access.Delivered, "the column that the condition pins costs no sort")
 		// The name of the table before a column makes no join.
-		d.refused(strings.Replace(without, `key a, "order"`, `key t.a, t."order"`, 1), "2", "select t.v, v from t limit 2", `select t.v, v from t order by t.a, t."order" limit 2`)
+		d.refused(strings.Replace(without, `: a, "order"`, `: t.a, t."order"`, 1), "2", "select t.v, v from t limit 2", `select t.v, v from t order by t.a, t."order" limit 2`)
 		d.refused(`LIMIT under an ORDER BY that can tie; add t."order" to the ORDER BY, so that it holds the primary key t.a, t."order" of t`, "2",
 			"select t.v from t order by t.a limit 2", `select t.v from t order by t.a, t."order" limit 2`)
 		// An alias of the select list hides a column of its name from ORDER BY, unless it is of that column.
 		d.refused(`LIMIT under an ORDER BY that can tie; add t.a to the ORDER BY, so that it holds the primary key t.a, "order" of t`, "2",
 			`select v as A, "order" from t order by "order" limit 2`, `select v as A, "order" from t order by "order", t.a limit 2`)
-		d.refused(strings.Replace(without, "key a", "key z.a", 1), "2", "select -v as a from t as z limit 2", `select -v as a from t as z order by z.a, "order" limit 2`)
+		d.refused(strings.Replace(without, ": a", ": z.a", 1), "2", "select -v as a from t as z limit 2", `select -v as a from t as z order by z.a, "order" limit 2`)
 		d.refused(strings.Replace(without, `a, "order"`, `a, t."order"`, 1), "2", `select a as a, 1 as "order" from t limit 2`, `select a as a, 1 as "order" from t order by a, t."order" limit 2`)
 		// After a star, ORDER BY takes no bare name that is an alias, also of the column.
-		d.refused(strings.Replace(without, "key a", "key t.a", 1), "2", "select *, a as a from t limit 2", `select *, a as a from t order by t.a, "order" limit 2`)
+		d.refused(strings.Replace(without, ": a", ": t.a", 1), "2", "select *, a as a from t limit 2", `select *, a as a from t order by t.a, "order" limit 2`)
 	})
 }
 
