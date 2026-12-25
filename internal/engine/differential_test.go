@@ -6563,8 +6563,8 @@ func FuzzSQL_core(f *testing.F) {
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
 // common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
-// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, and of foreign keys, and with
-// correlated subqueries. The clock of the instance moves
+// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, and of foreign keys, with
+// correlated subqueries, and whose rows come in an order or before an error. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6658,6 +6658,15 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k in (select v1 from t1) from ts",
 		"update ts set s = 'z' where k in (select k from ts where s <> 'z') returning *",
 		"delete from ts where k not in (select v1 from t1 order by v1 desc limit 1)",
+		// The order of the rows of RETURNING, rows and groups before an error, and a refusal of a name.
+		"update ts set s = 'q' where s like 'a%' returning k, s",
+		"delete from ts where exists (select 1 from t1 where t1.v1 = ts.k) returning *",
+		"update ts set k = k + 40 where k >= (select min(v1) from t1 where t1.v1 = ts.k) returning k",
+		"insert into ts (k, s) values (9, 'i'), (7, 'g'), (8, 'h') on conflict (k) do update set s = excluded.s returning k",
+		"select k, 6 / (k - 2) from ts where s is not null",
+		"select s, max(k), 6 / (count(*) - 1) from ts group by s",
+		"select s, sum(k) / (count(*) - 1) as n from ts group by s order by n limit 2",
+		"select max(k) as n from ts where k = (select v1 from t1 where v1 = n) and k = (select v1 from t1 order by k limit 1)",
 		// OR, which the pair judges by the rules of or_test.go.
 		"select * from ts where k = 1 or s = 'a'",
 		"select k from ts where k > 1 and (s = 'a' or s is null and k <> 2 or 6 / (k - 2) < 0) order by k desc limit 2",
