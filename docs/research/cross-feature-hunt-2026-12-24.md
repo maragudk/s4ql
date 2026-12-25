@@ -247,5 +247,5 @@ No written statement gave other rows than SQLite gives for the refused one. s4ql
 ## Blind spots of the generated checks
 
 - No profile puts a real column through `case` or `coalesce` and its kind in `returning`. It hid finding 1, until #401.
-- No profile names one column with and without its table in a grouped statement. It hides finding 2, also since the profiles draw aliases and positions.
+- No profile names one column with and without its table in a grouped statement. It hid finding 2, until #401.
 - The profiles draw joins, groups, and `distinct` over integers and text. Reals and blobs as keys of a join or a group, and integers and reals together under `count(distinct ...)`, are in `TestHunt` alone. They hide no fault.
