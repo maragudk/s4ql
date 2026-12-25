@@ -142,10 +142,19 @@ func failsWith(what string) func(o Observed) bool {
 	}
 }
 
+// computesFirst reports whether s4ql has an error of a value that SQLite does not have, in a statement with one of parts,
+// what s4ql computes there and SQLite can leave out.
+func computesFirst(parts ...string) func(o Observed) bool {
+	return func(o Observed) bool {
+		return o.Ours.Err != "" && o.Ours.Err != GivenRefusal && o.Theirs.Err != o.Ours.Err &&
+			slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(strings.ToLower(o.Src), p) })
+	}
+}
+
 // rowsForTooBig reports whether SQLite has `string or blob too big`, and s4ql the rows that SQLite gives without the
-// limit.
+// limit, but for the sign of a zero, or any where SQLite fails without it too.
 func rowsForTooBig(o Observed) bool {
-	return o.Ours.Err == "" && o.Theirs.Err == GivenTooBig && (o.Unlimited.Err != "" || sameRows(o.Ours.Rows, o.Unlimited.Rows))
+	return o.Ours.Err == "" && o.Theirs.Err == GivenTooBig && (o.Unlimited.Err != "" || sameRows(unsigned(o.Ours.Rows), unsigned(o.Unlimited.Rows)))
 }
 
 // tooBigForRows reports whether s4ql has `string or blob too big`, and SQLite rows.
@@ -158,14 +167,16 @@ func otherOrder(o Observed) bool {
 
 // otherZero reports whether both give the same rows but for the sign of a zero.
 func otherZero(o Observed) bool {
-	unsigned := func(rows []string) []string {
-		all := make([]string, len(rows))
-		for i, r := range rows {
-			all[i] = strings.ReplaceAll(r, "real -0", "real 0")
-		}
-		return all
-	}
 	return o.Ours.Err == "" && o.Theirs.Err == "" && !sameRows(o.Ours.Rows, o.Theirs.Rows) && sameRows(unsigned(o.Ours.Rows), unsigned(o.Theirs.Rows))
+}
+
+// unsigned gives rows without the signs of their zeros.
+func unsigned(rows []string) []string {
+	all := make([]string, len(rows))
+	for i, r := range rows {
+		all[i] = strings.ReplaceAll(r, "real -0", "real 0")
+	}
+	return all
 }
 
 func sameRows(a, b []string) bool {
@@ -194,15 +205,6 @@ var byExcuse = sync.OnceValue(func() map[string][]Difference {
 	return all
 })
 
-// shownTables are the tables of most of the statements of [Differences]. A NULL and a zero stand in t, and u is
-// smaller than t.
-var shownTables = []string{
-	"create table t (k int primary key, a int, s text, r real) strict, without rowid",
-	"insert into t values (1, 1, 'a', 1.5), (2, 2, 'b', 2.0), (3, 0, null, null)",
-	"create table u (k int primary key, a int, s text) strict, without rowid",
-	"insert into u values (1, 1, 'a'), (2, 1, 'b')",
-}
-
 // longText is a text of n bytes.
 func longText(n int) string { return strings.Repeat("x", n) }
 
@@ -218,6 +220,14 @@ func manyColumns(n int) string {
 // Differences are the known differences between s4ql and SQLite, in the order of
 // docs/research/oracle-drift-2026-12-25.md, which found most of them.
 func Differences() []Difference {
+	// shownTables are the tables of most of the statements of [Differences]. A NULL and a zero stand in t, and u is
+	// smaller than t.
+	shownTables := []string{
+		"create table t (k int primary key, a int, s text, r real) strict, without rowid",
+		"insert into t values (1, 1, 'a', 1.5), (2, 2, 'b', 2.0), (3, 0, null, null)",
+		"create table u (k int primary key, a int, s text) strict, without rowid",
+		"insert into u values (1, 1, 'a'), (2, 1, 'b')",
+	}
 	return []Difference{
 		{
 			ID: "type-of-value", Class: ErrorForAnswer,
@@ -585,9 +595,7 @@ func Differences() []Difference {
 				"part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule",
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
-			Holds: func(o Observed) bool {
-				return o.Ours.Err != "" && o.Ours.Err != GivenRefusal && o.Theirs.Err != o.Ours.Err
-			},
+			Holds: computesFirst("+", "-", "*", "/", "%", "|", "("),
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select k from t where k = 99 and 1 / (1 - 1) = 1",
@@ -604,9 +612,7 @@ func Differences() []Difference {
 			Excuses: []string{
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
-			Holds: func(o Observed) bool {
-				return o.Ours.Err != "" && o.Ours.Err != GivenRefusal && o.Theirs.Err != o.Ours.Err
-			},
+			Holds: computesFirst(" in ("),
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select k from t where k in (k, 6 / a)",
@@ -622,9 +628,7 @@ func Differences() []Difference {
 			Excuses: []string{
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
-			Holds: func(o Observed) bool {
-				return o.Ours.Err != "" && o.Ours.Err != GivenRefusal && o.Theirs.Err != o.Ours.Err
-			},
+			Holds: computesFirst(" join "),
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select t.k from t left join t as y on y.k = t.k and 6 / y.a > 0",
@@ -640,9 +644,7 @@ func Differences() []Difference {
 			Excuses: []string{
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
-			Holds: func(o Observed) bool {
-				return o.Ours.Err != "" && o.Ours.Err != GivenRefusal && o.Theirs.Err != o.Ours.Err
-			},
+			Holds: computesFirst(" from (", "with "),
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select k from (select k, 6 / a as w from t order by k limit 3) as x order by k desc",
@@ -745,9 +747,7 @@ func Differences() []Difference {
 			Excuses: []string{
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
-			Holds: func(o Observed) bool {
-				return o.Ours.Err != "" && o.Ours.Err != GivenRefusal && o.Theirs.Err != o.Ours.Err
-			},
+			Holds: computesFirst(" in (select "),
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select k from t where k > 99 and k in (select 6 / (k - 1) from u)",
@@ -764,9 +764,7 @@ func Differences() []Difference {
 			Excuses: []string{
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
-			Holds: func(o Observed) bool {
-				return o.Ours.Err != "" && o.Ours.Err != GivenRefusal && o.Theirs.Err != o.Ours.Err
-			},
+			Holds: computesFirst(" or "),
 			Shown: Shown{
 				Setup:  []string{"create table n (k int primary key, a int, b int not null) strict, without rowid", "insert into n values (1, 1, 1), (2, 0, 0)"},
 				Src:    "update n set a = 10 where k = 1 or 6 / a > 9 and b is null",

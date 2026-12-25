@@ -676,14 +676,18 @@ func searchValue(t *testing.T, d *duo, n int, c stmttest.Call) string {
 	t.Helper()
 	s, err := stmt.Check(c.Src)
 	is.NotError(t, err, c.Src)
-	before, commits := d.i.state(), len(readLog(d.i.store))
+	before, commits, changes := d.i.state(), len(readLog(d.i.store)), d.i.changes
 	var got answer
 	if c.Query {
 		got = d.i.queryValues(c.Src, values(c.Args))
 	} else {
 		got = d.i.execValues(c.Src, values(c.Args))
 	}
-	if failure := settleText(t, d.i, d.o, c, s, got); failure != "" {
+	failure := countKept(s, got, changes, d.i.changes)
+	if failure == "" {
+		failure = settleText(t, d.i, d.o, c, s, got)
+	}
+	if failure != "" {
 		t.Errorf("statement %v: %v", n, failure)
 	}
 	after := d.i.state()
@@ -761,10 +765,26 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 			return fmt.Sprintf("by the path %+v: %v", path, failure)
 		}
 	}
-	failure := settleText(t, p.i, p.o, c, s, got)
+	failure := countKept(s, got, p.prev, p.i.changes)
+	if failure == "" {
+		failure = settleText(t, p.i, p.o, c, s, got)
+	}
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)
 	return failure
+}
+
+// countKept says what is wrong with changes, the engine's count of changes after the answer got to s, where it was
+// before, or gives "": a write that changes rows, or that fails on one, sets it, and nothing else does.
+func countKept(s stmt.Statement, got answer, before, changes int64) string {
+	_, isSelect := s.(*stmt.Select)
+	// A constraint and a read-only transaction have the count set, and an error of a value can.
+	sets := strings.HasPrefix(got.err, "19/") || strings.HasPrefix(got.err, "8/")
+	can := sets || got.err == evaluationError || got.err == tooBig || got.err == "1/1: integer overflow"
+	if changes == before && (isSelect || !sets) || !isSelect && (got.err == "" || can && changes == 0) {
+		return ""
+	}
+	return fmt.Sprintf("the engine counts %v changes after %v, and %v before it", changes, got, before)
 }
 
 // likeFailed reports whether err is one of the two errors of LIKE itself.

@@ -452,7 +452,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 			// The planted bug: the statement is kept as if it had succeeded.
 			_ = w.annotate(ctx, sql)
 			_ = w.release(ctx)
-		case c.e.bugs.keepTooBig && tooBig:
+		case tooBig:
 			// The planted bug: the rows before the one that failed stay changed.
 			_ = w.release(ctx)
 		default:
@@ -528,8 +528,10 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		err = checkForeignKeys(ctx, w, s, planted.foreignKeyBugs)
 	}
 	if err != nil {
-		se, ok := errors.AsType[*sqlerr.Error](err)
-		tooBig = ok && se.Code == sqlerr.CodeTooBig
+		if c.e.bugs.keepTooBig {
+			se, ok := errors.AsType[*sqlerr.Error](err)
+			tooBig = ok && se.Code == sqlerr.CodeTooBig
+		}
 		return ran(failed, err), nil, err
 	}
 	if err := returnsOf(s).seal(ctx, order.backward); err != nil {
