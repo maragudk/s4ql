@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -313,7 +314,7 @@ func TestInsertAdvice(t *testing.T) {
 	const replaces = " then deletes the other row, or gives the column its default"
 	const ignoreNothing = "INSERT OR IGNORE with ON CONFLICT; write ON CONFLICT DO NOTHING without columns and without OR IGNORE, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column"
 	const ignoreUpdate = "INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out" + besides + "OR IGNORE then skips the row"
-	const fail = "INSERT OR FAIL; if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with a value that a row or a default computes from the current time given as an argument, the same in each statement, and stop at the first error, and then commit for a NOT NULL or a UNIQUE constraint, which keeps the rows before it, and roll back for any other error, such as that of a FOREIGN KEY, for which INSERT OR FAIL keeps no row either"
+	const fail = "INSERT OR FAIL; if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit for a NOT NULL or a UNIQUE constraint, which keeps the rows before it, and roll back for any other error, such as that of a FOREIGN KEY, for which INSERT OR FAIL keeps no row either"
 	const failUpdate = "INSERT OR FAIL with ON CONFLICT DO UPDATE; leave OR FAIL out, which gives the same rows but where a row breaks a NOT NULL or a UNIQUE constraint that ON CONFLICT does not decide for, since OR FAIL then keeps the rows before it"
 	message := func(a answer) string {
 		text, _, _ := strings.Cut(a.message, " (at offset ")
@@ -377,8 +378,8 @@ func TestInsertAdvice(t *testing.T) {
 		// Found by the review of 2026-12-25: SQLite keeps no row for a broken foreign key.
 		{"or fail of a broken foreign key", "insert or fail into c values (1, 1), (2, 2)", fail, key,
 			[]string{"begin", "insert into c values (1, 1)", "-insert into c values (2, 2)", "rollback"}, key, false},
-		{"or fail of rows whose default reads the time", "insert or fail into w (k) values (3), (3)", fail, "19/1555: UNIQUE constraint failed: w.k",
-			[]string{"begin", "insert into w (k, at) values (3, '2026-12-03')", "-insert into w (k, at) values (3, '2026-12-03')", "commit"}, "19/1555: UNIQUE constraint failed: w.k", false},
+		{"or fail of rows whose default reads the time", "insert or fail into w (k) values (3), (4), (3)", fail, "19/1555: UNIQUE constraint failed: w.k",
+			[]string{"begin", "insert into w (k, at) values (3, '12:34:56')", "insert into w (k, at) values (4, '12:34:56')", "-insert into w (k, at) values (3, '12:34:56')", "commit"}, "19/1555: UNIQUE constraint failed: w.k", false},
 		{"or fail of a value of another type", "insert or fail into t values (3, 30, 'c'), (4, 'x', 'd')", fail, "19/3091: cannot store TEXT value in INT column t.n",
 			[]string{"begin", "insert into t values (3, 30, 'c')", "-insert into t values (4, 'x', 'd')", "rollback"}, "not supported", false},
 		{"or fail with ON CONFLICT DO NOTHING", "insert or fail into u values (3, 3), (1, 4), (2, 7) on conflict (k) do nothing", fail, other,
@@ -406,7 +407,7 @@ func TestInsertAdvice(t *testing.T) {
 				"create table d3 (k text primary key default ('a' || 'b'), v text default ('v' || 'w')) strict, without rowid",
 				"insert into t values (1, 10, 'a'), (2, 20, null)",
 				"insert into d2 values (1)",
-				"create table w (k int primary key, at text default (strftime('%Y-%m-%d', 'now'))) strict, without rowid",
+				"create table w (k int primary key, at text default (strftime('%H:%M:%S', 'now'))) strict, without rowid",
 				"create table u (k int primary key, n int unique) strict, without rowid",
 				"insert into u values (1, 7)",
 				"create table c (k int primary key, a int references d2 (k)) strict, without rowid",
@@ -420,6 +421,8 @@ func TestInsertAdvice(t *testing.T) {
 			is.Equal(t, before, i.state())
 			is.Equal(t, c.fails, o.run(t, c.src).err)
 			for n, src := range c.instead {
+				// A statement of the advice runs later than the refused one.
+				i.clock.set(standing.Add(time.Duration(n+1) * time.Minute))
 				src, fails := strings.CutPrefix(src, "-")
 				switch src {
 				case "begin":

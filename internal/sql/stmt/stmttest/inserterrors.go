@@ -7,8 +7,9 @@ import (
 )
 
 // insertErrorSequence draws the calls of [Profile.InsertErrors]: inserts of one row and of several with
-// values with a CAST, which moves some of the errors, as the field Cast of [stmt.RowShape] says, and with up to several errors in one text,
-// of which SQLite gives one, beside updates, deletes, and selects of what the others stored.
+// values with a CAST, whose place decides whether an error comes from [stmt.RowsError] or from
+// [stmt.NamesError], and with up to several errors in one text, of which SQLite gives one, beside updates,
+// deletes, and selects of what the others stored.
 type insertErrorSequence struct {
 	setup []string
 	// queue holds the setup, and then the calls that follow the advice of a refusal.
