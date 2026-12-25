@@ -696,37 +696,37 @@ type uniqueBugs struct {
 
 // foreignKeyBugs are the planted bugs of foreign keys, which change nothing for tables without one.
 type foreignKeyBugs struct {
-	// keyInsertUnchecked lets an insert, also an upsert, leave a row without its parent.
-	keyInsertUnchecked bool
-	// keyChildUnchecked lets an update do so that sets a column of a foreign key of its table.
-	keyChildUnchecked bool
-	// keyParentUnchecked lets an update do so that sets a column that a foreign key references.
-	keyParentUnchecked bool
-	// keyDeleteUnchecked lets a delete do so.
-	keyDeleteUnchecked bool
-	// keyNullRefused refuses a row with NULL in a column of a foreign key.
-	keyNullRefused bool
-	// keyFirstColumn takes a row of the parent for the one that a key of several columns references if it
+	// foreignInsertBlind lets an insert, also an upsert, leave a row without its parent.
+	foreignInsertBlind bool
+	// foreignChildBlind lets an update do so that sets a column of a foreign key of its table.
+	foreignChildBlind bool
+	// foreignParentBlind lets an update do so that sets a column that a foreign key references.
+	foreignParentBlind bool
+	// foreignDeleteBlind lets a delete do so.
+	foreignDeleteBlind bool
+	// foreignNullRefused refuses a row with NULL in a column of a foreign key.
+	foreignNullRefused bool
+	// foreignFirstColumn takes a row of the parent for the one that a key of several columns references if it
 	// has the value of the first.
-	keyFirstColumn bool
-	// keyPerRow judges the keys after each row that an insert or an update writes.
-	keyPerRow bool
-	// keyNullsNext makes ON DELETE SET NULL set the column after that of the key.
-	keyNullsNext bool
-	// keyOneLevel runs the actions for the rows that the statement deletes, and not for those that an action
+	foreignFirstColumn bool
+	// foreignPerRow judges the keys after each row that an insert or an update writes.
+	foreignPerRow bool
+	// foreignNullsNext makes ON DELETE SET NULL set the column after that of the key.
+	foreignNullsNext bool
+	// foreignOneLevel runs the actions for the rows that the statement deletes, and not for those that an action
 	// does.
-	keyOneLevel bool
-	// keyFirstChild runs an action for the first child of a row alone.
-	keyFirstChild bool
-	// keyNullDeletes runs ON DELETE SET NULL as CASCADE.
-	keyNullDeletes bool
-	// keyActionsLost leaves every action to the cache, which with the planted bug cacheActs of the core runs
+	foreignOneLevel bool
+	// foreignFirstChild runs an action for the first child of a row alone.
+	foreignFirstChild bool
+	// foreignNullDeletes runs ON DELETE SET NULL as CASCADE.
+	foreignNullDeletes bool
+	// foreignActionsLost leaves every action to the cache, which with the planted bug cacheActs of the core runs
 	// them, so that no commit object has them.
-	keyActionsLost bool
-	// keyActionsCounted counts the rows that an action deleted among the changes of the statement.
-	keyActionsCounted bool
-	// keyTakenFails fails a delete of a row that an action of the statement deleted first.
-	keyTakenFails bool
+	foreignActionsLost bool
+	// foreignActionsCounted counts the rows that an action deleted among the changes of the statement.
+	foreignActionsCounted bool
+	// foreignTakenFails fails a delete of a row that an action of the statement deleted first.
+	foreignTakenFails bool
 }
 
 // keyFaults is the writer of one statement with the planted bugs of a write of [foreignKeyBugs].
@@ -737,7 +737,7 @@ type keyFaults struct {
 
 // plantKeys is w for a statement, with the planted bugs of a write if there is one.
 func (b foreignKeyBugs) plantKeys(w writer) writer {
-	if _, lookups := w.(readOnly); lookups || !b.keyPerRow && !b.keyNullRefused {
+	if _, lookups := w.(readOnly); lookups || !b.foreignPerRow && !b.foreignNullRefused {
 		return w
 	}
 	return &keyFaults{writer: w, bugs: b}
@@ -760,7 +760,7 @@ func (f *keyFaults) insertNew(ctx context.Context, name string, row []*s4qlpb.Va
 
 // judge the row of the table with the name, which was written.
 func (f *keyFaults) judge(ctx context.Context, name string, row []*s4qlpb.Value) error {
-	if f.bugs.keyPerRow {
+	if f.bugs.foreignPerRow {
 		if broken, err := f.foreignKeysBroken(ctx); err != nil || !broken {
 			return err
 		}
@@ -785,15 +785,15 @@ func (b foreignKeyBugs) passes(ctx context.Context, w writer, s sink) (bool, err
 	}
 	switch s := s.(type) {
 	case *insert, *upsert:
-		if b.keyInsertUnchecked {
+		if b.foreignInsertBlind {
 			return true, nil
 		}
 	case *remove:
-		if b.keyDeleteUnchecked {
+		if b.foreignDeleteBlind {
 			return true, nil
 		}
 	case *update:
-		if b.keyChildUnchecked && slices.ContainsFunc(s.table.GetForeignKeys(), func(k *s4qlpb.ForeignKey) bool {
+		if b.foreignChildBlind && slices.ContainsFunc(s.table.GetForeignKeys(), func(k *s4qlpb.ForeignKey) bool {
 			return slices.ContainsFunc(k.GetColumns(), func(c uint32) bool { return slices.Contains(s.positions, int(c)) })
 		}) {
 			return true, nil
@@ -802,13 +802,13 @@ func (b foreignKeyBugs) passes(ctx context.Context, w writer, s sink) (bool, err
 		if err != nil {
 			return false, err
 		}
-		if b.keyParentUnchecked && slices.ContainsFunc(references, func(r core.Reference) bool {
+		if b.foreignParentBlind && slices.ContainsFunc(references, func(r core.Reference) bool {
 			return slices.ContainsFunc(r.Parent, func(c int) bool { return slices.Contains(s.positions, c) })
 		}) {
 			return true, nil
 		}
 	}
-	return b.keyFirstColumn && holdByFirst(ctx, w, s), nil
+	return b.foreignFirstColumn && holdByFirst(ctx, w, s), nil
 }
 
 // holdByFirst reports whether each row of the table of the sink s, and of those that reference it, has a

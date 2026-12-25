@@ -2034,7 +2034,7 @@ func (r *remove) run(ctx context.Context) (int64, error) {
 			if old, err = r.w.get(ctx, name, key); err != nil {
 				return err
 			}
-			if old == nil && r.acts != nil && r.acts.deleted > 0 && !r.bugs.keyTakenFails {
+			if old == nil && r.acts != nil && r.acts.deleted > 0 && !r.bugs.foreignTakenFails {
 				taken++
 				return nil
 			}
@@ -2060,7 +2060,7 @@ func (r *remove) run(ctx context.Context) (int64, error) {
 		}
 		return nil
 	})
-	if r.acts != nil && r.bugs.keyActionsCounted {
+	if r.acts != nil && r.bugs.foreignActionsCounted {
 		// The planted bug.
 		taken = -r.acts.deleted
 	}

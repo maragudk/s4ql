@@ -677,6 +677,9 @@ func (r *run) open(ctx context.Context, n *node) error {
 			coretest.PlantRecompute(&opts, recomputeValues)
 			continue
 		}
+		if bug == "foreignActionsLost" {
+			coretest.PlantHandover(&opts, "cacheActs")
+		}
 		if !coretest.PlantReadSpool(&opts, bug) && !coretest.PlantHandover(&opts, bug) && !coretest.PlantColumn(&opts, bug) {
 			options.Plant(bug)
 		}
@@ -3910,8 +3913,8 @@ func (r *run) runKeyed(o *oracle, src string, args []any, readOnly, counted bool
 	if counted && k.kind != "" {
 		r.event("foreign keys: " + k.kind)
 	}
-	if counted && k.missed {
-		r.event(miscounted)
+	if counted && k.miscount != "" {
+		r.event(k.miscount)
 	}
 	return k.want
 }
@@ -6649,6 +6652,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		refused  = "gives 19/2067: UNIQUE constraint failed: "
 	)
 	collided := slices.Concat([]string{"the replay of the log holds", "UNIQUE constraint failed: ", "that an update found is gone", "for which an upsert did not insert its row is gone", " as the one that failed, and by its rows it is "}, miswritten, misread)
+	const (
+		childAccepted = "SQLite 19/787: FOREIGN KEY constraint failed"
+		childRefused  = "gives 19/787: FOREIGN KEY constraint failed"
+	)
+	orphaned := []string{childAccepted, "a commit with a row whose foreign key has no parent", "fails in SQLite: 19/787: FOREIGN KEY constraint failed"}
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -7614,6 +7622,25 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"deletesLast", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: it deletes a row of the table ", "no instance runs a write ten minutes after the end of the workload"}},
 		{"swapRefused", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: UNIQUE constraint failed: ", "after the end of the workload: UNIQUE constraint failed: "}},
 		{"uniqueForgotten", defaultWorkload, "default", stmttest.Unique, append([]string{"the replay of the log holds", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},
+		// The bugs of foreign keys. The first four, foreignFirstColumn, and keysForgotten let a row lack its
+		// parent, and the storage core refuses to commit one.
+		{"foreignInsertBlind", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
+		{"foreignChildBlind", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
+		{"foreignParentBlind", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
+		{"foreignDeleteBlind", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
+		{"foreignFirstColumn", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
+		{"foreignNullRefused", defaultWorkload, "default", stmttest.ForeignKeys, []string{childRefused}},
+		{"foreignPerRow", defaultWorkload, "default", stmttest.ForeignKeys, []string{childRefused}},
+		// The next five leave a child as it was, or change it otherwise.
+		{"foreignNullsNext", defaultWorkload, "default", stmttest.ForeignKeys, []string{"invalid: NULL in the ", childRefused, "the replay of the log holds", childAccepted}},
+		{"foreignOneLevel", defaultWorkload, "default", stmttest.ForeignKeys, []string{childRefused, childAccepted}},
+		{"foreignFirstChild", defaultWorkload, "default", stmttest.ForeignKeys, []string{childRefused, childAccepted}},
+		{"foreignNullDeletes", defaultWorkload, "default", stmttest.ForeignKeys, []string{"it deletes the key [", "the replay of the log holds", " rows in SQLite, and its caller was told ", childRefused, childAccepted, ", is not in the log"}},
+		{"foreignActionsLost", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", " lacks its parent in ", "the row of a key that a delete found is gone", " rows in SQLite, and its caller was told ", childAccepted}},
+		// The next two change no row that they should not.
+		{"foreignActionsCounted", defaultWorkload, "default", stmttest.ForeignKeys, []string{" rows in SQLite, and its caller was told "}},
+		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
+		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds"}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
 	// affect: its form in the statement, or a table that the profile writes with one.
@@ -7696,9 +7723,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// witness matches the statement of the violations that count as a bug's own, where the text of
 	// the violation says nothing of the statement that the bug breaks.
 	update := regexp.MustCompile(`" ?update `)
+	remove := regexp.MustCompile(`" ?delete `)
 	witness := map[string]*regexp.Regexp{
 		"uniqueSelfCollides": update, "uniqueKeyOrder": update,
 		"uniqueAnyIsKey": regexp.MustCompile(` on conflict do nothing`), "uniqueBuildBlind": regexp.MustCompile(`unique index `),
+		"foreignInsertBlind": regexp.MustCompile(`" ?insert `), "foreignChildBlind": update, "foreignParentBlind": update, "foreignDeleteBlind": remove,
+		"foreignNullsNext": remove, "foreignOneLevel": remove, "foreignFirstChild": remove,
 	}
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)
@@ -7734,6 +7764,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			if b.profile == stmttest.Unique {
 				// The tables of the profile. An instance that a broken log stops names none.
 				form = regexp.MustCompile(`\b(users|seats|others)\b|^no instance runs a write `)
+			}
+			if b.profile == stmttest.ForeignKeys {
+				// The tables of the profile. The violation of a commit names no statement.
+				form = regexp.MustCompile(`\b(firms|units|staff|others|extras)\b|^the end of the transaction `)
 			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate, and nor do the statements of two

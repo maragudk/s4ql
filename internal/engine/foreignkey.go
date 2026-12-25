@@ -170,8 +170,8 @@ type actionTable struct {
 // newActions of the foreign keys that reference the table with the name, or nil if none has one.
 func newActions(ctx context.Context, w writer, name string, b foreignKeyBugs) (*actions, error) {
 	a := &actions{w: w, tables: map[string]actionTable{}, bugs: b}
-	if t, err := a.of(ctx, name); err != nil || len(t.references) == 0 || b.keyActionsLost {
-		// With the planted bug keyActionsLost, none is run.
+	if t, err := a.of(ctx, name); err != nil || len(t.references) == 0 || b.foreignActionsLost {
+		// With the planted bug foreignActionsLost, none is run.
 		return nil, err
 	}
 	return a, nil
@@ -231,7 +231,7 @@ func (a *actions) act(ctx context.Context, r core.Reference, values []*s4qlpb.Va
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if a.bugs.keyFirstChild && last != nil {
+		if a.bugs.foreignFirstChild && last != nil {
 			// The planted bug.
 			return nil
 		}
@@ -240,11 +240,11 @@ func (a *actions) act(ctx context.Context, r core.Reference, values []*s4qlpb.Va
 			return err
 		}
 		last = valuesAt(row, child.key)
-		// With the planted bug keyNullDeletes, the row is deleted below.
-		if r.OnDelete == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL && !a.bugs.keyNullDeletes {
+		// With the planted bug foreignNullDeletes, the row is deleted below.
+		if r.OnDelete == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL && !a.bugs.foreignNullDeletes {
 			row = slices.Clone(row)
 			for _, position := range r.Columns {
-				if a.bugs.keyNullsNext {
+				if a.bugs.foreignNullsNext {
 					// The planted bug.
 					position = (position + 1) % len(row)
 				}
@@ -264,7 +264,7 @@ func (a *actions) act(ctx context.Context, r core.Reference, values []*s4qlpb.Va
 			return internalError("the row of a key that an action found is gone")
 		}
 		a.deleted++
-		if a.bugs.keyOneLevel {
+		if a.bugs.foreignOneLevel {
 			// The planted bug.
 			continue
 		}

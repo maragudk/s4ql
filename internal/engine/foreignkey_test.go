@@ -384,12 +384,30 @@ func TestEngine_foreignKeyMiscounted(t *testing.T) {
 			d := newDuo(t, 0, test.setup...)
 			before := d.same()
 			is.Equal(t, keyFailed, d.i.exec(test.src).err)
-			want, missed := d.o.runKeyed(t, test.src)
+			want, miscount := d.o.runKeyed(t, stmtOf(test.src), test.src)
 			is.Equal(t, keyFailed, want.err)
-			is.True(t, missed, "SQLite counts it")
+			is.Equal(t, missedKey, miscount)
 			is.Equal(t, before, d.same())
 			is.Equal(t, "", d.o.run(t, test.src).err)
 			is.Equal(t, 1, len(d.o.run(t, "pragma foreign_key_check").rows))
+		})
+	}
+
+	for _, test := range []struct{ name, rows, src string }{
+		{"an update that changes no value", "(1, 1, 1, 1), (2, 2, 2, 1)", "update t set u = v"},
+		{"an update of a row that no other references", "(1, 4, 1, 2), (2, 2, 2, 2)", "update t set u = v"},
+		{"an upsert", "(1, 1, 1, 1), (2, 2, 2, 1)", "insert into t values (1, 1, 1, 1), (2, 2, 2, 1) on conflict (k) do update set u = v"},
+	} {
+		t.Run("should run what leaves every row its parent and SQLite's count refuses: "+test.name, func(t *testing.T) {
+			d := newDuo(t, 0, "create table t (k int primary key, u int unique, v int, d int references t (u)"+tail, "insert into t values "+test.rows)
+			is.Equal(t, keyFailed, d.o.run(t, test.src).err)
+			is.Equal(t, "", d.i.exec(test.src).err)
+			want, miscount := d.o.runKeyed(t, stmtOf(test.src), test.src)
+			is.Equal(t, "", want.err)
+			is.Equal(t, mendedKey, miscount)
+			changes, _ := d.o.changes(t)
+			is.Equal(t, changes, d.i.changes)
+			d.same()
 		})
 	}
 }
@@ -544,31 +562,78 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 	}
 }
 
-// miscounted is the kind of a statement that SQLite lets leave a row without its parent, as [oracle.runKeyed]
-// says.
-const miscounted = "foreign keys: SQLite's count of broken keys misses a row without its parent, which its own check finds"
+// The kinds of the statements whose broken keys SQLite miscounts, as [oracle.runKeyed] says.
+const (
+	missedKey  = "foreign keys: SQLite's count of broken keys misses a row without its parent, which its own check finds"
+	mendedKey  = "foreign keys: SQLite's count of broken keys refuses an update after which every row has its parent"
+	recounting = "foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows"
+)
 
-// runKeyed is [oracle.run] of a write, whose answer is `FOREIGN KEY constraint failed` also where SQLite lets the
-// statement leave a row without its parent, which missed reports. For an update of a referenced column of a table
-// that references itself, without a column that references, SQLite counts a row that then references itself as
-// mended twice, so that its count can hide another row, which `pragma foreign_key_check` finds. SQLite's database
-// is then as it was before the statement.
-func (o *oracle) runKeyed(t testing.TB, src string, args ...any) (want answer, missed bool) {
+// runKeyed is [oracle.run] of the write s with the text src, whose answer is `FOREIGN KEY constraint failed` where
+// the statement leaves a row without its parent, and only there. SQLite counts such rows as it goes, and counts
+// wrong for an update of a referenced column of a table that references itself which sets no column that
+// references: it then writes the new row over the old, and counts a row that references itself, before or after,
+// twice. Its count can hide another row, which `pragma foreign_key_check` finds, and can be more than there are,
+// as it is not for the same statement that also sets a referencing column to itself. For those, runKeyed gives
+// the kind of the miscount, and SQLite's database is as after a right count.
+func (o *oracle) runKeyed(t testing.TB, s stmt.Statement, src string, args ...any) (want answer, miscount string) {
 	t.Helper()
 	before, _ := o.changes(t)
 	is.Equal(t, "", o.run(t, "savepoint s4ql_keys").err)
+	orphans := func() bool { return len(o.runAsWritten(t, "pragma foreign_key_check").rows) > 0 }
 	want = o.run(t, src, args...)
 	after, _ := o.changes(t)
-	if missed = want.err == "" && len(o.runAsWritten(t, "pragma foreign_key_check").rows) > 0; missed {
+	if want.err == "" && orphans() {
 		is.Equal(t, "", o.run(t, "rollback to s4ql_keys").err)
-		want, after = answer{err: keyFailed}, 0
+		want, after, miscount = answer{err: keyFailed}, 0, missedKey
+	} else if counted := o.countedRight(t, s, src); want.err == keyFailed && counted != "" {
+		if right := o.run(t, counted, args...); right.err == "" {
+			is.True(t, !orphans(), "a row lacks its parent after "+counted)
+			want, miscount = right, mendedKey
+			after, _ = o.changes(t)
+		}
 	}
 	is.Equal(t, "", o.run(t, "release s4ql_keys").err)
 	if want.err != "" && !strings.HasPrefix(want.err, "19/") {
 		after = before
 	}
 	o.setChanges(t, after)
-	return want, missed
+	return want, miscount
+}
+
+// countedRight is the text src of s with an assignment more, of a column of a foreign key of the table to
+// itself, if s is an update, also of an upsert, of a table that references itself and sets no such column, and
+// "" otherwise.
+func (o *oracle) countedRight(t testing.TB, s stmt.Statement, src string) string {
+	t.Helper()
+	var table stmt.Name
+	var set []stmt.Assignment
+	switch s := s.(type) {
+	case *stmt.Update:
+		table, set = s.Table, s.Set
+	case *stmt.Insert:
+		table, set = s.Table, s.Conflict.Set
+	}
+	if len(set) == 0 {
+		return ""
+	}
+	name, columns := o.columns(t, table.Value)
+	var own string
+	for _, k := range o.tableKeys(t) {
+		if k.Child != name || k.Parent != name {
+			continue
+		}
+		for _, c := range k.Columns {
+			own = columns[c].Name
+			if slices.ContainsFunc(set, func(a stmt.Assignment) bool { return strings.EqualFold(a.Column.Value, own) }) {
+				return ""
+			}
+		}
+	}
+	if own == "" {
+		return ""
+	}
+	return fmt.Sprintf("%v%q = %q, %v", src[:set[0].Column.Offset], own, own, src[set[0].Column.Offset:])
 }
 
 // tableKeys are the foreign keys of every table in SQLite's database, in the order of the names of the
@@ -744,9 +809,10 @@ type keyedRun struct {
 	// cascaded and nulled are the rows that the actions deleted, and set to NULL.
 	acts             bool
 	cascaded, nulled int64
-	// missed is set where SQLite's count misses a broken key, and recounted where it counts the rows of a table
-	// that it drops; see [oracle.runKeyed].
-	missed, recounted bool
+	// miscount is what [oracle.runKeyed] says of SQLite's count of broken keys, and recounted is set where
+	// SQLite counts the rows of a table that it drops.
+	miscount  string
+	recounted bool
 }
 
 // keyed runs the statement s, or nil, of the text src on SQLite, unless s4ql refuses it by its rules. SQLite's
@@ -797,7 +863,7 @@ func (o *oracle) keyed(t testing.TB, s stmt.Statement, src string, args []any, r
 	keys := o.tableKeys(t)
 	k.kind = stmttest.ForeignKeyWrite(s, name, columns, keys)
 	rows, total := o.rowCount(t), o.totalChanges(t)
-	k.want, k.missed = o.runKeyed(t, src, args...)
+	k.want, k.miscount = o.runKeyed(t, s, src, args...)
 	changes, _ := o.changes(t)
 	if _, ok := s.(*stmt.Delete); ok {
 		k.acts = slices.ContainsFunc(keys, func(key stmttest.TableKey) bool {
@@ -925,10 +991,10 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 	case c.Refusal != "" || k.rule != "":
 		p.y.excused("a statement that s4ql refuses for a foreign key, checked against its rule")
 		return ""
-	case k.missed:
-		p.y.excused(miscounted)
+	case k.miscount != "":
+		p.y.excused(k.miscount)
 	case k.recounted:
-		p.y.excused("foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows")
+		p.y.excused(recounting)
 	}
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)
