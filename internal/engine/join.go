@@ -371,7 +371,7 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 			case s.leads(indexes, column):
 				return "", true, nil
 			case !ok:
-				index, ok = fmt.Sprintf("%v(%v)", identifier(s.table.GetTable()), identifier(s.table.GetColumns()[column].GetName())), true
+				index, ok = fmt.Sprintf("%v(%v)", identifier(s.table.GetTable()), identifier(displayName(s.table.GetColumns()[column].GetName()))), true
 			}
 		}
 		return index, ok, nil
@@ -739,7 +739,8 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 		}
 		outer := func(position int) bool { return position < width }
 		inner := func(position int) bool { return position >= width }
-		if mentions(value.Expression, of, outer) && !mentions(value.Expression, of, inner) {
+		// The advice for a body, below, gives a rewrite with the same rows.
+		if !j.inner.streams && mentions(value.Expression, of, outer) && !mentions(value.Expression, of, inner) {
 			return refuse(fmt.Sprintf("an expression of %[1]s row cannot supply the key; compare %[2]s with a column of %[1]s table alone or a constant", outerName, name(c.position)))
 		}
 	}

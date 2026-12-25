@@ -159,7 +159,7 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a join (select max(k) as m from b) as c", oneRow},
 		{"select * from a cross join (select max(k) as m from b)", oneRow},
 		{"with c as (select max(k) as m from b) select * from a join c", oneRow},
-		{"select * from (select max(k) as m from b) as c join a", oneRow},
+		{"select * from (select max(k) as m from b) as c join a", oneRow + ", and write the columns in the order that they have now in place of *"},
 		{"select * from a, (select max(k) as m from b) as c", "comma join"},
 		{"select * from a right join (select * from b) as c on c.k=a.k", "RIGHT join; swap the tables and write LEFT JOIN"},
 		{"select * from a join (select * from b) as c using (k)", "USING clause"},

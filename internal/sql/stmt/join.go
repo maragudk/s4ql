@@ -178,8 +178,12 @@ func (r *recognizer) join(core *ast.SimpleSelect, i int) (Join, int) {
 			}
 			r.reject("join without ON")
 		}
-		if j.Body != nil || slices.ContainsFunc(core.From.Items[:i], func(item *ast.FromItem) bool { return r.readsBody(item) }) {
-			r.reject("join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1")
+		if items := core.From.Items; j.Body != nil || slices.ContainsFunc(items[:i], r.readsBody) {
+			starred := ""
+			if slices.ContainsFunc(items[:len(items)-1], r.readsBody) && slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() && !c.Table.Present() }) {
+				starred = ", and write the columns in the order that they have now in place of *"
+			}
+			r.reject("join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1" + starred)
 		}
 		r.reject("join without ON")
 	}
