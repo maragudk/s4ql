@@ -382,10 +382,11 @@ func TestLease_window(t *testing.T) {
 			}
 			is.NotError(t, first.Close(t.Context()))
 
-			// Each download takes 9 seconds: six to walk back through the log, and six to apply.
+			// Each download takes 9 seconds: six to walk back through the log, and six to apply, since the
+			// spool holds nothing.
 			s := newScriptStore(w.client())
 			s.on("get", "commits/", hold, -1, 9*time.Second)
-			a := w.openOn(t, "a", s, core.Options{})
+			a := w.openOn(t, "a", s, core.Options{CatchUpSpoolLimit: 1})
 			time.Sleep(time.Second)
 			spare := w.open(t, "spare", core.Options{})
 

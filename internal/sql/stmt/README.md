@@ -109,7 +109,7 @@ A `stmt.Expression` is one node of an expression tree: the value of an assignmen
 - `Parameter` is the number of the parameter of an `ExprParameter`, from 1, numbered with every other parameter of the statement in the order of the text. It is 0 for every other kind.
 - `Column` is the name of the column of an `ExprColumn` or of an `ExprExcluded`, bare or in double quotes. Whether the table has it is not decided here. It is the zero `Name` for every other kind.
 - `Table` is the name `excluded` before the dot of an `ExprExcluded`, as the text writes it, bare or in double quotes, in any case of its letters, so that the engine can print SQLite's `no such column: EXCLUDED.x`. It is the zero `Name` for every other kind.
-- `Function` is the function of an `ExprCall`, a `stmt.Function`: `FuncLower`, `FuncHex`, `FuncStrftime`, `FuncRandomblob`, `FuncDate`, `FuncTime`, `FuncDatetime`, `FuncUnixepoch`, `FuncJulianday`, `FuncCoalesce`, `FuncIfnull`, `FuncNullif`, `FuncIif`, or `FuncIf`. Its `String` is the name as SQL writes it, such as `lower`, its `InDefault` reports whether the expression of a DEFAULT may call it, which is true of every one, and its `Current` reports whether it is one of the five from `FuncDate` to `FuncJulianday`, which give the current time and have no operand. It is 0 for every other kind.
+- `Function` is the function of an `ExprCall`, a `stmt.Function`: `FuncLower`, `FuncHex`, `FuncStrftime`, `FuncRandomblob`, `FuncDate`, `FuncTime`, `FuncDatetime`, `FuncUnixepoch`, `FuncJulianday`, `FuncCoalesce`, `FuncIfnull`, `FuncNullif`, `FuncIif`, or `FuncIf`, one of [the functions and CAST](#functions-and-cast), or `FuncJSON` or `FuncJSONValue`, the operators of [JSON](#json). Its `String` is the name as SQL writes it, such as `lower`, its `InDefault` reports whether the expression of a DEFAULT may call it, which is true of every one but the two of JSON, and its `Current` reports whether it is one of the five from `FuncDate` to `FuncJulianday`, which give the current time and have no operand. It is 0 for every other kind.
 - `Operator` is the operator of an `ExprCompare` (one of `OpEqual` to `OpGreaterOrEqual`, comparing the left operand with the right one) or of an `ExprIsNull` (`OpIsNull` or `OpIsNotNull`). It is 0 for every other kind.
 - `Subquery` is the number of the subquery of an `ExprExists`, from 1, in the `Subqueries` of the statement. It is 0 for every other kind.
 - `Operands` holds the operands of an operator or call in the order of the text: one for `ExprNegate` and `ExprIsNull`, two, the left and the right, for `ExprAdd`, `ExprSubtract`, `ExprMultiply`, `ExprDivide`, `ExprConcat`, and `ExprCompare`, the one argument for an `ExprCall` of `FuncLower` to `FuncRandomblob`, and as many as the text has for the other calls, `ExprIn`, `ExprCase`, `ExprMatch`, and `ExprAnd`. It is nil for a call of a function of `Function.Current`, a literal, a parameter, a column, a column of excluded, and `ExprExists`.
@@ -1390,6 +1390,28 @@ CAST ( x AS type )      type = INTEGER | INT | REAL | TEXT | BLOB
 - **min and max** of two arguments or more give one of their arguments, so `Expression.Chooses` is true for them. The arguments have one type, and each is computed.
 - **The places** are those of `lower`, the parentheses of a DEFAULT among them. A call and a CAST are one deeper than their deepest argument, and a parenthesis for the limit of 100.
 
+### JSON
+
+```
+document -> 'path'
+CAST ( document ->> 'path' AS type )      type = TEXT | INTEGER | INT | REAL
+document ->> 'path' IS [NOT] NULL
+path = $ [step ...]
+step = .name | ."name" | [n] | [#-n]
+```
+
+`->` gives the JSON text of the value at the path, and `->>` the value itself. [Not supported](#names-of-the-checks) has the refusals, each with what to write instead, and [docs/todo/json.md](../../../docs/todo/json.md) the decisions. The code is in `json.go`, and the path is read by [`internal/jsondoc`](../../jsondoc/path.go).
+
+- **The typed form** is an `ExprCall` of `FuncJSON` for `->` and of `FuncJSONValue` for `->>`. It has two operands: the document, and the path as an `ExprValue` of a `Text`. `Name` holds the operator and its offset, since SQLite reads it as a call of a function of that name. A CAST is the call of `FuncCastText`, `FuncCastInteger`, or `FuncCastReal` around the `FuncJSONValue`. `Function.ReadsJSON` is true for the two.
+- **The document** is what the first argument of a function of text is: a column, a parameter, a string, or an expression that gives text. SQLite reads `a || b -> p` as `(a || b) -> p`, so a `||` before the operator needs parentheses, around one or the other. A `||` after it needs none: `d -> '$.a' || 'x'`.
+- **The path** is a string literal that starts with `$`. A name without quotes has only ASCII letters, digits, `_`, and `$`, and starts with no digit. A name in quotes is a JSON string without NUL. `[n]` counts from the first element, and `[#-n]` from the last, which is `[#-1]`. An index has no zeros before it and fits in 32 bits, and a path has at most 100 steps.
+- **`->` stands where an expression of text stands,** but not in a DEFAULT, in a CAST to TEXT, INTEGER, or REAL, or where a number is expected. Before IS NULL and IS NOT NULL in a WHERE it has no parentheses around it: `(d -> '$.a') is null` is refused with the advice to leave them out.
+- **Neither operator is a condition alone.** `where d ->> '$.active'` is refused with the two forms that say what is meant, `cast(d ->> '$.active' as integer) <> 0` and `d ->> '$.active' is not null`. For `->` the message also says that SQLite reads its text as a number, which is 0 for `true`.
+- **`->>` stands only directly in a CAST to TEXT, INTEGER, or REAL, or before IS NULL or IS NOT NULL,** without parentheses around it. Its value has the type of the field, which the text does not show, so the CAST names it.
+- **`->` is compared only with its own spelling.** `=`, `<>`, IN and NOT IN of a list, a CASE with an operand, and `nullif` take it beside string literals that `->` can give, which are JSON without space between its tokens: `d -> '$.a' = '[1,2]'`, and neither `'[1, 2]'` nor `'x'`. Any other comparison would mostly be false for every row, without an error.
+- **One document inside another** is read through a CAST: `cast(d ->> '$.a' as text) -> '$.b'` reads the document that the string at `$.a` holds. A chain of `->`, as in `d -> '$.a' -> '$.b'`, stays within one document, and is refused with the one path, `'$.a.b'`. With a `->>` before the last operator, as in `d ->> '$.a' -> '$.b'`, SQLite takes the quotes off a string and reads what it holds as a document of its own, so the refusal names both forms: the CAST where the field is such a string, and one path where it is an object or an array.
+- **The depth** is one more than that of the document.
+
 ### DROP TABLE
 
 ```
@@ -2024,6 +2046,53 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `function that s4ql does not have; select the column and compute the value in the application` | The same where the call has a column, as in `sign(v)`. |
 | `function that s4ql does not have; return the column and compute the value in the application` | The same in RETURNING. |
 | `function that s4ql does not have; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The same in the parentheses of a DEFAULT. |
+| `->> without a CAST directly around it; write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field` | A `->>` stands anywhere but directly in a CAST or before IS NULL or IS NOT NULL. See [JSON](#json) for this and the rows below. |
+| `CAST of ->> to BLOB; write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB) for a string` | A CAST of a `->>` has the type BLOB. |
+| `type of CAST around ->> other than TEXT, INTEGER, and REAL; write TEXT for a string, INTEGER for a number without a fraction or a boolean, or REAL for any number` | It has another type, such as ANY. |
+| `CAST of -> to TEXT; write CAST(x ->> '$.a' AS TEXT) for a string, or leave out the CAST for the text of JSON` | A `->` stands directly in a CAST to TEXT. |
+| `CAST of -> to a number; write CAST(x ->> '$.a' AS INTEGER), or AS REAL` | The same to INTEGER or REAL. |
+| `CAST of ->> tested for NULL; write x ->> '$.a' IS NULL, or IS NOT NULL` | A condition of WHERE or ON tests a CAST of a `->>` for NULL. |
+| `-> as a number, which gives the text of JSON; write CAST(x ->> '$.a' AS INTEGER), or AS REAL` | A `->` is an operand of arithmetic, or an argument that is a number. |
+| `-> compared by its order, which is that of the text of JSON, where '10' is below '9'; write CAST(x ->> '$.a' AS INTEGER), AS REAL, or AS TEXT` | A `->` is an operand of `<`, `<=`, `>`, or `>=`. The offset is that of the first token of the comparison. |
+| `-> compared with another value than a text of JSON in the statement; write CAST(x ->> '$.a' AS TEXT) = 'x', AS INTEGER, or AS REAL, or, for an object, an array, a boolean, or null, its text, as in x -> '$.a' = '[]' or x -> '$.a' = 'true'` | A `->` is compared by `=`, `<>`, IN, NOT IN, a CASE with an operand, or `nullif` with anything but string literals that `->` can give. |
+| `-> or ->> after another, which reads JSON within the same document; write one with this path` | The document of a `->` or `->>` is what another gives, and the paths of both make one, which follows after a colon. |
+| `-> or ->> after another, which reads JSON within the same document; write one with one path, such as '$.a.b'` | The same where one of the paths is none that s4ql takes, or where they are long. |
+| `-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document, and one path, as in x -> '$.a.b', where it is an object or an array` | One of the operators before the last is a `->>`, as in `d ->> '$.a' -> '$.b'`. SQLite takes the quotes off a string there, and reads what it holds as a document. |
+| `-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) ->> '$.b' where the field is a string that holds a document, and one path, as in x ->> '$.a.b', where it is an object or an array` | The same where the last operator is a `->>`, as in `d ->> '$.a' ->> '$.b' is null`. |
+| `->> as a condition; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value` | A `->>` alone is a condition of WHERE, ON, HAVING, a CASE, or `iif`, or a side of an AND or an OR there. The offset is that of its document. |
+| `-> as a condition, whose text SQLite reads as a number, 0 also for 'true'; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value` | The same for a `->`. |
+| `concatenation before -> or ->>, which reads the whole of it as the document; write parentheses around the operator and its document, or around the concatenation if it gives the document` | `a \|\| b -> '$.x'`, which SQLite reads as `(a \|\| b) -> '$.x'`. |
+| `-> or ->> in a DEFAULT; leave the DEFAULT out, read the document in the application, and pass the value as a ? in each INSERT` | The parentheses of a DEFAULT have one. |
+| `JSON path that is an integer; write this path` | The path is an integer literal, and the full path follows after a colon, as in the two rows below. |
+| `JSON path without $; write this path` | The path is a name or an index alone. |
+| `JSON path with a name that needs quotes; write this path` | A name without quotes has another character than ASCII letters, digits, `_`, and `$`, or starts with a digit. |
+| `JSON path with an index with zeros before it; write this path` | `$[01]`. |
+| `JSON path that is no string in the statement; write the path in its text, such as '$.a', and where the application chooses the name, a statement for each name` | The path is a parameter, a column, an expression, or a literal that is neither a string nor an integer. |
+| `JSON path of more than 100 steps` | SQLite has a limit of its own, 1,000. |
+| `JSON path without $; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | The path has no `$`, and no full path gives the same. |
+| `JSON path with a name that needs quotes; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | The same as above where the name has a `"` or a `\`. |
+| `JSON path with an index with zeros before it; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | The same as above where another step has no other form. |
+| `JSON path with a name that does not end; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | `$."a`. |
+| `JSON path with a name in quotes that is no JSON string or has the character NUL; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | `$."\q"`, `$."\ud83d"`, and `$."\u0000"`. |
+| `JSON path with a dot without a name; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | `$.` and `$..a`. |
+| `JSON path with an index that does not end; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | `$[1`. |
+| `JSON path with [#], the place after the last element; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | `$[#]`, which only the functions that change a document use. |
+| `JSON path with [#-0], the place after the last element; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | `$[#-0]`. |
+| `JSON path with an index other than [n] or [#-n]; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | `$[-1]`, `$[ 1]`, and `$[*]`. |
+| `JSON path with an index beyond 32 bits; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | `$[4294967296]`, an index beyond every array, for which SQLite gives NULL. |
+| `JSON path with a step other than .name, ."name", [n], or [#-n]; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | `$a`. |
+| `json_extract; write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field, nullif(x -> '$.a', 'null') for the text of an object or an array, or x ->> '$.a' IS NULL` | A call of `json_extract` or `jsonb_extract`, also alone as a condition or before IS NULL, as the rows below. |
+| `json_extract of several paths; write an expression for each of them, such as CAST(x ->> '$.a' AS TEXT)` | It has more than one path. |
+| `json; write x -> '$', which gives the document without the space between its tokens, or build a document in the application and pass it as a ?` | A call of `json`. |
+| `jsonb, SQLite's own binary form of JSON; store the document as text, and read it with x -> '$.a'` | A call of `jsonb`. The functions whose names start with `jsonb_` have the rows of those with `json_`. |
+| `json_type; write x -> '$.a' = 'null', x -> '$.a' IN ('true', 'false'), or substr(x -> '$.a', 1, 1) = '[' for an array, '{' for an object, and '"' for a string` | A call of `json_type`. |
+| `json_array_length; write x -> '$.a' = '[]' for whether the array is empty, and count its elements in the application` | A call of `json_array_length`. |
+| `json_valid or json_error_position, for which SQL has nothing else; check the document in the application before it is written` | A call of either. |
+| `json_array, json_object, json_quote, or json_pretty, for which SQL has nothing else; select the values, and build the JSON in the application` | A call of one of them. |
+| `json_set, json_insert, json_replace, json_remove, json_patch, or json_array_insert, for which SQL has nothing else; select the document, change it in the application, and write it whole as a ?, in one transaction` | A call of one of them. |
+| `json_group_array or json_group_object, for which SQL has nothing else; select the rows, and build the JSON in the application` | A call of either. |
+| `json_each or json_tree, for which SQL has nothing else; write x IN (?, ?) for a list of values that the application has, or select the document and walk it in the application` | FROM reads one of them with arguments. |
+| `function of JSON in a DEFAULT; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The parentheses of a DEFAULT call one of the functions above. |
 | `aggregate in a DEFAULT` | The expression of a DEFAULT calls an aggregate, as in `default (count(*))`, where SQLite gives `misuse of aggregate function COUNT()`. The offset is that of the name. |
 | `text as an argument; write CAST(... AS INTEGER)` | An argument that is an integer, as the start of `substr`, the digits of `round`, or a code point of `char`, is a literal of another type, a concatenation, or a call that gives another type, as in `substr(v, '2')`. SQLite converts it as the CAST does. The offset is that of the first token of the argument. |
 | `real as an argument; write CAST(... AS INTEGER)` | As the row above. |

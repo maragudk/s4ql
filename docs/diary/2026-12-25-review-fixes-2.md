@@ -309,3 +309,45 @@ The last commit of wording, which no reviewer has read.
 ### Future work
 
 None.
+
+## Step 7: Merge `main` and count again
+
+**Author:** review-fixes-2 builder
+
+### Prompt Context
+
+**Verbatim prompt:** Merge origin/main and recount exactly once, as your last step before the final report, one process, nothing else running beside it.
+**Interpretation:** One merge at the end, and one run that counts what the engine's simulation reaches.
+**Inferred intent:** Spare the machine, which many builders share.
+
+### What I did
+
+Merged `origin/main` at c0d1ad09, with cold open, foreign keys, and JSON. JSON had added a profile at slot 49 in the same places as `inserterrors`, so a script kept both sides, and the totals became 43 profiles and 413 planted bugs. Then I ran `S4QL_RECOUNT=1 go test -count=1 -run '^TestSimulation$' -timeout 180m ./internal/engine/`.
+
+### Why
+
+CI compares the counts of the simulation with the file and cannot write it.
+
+### What worked
+
+A script compared every count with those of `main`. Only `inserterrors` moved, and in the simulation the sums of `default` and `hammer` by exactly what the new profile adds.
+
+### What didn't work
+
+The first count failed after ten minutes in the profile `foreignkeys`: `and the advice is "leave one action out"`. I had reworded that message in the last round of the review, and `/internal/sql/stmt/stmttest/foreignkeys.go` expects a piece of it. I had run the tests of the statements and the engine's tests of the advice, and not the shard of `foreignkeys`. So the count ran twice.
+
+### What I learned
+
+A message is pinned in the generator too. A reworded refusal needs the shard of the profile that draws it.
+
+### What was tricky
+
+Nothing else.
+
+### What warrants review
+
+The generated statement after that refusal leaves the other action out, and not `on delete set null` as the message now says. Another statement there would change the sequences of `foreignkeys`. `TestEngine_foreignKeyRewrites` follows the message.
+
+### Future work
+
+Draw the statement that the message names when the sequences of `foreignkeys` change anyway.

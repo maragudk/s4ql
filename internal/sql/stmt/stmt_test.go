@@ -905,7 +905,7 @@ func choiceText(e stmt.Expression, text func(stmt.Expression) string) string {
 	}
 	switch e.Kind {
 	case stmt.ExprCall:
-		return e.Function.Call(strings.Join(operands, ", "))
+		return e.Function.Call(operands...)
 	case stmt.ExprAnd:
 		return strings.Join(operands, " and ")
 	}
@@ -7249,7 +7249,7 @@ func TestFunction_String(t *testing.T) {
 		for f := stmt.Function(0); f <= stmt.FuncMax+1; f++ {
 			got = append(got, f.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", "randomblob", "date", "time", "datetime", "unixepoch", "julianday", "coalesce", "ifnull", "nullif", "iif", "if", "length", "upper", "substr", "substring", "replace", "trim", "ltrim", "rtrim", "instr", "abs", "round", "unicode", "char", "typeof", "octet_length", "cast", "cast", "cast", "cast", "min", "max", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", "randomblob", "date", "time", "datetime", "unixepoch", "julianday", "coalesce", "ifnull", "nullif", "iif", "if", "length", "upper", "substr", "substring", "replace", "trim", "ltrim", "rtrim", "instr", "abs", "round", "unicode", "char", "typeof", "octet_length", "cast", "cast", "cast", "cast", "->", "->>", "min", "max", ""}), fmt.Sprint(got))
 	})
 }
 

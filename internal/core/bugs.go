@@ -1,9 +1,11 @@
 package core
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 
 	"maragu.dev/s4ql/internal/core/internal/testonly"
@@ -142,6 +144,38 @@ type bugs struct {
 	staleSwap bool
 	// skipUnreadable makes a catch-up skip a commit object whose bytes do not match its name.
 	skipUnreadable bool
+	// spoolCut makes a catch-up keep, of a commit object that does not fit into its [walkSpool], the
+	// part that does, and apply that part as if it were the whole.
+	spoolCut bool
+	// spoolSkipped makes a catch-up count a commit object that its [walkSpool] does not hold as
+	// applied.
+	spoolSkipped bool
+	// spoolTrusted makes a catch-up apply the bytes of its [walkSpool] without a check against the
+	// name, since the walk has checked them.
+	spoolTrusted bool
+	// spoolReadEnds makes a failed read of a [walkSpool] the end of the commit object, of which a
+	// catch-up then keeps what it has applied.
+	spoolReadEnds bool
+	// spoolFailureHidden makes a catch-up go on without its [walkSpool] when the file fails, and not
+	// stop the instance.
+	spoolFailureHidden bool
+	// boundIgnored makes a [walkSpool] hold more bytes than its limit.
+	boundIgnored bool
+	// brokenKept makes a [walkSpool] keep what a download that broke off gave, before the bytes of the
+	// next try.
+	brokenKept bool
+	// spoolLeaked makes a catch-up that fails leave its [walkSpool] open.
+	spoolLeaked bool
+	// walkUnchecked makes the walk of a catch-up take the parent of a commit object from its header
+	// without a check of its bytes against its name, and the bytes for checked.
+	walkUnchecked bool
+	// walkKept makes a catch-up keep the names that its walk found in a file next to the cache, and
+	// the first one after a restart take them for the log.
+	walkKept bool
+	// unchecked makes replay take the end of a commit object that does not match its name for that
+	// of one that does. A catch-up sets it for the bytes of its [walkSpool], under the bugs that trust
+	// them: see [bugs.trustingSpool].
+	unchecked bool
 	// resendTake makes an instance send a take of the lease that got no answer again with the same
 	// bytes, while the manifest has the version that the take was sent from.
 	resendTake bool
@@ -203,6 +237,12 @@ type bugs struct {
 	// with the annotations of the commit object, as a replay does that computes the values of a statement
 	// again in place of taking those of the log.
 	recompute *func(annotations []string, rows *s4qlpb.UpsertRows)
+}
+
+// trustingSpool is b for a replay of the bytes of a [walkSpool].
+func (b bugs) trustingSpool() bugs {
+	b.unchecked = b.spoolCut || b.spoolTrusted || b.spoolReadEnds || b.brokenKept || b.walkUnchecked
+	return b
 }
 
 // PlantRecompute sets what changes the rows that replay applies, for tests with the package key.
@@ -354,4 +394,53 @@ func dropByFirstColumn(c *conn, ur *s4qlpb.UpsertRows) error {
 		}
 	}
 	return nil
+}
+
+// walkFile holds the names of the last walk of a catch-up, oldest first, under the planted bug walkKept.
+func (d *DB) walkFile() string {
+	return d.path + "-walk"
+}
+
+// keepWalk writes the names of the walk to a file next to the cache, unless it is one that was kept:
+// the planted bug walkKept.
+func (d *DB) keepWalk(missing []walked, stale bool) {
+	if !d.bugs.walkKept || stale {
+		return
+	}
+	// The ID of the instance comes first, by which it knows its own walk.
+	names := []byte(d.id + "\n")
+	for _, w := range slices.Backward(missing) {
+		names = append(names, w.name[:]...)
+	}
+	_ = os.WriteFile(d.walkFile(), names, 0o600)
+}
+
+// keptWalk is what a catch-up from the position from takes for its walk, newest first, if an earlier
+// process has kept its own, which only the first catch-up of an instance does: the planted bug
+// walkKept.
+func (d *DB) keptWalk(from format.Name) ([]walked, bool) {
+	d.mu.Lock()
+	first := d.cache.moves == 0
+	d.mu.Unlock()
+	if !d.bugs.walkKept || !first {
+		return nil, false
+	}
+	kept, err := os.ReadFile(d.walkFile())
+	if err != nil {
+		return nil, false
+	}
+	id, names, _ := bytes.Cut(kept, []byte("\n"))
+	if string(id) == d.id {
+		return nil, false
+	}
+	var missing []walked
+	for name := range slices.Chunk(names, len(format.Name{})) {
+		if format.Name(name) == from {
+			missing = nil
+			continue
+		}
+		missing = append(missing, walked{name: format.Name(name)})
+	}
+	slices.Reverse(missing)
+	return missing, true
 }

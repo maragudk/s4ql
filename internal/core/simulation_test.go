@@ -167,6 +167,12 @@ type workload struct {
 	// build of SQLite without the PRAGMA, as [pageCachePragma] says, draws the same nodes and keeps
 	// their page cache.
 	smallCaches bool
+	// spoolLimits are the limits of the [core.Options.CatchUpSpoolLimit] of the instances, of which
+	// each node draws one. If it is nil, no node draws, and each has that of options.
+	spoolLimits []int64
+	// damagedSpool is the share of the reads of the spool file of a catch-up, in a thousand, that give
+	// a byte that was not written, and fullSpool that of its writes that find the disk full.
+	damagedSpool, fullSpool int
 	// prefixes aims index scans at a forward prefix with a reversed suffix.
 	prefixes, boundPrefix bool
 }
@@ -317,6 +323,8 @@ type traceHandler struct {
 	attrs []slog.Attr
 	// releases counts the events of the tries to release the lease, or is nil.
 	releases *atomic.Int64
+	// spoolLimit of the instance, which no catch-up may keep more bytes than.
+	spoolLimit int64
 }
 
 func (t traceHandler) Enabled(context.Context, slog.Level) bool { return true }
@@ -332,7 +340,15 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 	var b strings.Builder
 	b.WriteString(r.Message)
 	kind := r.Message
+	ints := map[string]int64{}
+	var full bool
 	add := func(a slog.Attr) bool {
+		if a.Key == "catch_up.disk_full" && a.Value.Bool() {
+			full = true
+		}
+		if a.Value.Kind() == slog.KindInt64 {
+			ints[a.Key] = a.Value.Int64()
+		}
 		if a.Key == "" {
 			return true
 		}
@@ -352,8 +368,21 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 	}
 	t.o.mu.Lock()
 	t.o.events[kind]++
+	if kind == core.EventCatchUp+"/caught_up" {
+		if ints["catch_up.commits"] >= 5 {
+			t.o.events["catch_up of 5 commits or more"]++
+		}
+		if ints["catch_up.downloads"] == ints["catch_up.commits"] {
+			t.o.events["catch_up from its spool"]++
+		} else if spooled := ints["catch_up.spooled_bytes"]; spooled > 0 && spooled < ints["commit.bytes"] && ints["catch_up.damaged"] == 0 && !full {
+			t.o.events["catch_up from its spool in part"]++
+		}
+	}
 	t.o.mu.Unlock()
 	t.h.Trace(ctx, "%v", b.String())
+	if spooled := ints["catch_up.spooled_bytes"]; t.spoolLimit > 0 && spooled > t.spoolLimit {
+		t.o.violate(ctx, t.h, "a catch-up kept %v bytes in its spool, and the limit is %v", spooled, t.spoolLimit)
+	}
 	return nil
 }
 
@@ -430,7 +459,7 @@ type node struct {
 	// task does it at a time, and no database is opened that nothing closes.
 	reopening atomic.Bool
 	// vfs that the node opens its cache through, with the workload's syncs, or nil. spools are the
-	// faults of its spool files, with the workload's disk faults, or nil. faultsAtOpen is the number
+	// faults of its spool files, or nil. faultsAtOpen is the number
 	// of failures that both had made when the database that is current was opened: see [node.faults].
 	vfs          *faultvfs.VFS
 	spools       *spoolFaults
@@ -472,9 +501,10 @@ func (n *node) faults() int {
 }
 
 // diskFaultKinds that [run.disk] arms, by their names: a read, a write, a write that finds the disk
-// full, or a sync of the file of the cache or its write-ahead log, and a read or a write of a spool
-// file. No name is part of another, so that each is a marker of its own in the trace.
-var diskFaultKinds = []string{"read", "write", "full-disk write", "sync", "spool read", "spool write"}
+// full, or a sync of the file of the cache or its write-ahead log, a read or a write of a spool
+// file, and a read or a write of the spool file of a catch-up. No name is part of another, so that
+// each is a marker of its own in the trace.
+var diskFaultKinds = []string{"read", "write", "full-disk write", "sync", "spool read", "spool write", "walk read", "walk write"}
 
 // arm a fault of the given kind on the disk of n, with the first matching operations, as many as
 // the host of n draws, succeeding first. It replaces the fault that was armed before.
@@ -499,7 +529,11 @@ func (n *node) arm(kind string) {
 	case "spool read":
 		n.spools.failReads("commit", 1)
 	case "spool write":
-		n.spools.failWrite(intn(n.host, 3))
+		n.spools.failWriteOfTx(intn(n.host, 3))
+	case "walk read":
+		n.spools.failReadAfter("walk", intn(n.host, 5))
+	case "walk write":
+		n.spools.failWriteOf("walk", intn(n.host, 5))
 	default:
 		panic("no fault of the disk is named " + kind)
 	}
@@ -1308,7 +1342,7 @@ func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 	options := n.options
 	n.releases.Store(0)
 	if _, ok := r.c.world.(*sim.Scheduler); ok {
-		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases})
+		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases, spoolLimit: options.CatchUpSpoolLimit})
 	}
 	n.faultsAtOpen.Store(int64(n.faults()))
 	d, err := core.Open(ctx, n.host, n.client, n.path, prefix, options)
@@ -1346,6 +1380,9 @@ func (r *run) close(ctx context.Context, n *node, d *core.DB) {
 	r.mu.Unlock()
 	if err != nil {
 		r.c.world.Trace(ctx, "close of %v: %v", n.name, err)
+	}
+	if left := n.spools.left("walk"); left > 0 && ctx.Err() == nil {
+		r.o.violate(ctx, r.c.world, "%v left %v spool files of a catch-up open after its close", n.name, left)
 	}
 	if ctx.Err() != nil {
 		r.o.violate(ctx, r.c.world, "the close of %v did not end: %v", n.name, err)
@@ -1569,8 +1606,25 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 			_ = rollback()
 		})
 	}
-	if w.diskFaults > 0 {
-		n.spools = failSpools(&n.options)
+	n.spools = failSpools(&n.options)
+	// share of the operations of the spool file of a catch-up, in a thousand, to which what happens.
+	share := func(thousandth int, what string) func(kind string) bool {
+		if thousandth == 0 {
+			return nil
+		}
+		return func(kind string) bool {
+			if kind != "walk" || intn(c.world, 1000) >= thousandth {
+				return false
+			}
+			c.world.Trace(ctx, "the spool file of a catch-up of %v %v", name, what)
+			return true
+		}
+	}
+	n.spools.damage = share(w.damagedSpool, "gives a byte that was not written")
+	n.spools.full = share(w.fullSpool, "finds the disk full")
+	if w.spoolLimits != nil {
+		n.options.CatchUpSpoolLimit = w.spoolLimits[intn(c.world, len(w.spoolLimits))]
+		c.world.Trace(ctx, "%v keeps at most %v bytes of a catch-up", name, n.options.CatchUpSpoolLimit)
 	}
 	if _, err := os.Stat(path); w.smallCaches && errors.Is(err, os.ErrNotExist) && intn(c.world, 2) == 0 {
 		// A node whose cache is new gets a small page cache with a chance of one in two, so that
@@ -2562,6 +2616,7 @@ func (r *run) verifyReplay(ctx context.Context) {
 	}
 	n.client = r.store.Client(n.name, sender)
 	n.options.Lease = r.w.durations[0]
+	n.spools = failSpools(&n.options)
 	n.do(ctx, "replay", func(ctx context.Context) {
 		d, err := r.open(ctx, n)
 		if err != nil {

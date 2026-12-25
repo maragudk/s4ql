@@ -135,9 +135,27 @@ func (k *choices) extremeRefusals(e stmt.Expression) []string {
 	return nil
 }
 
-// functionQuirk of the call n, with the arguments args: a condition in SQL that is true where s4ql gives an
-// error and SQLite a value, the arguments of its parameters, and the kind of the error; or a nil kind for a
+// quirk of a call: a condition in SQL that is true where s4ql gives an error of the kind and SQLite a value,
+// and the arguments of its parameters.
+type quirk struct {
+	condition string
+	bound     []any
+	kind      error
+}
+
+// functionQuirks of the call n, with the arguments args, in the order in which they are found, or none for a
 // function that has none.
+func functionQuirks(n stmt.Expression, args []any) []quirk {
+	if readsJSON(n) {
+		return jsonQuirks(n, args)
+	}
+	if condition, bound, kind := functionQuirk(n, args); kind != nil {
+		return []quirk{{condition, bound, kind}}
+	}
+	return nil
+}
+
+// functionQuirk is [functionQuirks] of a function that does not read JSON, or a nil kind.
 func functionQuirk(n stmt.Expression, args []any) (string, []any, error) {
 	switch n.Function {
 	case stmt.FuncCastReal:
@@ -204,7 +222,7 @@ func functionTooLong(n stmt.Expression, limit string, args []any) (string, []any
 // long, and abs of the smallest integer, fail in SQLite too.
 func cannotFail(f stmt.Function) bool {
 	switch f {
-	case stmt.FuncChar, stmt.FuncCastReal, stmt.FuncCastBlob, stmt.FuncCastText, stmt.FuncRound:
+	case stmt.FuncChar, stmt.FuncCastReal, stmt.FuncCastBlob, stmt.FuncCastText, stmt.FuncRound, stmt.FuncJSON, stmt.FuncJSONValue:
 		return false
 	}
 	return f.Computes()
