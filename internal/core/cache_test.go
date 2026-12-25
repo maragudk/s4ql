@@ -913,7 +913,11 @@ drop table saved`, why: `its table "s4ql_cache" is not declared as s4ql declares
 				}
 				is.Error(t, core.ErrCacheVersion, err, test.statement)
 				is.Error(t, core.ErrLocal, err, test.statement)
-				is.True(t, strings.Contains(err.Error(), `its table "t9" is not declared as s4ql declares a table of its columns`), err.Error())
+				why := `its table "t9" is not declared as s4ql declares a table of its columns`
+				if strings.Contains(test.statement, `references "t1" ("k")`) {
+					why = `it records 0 of the 1 foreign keys of its table "t9"`
+				}
+				is.True(t, strings.Contains(err.Error(), why), err.Error())
 				is.True(t, strings.Contains(err.Error(), advice), err.Error())
 				is.True(t, isDone(d), test.statement)
 				_ = d.Close(t.Context())

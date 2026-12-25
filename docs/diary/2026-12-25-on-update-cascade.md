@@ -183,3 +183,47 @@ The symptoms `leftBehind` of the planted bugs, which are wide, since a child lef
 ### Future work
 
 None from this step.
+
+## Step 4: The first review, and SQLite's order of the keys
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the same as for step 1.
+**Interpretation:** Run the panel of two reviewers on the finished branch, fix what is right with a test that fails first, and run the panel again on engine code that changed.
+**Inferred intent:** Trust in the answers, from readers and tools that do not share my view of the change.
+
+### What I did
+
+A reviewer on Opus and one of codex read the commit `c86819d5`. Both found the same serious fault: s4ql took the keys to a table in the order of the names of the children, and SQLite takes the table that was created last first. I had recorded that as a difference in which error comes first. With the keys `(a, b)` and `(a)` on one table, or with a `null` in a key of two columns further down, it leaves other rows.
+
+I gave `core.Tx.References` SQLite's order. A replay must make the same order in an empty cache, so a commit object now lists its created tables by their creation, and the cache declares a key of one column where it was written. `TestEngine_foreignKeyOrder` holds ten schemas, live and after a replay. The advice of `FOREIGN KEY constraint failed` no longer names a key whose columns the update does not set, and no longer misses the tables behind a cascading key that has a second key beside it with the same columns.
+
+### Why
+
+Another answer than SQLite's is never allowed, and an order is part of the answer once rows depend on it.
+
+### What worked
+
+Two reviewers of two families found the fault independently, each with a statement that I could run. The generator got simpler: it had arranged the names and keys so that the two orders were one, and that is gone.
+
+### What didn't work
+
+My two searches had hidden the fault. The one of 30,000 schemas looked at pairs of keys on one level only, and the later ones, like the profile `fkupdate`, created the tables in the order in which the two orders agree. The new order broke `TestTx_Savepoint_random` in `/internal/core`, whose model listed a table at its first change, and `TestOpen_cache_foreign`, for a table with a foreign key that s4ql did not make: it now says `it records 0 of the 1 foreign keys of its table "t9"`. CI failed in `TestEquivalent` of `/internal/sql/mutation` with `no such mutant: internal/core/cache.go cacheVersion constant: 7 => 8`, since the layout has a new version.
+
+### What I learned
+
+A generator that is arranged so that a known difference cannot show also hides what else the difference does. The difference should have been left to show, with an excuse as narrow as the claim.
+
+### What was tricky
+
+SQLite's order comes from the rowids of `sqlite_schema`, which survive an `alter table ... add column` and a new open. A table that is dropped and created again in one transaction is the newest, but its drop has to stay where it was in the commit object, since another table can have been given a unique name in between.
+
+### What warrants review
+
+`Tx.creating` in `/internal/core/tx.go` and the query of `conn.references` in `/internal/core/foreignkey.go`.
+
+### Future work
+
+None beyond what `/docs/todo/schema.md` names.

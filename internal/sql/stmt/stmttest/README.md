@@ -768,8 +768,8 @@ A sequence of `foreignkeys` does not go through the `Generator` either. `foreign
 
 A sequence of `fkupdate` comes from `foreignSequence` too, with `updates` set.
 
-- **The order of the keys is one in s4ql and SQLite.** SQLite takes the newest table first, and s4ql the first by name. So the tables are created in the order `units`, `staff`, `firms`, and `settle` writes the keys of a table in the order in which s4ql takes them. Where the two orders differ, `TestEngine_foreignKeyCascadeOrder` holds the answer of each.
-- **`crossesOther` leaves out a key with which another would give a column the values of two columns,** which s4ql refuses. `foreignDraw.schema` declares such a pair on purpose, and `KeyRefusal` judges it.
+- **The keys come in any order, as those of `foreignkeys` do,** with their column or after the columns, and the first table gets one by ALTER TABLE now and then. The rows that a cascade leaves can depend on SQLite's order of the keys, which s4ql follows.
+- **`uncross` leaves ON UPDATE CASCADE out of a key with which another would give a column the values of two columns,** which s4ql refuses. `foreignDraw.schema` declares such a pair on purpose, and `KeyRefusal` judges it.
 - **`foreignDraw.change` updates a column that a key with ON UPDATE CASCADE references,** in one row, in some, or in all, mostly by a number, so that the new value of one row is often the old value of the next.
 - **`CascadeKinds` names what the cascades of an update can do,** from the keys of the tables. The checks count them only for an update that cascaded.
 

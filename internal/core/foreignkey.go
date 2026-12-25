@@ -65,7 +65,8 @@ var updateActions = map[s4qlpb.UpdateAction]string{
 }
 
 // newForeignKeys from the data of the keys of a create table, in the order in which the cache declares
-// them: those of one column, in the order of their columns, and then the others.
+// them: those that were written with a column, in the order of the columns, and then the others in the order
+// given.
 func newForeignKeys(keys []*s4qlpb.ForeignKey) []foreignKey {
 	var made []foreignKey
 	for _, k := range keys {
@@ -76,15 +77,16 @@ func newForeignKeys(keys []*s4qlpb.ForeignKey) []foreignKey {
 		made = append(made, foreignKey{columns: columns, parent: k.GetParent(), parentColumns: slices.Clone(k.GetParentColumns()), onDelete: k.GetOnDelete(), onUpdate: k.GetOnUpdate(), tableConstraint: k.GetTableConstraint()})
 	}
 	slices.SortStableFunc(made, func(a, b foreignKey) int {
-		switch single := len(a.columns) == 1; {
-		case single && len(b.columns) == 1:
-			return a.columns[0] - b.columns[0]
-		case single:
-			return -1
-		case len(b.columns) == 1:
+		switch {
+		case a.tableConstraint && b.tableConstraint:
+			return 0
+		case a.tableConstraint:
 			return 1
+		case b.tableConstraint:
+			return -1
 		}
-		return 0
+		// A key of an added column has no columns yet.
+		return slices.Compare(a.columns, b.columns)
 	})
 	return made
 }
@@ -121,12 +123,12 @@ func (k foreignKey) referencesSQL(acts bool) string {
 	return fmt.Sprint(" references ", quote(k.parent), " (", strings.Join(names, ", "), ")", action, " deferrable initially deferred")
 }
 
-// keysOf the column at position: the foreign keys of that column alone, in their order, which the cache
-// declares with the column.
+// keysOf the column at position: the foreign keys that were written with it, in their order, which the cache
+// declares with it too.
 func (t *table) keysOf(position int) []foreignKey {
 	var keys []foreignKey
 	for _, k := range t.foreignKeys {
-		if len(k.columns) == 1 && k.columns[0] == position {
+		if !k.tableConstraint && k.columns[0] == position {
 			keys = append(keys, k)
 		}
 	}
@@ -221,8 +223,10 @@ type reference struct {
 	columns []int
 }
 
-// references to the table t, in the order of the folded names of their children, as bytes, and then in the
-// reverse of [table.foreignKeys]. It reads them once for t, which the connection forgets when the schema changes.
+// references to the table t, from the child that was created last to the first, and for one child in the reverse
+// of [table.foreignKeys]. SQLite gives a new row of sqlite_schema the rowid after the largest one, so a table
+// that is created later than another that still exists has the larger rowid. It reads them once for t, which the
+// connection forgets when the schema changes.
 func (c *conn) references(t *table) ([]reference, error) {
 	if t.referenced {
 		return t.references, nil
@@ -232,13 +236,12 @@ func (c *conn) references(t *table) ([]reference, error) {
 		id    int64
 	}
 	var all []found
-	if err := c.query("select child, id from main.s4ql_foreign_keys where parent = ? collate nocase order by id desc", func(s *sqlite.Stmt) error {
+	if err := c.query("select k.child, k.id from main.s4ql_foreign_keys as k left join main.sqlite_schema as s on s.type = 'table' and s.name = k.child collate nocase where k.parent = ? collate nocase order by s.rowid desc, k.id desc", func(s *sqlite.Stmt) error {
 		all = append(all, found{child: s.ColumnText(0), id: s.ColumnInt64(1)})
 		return nil
 	}, t.name); err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(all, func(a, b found) int { return strings.Compare(fold(a.child), fold(b.child)) })
 	var references []reference
 	for _, f := range all {
 		child, err := c.lookUpWithoutIndexes(f.child)
@@ -376,11 +379,10 @@ type Reference struct {
 	OnUpdate s4qlpb.UpdateAction
 }
 
-// References to the table with the given name, in an order that is the same on every instance: that of the
-// names of the children, as bytes, without regard to the case of their ASCII letters, and for one child
-// first the keys of several columns, the last declared first, and then those of one column, from its last
-// column to its first, wherever they are declared. It fails with an error that wraps [ErrNoTable] if
-// there is no such table.
+// References to the table with the given name, in SQLite's order, which is the same on every instance: from the
+// child that was created last to the first, and for one child first the keys that were written after its columns,
+// the last declared first, and then those that were written with a column, from its last column to its first. It
+// fails with an error that wraps [ErrNoTable] if there is no such table.
 func (tx *Tx) References(ctx context.Context, name string) ([]Reference, error) {
 	const operation = "references"
 	if err := tx.check(ctx, operation); err != nil {
@@ -466,7 +468,7 @@ func (tx *Tx) Children(ctx context.Context, r Reference, of []*s4qlpb.Value) ite
 
 // ChildKeys runs f, as [Tx.Keys] does, with the set of the primary keys of the children of the reference r that
 // have the given values in the child columns. It does not run f if there is none. The values are as for
-// [Tx.Children], but the caller reads the rows, and the set stays as it was made, also where a row gets the
+// [Tx.Children], but f gets no rows, and the set stays as it was made, also where a row gets the
 // values or another key, or goes, while f runs. The set costs a temporary table, so [Tx.Children] is for rows
 // that each change ends as children.
 func (tx *Tx) ChildKeys(ctx context.Context, r Reference, of []*s4qlpb.Value, f func(*KeySet) error) error {

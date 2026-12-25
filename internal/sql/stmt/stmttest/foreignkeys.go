@@ -15,10 +15,7 @@ import (
 // then, since a transaction can roll back any part of it, and a table can be dropped.
 //
 // It also draws those of [Profile.KeyUpdates], where most keys say ON UPDATE CASCADE and many statements change
-// a value that a key references. SQLite then runs the cascades of the newest table first, and of one table those
-// of the key declared last first, and s4ql in the order of the names of the tables, and of one table first the
-// keys of several columns, the last declared first, and then those of one column, from its last column to its
-// first. The tables are named and their keys written so that the two orders are one.
+// a value that a key references.
 type foreignSequence struct {
 	tables [3]*foreignTable
 	// updates is set for the calls of [Profile.KeyUpdates].
@@ -91,11 +88,7 @@ const foreignRows = 6
 // newForeignSequence draws the tables, their keys, and their rows.
 func newForeignSequence(r Rand, updates bool) *foreignSequence {
 	s := &foreignSequence{updates: updates}
-	names := []string{"firms", "units", "staff"}
-	if updates {
-		names = []string{"units", "staff", "firms"}
-	}
-	for i, name := range names {
+	for i, name := range []string{"firms", "units", "staff"} {
 		t := &foreignTable{name: name, key: []string{"k"}, columns: []string{"k", "a", "b", "c", "d", "n"}, indexed: map[string][]string{}}
 		if r.IntN(3) == 0 {
 			t.key, t.columns = []string{"k", "l"}, append(t.columns, "l")
@@ -124,7 +117,7 @@ func newForeignSequence(r Rand, updates bool) *foreignSequence {
 		}
 	}
 	if updates {
-		s.settle(r)
+		s.uncross()
 	}
 	for _, t := range s.tables {
 		for _, name := range []string{"a", "b", "d"} {
@@ -168,21 +161,9 @@ func (s *foreignSequence) update(r Rand) stmt.UpdateAction {
 	return stmt.UpdateNoAction
 }
 
-// settle the keys of [Profile.KeyUpdates]: those of a table in the order that the comment of [foreignSequence]
-// says, without two that would give a column the values of two columns of a table, which s4ql refuses.
-func (s *foreignSequence) settle(r Rand) {
-	for _, t := range s.tables {
-		slices.SortStableFunc(t.keys, func(a, b foreignKey) int {
-			place := func(k foreignKey) int {
-				if len(k.columns) > 1 {
-					return len(t.columns)
-				}
-				// An added column, which is not among the columns yet, is the last of them.
-				return (slices.Index(t.columns, k.columns[0]) + len(t.columns) + 1) % (len(t.columns) + 1)
-			}
-			return place(a) - place(b)
-		})
-	}
+// uncross the keys of [Profile.KeyUpdates]: take ON UPDATE CASCADE from those that with another would give a column
+// the values of two columns of a table, which [KeyRefusal] says is refused.
+func (s *foreignSequence) uncross() {
 	for {
 		var all []updatedKey
 		var of []*foreignKey
@@ -335,15 +316,10 @@ func (s *foreignSequence) create(r Rand, t *foreignTable) {
 			after = append(after, "unique ("+columns+")")
 		}
 	}
-	// keys are those that stand after the columns, in their order. An added key would stand before them.
-	var keys []string
-	constraints := s.updates && !slices.ContainsFunc(t.keys, func(k foreignKey) bool { return k.added }) && r.IntN(2) == 0
 	for _, k := range t.keys {
 		switch {
 		case k.added:
-		case s.updates && (len(k.columns) > 1 || constraints):
-			keys = append(keys, "foreign key ("+strings.Join(k.columns, ", ")+")"+k.reference())
-		case len(k.columns) == 1 && (s.updates || r.IntN(2) == 0):
+		case len(k.columns) == 1 && r.IntN(2) == 0:
 			own[k.columns[0]] += k.reference()
 		default:
 			after = append(after, "foreign key ("+strings.Join(k.columns, ", ")+")"+k.reference())
@@ -354,7 +330,6 @@ func (s *foreignSequence) create(r Rand, t *foreignTable) {
 		}
 	}
 	shuffle(r, after)
-	after = append(after, keys...)
 	var texts []string
 	for _, name := range t.columns {
 		text := name + map[bool]string{true: " text", false: " int"}[t.isText(name)]

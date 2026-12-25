@@ -98,7 +98,8 @@ type leaseEnd struct {
 // savepoint is what [Tx.RollbackTo] restores of a transaction, beside the cache, which SQLite's
 // savepoint restores: what it had done to each table, and the number of its annotations.
 type savepoint struct {
-	// tables are copies of the entries of [Tx.order], in their order.
+	// tables are copies of the entries of [Tx.order], in their order. Of two of one name, the later is that of
+	// [Tx.tables].
 	tables      []txTable
 	annotations int
 	// droppedIndexes and createdIndexes are copies of those of the transaction.
@@ -515,6 +516,19 @@ func (tx *Tx) changed(name string) *txTable {
 	return e
 }
 
+// creating gives a new entry for the table with the name, the last of the transaction, so that the commit object
+// creates the tables in the order in which the cache did. An older entry of the name stays where it is only for
+// the drop that it holds, since another table or index can have taken the name since.
+func (tx *Tx) creating(name string) *txTable {
+	if old, ok := tx.tables[fold(name)]; ok {
+		delete(tx.tables, old.folded)
+		if old.dropped == "" {
+			tx.order = slices.DeleteFunc(tx.order, func(e *txTable) bool { return e == old })
+		}
+	}
+	return tx.changed(name)
+}
+
 // maxKeyColumns is the largest number of columns of a primary key, and of a constraint of uniqueness: see
 // [checkCreateTable].
 const maxKeyColumns = 250
@@ -587,7 +601,7 @@ func (tx *Tx) CreateTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 	}
 	// The commit object holds the table as the cache gives it back, without a field that is set to
 	// its zero value, such as a nullable of false, and with copies of the defaults.
-	tx.changed(ct.GetTable()).created = t.createTable()
+	tx.creating(t.name).created = t.createTable()
 	return nil
 }
 
@@ -1415,14 +1429,16 @@ type spooled struct {
 // and that it dropped, in the order in which it dropped them. An index that went with its table,
 // which the transaction dropped, is not among them: the drop of the table drops it.
 //
-// Then, for each table name that the transaction changed, in the order in which it first changed
-// them, the net effect is: the drop of the table that was there when the transaction began, if the
-// transaction dropped it; then the table that is there now and all its rows, if the transaction
+// Then, for each table that the transaction changed, in the order in which it first changed them, but
+// for a table that it created in the order in which it did, the net effect is: the drop of the table that was
+// there when the transaction began, if the transaction dropped it; then the table that is there now and all its rows, if the transaction
 // created it; and otherwise the columns that the transaction added to it, in the order in which it
 // added them, the keys of the rows that it changed, that were there when it began, and that are gone,
 // and then the rows that it changed and that are there now, with a value for every column. So a primary
 // key appears at most once for each table, a table that is created and dropped leaves nothing, and a
-// table that is dropped and created again is a drop, a create, and its rows.
+// table that is dropped and created again is a drop, a create, and its rows, where the changes of other tables
+// can stand between the drop and the create. The tables that it created stand in the order of their creation, so
+// that they have the same order on every instance.
 //
 // Last come the indexes that the transaction created and that are there now, in the order in which
 // it created them, which is the order that they have among the indexes of their table on every

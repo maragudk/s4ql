@@ -868,8 +868,8 @@ func typeOf(declared string) (s4qlpb.Type, bool) {
 // and checks a row against the last made first, so the cache gives the error of the constraint
 // that a table with them in that order gives.
 //
-// A foreign key of one column is declared with its column, last, so that a column that is added with its
-// keys has the same text, and every other one after the constraints, as
+// A foreign key that was written with a column is declared with it, last, so that a column that is added with
+// its keys has the same text, and every other one after the constraints, as
 // [foreignKey.referencesSQL] says, which gets acts.
 func (t *table) createSQL(acts bool) (string, error) {
 	var b strings.Builder
@@ -897,7 +897,7 @@ func (t *table) createSQL(acts bool) (string, error) {
 		}
 	}
 	for _, k := range t.foreignKeys {
-		if len(k.columns) > 1 {
+		if k.tableConstraint {
 			b.WriteString(", foreign key (")
 			b.WriteString(t.columnList(k.columns))
 			b.WriteString(")")
@@ -1227,6 +1227,12 @@ func (c *conn) load(name string) (*table, error) {
 		if err := c.loadForeignKeys(t); err != nil {
 			return nil, err
 		}
+		if len(t.foreignKeys) > 0 {
+			// The statement depends on where a key was written, which is with its actions.
+			if err := c.loadActions(t); err != nil {
+				return nil, err
+			}
+		}
 		if want, err = t.createSQL(c.bugs.cacheActs); err != nil {
 			return nil, err
 		}
@@ -1234,11 +1240,6 @@ func (c *conn) load(name string) (*table, error) {
 	// Under the planted bug cacheActs, a table with foreign keys is declared with their actions.
 	if sql != kept(want) && (!c.bugs.cacheActs || len(t.foreignKeys) == 0) {
 		return nil, foreign("its table %q is not declared as s4ql declares a table of its columns", t.name)
-	}
-	if len(t.foreignKeys) > 0 {
-		if err := c.loadActions(t); err != nil {
-			return nil, err
-		}
 	}
 	return t, nil
 }

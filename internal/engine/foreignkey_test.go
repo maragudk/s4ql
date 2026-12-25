@@ -230,7 +230,7 @@ func TestEngine_foreignKeyWrites(t *testing.T) {
 			{"delete from p", "before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: n (a) REFERENCES p (id)"},
 			{"update p set id = 9 where id = 1", "before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: c (a) REFERENCES p (id), n (a) REFERENCES p (id)"},
 			{"update g set k = 9 where v = 1", "a row with the values must be in the table that is referenced when the statement ends: g (k) REFERENCES c (k)"},
-			{"update t set k = 10 where k = 6", "a row with the values must be in the table that is referenced when the statement ends: t (up) REFERENCES t (k), t (next) REFERENCES t (k); and before the values of a row go, " +
+			{"update t set k = 10 where k = 6", "before the values of a row go, " +
 				"delete the rows that reference them, or set their columns to NULL or to those of another row: t (next) REFERENCES t (k), t (up) REFERENCES t (k)"},
 		} {
 			i := newInstance(t, engine.Options{})
@@ -348,15 +348,25 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 			src   string
 			want  string
 		}{
-			{"the children of one key", []string{
+			{"a parent whose new key another has", []string{
 				"create table c (k int primary key, a int references p (id) on update cascade, u int, unique (a, u)" + tail,
 				"insert into p values (1, 1), (9, 9)", "insert into c values (1, 1, 1), (2, 1, 2), (7, 9, 2)"},
 				"update p set id = 9 where id = 1", "19/1555: UNIQUE constraint failed: p.id"},
+			{"a child that gets the unique value of another", []string{
+				"create unique index pi on p (id, u)",
+				"create table c (k int primary key, a int, b int, unique (a), foreign key (a, b) references p (id, u) on update cascade" + tail,
+				"insert into p values (1, 1)", "insert into c values (1, 1, 1), (2, 7, null)"},
+				"update p set id = 7 where id = 1", "19/2067: UNIQUE constraint failed: c.a"},
+			{"a child whose new primary key another child has", []string{
+				"create unique index pi on p (id, u)",
+				"create table c (a int primary key, b int, foreign key (a, b) references p (id, u) on update cascade" + tail,
+				"insert into p values (1, 1)", "insert into c values (1, 1), (7, null)"},
+				"update p set id = 7 where id = 1", "19/1555: UNIQUE constraint failed: c.a"},
 			{"a unique value that a child before gives up", []string{
 				"create table c (k int primary key, a int references p (id) on update cascade, b int unique references p (u) on update cascade" + tail,
 				"insert into p values (1, 1), (2, 2)", "insert into c values (1, 1, 2), (2, 2, 1)"},
 				"update p set u = u - 1", ""},
-			{"a unique value that a child still has", []string{
+			{"a parent whose new unique value another has", []string{
 				"create table c (k int primary key, b int unique references p (u) on update cascade, d int unique references p (id) on update cascade" + tail,
 				"insert into p values (1, 1), (2, 2)", "insert into c values (1, 1, 2), (2, 2, 1)"},
 				"update p set u = 3 - u, id = id + 10 where id = 1", "19/2067: UNIQUE constraint failed: p.u"},
@@ -369,7 +379,7 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 				"create table c (k int primary key, a int not null, b int not null, foreign key (b, a) references p (id, u) on update cascade" + tail,
 				"insert into p values (1, 1)", "insert into c values (1, 1, 1)"},
 				"update p set u = null", "19/1299: NOT NULL constraint failed: c.a"},
-			{"a primary key of the child that another child has", []string{
+			{"a part of a primary key that does not take NULL", []string{
 				"create table c (a int, k int, foreign key (a) references p (u) on update cascade, primary key (k, a)" + tail,
 				"insert into p values (1, 1), (2, 2)", "insert into c values (1, 1), (2, 1)"},
 				"update p set u = case u when 1 then null else 1 end", "19/1299: NOT NULL constraint failed: c.a"},
@@ -440,7 +450,7 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 		is.Equal(t, "s4ql: not supported: UPDATE of several rows of the table m where ON UPDATE CASCADE from one of them changes the primary key of another before the UPDATE comes to it, which SQLite then leaves out without an error; "+
 			"in one transaction, UPDATE the rows one at a time, each by its primary key, which can have changed since the UPDATE before", err.Error())
 		is.Equal(t, before, d.i.state())
-		// SQLite tells of three rows, and leaves out two of the four that the WHERE finds.
+		// SQLite changes two of the four rows that the WHERE finds, and leaves out the others.
 		is.Equal(t, "", d.o.run(t, "savepoint s").err)
 		is.Equal(t, "", d.o.run(t, "update m set o = o + 7 where id < 3").err)
 		changes, _ := d.o.changes(t)
@@ -477,14 +487,17 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 
 	t.Run("should name the keys that an update can break through a cascade beside SQLite's message", func(t *testing.T) {
 		d := newDuo(t, 0, "create table p (id int primary key) strict, without rowid", "create table r (id int primary key) strict, without rowid",
-			"create table c (id int primary key references p (id) on update cascade references r (id), v int) strict, without rowid",
+			"create table c (id int primary key references p (id) on update cascade references r (id) references p (id), v int, w int references r (id)) strict, without rowid",
 			"create table e (id int primary key references c (id)) strict, without rowid",
-			"insert into p values (1), (2)", "insert into r values (1), (2), (3)", "insert into c values (1, 1), (2, 2)", "insert into e values (2)")
+			"insert into p values (1), (2)", "insert into r values (1), (2), (3)", "insert into c values (1, 1, null), (2, 2, null)", "insert into e values (2)")
 		for _, c := range []struct{ src, advice string }{
+			// The key of w is not among them, since the update does not set it.
+			{"update c set id = 1 + id where id = 2", "a row with the values must be in the table that is referenced when the statement ends: c (id) REFERENCES p (id), c (id) REFERENCES r (id); " +
+				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (id) REFERENCES c (id)"},
 			{"update p set id = 9 where id = 1", "a row with the values must be in the table that is referenced when the statement ends: c (id) REFERENCES r (id); " +
-				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (id) REFERENCES c (id)"},
+				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: c (id) REFERENCES p (id), e (id) REFERENCES c (id)"},
 			{"update p set id = 3 where id = 2", "a row with the values must be in the table that is referenced when the statement ends: c (id) REFERENCES r (id); " +
-				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (id) REFERENCES c (id)"},
+				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: c (id) REFERENCES p (id), e (id) REFERENCES c (id)"},
 		} {
 			d.run(c.src).is(keyFailed)
 			_, err := d.i.c.Exec(t.Context(), c.src)
@@ -896,7 +909,7 @@ func TestEngine_foreignKeyReplay(t *testing.T) {
 			}
 			return strings.Join(ks, ", ")
 		}
-		const want = "[0] false, [1] false, [2] true, [3] false, [1 2] true"
+		const want = "[0] false, [1] false, [3] false, [2] true, [1 2] true"
 		is.Equal(t, want, constraints(i.d))
 		i.restart(true, engine.Options{})
 		is.Equal(t, want, constraints(i.d))
@@ -996,14 +1009,80 @@ func TestEngine_foreignKeyCascadeEvent(t *testing.T) {
 	})
 }
 
-func TestEngine_foreignKeyCascadeOrder(t *testing.T) {
-	t.Run("should cascade to the table whose name comes first, where SQLite takes the newest", func(t *testing.T) {
-		const child = " (k int primary key, u int not null references p (u) on update cascade) strict, without rowid"
-		d := newDuo(t, 0, "create table p (id int primary key, u int unique) strict, without rowid", "create table a"+child, "create table b"+child,
-			"insert into p values (1, 1)", "insert into a values (1, 1)", "insert into b values (1, 1)")
-		is.Equal(t, "19/1299: NOT NULL constraint failed: a.u", d.i.exec("update p set u = null").err)
-		is.Equal(t, "19/1299: NOT NULL constraint failed: b.u", d.o.run(t, "update p set u = null").err)
-	})
+func TestEngine_foreignKeyOrder(t *testing.T) {
+	const strict = ") strict, without rowid"
+	const parent = "create table p (id int primary key, u int unique, unique (u, id)" + strict
+	const child = " (k int primary key, u int not null references p (u) on update cascade" + strict
+	tests := []struct {
+		name string
+		// setUp are statements that both run, of which each element is a transaction.
+		setUp []string
+		src   string
+		want  string
+	}{
+		{name: "should cascade first to the table that was created last", src: "update p set u = null", want: "19/1299: NOT NULL constraint failed: b.u",
+			setUp: []string{parent, "create table a" + child, "create table b" + child, "insert into p values (1, 1); insert into a values (1, 1); insert into b values (1, 1)"}},
+		{name: "should cascade first to the table that was created last, also where its name comes first", src: "update p set u = null", want: "19/1299: NOT NULL constraint failed: a.u",
+			setUp: []string{parent, "create table b" + child, "create table a" + child, "insert into p values (1, 1); insert into a values (1, 1); insert into b values (1, 1)"}},
+		{name: "should cascade first to a table that was dropped and created again in the transaction that created the other", src: "update p set u = null", want: "19/1299: NOT NULL constraint failed: a.u",
+			setUp: []string{parent, "create table a" + child, "drop table a; create table b" + child + "; create table a" + child, "insert into p values (1, 1); insert into a values (1, 1); insert into b values (1, 1)"}},
+		{name: "should cascade first to a table that was created twice in the transaction that created the other", src: "update p set u = null", want: "19/1299: NOT NULL constraint failed: a.u",
+			setUp: []string{parent, "create table a" + child + "; create table b" + child + "; drop table a; create table a" + child, "insert into p values (1, 1); insert into a values (1, 1); insert into b values (1, 1)"}},
+		{name: "should take the constraint of the table that is declared last first, one of one column", src: "update p set id = 2, u = null",
+			setUp: []string{parent, "create table c (k int primary key, a int, b int, foreign key (a, b) references p (u, id) on update cascade, foreign key (a) references p (u) on update cascade" + strict,
+				"insert into p values (1, 1); insert into c values (1, 1, 1)"}},
+		{name: "should take the constraint of the table that is declared last first, one of two columns", src: "update p set id = 2, u = null",
+			setUp: []string{parent, "create table c (k int primary key, a int, b int, foreign key (a) references p (u) on update cascade, foreign key (a, b) references p (u, id) on update cascade" + strict,
+				"insert into p values (1, 1); insert into c values (1, 1, 1)"}},
+		{name: "should take the key of a column after the constraints of the table", src: "update p set id = 2, u = null",
+			setUp: []string{parent, "create table c (k int primary key, a int references p (u) on update cascade, b int, foreign key (a, b) references p (u, id) on update cascade" + strict,
+				"insert into p values (1, 1); insert into c values (1, 1, 1)"}},
+		{name: "should take the key of an added column after the constraints of the table, and before those of the other columns", src: "update p set id = 2, u = null",
+			setUp: []string{parent, "create table c (k int primary key, a int references p (id) on update cascade, b int, unique (a, b), foreign key (b) references p (id) on update cascade" + strict,
+				"alter table c add column d int references p (u) on update cascade", "create unique index c_ad on c (a, d)", "create unique index c_bd on c (b, d)",
+				"create table l (k int primary key, x int, y int, foreign key (x, y) references c (a, d) on update cascade" + strict, "create table m (k int primary key, x int, y int, foreign key (x, y) references c (b, d) on update cascade" + strict,
+				"insert into p values (1, 1); insert into c values (1, 1, 1, 1); insert into l values (1, 1, 1); insert into m values (1, 1, 1)"}},
+		{name: "should not change a row again that lost its reference to a NULL, further down a chain", src: "update p set id = 2, u = null",
+			setUp: []string{parent, "create table middle (k int primary key, a int, b int, unique (a, b), foreign key (b) references p (id) on update cascade, foreign key (a) references p (u) on update cascade" + strict,
+				"create table leaf (k int primary key, x int, y int, foreign key (x, y) references middle (a, b) on update cascade" + strict, "insert into p values (1, 1); insert into middle values (1, 1, 1); insert into leaf values (1, 1, 1)"}},
+		{name: "should delete by the key that is declared last first, which cuts a chain that is too long", src: "delete from t where k = 1",
+			setUp: []string{"create table t (k int primary key, a int, b int, foreign key (a) references t (k) on delete cascade, foreign key (b) references t (k) on delete cascade" + strict, deepChain(1001)}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// The order is the same where the cache is made from the log.
+			for _, replayed := range []bool{false, true} {
+				d := newDuo(t, 0)
+				for _, texts := range test.setUp {
+					is.NotError(t, d.i.c.Begin(t.Context()))
+					is.Equal(t, "", d.o.run(t, "begin").err)
+					for _, src := range strings.Split(texts, "; ") {
+						d.run(src).ok()
+					}
+					is.NotError(t, d.i.c.Commit(t.Context()))
+					is.Equal(t, "", d.o.run(t, "commit").err)
+				}
+				if replayed {
+					d.i.close()
+					d.i.path = ""
+					d.i.open(false, engine.Options{})
+				}
+				d.run(test.src).is(test.want)
+				d.same()
+			}
+		})
+	}
+}
+
+// deepChain is an insert into the table t (k, a, b) of n rows, each of which references the one before by a, and
+// the last also the first by b.
+func deepChain(n int) string {
+	rows := make([]string, n)
+	for i := range rows {
+		rows[i] = fmt.Sprintf("(%d, %v, null)", i+1, map[bool]any{true: "null", false: i}[i == 0])
+	}
+	rows[n-1] = fmt.Sprintf("(%d, %d, 1)", n, n-1)
+	return "insert into t values " + strings.Join(rows, ", ")
 }
 
 // TestEngine_foreignKeyRewrites follows what the refusal of each other form says to write, and compares the
@@ -1531,12 +1610,12 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		if c.Follows != "" && got.err == "" {
 			count("advice followed: " + c.Follows)
 		}
-		if event != nil && got.err == "" {
+		if i.events != nil && got.err == "" {
+			if event == nil {
+				return fail("the engine gives no event")
+			}
 			deleted, acts := event["statement.delete.cascaded"]
-			nulled, _ := strconv.ParseInt(event["statement.delete.nulled"], 10, 64)
-			// A row that one action deletes and another sets to NULL is set to NULL only if that action comes first,
-			// in the order of the actions, which SQLite does not promise.
-			if off := nulled - k.nulled; acts != k.acts || acts && (deleted != fmt.Sprint(k.cascaded) || max(off, -off) > k.cascaded) {
+			if acts != k.acts || acts && (deleted != fmt.Sprint(k.cascaded) || event["statement.delete.nulled"] != fmt.Sprint(k.nulled)) {
 				return fail("the event says that the actions deleted %q rows and set %q to NULL, and SQLite %v and %v", deleted, event["statement.delete.nulled"], k.cascaded, k.nulled)
 			}
 			if updated, updates := event["statement.update.cascaded"]; updates != k.updates || updates && updated != fmt.Sprint(k.updated) {

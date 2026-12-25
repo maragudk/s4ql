@@ -104,7 +104,7 @@ func (p *pair) keyRefused(src string, c call, s stmt.Statement, runs [][]any, go
 
 // moveRefused checks the outcome got of s where s4ql refuses it since a cascade of an update gives another
 // primary key to a row that the update has yet to change, which only an update whose cascades reach the key of
-// its own table can do. The checks of the engine hold the rows of the moment against that. SQLite runs the
+// its own table can do. It does not look at the rows of the moment. SQLite runs the
 // runs that s4ql did not refuse. It gives what is wrong, and whether it decided.
 func (p *pair) moveRefused(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) (failure string, decided bool) {
 	p.tb.Helper()
@@ -139,12 +139,9 @@ func (p *pair) moveRefused(src string, c call, s stmt.Statement, runs [][]any, g
 			return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, with, ran[0].full(), want.full()), true
 		}
 	}
-	p.y.excused(movedKey)
+	p.y.excused("an update whose cascade changes the primary key of a row that it has yet to change")
 	return "", true
 }
-
-// movedKey is an update that s4ql refuses as [pair.moveRefused] says.
-const movedKey = "an update whose cascade changes the primary key of a row that it has yet to change"
 
 // reachForeign counts what the write s, whose outcome is got, does with the foreign keys on o, as
 // [stmttest.ForeignKeyWrite] names it.

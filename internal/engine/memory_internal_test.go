@@ -35,6 +35,8 @@ type memTable struct {
 	// indexes of the table, in the order in which they were created. A memory holds the definition
 	// of an index and nothing else: a scan by one sorts the rows of the table.
 	indexes []*s4qlpb.CreateIndex
+	// made numbers the tables of the memory in the order in which they were created.
+	made int
 }
 
 // memKeyOf the values of a primary key: each value has its length before it, so that no two keys have one text.
@@ -124,7 +126,7 @@ func (t *memTable) sorted() [][]*s4qlpb.Value {
 func (m *memory) clone() map[string]*memTable {
 	tables := make(map[string]*memTable, len(m.tables))
 	for k, t := range m.tables {
-		tables[k] = &memTable{ct: t.ct, rows: maps.Clone(t.rows), indexes: slices.Clone(t.indexes)}
+		tables[k] = &memTable{ct: t.ct, rows: maps.Clone(t.rows), indexes: slices.Clone(t.indexes), made: t.made}
 	}
 	return tables
 }
@@ -369,7 +371,7 @@ func (x *memTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, keys
 		}
 		rows[k] = append(slices.Clone(row), v)
 	}
-	x.tables[fold(name)] = &memTable{ct: ct, rows: rows, indexes: t.indexes}
+	x.tables[fold(name)] = &memTable{ct: ct, rows: rows, indexes: t.indexes, made: t.made}
 	return nil
 }
 
@@ -381,7 +383,10 @@ func (x *memTx) createTable(_ context.Context, ct *s4qlpb.CreateTable) error {
 			c.SetDefault(s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Real: new(0.0)}.Build()}.Build())
 		}
 	}
-	t := &memTable{ct: ct, rows: map[string][]*s4qlpb.Value{}}
+	t := &memTable{ct: ct, rows: map[string][]*s4qlpb.Value{}, made: 1}
+	for _, other := range x.tables {
+		t.made = max(t.made, other.made+1)
+	}
 	for i, u := range ct.GetUnique() {
 		n := i + 1
 		if i >= int(ct.GetUniqueBeforePrimaryKey()) {
@@ -667,13 +672,24 @@ func ForeignKeysText(ct *s4qlpb.CreateTable) string {
 	return strings.Join(lines, "")
 }
 
-// references to the table, in the order of the core.
+// references to the table, in the order of the core: those of the table that was created last first, and of
+// one table first the keys that were written after the columns, the last first.
 func (x *memTx) references(_ context.Context, name string) ([]core.Reference, error) {
 	var references []core.Reference
 	parent := x.tables[fold(name)].ct
-	for _, child := range slices.Sorted(maps.Keys(x.tables)) {
-		ct := x.tables[child].ct
-		for _, k := range slices.Backward(ct.GetForeignKeys()) {
+	for _, t := range slices.SortedFunc(maps.Values(x.tables), func(a, b *memTable) int { return b.made - a.made }) {
+		ct := t.ct
+		keys := slices.Clone(ct.GetForeignKeys())
+		slices.SortStableFunc(keys, func(a, b *s4qlpb.ForeignKey) int {
+			place := func(k *s4qlpb.ForeignKey) int {
+				if k.GetTableConstraint() {
+					return len(ct.GetColumns())
+				}
+				return int(k.GetColumns()[0])
+			}
+			return place(a) - place(b)
+		})
+		for _, k := range slices.Backward(keys) {
 			if fold(k.GetParent()) != fold(name) {
 				continue
 			}

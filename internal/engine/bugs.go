@@ -764,8 +764,8 @@ type foreignKeyBugs struct {
 	updateOneLevel bool
 	// updateFirstChild cascades to the first child of a row alone.
 	updateFirstChild bool
-	// updateLost leaves every cascade to the cache, which with the planted bug cacheActs of the core runs them, so
-	// that no commit object has them.
+	// updateLost runs no ON UPDATE CASCADE, for a storage with a planted bug that runs them itself, so that no commit
+	// object has them.
 	updateLost bool
 	// updateTwice cascades again from every row that the statement changed, once it has changed all.
 	updateTwice bool

@@ -606,7 +606,8 @@ func columnPositions(n int) []uint32 {
 type mtx struct {
 	// before is the state when the transaction began, and now the state as it sees it.
 	before, now *mstate
-	// order of the folded names of the tables that the transaction changed, by first change.
+	// order of the folded names of the tables that the transaction changed, by first change, and with a + before
+	// them of those that it created and that are there, by their creation.
 	order   []string
 	changed map[string]*mchanged
 	// droppedIndexes are the names of the indexes that were there when the transaction began and
@@ -706,6 +707,7 @@ func (m *mtx) create(ct *s4qlpb.CreateTable) bool {
 	}
 	m.now.tables[foldName(ct.GetTable())] = &mtable{create: ct, rows: map[string][]*s4qlpb.Value{}}
 	m.change(ct.GetTable()).created = true
+	m.order = append(m.order, "+"+foldName(ct.GetTable()))
 	return true
 }
 
@@ -718,6 +720,7 @@ func (m *mtx) drop(name string) bool {
 	c := m.change(name)
 	if c.created {
 		c.created = false
+		m.order = slices.DeleteFunc(m.order, func(name string) bool { return name == "+"+foldName(t.create.GetTable()) })
 	} else {
 		c.dropped = t.create.GetTable()
 	}
@@ -796,13 +799,14 @@ func (m *mtx) effect() []string {
 	for _, name := range m.droppedIndexes {
 		lines = append(lines, "drop index "+name)
 	}
-	for _, folded := range m.order {
+	for _, changed := range m.order {
+		folded, creates := strings.CutPrefix(changed, "+")
 		c := m.changed[folded]
-		if c.dropped != "" {
+		if c.dropped != "" && !creates {
 			lines = append(lines, "drop "+c.dropped)
 		}
 		t := m.now.tables[folded]
-		if t == nil {
+		if t == nil || c.created != creates {
 			continue
 		}
 		columns := columnPositions(len(t.create.GetColumns()))

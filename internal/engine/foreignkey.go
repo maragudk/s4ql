@@ -36,28 +36,38 @@ func checkForeignKeys(ctx context.Context, w writer, s sink, b foreignKeyBugs) e
 		return err
 	}
 	var t *s4qlpb.CreateTable
-	writes, deletes := false, false
-	var sets []int
+	deletes := false
+	// written are the columns that the rows of the statement get, and sets those of a row that is there.
+	var written, sets []int
 	switch s := s.(type) {
 	case *insert:
-		t, writes = s.table, true
+		t, written = s.table, allPositions(s.table)
 	case *upsert:
-		t, writes = s.table, true
+		t, written = s.table, allPositions(s.table)
 		if !s.nothing {
 			sets = s.set.positions
 		}
 	case *update:
-		t, writes, sets = s.table, true, s.positions
+		t, written, sets = s.table, s.positions, s.positions
 	case *remove:
 		t, deletes = s.table, true
 	default:
 		return internalError("a statement of type %T broke a foreign key", s)
 	}
-	advice, err := keyAdvice(ctx, w, t, writes, sets, deletes)
+	advice, err := keyAdvice(ctx, w, t, written, sets, deletes)
 	if err != nil {
 		return err
 	}
 	return foreignKeyFailed(advice)
+}
+
+// allPositions of the columns of the table t.
+func allPositions(t *s4qlpb.CreateTable) []int {
+	positions := make([]int, len(t.GetColumns()))
+	for i := range positions {
+		positions[i] = i
+	}
+	return positions
 }
 
 // foreignKeyFailed is SQLite's `FOREIGN KEY constraint failed`, with the advice.
@@ -66,13 +76,13 @@ func foreignKeyFailed(advice string) error {
 }
 
 // keyAdvice names the keys that a statement on the table t can break, which SQLite's message does not: those
-// of t for one that writes rows, and those that reference t for one that changes its columns sets or deletes
+// of t with one of the columns written, and those that reference t for one that changes its columns sets or deletes
 // rows, with those of the tables that the actions change.
-func keyAdvice(ctx context.Context, w writer, t *s4qlpb.CreateTable, writes bool, sets []int, deletes bool) (string, error) {
+func keyAdvice(ctx context.Context, w writer, t *s4qlpb.CreateTable, written, sets []int, deletes bool) (string, error) {
 	var parts, of, to []string
-	if writes {
-		for _, k := range t.GetForeignKeys() {
-			of = append(of, keyText(t, k))
+	for _, k := range t.GetForeignKeys() {
+		if text := keyText(t, k); !slices.Contains(of, text) && slices.ContainsFunc(k.GetColumns(), func(p uint32) bool { return slices.Contains(written, int(p)) }) {
+			of = append(of, text)
 		}
 	}
 	if sets != nil {
@@ -135,10 +145,11 @@ func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []i
 				return nil, nil, err
 			}
 			text := fmt.Sprintf("%v (%v) REFERENCES %v (%v)", r.Child, columnList(c, r.Columns), p.table.GetTable(), columnList(p.table, r.Parent))
-			if seen[text] {
+			of := fmt.Sprint(r.OnUpdate, text)
+			if seen[of] {
 				continue
 			}
-			seen[text] = true
+			seen[of] = true
 			if r.OnUpdate != s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE {
 				left = append(left, text)
 				continue
@@ -471,7 +482,7 @@ func (c *cascades) afterRow(ctx context.Context, old, row []*s4qlpb.Value) error
 	return c.after(ctx, c.table, c.sets, old, row, 0)
 }
 
-// counted is how many rows a statement that changed n rows, with the cascades c, tells its caller, which are n
+// counted is how many rows a statement that changed n rows, with the cascades c, counts, which are n
 // without a planted bug.
 func (c *cascades) counted(ctx context.Context, n int64) (int64, error) {
 	if c == nil {
@@ -716,14 +727,11 @@ func foreignKeys(ctx context.Context, w writer, t *s4qlpb.CreateTable, keys []st
 	return made, nil
 }
 
-// updateByHand says how to change a value that rows reference without ON UPDATE CASCADE.
-const updateByHand = "to change a value that rows reference, in one transaction read the keys of those rows, set their columns to NULL, UPDATE the value, and set the columns to the new one, where a row that references itself may have a new key by then, and if other rows reference those columns, do the same for them first; where they are NOT NULL and no row references another column of the row, insert a copy of the row with the new value, and with other values in any other unique column, set the columns to the new value, delete the old row, and give the new one its other unique values"
-
 // crossing says which two of the keys made of the table t, which is being made or gets a column with them, can
 // give one of its columns different values for one UPDATE, and the number n of the later of the two in made, or
 // gives "" if none can: where both cascade, and the column has its values from two columns of one table, over any
-// number of keys. The row would depend on the order of the keys, which SQLite does not promise. Two keys that
-// have a column from the same column of a table, such as that of a tenant, give it the same value.
+// number of keys. SQLite leaves the value of the one or the other, by the order of the keys. Two keys that have a
+// column from the same column of a table, such as that of a tenant, give it the same value.
 func crossing(ctx context.Context, w writer, t *s4qlpb.CreateTable, made []*s4qlpb.ForeignKey) (n int, what string, err error) {
 	cascades := func(k *s4qlpb.ForeignKey) bool { return k.GetOnUpdate() == s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE }
 	for n, last := range made {
@@ -747,8 +755,8 @@ func crossing(ctx context.Context, w writer, t *s4qlpb.CreateTable, made []*s4ql
 				for _, x := range a {
 					for _, y := range b {
 						if fold(x.table) == fold(y.table) && fold(x.column) != fold(y.column) {
-							return n, fmt.Sprintf("ON UPDATE CASCADE of two FOREIGN KEYs that give the column %v the values of %v and %v of the table %v, where an UPDATE of both would leave one or the other by the order of the keys; leave it out of both, and %v",
-								t.GetColumns()[column].GetName(), y.column, x.column, x.table, updateByHand), nil
+							return n, fmt.Sprintf("ON UPDATE CASCADE of two FOREIGN KEYs that give the column %v the values of %v and %v of the table %v, where an UPDATE of both would leave one or the other by the order of the keys; leave it out of both, and to change a value that rows reference, in one transaction read the keys of those rows, set their columns to NULL, UPDATE the value, and set the columns to the new one, where a row that references itself may have a new key by then, and if other rows reference those columns, do the same for them first; where they are NOT NULL and no row references another column of the row, insert a copy of the row with the new value, and with other values in any other unique column, set the columns to the new value, delete the old row, and give the new one its other unique values",
+								t.GetColumns()[column].GetName(), y.column, x.column, x.table), nil
 						}
 					}
 				}

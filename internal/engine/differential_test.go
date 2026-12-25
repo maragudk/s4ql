@@ -6271,7 +6271,6 @@ var fuzzSetUp = []string{
 	"create table fc (a int, b int, p int references fp (k) on delete cascade, q int references fp (u) on delete set null, c text, primary key (a, b)) strict, without rowid",
 	"insert into fp values (1, 10, null), (2, 20, 10), (3, 30, 30)",
 	"insert into fc values (1, 1, 1, 10, 'x'), (1, 2, 2, null, 'y'), (2, 1, null, 30, null)",
-	// The newest has the first name, so that SQLite and s4ql cascade to them in one order.
 	"create table mz (k int primary key, u int unique, up int references mz (u) on update cascade, c text not null default 'm') strict, without rowid",
 	"create table my (a int primary key references mz (k) on update cascade, q int not null references mz (u) on update cascade) strict, without rowid",
 	"create table mx (k int primary key, p int references my (a) on update cascade on delete set null, v int) strict, without rowid",
