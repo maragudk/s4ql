@@ -6445,6 +6445,73 @@ func TestCleanRuns_distinctFailures(t *testing.T) {
 	}
 }
 
+func TestNamesOther(t *testing.T) {
+	const (
+		limit  = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by "
+		window = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by "
+	)
+	const (
+		number = "the engine refuses the window function with "
+		rules  = `, and the rules with "row_number under an ORDER BY that can tie; " for the columns ["r.k" "p.k"]`
+	)
+	refused := func(engine string, at int, rules string, rulesAt int) string {
+		return fmt.Sprintf("the select over a body 1: the engine refuses the select with %q, and the rules with %q at offset %v", fmt.Sprintf("%v (at offset %v)", engine, at), rules, rulesAt)
+	}
+	for _, c := range []struct {
+		name, violation string
+		other           bool
+	}{
+		{"should take a refusal of a LIMIT that names fewer columns", refused(limit+"a too", 9, limit+"a, b too", 9), true},
+		{"should take a refusal of a window that names fewer columns", refused(window+"a too", 9, window+"a, b too", 9), true},
+		{"should take a refusal that names columns where the body hides the key", refused(limit+"a too", 9, strings.TrimSuffix(limit, "order by "), 9), true},
+		{"should take the refusal of a table where the body hides the key", refused("LIMIT under an ORDER BY that can tie; add k", 9, strings.TrimSuffix(limit, "order by "), 9), true},
+		{"should take a quoted name", refused(limit+"\"a b\" too", 9, limit+"\"a b\", b too", 9), true},
+		{"should not take a refusal with the same columns at another offset", refused(limit+"a too", 9, limit+"a too", 8), false},
+		{"should not take other columns at another offset", refused(limit+"a too", 9, limit+"a, b too", 8), false},
+		{"should not take a refusal for something else", refused("DISTINCT over a join", 9, limit+"a, b too", 9), false},
+		{"should not take the refusal of a window for that of a LIMIT", refused(window+"a too", 9, limit+"a, b too", 9), false},
+		{"should take the refusal of a window over a table for other columns", number + `"row_number under an ORDER BY that can tie; add r.k to the ORDER BY of its window (at offset 12)"` + rules, true},
+		{"should not take another refusal for that of a window over a table", number + `"DISTINCT over a join (at offset 12)"` + rules, false},
+		{"should take a violation of another kind as it is", `the engine refuses the select with "", and the rules with "LIMIT"`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			is.Equal(t, c.other, namesOther(c.violation))
+		})
+	}
+}
+
+// bodyRefusals are the two refusals in the violation of a statement over a body that the engine refuses with a
+// text and an offset, and the rules with others.
+var bodyRefusals = regexp.MustCompile(`the engine refuses the select with ("(?:[^"\\]|\\.)+"), and the rules with ("(?:[^"\\]|\\.)+") at offset (-?\d+)`)
+
+// windowRefusals are those of a window over a table or a join, where the rules name the columns apart from the text.
+var windowRefusals = regexp.MustCompile(`the engine refuses the window function with "((?:[^"\\]|\\.)+)", and the rules with "((?:[^"\\]|\\.)+)" for the columns `)
+
+// namesOther reports whether the two refusals in the violation v, if it has two, are of the same kind and at the
+// same offset, and name other columns to order by. Where a body hides the key, the rules name none, and the
+// engine can refuse the statement in another way. It is true of a violation without two of them.
+func namesOther(v string) bool {
+	if m := windowRefusals.FindStringSubmatch(v); m != nil {
+		// [stmttest.WindowModel] gives a violation only where the kind or the columns differ.
+		return strings.HasPrefix(m[1], m[2])
+	}
+	m := bodyRefusals.FindStringSubmatch(v)
+	if m == nil {
+		return true
+	}
+	engine, err := strconv.Unquote(m[1])
+	if err != nil {
+		return false
+	}
+	rules, err := strconv.Unquote(m[2])
+	if err != nil {
+		return false
+	}
+	kind, columns, _ := strings.Cut(rules, "; ")
+	engine, ok := strings.CutSuffix(engine, " (at offset "+m[3]+")")
+	return ok && engine != rules && (columns == "" || strings.HasPrefix(engine, kind+"; "))
+}
+
 // shiftOf names what is wrong with the time in the violation v of a run of [stmttest.Time] or of
 // [stmttest.ValuesExprs]: the kind of the statement that gave it, or "row" for a row of a commit, and
 // how the engine's values differ from those of SQLite, such as "update: a moment later". It reads each date, time, number, and hex of a
@@ -6641,11 +6708,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	}
 	// ties are the violations of a bug that takes an order for total that is not.
 	ties := []string{` with "", and the rules with "`, ` with "", and the rules with [`, ` with "", and the advice is "`, `has statement.order.unique "`,
-		// The refusal of an order that lacks more names a set that is none, or leaves out what the order lacks of one.
-		`, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by `,
+		// The refusal of an order that lacks more names a set that is none.
 		" do in place of ", " does in place of ", " not count, since NULL is allowed there (at offset ", " unique too, but several rows can have NULL there (at offset ",
 		// The write of a subquery of IN.
 		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie; `}
+	// tiesBySet are those of a bug that takes a set for unique that is not, which also leaves columns out of the
+	// refusal of an order that lacks more. [namesOther] says that the two refusals name other columns.
+	tiesBySet := slices.Concat(ties, []string{
+		`, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by `,
+		`, and the rules with "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by `,
+		`, and the rules with "row_number under an ORDER BY that can tie; " for the columns `,
+	})
 	// turned are the differences that a wrong direction of the inner table causes: the same rows in
 	// another order, and so other ones before an error, or another first error. Only the LIMIT of a join in
 	// delivered order gives other rows, since a sort reads every row first. joinOuterDirection changes no
@@ -7947,14 +8020,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			"select of one table in sorted order with its rows in another order", "select of one table in delivered order with its rows in another order"}, keyReads("with other rows", "without some rows", "with rows too many")...)},
 		// The bugs of the rule of total orders by a unique set in place of the key. The first run a statement whose rows can
 		// tie, or name its wrong set in the event.
-		{"orderNullable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, ties},
+		{"orderNullable", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
+		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
+		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
+		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
 		{"orderAnyTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderFirstTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderPartShown", defaultWorkload, "default", stmttest.UniqueOrder, slices.Concat([]string{`, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; " at offset `,
-			`, and the rules with "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; " at offset `}, ties)},
+			`, and the rules with "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; " at offset `}, tiesBySet)},
 		{"orderDistinctAny", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		// The next one refuses a window whose rows cannot tie, and the last one forgets an index in the event.
 		{"orderPartitionLeft", defaultWorkload, "default", stmttest.UniqueOrder, []string{"row_number under an ORDER BY that can tie; add ", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", `has statement.order.unique "`}},
@@ -8228,6 +8301,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					if strings.Contains(v, " with another error: ") && (only || one) {
 						return false
 					}
+				}
+				if b.profile == stmttest.UniqueOrder && !namesOther(v) {
+					return false
 				}
 				if strings.HasPrefix(bug, "like") && strings.Contains(v, otherRow) {
 					// The violation of a commit names no statement.

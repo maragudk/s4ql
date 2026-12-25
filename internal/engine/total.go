@@ -25,7 +25,8 @@ import (
 // statement is refused once a unique index that it needs is dropped.
 // A condition that pins the key to one row does not make an order total, and neither does LIMIT 0.
 // A term of an ORDER BY is a column or the alias of a result column: the alias of a plain column counts as
-// that column, and the alias of an expression counts as no column, so an expression never makes an order total.
+// that column, and the alias of an expression counts as no column, so an expression never makes an order total,
+// but for the number of a row_number over the rows of the statement; see [resultList.numbersRows].
 //
 // [build.keysOf] finds the keys, and [rowKeys.apart] is the rule, which every order that has to be total asks:
 // that of a LIMIT, of a select, a subquery, or a body, and that of the window of a row_number.

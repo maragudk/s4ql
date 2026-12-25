@@ -395,7 +395,9 @@ A nightly run on the branch found what 60 seeds of each bug had not.
 
 Three planted bugs of this branch failed at 1,000 seeds with `finds the bug by another violation`: `orderNullable`, `orderFirstColumn`, and `orderPartShown`. In each, a bug made the engine name fewer columns in a refusal over a body, such as `order by a too` for `order by a, b too`. The list of symptoms has that text now. These three have not run at 1,000 seeds since.
 
-Seven other bugs failed there: `groupRankTies`, `spoolFirstDirection`, `groupRankDraw`, `spoolFirstTerm`, `groupRankSecond`, `groupInputForward`, and `existsAlways`. Each seed gives a violation on 70ce72e9 too, so they are not of this branch. `aggSubqueryNullZero` (seed 13939) and `sumEmptyZero` (seed 19475) do on ee366010, the `main` with correlated subqueries, and not on 70ce72e9.
+Nine other bugs failed there. Seven of them: `groupRankTies`, `spoolFirstDirection`, `groupRankDraw`, `spoolFirstTerm`, `groupRankSecond`, `groupInputForward`, and `existsAlways`. Each seed gives a violation on 70ce72e9 too, so they are not of this branch. `aggSubqueryNullZero` (seed 13939) and `sumEmptyZero` (seed 19475) do on ee366010, the `main` with correlated subqueries, and not on 70ce72e9.
+
+The recount failed once: `no run reaches "uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY", which is required, three times: the runs reach it hammer 2, hammer/uniqueorder 2 times`. The schedule of the cold open had moved it from three to two, so the kind is left out with a note, and the second run (636 s) wrote the file. By script, no row of another profile moved against `main`, and each total of `default` and `hammer` is that of `main` plus the row of `uniqueorder`, but for 17 that differ by one or two, where `uniqueorder` reaches a kind fewer than three times and so has no row. JSON (#408) landed on `main` during the recount, and conflicts. So CI has not run on this commit.
 
 ### What I learned
 
@@ -413,4 +415,51 @@ The symptoms `ties` in `/internal/engine/simulation_test.go`, and the counts of 
 
 A nightly run of the three bugs, which the next one on `main` gives.
 
-The recount failed once: `no run reaches "uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY", which is required, three times: the runs reach it hammer 2, hammer/uniqueorder 2 times`. The schedule of the cold open had moved it from three to two, so the kind is left out with a note, and the second run (636 s) wrote the file. By script, no row of another profile moved against `main`, and each total of `default` and `hammer` is that of `main` plus the row of `uniqueorder`, but for 17 that differ by one or two, where `uniqueorder` reaches a kind fewer than three times and so has no row. JSON (#408) landed on `main` during the recount, and conflicts.
+## Step 8: The fifth review
+
+**Author:** unique-order builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Lead here. Yes, but not yet: schema-read (#413) is being merged with main now and lands next; merging twice would cost two recounts. Wait. I will tell you when #413 is on main; then merge origin/main once, recount once with nothing else running, push, and let CI run on the head. Meanwhile, without any heavy run: have Opus and codex (gpt-6.3-astra) read what no reviewer has read since 3ccdfda5, and write the proposed README sentence into your report only (the lead has the README updated)."
+
+**Interpretation:** Both reviewers read the resolutions of the three merges, by `git show --remerge-diff`, and the three commits beside them.
+
+**Inferred intent:** The merges were the part that nobody had read.
+
+### What I did
+
+Neither found a fault in the engine, nor anything that the merges lost or doubled. Fixed:
+
+- **The symptoms of the planted bugs missed a window** (both). The Claude reviewer found a seed that shows it, 4611686018427393739 with `orderPartShown`: `order its window by a too`, where the rules name `b, a, o`. `tiesBySet` has the texts of a window over a body and over a join too.
+- **The symptom of step 7 took any refusal** (both), also one at another offset. `namesOther` asks for the same kind and offset and other columns, and only the five bugs that take a set for unique have these texts.
+- **Counts in the engine's README** (both) left out the seeds and sequences of `uniqueorder`, two of them also those of `correlated`.
+- **Three passages of documents and a comment** said more than is true: `BodyModel` compares the kind alone where a body hides the key, and a `row_number()` is an expression that can make an order total.
+
+### Why
+
+A list that is too wide hides the next fault, and one that is too narrow fails a night.
+
+### What worked
+
+Giving the reviewers the resolutions alone, with the whole diff beside them.
+
+### What didn't work
+
+The first `namesOther` asked for the same kind always, and `orderPartShown` failed with `finds the bug by another violation`: where a body hides the key, the engine with the bug can refuse the merged body as a table.
+
+### What I learned
+
+The three bugs had to be thought through by the place where each is planted, not by the seeds that failed.
+
+### What was tricky
+
+Nothing else.
+
+### What warrants review
+
+`tiesBySet` and `namesOther` in `/internal/engine/simulation_test.go`.
+
+### Future work
+
+The five bugs of `tiesBySet` at 1,000 seeds, which have not run since the change.
