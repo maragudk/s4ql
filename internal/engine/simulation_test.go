@@ -6947,7 +6947,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const foundNone = " changes no row, is in no commit, and changes "
 	// droppedRead are the violations of a drop that left the rows or the columns of its table wrong: in the state
 	// of the log, in what a query reads or which column it finds first missing, and in the rows of a later commit.
-	droppedRead := []string{"the replay of the log holds", differs, "it upserts the row ", "broke a foreign key", childRefused, toldOther, ", and the rules, in their order, ", ", and in SQLite 1/1: no such column: "}
+	droppedRead := []string{"the replay of the log holds", differs, "it upserts the row ", "broke a foreign key", childRefused, toldOther, ", and the rules, in their order, ", ", and in SQLite 1/1: no such column: ", " in SQLite, and its caller read columns ", " after the statements of the commit"}
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
