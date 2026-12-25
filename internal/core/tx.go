@@ -473,10 +473,10 @@ func (tx *Tx) conn() *conn      { return tx.c }
 func (tx *Tx) open() bool       { return !tx.done }
 func (tx *Tx) rowsRead() *int64 { return &tx.read }
 
-// aborted reports whether a scan must stop: because the transaction has ended, because the
-// instance has stopped, or because the lease task has ended the transaction. The stop comes before
-// the lease, as in [Tx.state].
-func (tx *Tx) aborted() error {
+// Aborted gives the error with which a scan stops at its next row: because the transaction has
+// ended, because the instance has stopped, or because the lease task has ended the transaction. It is
+// nil while a scan goes on. The stop comes before the lease, as in [Tx.state].
+func (tx *Tx) Aborted() error {
 	if tx.done {
 		return ErrTxDone
 	}

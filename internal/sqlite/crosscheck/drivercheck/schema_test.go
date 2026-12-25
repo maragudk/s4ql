@@ -11,8 +11,9 @@ import (
 )
 
 // sameSchema gives what differs between s4ql and SQLite in sqlite_master after src, in the transaction if one
-// is open, or "". Its groups are all in its ORDER BY, so it draws no direction, and moves none of a sequence, where
-// a select without them draws one whatever its ORDER BY. While rows of the transaction are open, s4ql reads nothing else, and it compares nothing.
+// is open, or "". A query between the statements of a sequence must leave the seeded directions of the later ones
+// as they were, and one whose groups are all in its ORDER BY does. While rows of the transaction are open, s4ql
+// reads nothing else, and it compares nothing.
 func (p *pair) sameSchema(src string) string {
 	tb := p.tb
 	tb.Helper()

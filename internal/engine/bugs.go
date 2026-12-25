@@ -1037,8 +1037,19 @@ type otherSchema struct {
 	writing bool
 }
 
-// objects of the schema as the bugs list them.
-func (o otherSchema) objects(ctx context.Context) ([]core.Object, error) {
+// Aborted is that of the transaction.
+func (o otherSchema) Aborted() error {
+	switch r := o.reader.(type) {
+	case coreReadTx:
+		return r.r.Aborted()
+	case coreTx:
+		return r.tx.Aborted()
+	}
+	return nil
+}
+
+// Objects of the schema as the bugs list them.
+func (o otherSchema) Objects(ctx context.Context) ([]core.Object, error) {
 	r := o.reader
 	if o.bugs.schemaOutside && o.writing {
 		r = committedReader{reader: r, db: o.e.db}
@@ -1129,14 +1140,14 @@ func (o otherSchema) scan(ctx context.Context, name string, s core.IndexScan) it
 	if o.bugs.schemaOrderFirst && len(s.Order) > 1 {
 		s.Order = s.Order[:1]
 	}
-	return scanSchema(ctx, o.objects, s)
+	return scanSchema(ctx, o, s)
 }
 
 func (o otherSchema) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	if !isSchema(name) {
 		return o.reader.get(ctx, name, key)
 	}
-	return getSchema(ctx, o.objects, key)
+	return getSchema(ctx, o, key)
 }
 
 // lateralBugs are the planted bugs of correlated subqueries.

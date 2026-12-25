@@ -1235,7 +1235,7 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 				yield(nil, tx.fail(ctx, operation, err))
 				return
 			}
-			if err := tx.aborted(); err != nil {
+			if err := tx.Aborted(); err != nil {
 				yield(nil, err)
 				return
 			}
@@ -1247,7 +1247,7 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 			}
 			if !tx.open() {
 				// The loop ended the transaction, so do not step the statement again.
-				yield(nil, tx.aborted())
+				yield(nil, tx.Aborted())
 				return
 			}
 		}

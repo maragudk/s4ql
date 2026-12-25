@@ -434,7 +434,7 @@ func (d schemaDraw) refused() Call {
 		if d.r.IntN(3) == 0 {
 			from := "select t.name, i.name from sqlite_master t "
 			join := "join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(t.name)"
-			return refuse(from+"join pragma_index_list(t.name) i where t.type = 'table'", "the indexes of each table", "; "+join+" in its place"+noKey, from+join+" where t.type = 'table'")
+			return refuse(from+"join pragma_index_list(t.name) i where t.type = 'table'", "the indexes of each table", "; "+join+" in its place, with the table before each other column"+noKey, from+join+" where t.type = 'table'")
 		}
 		write := "SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(" + text(t) + ")"
 		return refuse(d.pick("pragma index_list("+t.name+")", "select name from pragma_index_list("+text(t)+")"), "the indexes of a table", "; write "+write, write)

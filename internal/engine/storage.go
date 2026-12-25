@@ -272,14 +272,14 @@ func (c coreReadTx) index(ctx context.Context, name string) (*s4qlpb.CreateIndex
 
 func (c coreReadTx) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
 	if isSchema(name) {
-		return scanSchema(ctx, c.r.Objects, s)
+		return scanSchema(ctx, c.r, s)
 	}
 	return fromCoreSeq(c.r.ScanIndex(ctx, name, s))
 }
 
 func (c coreReadTx) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	if isSchema(name) {
-		return getSchema(ctx, c.r.Objects, key)
+		return getSchema(ctx, c.r, key)
 	}
 	row, err := c.r.Get(ctx, name, key)
 	return row, fromCore(err)
@@ -327,14 +327,14 @@ func (c coreTx) index(ctx context.Context, name string) (*s4qlpb.CreateIndex, er
 
 func (c coreTx) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
 	if isSchema(name) {
-		return scanSchema(ctx, c.tx.Objects, s)
+		return scanSchema(ctx, c.tx, s)
 	}
 	return fromCoreSeq(c.tx.ScanIndex(ctx, name, s))
 }
 
 func (c coreTx) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	if isSchema(name) {
-		return getSchema(ctx, c.tx.Objects, key)
+		return getSchema(ctx, c.tx, key)
 	}
 	row, err := c.tx.Get(ctx, name, key)
 	return row, fromCore(err)

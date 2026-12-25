@@ -47,11 +47,18 @@ func schemaRow(o core.Object) []*s4qlpb.Value {
 	return []*s4qlpb.Value{text(kind), text(o.Name), text(o.Table)}
 }
 
-// scanSchema gives the rows of [schemaTable] that s says, as [reader.scan] does, of the objects that list
-// gives. Each scan lists every object of the schema once.
-func scanSchema(ctx context.Context, list func(context.Context) ([]core.Object, error), s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+// objectsTx is a transaction that lists the objects of the schema. Aborted gives the error with which a loop
+// over them stops at its next row, or nil.
+type objectsTx interface {
+	Objects(ctx context.Context) ([]core.Object, error)
+	Aborted() error
+}
+
+// scanSchema gives the rows of [schemaTable] in the transaction tx that s says, as [reader.scan] does. Each
+// scan lists every object of the schema once.
+func scanSchema(ctx context.Context, tx objectsTx, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		objects, err := list(ctx)
+		objects, err := tx.Objects(ctx)
 		if err != nil {
 			yield(nil, fromCore(err))
 			return
@@ -71,6 +78,10 @@ func scanSchema(ctx context.Context, list func(context.Context) ([]core.Object, 
 		}
 		slices.SortFunc(rows, func(a, b []*s4qlpb.Value) int { return compareSchema(a, b, key, s) })
 		for _, row := range rows {
+			if err := tx.Aborted(); err != nil {
+				yield(nil, fromCore(err))
+				return
+			}
 			if !yield(row, nil) {
 				return
 			}
@@ -128,8 +139,8 @@ func compareSchema(a, b []*s4qlpb.Value, key []int, s core.IndexScan) int {
 }
 
 // getSchema is the row of [schemaTable] of the key, or nil if there is none, as [reader.get] gives it.
-func getSchema(ctx context.Context, list func(context.Context) ([]core.Object, error), key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	for row, err := range scanSchema(ctx, list, core.IndexScan{Equal: key}) {
+func getSchema(ctx context.Context, tx objectsTx, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	for row, err := range scanSchema(ctx, tx, core.IndexScan{Equal: key}) {
 		return row, err
 	}
 	return nil, nil

@@ -12,9 +12,26 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
+// listedTx is a transaction whose schema has the objects, or that gives the error err, and that ends with the error
+// ended before the row of the number left.
+type listedTx struct {
+	objects    []core.Object
+	err, ended error
+	left       int
+}
+
+func (l *listedTx) Objects(context.Context) ([]core.Object, error) { return l.objects, l.err }
+
+func (l *listedTx) Aborted() error {
+	if l.left--; l.left == 0 {
+		return l.ended
+	}
+	return nil
+}
+
 func TestScanSchema(t *testing.T) {
 	objects := []core.Object{{Name: "b", Table: "b"}, {Index: true, Name: "i", Table: "b"}, {Name: "a", Table: "a"}, {Index: true, Name: "B", Table: "a"}}
-	list := func(context.Context) ([]core.Object, error) { return objects, nil }
+	list := &listedTx{objects: objects}
 	text := func(s string) *s4qlpb.Value { return s4qlpb.Value_builder{Text: new(s)}.Build() }
 	for _, test := range []struct {
 		name string
@@ -57,15 +74,28 @@ func TestScanSchema(t *testing.T) {
 		is.Equal(t, 1, n)
 	})
 
+	t.Run("should end at its next row with the error of the transaction", func(t *testing.T) {
+		var got []string
+		for row, err := range scanSchema(t.Context(), &listedTx{objects: objects, ended: core.ErrTxLeaseLost, left: 3}, core.IndexScan{}) {
+			if err != nil {
+				is.Error(t, core.ErrTxLeaseLost, err)
+				got = append(got, "ended")
+				continue
+			}
+			got = append(got, row[1].GetText())
+		}
+		is.Equal(t, "B a ended", strings.Join(got, " "))
+	})
+
 	t.Run("should give an internal error for an index that is not there, and the error of the list", func(t *testing.T) {
 		broken := errors.New("broken")
 		for _, test := range []struct {
-			list func(context.Context) ([]core.Object, error)
+			list *listedTx
 			scan core.IndexScan
 			want string
 		}{
 			{list, core.IndexScan{Index: "nosuch"}, "a scan of sqlite_master by the index nosuch"},
-			{func(context.Context) ([]core.Object, error) { return nil, broken }, core.IndexScan{}, "broken"},
+			{&listedTx{err: broken}, core.IndexScan{}, "broken"},
 		} {
 			n := 0
 			for row, err := range scanSchema(t.Context(), test.list, test.scan) {

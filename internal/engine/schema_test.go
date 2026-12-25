@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -20,31 +21,31 @@ import (
 	"maragu.dev/s4ql/internal/store/simstore"
 )
 
-// schemaTables are tables and indexes of every form that a schema has, among them each place of a
-// constraint of uniqueness beside a primary key, which decides the number in the name of its index.
-var schemaTables = []string{
-	"create table t (a int primary key, b int unique) strict, without rowid",
-	"create table tk (a integer primary key, b int unique, c text unique) strict, without rowid",
-	"create table tu (b int unique, a int primary key) strict, without rowid",
-	"create table ti (b int unique, a integer primary key) strict, without rowid",
-	"create table tb (a int, b int unique, c text, unique (c, b), primary key (b, a), unique (a)) strict, without rowid",
-	"create table tc (a integer, b int, unique (b), primary key (a), unique (b, a)) strict, without rowid",
-	"create table td (a int, b int unique, unique (a), unique (b, a), primary key (a, b)) strict, without rowid",
-	"create table te (a int unique, b int, unique (b, a), primary key (b), unique (a, b)) strict, without rowid",
-	"create table tf (a int primary key, b int unique, unique (a, b), unique (b, a)) strict, without rowid",
-	`create table "T b" (a text primary key, b text unique) strict, without rowid`,
-	`create table "it's ""q""" (a blob primary key, b blob unique) strict, without rowid`,
-	"create table ÆØ (a text primary key, æ text unique) strict, without rowid",
-	"create table without_any (a int primary key) strict, without rowid",
-	`create index Ix on "t B" (a)`,
-	`create unique index uX on "T B" (b, a)`,
-	"create index sql on TC (b desc, a)",
-	"alter table T add zz int",
-}
-
 const allObjects = "select type, name, tbl_name from sqlite_master"
 
 func TestEngine_schema(t *testing.T) {
+	// schemaTables are tables and indexes of every form that a schema has, among them each place of a
+	// constraint of uniqueness beside a primary key, which decides the number in the name of its index.
+	schemaTables := []string{
+		"create table t (a int primary key, b int unique) strict, without rowid",
+		"create table tk (a integer primary key, b int unique, c text unique) strict, without rowid",
+		"create table tu (b int unique, a int primary key) strict, without rowid",
+		"create table ti (b int unique, a integer primary key) strict, without rowid",
+		"create table tb (a int, b int unique, c text, unique (c, b), primary key (b, a), unique (a)) strict, without rowid",
+		"create table tc (a integer, b int, unique (b), primary key (a), unique (b, a)) strict, without rowid",
+		"create table td (a int, b int unique, unique (a), unique (b, a), primary key (a, b)) strict, without rowid",
+		"create table te (a int unique, b int, unique (b, a), primary key (b), unique (a, b)) strict, without rowid",
+		"create table tf (a int primary key, b int unique, unique (a, b), unique (b, a)) strict, without rowid",
+		`create table "T b" (a text primary key, b text unique) strict, without rowid`,
+		`create table "it's ""q""" (a blob primary key, b blob unique) strict, without rowid`,
+		"create table ÆØ (a text primary key, æ text unique) strict, without rowid",
+		"create table without_any (a int primary key) strict, without rowid",
+		`create index Ix on "t B" (a)`,
+		`create unique index uX on "T B" (b, a)`,
+		"create index sql on TC (b desc, a)",
+		"alter table T add zz int",
+	}
+
 	t.Run("should list the tables and the indexes of every form of a schema as SQLite does, also after a replay and a restart on the same cache", func(t *testing.T) {
 		d := newDuo(t, 0)
 		d.run(allObjects).ok()
@@ -178,9 +179,76 @@ func TestEngine_schema(t *testing.T) {
 }
 
 func TestConn_schema(t *testing.T) {
+	const names = "select name from sqlite_master order by name"
+
+	for _, write := range []bool{true, false} {
+		t.Run(fmt.Sprintf("should end a loop over the schema at its next row with ErrTxDone when the transaction rolls back, for write=%v", write), func(t *testing.T) {
+			i := newInstance(t, forward())
+			for _, src := range []string{"create table t (a int primary key) strict, without rowid", "create table u (a int primary key) strict, without rowid"} {
+				is.Equal(t, "", i.exec(src).err)
+			}
+			begin := i.c.BeginReadOnly
+			if write {
+				begin = i.c.Begin
+			}
+			is.NotError(t, begin(t.Context()))
+			rows, err := i.c.Query(t.Context(), names)
+			is.NotError(t, err)
+			var got []string
+			for row, err := range rows.All() {
+				if err != nil {
+					got = append(got, txErr(err))
+					continue
+				}
+				got = append(got, row[0].GetText())
+				is.NotError(t, i.c.Rollback(t.Context()))
+				is.Equal(t, "rows open", do(t, i.c, names))
+			}
+			is.Equal(t, "t tx done", strings.Join(got, " "))
+			is.NotError(t, rows.Close())
+			is.EqualSlice(t, []string{`"t"`, `"u"`}, i.query(names).rows)
+			noneOpen(t, i)
+		})
+	}
+
+	t.Run("should end the rows of the schema that a loop over a write transaction reads at their next row when the lease is lost", func(t *testing.T) {
+		leaseLost(t, func(t *testing.T, ca *simstore.Client, openA, openB func() (*core.DB, *engine.Conn), _ *events) {
+			a, c := openA()
+			is.Equal(t, "", do(t, c, "create table t (a int primary key) strict, without rowid"))
+			is.NotError(t, c.Begin(t.Context()))
+			is.Equal(t, "", do(t, c, "create table u (a int primary key) strict, without rowid"))
+			rows, err := c.Query(t.Context(), names)
+			is.NotError(t, err)
+			next, stop := iter.Pull2(rows.All())
+			defer stop()
+			row, err, ok := next()
+			is.True(t, ok)
+			is.NotError(t, err)
+			is.Equal(t, "t", row[0].GetText())
+
+			ca.CutOff(t.Context(), 5*time.Minute)
+			b, cb := openB()
+			is.Equal(t, "", do(t, cb, "drop table t"))
+			time.Sleep(10 * time.Minute)
+			is.NotError(t, b.Close(t.Context()))
+			time.Sleep(time.Hour)
+
+			_, err, ok = next()
+			is.True(t, ok)
+			isLeaseLost(t, err)
+			_, _, ok = next()
+			is.True(t, !ok)
+			is.NotError(t, rows.Close())
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			is.NotError(t, a.Wait(ctx))
+			is.NotError(t, c.Rollback(t.Context()))
+			is.Equal(t, "rows", do(t, c, names))
+		})
+	})
+
 	t.Run("should list the schema that another instance left, when an instance that lost its lease serves again on its cache", func(t *testing.T) {
 		leaseLost(t, func(t *testing.T, ca *simstore.Client, openA, openB func() (*core.DB, *engine.Conn), _ *events) {
-			const names = "select name from sqlite_master order by name"
 			rows := func(c *engine.Conn) []string {
 				got, err := c.Query(t.Context(), names)
 				is.NotError(t, err)
@@ -260,7 +328,12 @@ func TestEngine_schemaRefusals(t *testing.T) {
 			write: "select type, name, tbl_name from sqlite_master", sqlite: "select type, name, tbl_name from sqlite_master"},
 		{src: "select m.* from sqlite_master m", want: "* of sqlite_master; write m.type, m.name, m.tbl_name in its place, since its columns sql and rootpage are not kept (at offset 7)",
 			write: "select m.type, m.name, m.tbl_name from sqlite_master m", sqlite: "select type, name, tbl_name from sqlite_master"},
-		{src: "select a, * from sqlite_master x join t on t.a = 1 join sqlite_master \"Y\" on x.name = y.name", want: "* of sqlite_master; write x.type, x.name, x.tbl_name, \"Y\".type, \"Y\".name, \"Y\".tbl_name, and the columns of the other tables, in its place, since its columns sql and rootpage are not kept (at offset 10)"},
+		{src: "select a, * from sqlite_master x join t on t.a = 1 join sqlite_master \"Y\" on x.name = y.name", want: "* of sqlite_master; write x.type, x.name, x.tbl_name, t.*, \"Y\".type, \"Y\".name, \"Y\".tbl_name in its place, since its columns sql and rootpage are not kept (at offset 10)",
+			write: "select a, x.type, x.name, x.tbl_name, t.*, \"Y\".type, \"Y\".name, \"Y\".tbl_name from sqlite_master x join t on t.a = 1 join sqlite_master \"Y\" on x.name = y.name", sqlite: "select a, x.type, x.name, x.tbl_name, t.*, \"Y\".type, \"Y\".name, \"Y\".tbl_name from sqlite_master x join t on t.a = 1 join sqlite_master \"Y\" on x.name = y.name"},
+		{src: "select m.name, i.name from sqlite_master m left join pragma_index_list(m.name) i on i.origin <> 'pk' where m.type = 'table'", want: "pragma_index_list; left join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(m.name) in its place, with the table before each other column, which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 53)",
+			write: "select m.name, i.name from sqlite_master m left join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(m.name) where m.type = 'table'"},
+		{src: "select count(*) from pragma_table_info('t') where name = 'b'", want: "pragma_table_info; the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('t'), and for whether it has a column c, SELECT c FROM t WHERE 1 = 0, which fails without one (at offset 21)",
+			write: "SELECT b FROM t WHERE 1 = 0", sqlite: "select b from t where 1 = 0"},
 		{src: "select * from sqlite_master x join sqlite_master y on x.name = y.name", want: "* of sqlite_master; write x.type, x.name, x.tbl_name, y.type, y.name, y.tbl_name in its place, since its columns sql and rootpage are not kept (at offset 7)",
 			write:  "select x.type, x.name, x.tbl_name, y.type, y.name, y.tbl_name from sqlite_master x join sqlite_master y on x.name = y.name",
 			sqlite: "select x.type, x.name, x.tbl_name, y.type, y.name, y.tbl_name from sqlite_master x join sqlite_master y on x.name = y.name"},
@@ -294,11 +367,11 @@ func TestEngine_schemaRefusals(t *testing.T) {
 			sqlite: "select name from pragma_index_list('t') where origin <> 'pk'"},
 		{src: "select name from pragma_index_list(?)", args: []any{"t"}, want: "pragma_index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(?), which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 17)",
 			sqlite: "select name from pragma_index_list(?) where origin <> 'pk'"},
-		{src: `pragma table_info("it's")`, want: "PRAGMA table_info; the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('it''s') (at offset 0)",
+		{src: `pragma table_info("it's")`, want: "PRAGMA table_info; the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('it''s'), and for whether it has a column c, SELECT c FROM t WHERE 1 = 0, which fails without one (at offset 0)",
 			sqlite: `select count(distinct 1) from pragma_table_info('it''s')`},
-		{src: "pragma table_xinfo = nosuch", want: "PRAGMA table_xinfo; the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('nosuch') (at offset 0)",
+		{src: "pragma table_xinfo = nosuch", want: "PRAGMA table_xinfo; the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('nosuch'), and for whether it has a column c, SELECT c FROM t WHERE 1 = 0, which fails without one (at offset 0)",
 			sqlite: `select count(distinct 1) from pragma_table_xinfo('nosuch')`},
-		{src: "select name from t join pragma_table_info(?1)", args: []any{"t"}, want: "pragma_table_info; the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?) (at offset 24)",
+		{src: "select name from t join pragma_table_info(?1)", args: []any{"t"}, want: "pragma_table_info; the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?), and for whether it has a column c, SELECT c FROM t WHERE 1 = 0, which fails without one (at offset 24)",
 			sqlite: `select count(distinct 1) from pragma_table_info(?1)`},
 		{src: "pragma index_info(i)", want: "PRAGMA index_info; the columns of an index cannot be read; for whether the index exists, write SELECT count(*) FROM sqlite_master WHERE type = 'index' AND lower(name) = lower('i'), which leaves out the index of a primary key (at offset 0)",
 			sqlite: `select count(distinct 1) from pragma_index_info('i')`},
@@ -310,12 +383,12 @@ func TestEngine_schemaRefusals(t *testing.T) {
 			write: "select type, name, tbl_name, length(name) from sqlite_master order by 4, 2", sqlite: "select type, name, tbl_name, length(name) from sqlite_master order by 4, 2"},
 		{src: "select exists (select *, * from sqlite_master)", want: "* of sqlite_master; write type, name, tbl_name in its place, since its columns sql and rootpage are not kept (at offset 22)",
 			write: "select exists (select type, name, tbl_name from sqlite_master)"},
-		{src: "select name, type from sqlite_master union all select type, name from sqlite_master as sqlite_schema order by sqlite_schema.name", want: "name of a column in the ORDER BY of a compound that reads sqlite_master; write the position that it has in the list, as in ORDER BY 2 (at offset 110)",
-			write: "select name, type from sqlite_master union all select type, name from sqlite_master as sqlite_schema order by 1"},
+		{src: "select name, type from sqlite_master union all select type, name from sqlite_master as sqlite_schema order by sqlite_schema.name, 2", want: "name of a column in the ORDER BY of a compound that reads sqlite_master; write the position that it has in the list, as in ORDER BY 2 (at offset 110)",
+			write: "select name, type from sqlite_master union all select type, name from sqlite_master as sqlite_schema order by 1, 2"},
 		{src: "select t.sql as v, m.name from t join sqlite_master m on m.name = 't' union all select 0, 'u' as sql order by sql", want: "name of a column in the ORDER BY of a compound that reads sqlite_master; write the position that it has in the list, as in ORDER BY 2 (at offset 110)",
 			write: "select t.sql as v, m.name from t join sqlite_master m on m.name = 't' union all select 0, 'u' as sql order by 2"},
-		{src: "select *, length(name) from sqlite_master union all select *, length(name) from sqlite_master order by 6", want: "* of sqlite_master; write type, name, tbl_name in its place, since its columns sql and rootpage are not kept, and count each position in ORDER BY and GROUP BY anew (at offset 7)",
-			write: "select type, name, tbl_name, length(name) from sqlite_master union all select type, name, tbl_name, length(name) from sqlite_master order by 4", sqlite: "select type, name, tbl_name, length(name) from sqlite_master union all select type, name, tbl_name, length(name) from sqlite_master order by 4"},
+		{src: "select *, length(name) from sqlite_master union all select *, length(name) from sqlite_master order by 6, 2", want: "* of sqlite_master; write type, name, tbl_name in its place, since its columns sql and rootpage are not kept, and count each position in ORDER BY and GROUP BY anew (at offset 7)",
+			write: "select type, name, tbl_name, length(name) from sqlite_master union all select type, name, tbl_name, length(name) from sqlite_master order by 4, 2", sqlite: "select type, name, tbl_name, length(name) from sqlite_master union all select type, name, tbl_name, length(name) from sqlite_master order by 4, 2"},
 		{src: "select sqlite_schema.* from sqlite_master join t as sqlite_schema on sqlite_master.name = 't'", want: "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column (at offset 7)"},
 		{src: "select name from sqlite_master m where exists (select 1 from u m where m.sql is not null)", want: "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read; if it is a column of a table in the subquery, give that table another alias (at offset 71)"},
 		{src: "select name from sqlite_master m where exists (select 1 from t m where m.sql = 2)", want: "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read; if it is a column of a table in the subquery, give that table another alias (at offset 71)",
@@ -341,7 +414,7 @@ func TestEngine_schemaRefusals(t *testing.T) {
 			sqlite: "select name from pragma_table_list('T')"},
 		{src: "select name from pragma_table_list(?)", args: []any{"nosuch"}, want: "pragma_table_list; write SELECT name FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?), which leaves out the tables of SQLite itself (at offset 17)",
 			sqlite: "select name from pragma_table_list(?)"},
-		{src: "pragma table_info(T)", want: "PRAGMA table_info; the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('T') (at offset 0)",
+		{src: "pragma table_info(T)", want: "PRAGMA table_info; the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('T'), and for whether it has a column c, SELECT c FROM t WHERE 1 = 0, which fails without one (at offset 0)",
 			sqlite: "select count(distinct 1) from pragma_table_info('T')"},
 		{src: "pragma index_list(T)", want: "PRAGMA index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower('T'), which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 0)",
 			sqlite: "select name from pragma_index_list('T') where origin <> 'pk'"},
@@ -353,11 +426,11 @@ func TestEngine_schemaRefusals(t *testing.T) {
 			sqlite: "select name from pragma_index_list('t') where origin <> 'pk'"},
 		{src: "select name from pragma_index_list('t', ?)", want: "table-valued function (at offset 17)"},
 		{src: "pragma other.index_list(t)", want: "PRAGMA (at offset 0)"},
-		{src: "select m.name, p.name from sqlite_master m join pragma_index_list(m.name) p where m.type = 'table' and p.origin <> 'pk'", want: "pragma_index_list; join sqlite_master p ON p.type = 'index' AND lower(p.tbl_name) = lower(m.name) in its place, which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 48)",
+		{src: "select m.name, p.name from sqlite_master m join pragma_index_list(m.name) p where m.type = 'table' and p.origin <> 'pk'", want: "pragma_index_list; join sqlite_master p ON p.type = 'index' AND lower(p.tbl_name) = lower(m.name) in its place, with the table before each other column, which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 48)",
 			write: "select m.name, p.name from sqlite_master m join sqlite_master p ON p.type = 'index' AND lower(p.tbl_name) = lower(m.name) where m.type = 'table'"},
 		{src: "select name, (select count(*) from pragma_index_list(m.name) where origin <> 'pk') from sqlite_master m", want: "pragma_index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(?), which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 35)",
 			write: "select name, (select count(*) from sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(m.name)) from sqlite_master m", sqlite: "select name, (select count(*) from pragma_index_list(m.name) where origin <> 'pk') from sqlite_master m where type = 'table' union all select name, 0 from sqlite_master where type = 'index'"},
-		{src: "select i.name, x.name from sqlite_master i join pragma_index_list(i.name) x where i.type = 'table' and x.origin <> 'pk'", want: "pragma_index_list; join sqlite_master x ON x.type = 'index' AND lower(x.tbl_name) = lower(i.name) in its place, which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 48)",
+		{src: "select i.name, x.name from sqlite_master i join pragma_index_list(i.name) x where i.type = 'table' and x.origin <> 'pk'", want: "pragma_index_list; join sqlite_master x ON x.type = 'index' AND lower(x.tbl_name) = lower(i.name) in its place, with the table before each other column, which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 48)",
 			write: "select i.name, x.name from sqlite_master i join sqlite_master x ON x.type = 'index' AND lower(x.tbl_name) = lower(i.name) where i.type = 'table'"},
 		{src: "select 1 from sqlite_master i join pragma_index_list(i.name)", want: "pragma_index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(?), which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 35)",
 			args: []any{"t"}, sqlite: "select name from pragma_index_list(?) where origin <> 'pk'"},
@@ -387,6 +460,7 @@ func TestEngine_schemaRefusals(t *testing.T) {
 			if _, after, ok := strings.Cut(test.want, "write SELECT"); ok && write == "" {
 				write, _, _ = strings.Cut("SELECT"+after, " (at offset")
 				write, _, _ = strings.Cut(write, ", which")
+				write, _, _ = strings.Cut(write, ", and for")
 			}
 			if write == "" {
 				is.Equal(t, "", test.sqlite, "SQLite's side of an advice that has no statement")
@@ -399,8 +473,11 @@ func TestEngine_schemaRefusals(t *testing.T) {
 			got, want := d.i.queryValues(write, values(test.args)), d.o.run(t, sqlite, oracleArgs(test.args)...)
 			is.Equal(t, "", got.err)
 			is.Equal(t, "", want.err)
-			slices.Sort(got.rows)
-			slices.Sort(want.rows)
+			// Each ORDER BY of these is total.
+			if !strings.Contains(write, " order by ") {
+				slices.Sort(got.rows)
+				slices.Sort(want.rows)
+			}
 			is.EqualSlice(t, want.rows, got.rows)
 		})
 	}

@@ -361,7 +361,7 @@ type readTx interface {
 	leave(ctx context.Context)
 	fail(ctx context.Context, operation string, err error) error
 	open() bool
-	aborted() error
+	Aborted() error
 	rowsRead() *int64
 }
 
@@ -416,9 +416,9 @@ func (r *ReadTx) conn() *conn      { return r.c }
 func (r *ReadTx) open() bool       { return !r.done }
 func (r *ReadTx) rowsRead() *int64 { return &r.read }
 
-// aborted reports whether a scan must stop: because the transaction has ended, or because the
-// instance has stopped.
-func (r *ReadTx) aborted() error {
+// Aborted gives the error with which a scan stops at its next row: because the transaction has
+// ended, or because the instance has stopped. It is nil while a scan goes on.
+func (r *ReadTx) Aborted() error {
 	if r.done {
 		return ErrTxDone
 	}
@@ -561,7 +561,7 @@ func (r *ReadTx) Tables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
 // Objects of the schema: every table, and every index, those of the constraints of uniqueness among
 // them, under the names that SQLite gives the same schema. The index of a primary key is none of
 // them, as SQLite does not list it for a table WITHOUT ROWID. Their order is not specified. RowsRead
-// counts each of them.
+// counts each of them. A loop over them asks [ReadTx.Aborted] before each, to stop where a scan does.
 func (r *ReadTx) Objects(ctx context.Context) ([]Object, error) {
 	return readObjects(ctx, r)
 }
