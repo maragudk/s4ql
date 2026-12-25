@@ -543,11 +543,11 @@ func TestReplay(t *testing.T) {
 				l.base()
 				l.publish()
 				s := newScriptStore(w.client())
-				// The walk back through the log reads both commit objects once. The download of the
-				// first one to apply is damaged then.
+				// The walk back through the log reads both commit objects once. The spool holds
+				// none, and the download of the first one to apply is damaged then.
 				s.on("get", "commits/", pass, 2)
 				s.on("get", "commits/", corrupt, test.damaged)
-				d := w.openOn(t, "a", s, core.Options{})
+				d := w.openOn(t, "a", s, core.Options{CatchUpSpoolLimit: 1})
 				err := d.Wait(t.Context())
 				if test.stops {
 					is.Error(t, format.ErrNameMismatch, err)
@@ -577,7 +577,7 @@ func TestReplay(t *testing.T) {
 				// object seems to upsert rows into a table that is not there.
 				s.on("get", "commits/", pass, 2+i)
 				s.damage("commits/", find, 1)
-				d := w.openOn(t, "a", s, core.Options{})
+				d := w.openOn(t, "a", s, core.Options{CatchUpSpoolLimit: 1})
 				is.NotError(t, d.Wait(t.Context()))
 				is.Equal(t, baseState, read(t, d))
 			})
@@ -614,11 +614,11 @@ func TestReplay(t *testing.T) {
 			})
 			l.publish()
 			s := newScriptStore(w.client())
-			// The walk back through the log reads the commit object once, whole. Every download to
-			// apply it breaks off in the middle of its rows.
+			// The walk back through the log reads the commit object once, whole, and the spool does
+			// not hold it. Every download to apply it breaks off in the middle of its rows.
 			s.on("get", "commits/", pass, 1)
 			s.on("get", "commits/", breakOff, -1)
-			d := w.openOn(t, "a", s, core.Options{})
+			d := w.openOn(t, "a", s, core.Options{CatchUpSpoolLimit: 1})
 
 			time.Sleep(time.Minute)
 			is.True(t, !serves(t, d))
@@ -650,13 +650,13 @@ func TestReplay(t *testing.T) {
 			transact(t, a, upsert("t1", 2))
 			is.NotError(t, a.Close(t.Context()))
 
-			// Walk both commit objects, apply the first, and break off the second.
+			// Walk both commit objects, of which the spool holds none, apply the first, and break off the second.
 			s := newScriptStore(w.client())
 			s.on("get", "commits/", pass, 3)
 			s.on("get", "commits/", breakOff, 1)
 			spans := s3test.Trace(t)
 			events := &recorder{}
-			o := core.Options{Logger: events.logger(), Tracer: spans.Tracer()}
+			o := core.Options{CatchUpSpoolLimit: 1, Logger: events.logger(), Tracer: spans.Tracer()}
 			o.WrapReplayRollbacks(func(ctx context.Context, d *core.DB, rollback func() error) {
 				d.FailWriterRollback()
 				_ = rollback()
@@ -722,11 +722,12 @@ func TestReplay(t *testing.T) {
 			})
 			l.publish()
 			s := newScriptStore(w.client())
-			// The walk back through the log reads the three commit objects, and the first two are
+			// The walk back through the log reads the three commit objects, of which the spool holds
+			// none, and the first two are
 			// applied whole. The download to apply the third breaks off, and the next one is whole.
 			s.on("get", "commits/", pass, 5)
 			s.on("get", "commits/", breakOff, 1)
-			o := core.Options{}
+			o := core.Options{CatchUpSpoolLimit: 1}
 			o.VFS = vfs.Name()
 			var rollbacks int
 			var rollbackErr, dumpErr error
@@ -774,13 +775,13 @@ func TestReplay(t *testing.T) {
 			}
 			is.NotError(t, a.Close(t.Context()))
 
-			// Of the five downloads of the walk and the five to apply, the fourth and the eighth fail.
+			// Of the five downloads of the walk and the five to apply, since the spool holds nothing, the fourth and the eighth fail.
 			s := newScriptStore(w.client())
 			s.on("get", "commits/", pass, 3)
 			s.on("get", "commits/", drop, 1)
 			s.on("get", "commits/", pass, 3)
 			s.on("get", "commits/", drop, 1)
-			b := w.openOn(t, "b", s, core.Options{})
+			b := w.openOn(t, "b", s, core.Options{CatchUpSpoolLimit: 1})
 			is.NotError(t, b.Wait(t.Context()))
 			is.Equal(t, "t1(k*0): 0 | 1 | 2 | 3", read(t, b))
 			is.Equal(t, 12, s.count("get", "commits/"))
@@ -798,7 +799,7 @@ func TestReplay(t *testing.T) {
 			s.on("get", "commits/", hang, 1)
 			s.on("get", "commits/", pass, 2)
 			s.on("get", "commits/", hang, 1)
-			d := w.openOn(t, "a", s, core.Options{ObjectTimeout: 30 * time.Second})
+			d := w.openOn(t, "a", s, core.Options{ObjectTimeout: 30 * time.Second, CatchUpSpoolLimit: 1})
 			start := time.Now()
 			is.NotError(t, d.Wait(t.Context()))
 			is.True(t, time.Since(start) >= time.Minute && time.Since(start) < 2*time.Minute, fmt.Sprint(time.Since(start)))
@@ -819,8 +820,7 @@ func TestReplay(t *testing.T) {
 			defer cancel()
 			is.NotError(t, d.Wait(ctx))
 			is.Equal(t, baseState, read(t, d))
-			// The walk back and the replay read each of the two once.
-			is.Equal(t, 4, s.count("get", "commits/"))
+			is.Equal(t, 2, s.count("get", "commits/"))
 		})
 	})
 
@@ -831,7 +831,7 @@ func TestReplay(t *testing.T) {
 			l.publish()
 			s := newScriptStore(w.client())
 			s.on("get", "commits/", stall, 1)
-			s.on("get", "commits/", pass, 2)
+			s.on("get", "commits/", pass, 1)
 			s.on("get", "commits/", stall, 1)
 			d := w.openOn(t, "a", s, core.Options{ObjectTimeout: 30 * time.Second})
 			start := time.Now()
@@ -840,7 +840,7 @@ func TestReplay(t *testing.T) {
 			is.NotError(t, d.Wait(ctx))
 			is.True(t, time.Since(start) >= time.Minute && time.Since(start) < 2*time.Minute, fmt.Sprint(time.Since(start)))
 			is.Equal(t, baseState, read(t, d))
-			is.Equal(t, 6, s.count("get", "commits/"))
+			is.Equal(t, 4, s.count("get", "commits/"))
 		})
 	})
 
@@ -855,9 +855,10 @@ func TestReplay(t *testing.T) {
 			})
 			l.publish()
 			s := newScriptStore(w.client())
-			// The content comes in parts, so that the replay reads some of it after changes that it has applied.
+			// Each is applied from a second download, since the spool of the walk holds none. The content comes
+			// in parts, so that the replay reads some of it after changes that it has applied.
 			s.on("get", "commits/", trickle, -1)
-			d := w.openWith(t, "a", slowReplay{Host: w.host}, s, core.Options{ObjectTimeout: 30 * time.Second})
+			d := w.openWith(t, "a", slowReplay{Host: w.host}, s, core.Options{ObjectTimeout: 30 * time.Second, CatchUpSpoolLimit: 1})
 			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 			defer cancel()
 			start := time.Now()
@@ -883,9 +884,9 @@ func TestReplay(t *testing.T) {
 			again := w.openOn(t, "a", s, core.Options{Logger: events.logger()})
 			is.NotError(t, again.Wait(t.Context()))
 			is.Equal(t, "t1(k*0): 0 | 1 | 2 | 3 | 4", read(t, again))
-			// Each of the five commit objects that the cache lacked is read to find it and read to
-			// apply it, and the one that it had is not read.
-			is.Equal(t, 10, s.count("get", "commits/"))
+			// Each of the five commit objects that the cache lacked is downloaded once, and the one that
+			// it had is not.
+			is.Equal(t, 5, s.count("get", "commits/"))
 			is.Equal(t, fmt.Sprint(5), at(events.named(core.EventCatchUp)[0], "catch_up.commits"))
 		})
 	})

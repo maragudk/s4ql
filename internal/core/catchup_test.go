@@ -220,7 +220,7 @@ func setCachePosition(t *testing.T, path, position string) {
 
 func TestDB_catchUp_moved(t *testing.T) {
 	// The log is the base, c1, and c2. The cache moves while the catch-up is about to apply c1: at
-	// its second download, after the walk.
+	// its second download, after the walk, which the limit of the spool makes it need.
 	setUp := func(t *testing.T, w *world) (*handLog, format.Name) {
 		t.Helper()
 		l := newHandLog(t, w)
@@ -252,7 +252,7 @@ func TestDB_catchUp_moved(t *testing.T) {
 			s := &moveStore{Store: w.client(), key: c1.String(), at: 2, move: func() { setCachePosition(t, path, c1.String()) }}
 			events := &recorder{}
 			start := time.Now()
-			d := w.openOn(t, "a", s, core.Options{Logger: events.logger()})
+			d := w.openOn(t, "a", s, core.Options{CatchUpSpoolLimit: 1, Logger: events.logger()})
 			is.NotError(t, wait(t, d))
 			// Another instance on the same cache commits to it in the course of things, so the next
 			// catch-up is no back-off away, and the one that found the cache moved is no warning.
@@ -275,7 +275,7 @@ func TestDB_catchUp_moved(t *testing.T) {
 			path := filepath.Join(w.dir, "a.db")
 			elsewhere := strings.Repeat("ab", 32)
 			s := &moveStore{Store: w.client(), key: c1.String(), at: 2, move: func() { setCachePosition(t, path, elsewhere) }}
-			d := w.openOn(t, "a", s, core.Options{})
+			d := w.openOn(t, "a", s, core.Options{CatchUpSpoolLimit: 1})
 			err := wait(t, d)
 			is.Error(t, core.ErrStopped, err)
 			is.Error(t, core.ErrCacheNotInLog, err)
@@ -342,12 +342,12 @@ func TestDB_catchUp_renewals(t *testing.T) {
 			a := w.openOn(t, "a", s, core.Options{})
 			time.Sleep(time.Second)
 			b := w.open(t, "b", core.Options{})
-			ctx, cancel := context.WithTimeout(t.Context(), 80*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 			defer cancel()
 			is.NotError(t, a.Wait(ctx))
 			is.True(t, !serves(t, b))
 			is.Equal(t, a.ID(), w.manifest(t).Lease.Holder)
-			is.Equal(t, 2, s.count("get", "commits/"))
+			is.Equal(t, 1, s.count("get", "commits/"))
 			is.Equal(t, "t1(k*0): ", read(t, a))
 		})
 	})
@@ -356,9 +356,8 @@ func TestDB_catchUp_renewals(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			logged(t, w)
 			s := newScriptStore(w.client())
-			// The replay ends after six seconds. The renewal is sent after five and arrives after nine, when
+			// The download and the replay end after six seconds. The renewal is sent after five and arrives after nine, when
 			// another instance has taken the lease, committed, and left it.
-			s.on("get", "commits/", pass, 1)
 			s.on("get", "commits/", hold, 1, 6*time.Second)
 			s.on("swap", "manifest", pass, 1)
 			s.on("swap", "manifest", late, 1, 4*time.Second)
