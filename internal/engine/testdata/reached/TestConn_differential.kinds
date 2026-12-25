@@ -2268,3 +2268,91 @@
 268	reached: windows: window in another order than that of the scan
 205	reached: windows: window whose first term ties
 204	reached: windows: window with a descending term
+# The refusals and what their messages say to write, of the profile refusals: a third of what it reaches.
+198	reached: refusals: followed: BETWEEN
+71	reached: refusals: followed: CASE of a refused condition
+104	reached: refusals: followed: COLLATE
+18	reached: refusals: followed: COLLATE in ORDER BY
+20	reached: refusals: followed: EXISTS of another table
+84	reached: refusals: followed: FILTER
+46	reached: refusals: followed: INDEXED BY
+34	reached: refusals: followed: INSERT OR IGNORE
+15	reached: refusals: followed: INSERT OR REPLACE
+108	reached: refusals: followed: IS a value
+53	reached: refusals: followed: ISNULL
+21	reached: refusals: followed: LIMIT of one row
+94	reached: refusals: followed: NOT
+33	reached: refusals: followed: NOT EXISTS
+38	reached: refusals: followed: NULLS FIRST or NULLS LAST
+98	reached: refusals: followed: OFFSET
+15	reached: refusals: followed: REPLACE
+40	reached: refusals: followed: RIGHT JOIN
+12	reached: refusals: followed: SET of a list
+74	reached: refusals: followed: TRUE or FALSE
+32	reached: refusals: followed: USING
+214	reached: refusals: followed: a condition as a value
+57	reached: refusals: followed: a row
+56	reached: refusals: followed: a value as a condition
+10	reached: refusals: followed: alias in a write
+161	reached: refusals: followed: alias without AS
+42	reached: refusals: followed: comma join
+52	reached: refusals: followed: empty IN
+58	reached: refusals: followed: expression in ORDER BY
+37	reached: refusals: followed: function like
+37	reached: refusals: followed: hex literal
+84	reached: refusals: followed: iif of a refused condition
+40	reached: refusals: followed: join without ON
+88	reached: refusals: followed: named parameter
+91	reached: refusals: followed: numbered parameter
+53	reached: refusals: followed: parentheses
+34	reached: refusals: followed: qualified name in a write
+134	reached: refusals: followed: quoted name
+6	reached: refusals: followed: subquery with the name of its table
+125	reached: refusals: followed: unary plus
+5	reached: refusals: no statement: BETWEEN
+6	reached: refusals: no statement: CASE of a refused condition
+4	reached: refusals: no statement: COLLATE
+3	reached: refusals: no statement: INDEXED BY
+4	reached: refusals: no statement: IS a value
+5	reached: refusals: no statement: NOT
+5	reached: refusals: no statement: NOT EXISTS
+5	reached: refusals: no statement: OFFSET
+6	reached: refusals: no statement: a condition as a value
+4	reached: refusals: no statement: alias without AS
+7	reached: refusals: no statement: iif of a refused condition
+3	reached: refusals: no statement: numbered parameter
+5	reached: refusals: no statement: quoted name
+8	reached: refusals: no statement: subquery with the name of its table
+12	reached: refusals: no statement: unary plus
+30	reached: refusals: refused in turn: BETWEEN
+22	reached: refusals: refused in turn: CASE of a refused condition
+24	reached: refusals: refused in turn: COLLATE
+5	reached: refusals: refused in turn: COLLATE in ORDER BY
+21	reached: refusals: refused in turn: FILTER
+4	reached: refusals: refused in turn: INDEXED BY
+18	reached: refusals: refused in turn: IS a value
+9	reached: refusals: refused in turn: ISNULL
+4	reached: refusals: refused in turn: LIMIT of one row
+21	reached: refusals: refused in turn: NOT
+32	reached: refusals: refused in turn: NOT EXISTS
+7	reached: refusals: refused in turn: NULLS FIRST or NULLS LAST
+19	reached: refusals: refused in turn: OFFSET
+16	reached: refusals: refused in turn: RIGHT JOIN
+13	reached: refusals: refused in turn: TRUE or FALSE
+17	reached: refusals: refused in turn: USING
+52	reached: refusals: refused in turn: a condition as a value
+10	reached: refusals: refused in turn: a row
+9	reached: refusals: refused in turn: a value as a condition
+16	reached: refusals: refused in turn: alias without AS
+15	reached: refusals: refused in turn: comma join
+9	reached: refusals: refused in turn: empty IN
+12	reached: refusals: refused in turn: expression in ORDER BY
+27	reached: refusals: refused in turn: function like
+6	reached: refusals: refused in turn: hex literal
+22	reached: refusals: refused in turn: iif of a refused condition
+12	reached: refusals: refused in turn: join without ON
+13	reached: refusals: refused in turn: named parameter
+16	reached: refusals: refused in turn: numbered parameter
+6	reached: refusals: refused in turn: parentheses
+17	reached: refusals: refused in turn: quoted name
+22	reached: refusals: refused in turn: unary plus

@@ -10790,3 +10790,149 @@ union	28	9	write transaction: reached: several statements: ok
 union	222	74	write transaction: rows left open
 union	89	29	write transaction: select ok with rows after a write of the transaction
 union	83	27	write transaction: select while rows are open
+refusals	150	50	begin ok
+refusals	113	37	call begin
+refusals	8	2	call begin in a transaction
+refusals	790	263	call exec
+refusals	124	41	call exec with arguments
+refusals	359	119	call prepare, exec
+refusals	168	56	call prepare, exec several times
+refusals	30	10	call prepare, exec several times with arguments
+refusals	62	20	call prepare, exec with arguments
+refusals	251	83	call prepare, query
+refusals	170	56	call prepare, query with arguments
+refusals	420	140	call query
+refusals	256	85	call query row
+refusals	159	53	call query row with arguments
+refusals	268	89	call query with arguments
+refusals	5	1	createindex attempt to write a readonly database
+refusals	19	6	createindex no such table
+refusals	105	35	createindex ok
+refusals	128	42	createtable ok
+refusals	48	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+refusals	10	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+refusals	5	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+refusals	3	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+refusals	28	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+refusals	114	38	insert no such table
+refusals	787	262	insert ok
+refusals	12	4	insert with a parameter no such table
+refusals	98	32	insert with a parameter ok
+refusals	796	265	other not supported
+refusals	639	213	reached: refusals: compared with SQLite
+refusals	198	66	reached: refusals: followed: BETWEEN
+refusals	67	22	reached: refusals: followed: CASE of a refused condition
+refusals	94	31	reached: refusals: followed: COLLATE
+refusals	15	5	reached: refusals: followed: COLLATE in ORDER BY
+refusals	17	5	reached: refusals: followed: EXISTS of another table
+refusals	59	19	reached: refusals: followed: FILTER
+refusals	37	12	reached: refusals: followed: INDEXED BY
+refusals	17	5	reached: refusals: followed: INSERT OR IGNORE
+refusals	9	3	reached: refusals: followed: INSERT OR REPLACE
+refusals	85	28	reached: refusals: followed: IS a value
+refusals	56	18	reached: refusals: followed: ISNULL
+refusals	18	6	reached: refusals: followed: LIMIT of one row
+refusals	100	33	reached: refusals: followed: NOT
+refusals	18	6	reached: refusals: followed: NOT EXISTS
+refusals	29	9	reached: refusals: followed: NULLS FIRST or NULLS LAST
+refusals	98	32	reached: refusals: followed: OFFSET
+refusals	13	4	reached: refusals: followed: REPLACE
+refusals	44	14	reached: refusals: followed: RIGHT JOIN
+refusals	10	3	reached: refusals: followed: SET of a list
+refusals	55	18	reached: refusals: followed: TRUE or FALSE
+refusals	38	12	reached: refusals: followed: USING
+refusals	184	61	reached: refusals: followed: a condition as a value
+refusals	51	17	reached: refusals: followed: a row
+refusals	48	16	reached: refusals: followed: a value as a condition
+refusals	6	2	reached: refusals: followed: alias in a write
+refusals	139	46	reached: refusals: followed: alias without AS
+refusals	44	14	reached: refusals: followed: comma join
+refusals	50	16	reached: refusals: followed: empty IN
+refusals	66	22	reached: refusals: followed: expression in ORDER BY
+refusals	29	9	reached: refusals: followed: function like
+refusals	29	9	reached: refusals: followed: hex literal
+refusals	72	24	reached: refusals: followed: iif of a refused condition
+refusals	38	12	reached: refusals: followed: join without ON
+refusals	74	24	reached: refusals: followed: named parameter
+refusals	70	23	reached: refusals: followed: numbered parameter
+refusals	43	14	reached: refusals: followed: parentheses
+refusals	25	8	reached: refusals: followed: qualified name in a write
+refusals	130	43	reached: refusals: followed: quoted name
+refusals	6	2	reached: refusals: followed: subquery with the name of its table
+refusals	101	33	reached: refusals: followed: unary plus
+refusals	10	3	reached: refusals: no statement: quoted name
+refusals	10	3	reached: refusals: no statement: subquery with the name of its table
+refusals	9	3	reached: refusals: no statement: unary plus
+refusals	17	5	reached: refusals: refused by the schema: without a lookup on
+refusals	15	5	reached: refusals: refused in turn: BETWEEN
+refusals	15	5	reached: refusals: refused in turn: CASE of a refused condition
+refusals	15	5	reached: refusals: refused in turn: COLLATE
+refusals	14	4	reached: refusals: refused in turn: FILTER
+refusals	11	3	reached: refusals: refused in turn: NOT
+refusals	24	8	reached: refusals: refused in turn: NOT EXISTS
+refusals	10	3	reached: refusals: refused in turn: OFFSET
+refusals	24	8	reached: refusals: refused in turn: a condition as a value
+refusals	11	3	reached: refusals: refused in turn: alias without AS
+refusals	26	8	reached: refusals: refused in turn: function like
+refusals	13	4	reached: refusals: refused in turn: iif of a refused condition
+refusals	15	5	reached: refusals: refused in turn: quoted name
+refusals	13	4	reached: refusals: refused in turn: unary plus
+refusals	3	1	reached: several statements: 5 statements failed
+refusals	25	8	reached: several statements: 5 statements ok
+refusals	56	18	reached: several statements: createindex that ran
+refusals	56	18	reached: several statements: createtable that ran
+refusals	3	1	reached: several statements: failed
+refusals	3	1	reached: several statements: failed after a statement ran: attempt to write a readonly database
+refusals	362	120	reached: several statements: insert that ran
+refusals	25	8	reached: several statements: ok
+refusals	28	9	reached: several statements: statements that depend on each other first
+refusals	107	35	reached: table read back after an update or a delete
+refusals	58	19	read-only transaction begin ok
+refusals	18	6	read-only transaction commit ok on a pinned connection
+refusals	20	6	read-only transaction commit ok through the pool
+refusals	10	3	read-only transaction rollback ok on a pinned connection
+refusals	10	3	read-only transaction rollback ok through the pool
+refusals	14	4	read-only transaction: call prepare outside, exec in the transaction
+refusals	17	5	read-only transaction: call prepare outside, query in the transaction
+refusals	6	2	read-only transaction: call prepare, exec several times with arguments
+refusals	4	1	read-only transaction: createtable attempt to write a readonly database
+refusals	77	25	read-only transaction: insert attempt to write a readonly database
+refusals	35	11	read-only transaction: insert no such table
+refusals	9	3	read-only transaction: insert with a parameter attempt to write a readonly database
+refusals	3	1	read-only transaction: reached: several statements: failed
+refusals	15	5	read-only transaction: rows left open
+refusals	12	4	read-only transaction: select ok with rows
+refusals	13	4	select no rows
+refusals	25	8	select no such table
+refusals	154	51	select ok
+refusals	96	32	select ok with rows
+refusals	92	30	write transaction begin ok
+refusals	9	3	write transaction commit ok after a create table
+refusals	43	14	write transaction commit ok after a failed call
+refusals	11	3	write transaction commit ok after a statement with RETURNING
+refusals	29	9	write transaction commit ok after an insert
+refusals	24	8	write transaction commit ok on a pinned connection
+refusals	42	14	write transaction commit ok through the pool
+refusals	6	2	write transaction commit ok while rows are open
+refusals	13	4	write transaction rollback ok after a failed call
+refusals	3	1	write transaction rollback ok after a statement with RETURNING
+refusals	12	4	write transaction rollback ok after an insert
+refusals	12	4	write transaction rollback ok on a pinned connection
+refusals	14	4	write transaction rollback ok through the pool
+refusals	27	9	write transaction: call exec with arguments
+refusals	7	2	write transaction: call prepare outside, exec in the transaction with arguments
+refusals	17	5	write transaction: call prepare outside, query in the transaction with arguments
+refusals	6	2	write transaction: call prepare, exec several times with arguments
+refusals	18	6	write transaction: call prepare, exec with arguments
+refusals	21	7	write transaction: call prepare, query with arguments
+refusals	20	6	write transaction: call query beside the transaction
+refusals	13	4	write transaction: call query row with arguments
+refusals	11	3	write transaction: call query with arguments
+refusals	119	39	write transaction: call query, rows left open
+refusals	3	1	write transaction: createtable ok
+refusals	15	5	write transaction: insert no such table
+refusals	204	68	write transaction: insert ok
+refusals	26	8	write transaction: insert with a parameter ok
+refusals	7	2	write transaction: reached: several statements: ok
+refusals	37	12	write transaction: rows left open
+refusals	18	6	write transaction: select ok with rows after a write of the transaction

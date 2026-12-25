@@ -2385,3 +2385,75 @@
 356	windows: window in another order than that of the scan
 279	windows: window whose first term ties
 290	windows: window with a descending term
+# The refusals and what their messages say to write, of the profile refusals: a third of what it reaches.
+135	refusals: compared with SQLite
+121	refusals: followed: BETWEEN
+46	refusals: followed: CASE of a refused condition
+71	refusals: followed: COLLATE
+11	refusals: followed: COLLATE in ORDER BY
+13	refusals: followed: EXISTS of another table
+50	refusals: followed: FILTER
+31	refusals: followed: INDEXED BY
+20	refusals: followed: INSERT OR IGNORE
+9	refusals: followed: INSERT OR REPLACE
+66	refusals: followed: IS a value
+36	refusals: followed: ISNULL
+12	refusals: followed: LIMIT of one row
+67	refusals: followed: NOT
+19	refusals: followed: NOT EXISTS
+22	refusals: followed: NULLS FIRST or NULLS LAST
+65	refusals: followed: OFFSET
+9	refusals: followed: REPLACE
+31	refusals: followed: RIGHT JOIN
+6	refusals: followed: SET of a list
+35	refusals: followed: TRUE or FALSE
+25	refusals: followed: USING
+121	refusals: followed: a condition as a value
+44	refusals: followed: a row
+34	refusals: followed: a value as a condition
+7	refusals: followed: alias in a write
+88	refusals: followed: alias without AS
+25	refusals: followed: comma join
+40	refusals: followed: empty IN
+45	refusals: followed: expression in ORDER BY
+29	refusals: followed: function like
+30	refusals: followed: hex literal
+49	refusals: followed: iif of a refused condition
+27	refusals: followed: join without ON
+55	refusals: followed: named parameter
+52	refusals: followed: numbered parameter
+34	refusals: followed: parentheses
+21	refusals: followed: qualified name in a write
+77	refusals: followed: quoted name
+4	refusals: followed: subquery with the name of its table
+83	refusals: followed: unary plus
+4	refusals: no statement: a condition as a value
+3	refusals: no statement: quoted name
+7	refusals: no statement: unary plus
+2	refusals: refused by the schema: whose rows can tie in the ORDER BY
+8	refusals: refused by the schema: without a lookup on
+6	refusals: refused in turn: BETWEEN
+9	refusals: refused in turn: CASE of a refused condition
+5	refusals: refused in turn: COLLATE
+4	refusals: refused in turn: FILTER
+5	refusals: refused in turn: IS a value
+5	refusals: refused in turn: NOT
+9	refusals: refused in turn: NOT EXISTS
+5	refusals: refused in turn: NULLS FIRST or NULLS LAST
+3	refusals: refused in turn: OFFSET
+8	refusals: refused in turn: a condition as a value
+5	refusals: refused in turn: alias without AS
+3	refusals: refused in turn: comma join
+9	refusals: refused in turn: function like
+4	refusals: refused in turn: iif of a refused condition
+4	refusals: refused in turn: numbered parameter
+4	refusals: refused in turn: quoted name
+4	refusals: refused in turn: unary plus
+424	refusals: refused: with a statement
+31	refusals: refused: with a statement that is refused in turn
+10	refusals: refused: without a statement
+11	refusals: write in a read-only transaction, compared with SQLite
+23	refusals: write in a write transaction, compared with SQLite
+16	refusals: write of its own that changes nothing, compared with SQLite
+49	refusals: write of the log before a transaction, compared with SQLite
+11	refusals: write of the log, compared with SQLite
