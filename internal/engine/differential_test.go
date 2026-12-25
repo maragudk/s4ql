@@ -825,6 +825,9 @@ type instance struct {
 	// events records the events of the statements of the engines of the instance whose options have
 	// no logger of their own, while it is on, or is nil before the first such engine.
 	events *recorder
+	// overlay, if not nil, gives the answer that the instance reports for the statement src instead of
+	// got, so that a test shows what the oracle says of a wrong answer. See [instance.overlaid].
+	overlay func(src string, got answer) answer
 }
 
 // seeded gives the instance the seed of the flag -directions, or one that it draws, and logs it if
@@ -991,6 +994,21 @@ func (i *instance) query(src string, args ...int64) answer {
 // queryValues is [instance.query] with values of the engine.
 func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 	i.t.Helper()
+	return i.overlaid(src, i.queryEngine(src, args))
+}
+
+// overlaid gives the answer that the instance reports for src, where the engine gives got: got itself,
+// unless a test has set an overlay.
+func (i *instance) overlaid(src string, got answer) answer {
+	if i.overlay == nil {
+		return got
+	}
+	return i.overlay(src, got)
+}
+
+// queryEngine is [instance.queryValues] without the overlay.
+func (i *instance) queryEngine(src string, args []*s4qlpb.Value) answer {
+	i.t.Helper()
 	rows, err := i.c.Query(i.t.Context(), src, args...)
 	var res engine.Result
 	if rows != nil {
@@ -1042,6 +1060,12 @@ func (i *instance) exec(src string, args ...int64) answer {
 
 // execValues is [instance.exec] with values of the engine.
 func (i *instance) execValues(src string, args []*s4qlpb.Value) answer {
+	i.t.Helper()
+	return i.overlaid(src, i.execEngine(src, args))
+}
+
+// execEngine is [instance.execValues] without the overlay.
+func (i *instance) execEngine(src string, args []*s4qlpb.Value) answer {
 	i.t.Helper()
 	res, err := i.c.Exec(i.t.Context(), src, args...)
 	if res.SetsChanges {
