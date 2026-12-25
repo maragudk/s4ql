@@ -74,6 +74,16 @@ var plantable = map[string]func(b *bugs){
 	"addedRecomputed":       func(b *bugs) { b.addedRecomputed = true },
 	"emptiedTakes":          func(b *bugs) { b.emptiedTakes = true },
 	"skipUnreadable":        func(b *bugs) { b.skipUnreadable = true },
+	"spoolCut":              func(b *bugs) { b.spoolCut = true },
+	"spoolSkipped":          func(b *bugs) { b.spoolSkipped = true },
+	"spoolTrusted":          func(b *bugs) { b.spoolTrusted = true },
+	"spoolReadEnds":         func(b *bugs) { b.spoolReadEnds = true },
+	"spoolFailureHidden":    func(b *bugs) { b.spoolFailureHidden = true },
+	"boundIgnored":          func(b *bugs) { b.boundIgnored = true },
+	"brokenKept":            func(b *bugs) { b.brokenKept = true },
+	"spoolLeaked":           func(b *bugs) { b.spoolLeaked = true },
+	"walkUnchecked":         func(b *bugs) { b.walkUnchecked = true },
+	"walkKept":              func(b *bugs) { b.walkKept = true },
 	"resendTake":            func(b *bugs) { b.resendTake = true },
 	"renewWaitsForWriter":   func(b *bugs) { b.renewWaitsForWriter = true },
 	"keepIdleTx":            func(b *bugs) { b.keepIdleTx = true },
@@ -196,8 +206,8 @@ var ErrRollbackOpen = errRollbackOpen
 // SpoolFile is the file of a spool, which [Options.WrapSpools] wraps.
 type SpoolFile = spoolFile
 
-// WrapSpools makes the instance wrap each of its spool files, of the kind "commit" or
-// "annotations", with wrap when it creates the file.
+// WrapSpools makes the instance wrap each of its spool files, of the kind "commit", "annotations",
+// or "walk", with wrap when it creates the file.
 func (o *Options) WrapSpools(wrap func(kind string, f *os.File) SpoolFile) {
 	o.local.spool = &wrap
 }

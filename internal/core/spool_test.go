@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"cmp"
 	"io/fs"
 	"os"
 	"slices"
@@ -18,11 +19,25 @@ import (
 // only on the reads or the writes before it, and not on time.
 type spoolFaults struct {
 	mu sync.Mutex
-	// reads that are still to fail, by the kind of spool file: "commit" or "annotations".
+	// reads that are still to fail, by the kind of spool file: "commit", "annotations", or "walk".
 	reads map[string]int
+	// passes are the reads that succeed before them, by the kind too.
+	passes map[string]int
 	// writes is the number of writes to go, of any kind of spool file, before one fails, and -1 for
 	// none.
 	writes int
+	// writeErr is the error of the write that fails, or [syscall.EIO] if it is nil.
+	writeErr error
+	// writeKind is the kind of the spool files whose writes count towards writes, or "" for all.
+	writeKind string
+	// full reports whether a write to a spool file of the kind finds the disk full, if it is not nil.
+	// Such a write is not one of the failures.
+	full func(kind string) bool
+	// damage reports whether a read of a spool file of the kind gives another byte than was written,
+	// if it is not nil.
+	damage func(kind string) bool
+	// open is the number of files that are open, by their kind.
+	open map[string]int
 	// failed is the number of reads and writes that failed.
 	failed int
 }
@@ -30,8 +45,11 @@ type spoolFaults struct {
 // failSpools of the instance that is opened with the options o, from when [spoolFaults.failReads]
 // arms them.
 func failSpools(o *core.Options) *spoolFaults {
-	f := &spoolFaults{reads: map[string]int{}, writes: -1}
+	f := &spoolFaults{reads: map[string]int{}, passes: map[string]int{}, writes: -1, open: map[string]int{}}
 	o.WrapSpools(func(kind string, file *os.File) core.SpoolFile {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.open[kind]++
 		return &faultySpool{f: file, kind: kind, faults: f}
 	})
 	return f
@@ -44,12 +62,40 @@ func (f *spoolFaults) failReads(kind string, times int) {
 	f.reads[kind] += times
 }
 
+// failReadAfter makes a read of a spool file of the kind fail after the next ones, as many as after,
+// have succeeded.
+func (f *spoolFaults) failReadAfter(kind string, after int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reads[kind], f.passes[kind] = 1, after
+}
+
 // failWrite makes the write after the next ones fail, of a spool file of any kind, and no write
 // after it: after is the number of writes that succeed first. A negative after makes no write fail.
 func (f *spoolFaults) failWrite(after int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.writes = max(after, -1)
+	f.writes, f.writeKind = max(after, -1), ""
+}
+
+// failWriteOf is failWrite for the spool files of one kind.
+func (f *spoolFaults) failWriteOf(kind string, after int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.writes, f.writeKind = after, kind
+}
+
+// failWriteOfTx is failWrite for the spool files of transactions, of the kinds commit and
+// annotations.
+func (f *spoolFaults) failWriteOfTx(after int) {
+	f.failWriteOf("tx", after)
+}
+
+// left is the number of spool files of the kind that are open.
+func (f *spoolFaults) left(kind string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.open[kind]
 }
 
 // disarm the reads and the write that are still to fail.
@@ -57,6 +103,7 @@ func (f *spoolFaults) disarm() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	clear(f.reads)
+	clear(f.passes)
 	f.writes = -1
 }
 
@@ -74,15 +121,28 @@ func (f *spoolFaults) failRead(kind string) bool {
 	if f.reads[kind] == 0 {
 		return false
 	}
+	if f.passes[kind] > 0 {
+		f.passes[kind]--
+		return false
+	}
 	f.reads[kind]--
 	f.failed++
 	return true
 }
 
-// failWriteNow reports whether a write of a spool file fails, and counts it if it does.
-func (f *spoolFaults) failWriteNow() bool {
+// failWriteNow reports whether a write of a spool file of the kind fails, and counts it if it does.
+func (f *spoolFaults) failWriteNow(kind string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	switch f.writeKind {
+	case "", kind:
+	case "tx":
+		if kind == "walk" {
+			return false
+		}
+	default:
+		return false
+	}
 	if f.writes < 0 {
 		return false
 	}
@@ -109,12 +169,19 @@ func (s *faultySpool) Read(p []byte) (int, error) {
 	if s.faults.failRead(s.kind) {
 		return 0, &fs.PathError{Op: "read", Path: s.kind + " spool", Err: syscall.EIO}
 	}
-	return s.f.Read(p)
+	n, err := s.f.Read(p)
+	if n > 0 && s.faults.damage != nil && s.faults.damage(s.kind) {
+		p[n/2] ^= 0x40
+	}
+	return n, err
 }
 
 func (s *faultySpool) Write(p []byte) (int, error) {
-	if s.faults.failWriteNow() {
-		return 0, &fs.PathError{Op: "write", Path: s.kind + " spool", Err: syscall.EIO}
+	if s.faults.full != nil && s.faults.full(s.kind) {
+		return 0, &fs.PathError{Op: "write", Path: s.kind + " spool", Err: syscall.ENOSPC}
+	}
+	if s.faults.failWriteNow(s.kind) {
+		return 0, &fs.PathError{Op: "write", Path: s.kind + " spool", Err: cmp.Or[error](s.faults.writeErr, syscall.EIO)}
 	}
 	return s.f.Write(p)
 }
@@ -124,6 +191,9 @@ func (s *faultySpool) Seek(offset int64, whence int) (int64, error) {
 }
 
 func (s *faultySpool) Close() error {
+	s.faults.mu.Lock()
+	s.faults.open[s.kind]--
+	s.faults.mu.Unlock()
 	return s.f.Close()
 }
 

@@ -671,7 +671,10 @@ func TestSpans(t *testing.T) {
 			caught := last(t, spansNamed(spans, core.SpanCatchUp))
 			is.True(t, !caught.Parent().IsValid())
 			is.Equal[any](t, int64(1), attrsOf(caught)["catch_up.commits"])
-			is.Equal(t, "store.get store.get s4ql.checkpoint", children(spans, caught))
+			is.Equal[any](t, int64(1), attrsOf(caught)["catch_up.downloads"])
+			is.True(t, attrsOf(caught)["catch_up.spooled_bytes"].(int64) > 0)
+			is.True(t, attrsOf(caught)["duration.walk_ms"].(float64) >= 0)
+			is.Equal(t, "store.get s4ql.checkpoint", children(spans, caught))
 
 			// The first instance finds that it has lost the lease when it renews.
 			s.clear()
