@@ -11031,21 +11031,393 @@ union	28	9	write transaction: reached: several statements: ok
 union	222	74	write transaction: rows left open
 union	89	29	write transaction: select ok with rows after a write of the transaction
 union	83	27	write transaction: select while rows are open
+foreignkeys	3	1	addcolumn duplicate column name
+foreignkeys	20	6	addcolumn no such table
+foreignkeys	26	8	addcolumn not supported
+foreignkeys	28	9	addcolumn ok
+foreignkeys	549	183	begin ok
+foreignkeys	406	135	call begin
+foreignkeys	22	7	call begin in a transaction
+foreignkeys	9	3	call begin read-only in a transaction
+foreignkeys	3031	1010	call exec
+foreignkeys	650	216	call exec with arguments
+foreignkeys	1035	345	call prepare, exec
+foreignkeys	501	167	call prepare, exec several times
+foreignkeys	159	53	call prepare, exec several times with arguments
+foreignkeys	304	101	call prepare, exec with arguments
+foreignkeys	267	89	call prepare, query
+foreignkeys	122	40	call prepare, query with arguments
+foreignkeys	411	137	call query
+foreignkeys	248	82	call query row
+foreignkeys	104	34	call query row with arguments
+foreignkeys	167	55	call query with arguments
+foreignkeys	258	86	createtable ok
+foreignkeys	12	4	dropindex attempt to write a readonly database
+foreignkeys	4	1	dropindex no such index
+foreignkeys	6	2	droptable no such table
+foreignkeys	460	153	droptable ok
+foreignkeys	324	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+foreignkeys	25	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+foreignkeys	34	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+foreignkeys	179	=	excused: a statement refused for a foreign key, checked against s4ql's rule
+foreignkeys	56	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+foreignkeys	89	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+foreignkeys	47	15	insert UNIQUE constraint failed
+foreignkeys	220	73	insert no such table
+foreignkeys	451	150	insert ok
+foreignkeys	261	87	insert with a parameter UNIQUE constraint failed
+foreignkeys	166	55	insert with a parameter no such table
+foreignkeys	379	126	insert with a parameter ok
+foreignkeys	166	55	other not supported
+foreignkeys	26	8	reached: < on the key ok
+foreignkeys	51	17	reached: = on another column ok
+foreignkeys	174	58	reached: = on the key ok
+foreignkeys	11	3	reached: > on another column ok
+foreignkeys	18	6	reached: > on the key ok
+foreignkeys	14	4	reached: >= on the key ok
+foreignkeys	20	6	reached: IS NOT NULL on another column ok
+foreignkeys	23	7	reached: IS NULL on another column ok
+foreignkeys	7	2	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+foreignkeys	36	12	reached: NULL argument into a column that takes NULL ok
+foreignkeys	28	9	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+foreignkeys	21	7	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+foreignkeys	43	14	reached: NULL literal into a column that takes NULL ok
+foreignkeys	14	4	reached: ORDER BY that gives two rows or more
+foreignkeys	51	17	reached: SET of the key UNIQUE constraint failed
+foreignkeys	33	11	reached: SET of the key ok, rows changed
+foreignkeys	19	6	reached: SET with argument nil ok, no row found
+foreignkeys	12	4	reached: SET with literal null ok, rows changed
+foreignkeys	11	3	reached: WHERE that gives every row of a table with rows
+foreignkeys	37	12	reached: WHERE that gives no row of a table with rows
+foreignkeys	113	37	reached: WHERE that gives some rows of a table
+foreignkeys	112	37	reached: WHERE that reads a get of one key ok
+foreignkeys	23	7	reached: WHERE that reads a scan from a lower bound ok
+foreignkeys	60	20	reached: WHERE that reads a scan of every row ok
+foreignkeys	20	6	reached: WHERE that reads a scan to an upper bound ok
+foreignkeys	30	10	reached: aggregates: count(x) integer
+foreignkeys	20	6	reached: aggregates: count(x) no rows
+foreignkeys	24	8	reached: aggregates: max(x) integer
+foreignkeys	16	5	reached: aggregates: max(x) no rows
+foreignkeys	42	14	reached: aggregates: min(x) integer
+foreignkeys	14	4	reached: aggregates: min(x) no rows
+foreignkeys	12	4	reached: aggregates: min/max winner first
+foreignkeys	7	2	reached: aggregates: min/max winner last
+foreignkeys	22	7	reached: aggregates: ok in a write transaction after its own writes
+foreignkeys	5	1	reached: argument NULL as *[]uint8
+foreignkeys	4	1	reached: argument NULL as *float64
+foreignkeys	11	3	reached: argument NULL as *int64
+foreignkeys	8	2	reached: argument NULL as *sql.NullString
+foreignkeys	4	1	reached: argument NULL as *string
+foreignkeys	9	3	reached: argument NULL as sql.NullFloat64
+foreignkeys	9	3	reached: argument NULL as sql.NullInt64
+foreignkeys	10	3	reached: argument NULL as sql.NullString
+foreignkeys	8	2	reached: argument NULL as sql.Null[[]uint8]
+foreignkeys	7	2	reached: argument empty string
+foreignkeys	1501	500	reached: argument int64
+foreignkeys	5	1	reached: argument nil
+foreignkeys	315	105	reached: argument string
+foreignkeys	148	49	reached: comparison with argument int64 ok
+foreignkeys	3	1	reached: comparison with argument string ok
+foreignkeys	138	46	reached: comparison with literal integer ok
+foreignkeys	5	1	reached: comparison with literal text ok
+foreignkeys	27	9	reached: count(*): by full table scan
+foreignkeys	14	4	reached: count(*): by index equality
+foreignkeys	49	16	reached: count(*): by primary key get
+foreignkeys	56	18	reached: count(*): by primary key range
+foreignkeys	17	5	reached: count(*): ok in a read-only transaction
+foreignkeys	22	7	reached: count(*): ok in a write transaction after its own writes
+foreignkeys	22	7	reached: count(*): ok in a write transaction before writes
+foreignkeys	125	41	reached: count(*): ok through Query
+foreignkeys	23	7	reached: count(*): ok through QueryRow
+foreignkeys	148	49	reached: count(*): ok with multiple count(*) columns
+foreignkeys	148	49	reached: count(*): ok without alias
+foreignkeys	19	6	reached: count(*): ok, 0 rows on an empty table
+foreignkeys	31	10	reached: count(*): ok, 0 rows with WHERE filtering all rows
+foreignkeys	13	4	reached: count(*): ok, all rows with WHERE
+foreignkeys	7	2	reached: count(*): ok, all rows without WHERE
+foreignkeys	78	26	reached: count(*): ok, some rows
+foreignkeys	36	12	reached: create table if not exists attempt to write a readonly database
+foreignkeys	195	65	reached: create table if not exists did its work
+foreignkeys	13	4	reached: create table if not exists did nothing: a table of the name exists
+foreignkeys	118	39	reached: delete WHERE that reads a get of one key ok, rows changed
+foreignkeys	24	8	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+foreignkeys	17	5	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+foreignkeys	35	11	reached: delete with RETURNING * ok
+foreignkeys	45	15	reached: delete with RETURNING that gives no row
+foreignkeys	20	6	reached: delete with RETURNING that gives several rows
+foreignkeys	31	10	reached: delete with RETURNING through prepare, query ok
+foreignkeys	52	17	reached: delete with RETURNING through query ok
+foreignkeys	20	6	reached: delete with RETURNING through query, rows left open ok
+foreignkeys	90	30	reached: delete with WHERE attempt to write a readonly database
+foreignkeys	277	92	reached: delete with WHERE ok, no row found
+foreignkeys	269	89	reached: delete with WHERE ok, rows changed
+foreignkeys	81	27	reached: delete without WHERE ok, no row found
+foreignkeys	120	40	reached: delete without WHERE ok, rows changed
+foreignkeys	14	4	reached: drop table if exists attempt to write a readonly database
+foreignkeys	172	57	reached: drop table if exists did its work
+foreignkeys	208	69	reached: drop table if exists did nothing: no table of the name exists
+foreignkeys	142	47	reached: foreign keys: delete from a child
+foreignkeys	23	7	reached: foreign keys: delete from a child that fails
+foreignkeys	161	53	reached: foreign keys: delete from a parent, with cascade
+foreignkeys	77	25	reached: foreign keys: delete from a parent, with cascade and set null
+foreignkeys	15	5	reached: foreign keys: delete from a parent, with cascade and set null that fails
+foreignkeys	6	2	reached: foreign keys: delete from a parent, with cascade and set null that fails: FOREIGN KEY constraint failed
+foreignkeys	25	8	reached: foreign keys: delete from a parent, with cascade that fails
+foreignkeys	37	12	reached: foreign keys: delete from a parent, with cascade that fails: FOREIGN KEY constraint failed
+foreignkeys	139	46	reached: foreign keys: delete from a parent, with no action
+foreignkeys	10	3	reached: foreign keys: delete from a parent, with no action that fails
+foreignkeys	102	34	reached: foreign keys: delete from a parent, with no action that fails: FOREIGN KEY constraint failed
+foreignkeys	114	38	reached: foreign keys: delete from a parent, with set null
+foreignkeys	19	6	reached: foreign keys: delete from a parent, with set null that fails
+foreignkeys	19	6	reached: foreign keys: delete from a parent, with set null that fails: FOREIGN KEY constraint failed
+foreignkeys	12	4	reached: foreign keys: do nothing into a child
+foreignkeys	25	8	reached: foreign keys: do nothing into a child and parent
+foreignkeys	150	50	reached: foreign keys: do nothing into a child and parent of several rows
+foreignkeys	10	3	reached: foreign keys: do nothing into a child and parent of several rows that fails
+foreignkeys	14	4	reached: foreign keys: do nothing into a child and parent of several rows that fails: FOREIGN KEY constraint failed
+foreignkeys	78	26	reached: foreign keys: do nothing into a child of several rows
+foreignkeys	6	2	reached: foreign keys: do nothing into a child of several rows that fails
+foreignkeys	13	4	reached: foreign keys: do nothing into a child of several rows that fails: FOREIGN KEY constraint failed
+foreignkeys	14	4	reached: foreign keys: do nothing into a parent
+foreignkeys	48	16	reached: foreign keys: do nothing into a parent of several rows
+foreignkeys	55	18	reached: foreign keys: insert into a child
+foreignkeys	52	17	reached: foreign keys: insert into a child and parent
+foreignkeys	141	47	reached: foreign keys: insert into a child and parent of several rows
+foreignkeys	72	24	reached: foreign keys: insert into a child and parent of several rows that fails
+foreignkeys	27	9	reached: foreign keys: insert into a child and parent of several rows that fails: FOREIGN KEY constraint failed
+foreignkeys	46	15	reached: foreign keys: insert into a child and parent that fails
+foreignkeys	30	10	reached: foreign keys: insert into a child and parent that fails: FOREIGN KEY constraint failed
+foreignkeys	14	4	reached: foreign keys: insert into a child of several rows
+foreignkeys	45	15	reached: foreign keys: insert into a child of several rows that fails
+foreignkeys	34	11	reached: foreign keys: insert into a child of several rows that fails: FOREIGN KEY constraint failed
+foreignkeys	29	9	reached: foreign keys: insert into a child that fails
+foreignkeys	12	4	reached: foreign keys: insert into a child that fails: FOREIGN KEY constraint failed
+foreignkeys	26	8	reached: foreign keys: insert into a parent
+foreignkeys	11	3	reached: foreign keys: insert into a parent of several rows
+foreignkeys	18	6	reached: foreign keys: insert into a parent of several rows that fails
+foreignkeys	19	6	reached: foreign keys: insert into a parent that fails
+foreignkeys	21	7	reached: foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+foreignkeys	27	9	reached: foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+foreignkeys	18	6	reached: foreign keys: refused: give the two the same type
+foreignkeys	45	15	reached: foreign keys: refused: that are not unique together
+foreignkeys	50	16	reached: foreign keys: refused: which does not exist; create it first
+foreignkeys	10	3	reached: foreign keys: refused: which the table firms does not have
+foreignkeys	8	2	reached: foreign keys: refused: which the table units does not have
+foreignkeys	85	28	reached: foreign keys: update of columns that are referenced
+foreignkeys	50	16	reached: foreign keys: update of columns that are referenced that fails
+foreignkeys	30	10	reached: foreign keys: update of columns that are referenced that fails: FOREIGN KEY constraint failed
+foreignkeys	123	41	reached: foreign keys: update of columns that reference
+foreignkeys	39	13	reached: foreign keys: update of columns that reference and are referenced
+foreignkeys	11	3	reached: foreign keys: update of columns that reference and are referenced that fails
+foreignkeys	19	6	reached: foreign keys: update of columns that reference and are referenced that fails: FOREIGN KEY constraint failed
+foreignkeys	36	12	reached: foreign keys: update of columns that reference that fails
+foreignkeys	23	7	reached: foreign keys: update of columns that reference that fails: FOREIGN KEY constraint failed
+foreignkeys	80	26	reached: foreign keys: update of no column of a key
+foreignkeys	27	9	reached: foreign keys: update of no column of a key that fails
+foreignkeys	152	50	reached: foreign keys: update that SQLite runs with a column of the key set to itself
+foreignkeys	23	7	reached: foreign keys: upsert of columns that reference
+foreignkeys	15	5	reached: foreign keys: upsert of columns that reference of several rows
+foreignkeys	7	2	reached: foreign keys: upsert of columns that reference of several rows that fails
+foreignkeys	7	2	reached: foreign keys: upsert of columns that reference of several rows that fails: FOREIGN KEY constraint failed
+foreignkeys	13	4	reached: foreign keys: upsert of columns that reference that fails
+foreignkeys	8	2	reached: foreign keys: upsert of columns that reference that fails: FOREIGN KEY constraint failed
+foreignkeys	26	8	reached: foreign keys: upsert of no column of a key
+foreignkeys	17	5	reached: foreign keys: upsert of no column of a key of several rows
+foreignkeys	12	4	reached: foreign keys: upsert of no column of a key of several rows that fails
+foreignkeys	4	1	reached: goqite's receive by id: an update of the row of a key by an argument that gives the row by RETURNING
+foreignkeys	127	42	reached: insert into INT UNIQUE constraint failed
+foreignkeys	47	15	reached: insert into INT attempt to write a readonly database
+foreignkeys	280	93	reached: insert into INT ok
+foreignkeys	4	1	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+foreignkeys	12	4	reached: insert that leaves out a column that takes NULL ok
+foreignkeys	15	5	reached: insert with RETURNING * UNIQUE constraint failed
+foreignkeys	29	9	reached: insert with RETURNING * ok
+foreignkeys	26	8	reached: insert with RETURNING through prepare, query ok
+foreignkeys	22	7	reached: insert with RETURNING through query ok
+foreignkeys	14	4	reached: insert with RETURNING through query row ok
+foreignkeys	14	4	reached: insert with RETURNING through query, rows left open ok
+foreignkeys	114	38	reached: insert with a list UNIQUE constraint failed
+foreignkeys	47	15	reached: insert with a list attempt to write a readonly database
+foreignkeys	261	87	reached: insert with a list ok
+foreignkeys	23	7	reached: insert with the wrong number of values: values were supplied
+foreignkeys	13	4	reached: insert without a list UNIQUE constraint failed
+foreignkeys	19	6	reached: insert without a list ok
+foreignkeys	48	16	reached: joins: delivered order
+foreignkeys	41	13	reached: joins: first row of a join
+foreignkeys	25	8	reached: joins: inner join
+foreignkeys	10	3	reached: joins: inner join of a table with itself
+foreignkeys	14	4	reached: joins: inner join: a NULL that supplies the lookup
+foreignkeys	14	4	reached: joins: inner join: lookup by an index
+foreignkeys	11	3	reached: joins: inner join: lookup by the primary key
+foreignkeys	83	27	reached: joins: left join
+foreignkeys	29	9	reached: joins: left join of a table with itself
+foreignkeys	23	7	reached: joins: left join: a NULL that supplies the lookup
+foreignkeys	34	11	reached: joins: left join: lookup by an index
+foreignkeys	49	16	reached: joins: left join: lookup by the primary key
+foreignkeys	66	22	reached: joins: left row with a match
+foreignkeys	35	11	reached: joins: left row without a match
+foreignkeys	24	8	reached: joins: lookup by two columns
+foreignkeys	80	26	reached: listed: SQLite's error when it prepares the text
+foreignkeys	56	18	reached: listed: in a read-only transaction
+foreignkeys	124	41	reached: listed: in a write transaction
+foreignkeys	148	49	reached: listed: rows
+foreignkeys	1423	474	reached: literal integer
+foreignkeys	91	30	reached: literal null
+foreignkeys	213	71	reached: literal text
+foreignkeys	3	1	reached: rows: do nothing with RETURNING whose row meets an earlier one
+foreignkeys	7	2	reached: rows: do nothing with RETURNING: fails
+foreignkeys	8	2	reached: rows: do nothing with RETURNING: ok
+foreignkeys	209	69	reached: rows: do nothing: fails
+foreignkeys	328	109	reached: rows: do nothing: ok
+foreignkeys	16	5	reached: rows: do update with RETURNING: fails
+foreignkeys	10	3	reached: rows: do update with RETURNING: ok
+foreignkeys	51	17	reached: rows: do update: fails
+foreignkeys	37	12	reached: rows: do update: ok
+foreignkeys	50	16	reached: rows: fails on a later row: UNIQUE constraint failed
+foreignkeys	46	15	reached: rows: insert with RETURNING: fails
+foreignkeys	13	4	reached: rows: insert with RETURNING: ok
+foreignkeys	181	60	reached: rows: insert: UNIQUE constraint failed
+foreignkeys	76	25	reached: rows: insert: attempt to write a readonly database
+foreignkeys	335	111	reached: rows: insert: fails
+foreignkeys	270	90	reached: rows: insert: no such table
+foreignkeys	704	234	reached: rows: insert: ok
+foreignkeys	255	85	reached: rows: through exec: fails
+foreignkeys	277	92	reached: rows: through exec: ok
+foreignkeys	21	7	reached: rows: through prepare outside, exec in the transaction: fails
+foreignkeys	5	1	reached: rows: through prepare outside, query in the transaction: fails
+foreignkeys	223	74	reached: rows: through prepare, exec several times: fails
+foreignkeys	122	40	reached: rows: through prepare, exec several times: ok
+foreignkeys	96	32	reached: rows: through prepare, exec: fails
+foreignkeys	110	36	reached: rows: through prepare, exec: ok
+foreignkeys	13	4	reached: rows: through prepare, query: fails
+foreignkeys	11	3	reached: rows: through prepare, query: ok
+foreignkeys	3	1	reached: rows: through query beside the transaction: fails
+foreignkeys	16	5	reached: rows: through query row: fails
+foreignkeys	5	1	reached: rows: through query row: ok
+foreignkeys	17	5	reached: rows: through query, rows left open: fails
+foreignkeys	5	1	reached: rows: through query, rows left open: ok
+foreignkeys	15	5	reached: rows: through query: fails
+foreignkeys	10	3	reached: rows: through query: ok
+foreignkeys	43	14	reached: select * with NULL ok
+foreignkeys	119	39	reached: select of names ok
+foreignkeys	10	3	reached: select of names with NULL ok
+foreignkeys	76	25	reached: several statements through prepare, exec not supported
+foreignkeys	34	11	reached: several statements through prepare, exec several times not supported
+foreignkeys	41	13	reached: several statements: 2 statements failed
+foreignkeys	26	8	reached: several statements: 2 statements ok
+foreignkeys	44	14	reached: several statements: 3 statements ok
+foreignkeys	131	43	reached: several statements: 4 statements ok
+foreignkeys	56	18	reached: several statements: 5 statements failed
+foreignkeys	356	118	reached: several statements: 5 statements ok
+foreignkeys	690	230	reached: several statements: createindex that ran
+foreignkeys	1203	401	reached: several statements: createtable that ran
+foreignkeys	243	81	reached: several statements: delete that ran
+foreignkeys	265	88	reached: several statements: failed
+foreignkeys	23	7	reached: several statements: failed after a statement ran: attempt to write a readonly database
+foreignkeys	1244	414	reached: several statements: insert that ran
+foreignkeys	557	185	reached: several statements: ok
+foreignkeys	299	99	reached: several statements: statements that depend on each other first
+foreignkeys	64	21	reached: several statements: update that ran
+foreignkeys	1763	587	reached: table read back after an update or a delete
+foreignkeys	61	20	reached: update WHERE that reads a get of one key ok, rows changed
+foreignkeys	18	6	reached: update WHERE that reads a scan of every row ok, rows changed
+foreignkeys	21	7	reached: update with RETURNING * ok
+foreignkeys	25	8	reached: update with RETURNING that gives no row
+foreignkeys	6	2	reached: update with RETURNING that gives several rows
+foreignkeys	14	4	reached: update with RETURNING through prepare, query ok
+foreignkeys	27	9	reached: update with RETURNING through query ok
+foreignkeys	10	3	reached: update with RETURNING through query row ok
+foreignkeys	15	5	reached: update with RETURNING through query, rows left open ok
+foreignkeys	62	20	reached: update with WHERE attempt to write a readonly database
+foreignkeys	221	73	reached: update with WHERE ok, no row found
+foreignkeys	156	52	reached: update with WHERE ok, rows changed
+foreignkeys	4	1	reached: update without WHERE ok, no row found
+foreignkeys	19	6	reached: update without WHERE ok, rows changed
+foreignkeys	15	5	reached: upsert do nothing on a conflict ok
+foreignkeys	37	12	reached: upsert do nothing without a conflict ok
+foreignkeys	8	2	reached: upsert do update on a conflict ok
+foreignkeys	47	15	reached: upsert do update without a conflict ok
+foreignkeys	15	5	reached: upsert in a read-only transaction attempt to write a readonly database
+foreignkeys	16	5	reached: upsert prepared and run again ok
+foreignkeys	6	2	reached: upsert with RETURNING on a conflict ok
+foreignkeys	11	3	reached: upsert with RETURNING that gives a row
+foreignkeys	5	1	reached: upsert with RETURNING that gives no row
+foreignkeys	194	64	read-only transaction begin ok
+foreignkeys	57	19	read-only transaction commit ok on a pinned connection
+foreignkeys	71	23	read-only transaction commit ok through the pool
+foreignkeys	33	11	read-only transaction rollback ok on a pinned connection
+foreignkeys	33	11	read-only transaction rollback ok through the pool
+foreignkeys	54	18	read-only transaction: call prepare outside, exec in the transaction
+foreignkeys	14	4	read-only transaction: call prepare outside, query in the transaction
+foreignkeys	22	7	read-only transaction: call prepare, exec several times with arguments
+foreignkeys	36	12	read-only transaction: createtable attempt to write a readonly database
+foreignkeys	19	6	read-only transaction: droptable attempt to write a readonly database
+foreignkeys	23	7	read-only transaction: insert attempt to write a readonly database
+foreignkeys	72	24	read-only transaction: insert no such table
+foreignkeys	100	33	read-only transaction: insert with a parameter attempt to write a readonly database
+foreignkeys	7	2	read-only transaction: insert with a parameter while rows are open
+foreignkeys	89	29	read-only transaction: reached: several statements: failed
+foreignkeys	14	4	read-only transaction: rows left open
+foreignkeys	19	6	read-only transaction: select ok with rows
+foreignkeys	32	10	select no rows
+foreignkeys	93	31	select no such table
+foreignkeys	413	137	select ok
+foreignkeys	194	64	select ok with rows
+foreignkeys	355	118	write transaction begin ok
+foreignkeys	76	25	write transaction commit ok after a create table
+foreignkeys	68	22	write transaction commit ok after a drop table
+foreignkeys	145	48	write transaction commit ok after a failed call
+foreignkeys	51	17	write transaction commit ok after a statement with RETURNING
+foreignkeys	111	37	write transaction commit ok after an insert
+foreignkeys	126	42	write transaction commit ok on a pinned connection
+foreignkeys	130	43	write transaction commit ok through the pool
+foreignkeys	6	2	write transaction commit ok while rows are open
+foreignkeys	33	11	write transaction rollback ok after a create table
+foreignkeys	33	11	write transaction rollback ok after a drop table
+foreignkeys	62	20	write transaction rollback ok after a failed call
+foreignkeys	25	8	write transaction rollback ok after a statement with RETURNING
+foreignkeys	52	17	write transaction rollback ok after an insert
+foreignkeys	54	18	write transaction rollback ok on a pinned connection
+foreignkeys	45	15	write transaction rollback ok through the pool
+foreignkeys	8	2	write transaction rollback ok while rows are open
+foreignkeys	169	56	write transaction: call exec with arguments
+foreignkeys	62	20	write transaction: call prepare outside, exec in the transaction with arguments
+foreignkeys	18	6	write transaction: call prepare outside, query in the transaction with arguments
+foreignkeys	52	17	write transaction: call prepare, exec several times with arguments
+foreignkeys	89	29	write transaction: call prepare, exec with arguments
+foreignkeys	29	9	write transaction: call prepare, query with arguments
+foreignkeys	27	9	write transaction: call query beside the transaction
+foreignkeys	15	5	write transaction: call query row with arguments
+foreignkeys	8	2	write transaction: call query with arguments
+foreignkeys	186	62	write transaction: call query, rows left open
+foreignkeys	71	23	write transaction: createtable ok
+foreignkeys	4	1	write transaction: droptable no such table
+foreignkeys	149	49	write transaction: droptable ok
+foreignkeys	18	6	write transaction: insert UNIQUE constraint failed
+foreignkeys	66	22	write transaction: insert no such table
+foreignkeys	64	21	write transaction: insert ok
+foreignkeys	123	41	write transaction: insert with a parameter ok
+foreignkeys	56	18	write transaction: reached: several statements: failed
+foreignkeys	141	47	write transaction: reached: several statements: ok
+foreignkeys	54	18	write transaction: rows left open
+foreignkeys	34	11	write transaction: rows of RETURNING left open
+foreignkeys	45	15	write transaction: select ok with rows after a write of the transaction
+foreignkeys	8	2	write transaction: select while rows are open
 refusals	150	50	begin ok
 refusals	113	37	call begin
 refusals	8	2	call begin in a transaction
-refusals	790	263	call exec
-refusals	124	41	call exec with arguments
-refusals	359	119	call prepare, exec
+refusals	783	261	call exec
+refusals	122	40	call exec with arguments
+refusals	355	118	call prepare, exec
 refusals	168	56	call prepare, exec several times
-refusals	30	10	call prepare, exec several times with arguments
-refusals	62	20	call prepare, exec with arguments
-refusals	251	83	call prepare, query
-refusals	170	56	call prepare, query with arguments
-refusals	420	140	call query
-refusals	256	85	call query row
-refusals	159	53	call query row with arguments
-refusals	268	89	call query with arguments
+refusals	31	10	call prepare, exec several times with arguments
+refusals	63	21	call prepare, exec with arguments
+refusals	250	83	call prepare, query
+refusals	166	55	call prepare, query with arguments
+refusals	423	141	call query
+refusals	261	87	call query row
+refusals	160	53	call query row with arguments
+refusals	270	90	call query with arguments
 refusals	5	1	createindex attempt to write a readonly database
 refusals	19	6	createindex no such table
 refusals	105	35	createindex ok
@@ -11059,61 +11431,61 @@ refusals	114	38	insert no such table
 refusals	787	262	insert ok
 refusals	12	4	insert with a parameter no such table
 refusals	98	32	insert with a parameter ok
-refusals	796	265	other not supported
-refusals	639	213	reached: refusals: compared with SQLite
-refusals	198	66	reached: refusals: followed: BETWEEN
+refusals	798	266	other not supported
+refusals	638	212	reached: refusals: compared with SQLite
+refusals	199	66	reached: refusals: followed: BETWEEN
 refusals	67	22	reached: refusals: followed: CASE of a refused condition
-refusals	94	31	reached: refusals: followed: COLLATE
-refusals	15	5	reached: refusals: followed: COLLATE in ORDER BY
+refusals	95	31	reached: refusals: followed: COLLATE
+refusals	16	5	reached: refusals: followed: COLLATE in ORDER BY
 refusals	59	19	reached: refusals: followed: FILTER
 refusals	37	12	reached: refusals: followed: INDEXED BY
-refusals	17	5	reached: refusals: followed: INSERT OR IGNORE
+refusals	18	6	reached: refusals: followed: INSERT OR IGNORE
 refusals	9	3	reached: refusals: followed: INSERT OR REPLACE
 refusals	85	28	reached: refusals: followed: IS a value
-refusals	56	18	reached: refusals: followed: ISNULL
+refusals	60	20	reached: refusals: followed: ISNULL
 refusals	18	6	reached: refusals: followed: LIMIT of one row
-refusals	100	33	reached: refusals: followed: NOT
+refusals	101	33	reached: refusals: followed: NOT
 refusals	29	9	reached: refusals: followed: NULLS FIRST or NULLS LAST
-refusals	98	32	reached: refusals: followed: OFFSET
-refusals	13	4	reached: refusals: followed: REPLACE
-refusals	44	14	reached: refusals: followed: RIGHT JOIN
-refusals	10	3	reached: refusals: followed: SET of a list
-refusals	55	18	reached: refusals: followed: TRUE or FALSE
-refusals	38	12	reached: refusals: followed: USING
-refusals	184	61	reached: refusals: followed: a condition as a value
+refusals	100	33	reached: refusals: followed: OFFSET
+refusals	12	4	reached: refusals: followed: REPLACE
+refusals	42	14	reached: refusals: followed: RIGHT JOIN
+refusals	9	3	reached: refusals: followed: SET of a list
+refusals	56	18	reached: refusals: followed: TRUE or FALSE
+refusals	39	13	reached: refusals: followed: USING
+refusals	186	62	reached: refusals: followed: a condition as a value
 refusals	51	17	reached: refusals: followed: a row
-refusals	48	16	reached: refusals: followed: a value as a condition
-refusals	6	2	reached: refusals: followed: alias in a write
-refusals	139	46	reached: refusals: followed: alias without AS
-refusals	44	14	reached: refusals: followed: comma join
-refusals	50	16	reached: refusals: followed: empty IN
-refusals	66	22	reached: refusals: followed: expression in ORDER BY
-refusals	29	9	reached: refusals: followed: function like
-refusals	29	9	reached: refusals: followed: hex literal
-refusals	72	24	reached: refusals: followed: iif of a refused condition
+refusals	50	16	reached: refusals: followed: a value as a condition
+refusals	5	1	reached: refusals: followed: alias in a write
+refusals	142	47	reached: refusals: followed: alias without AS
+refusals	45	15	reached: refusals: followed: comma join
+refusals	52	17	reached: refusals: followed: empty IN
+refusals	68	22	reached: refusals: followed: expression in ORDER BY
+refusals	31	10	reached: refusals: followed: function like
+refusals	31	10	reached: refusals: followed: hex literal
+refusals	76	25	reached: refusals: followed: iif of a refused condition
 refusals	38	12	reached: refusals: followed: join without ON
 refusals	74	24	reached: refusals: followed: named parameter
 refusals	70	23	reached: refusals: followed: numbered parameter
 refusals	43	14	reached: refusals: followed: parentheses
-refusals	25	8	reached: refusals: followed: qualified name in a write
-refusals	130	43	reached: refusals: followed: quoted name
+refusals	23	7	reached: refusals: followed: qualified name in a write
+refusals	131	43	reached: refusals: followed: quoted name
 refusals	6	2	reached: refusals: followed: subquery with the name of its table
-refusals	101	33	reached: refusals: followed: unary plus
-refusals	10	3	reached: refusals: no statement: quoted name
-refusals	10	3	reached: refusals: no statement: subquery with the name of its table
-refusals	9	3	reached: refusals: no statement: unary plus
+refusals	103	34	reached: refusals: followed: unary plus
+refusals	13	4	reached: refusals: no statement: quoted name
+refusals	9	3	reached: refusals: no statement: subquery with the name of its table
+refusals	11	3	reached: refusals: no statement: unary plus
 refusals	17	5	reached: refusals: refused by the schema: without a lookup on
 refusals	15	5	reached: refusals: refused in turn: BETWEEN
-refusals	15	5	reached: refusals: refused in turn: CASE of a refused condition
-refusals	15	5	reached: refusals: refused in turn: COLLATE
-refusals	14	4	reached: refusals: refused in turn: FILTER
+refusals	16	5	reached: refusals: refused in turn: CASE of a refused condition
+refusals	14	4	reached: refusals: refused in turn: COLLATE
+refusals	13	4	reached: refusals: refused in turn: FILTER
 refusals	11	3	reached: refusals: refused in turn: NOT
 refusals	10	3	reached: refusals: refused in turn: OFFSET
-refusals	24	8	reached: refusals: refused in turn: a condition as a value
-refusals	11	3	reached: refusals: refused in turn: alias without AS
-refusals	26	8	reached: refusals: refused in turn: function like
+refusals	22	7	reached: refusals: refused in turn: a condition as a value
+refusals	10	3	reached: refusals: refused in turn: alias without AS
+refusals	25	8	reached: refusals: refused in turn: function like
 refusals	13	4	reached: refusals: refused in turn: iif of a refused condition
-refusals	15	5	reached: refusals: refused in turn: quoted name
+refusals	14	4	reached: refusals: refused in turn: quoted name
 refusals	13	4	reached: refusals: refused in turn: unary plus
 refusals	3	1	reached: several statements: 5 statements failed
 refusals	25	8	reached: several statements: 5 statements ok
@@ -11124,14 +11496,14 @@ refusals	3	1	reached: several statements: failed after a statement ran: attempt 
 refusals	362	120	reached: several statements: insert that ran
 refusals	25	8	reached: several statements: ok
 refusals	28	9	reached: several statements: statements that depend on each other first
-refusals	107	35	reached: table read back after an update or a delete
+refusals	101	33	reached: table read back after an update or a delete
 refusals	58	19	read-only transaction begin ok
 refusals	18	6	read-only transaction commit ok on a pinned connection
-refusals	20	6	read-only transaction commit ok through the pool
+refusals	19	6	read-only transaction commit ok through the pool
 refusals	10	3	read-only transaction rollback ok on a pinned connection
-refusals	10	3	read-only transaction rollback ok through the pool
+refusals	11	3	read-only transaction rollback ok through the pool
 refusals	14	4	read-only transaction: call prepare outside, exec in the transaction
-refusals	17	5	read-only transaction: call prepare outside, query in the transaction
+refusals	16	5	read-only transaction: call prepare outside, query in the transaction
 refusals	6	2	read-only transaction: call prepare, exec several times with arguments
 refusals	4	1	read-only transaction: createtable attempt to write a readonly database
 refusals	77	25	read-only transaction: insert attempt to write a readonly database
@@ -11140,37 +11512,37 @@ refusals	9	3	read-only transaction: insert with a parameter attempt to write a r
 refusals	3	1	read-only transaction: reached: several statements: failed
 refusals	15	5	read-only transaction: rows left open
 refusals	12	4	read-only transaction: select ok with rows
-refusals	13	4	select no rows
+refusals	14	4	select no rows
 refusals	25	8	select no such table
-refusals	154	51	select ok
-refusals	96	32	select ok with rows
+refusals	159	53	select ok
+refusals	99	33	select ok with rows
 refusals	92	30	write transaction begin ok
-refusals	9	3	write transaction commit ok after a create table
-refusals	43	14	write transaction commit ok after a failed call
-refusals	11	3	write transaction commit ok after a statement with RETURNING
-refusals	29	9	write transaction commit ok after an insert
-refusals	24	8	write transaction commit ok on a pinned connection
+refusals	10	3	write transaction commit ok after a create table
+refusals	42	14	write transaction commit ok after a failed call
+refusals	10	3	write transaction commit ok after a statement with RETURNING
+refusals	28	9	write transaction commit ok after an insert
+refusals	23	7	write transaction commit ok on a pinned connection
 refusals	42	14	write transaction commit ok through the pool
-refusals	6	2	write transaction commit ok while rows are open
-refusals	13	4	write transaction rollback ok after a failed call
-refusals	3	1	write transaction rollback ok after a statement with RETURNING
+refusals	7	2	write transaction commit ok while rows are open
+refusals	14	4	write transaction rollback ok after a failed call
+refusals	4	1	write transaction rollback ok after a statement with RETURNING
 refusals	12	4	write transaction rollback ok after an insert
-refusals	12	4	write transaction rollback ok on a pinned connection
+refusals	13	4	write transaction rollback ok on a pinned connection
 refusals	14	4	write transaction rollback ok through the pool
-refusals	27	9	write transaction: call exec with arguments
+refusals	24	8	write transaction: call exec with arguments
 refusals	7	2	write transaction: call prepare outside, exec in the transaction with arguments
-refusals	17	5	write transaction: call prepare outside, query in the transaction with arguments
-refusals	6	2	write transaction: call prepare, exec several times with arguments
+refusals	16	5	write transaction: call prepare outside, query in the transaction with arguments
+refusals	7	2	write transaction: call prepare, exec several times with arguments
 refusals	18	6	write transaction: call prepare, exec with arguments
-refusals	21	7	write transaction: call prepare, query with arguments
+refusals	22	7	write transaction: call prepare, query with arguments
 refusals	20	6	write transaction: call query beside the transaction
 refusals	13	4	write transaction: call query row with arguments
-refusals	11	3	write transaction: call query with arguments
-refusals	119	39	write transaction: call query, rows left open
+refusals	10	3	write transaction: call query with arguments
+refusals	124	41	write transaction: call query, rows left open
 refusals	3	1	write transaction: createtable ok
 refusals	15	5	write transaction: insert no such table
 refusals	204	68	write transaction: insert ok
-refusals	26	8	write transaction: insert with a parameter ok
+refusals	28	9	write transaction: insert with a parameter ok
 refusals	7	2	write transaction: reached: several statements: ok
-refusals	37	12	write transaction: rows left open
+refusals	38	12	write transaction: rows left open
 refusals	18	6	write transaction: select ok with rows after a write of the transaction

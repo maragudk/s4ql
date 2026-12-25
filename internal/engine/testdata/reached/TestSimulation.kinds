@@ -2466,72 +2466,205 @@
 7	correlated: write of its own that fails
 129	correlated: write of the log
 935	correlated: write of the log before a transaction
+# Foreign keys, of the profile foreignkeys: a third of what it reaches.
+52	foreign keys: delete from a child that changes no row
+83	foreign keys: delete from a child that changes rows
+23	foreign keys: delete from a parent, with cascade and set null that changes no row
+27	foreign keys: delete from a parent, with cascade and set null that changes rows
+17	foreign keys: delete from a parent, with cascade and set null that fails: 19/787: FOREIGN KEY constraint failed
+18	foreign keys: delete from a parent, with cascade and set null whose actions delete rows
+15	foreign keys: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+16	foreign keys: delete from a parent, with cascade and set null whose actions set rows to NULL
+54	foreign keys: delete from a parent, with cascade that changes no row
+34	foreign keys: delete from a parent, with cascade that changes rows
+15	foreign keys: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+40	foreign keys: delete from a parent, with cascade whose actions delete rows
+3	foreign keys: delete from a parent, with cascade whose actions delete rows and set others to NULL
+42	foreign keys: delete from a parent, with no action that changes no row
+59	foreign keys: delete from a parent, with no action that changes rows
+44	foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+31	foreign keys: delete from a parent, with set null that changes no row
+50	foreign keys: delete from a parent, with set null that changes rows
+23	foreign keys: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+59	foreign keys: delete from a parent, with set null whose actions set rows to NULL
+23	foreign keys: delivered order
+152	foreign keys: do nothing into a child and parent of several rows that changes no row
+209	foreign keys: do nothing into a child and parent of several rows that changes rows
+33	foreign keys: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+24	foreign keys: do nothing into a child and parent that changes no row
+86	foreign keys: do nothing into a child and parent that changes rows
+4	foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+115	foreign keys: do nothing into a child of several rows that changes no row
+192	foreign keys: do nothing into a child of several rows that changes rows
+28	foreign keys: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+3	foreign keys: do nothing into a child that changes no row
+17	foreign keys: do nothing into a child that changes rows
+5	foreign keys: do nothing into a child that fails: 19/787: FOREIGN KEY constraint failed
+86	foreign keys: do nothing into a parent of several rows that changes no row
+58	foreign keys: do nothing into a parent of several rows that changes rows
+18	foreign keys: do nothing into a parent that changes no row
+78	foreign keys: do nothing into a parent that changes rows
+15	foreign keys: inner join
+11	foreign keys: inner join in delivered order
+7	foreign keys: inner join of a table with itself
+2	foreign keys: inner join that looks up by a key of one column
+7	foreign keys: inner join that looks up by an index
+4	foreign keys: inner join that looks up by every column of the key
+2	foreign keys: inner join without a row
+11	foreign keys: inner join: a NULL that supplies the lookup
+7	foreign keys: inner join: lookup by an index
+8	foreign keys: inner join: lookup by the primary key
+77	foreign keys: insert into a child and parent of several rows that changes rows
+13	foreign keys: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+8	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+19	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+47	foreign keys: insert into a child and parent that changes rows
+15	foreign keys: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+4	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of a unique set
+10	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of the key
+14	foreign keys: insert into a child of several rows that changes rows
+18	foreign keys: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+16	foreign keys: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+49	foreign keys: insert into a child that changes rows
+12	foreign keys: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+9	foreign keys: insert into a child that fails: UNIQUE constraint failed of the key
+10	foreign keys: insert into a parent of several rows that changes rows
+3	foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of a unique set
+6	foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+25	foreign keys: insert into a parent that changes rows
+3	foreign keys: insert into a parent that fails: UNIQUE constraint failed of a unique set
+4	foreign keys: insert into a parent that fails: UNIQUE constraint failed of the key
+46	foreign keys: left join
+13	foreign keys: left join in delivered order
+22	foreign keys: left join of a table with itself
+9	foreign keys: left join that looks up by a key of one column
+20	foreign keys: left join that looks up by an index
+15	foreign keys: left join that looks up by every column of the key
+31	foreign keys: left join without a row
+7	foreign keys: left join: a NULL that supplies the lookup
+20	foreign keys: left join: lookup by an index
+25	foreign keys: left join: lookup by the primary key
+39	foreign keys: left row with a match
+16	foreign keys: left row without a match
+12	foreign keys: lookup by two columns
+9	foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+15	foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+17	foreign keys: refused: give the two the same type
+11	foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
+10	foreign keys: refused: leave MATCH out
+12	foreign keys: refused: leave ON DELETE SET DEFAULT out
+11	foreign keys: refused: leave ON UPDATE CASCADE out
+12	foreign keys: refused: leave ON UPDATE NO ACTION out
+10	foreign keys: refused: leave SET NULL out for a NOT NULL column
+14	foreign keys: refused: leave one of two actions on a column out
+12	foreign keys: refused: leave the name of a FOREIGN KEY out
+12	foreign keys: refused: name the columns of the parent
+23	foreign keys: refused: that are not unique together
+26	foreign keys: refused: which does not exist; create it first
+6	foreign keys: refused: which the table firms does not have
+13	foreign keys: refused: write NO ACTION for RESTRICT
+26	foreign keys: select by 1 of 2 columns of the key
+119	foreign keys: select by a key of one column
+10	foreign keys: select by a range of the first column of the key
+7	foreign keys: select by an index
+23	foreign keys: select by every row
+8	foreign keys: select in delivered order
+6	foreign keys: select in delivered order backward
+3	foreign keys: select in sorted order
+68	foreign keys: select with an aggregate
+50	foreign keys: select with rows
+53	foreign keys: select without a row
+35	foreign keys: update of columns that are referenced that changes no row
+25	foreign keys: update of columns that are referenced that changes rows
+15	foreign keys: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+5	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+8	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of the key
+10	foreign keys: update of columns that reference and are referenced that changes no row
+8	foreign keys: update of columns that reference and are referenced that changes rows
+7	foreign keys: update of columns that reference and are referenced that fails: 19/787: FOREIGN KEY constraint failed
+2	foreign keys: update of columns that reference and are referenced that fails: UNIQUE constraint failed of a unique set
+55	foreign keys: update of columns that reference that changes no row
+67	foreign keys: update of columns that reference that changes rows
+19	foreign keys: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+33	foreign keys: update of no column of a key that changes no row
+65	foreign keys: update of no column of a key that changes rows
+8	foreign keys: update of no column of a key that fails: UNIQUE constraint failed of the key
+3	foreign keys: upsert of columns that reference and are referenced that changes rows
+11	foreign keys: upsert of columns that reference of several rows that changes rows
+8	foreign keys: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+18	foreign keys: upsert of columns that reference that changes rows
+5	foreign keys: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+12	foreign keys: upsert of no column of a key of several rows that changes rows
+2	foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
+2	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
+20	foreign keys: upsert of no column of a key that changes rows
+3	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
 # The refusals and what their messages say to write, of the profile refusals: a third of what it reaches.
-135	refusals: compared with SQLite
-121	refusals: followed: BETWEEN
-46	refusals: followed: CASE of a refused condition
-71	refusals: followed: COLLATE
-11	refusals: followed: COLLATE in ORDER BY
-50	refusals: followed: FILTER
-31	refusals: followed: INDEXED BY
-20	refusals: followed: INSERT OR IGNORE
-9	refusals: followed: INSERT OR REPLACE
-66	refusals: followed: IS a value
-36	refusals: followed: ISNULL
-12	refusals: followed: LIMIT of one row
-67	refusals: followed: NOT
-22	refusals: followed: NULLS FIRST or NULLS LAST
-65	refusals: followed: OFFSET
-9	refusals: followed: REPLACE
-31	refusals: followed: RIGHT JOIN
-6	refusals: followed: SET of a list
-35	refusals: followed: TRUE or FALSE
-25	refusals: followed: USING
-121	refusals: followed: a condition as a value
-44	refusals: followed: a row
-34	refusals: followed: a value as a condition
-7	refusals: followed: alias in a write
-88	refusals: followed: alias without AS
-25	refusals: followed: comma join
-40	refusals: followed: empty IN
-45	refusals: followed: expression in ORDER BY
-29	refusals: followed: function like
-30	refusals: followed: hex literal
-49	refusals: followed: iif of a refused condition
-27	refusals: followed: join without ON
-55	refusals: followed: named parameter
-52	refusals: followed: numbered parameter
-34	refusals: followed: parentheses
-21	refusals: followed: qualified name in a write
-77	refusals: followed: quoted name
-4	refusals: followed: subquery with the name of its table
-83	refusals: followed: unary plus
-4	refusals: no statement: a condition as a value
-3	refusals: no statement: quoted name
-7	refusals: no statement: unary plus
-2	refusals: refused by the schema: whose rows can tie in the ORDER BY
-8	refusals: refused by the schema: without a lookup on
-6	refusals: refused in turn: BETWEEN
-9	refusals: refused in turn: CASE of a refused condition
-5	refusals: refused in turn: COLLATE
-4	refusals: refused in turn: FILTER
-5	refusals: refused in turn: IS a value
-5	refusals: refused in turn: NOT
+461	refusals: compared with SQLite
+414	refusals: followed: BETWEEN
+148	refusals: followed: CASE of a refused condition
+230	refusals: followed: COLLATE
+35	refusals: followed: COLLATE in ORDER BY
+162	refusals: followed: FILTER
+87	refusals: followed: INDEXED BY
+74	refusals: followed: INSERT OR IGNORE
+35	refusals: followed: INSERT OR REPLACE
+225	refusals: followed: IS a value
+117	refusals: followed: ISNULL
+39	refusals: followed: LIMIT of one row
+193	refusals: followed: NOT
+80	refusals: followed: NULLS FIRST or NULLS LAST
+211	refusals: followed: OFFSET
+31	refusals: followed: REPLACE
+105	refusals: followed: RIGHT JOIN
+21	refusals: followed: SET of a list
+131	refusals: followed: TRUE or FALSE
+94	refusals: followed: USING
+415	refusals: followed: a condition as a value
+123	refusals: followed: a row
+113	refusals: followed: a value as a condition
+19	refusals: followed: alias in a write
+308	refusals: followed: alias without AS
+90	refusals: followed: comma join
+125	refusals: followed: empty IN
+127	refusals: followed: expression in ORDER BY
+87	refusals: followed: function like
+80	refusals: followed: hex literal
+164	refusals: followed: iif of a refused condition
+89	refusals: followed: join without ON
+179	refusals: followed: named parameter
+174	refusals: followed: numbered parameter
+118	refusals: followed: parentheses
+60	refusals: followed: qualified name in a write
+273	refusals: followed: quoted name
+15	refusals: followed: subquery with the name of its table
+257	refusals: followed: unary plus
+25	refusals: no statement: a condition as a value
+13	refusals: no statement: quoted name
+23	refusals: no statement: unary plus
+5	refusals: refused by the schema: whose rows can tie in the ORDER BY
+40	refusals: refused by the schema: without a lookup on
+31	refusals: refused in turn: BETWEEN
+37	refusals: refused in turn: CASE of a refused condition
+20	refusals: refused in turn: COLLATE
+26	refusals: refused in turn: FILTER
+23	refusals: refused in turn: IS a value
+27	refusals: refused in turn: NOT
 5	refusals: refused in turn: NULLS FIRST or NULLS LAST
-3	refusals: refused in turn: OFFSET
-8	refusals: refused in turn: a condition as a value
-5	refusals: refused in turn: alias without AS
-3	refusals: refused in turn: comma join
-9	refusals: refused in turn: function like
-4	refusals: refused in turn: iif of a refused condition
-4	refusals: refused in turn: numbered parameter
-4	refusals: refused in turn: quoted name
-4	refusals: refused in turn: unary plus
-424	refusals: refused: with a statement
-31	refusals: refused: with a statement that is refused in turn
-10	refusals: refused: without a statement
-11	refusals: write in a read-only transaction, compared with SQLite
-23	refusals: write in a write transaction, compared with SQLite
-16	refusals: write of its own that changes nothing, compared with SQLite
-49	refusals: write of the log before a transaction, compared with SQLite
-11	refusals: write of the log, compared with SQLite
+14	refusals: refused in turn: OFFSET
+42	refusals: refused in turn: a condition as a value
+14	refusals: refused in turn: alias without AS
+9	refusals: refused in turn: comma join
+43	refusals: refused in turn: function like
+20	refusals: refused in turn: iif of a refused condition
+15	refusals: refused in turn: numbered parameter
+20	refusals: refused in turn: quoted name
+17	refusals: refused in turn: unary plus
+1400	refusals: refused: with a statement
+112	refusals: refused: with a statement that is refused in turn
+49	refusals: refused: without a statement
+32	refusals: write in a read-only transaction, compared with SQLite
+72	refusals: write in a write transaction, compared with SQLite
+46	refusals: write of its own that changes nothing, compared with SQLite
+278	refusals: write of the log before a transaction, compared with SQLite
+44	refusals: write of the log, compared with SQLite

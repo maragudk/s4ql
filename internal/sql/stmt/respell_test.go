@@ -161,7 +161,6 @@ func TestCheck_rewrite(t *testing.T) {
 		is.Equal(t, "", rewriteOf(t, "select "+strings.Repeat("(k = 1 or k = 2) and (", 60)+"g = 1"+strings.Repeat(")", 60)+" as x from t").SQL)
 	})
 
-
 	t.Run("should give no statement of more than 20,000 bytes", func(t *testing.T) {
 		long := strings.Repeat(" ", 20_000)
 		is.Equal(t, stmt.Rewrite{}, rewriteOf(t, "select k from t"+long+"where k between 1 and 2"))

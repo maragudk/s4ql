@@ -2612,59 +2612,128 @@
 62	reached: correlated: update with a correlated subquery that computes a value
 3	reached: correlated: update with a correlated subquery that fails
 30	reached: correlated: write in a read-only transaction
+# Foreign keys, of the profile foreignkeys: a third of what it reaches.
+47	reached: foreign keys: delete from a child
+7	reached: foreign keys: delete from a child that fails
+53	reached: foreign keys: delete from a parent, with cascade
+25	reached: foreign keys: delete from a parent, with cascade and set null
+5	reached: foreign keys: delete from a parent, with cascade and set null that fails
+2	reached: foreign keys: delete from a parent, with cascade and set null that fails: FOREIGN KEY constraint failed
+8	reached: foreign keys: delete from a parent, with cascade that fails
+12	reached: foreign keys: delete from a parent, with cascade that fails: FOREIGN KEY constraint failed
+46	reached: foreign keys: delete from a parent, with no action
+3	reached: foreign keys: delete from a parent, with no action that fails
+34	reached: foreign keys: delete from a parent, with no action that fails: FOREIGN KEY constraint failed
+38	reached: foreign keys: delete from a parent, with set null
+6	reached: foreign keys: delete from a parent, with set null that fails
+6	reached: foreign keys: delete from a parent, with set null that fails: FOREIGN KEY constraint failed
+4	reached: foreign keys: do nothing into a child
+8	reached: foreign keys: do nothing into a child and parent
+50	reached: foreign keys: do nothing into a child and parent of several rows
+3	reached: foreign keys: do nothing into a child and parent of several rows that fails
+4	reached: foreign keys: do nothing into a child and parent of several rows that fails: FOREIGN KEY constraint failed
+26	reached: foreign keys: do nothing into a child of several rows
+2	reached: foreign keys: do nothing into a child of several rows that fails
+4	reached: foreign keys: do nothing into a child of several rows that fails: FOREIGN KEY constraint failed
+4	reached: foreign keys: do nothing into a parent
+16	reached: foreign keys: do nothing into a parent of several rows
+18	reached: foreign keys: insert into a child
+17	reached: foreign keys: insert into a child and parent
+47	reached: foreign keys: insert into a child and parent of several rows
+24	reached: foreign keys: insert into a child and parent of several rows that fails
+9	reached: foreign keys: insert into a child and parent of several rows that fails: FOREIGN KEY constraint failed
+15	reached: foreign keys: insert into a child and parent that fails
+10	reached: foreign keys: insert into a child and parent that fails: FOREIGN KEY constraint failed
+4	reached: foreign keys: insert into a child of several rows
+15	reached: foreign keys: insert into a child of several rows that fails
+11	reached: foreign keys: insert into a child of several rows that fails: FOREIGN KEY constraint failed
+9	reached: foreign keys: insert into a child that fails
+4	reached: foreign keys: insert into a child that fails: FOREIGN KEY constraint failed
+8	reached: foreign keys: insert into a parent
+3	reached: foreign keys: insert into a parent of several rows
+6	reached: foreign keys: insert into a parent of several rows that fails
+6	reached: foreign keys: insert into a parent that fails
+7	reached: foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+9	reached: foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+6	reached: foreign keys: refused: give the two the same type
+15	reached: foreign keys: refused: that are not unique together
+16	reached: foreign keys: refused: which does not exist; create it first
+3	reached: foreign keys: refused: which the table firms does not have
+2	reached: foreign keys: refused: which the table units does not have
+28	reached: foreign keys: update of columns that are referenced
+16	reached: foreign keys: update of columns that are referenced that fails
+10	reached: foreign keys: update of columns that are referenced that fails: FOREIGN KEY constraint failed
+41	reached: foreign keys: update of columns that reference
+13	reached: foreign keys: update of columns that reference and are referenced
+3	reached: foreign keys: update of columns that reference and are referenced that fails
+6	reached: foreign keys: update of columns that reference and are referenced that fails: FOREIGN KEY constraint failed
+12	reached: foreign keys: update of columns that reference that fails
+7	reached: foreign keys: update of columns that reference that fails: FOREIGN KEY constraint failed
+26	reached: foreign keys: update of no column of a key
+9	reached: foreign keys: update of no column of a key that fails
+50	reached: foreign keys: update that SQLite runs with a column of the key set to itself
+7	reached: foreign keys: upsert of columns that reference
+5	reached: foreign keys: upsert of columns that reference of several rows
+2	reached: foreign keys: upsert of columns that reference of several rows that fails
+2	reached: foreign keys: upsert of columns that reference of several rows that fails: FOREIGN KEY constraint failed
+4	reached: foreign keys: upsert of columns that reference that fails
+2	reached: foreign keys: upsert of columns that reference that fails: FOREIGN KEY constraint failed
+8	reached: foreign keys: upsert of no column of a key
+5	reached: foreign keys: upsert of no column of a key of several rows
+4	reached: foreign keys: upsert of no column of a key of several rows that fails
 # The refusals and what their messages say to write, of the profile refusals: a third of what it reaches.
-213	reached: refusals: compared with SQLite
+212	reached: refusals: compared with SQLite
 66	reached: refusals: followed: BETWEEN
 22	reached: refusals: followed: CASE of a refused condition
 31	reached: refusals: followed: COLLATE
 5	reached: refusals: followed: COLLATE in ORDER BY
 19	reached: refusals: followed: FILTER
 12	reached: refusals: followed: INDEXED BY
-5	reached: refusals: followed: INSERT OR IGNORE
+6	reached: refusals: followed: INSERT OR IGNORE
 3	reached: refusals: followed: INSERT OR REPLACE
 28	reached: refusals: followed: IS a value
-18	reached: refusals: followed: ISNULL
+20	reached: refusals: followed: ISNULL
 6	reached: refusals: followed: LIMIT of one row
 33	reached: refusals: followed: NOT
 9	reached: refusals: followed: NULLS FIRST or NULLS LAST
-32	reached: refusals: followed: OFFSET
+33	reached: refusals: followed: OFFSET
 4	reached: refusals: followed: REPLACE
 14	reached: refusals: followed: RIGHT JOIN
 3	reached: refusals: followed: SET of a list
 18	reached: refusals: followed: TRUE or FALSE
-12	reached: refusals: followed: USING
-61	reached: refusals: followed: a condition as a value
+13	reached: refusals: followed: USING
+62	reached: refusals: followed: a condition as a value
 17	reached: refusals: followed: a row
 16	reached: refusals: followed: a value as a condition
-2	reached: refusals: followed: alias in a write
-46	reached: refusals: followed: alias without AS
-14	reached: refusals: followed: comma join
-16	reached: refusals: followed: empty IN
+1	reached: refusals: followed: alias in a write
+47	reached: refusals: followed: alias without AS
+15	reached: refusals: followed: comma join
+17	reached: refusals: followed: empty IN
 22	reached: refusals: followed: expression in ORDER BY
-9	reached: refusals: followed: function like
-9	reached: refusals: followed: hex literal
-24	reached: refusals: followed: iif of a refused condition
+10	reached: refusals: followed: function like
+10	reached: refusals: followed: hex literal
+25	reached: refusals: followed: iif of a refused condition
 12	reached: refusals: followed: join without ON
 24	reached: refusals: followed: named parameter
 23	reached: refusals: followed: numbered parameter
 14	reached: refusals: followed: parentheses
-8	reached: refusals: followed: qualified name in a write
+7	reached: refusals: followed: qualified name in a write
 43	reached: refusals: followed: quoted name
 2	reached: refusals: followed: subquery with the name of its table
-33	reached: refusals: followed: unary plus
-3	reached: refusals: no statement: quoted name
+34	reached: refusals: followed: unary plus
+4	reached: refusals: no statement: quoted name
 3	reached: refusals: no statement: subquery with the name of its table
 3	reached: refusals: no statement: unary plus
 5	reached: refusals: refused by the schema: without a lookup on
 5	reached: refusals: refused in turn: BETWEEN
 5	reached: refusals: refused in turn: CASE of a refused condition
-5	reached: refusals: refused in turn: COLLATE
+4	reached: refusals: refused in turn: COLLATE
 4	reached: refusals: refused in turn: FILTER
 3	reached: refusals: refused in turn: NOT
 3	reached: refusals: refused in turn: OFFSET
-8	reached: refusals: refused in turn: a condition as a value
+7	reached: refusals: refused in turn: a condition as a value
 3	reached: refusals: refused in turn: alias without AS
 8	reached: refusals: refused in turn: function like
 4	reached: refusals: refused in turn: iif of a refused condition
-5	reached: refusals: refused in turn: quoted name
+4	reached: refusals: refused in turn: quoted name
 4	reached: refusals: refused in turn: unary plus

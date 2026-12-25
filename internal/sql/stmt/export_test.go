@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 )
 
 // ASTTypes of package ast, read from its source: the name of every exported struct type, and the
@@ -66,3 +68,6 @@ func RespellError(src string, refused *NotSupportedError) error {
 	_, err := respellWith(src, refused, 0)
 	return err
 }
+
+// TextError is the error of the statement that SQLite gives while it reads the column, or nil.
+func (s *AddColumn) TextError() *sqlerr.Error { return s.textError() }

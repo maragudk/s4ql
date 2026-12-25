@@ -106,6 +106,8 @@ return tx.Commit()
 
 Every table is `STRICT, WITHOUT ROWID` and has a primary key of one or more columns. The types are `INT`, `INTEGER`, `REAL`, `TEXT`, and `BLOB`. A column can be `NOT NULL` and `UNIQUE`, and can have a `DEFAULT`: a literal, `CURRENT_TIMESTAMP`, or an expression in parentheses. Nothing numbers the rows, not even for `INTEGER PRIMARY KEY`, so give the key in each `INSERT` or by a `DEFAULT`.
 
+A foreign key is `REFERENCES p (id)` on a column, or `FOREIGN KEY (a, b) REFERENCES p (x, y)` after the columns, with `ON DELETE CASCADE`, `ON DELETE SET NULL`, or neither. It is always enforced, at the end of each statement. The table it references must exist, with the referenced columns as its primary key or `UNIQUE`.
+
 An index, unique or not, is on columns, each `ASC` or `DESC`. A column added to a table with rows takes only a literal as its default, and needs one other than `NULL` if it is `NOT NULL`. SQL cannot read the schema; use `IF NOT EXISTS` and `IF EXISTS`.
 
 ```sql
@@ -122,6 +124,7 @@ create table if not exists notes (
 ) strict, without rowid;
 create table likes (user_id text, post_id int, primary key (user_id, post_id)) strict, without rowid;
 create index if not exists posts_rank on posts (user_id, views desc);
+create table follows (follower text references users (id) on delete cascade, followed text references users (id) on delete cascade, primary key (follower, followed)) strict, without rowid;
 create unique index tags_unique on tags (post_id, tag);
 alter table users add column plan text not null default 'free';
 drop index if exists posts_rank;
@@ -148,12 +151,40 @@ drop table if exists likes;
   `create table notes (id primary key) strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
 - **CHECK**: leave it out, and check the value in the application before the write.
   `create table notes (id int primary key, n int check (n > 0)) strict, without rowid` → `create table notes (id int primary key, n int) strict, without rowid`
-- **REFERENCES**: leave it out, check with a SELECT in the transaction of the write that the row is there, and delete the rows that name it in the transaction that deletes it.
-  `create table notes (id int primary key, u text references users (id)) strict, without rowid` → `create table notes (id int primary key, u text) strict, without rowid`
-- **table constraint**: leave a FOREIGN KEY or a CHECK out, and check it in the application in the transaction of the write.
-  `create table notes (id int primary key, u text, foreign key (u) references users (id)) strict, without rowid` → `create table notes (id int primary key, u text) strict, without rowid`
-- **DEFERRABLE**: leave it out; s4ql has none, and the application keeps it.
-  `create table notes (id int primary key not deferrable) strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
+- **table constraint**: leave a CHECK out, and check the values in the application before the write; leave a name without a constraint out.
+  `create table notes (id int primary key, n int, check (n > 0)) strict, without rowid` → `create table notes (id int primary key, n int) strict, without rowid`
+- **REFERENCES without the columns of the parent**: depends on the statement; here, name them, as in REFERENCES p (id).
+  `create table notes (id int primary key, u text references users) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- **MATCH**: depends on the statement; here, leave it out, since it changes nothing.
+  `create table notes (id int primary key, u text references users (id) match full) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- **ON DELETE RESTRICT**: depends on the statement; here, write ON DELETE NO ACTION, which also refuses to delete a row that others reference, but looks for them at the end of the statement, so that a DELETE may take a row together with all that reference it.
+  `create table notes (id int primary key, u text references users (id) on delete restrict) strict, without rowid` → `create table notes (id int primary key, u text references users (id) on delete no action) strict, without rowid`
+- **ON DELETE SET DEFAULT**: depends on the statement; here, leave it out, and before the DELETE, in the same transaction, set the columns of the rows that reference the row to their defaults with an UPDATE.
+  `create table notes (id int primary key, u text references users (id) on delete set default) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- **ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY**: depends on the statement; here, leave it out, since a row that others reference then stays too, unless the same DELETE takes all of them.
+  `create table notes (id int primary key, u text not null references users (id) on delete set null) strict, without rowid` → `create table notes (id int primary key, u text not null references users (id)) strict, without rowid`
+- **second ON DELETE of a FOREIGN KEY**: depends on the statement; here, write the last one alone, since it is the one that counts.
+  `create table notes (id int primary key, u text references users (id) on delete set null on delete cascade) strict, without rowid` → `create table notes (id int primary key, u text references users (id) on delete cascade) strict, without rowid`
+- **ON UPDATE …**: depends on the statement; here, leave it out, and to change a value that rows reference, in one transaction read the keys of those rows, set their columns to NULL, UPDATE the value, and set the columns to the new one, where a row that references itself may have a new key by then, and if other rows reference those columns, do the same for them first; where they are NOT NULL and no row references another column of the row, insert a copy of the row with the new value, and with other values in any other unique column, set the columns to the new value, delete the old row, and give the new one its other unique values.
+  `create table notes (id int primary key, u text references users (id) on update cascade) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- **ON INSERT of a FOREIGN KEY**: depends on the statement; here, leave it out, since it changes nothing.
+  `create table notes (id int primary key, u text references users (id) on insert cascade) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- **DEFERRABLE INITIALLY DEFERRED**: depends on the statement; here, leave it out, and in a transaction insert a row before those that reference it and delete it after them, and where two rows reference each other, insert both in one INSERT, or if they are of two tables, insert the first with NULL in its key, which must then take NULL, and set the key once the second is there.
+  `create table notes (id int primary key, u text references users (id) deferrable initially deferred) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- **DEFERRABLE without INITIALLY DEFERRED**: depends on the statement; here, leave it out, since it changes nothing.
+  `create table notes (id int primary key, u text references users (id) deferrable) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- **NOT DEFERRABLE**: depends on the statement; here, leave it out, since it changes nothing.
+  `create table notes (id int primary key, u text references users (id) not deferrable) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- **CONSTRAINT name of a FOREIGN KEY**: depends on the statement; here, leave it out, since a name changes nothing.
+  `create table notes (id int primary key, u text constraint fk references users (id)) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- **FOREIGN KEY to the table …, which does not exist**: the message says what to write.
+  `create table notes (id int primary key, u text references people (id)) strict, without rowid` → `create table people (id text primary key) strict, without rowid` and `create table notes (id int primary key, u text references people (id)) strict, without rowid`
+- **FOREIGN KEY to the column …, which the table … does not have**: the message says what to write.
+  `create table notes (id int primary key, u text references users (key)) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- **FOREIGN KEY from the column … of the type … to … of the type …**: the message says what to write.
+  `create table notes (id int primary key, u int references users (id)) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- **FOREIGN KEY to columns of the table … that are not unique together**: the message says what to write.
+  `create table notes (id int primary key, n int references posts (views)) strict, without rowid` → `create table notes (id int primary key, p int references posts (id)) strict, without rowid`
 - **CONSTRAINT name**: leave the name out.
   `create table notes (id int constraint pk primary key) strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
 - **NULL constraint**: leave it out; a column without NOT NULL takes NULL.
@@ -202,7 +233,7 @@ drop table if exists likes;
   `create table notes (id int primary key, b int default (1 and 1)) strict, without rowid` → `create table notes (id int primary key, b int default 1) strict, without rowid`
 - **comparison in a DEFAULT**: write the value that the comparison gives, 1 or 0.
   `create table notes (id int primary key, b int default (1 = 1)) strict, without rowid` → `create table notes (id int primary key, b int default 1) strict, without rowid`
-- **ALTER TABLE …**: depends on the statement; here, in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one.
+- **ALTER TABLE …**: depends on the statement; here, in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT.
   `alter table users rename to people`
 - **CONSTRAINT name of …**: depends on the statement; here, leave it out, since a name changes nothing.
   `create table notes (id int, constraint pk primary key (id)) strict, without rowid` → `create table notes (id int, primary key (id)) strict, without rowid`
@@ -222,14 +253,16 @@ drop table if exists likes;
   `create table notes (id int primary key on conflict replace) strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
 - **second …**: depends on the statement; here, write one after the columns, with every column of the key, as in PRIMARY KEY (a, b).
   `create table notes (id int primary key, b int primary key) strict, without rowid`
-- **foreign key action**: leave it out, and do it in the transaction that deletes or updates the row.
+- **REFERENCES**: write REFERENCES p (id), and after it nothing, ON DELETE CASCADE, ON DELETE SET NULL, or ON DELETE NO ACTION.
+- **foreign key action**: write nothing, ON DELETE CASCADE, ON DELETE SET NULL, or ON DELETE NO ACTION after the REFERENCES.
+- **DEFERRABLE**, **ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name**: leave it out.
+- **ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column**, **column named twice in a FOREIGN KEY**, **FOREIGN KEY to the column …, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL**, **parentheses around …**, **the column …, whose default is a CAST, on the table …, which has rows**, **the column …, which only a table without rows takes, on the table …, whose rows the transaction deleted**: the message says what to write.
 - **CREATE TABLE**: write CREATE TABLE name (columns) STRICT, WITHOUT ROWID.
 - **module argument**: no table does what it does; search with LIKE, or outside the database.
 - **CREATE INDEX**: write CREATE INDEX name ON table (columns).
 - **aggregate in a DEFAULT**, **subquery in a DEFAULT**, **join in DEFAULT**: read the value first, and give it in the INSERT, in one transaction.
 - **function that a DEFAULT does not take**, **DEFAULT of more than 10,000 literals, operators, and calls**: give the value in each INSERT.
 - **DEFAULT**: write DEFAULT and a literal, or an expression in parentheses.
-- **ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name**: leave it out.
 - **ALTER TABLE**: write ALTER TABLE table ADD COLUMN column type; for any other change, create a table as it is to be, read the rows of the old one, insert them, and drop it, in one transaction.
 - **ALTER COLUMN**, **RENAME COLUMN**, **RENAME TO**: create a table as it is to be, read the rows of the old one, insert them, and drop it, in one transaction.
 - **ADD CHECK**: leave it out, and check the value in the application before the write.
@@ -238,7 +271,6 @@ drop table if exists likes;
 - **UNIQUE**: write UNIQUE after the type of its column, or UNIQUE (columns) after the columns.
 - **column name**: write the bare name of a column.
 - **DROP**: write DROP TABLE name or DROP INDEX name.
-- **parentheses around …**, **the column …, whose default is a CAST, on the table …, which has rows**, **the column …, which only a table without rows takes, on the table …, whose rows the transaction deleted**: the message says what to write.
 - **index …**: leave out the last columns.
 
 <!-- end -->
@@ -247,7 +279,7 @@ drop table if exists likes;
 
 `INSERT` takes one or more rows of `VALUES`, whose values can be expressions. `ON CONFLICT DO NOTHING` skips a row that meets any other on a key. `ON CONFLICT (...) DO UPDATE` names the columns of the primary key or of one `UNIQUE`; `excluded.c` is the new value of `c`, and its `WHERE` takes conditions joined by `AND`, without `OR` and subqueries. To replace a row whole, as `INSERT OR REPLACE` does, set every column but the key.
 
-`UPDATE` and `DELETE` write one table, without an alias, a join, or `WITH`. Their `WHERE` takes the conditions and subqueries of a `SELECT`; `SET` and `VALUES` take no subquery, and a condition only inside `CASE` or `iif`. All three take `RETURNING`, with columns, `*`, and expressions.
+`UPDATE` and `DELETE` write one table, without an alias, a join, or `WITH`. Their `WHERE` takes the conditions and subqueries of a `SELECT`; `SET` takes a scalar subquery as the whole value of a column, `VALUES` takes none, and both take a condition only inside `CASE` or `iif`. All three take `RETURNING`, with columns, `*`, and expressions.
 
 ```sql
 insert into tags (id, post_id, tag) values (1, 2, 'db') on conflict (id) do update set post_id = excluded.post_id, tag = excluded.tag;
@@ -267,9 +299,9 @@ delete from posts where rating is null and views < (select max(views) from posts
 
 - **INSERT OR IGNORE**: depends on the statement; here, write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column.
   `insert or ignore into tags (id, post_id, tag) values (1, 9, 'x')` → `insert into tags (id, post_id, tag) values (1, 9, 'x') on conflict do nothing`, where a row that breaks NOT NULL is an error instead of being left out
-- **INSERT OR REPLACE**: depends on the statement; here, write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL.
+- **INSERT OR REPLACE**: depends on the statement; here, write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL.
   `insert or replace into tags (id, post_id, tag) values (1, 9, 'x')` → `insert into tags (id, post_id, tag) values (1, 9, 'x') on conflict (id) do update set post_id = excluded.post_id, tag = excluded.tag`
-- **REPLACE**: depends on the statement; here, write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL.
+- **REPLACE**: depends on the statement; here, write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL.
   `replace into tags (id, post_id, tag) values (1, 9, 'x')` → `insert into tags (id, post_id, tag) values (1, 9, 'x') on conflict (id) do update set post_id = excluded.post_id, tag = excluded.tag`
 - **INSERT OR …**: depends on the statement; here, leave OR ABORT out, which is what INSERT does.
   `insert or abort into tags (id, post_id, tag) values (9, 9, 'x')` → `insert into tags (id, post_id, tag) values (9, 9, 'x')`
@@ -317,7 +349,7 @@ delete from posts where rating is null and views < (select max(views) from posts
 
 ## The select list
 
-A result column is a column, `*`, `t.*`, or an expression. A single condition is a value too: a comparison, `IS NULL`, `IN` of a list, `LIKE`, or `EXISTS` gives 1, 0, or `NULL`. For `AND` and `OR`, write `CASE WHEN`. No scalar subquery stands here; see [Aggregates and GROUP BY](#aggregates-and-group-by) for a count beside each row.
+A result column is a column, `*`, `t.*`, or an expression. A single condition is a value too: a comparison, `IS NULL`, `IN` of a list, `LIKE`, or `EXISTS` gives 1, 0, or `NULL`. For `AND` and `OR`, write `CASE WHEN`. A scalar subquery can be a whole result column, not a part of an expression; see [Subqueries](#subqueries).
 
 An alias needs `AS`. `GROUP BY` and `ORDER BY` can name it, alone and not inside an expression; `WHERE` and `HAVING` cannot. `DISTINCT` stands without aggregates and `GROUP BY`. A `SELECT` without `FROM` gives one row.
 
@@ -414,7 +446,7 @@ select id, title from (select id, title from posts where views > 5) as popular;
 
 ## Conditions
 
-`WHERE`, `ON`, and `HAVING` take `=`, `<>`, `<`, `<=`, `>`, `>=`, `IS NULL`, `IS NOT NULL`, `IN`, `NOT IN`, `LIKE`, and `NOT LIKE`, joined by `AND`, `OR`, and parentheses. `WHERE` and `ON` also take `EXISTS`. Either side of a comparison can be a column, a literal, a `?`, or an expression, and both sides must have one type. A value alone is no condition: write `active = 1` for `active`. Write the opposite operator for `NOT`.
+`WHERE`, `ON`, and `HAVING` take `=`, `<>`, `<`, `<=`, `>`, `>=`, `IS NULL`, `IS NOT NULL`, `IN`, `NOT IN`, `LIKE`, and `NOT LIKE`, joined by `AND`, `OR`, and parentheses. `WHERE` and `ON` also take `EXISTS` and `NOT EXISTS`. Either side of a comparison can be a column, a literal, a `?`, or an expression, and both sides must have one type. A value alone is no condition: write `active = 1` for `active`. Write the opposite operator for any other `NOT`.
 
 `=` tells upper case from lower; compare `lower(v)` on both sides to ignore it. `LIKE` ignores the case of ASCII letters.
 
@@ -511,13 +543,13 @@ select id from posts where parent = ? or parent is null and ? is null;
 
 ## Subqueries
 
-A subquery stands in a condition, in one of three forms. None can name a column of the statement around it or hold another subquery.
+A subquery stands in a condition, in one of three forms, or is a whole result column. None can hold another subquery.
 
-- **`v = (SELECT ...)`**, with any comparison, in `WHERE` and `ON`: one column or one aggregate, from one table. More than one row is an error, so select by a key, or add `ORDER BY` and `LIMIT 1`.
+- **`v = (SELECT ...)`**, with any comparison, in `WHERE` and `ON`: one column or one aggregate, from one table. More than one row is an error, so select by a key, or add `ORDER BY` and `LIMIT 1`. Such a subquery can also be a whole result column, or the whole value of a column in `SET`.
 - **`v IN (SELECT ...)`** and `NOT IN`, in `WHERE`, `ON`, and `HAVING`: one column of any `SELECT`, also with joins and `GROUP BY`. Where the column can be `NULL`, add `IS NOT NULL` to the subquery of a `NOT IN`, which otherwise holds for no row.
-- **`EXISTS (SELECT ...)`**, in `WHERE` and `ON`: any columns, from one table. Write `(SELECT count(*) ...) = 0` for `NOT EXISTS`.
+- **`EXISTS (SELECT ...)`** and `NOT EXISTS`, in `WHERE` and `ON`: any columns, from one table. `EXISTS` can also be a whole result column.
 
-For an `EXISTS` that names the outer row, write `IN`.
+A subquery can name columns of the statement around it, except in `HAVING`, and beside an aggregate, `GROUP BY`, or `DISTINCT` in the select list. It then runs once for each row, so give its table a key or an index on the column that it compares.
 
 ```sql
 select id, title from posts where user_id = (select id from users where email = 'ann@x');
@@ -527,7 +559,9 @@ select id from users where id in (select user_id from posts where views > 5);
 select id from posts where id not in (select parent from posts where parent is not null);
 select id from users where id in (select p.user_id from tags as t join posts as p on p.id = t.post_id group by p.user_id having count(*) > 1);
 select id from users where exists (select id from tags where tag = 'go');
-select id from users where (select count(*) from tags where tag = 'c') = 0;
+select id from users where not exists (select id from posts where posts.user_id = users.id);
+select id, name, (select count(*) from posts where posts.user_id = users.id) as posts from users;
+update users set age = (select count(*) from posts where posts.user_id = users.id) where id = 'u1';
 ```
 
 ### Write instead
@@ -575,7 +609,7 @@ select id from users where (select count(*) from tags where tag = 'c') = 0;
 
 The aggregates are `count(*)`, `count(v)`, `count(DISTINCT v)`, `min`, `max`, `sum`, and `avg`, of columns and expressions, also inside expressions. As in SQLite, `sum` of no rows is `NULL`; write `coalesce(sum(v), 0)`.
 
-`GROUP BY` takes columns, expressions, aliases, and positions. Every column in the select list, `HAVING`, and `ORDER BY` must stand in `GROUP BY` or in an aggregate; SQLite's arbitrary row is refused. `HAVING` repeats the aggregate instead of naming its alias. For a count beside each row, use a `LEFT JOIN` and count a column of the later table.
+`GROUP BY` takes columns, expressions, aliases, and positions. Every column in the select list, `HAVING`, and `ORDER BY` must stand in `GROUP BY` or in an aggregate; SQLite's arbitrary row is refused. `HAVING` repeats the aggregate instead of naming its alias. For a count beside each row, use a `LEFT JOIN` and count a column of the later table, or a [subquery](#subqueries).
 
 ```sql
 select count(*) as n, coalesce(sum(views), 0) as views, avg(rating) as rating, max(views) - min(views) as spread from posts;

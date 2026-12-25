@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -1732,13 +1734,14 @@ type addColumn struct {
 	w        writer
 	table    string
 	column   *s4qlpb.Column
+	keys     []*s4qlpb.ForeignKey
 	withRows error
 }
 
 func (a *addColumn) check(context.Context) error { return nil }
 
 func (a *addColumn) run(ctx context.Context) (int64, error) {
-	return 0, a.w.addColumn(ctx, a.table, a.column, a.withRows)
+	return 0, a.w.addColumn(ctx, a.table, a.column, a.keys, a.withRows)
 }
 
 // dropIndex drops an index.
@@ -2110,6 +2113,8 @@ type remove struct {
 	src source
 	// ret holds the rows of its RETURNING, or is nil for a delete without one.
 	ret *returning
+	// acts runs the actions of the foreign keys that reference the rows, or is nil where none has one.
+	acts *actions
 	// bugs planted in the delete, for the tests of this package.
 	bugs bugs
 }
@@ -2118,13 +2123,21 @@ func (r *remove) check(context.Context) error { return nil }
 
 func (r *remove) run(ctx context.Context) (int64, error) {
 	name := r.table.GetTable()
-	return changeRows(ctx, r.w, name, r.key, r.src, changeOrder{}, r.bugs, false, func(key []*s4qlpb.Value) error {
+	// taken counts the rows that the delete found and an action deleted first, which SQLite neither counts
+	// nor gives.
+	var taken int64
+	n, err := changeRows(ctx, r.w, name, r.key, r.src, changeOrder{}, r.bugs, false, func(key []*s4qlpb.Value) error {
 		var old []*s4qlpb.Value
-		if r.ret != nil {
-			// The statement gives the values that the row had, so it reads them before it deletes it.
+		if r.ret != nil || r.acts != nil {
+			// The statement gives the values that the row had, and the actions look for them, so it reads them
+			// before it deletes the row.
 			var err error
 			if old, err = r.w.get(ctx, name, key); err != nil {
 				return err
+			}
+			if old == nil && r.acts != nil && r.acts.deleted > 0 && !r.bugs.foreignTakenFails {
+				taken++
+				return nil
 			}
 			if old == nil {
 				return internalError("the row of a key that a delete found is gone")
@@ -2137,12 +2150,22 @@ func (r *remove) run(ctx context.Context) (int64, error) {
 		if !found {
 			return internalError("the row of a key that a delete found is gone")
 		}
+		if r.acts != nil {
+			if err := r.acts.after(ctx, name, old, 0); err != nil {
+				return err
+			}
+		}
 		if !r.bugs.deleteNone {
 			// Else the planted bug: the row is not given.
 			return r.ret.add(ctx, old)
 		}
 		return nil
 	})
+	if r.acts != nil && r.bugs.foreignActionsCounted {
+		// The planted bug.
+		taken = -r.acts.deleted
+	}
+	return n - taken, err
 }
 
 // draws reports whether an expression of the assignments set or of the conditions of the filter f, if
@@ -2254,7 +2277,7 @@ func changeRows(ctx context.Context, w writer, name string, key []int, src sourc
 // follows where it is the order of the key, or where the update draws or sets a unique column, and
 // otherwise in a replay, as [update.run] says. SQLite
 // changes each row as its access finds it, in one pass, unless the update sets a column of
-// the primary key or of the index that the access reads by, its WHERE has a subquery, or it has
+// the primary key, of the index that the access reads by, or of a foreign key, its WHERE has a subquery, or it has
 // RETURNING; and otherwise it collects the keys of the rows first and changes the rows in the order
 // of the primary key. The access is the one that the rules choose, [chooseAccess], whatever path
 // the tests force, so that the order does not depend on the path. The zero value is the order of
@@ -2289,12 +2312,12 @@ func ofRow(err error) bool {
 }
 
 // changeOrder of an update of the table t, whose scan s finds its rows for a filter of the
-// conditions, and that sets the columns at the positions, with RETURNING if returning: SQLite's
+// conditions, and that sets the columns at the positions, with RETURNING or a column of a foreign key if collected: SQLite's
 // order, as [changeOrder] says, by the access of the rules, which is that of s where the tests force
 // no path. Under a path that the tests force, it looks the indexes of the table up for the rules,
 // unless no condition may serve an access, which reads every row by the primary key.
-func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, conditions []condition, positions []int, returning bool) (changeOrder, error) {
-	if returning || b.subs != nil || slices.ContainsFunc(positions, func(p int) bool { return slices.Contains(t.GetPrimaryKey(), uint32(p)) }) {
+func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, conditions []condition, positions []int, collected bool) (changeOrder, error) {
+	if collected || b.subs != nil || slices.ContainsFunc(positions, func(p int) bool { return slices.Contains(t.GetPrimaryKey(), uint32(p)) }) {
 		return changeOrder{}, nil
 	}
 	a := s.access
@@ -4064,7 +4087,7 @@ func null() *s4qlpb.Value {
 // [buildDropIndex], and [buildAddColumn].
 func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, env expr.Env, how reading) (sink, error) {
 	_, updates := p.(*Update)
-	w = b.plantUnique(w, updates)
+	w = b.plantKeys(b.plantUnique(w, updates))
 	switch p := p.(type) {
 	case *Update:
 		subqueries, err := resolvedSubqueries(ctx, w, p.Subqueries, b.nameBugs)
@@ -4141,10 +4164,16 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			}
 			ct.Columns = append(ct.Columns, column)
 		}
+		made := ct.Build()
+		keys, err := foreignKeys(ctx, w, made, p.ForeignKeys)
+		if err != nil {
+			return nil, err
+		}
+		made.SetForeignKeys(keys)
 		if b.defaultKept {
 			how.e.kept.Delete(defaultTable(p.Table.Fold()))
 		}
-		create := createTable{w: w, ct: ct.Build()}
+		create := createTable{w: w, ct: made}
 		if replace {
 			return &replaceTable{drop: dropTable{w: w, name: existing.GetTable()}, create: create}, nil
 		}
@@ -4160,6 +4189,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			return nothing{}, nil
 		case t == nil:
 			return nil, noSuchTable(p.Table.Value)
+		}
+		if err := referencedByOthers(ctx, w, t, p.Table); err != nil {
+			return nil, err
 		}
 		if b.defaultKept {
 			how.e.kept.Delete(defaultTable(p.Table.Fold()))
@@ -4521,13 +4553,22 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if ret != nil {
 			ret.gone = b.bugs.returningGone
 		}
-		return &remove{w: w, table: t, key: key, src: src, ret: ret, bugs: b.bugs}, nil
+		acts, err := newActions(ctx, w, t, b.bugs.foreignKeyBugs)
+		if err != nil {
+			return nil, err
+		}
+		return &remove{w: w, table: t, key: key, src: src, ret: ret, acts: acts, bugs: b.bugs}, nil
 	}
 	if len(set) == 0 {
 		return nil, internalError("an update that sets no column")
 	}
 	u.src = src
-	if u.changes, err = b.changeOrder(ctx, t, s, conditions, positions, returning != nil); err != nil {
+	// SQLite changes the rows in the order of the key too where the update sets a column of a foreign key.
+	keyed, err := setsForeignKey(ctx, w, t, positions)
+	if err != nil {
+		return nil, err
+	}
+	if u.changes, err = b.changeOrder(ctx, t, s, conditions, positions, returning != nil || keyed); err != nil {
 		return nil, err
 	}
 	return u, nil
@@ -4769,6 +4810,9 @@ func buildDropIndex(ctx context.Context, w writer, p *DropIndex) (sink, error) {
 	case ix == nil:
 		return nil, noSuchIndex(p.Index.Value)
 	}
+	if err := indexReferenced(ctx, w, ix, p.Index); err != nil {
+		return nil, err
+	}
 	return &dropIndex{w: w, name: ix.GetIndex()}, nil
 }
 
@@ -4826,7 +4870,7 @@ func buildAddColumn(ctx context.Context, w writer, p *AddColumn, b bugs, limit i
 	for _, c := range t.GetColumns() {
 		names = append(names, c.GetName())
 	}
-	s := &stmt.AddColumn{Table: p.Table, Column: stmt.Column{Name: p.Column.Name, PrimaryKey: p.PrimaryKey, Default: stmt.Default{NotConstant: p.Column.NotConstant}}}
+	s := &stmt.AddColumn{Table: p.Table, Column: stmt.Column{Name: p.Column.Name, PrimaryKey: p.PrimaryKey, Default: notConstant(p.Column)}, ForeignKeys: p.ForeignKeys}
 	if err := s.ColumnError(t.GetTable(), names); err != nil {
 		return nil, err
 	}
@@ -4837,6 +4881,16 @@ func buildAddColumn(ctx context.Context, w writer, p *AddColumn, b bugs, limit i
 	if err := columnTooBig(t.GetTable(), p.Column.Name.Value, p.SQL, limit); err != nil {
 		return nil, err
 	}
+	with := proto.CloneOf(t)
+	with.SetColumns(append(with.GetColumns(), column))
+	keys, err := foreignKeys(ctx, w, with, p.ForeignKeys)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range keys {
+		// The storage takes the key of an added column without the position that the column gets.
+		k.SetColumns(nil)
+	}
 	if b.addedNullable {
 		// The planted bug.
 		column.SetNullable(true)
@@ -4845,21 +4899,26 @@ func buildAddColumn(ctx context.Context, w writer, p *AddColumn, b bugs, limit i
 		// The planted bug.
 		column.ClearDefault()
 	}
-	return &addColumn{w: w, table: t.GetTable(), column: column, withRows: p.WithRows}, nil
+	return &addColumn{w: w, table: t.GetTable(), column: column, keys: keys, withRows: p.WithRows}, nil
 }
 
 // columnsError of the plan p of a table that does not exist: SQLite's error for a column named twice,
 // for more columns than SQLite allows, for a default that is not constant, or for a constraint of a
 // column that the table does not have, as [stmt.CreateTable.ColumnsError] gives it, or nil.
 func columnsError(p *CreateTable) error {
-	s := &stmt.CreateTable{Table: p.Table, PrimaryKey: p.Key, Unique: p.Unique}
+	s := &stmt.CreateTable{Table: p.Table, PrimaryKey: p.Key, Unique: p.Unique, ForeignKeys: p.ForeignKeys}
 	for _, c := range p.Columns {
-		s.Columns = append(s.Columns, stmt.Column{Name: c.Name, Default: stmt.Default{NotConstant: c.NotConstant}})
+		s.Columns = append(s.Columns, stmt.Column{Name: c.Name, Default: notConstant(c)})
 	}
 	if err := s.ColumnsError(); err != nil {
 		return err
 	}
 	return nil
+}
+
+// notConstant is the default of the column c as far as the errors of the columns need it.
+func notConstant(c ColumnDef) stmt.Default {
+	return stmt.Default{NotConstant: c.NotConstant, Span: stmt.Span{Start: c.DefaultStart}}
 }
 
 // positionsOf the columns of the names, by the fold of each name, as SQLite compares names: the
