@@ -596,6 +596,7 @@ func Differences() []Difference {
 				Theirs: "[]",
 				Near:   "select k from t where k = 99 and 1 / (1 - 0) = 1",
 			},
+			Planted: "failureEnds",
 		},
 		{
 			ID: "in-every-element", Class: ErrorForAnswer,
@@ -733,6 +734,7 @@ func Differences() []Difference {
 				Theirs: "[]",
 				Near:   "select k from t where k = 99 and s = lower(?) and s = lower(?)",
 			},
+			Planted: "tooLongIsFalse",
 		},
 		{
 			ID: "unread-set", Class: ErrorForAnswer,
@@ -1024,6 +1026,7 @@ func Differences() []Difference {
 				Near:   "select k from t where k >= 0 or s || ? = 'x' or s || ? = 'x'",
 			},
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
+			Planted: "tooLongIsFalse longDropsLast",
 		},
 		{
 			ID: "rejected-left-join", Class: AnswerForError,
