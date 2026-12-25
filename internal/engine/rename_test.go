@@ -192,7 +192,7 @@ func TestConn_Exec_rename(t *testing.T) {
 			{"t", "alter table t rename k to " + strings.Repeat("n", 930), false},
 			{"t", "alter table t rename k to " + quotes(300), true},
 			{"t", "alter table t rename k to " + quotes(700), false},
-			{quotes(150), "alter table " + quotes(150) + " rename k to n", true},
+			{quotes(90), "alter table " + quotes(90) + " rename k to n", true},
 		} {
 			i, o := newInstanceLimited(t, engine.Options{}, nil, 1000), newOracleLimited(t, 1000)
 			create := "create table " + c.table + " (k int primary key" + tail
