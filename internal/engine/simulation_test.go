@@ -6808,7 +6808,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		for _, difference := range differences {
 			finds = append(finds, "a compound select "+difference+": ", "a select over a merged body "+difference+": ")
 		}
-		return append(finds, `the event of the DISTINCT has statement.distinct.rows "`)
+		// A UNION gives a row that one arm lacks and the other has, and the event alone tells.
+		return append(finds, `the event of the DISTINCT has statement.distinct.rows "`, `the event of the compound select has statement.arms.rows "`)
 	}
 
 	// What an insert with expressions in VALUES gives against its rules, and stored is what shows that a
