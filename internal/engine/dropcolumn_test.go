@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -370,6 +372,86 @@ func TestEngine_dropColumnRewrites(t *testing.T) {
 		})
 	}
 
+	t.Run("should drop the tables of generated schemas with cycles of foreign keys by what each refusal says, statement by statement", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		rnd := rand.New(rand.NewPCG(1, 2))
+		// advice is what the refusal says to do before the statement.
+		advice := regexp.MustCompile("(?:; first break the cycle with (.*)|; drop ([^ ]*)(?: and .*)? first, .*) \\(at offset [0-9]+\\)$")
+		cycles, longest := 0, 0
+		for range 200 {
+			// Each table has an int key k, and unique int columns, on which later keys are.
+			var names, columns, written []string
+			gone := map[string]bool{}
+			exec := func(src string) error {
+				written = append(written, src)
+				_, err := i.c.Exec(t.Context(), src)
+				if table, ok := strings.CutPrefix(strings.ToLower(src), "drop table "); ok && err == nil {
+					gone[table] = true
+				}
+				return err
+			}
+			run := func(src string) {
+				is.NotError(t, exec(src), strings.Join(written, "; "))
+			}
+			reference := func() string {
+				if len(columns) == 0 || rnd.IntN(4) == 0 {
+					return ""
+				}
+				// The newest ones, so that the keys make long paths.
+				return " references " + columns[len(columns)-1-rnd.IntN(min(len(columns), 4))]
+			}
+			unique := func(table, column string) {
+				if rnd.IntN(3) > 0 {
+					run(fmt.Sprintf("create unique index u_%[1]v_%[2]v on %[1]v (%[2]v)", table, column))
+					columns = append(columns, fmt.Sprintf("%v (%v)", table, column))
+				}
+			}
+			for n := range 3 + rnd.IntN(4) {
+				table := fmt.Sprintf("t%v", n)
+				run(fmt.Sprintf("create table %v (k int primary key%v, a int%v, b int%v"+strictTail, table, reference(), reference(), reference()))
+				names = append(names, table)
+				columns = append(columns, table+" (k)")
+				unique(table, "a")
+				for j := range rnd.IntN(3) {
+					on, column := names[rnd.IntN(len(names))], fmt.Sprintf("c%v%v", n, j)
+					run(fmt.Sprintf("alter table %v add %v int%v", on, column, reference()))
+					unique(on, column)
+				}
+			}
+			var drop func(table string, depth int)
+			drop = func(table string, depth int) {
+				is.True(t, depth < 20, strings.Join(written, "; "))
+				err := exec("drop table " + table)
+				if err == nil {
+					return
+				}
+				said := advice.FindStringSubmatch(err.Error())
+				is.True(t, said != nil, err.Error()+": "+strings.Join(written, "; "))
+				if said[1] == "" {
+					drop(said[2], depth+1)
+				} else {
+					cycles++
+					statements := strings.Split(said[1], " and then ")
+					longest = max(longest, len(statements))
+					for _, s := range statements {
+						run(s)
+					}
+				}
+				if !gone[table] {
+					drop(table, depth+1)
+				}
+			}
+			for _, n := range rnd.Perm(len(names)) {
+				if !gone[names[n]] {
+					drop(names[n], 0)
+				}
+			}
+		}
+		t.Logf("%v cycles, the longest advice of %v statements", cycles, longest)
+		is.True(t, cycles > 20, fmt.Sprint(cycles))
+		is.True(t, longest > 5, fmt.Sprint(longest))
+	})
+
 	t.Run("should name each table once to break a cycle of foreign keys, with two keys from each of 40 tables to the one before", func(t *testing.T) {
 		p := newIndexPair(t, 0, "create table a (id int primary key"+strictTail, "create table b (x int primary key references a (id)"+strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)",
 			"create table c0 (k int primary key references a (y)"+strictTail)
@@ -430,6 +512,14 @@ func TestEngine_dropColumnRewrites(t *testing.T) {
 			{"two keys on columns that can both be dropped, of which one references the table", "drop table a", fmt.Sprintf(what, "b", "ALTER TABLE b DROP COLUMN a"),
 				[]string{"create table a (k int primary key" + strictTail, "create table b (k int primary key, a int references a (k)" + strictTail, "alter table a add b int references b (k)"},
 				[]string{"alter table b drop column a", "drop table a", "drop table b"}},
+			{"a table whose key references the column, with a key to another one that has to go too", "drop table a", strings.Replace(fmt.Sprintf(what, "b and c and d", "ALTER TABLE d DROP COLUMN w and then DROP TABLE c and then DROP TABLE d and then DROP INDEX u and then ALTER TABLE a DROP COLUMN y"), " does", " do", 1),
+				[]string{"create table a (id int primary key" + strictTail, "create table b (x int primary key references a (id)" + strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)",
+					"create table c (k int primary key references a (y)" + strictTail, "create table d (k int primary key references a (y), w int references c (k)" + strictTail},
+				[]string{"alter table d drop column w", "drop table c", "drop table d", "drop index u", "alter table a drop column y", "drop table b", "drop table a"}},
+			{"a column of the table itself, where the one that references it takes the drop of a third table", "drop table a", fmt.Sprintf(what, "b", "ALTER TABLE a DROP COLUMN b"),
+				[]string{"create table a (k int primary key" + strictTail, "create table b (k int primary key, a int references a (k)" + strictTail, "create unique index u on b (a)",
+					"create table c (k int primary key references b (a)" + strictTail, "alter table a add b int references b (k)"},
+				[]string{"alter table a drop column b", "drop table c", "drop table b", "drop table a"}},
 			{"an index that holds two of the columns", "drop table a", fmt.Sprintf(what, "b", "DROP INDEX iz and then ALTER TABLE a DROP COLUMN z and then DROP INDEX u and then ALTER TABLE a DROP COLUMN y"),
 				[]string{"create table a (id int primary key" + strictTail, "create table b (x int primary key references a (id)" + strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)",
 					"alter table a add z int references a (y)", "create index iz on a (z, y)"},

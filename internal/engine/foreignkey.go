@@ -474,8 +474,8 @@ func cycleOf(ctx context.Context, w writer, t *s4qlpb.CreateTable) ([]tableKey, 
 // breaking says how to break a cycle of foreign keys: by the drop of the column of one of them. There is one,
 // since a CREATE TABLE references only tables that exist, so the last key of a cycle was written in an ALTER
 // TABLE ADD COLUMN, and neither the primary key nor a constraint of the table holds its column. It takes the
-// last key where that can go, which references the table that the statement drops and so must go anyway, and
-// otherwise the one that takes the fewest statements.
+// last key where that can go without the drop of a table, since it references the table that the statement
+// drops, and otherwise the one that takes the fewest statements.
 func breaking(ctx context.Context, w writer, cycle []tableKey) (string, error) {
 	var fewest []string
 	for i, k := range cycle {
@@ -484,8 +484,8 @@ func breaking(ctx context.Context, w writer, cycle []tableKey) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if dropped && (fewest == nil || i == len(cycle)-1 || len(d.statements) < len(fewest)) {
-			fewest = d.texts()
+		if dropped && (fewest == nil || i == len(cycle)-1 && !d.tables || len(d.statements) < len(fewest)) {
+			fewest = d.statements
 		}
 	}
 	if fewest == nil {
@@ -498,39 +498,27 @@ func breaking(ctx context.Context, w writer, cycle []tableKey) (string, error) {
 // advice.
 type drops struct {
 	w          writer
-	statements []dropOf
-	// gone holds the texts of the statements, also of those that a later drop of their table replaced.
+	statements []string
+	// gone holds the statements.
 	gone map[string]bool
-}
-
-// dropOf is a statement that drops the table of the name, or a column or an index of it.
-type dropOf struct {
-	table, text string
+	// tables reports whether one of the statements drops a table.
+	tables bool
 }
 
 // add the statement, unless it is there.
-func (d *drops) add(s dropOf) {
-	if !d.gone[s.text] {
-		d.gone[s.text] = true
-		d.statements = append(d.statements, s)
+func (d *drops) add(statement string) {
+	if !d.gone[statement] {
+		d.gone[statement] = true
+		d.statements = append(d.statements, statement)
 	}
-}
-
-// texts of the statements.
-func (d *drops) texts() []string {
-	texts := make([]string, len(d.statements))
-	for i, s := range d.statements {
-		texts[i] = s.text
-	}
-	return texts
 }
 
 // column adds the drop of the column at the position of the table t, after that of every foreign key that
 // references it and of its indexes, and reports whether it did, which it does not where a constraint holds the
 // column. It ends, since a key is younger than the column that it references.
 func (d *drops) column(ctx context.Context, t *s4qlpb.CreateTable, position int) (bool, error) {
-	drop := dropOf{t.GetTable(), fmt.Sprint("ALTER TABLE ", identifier(t.GetTable()), " DROP COLUMN ", identifier(t.GetColumns()[position].GetName()))}
-	if d.gone[drop.text] {
+	drop := fmt.Sprint("ALTER TABLE ", identifier(t.GetTable()), " DROP COLUMN ", identifier(t.GetColumns()[position].GetName()))
+	if d.gone[drop] {
 		return true, nil
 	}
 	held, err := columnHolders(ctx, d.w, t, position)
@@ -547,7 +535,7 @@ func (d *drops) column(ctx context.Context, t *s4qlpb.CreateTable, position int)
 		}
 	}
 	for _, index := range held.indexes {
-		d.add(dropOf{t.GetTable(), "DROP INDEX " + identifier(index)})
+		d.add("DROP INDEX " + identifier(index))
 	}
 	d.add(drop)
 	return true, nil
@@ -564,8 +552,8 @@ func (d *drops) key(ctx context.Context, t *s4qlpb.CreateTable, r core.Reference
 	if child == nil {
 		return internalError("the table %v that references %v is gone", r.Child, t.GetTable())
 	}
-	drop := dropOf{child.GetTable(), "DROP TABLE " + identifier(child.GetTable())}
-	if d.gone[drop.text] {
+	drop := "DROP TABLE " + identifier(child.GetTable())
+	if d.gone[drop] {
 		return nil
 	}
 	if dropped, err := d.column(ctx, child, r.Columns[0]); dropped || err != nil {
@@ -582,9 +570,9 @@ func (d *drops) key(ctx context.Context, t *s4qlpb.CreateTable, r core.Reference
 			}
 		}
 	}
-	// The table takes its columns and indexes with it.
-	d.statements = slices.DeleteFunc(d.statements, func(s dropOf) bool { return s.table == drop.table })
+	// A column of the table that is dropped before stays in the list: what comes in between can need it.
 	d.add(drop)
+	d.tables = true
 	return nil
 }
 

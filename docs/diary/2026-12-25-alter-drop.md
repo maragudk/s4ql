@@ -207,7 +207,11 @@ Then I extended my search with foreign keys to columns with unique indexes and r
 
 The second codex run read the commit with that fix and found the same kind of fault in two more places. The advice for a cycle could name `DROP TABLE c` while `d` referenced `c`, and it could name an index twice that held two of the columns. So `/internal/engine/foreignkey.go` now collects the statements one by one, each once, and drops what references a table before the table. It also found that a read-only transaction gave the advice with the needed index. There the drop now gives `attempt to write a readonly database`, as SQLite does, unless a `unique` holds the column. The message said to create "its indexes again", of which some hold the column that is gone, and now says "its other indexes". `format.CommitWriter.Change` did not note that a change held rows. A comment in `/internal/engine/dropcolumn_test.go` promised a cache behind the log that the test did not have. It has one now, and the test passed at once.
 
+A third round read those fixes. Codex found that the collector walked down again from a table that was already listed, so with two keys from each of 20 tables to the one before, a refusal took 2^20 visits. I wrote a test with 40 such tables, which would not have ended. The collector now stops at a table that it has, and it takes out the statements on a table that it drops afterwards, such as an `alter table c drop column w` before `drop table c`. Opus found that `drop table a` could say to drop the column of `a` when dropping the one of `b` that references `a` is what lets the statement run. The advice now takes that key where it can.
+
 I left three findings. A replay fails for a row of about a gigabyte that the same transaction deleted before the drop, which was already recorded as open. The model writes names of indexes without quotes, which the profile never needs. And a few constants of the checks have one use, as their neighbours do.
+
+I also recorded two schemas for which the advice to make a table again does not fit, in `/docs/todo/schema.md`: a key of the table to itself through a unique index, and a circle of keys through the column. The other `alter table` refusals have the same limits.
 
 ### Why
 
@@ -227,11 +231,11 @@ The first codex run ended after five minutes with exit code 1 and an empty revie
 
 ### What was tricky
 
-That `freeing` ends. A key is always younger than the column that it references, so each step of the recursion goes to a younger key.
+That the collector of the statements, `drops`, ends. A key is always younger than the column that it references, so each step of the recursion goes to a younger key.
 
 ### What warrants review
 
-`freeing` and `breaking` in `/internal/engine/foreignkey.go`.
+`drops` and `breaking` in `/internal/engine/foreignkey.go`.
 
 ### Future work
 
