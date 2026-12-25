@@ -2507,10 +2507,10 @@
 # ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
 8	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
 1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
-47	dropcolumn attempt to write a readonly database
+76	dropcolumn attempt to write a readonly database
 49	dropcolumn no such column
 106	dropcolumn no such table
-80	dropcolumn not supported
+51	dropcolumn not supported
 136	dropcolumn ok
 2	reached: addcolumn: dropcolumn that names an added column: no such column
 1	reached: addcolumn: dropcolumn that names an added column: ok
@@ -2534,8 +2534,8 @@
 9	reached: alterdrop: fails: column of the primary key
 49	reached: alterdrop: fails: no such column
 106	reached: alterdrop: fails: no such table
-47	reached: alterdrop: fails: read-only transaction
-2	reached: alterdrop: refused: column that a FOREIGN KEY of the table holds
+76	reached: alterdrop: fails: read-only transaction
+1	reached: alterdrop: refused: column that a FOREIGN KEY of the table holds
 9	reached: alterdrop: refused: column that a UNIQUE of the table holds
-58	reached: alterdrop: refused: column that one index holds
-11	reached: alterdrop: refused: column that several indexes hold
+34	reached: alterdrop: refused: column that one index holds
+6	reached: alterdrop: refused: column that several indexes hold

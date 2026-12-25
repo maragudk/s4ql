@@ -4710,12 +4710,12 @@ alterdrop	339	113	addcolumn ok
 alterdrop	31	10	delete attempt to write a readonly database
 alterdrop	24	8	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
 alterdrop	5	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
-alterdrop	139	46	dropcolumn attempt to write a readonly database
+alterdrop	226	75	dropcolumn attempt to write a readonly database
 alterdrop	140	46	dropcolumn no such column
 alterdrop	311	103	dropcolumn no such table
-alterdrop	241	80	dropcolumn not supported
+alterdrop	154	51	dropcolumn not supported
 alterdrop	401	133	dropcolumn ok
-alterdrop	241	=	excused: a column that a constraint or an index holds, which SQLite does not drop either, checked against s4ql's rule
+alterdrop	154	=	excused: a column that a constraint or an index holds, which SQLite does not drop either, checked against s4ql's rule
 alterdrop	40	=	excused: a value of another type than its column, checked against s4ql's rule
 alterdrop	10	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 alterdrop	1	=	excused: arithmetic refused by the rule of exact types
@@ -4767,11 +4767,11 @@ alterdrop	7	2	reached: alterdrop: dropped: the last column, with its foreign key
 alterdrop	29	9	reached: alterdrop: fails: column of the primary key
 alterdrop	140	46	reached: alterdrop: fails: no such column
 alterdrop	311	103	reached: alterdrop: fails: no such table
-alterdrop	139	46	reached: alterdrop: fails: read-only transaction
-alterdrop	7	2	reached: alterdrop: refused: column that a FOREIGN KEY of the table holds
+alterdrop	226	75	reached: alterdrop: fails: read-only transaction
+alterdrop	4	1	reached: alterdrop: refused: column that a FOREIGN KEY of the table holds
 alterdrop	27	9	reached: alterdrop: refused: column that a UNIQUE of the table holds
-alterdrop	174	58	reached: alterdrop: refused: column that one index holds
-alterdrop	33	11	reached: alterdrop: refused: column that several indexes hold
+alterdrop	103	34	reached: alterdrop: refused: column that one index holds
+alterdrop	20	6	reached: alterdrop: refused: column that several indexes hold
 alterdrop	3	1	reached: arithmetic: s4ql: integer overflow in SET
 alterdrop	3	1	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
 alterdrop	5	1	reached: arithmetic: update that sets a column from itself that changed rows
@@ -4836,8 +4836,8 @@ alterdrop	10	3	reached: several statements: roll back of a write transaction in 
 alterdrop	12	4	reached: several statements: stopped after a statement ran, in a read-only transaction
 alterdrop	13	4	reached: several statements: stopped after a statement ran, in a write transaction
 alterdrop	19	6	reached: several statements: stopped at a middle statement: SQLite's error
-alterdrop	114	38	reached: several statements: stopped at the first statement: SQLite's error
-alterdrop	4	1	reached: several statements: stopped at the first statement: not supported
+alterdrop	115	38	reached: several statements: stopped at the first statement: SQLite's error
+alterdrop	3	1	reached: several statements: stopped at the first statement: not supported
 alterdrop	10	3	reached: several statements: stopped at the last statement: SQLite's error
 alterdrop	4	1	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
 alterdrop	26	8	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction

@@ -4,7 +4,7 @@
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
 default	11225	3741	NULL values in the log
-default	44988	14996	SQLite's error
+default	45018	15006	SQLite's error
 default	15	5	addcolumn: advice followed: add the column without UNIQUE
 default	10	3	addcolumn: advice followed: give the column a constant default
 default	9	3	addcolumn: advice followed: put the comment after a semicolon
@@ -241,10 +241,10 @@ default	11	3	alterdrop: dropped: the last column, with its foreign key, on a tab
 default	31	10	alterdrop: fails: column of the primary key
 default	133	44	alterdrop: fails: no such column
 default	241	80	alterdrop: fails: no such table
-default	63	21	alterdrop: fails: read-only transaction
-default	8	2	alterdrop: refused: column that a FOREIGN KEY of the table holds
+default	93	31	alterdrop: fails: read-only transaction
+default	4	1	alterdrop: refused: column that a FOREIGN KEY of the table holds
 default	20	6	alterdrop: refused: column that a UNIQUE of the table holds
-default	99	33	alterdrop: refused: column that one index holds
+default	73	24	alterdrop: refused: column that one index holds
 default	17	5	alterdrop: refused: column that several indexes hold
 default	84	28	alterdrop: the name of a dropped column added again in a later commit
 default	47	15	alterdrop: the name of a dropped column added again in its commit
@@ -1582,7 +1582,7 @@ default	549	183	or: write of the log before a transaction
 default	1434	478	pending
 default	7108	2369	query not read to its end
 default	4813	1604	read-only transactions
-default	3640	1213	refused for the type
+default	3610	1203	refused for the type
 default	734	244	replays of a log with an index
 default	577	192	returning: * beside other result columns
 default	32	10	returning: SQLite's error: ESCAPE expression must be a single character
@@ -1775,7 +1775,7 @@ default	247	82	selects with subqueries that succeeded, whose subqueries the engi
 default	116	38	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 default	4	1	selects with subqueries that the engine computed in a read-only transaction after a write was committed
 default	1178	392	selects with subqueries with SQLite's error
-default	10977	3659	skipped
+default	10947	3649	skipped
 default	93033	31011	statements in a transaction
 default	7509	2503	statements of IF NOT EXISTS or IF EXISTS that did nothing
 default	5738	1912	statements of IF NOT EXISTS or IF EXISTS that did their work
@@ -8951,7 +8951,7 @@ default/foreignkeys	345	115	upserts with SQLite's error
 default/foreignkeys	6	2	values of a default in the log
 default/foreignkeys	60	20	writes with arithmetic in the log
 default/alterdrop	277	92	NULL values in the log
-default/alterdrop	2277	759	SQLite's error
+default/alterdrop	2307	769	SQLite's error
 default/alterdrop	5	1	addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
 default/alterdrop	15	5	addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
 default/alterdrop	3	1	addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
@@ -9037,10 +9037,10 @@ default/alterdrop	11	3	alterdrop: dropped: the last column, with its foreign key
 default/alterdrop	31	10	alterdrop: fails: column of the primary key
 default/alterdrop	129	43	alterdrop: fails: no such column
 default/alterdrop	236	78	alterdrop: fails: no such table
-default/alterdrop	62	20	alterdrop: fails: read-only transaction
-default/alterdrop	8	2	alterdrop: refused: column that a FOREIGN KEY of the table holds
+default/alterdrop	92	30	alterdrop: fails: read-only transaction
+default/alterdrop	4	1	alterdrop: refused: column that a FOREIGN KEY of the table holds
 default/alterdrop	20	6	alterdrop: refused: column that a UNIQUE of the table holds
-default/alterdrop	98	32	alterdrop: refused: column that one index holds
+default/alterdrop	72	24	alterdrop: refused: column that one index holds
 default/alterdrop	17	5	alterdrop: refused: column that several indexes hold
 default/alterdrop	84	28	alterdrop: the name of a dropped column added again in a later commit
 default/alterdrop	47	15	alterdrop: the name of a dropped column added again in its commit
@@ -9095,7 +9095,7 @@ default/alterdrop	170	56	not run
 default/alterdrop	41	13	pending
 default/alterdrop	200	66	query not read to its end
 default/alterdrop	261	87	read-only transactions
-default/alterdrop	232	77	refused for the type
+default/alterdrop	202	67	refused for the type
 default/alterdrop	32	10	replays of a log with an index
 default/alterdrop	239	79	rows of several columns
 default/alterdrop	25	8	selects read by an index
@@ -9111,7 +9111,7 @@ default/alterdrop	32	10	selects with WHERE of their own compared with SQLite
 default/alterdrop	5	1	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
 default/alterdrop	5	1	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 default/alterdrop	5	1	selects with WHERE of their own that give rows, compared with SQLite
-default/alterdrop	232	77	skipped
+default/alterdrop	202	67	skipped
 default/alterdrop	4628	1542	statements in a transaction
 default/alterdrop	541	180	statements of IF NOT EXISTS or IF EXISTS that did nothing
 default/alterdrop	540	180	statements of IF NOT EXISTS or IF EXISTS that did their work
@@ -9618,7 +9618,7 @@ idle/transactions	18	6	updates and deletes that succeeded and changed rows
 idle/transactions	124	41	updates and deletes with SQLite's error
 idle/transactions	11	3	updates read by an index
 hammer	17606	5868	NULL values in the log
-hammer	106321	35440	SQLite's error
+hammer	106388	35462	SQLite's error
 hammer	11	3	addcolumn: advice followed: add the column without UNIQUE
 hammer	15	5	addcolumn: advice followed: give the column a constant default
 hammer	11	3	addcolumn: advice followed: put the comment after a semicolon
@@ -9734,6 +9734,7 @@ hammer	21	7	addcolumn: delete that names an added column: attempt to write a rea
 hammer	162	54	addcolumn: delete that names an added column: no such column
 hammer	74	24	addcolumn: delete that names an added column: no such table
 hammer	109	36	addcolumn: delete that names an added column: ok
+hammer	3	1	addcolumn: dropcolumn that names an added column: attempt to write a readonly database
 hammer	14	4	addcolumn: dropcolumn that names an added column: no such column
 hammer	6	2	addcolumn: dropcolumn that names an added column: no such table
 hammer	10	3	addcolumn: dropcolumn that names an added column: ok
@@ -9856,11 +9857,11 @@ hammer	19	6	alterdrop: dropped: the last column, with its foreign key, on a tabl
 hammer	36	12	alterdrop: fails: column of the primary key
 hammer	311	103	alterdrop: fails: no such column
 hammer	434	144	alterdrop: fails: no such table
-hammer	126	42	alterdrop: fails: read-only transaction
-hammer	17	5	alterdrop: refused: column that a FOREIGN KEY of the table holds
+hammer	193	64	alterdrop: fails: read-only transaction
+hammer	13	4	alterdrop: refused: column that a FOREIGN KEY of the table holds
 hammer	61	20	alterdrop: refused: column that a UNIQUE of the table holds
-hammer	202	67	alterdrop: refused: column that one index holds
-hammer	24	8	alterdrop: refused: column that several indexes hold
+hammer	147	49	alterdrop: refused: column that one index holds
+hammer	16	5	alterdrop: refused: column that several indexes hold
 hammer	113	37	alterdrop: the name of a dropped column added again in a later commit
 hammer	47	15	alterdrop: the name of a dropped column added again in its commit
 hammer	10	3	budget: UNION ALL that keeps nothing
@@ -11241,7 +11242,7 @@ hammer	167	55	or: write of the log
 hammer	1305	435	or: write of the log before a transaction
 hammer	15661	5220	query not read to its end
 hammer	12057	4019	read-only transactions
-hammer	8832	2944	refused for the type
+hammer	8765	2921	refused for the type
 hammer	874	291	replays of a log with an index
 hammer	1769	589	returning: * beside other result columns
 hammer	43	14	returning: SQLite's error: ESCAPE expression must be a single character
@@ -11432,7 +11433,7 @@ hammer	683	227	selects with subqueries that succeeded, whose subqueries the engi
 hammer	424	141	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	67	22	selects with subqueries that the engine computed in a read-only transaction after a write was committed
 hammer	3185	1061	selects with subqueries with SQLite's error
-hammer	27128	9042	skipped
+hammer	27061	9020	skipped
 hammer	193555	64518	statements in a transaction
 hammer	15888	5296	statements of IF NOT EXISTS or IF EXISTS that did nothing
 hammer	7253	2417	statements of IF NOT EXISTS or IF EXISTS that did their work
@@ -17467,7 +17468,7 @@ hammer/windows	690	230	windows: window in another order than that of the scan
 hammer/windows	544	181	windows: window whose first term ties
 hammer/windows	568	189	windows: window with a descending term
 hammer/addcolumn	197	65	NULL values in the log
-hammer/addcolumn	4986	1662	SQLite's error
+hammer/addcolumn	4987	1662	SQLite's error
 hammer/addcolumn	11	3	addcolumn: advice followed: add the column without UNIQUE
 hammer/addcolumn	15	5	addcolumn: advice followed: give the column a constant default
 hammer/addcolumn	11	3	addcolumn: advice followed: put the comment after a semicolon
@@ -17582,6 +17583,7 @@ hammer/addcolumn	21	7	addcolumn: delete that names an added column: attempt to w
 hammer/addcolumn	162	54	addcolumn: delete that names an added column: no such column
 hammer/addcolumn	74	24	addcolumn: delete that names an added column: no such table
 hammer/addcolumn	109	36	addcolumn: delete that names an added column: ok
+hammer/addcolumn	3	1	addcolumn: dropcolumn that names an added column: attempt to write a readonly database
 hammer/addcolumn	14	4	addcolumn: dropcolumn that names an added column: no such column
 hammer/addcolumn	6	2	addcolumn: dropcolumn that names an added column: no such table
 hammer/addcolumn	10	3	addcolumn: dropcolumn that names an added column: ok
@@ -17627,7 +17629,7 @@ hammer/addcolumn	5	1	alterdrop: dropped: a column in the middle, on a table with
 hammer/addcolumn	3	1	alterdrop: dropped: the last column, on a table without rows
 hammer/addcolumn	14	4	alterdrop: fails: no such column
 hammer/addcolumn	9	3	alterdrop: fails: no such table
-hammer/addcolumn	3	1	alterdrop: fails: read-only transaction
+hammer/addcolumn	4	1	alterdrop: fails: read-only transaction
 hammer/addcolumn	3	1	alterdrop: the name of a dropped column added again in a later commit
 hammer/addcolumn	10	3	columns dropped in a read-only transaction, judged by the rules
 hammer/addcolumn	23	7	columns dropped in a write transaction, judged by the rules
@@ -17670,7 +17672,7 @@ hammer/addcolumn	40	=	integrity checks after the replay
 hammer/addcolumn	40	=	integrity checks at the end
 hammer/addcolumn	290	96	query not read to its end
 hammer/addcolumn	590	196	read-only transactions
-hammer/addcolumn	19	6	refused for the type
+hammer/addcolumn	18	6	refused for the type
 hammer/addcolumn	17	5	replays of a log with an index
 hammer/addcolumn	238	79	rows of several columns
 hammer/addcolumn	18	6	rows: RETURNING in the order of the text
@@ -17730,7 +17732,7 @@ hammer/addcolumn	4	1	selects with WHERE in a transaction compared with SQLite, r
 hammer/addcolumn	8	2	selects with WHERE in a transaction that give rows, compared with SQLite
 hammer/addcolumn	102	34	selects with WHERE of their own compared with SQLite
 hammer/addcolumn	8	2	selects with WHERE of their own that give rows, compared with SQLite
-hammer/addcolumn	364	121	skipped
+hammer/addcolumn	363	121	skipped
 hammer/addcolumn	6922	2307	statements in a transaction
 hammer/addcolumn	614	204	statements of IF NOT EXISTS or IF EXISTS that did nothing
 hammer/addcolumn	280	93	statements of IF NOT EXISTS or IF EXISTS that did their work
@@ -18681,7 +18683,7 @@ hammer/foreignkeys	715	238	upserts with SQLite's error
 hammer/foreignkeys	18	6	values of a default in the log
 hammer/foreignkeys	99	33	writes with arithmetic in the log
 hammer/alterdrop	245	81	NULL values in the log
-hammer/alterdrop	4429	1476	SQLite's error
+hammer/alterdrop	4495	1498	SQLite's error
 hammer/alterdrop	18	6	addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
 hammer/alterdrop	15	5	addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
 hammer/alterdrop	18	6	addcolumn: column with a default of blob and NOT NULL, on no table: no such table
@@ -18766,11 +18768,11 @@ hammer/alterdrop	19	6	alterdrop: dropped: the last column, with its foreign key,
 hammer/alterdrop	36	12	alterdrop: fails: column of the primary key
 hammer/alterdrop	297	99	alterdrop: fails: no such column
 hammer/alterdrop	425	141	alterdrop: fails: no such table
-hammer/alterdrop	123	41	alterdrop: fails: read-only transaction
-hammer/alterdrop	17	5	alterdrop: refused: column that a FOREIGN KEY of the table holds
+hammer/alterdrop	189	63	alterdrop: fails: read-only transaction
+hammer/alterdrop	13	4	alterdrop: refused: column that a FOREIGN KEY of the table holds
 hammer/alterdrop	61	20	alterdrop: refused: column that a UNIQUE of the table holds
-hammer/alterdrop	201	67	alterdrop: refused: column that one index holds
-hammer/alterdrop	24	8	alterdrop: refused: column that several indexes hold
+hammer/alterdrop	147	49	alterdrop: refused: column that one index holds
+hammer/alterdrop	16	5	alterdrop: refused: column that several indexes hold
 hammer/alterdrop	110	36	alterdrop: the name of a dropped column added again in a later commit
 hammer/alterdrop	47	15	alterdrop: the name of a dropped column added again in its commit
 hammer/alterdrop	422	140	columns dropped in a read-only transaction, judged by the rules
@@ -18818,7 +18820,7 @@ hammer/alterdrop	40	=	integrity checks at the end
 hammer/alterdrop	386	128	not run
 hammer/alterdrop	310	103	query not read to its end
 hammer/alterdrop	567	189	read-only transactions
-hammer/alterdrop	467	155	refused for the type
+hammer/alterdrop	401	133	refused for the type
 hammer/alterdrop	32	10	replays of a log with an index
 hammer/alterdrop	180	60	rows of several columns
 hammer/alterdrop	76	25	selects read by an index
@@ -18829,7 +18831,7 @@ hammer/alterdrop	297	99	selects with WHERE in a transaction compared with SQLite
 hammer/alterdrop	18	6	selects with WHERE in a transaction compared with SQLite, read by an index
 hammer/alterdrop	14	4	selects with WHERE in a transaction that give rows, compared with SQLite
 hammer/alterdrop	108	36	selects with WHERE of their own compared with SQLite
-hammer/alterdrop	467	155	skipped
+hammer/alterdrop	401	133	skipped
 hammer/alterdrop	8175	2725	statements in a transaction
 hammer/alterdrop	1310	436	statements of IF NOT EXISTS or IF EXISTS that did nothing
 hammer/alterdrop	681	227	statements of IF NOT EXISTS or IF EXISTS that did their work

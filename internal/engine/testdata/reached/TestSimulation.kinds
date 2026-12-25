@@ -2605,6 +2605,7 @@
 #   addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
 
 # ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
+1	addcolumn: dropcolumn that names an added column: attempt to write a readonly database
 7	addcolumn: dropcolumn that names an added column: no such column
 3	addcolumn: dropcolumn that names an added column: no such table
 6	addcolumn: dropcolumn that names an added column: ok
@@ -2625,11 +2626,11 @@
 22	alterdrop: fails: column of the primary key
 149	alterdrop: fails: no such column
 225	alterdrop: fails: no such table
-63	alterdrop: fails: read-only transaction
-8	alterdrop: refused: column that a FOREIGN KEY of the table holds
+95	alterdrop: fails: read-only transaction
+5	alterdrop: refused: column that a FOREIGN KEY of the table holds
 27	alterdrop: refused: column that a UNIQUE of the table holds
-100	alterdrop: refused: column that one index holds
-13	alterdrop: refused: column that several indexes hold
+73	alterdrop: refused: column that one index holds
+11	alterdrop: refused: column that several indexes hold
 66	alterdrop: the name of a dropped column added again in a later commit
 31	alterdrop: the name of a dropped column added again in its commit
 204	columns dropped in a read-only transaction, judged by the rules

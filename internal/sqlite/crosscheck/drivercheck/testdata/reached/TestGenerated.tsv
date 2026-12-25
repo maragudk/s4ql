@@ -11437,11 +11437,11 @@ alterdrop	45	15	createindex attempt to write a readonly database
 alterdrop	24	8	createindex no such column
 alterdrop	128	42	createindex no such table
 alterdrop	242	80	createindex ok
-alterdrop	109	36	dropcolumn attempt to write a readonly database
+alterdrop	162	54	dropcolumn attempt to write a readonly database
 alterdrop	53	17	dropcolumn cannot drop PRIMARY KEY column
 alterdrop	222	74	dropcolumn no such column
 alterdrop	419	139	dropcolumn no such table
-alterdrop	309	103	dropcolumn not supported
+alterdrop	256	85	dropcolumn not supported
 alterdrop	378	126	dropcolumn ok
 alterdrop	25	8	dropcolumn while rows are open
 alterdrop	37	12	dropindex attempt to write a readonly database
@@ -11449,7 +11449,7 @@ alterdrop	374	124	dropindex ok
 alterdrop	95	31	droptable ok
 alterdrop	1030	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 alterdrop	52	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-alterdrop	256	=	excused: a column that a constraint or an index holds, checked against s4ql's rule
+alterdrop	213	=	excused: a column that a constraint or an index holds, checked against s4ql's rule
 alterdrop	7	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 alterdrop	79	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 alterdrop	98	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
@@ -11719,11 +11719,11 @@ alterdrop	48	16	read-only transaction rollback ok through the pool
 alterdrop	146	48	read-only transaction: call prepare outside, exec in the transaction
 alterdrop	34	11	read-only transaction: call prepare outside, query in the transaction
 alterdrop	56	18	read-only transaction: call prepare, exec several times with arguments
-alterdrop	109	36	read-only transaction: dropcolumn attempt to write a readonly database
+alterdrop	162	54	read-only transaction: dropcolumn attempt to write a readonly database
 alterdrop	16	5	read-only transaction: dropcolumn cannot drop PRIMARY KEY column
 alterdrop	40	13	read-only transaction: dropcolumn no such column
 alterdrop	99	33	read-only transaction: dropcolumn no such table
-alterdrop	62	20	read-only transaction: dropcolumn not supported
+alterdrop	9	3	read-only transaction: dropcolumn not supported
 alterdrop	4	1	read-only transaction: dropcolumn while rows are open
 alterdrop	17	5	read-only transaction: droptable attempt to write a readonly database
 alterdrop	18	6	read-only transaction: insert no such table
