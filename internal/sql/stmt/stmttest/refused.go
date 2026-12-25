@@ -22,11 +22,6 @@ type Refused struct {
 	Table string
 }
 
-// call of the statement, whose refusal the checks follow.
-func (r Refused) call() Call {
-	return Call{Src: r.Src, Args: r.Args, Query: true, Refusal: "write the statement in the message", Advice: "write this statement, which gives the same rows", Refused: &r}
-}
-
 // refusedKeys are the columns of the primary key of each table of [DrawRefused] and of the examples of
 // [stmt.Refusals].
 var refusedKeys = map[string][]string{"jobs": {"k"}, "people": {"p"}, "tags": {"id"}}

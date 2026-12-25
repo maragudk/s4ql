@@ -49,7 +49,10 @@ const (
 // respell gives a statement that means the same as the one of src, without the forms that are other
 // spellings of supported ones, for the refusal of it, or the zero Rewrite if it knows none. Each rule of the
 // [respeller] gives the same value for every content of the tables, and [Rewrite.If] says what else must hold.
-func respell(src string, refused *NotSupportedError) Rewrite {
+func respell(src string, refused *NotSupportedError) Rewrite { return respellWith(src, refused, 0) }
+
+// respellWith is [respell] with the planted bug, or without one for 0.
+func respellWith(src string, refused *NotSupportedError, bug RewriteBug) Rewrite {
 	if strings.Contains(refused.What, ":\n") {
 		// It names a statement of its own.
 		return Rewrite{}
@@ -66,7 +69,7 @@ func respell(src string, refused *NotSupportedError) Rewrite {
 	default:
 		return Rewrite{}
 	}
-	r := &respeller{src: src, tokens: ast.AllTokens(tree), numbers: map[int]parameter{}}
+	r := &respeller{src: src, tokens: ast.AllTokens(tree), numbers: map[int]parameter{}, bug: bug}
 	if !r.number() {
 		return Rewrite{}
 	}
@@ -81,6 +84,9 @@ func respell(src string, refused *NotSupportedError) Rewrite {
 		return Rewrite{}
 	}
 	w := Rewrite{SQL: out.sql, Arguments: r.order(out.arguments), If: strings.Join(r.conditions, ", and ")}
+	if bug == RewriteArgumentsAsBefore {
+		w.Arguments = ""
+	}
 	if r.placeholder {
 		return w
 	}
@@ -141,9 +147,51 @@ type respeller struct {
 	// inner is that the select list being read is one whose names nothing reads.
 	inner bool
 
+	bug         RewriteBug
 	conditions  []string
 	placeholder bool
 	failed      bool
+}
+
+// RewriteBug is a planted bug of the rewrites, for the checks that must find it.
+type RewriteBug int
+
+// The planted bugs.
+const (
+	// RewriteBetweenOpen leaves the upper end out of a BETWEEN.
+	RewriteBetweenOpen RewriteBug = iota + 1
+	// RewriteNotKeepsAnd gives NOT over AND and OR its opposite sides, and leaves the operator.
+	RewriteNotKeepsAnd
+	// RewriteIsWithoutNull writes IS of two values as = alone, and IS NOT as <>.
+	RewriteIsWithoutNull
+	// RewriteNotInNull writes NOT EXISTS as NOT IN without the tests of NULL.
+	RewriteNotInNull
+	// RewriteArgumentsAsBefore does not say that the arguments change their order.
+	RewriteArgumentsAsBefore
+	// RewriteOffsetShort skips a row less than OFFSET.
+	RewriteOffsetShort
+	// RewriteConditionElse gives a condition as a value 0 where it is NULL.
+	RewriteConditionElse
+	// RewriteCollateOnce folds the letters of the left side of a comparison with NOCASE alone.
+	RewriteCollateOnce
+	// RewriteRightInner writes a RIGHT JOIN as a JOIN.
+	RewriteRightInner
+	// RewriteNullsUsual leaves NULLS FIRST and NULLS LAST out of an ORDER BY.
+	RewriteNullsUsual
+)
+
+// PlantRewrite gives err, the error of [Check] for the text src, with the rewrite that the planted bug gives, if
+// it has one.
+func PlantRewrite(src string, err error, bug RewriteBug) error {
+	refused, ok := err.(*NotSupportedError)
+	if !ok || refused.Rewrite.SQL == "" {
+		return err
+	}
+	planted := *refused
+	if planted.Rewrite = respellWith(src, refused, bug); planted.Rewrite.SQL == "" {
+		return err
+	}
+	return &planted
 }
 
 // parameter of a statement: its number in SQLite, and its text if it is named.

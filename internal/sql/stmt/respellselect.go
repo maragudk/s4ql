@@ -137,7 +137,7 @@ func (r *respeller) orderBy(o *ast.OrderBy) spelled {
 		}
 		terms = append(terms, x.sql)
 		out = join(out, x, direction(t))
-		if t.Nulls.Present() && !nullsAsUsual(t) {
+		if !r.nullsAsUsual(t) {
 			out = join(out, " ", t.Nulls.Text, " ", t.Which.Text)
 		}
 	}
@@ -154,8 +154,8 @@ func direction(t *ast.OrderingTerm) string {
 
 // nullsAsUsual reports whether the term t has NULL where SQLite has it for its direction: before every value,
 // and after every one under DESC.
-func nullsAsUsual(t *ast.OrderingTerm) bool {
-	return !t.Nulls.Present() || isWord(t.Which, "last") == (t.Order.Kind == token.Desc)
+func (r *respeller) nullsAsUsual(t *ast.OrderingTerm) bool {
+	return r.bug == RewriteNullsUsual || !t.Nulls.Present() || isWord(t.Which, "last") == (t.Order.Kind == token.Desc)
 }
 
 // itemName is the key of the name by which columns name the item i of FROM, and that name as the rewrite has it.
@@ -218,7 +218,11 @@ func (r *respeller) from(s *ast.SimpleSelect, moved map[ast.Expr]bool) spelled {
 		if len(items) != 2 || star || !ok {
 			return r.copied(s.From, nil)
 		}
-		return join(s.From.From.Text, " ", r.fromSource(items[1]), " ", r.word("left join"), " ", r.fromSource(items[0]), " ", r.node(on))
+		word := r.word("left join")
+		if r.bug == RewriteRightInner {
+			word = r.word("join")
+		}
+		return join(s.From.From.Text, " ", r.fromSource(items[1]), " ", word, " ", r.fromSource(items[0]), " ", r.node(on))
 	}
 	ons := make([]spelled, len(items))
 	merged := map[string]string{}
@@ -327,7 +331,7 @@ func (r *respeller) selectAlone(s *ast.SimpleSelect) spelled {
 		return c.text(r, s)
 	}
 	offset := s.Limit != nil && s.Limit.Y != nil
-	if !offset && !slices.ContainsFunc(s.OrderBy.Terms, func(t *ast.OrderingTerm) bool { return computed(t.X) || !nullsAsUsual(t) }) {
+	if !offset && !slices.ContainsFunc(s.OrderBy.Terms, func(t *ast.OrderingTerm) bool { return computed(t.X) || !r.nullsAsUsual(t) }) {
 		return c.text(r, s)
 	}
 	p := &paged{r: r, s: s, c: c}
@@ -420,7 +424,7 @@ func (p *paged) text(offset bool) (spelled, bool) {
 		if i > 0 {
 			order, over = join(order, ", "), join(over, ", ")
 		}
-		if !nullsAsUsual(t) {
+		if !r.nullsAsUsual(t) {
 			if s.Distinct.Present() {
 				return spelled{}, false
 			}
@@ -450,7 +454,11 @@ func (p *paged) text(offset bool) (spelled, bool) {
 	} else {
 		body = join(s.Select.Text, " ", strings.Join(slices.Concat(p.names, keys), ", "), ", ", window(order), " ", r.word("from"), " (", inner.text(r, s), ") ", r.word("as"), " sorted")
 	}
-	out := join(outer, body, ") ", r.word("as"), " page ", r.word("where"), " ", place, " > ", r.offset(s.Limit), " ", r.word("order by"), " ", order)
+	after := " > "
+	if r.bug == RewriteOffsetShort {
+		after = " >= "
+	}
+	out := join(outer, body, ") ", r.word("as"), " page ", r.word("where"), " ", place, after, r.offset(s.Limit), " ", r.word("order by"), " ", order)
 	if limit := r.most(s.Limit); limit.sql != "" {
 		out = join(out, " ", r.word("limit"), " ", limit)
 	}
@@ -615,7 +623,7 @@ func (r *respeller) existsIn(e *ast.Exists, want bool) (formula, bool) {
 	x := r.value(around, false, false)
 	r.target, r.merged = key, nil
 	y := r.value(own, false, false)
-	if !want {
+	if !want && r.bug != RewriteNotInNull {
 		rest = append([]formula{leaf(true, y, " ", r.word("is not null"))}, rest...)
 	}
 	list := join("(", r.word("select"), " ", y, " ", r.word("from"), " ", r.fromSource(core.From.Items[0]))
@@ -625,6 +633,9 @@ func (r *respeller) existsIn(e *ast.Exists, want bool) (formula, bool) {
 	list = join(list, ")")
 	if want {
 		return leaf(false, x, " ", r.word("in"), " ", list), true
+	}
+	if r.bug == RewriteNotInNull {
+		return leaf(false, x, " ", r.word("not in"), " ", list), true
 	}
 	return r.joined(token.Or, leaf(true, x, " ", r.word("is null")), leaf(false, x, " ", r.word("not in"), " ", list)), true
 }

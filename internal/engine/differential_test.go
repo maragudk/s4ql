@@ -1742,6 +1742,27 @@ func (p *pair) besides(c stmttest.Call, got answer) string {
 	return failure
 }
 
+// refused follows the message of the refusal of the call c, if it is one of [stmttest.Refusals]: it runs the
+// statement that the message says to write, a select on the engine too, and gives what differs from what SQLite
+// gives for the refused one, or "". The sequence gives the pair a write that the message says as a call of its own.
+func (p *pair) refused(c stmttest.Call, got answer) string {
+	p.t.Helper()
+	if c.Refused == nil || got.err != "not supported" {
+		return ""
+	}
+	computed := p.computed
+	defer func() { p.computed = computed }()
+	var query func(src string, args []any) answer
+	if c.Refused.Table == "" {
+		query = func(src string, args []any) answer { return p.i.queryValues(src, values(args)) }
+	}
+	named, again, failure := followStatement(p.t, p.o, query, got.says, *c.Refused)
+	if failure == "" {
+		countFollowed(c.Refused.Forms, named, again, p.count)
+	}
+	return failure
+}
+
 // stepAlone is [pair.step] but for the walk of an insert of several rows.
 func (p *pair) stepAlone(c stmttest.Call) string {
 	t, i, o := p.t, p.i, p.o
@@ -1818,6 +1839,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.y.add(src, got)
 	p.reach(c, got)
 	if failure := p.besides(c, got); failure != "" {
+		return failure
+	}
+	if failure := p.refused(c, got); failure != "" {
 		return failure
 	}
 	// [pair.reachForms] judges the advice of the profiles of forms.
@@ -5265,6 +5289,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Keys, stmttest.Unique:
 		// Include each advice that is followed.
 		n *= 3
+	case stmttest.Refusals:
+		// Include each form that is refused, with a statement that runs.
+		n *= 2
 	}
 	return uint64(n)
 }

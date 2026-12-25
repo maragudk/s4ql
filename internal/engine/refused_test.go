@@ -23,10 +23,11 @@ var refusals = flag.Int("refusals", 4000, "refused statements whose rewrite Test
 // declared is the declared type of a column in the columns of an [answer].
 var declared = regexp.MustCompile(`\b(INTEGER|INT|REAL|TEXT|BLOB)(, |$)`)
 
-// followStatement runs the statement that message, of the refusal of c, says to write instead, on SQLite and on
-// the engine through query. It gives false if the message names none, whether the engine refuses that statement
-// in turn, and what differs from what SQLite gives for the refused one, or "". A write is on the tables of both
-// after it, as the statement of the message makes it.
+// followStatement runs the statement that message, of the refusal of c, says to write instead, on SQLite, and on
+// the engine through query, unless that is nil. It gives false if the message names none, whether the engine
+// refuses that statement in turn, which the message has to say where it does not take the schema, and what differs
+// from what SQLite gives for the refused one, or "". With query, a write is on the tables of both after it, as the
+// statement of the message makes it, and without, on none.
 func followStatement(t testing.TB, o *oracle, query func(src string, args []any) answer, message string, c stmttest.Refused) (named, again bool, failure string) {
 	t.Helper()
 	rewrite, args, ok := stmttest.FollowStatement(message, c.Src, c.Args)
@@ -36,53 +37,93 @@ func followStatement(t testing.TB, o *oracle, query func(src string, args []any)
 	fail := func(who, failure string) (bool, bool, string) {
 		return true, false, fmt.Sprintf("the refusal of %q with %#v says to write %q with %#v, for which %v gives %v", c.Src, c.Args, rewrite, args, who, failure)
 	}
-	table := func(query func(src string, args []any) answer) answer {
-		if c.Table == "" {
-			return answer{}
-		}
-		return query("select * from "+c.Table, nil)
-	}
 	// A value has no declared type, and the column that a + stands before has one.
 	untyped := func(a answer) answer {
 		a.columns = declared.ReplaceAllString(a.columns, "$2")
 		return a
 	}
-	run := query
-	query = func(src string, args []any) answer { return untyped(run(src, args)) }
-	sqlite := func(src string, args []any) answer { return untyped(o.run(t, src, oracleArgs(args)...)) }
-	is.Equal(t, "", o.run(t, "savepoint refused").err)
-	want := sqlite(c.Src, c.Args)
-	after := table(sqlite)
-	is.Equal(t, "", o.run(t, "rollback to refused").err)
-	is.Equal(t, "", o.run(t, "release refused").err)
-	if want.err != "" {
-		t.Fatalf("%q with %#v: %v", c.Src, c.Args, want)
+	// run src, and give its answer and the table that it writes after it.
+	run := func(query func(src string, args []any) answer, src string, args []any) (answer, answer) {
+		a := untyped(query(src, args))
+		if c.Table == "" {
+			return a, answer{}
+		}
+		return a, query("select * from "+c.Table, nil)
 	}
-	is.Equal(t, "", o.run(t, "savepoint refused").err)
-	written := sqlite(rewrite, args)
+	sqlite := func(src string, args []any) answer { return o.run(t, src, oracleArgs(args)...) }
+	// undone runs a statement on SQLite, and takes back what it wrote.
+	undone := func(src string, args []any) (answer, answer) {
+		changes, _ := o.changes(t)
+		is.Equal(t, "", o.run(t, "savepoint refused").err)
+		a, table := run(sqlite, src, args)
+		is.Equal(t, "", o.run(t, "rollback to refused").err)
+		is.Equal(t, "", o.run(t, "release refused").err)
+		if a.err == "" {
+			o.setChanges(t, changes)
+		}
+		return a, table
+	}
+	if c.Table != "" && o.run(t, "pragma query_only").rows[0] == "1" {
+		// A write fails in a transaction that only reads, and sets the count of changes, which nothing takes back.
+		return true, strings.Contains(message, "; it is refused in turn for "), ""
+	}
+	want, after := undone(c.Src, c.Args)
+	written, table := undone(rewrite, args)
+	if want.err != "" {
+		// Without an index, which INDEXED BY alone needs, or without a table, whose error names the first one
+		// of the text, a rollback took away what the refused statement reads.
+		if written.err != want.err && !strings.Contains(want.err, ": no such index: ") && !(strings.Contains(want.err, ": no such table: ") && strings.Contains(written.err, ": no such table: ")) {
+			return fail("SQLite", written.String()+", and for the refused one "+want.String())
+		}
+		return true, false, ""
+	}
 	if failure := sameRows(written, want, c.Ordered); failure != "" {
 		return fail("SQLite", failure)
 	}
-	if failure := sameRows(table(sqlite), after, false); failure != "" {
+	if failure := sameRows(table, after, false); failure != "" {
 		return fail("SQLite", "a table of "+failure)
 	}
-	got := query(rewrite, args)
+	says := strings.Contains(message, "; it is refused in turn for ")
+	if query == nil {
+		return true, says, ""
+	}
+	got, table := run(query, rewrite, args)
 	if got.err == "not supported" {
-		is.Equal(t, "", o.run(t, "rollback to refused").err)
-		is.Equal(t, "", o.run(t, "release refused").err)
+		if _, err := stmt.Check(rewrite); err != nil && !says {
+			return fail("the engine", "a refusal that the message does not name: "+got.says)
+		}
 		if !strings.Contains(got.says, "; ") {
 			return fail("the engine", "a refusal without advice: "+got.says)
 		}
 		return true, true, ""
 	}
-	is.Equal(t, "", o.run(t, "release refused").err)
+	if says {
+		return fail("the engine", "no refusal, which the message names")
+	}
+	if c.Table != "" {
+		sqlite(rewrite, args)
+	}
 	if failure := sameRows(got, want, c.Ordered); failure != "" {
 		return fail("the engine", failure)
 	}
-	if failure := sameRows(table(query), after, false); failure != "" {
+	if failure := sameRows(table, after, false); failure != "" {
 		return fail("the engine", "a table of "+failure)
 	}
 	return true, false, ""
+}
+
+// countFollowed counts with count, for each of the refused forms, what the message of the refusal led to.
+func countFollowed(forms []string, named, again bool, count func(string)) {
+	outcome := "no statement: "
+	switch {
+	case again:
+		outcome = "refused in turn: "
+	case named:
+		outcome = "followed: "
+	}
+	for _, form := range forms {
+		count("refusals: " + outcome + form)
+	}
 }
 
 func TestEngine_refusals(t *testing.T) {

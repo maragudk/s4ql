@@ -55,7 +55,7 @@ func (p *pair) modelled(s stmt.Statement) bool {
 func (p *pair) judgeAdvice(got outcome) string {
 	refused := ""
 	if got.notSupported() {
-		refused = got.err
+		refused = got.says
 	} else if p.join.Supported {
 		// An index may serve the join by now.
 		return ""
@@ -316,7 +316,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 		if p.union && p.join.Src == src && p.join.Refusal != "" && r.notSupported() {
 			// The model has no types, for which s4ql can refuse the arms.
-			if why := p.join.JudgeAdvice(r.err, p.joinReached(src)); why != "" {
+			if why := p.join.JudgeAdvice(r.says, p.joinReached(src)); why != "" {
 				return why
 			}
 			p.y.excused(excusedListedRefusal)

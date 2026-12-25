@@ -319,7 +319,7 @@ var Refusals = []Refusal{
 	{Name: "second subquery of * of more than one column", Clause: ClauseSubqueries, Advice: "select the one column that is compared; SQLite gives an error too"},
 	{Name: "competing …", Clause: ClauseSubqueries, Advice: mistake},
 	{Name: "aggregate in a subquery", Clause: ClauseSubqueries, Advice: "leave EXISTS out, since an aggregate without GROUP BY always gives a row, or write (SELECT count(*) FROM ...) > 0 to ask whether there are rows", Example: "select id from users where exists (select count(*) from posts)", Write: []string{"select id from users"}},
-	{Name: "GROUP BY clause", Clause: ClauseSubqueries, Advice: "leave GROUP BY out of an EXISTS without HAVING, or " + runFirst, Example: "select id from users where exists (select user_id from posts group by user_id)", Write: []string{"select id from users where exists (select user_id from posts)"}},
+	{Name: "GROUP BY clause", Clause: ClauseSubqueries, Advice: "in place of a *, select the columns of GROUP BY and aggregates, the values that a group has; leave GROUP BY out of an EXISTS without HAVING; for another subquery, " + runFirst, Example: "select id from users where exists (select user_id from posts group by user_id)", Write: []string{"select id from users where exists (select user_id from posts)"}},
 	{Name: "date or time in the select list of a subquery", Clause: ClauseSubqueries},
 
 	// Aggregates and GROUP BY.

@@ -1451,7 +1451,7 @@ func SelectOf(s stmt.Statement, args []any) (*stmt.Select, []any) {
 }
 
 // renumbered condition c, whose parameters, also those of its arithmetic and of the elements of
-// IN, come offset earlier.
+// IN and of the sides of OR, come offset earlier.
 func renumbered(c stmt.Condition, offset int) stmt.Condition {
 	c.Expression, c.Value = renumberedExpression(c.Expression, offset), renumberedTerm(c.Value, offset)
 	if c.List != nil {
@@ -1460,6 +1460,15 @@ func renumbered(c stmt.Condition, offset int) stmt.Condition {
 			list[i] = renumberedTerm(e, offset)
 		}
 		c.List = list
+	}
+	if c.Sides != nil {
+		sides := make([][]stmt.Condition, len(c.Sides))
+		for i, side := range c.Sides {
+			for _, of := range side {
+				sides[i] = append(sides[i], renumbered(of, offset))
+			}
+		}
+		c.Sides = sides
 	}
 	return c
 }

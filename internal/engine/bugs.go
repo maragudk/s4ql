@@ -675,6 +675,8 @@ type bugs struct {
 	keyBugs
 	bodyBugs
 	compoundBugs
+	// rewrite is the planted bug of the statements that the refusals say to write, or 0 for none.
+	rewrite stmt.RewriteBug
 	setBugs
 	returningBugs
 	valueBugs

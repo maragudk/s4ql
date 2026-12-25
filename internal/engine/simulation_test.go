@@ -605,7 +605,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.Refusals {
 		event = map[string]string{}
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -3812,6 +3812,17 @@ func (r *run) verify(ctx context.Context) {
 			r.event("cte: advice followed: " + a.call.Refusal)
 		}
 	}
+	for _, a := range r.order {
+		// So does that of the statement in the message.
+		if a.call.Refused != nil && a.answer.err == "not supported" {
+			named, again, failure := followStatement(r.t, o, nil, a.answer.says, *a.call.Refused)
+			if failure != "" {
+				r.violate(ctx, "the statement %v: %v", a.id, failure)
+				continue
+			}
+			countFollowed(a.call.Refused.Forms, named, again, r.event)
+		}
+	}
 	nothing := r.verifyTxs(ctx, log, index, inLog)
 	for _, id := range r.committed {
 		// An update, a delete, or an upsert that changed no row changes nothing, and is in the log only if
@@ -4602,6 +4613,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return ok && (joins(s) || testsValue(s))
 	case stmttest.Keys, stmttest.Unique:
 		return ok && sel.HasTable()
+	case stmttest.Refusals:
+		return ok
 	case stmttest.CTE:
 		return ok && (sel.Body != nil || joins(s))
 	case stmttest.Union:
@@ -4618,12 +4631,13 @@ func (r *run) filterChange(s stmt.Statement) bool {
 }
 
 // judged reports whether [run.judgedWrite] judges the write s: an update or a delete with an OR or a LIKE of the
-// profile of either, an insert with expressions in VALUES, or an ALTER TABLE ADD COLUMN.
+// profile of either, an insert with expressions in VALUES, an ALTER TABLE ADD COLUMN, or an update or a delete of
+// the profile of the refusals.
 func (r *run) judged(s stmt.Statement) bool {
 	if _, ok := s.(*stmt.AddColumn); ok {
 		return true
 	}
-	return r.filterChange(s) || stmttest.HasValueExpressions(s)
+	return r.filterChange(s) || stmttest.HasValueExpressions(s) || r.q.Profile() == stmttest.Refusals && isChange(s)
 }
 
 // judgedWrite is [run.filterWrite] for the write s, one of [run.judged].
@@ -4634,7 +4648,43 @@ func (r *run) judgedWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 	if add, ok := s.(*stmt.AddColumn); ok {
 		return r.addColumn(o, a, add, src, readOnly, where)
 	}
+	if r.q.Profile() == stmttest.Refusals {
+		return r.directWrite(o, a, src, args, where)
+	}
 	return r.filterWrite(o, a, s, src, args, readOnly, where)
+}
+
+// directWrite is [run.filterWrite] for an update or a delete of the profile of the refusals: as [run.direct], it
+// compares the answer with that of SQLite to the text, which changes the database of o as the engine does.
+func (r *run) directWrite(o *oracle, a *attempt, src string, args []any, where string) string {
+	r.t.Helper()
+	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.typeRefused || a.answer.err == evaluationError)
+	if known {
+		r.mu.Lock()
+		event := a.event
+		r.mu.Unlock()
+		if event == nil {
+			return "the statement logs no event"
+		}
+	}
+	want := o.run(r.t, src, args...)
+	changes, _ := o.changes(r.t)
+	switch {
+	case !known && want.err != "":
+		return fmt.Sprintf("the engine changes the rows, and SQLite gives %v", want)
+	case !known:
+	case a.answer.err != want.err || a.answer.offset != want.offset:
+		return fmt.Sprintf("the engine gives %v at the offset %v, and SQLite %v at %v", a.answer, a.answer.offset, want, want.offset)
+	case want.err != "":
+	case a.query && !a.partial && a.answer.String() != want.String():
+		return fmt.Sprintf("the engine gives %v, and SQLite %v", a.answer, want)
+	case a.unchanged && changes != 0:
+		return fmt.Sprintf("the engine changes no row, and SQLite %v", changes)
+	case a.changes != changes:
+		return fmt.Sprintf("the engine counts %v changes, and SQLite %v", a.changes, changes)
+	}
+	r.event("refusals: write " + where + ", compared with SQLite")
+	return ""
 }
 
 // insertValues is [run.filterWrite] for the insert s with expressions in VALUES, as [pair.checkInsertValues]
@@ -4879,6 +4929,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"select over a body", "selects over a body", "cte: "}
 	case stmttest.Union:
 		return modelNames{"compound select", "compound selects", "union: "}
+	case stmttest.Refusals:
+		return modelNames{"select", "selects", "refusals: "}
 	case stmttest.InSubquery:
 		return modelNames{"join", "joins", "in: "}
 	case stmttest.ReturningExprs:
@@ -4915,6 +4967,9 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	if event == nil {
 		return "the statement logs no event"
 	}
+	if r.q.Profile() == stmttest.Refusals {
+		return r.direct(o, a, s)
+	}
 	judge, prefix := judgeJoin, r.modelNames(s).prefix
 	switch {
 	case s.Body != nil:
@@ -4934,6 +4989,39 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 		prefix = "joins: "
 	}
 	return judge(r.t, o, call, s, a.answer, event, r.forced(a), func(kind string) { r.event(prefix + kind) })
+}
+
+// direct is [run.model] for the profile of the refusals, whose selects have forms of every feature at once, which no
+// model holds together: it compares the answer with that of SQLite to the text, the error with its offset, and the
+// rows with their columns and types, in order under an ORDER BY, which is total in each of these selects.
+func (r *run) direct(o *oracle, a *attempt, s *stmt.Select) string {
+	r.t.Helper()
+	got := a.answer
+	if got.err == "not supported" {
+		// Without the index that a rollback took away, or without the key of a body in its ORDER BY.
+		for _, reason := range []string{" without a lookup on ", " whose rows can tie in the ORDER BY; "} {
+			if strings.Contains(got.message, reason) {
+				r.event("refusals: refused by the schema:" + strings.TrimRight(reason, "; "))
+				return ""
+			}
+		}
+		return fmt.Sprintf("%q: the engine refuses it: %v", a.src, got.message)
+	}
+	want := o.run(r.t, a.src, oracleValues(a.args)...)
+	if got.err != want.err || got.offset != want.offset {
+		return fmt.Sprintf("%q with %#v: the engine gives %v at the offset %v, and SQLite %v at %v", a.src, a.args, got, got.offset, want, want.offset)
+	}
+	if !a.query || a.partial || got.err != "" {
+		return ""
+	}
+	if got.columns != want.columns {
+		return fmt.Sprintf("%q with %#v: the engine gives the columns %q, and SQLite %q", a.src, a.args, got.columns, want.columns)
+	}
+	if failure := sameRows(got, want, s.OrderBy != nil); failure != "" {
+		return fmt.Sprintf("%q with %#v: the engine gives %v", a.src, a.args, failure)
+	}
+	r.event("refusals: compared with SQLite")
+	return ""
 }
 
 // severalRows reports whether s is an insert of several rows.
@@ -5899,11 +5987,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.Refusals, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.Refusals, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 
@@ -6475,6 +6563,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		return finds
 	}
 	const armRows = `the event of the compound select has statement.arms.rows "`
+	// wrongRewrite is the check of [followStatement] of a statement that a refusal says to write.
+	wrongRewrite := []string{", for which SQLite gives "}
 	compoundRows := append(compoundFinds("with rows too many", "with other rows", "with other rows before its error", "without some rows", "with another error"),
 		armRows, `the event of the compound select has statement.distinct.rows "`)
 	const merged, streamed, mixed = "a merged body", "a streamed body", "bodies of both kinds"
@@ -7568,6 +7658,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionLimitPerArm", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionOrderFirst", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order"), compoundRows...)},
 		{"unionUncharged", hammerWorkload, "hammer", stmttest.Union, []string{"spools of an arm and around it exceeded "}},
+		{"adviceBetweenOpen", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceNotKeepsAnd", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceIsWithoutNull", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceNotInNull", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceArgumentsAsBefore", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceOffsetShort", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceConditionElse", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceCollateOnce", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceRightInner", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceNullsUsual", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
 		// The bugs of the expressions of VALUES, on the profile whose inserts have them. Each is found by
 		// the insert itself first, and then by what a later statement or the replay of the log makes of its
 		// rows. The first two shift a time, as [shiftOf] says: a value of the shift can also be a key or
@@ -7688,6 +7788,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"replaceEmpty": `replace\(`, "castRounds": ` as int(eger)?\)`, "castHex": ` as int(eger)?\)`, "instrBytes": `instr\(`,
 		"nullArgument": `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,
 		"extremeNull":  `\b(min|max)\(`, "roundEven": `round\(`,
+		"adviceBetweenOpen": ` between `, "adviceNotKeepsAnd": ` (and|or) `, "adviceIsWithoutNull": ` is `, "adviceNotInNull": `exists \(`,
+		"adviceArgumentsAsBefore": `[?:@$]`, "adviceOffsetShort": ` offset | limit \S+, `, "adviceConditionElse": ` else '?0'? end`,
+		"adviceCollateOnce": `collate nocase`, "adviceRightInner": ` right join `, "adviceNullsUsual": ` nulls (first|last)`,
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.

@@ -286,6 +286,11 @@ func ScalarGroups(src string, q stmt.Select) stmt.Select {
 	return q
 }
 
+// conditionParameters is the number of the parameters of the conditions where.
+func conditionParameters(where []stmt.Condition) int {
+	return (&stmt.Select{Where: where}).Parameters()
+}
+
 // PlanGroups chooses the physical access or fits a forced scan to the grouping
 // terms. For scalar queries without LIMIT, omit ORDER BY.
 func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex, forced *Access, sort bool) (GroupPlan, error) {
@@ -298,6 +303,20 @@ func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex,
 	}
 	grouped := *scan
 	explicit := len(grouped.OrderBy)
+	if n := scan.Parameters(); n < len(args) {
+		// The access knows the arguments of WHERE and LIMIT alone, and those of the select list come before them.
+		offset := (&stmt.Select{Results: q.Results}).Parameters()
+		scan.Where = make([]stmt.Condition, len(q.Where))
+		for i, c := range q.Where {
+			scan.Where[i] = renumbered(c, offset)
+		}
+		own := slices.Clone(args[offset : offset+conditionParameters(q.Where)])
+		if q.Limit.Parameter > 0 {
+			own = append(own, args[q.Limit.Parameter-1])
+			scan.Limit.Parameter = len(own)
+		}
+		args = own
+	}
 	if sort || computed {
 		scan.OrderBy = nil
 		scan.GroupBy = nil

@@ -261,7 +261,7 @@ func (r *respeller) logicValue(e ast.Expr, top, textual bool) spelled {
 		yes, no = spelled{sql: "'1'"}, spelled{sql: "'0'"}
 	}
 	out := join(r.word("case"), r.whens(e, true, yes, nil))
-	if neverNull(e) {
+	if neverNull(e) || r.bug == RewriteConditionElse {
 		out = join(out, " ", r.word("else"), " ", no)
 	} else {
 		r.repeated(e)
@@ -357,6 +357,9 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 		case op == token.And || op == token.Or:
 			x, y := r.condition(e.X, want), r.condition(e.Y, want)
 			if !want {
+				if r.bug == RewriteNotKeepsAnd {
+					return r.joined(op, x, y)
+				}
 				if op == token.And {
 					op = token.Or
 				} else {
@@ -378,6 +381,9 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 			want = !want
 		}
 		r.repeated(e.X)
+		if want && r.bug == RewriteBetweenOpen {
+			return r.joined(token.And, leaf(true, r.compared(e.X, ">=", e.Low)), leaf(true, r.compared(e.X, "<", e.High)))
+		}
 		if want {
 			return r.joined(token.And, leaf(true, r.compared(e.X, ">=", e.Low)), leaf(true, r.compared(e.X, "<=", e.High)))
 		}
@@ -571,6 +577,9 @@ func (r *respeller) compared(x ast.Expr, op string, y ast.Expr) spelled {
 	if c == "" {
 		c = collation(y)
 	}
+	if r.bug == RewriteCollateOnce {
+		return join(r.collated(x, c), " ", op, " ", r.collated(y, ""))
+	}
 	return join(r.collated(x, c), " ", op, " ", r.collated(y, c))
 }
 
@@ -646,6 +655,9 @@ func (r *respeller) is(e *ast.Is, want bool) formula {
 		op = "<>"
 	}
 	equal := leaf(false, r.compared(x, op, y))
+	if r.bug == RewriteIsWithoutNull {
+		return equal
+	}
 	if constant(y) {
 		if same {
 			return equal
