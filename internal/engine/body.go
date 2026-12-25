@@ -355,7 +355,7 @@ func (b build) check(ctx context.Context, l *level, at stage) error {
 	case nil:
 		return internalError("a level that was built at the stage %v", at)
 	}
-	return err
+	return l.adviceOfArms(err)
 }
 
 // buildBodies builds the query q with a body, as the comment above says, with the reading of the query

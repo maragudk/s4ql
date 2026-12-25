@@ -323,7 +323,7 @@ func TestBody_refusals(t *testing.T) {
 	const (
 		recursive = "WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"
 		recursion = "CTE that reads itself; read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"
-		except    = "EXCEPT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(select_no) = 1, with the name of each result column in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...)"
+		except    = "EXCEPT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(select_no) = 1, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...); where several SELECTs stand before the EXCEPT, the first of the two is all of them, in a subquery in FROM"
 		values    = "VALUES in a CTE or a subquery in FROM; write SELECT with the values of one row, without FROM"
 		hint      = "MATERIALIZED; leave out the hint, which changes no row"
 		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"

@@ -662,18 +662,18 @@ func (s *unionSequence) refused(r Rand) Call {
 			fmt.Sprintf("select k, %v from notes%v %v select k, %[1]v from tags order by 2 desc, 1 limit 3", a, where, op))
 	case 6:
 		return late("write one type for UNION", "select g from notes"+where+" union select h * 1.0 from tags", "values of several types in result column 1 of a compound SELECT with UNION",
-			"select g * 1.0 from notes"+where+" union select h * 1.0 from tags")
+			"select cast(g as real) as g from notes"+where+" union select h * 1.0 from tags")
 	case 7:
 		return late("write one type for ORDER BY", "select k, g from notes"+where+" union all select k, h * 1.0 from tags order by 2, 1", "values of several types in result column 2 of a compound SELECT with ORDER BY",
-			"select k, g * 1.0 from notes"+where+" union all select k, h * 1.0 from tags order by 2, 1")
+			"select k, cast(g as real) as g from notes"+where+" union all select k, h * 1.0 from tags order by 2, 1")
 	case 8:
 		if r.IntN(2) == 0 {
-			const mixed, reals = "select case when h > 1 then g else 1.5 end as g from notes", "select case when h > 1 then g * 1.0 else 1.5 end as g from notes"
-			return late("write one type in an arm of a body", "select count(*) from ("+mixed+where+" union all select h * 1.0 from tags) as x where g > 1", "write the integers as reals",
+			const mixed, reals = "select case when h > 1 then g else 1.5 end as g from notes", "select case when h > 1 then cast(g as real) else 1.5 end as g from notes"
+			return late("write one type in an arm of a body", "select count(*) from ("+mixed+where+" union all select h * 1.0 from tags) as x where g > 1", "write CAST(a AS REAL) AS a for the integers",
 				"select count(*) from ("+reals+where+" union all select h * 1.0 from tags) as x where g > 1.0")
 		}
-		return late("write one type in a body", "select count(*) from (select g from notes"+where+" union all select h * 1.0 from tags) as x where g > 1", "write the integers as reals",
-			"select count(*) from (select g * 1.0 as g from notes"+where+" union all select h * 1.0 from tags) as x where g > 1.0")
+		return late("write one type in a body", "select count(*) from (select g from notes"+where+" union all select h * 1.0 from tags) as x where g > 1", "write CAST(a AS REAL) AS a for the integers",
+			"select count(*) from (select cast(g as real) as g from notes"+where+" union all select h * 1.0 from tags) as x where g > 1.0")
 	case 9:
 		return refuse("move the order out of the compound", fmt.Sprintf("select * from (select k, %v from notes%v %v select k, %[1]v from tags order by 2, 1)", a, where, op), "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows",
 			fmt.Sprintf("select * from (select k, %v from notes%v %v select k, %[1]v from tags) order by %[1]v, k", a, where, op))

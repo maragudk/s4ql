@@ -1471,7 +1471,7 @@ func (r *recognizer) statementSelect(sel *ast.Select) *Select {
 		r.with(sel.With)
 	}
 	if v, ok := sel.First.(*ast.Values); ok && r.isNext(v.Values) {
-		r.reject("VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row")
+		r.reject("VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row, with UNION ALL between them")
 	}
 	defer func() { r.scope = outer }()
 	if len(sel.Compounds) > 0 {
@@ -3629,7 +3629,7 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		f, argument = FuncStrftime, inLower
 	case "randomblob":
 		if r.arm {
-			r.reject("randomblob in a compound SELECT; call it in a SELECT that reads the rows, as in SELECT a, randomblob(16) FROM (SELECT a FROM ... UNION ALL SELECT a FROM ...)")
+			r.reject("randomblob in a compound SELECT; call it in a SELECT that reads the rows, as in SELECT a, randomblob(16) FROM (SELECT a FROM ... UNION ALL SELECT a FROM ...), with UNION ALL also for UNION, if every SELECT calls it for the same result column, and otherwise run each SELECT in a statement of its own and put the rows together in the application")
 		}
 		if r.bodyEnd.Present() {
 			r.reject("randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows")

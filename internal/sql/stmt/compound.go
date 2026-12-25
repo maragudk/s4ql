@@ -168,7 +168,7 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 			r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY")
 		}
 		r.qualified = true
-		s.OrderBy, _ = r.orderBy(core.OrderBy, s, false, "write the position of the result column that holds it, as in ORDER BY 2, and add it to the list of each SELECT where none does")
+		s.OrderBy, _ = r.orderBy(core.OrderBy, s, false, "write the position that it has in the first SELECT with it in its list, as in ORDER BY 2, or, where no SELECT has it, read the compound in a subquery in FROM, and give it an alias in the list of the SELECT around that to order by")
 	}
 	if core := last.(*ast.SimpleSelect); core.Limit != nil {
 		s.Limit = r.limit(core.Limit)
@@ -180,13 +180,14 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 
 // setRefusal of the compound c, INTERSECT or EXCEPT, with what to write instead. UNION over a number for
 // each select drops the duplicates of each alone, and GROUP BY takes NULL for equal to NULL as the operator
-// does, so the first rewrite gives the same rows. IN does not.
+// does, so the first rewrite gives the same rows. IN does not, and it converts a value for a column of another type.
+// In a compound of more than two selects, the operator takes the rows of every select before it.
 func setRefusal(c *ast.Compound) string {
 	name, having, in := "INTERSECT", "count(*) = 2", "IN"
 	if c.Op.Kind == token.Except {
 		name, having, in = "EXCEPT", "max(select_no) = 1", "NOT IN"
 	}
-	return fmt.Sprintf("%v; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING %v, with the name of each result column in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a %v (SELECT a FROM ...)", name, having, in)
+	return fmt.Sprintf("%v; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING %v, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a %v (SELECT a FROM ...); where several SELECTs stand before the %[1]v, the first of the two is all of them, in a subquery in FROM", name, having, in)
 }
 
 // existsTakes reports whether an EXISTS can have the select core: one that reads one table by its name alone, without
@@ -227,15 +228,17 @@ func (r *recognizer) rejectCompound(sel *ast.Select, exists bool) {
 		core, ok := coreAt(sel, i).(*ast.SimpleSelect)
 		union = union && (i == 0 || sel.Compounds[i-1].Op.Kind == token.Union) && ok && core.Limit == nil && r.existsTakes(core)
 	}
+	// The pass does not know the columns of a table, so it cannot tell which SELECT names one of the statement around it.
+	const correlated = ", or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 	switch {
 	case union && r.inResult:
-		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, each a result column of its own")
+		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, each a result column of its own, and join them by OR in the application" + correlated)
 	case union:
-		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, joined by OR in parentheses")
+		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, joined by OR in parentheses" + correlated)
 	case exists:
-		r.reject("compound SELECT in EXISTS; run it in a statement of its own first, and decide in the application by whether it gives a row")
+		r.reject("compound SELECT in EXISTS; run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated)
 	}
-	r.reject("compound SELECT as a value; run it in a statement of its own first, and give its value as an argument")
+	r.reject("compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row" + correlated)
 }
 
 // failedCompound gives the statement sel with the error of [compoundError] and with nothing else of its text but the

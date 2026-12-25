@@ -94,14 +94,15 @@ func TestCompound(t *testing.T) {
 
 func TestCompound_refusals(t *testing.T) {
 	const (
-		rows   = "values"
-		set    = "%v; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING %v, with the name of each result column in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a %v (SELECT a FROM ...)"
-		values = "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each"
-		order  = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"
-		term   = "expression in ORDER BY; write the position of the result column that holds it, as in ORDER BY 2, and add it to the list of each SELECT where none does"
-		random = "randomblob in a compound SELECT; call it in a SELECT that reads the rows, as in SELECT a, randomblob(16) FROM (SELECT a FROM ... UNION ALL SELECT a FROM ...)"
-		value  = "compound SELECT as a value; run it in a statement of its own first, and give its value as an argument"
-		exists = "compound SELECT in EXISTS; "
+		correlated = ", or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
+		rows       = "values"
+		set        = "%v; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING %v, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a %v (SELECT a FROM ...); where several SELECTs stand before the %[1]v, the first of the two is all of them, in a subquery in FROM"
+		values     = "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each"
+		order      = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"
+		term       = "expression in ORDER BY; write the position that it has in the first SELECT with it in its list, as in ORDER BY 2, or, where no SELECT has it, read the compound in a subquery in FROM, and give it an alias in the list of the SELECT around that to order by"
+		random     = "randomblob in a compound SELECT; call it in a SELECT that reads the rows, as in SELECT a, randomblob(16) FROM (SELECT a FROM ... UNION ALL SELECT a FROM ...), with UNION ALL also for UNION, if every SELECT calls it for the same result column, and otherwise run each SELECT in a statement of its own and put the rows together in the application"
+		value      = "compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row" + correlated
+		exists     = "compound SELECT in EXISTS; "
 	)
 	intersect, except := fmt.Sprintf(set, "INTERSECT", "count(*) = 2", "IN"), fmt.Sprintf(set, "EXCEPT", "max(select_no) = 1", "NOT IN")
 	for _, tc := range []struct{ sql, at, what string }{
@@ -122,22 +123,22 @@ func TestCompound_refusals(t *testing.T) {
 		{"select k from t where v = (select k from t union select k from u)", "union", value},
 		{"select k from t where v = (select k from t intersect select k from u)", "intersect", value},
 		{"update t set v = 1 where v = (select k from t union all select k from u)", "union", value},
-		{"select k from t where exists (select k from t union select k from u)", "union", exists + "write one EXISTS for each SELECT, joined by OR in parentheses"},
-		{"select exists (select k from t union all select k from u)", "union", exists + "write one EXISTS for each SELECT, each a result column of its own"},
-		{"select k from t where exists (select k from t union select k from u limit 0)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select exists (select 1 union all select k from t)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select k from t where exists (select k from t union all select 1)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select k from t where exists (select k from t union all select t.k from t join u on u.k = t.k)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select k from t where exists (select k from t union all select k from u where u.k = 1)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select k from t where exists (select k from t union all select k as n from u)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select k from t where exists (select k from t union all select 1 from u as x)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select k from t where exists (select k from t union all select u.* from u)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select k from t where exists (select k from u union select count(*) from t)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select k from t where exists (select k from t union select k from t group by k)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select k from t where exists (select k from t union select k from (select k from t))", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"with x as (select k from u) select k from t where exists (select k from t union select k from x)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select k from t where exists (select k from t union select k from u where k in (select k from t))", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
-		{"select k from t where exists (select k from t except select k from u)", "except", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row"},
+		{"select k from t where exists (select k from t union select k from u)", "union", exists + "write one EXISTS for each SELECT, joined by OR in parentheses" + correlated},
+		{"select exists (select k from t union all select k from u)", "union", exists + "write one EXISTS for each SELECT, each a result column of its own, and join them by OR in the application" + correlated},
+		{"select k from t where exists (select k from t union select k from u limit 0)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select exists (select 1 union all select k from t)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from t union all select 1)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from t union all select t.k from t join u on u.k = t.k)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from t union all select k from u where u.k = 1)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from t union all select k as n from u)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from t union all select 1 from u as x)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from t union all select u.* from u)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from u union select count(*) from t)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from t union select k from t group by k)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from t union select k from (select k from t))", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"with x as (select k from u) select k from t where exists (select k from t union select k from x)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from t union select k from u where k in (select k from t))", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from t except select k from u)", "except", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
 	} {
 		_, err := stmt.Check(tc.sql)
 		var refused *stmt.NotSupportedError

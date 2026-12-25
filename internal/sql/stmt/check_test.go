@@ -1120,7 +1120,7 @@ var checkCases = []checkCase{
 	{name: "a table in parentheses", src: "select * from (t)", err: "s4ql: not supported: join in parentheses; write the tables one after another without them (at offset 14)"},
 	{name: "a subquery", src: "select * from (select 1)", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 24}, Body: &stmt.Body{Select: &stmt.Select{Span: stmt.Span{Start: 15, End: 23}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 22, 23), Text: "1"}}}}}},
 	{name: "a table-valued function", src: "select * from json_each('[]')", err: "s4ql: not supported: table-valued function (at offset 14)"},
-	{name: "values", src: "values (1)", err: "s4ql: not supported: VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row (at offset 0)"},
+	{name: "values", src: "values (1)", err: "s4ql: not supported: VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row, with UNION ALL between them (at offset 0)"},
 	{name: "with", src: "with c as (select 1) select * from c", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 36}, Table: name("c", "c", 35), Body: &stmt.Body{Name: name("c", "c", 5), Select: &stmt.Select{Span: stmt.Span{Start: 11, End: 19}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 18, 19), Text: "1"}}}}}},
 	{name: "on after the table", src: "select * from t on 1", err: "s4ql: not supported: ON clause (at offset 16)"},
 
@@ -3260,10 +3260,10 @@ var checkCases = []checkCase{
 	{name: "a select in the parentheses of a default", src: "create table t (v int primary key default (select 1)) strict, without rowid", err: `near "select": syntax error`},
 	{name: "a subquery in the limit of a subquery", src: "select * from t where k = (select k from u limit (select 1))", err: "s4ql: not supported: LIMIT of an expression (at offset 49)"},
 	{name: "a subquery in the order by of a subquery", src: "select * from t where k = (select k from u order by (select 1))", err: "s4ql: not supported: subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement (at offset 52)"},
-	{name: "a union in a subquery", src: "select * from t where k = (select k from u union select k from w)", err: "s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument (at offset 43)"},
-	{name: "a union all in a subquery", src: "select * from t where k = (select k from u union all select k from w)", err: "s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument (at offset 43)"},
-	{name: "an except in a subquery", src: "select * from t where k = (select k from u except select k from w)", err: "s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument (at offset 43)"},
-	{name: "an intersect in a subquery", src: "select * from t where k = (select k from u intersect select k from w)", err: "s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument (at offset 43)"},
+	{name: "a union in a subquery", src: "select * from t where k = (select k from u union select k from w)", err: "s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset 43)"},
+	{name: "a union all in a subquery", src: "select * from t where k = (select k from u union all select k from w)", err: "s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset 43)"},
+	{name: "an except in a subquery", src: "select * from t where k = (select k from u except select k from w)", err: "s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset 43)"},
+	{name: "an intersect in a subquery", src: "select * from t where k = (select k from u intersect select k from w)", err: "s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset 43)"},
 	{name: "a subquery of two columns", src: "select * from t where k = (select k, x from u)", err: "s4ql: not supported: subquery of more than one column (at offset 37)"},
 	{name: "a subquery of * and a column", src: "select * from t where k = (select *, k from u)", err: "s4ql: not supported: * and another result column (at offset 34)"},
 	{name: "a subquery of a column and *", src: "select * from t where k = (select k, * from u)", err: "s4ql: not supported: subquery of more than one column (at offset 37)"},
@@ -5432,7 +5432,7 @@ func TestCheck(t *testing.T) {
 		// parenthesis, where SQLite finds the subquery too deep.
 		src = strings.TrimSuffix(src, ")") + " union select k from u)"
 		_, err = stmt.Check(src)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument (at offset %v)", strings.Index(src, "union")), err.Error())
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset %v)", strings.Index(src, "union")), err.Error())
 		verify(t, src)
 		src = "select * from t where k = " + inner(1000)
 		_, err = stmt.Check(src)

@@ -3,6 +3,7 @@ package engine_test
 import (
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -288,10 +289,17 @@ func TestEngine_compoundSpool(t *testing.T) {
 // says to write instead, whose rows must be those that SQLite gives for the refused statement.
 func TestEngine_compoundRefusals(t *testing.T) {
 	const (
-		types     = "values of several types in result column %v of a compound SELECT with %v; write them with one type in every SELECT, as in a * 1.0 for the integers beside reals, or give each type a column of its own, with NULL in the SELECTs without it"
-		intersect = "INTERSECT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING count(*) = 2, with the name of each result column in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a IN (SELECT a FROM ...)"
-		except    = "EXCEPT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(select_no) = 1, with the name of each result column in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...)"
+		types     = "values of several types in result column %v of a compound SELECT with %v; "
+		body      = " in result column 1 of a compound SELECT in a CTE or a subquery in FROM; "
+		cast      = "no rewrite as one statement is known to give the same values; run each SELECT in a statement of its own and put the rows together in the application, or, if reals can stand for the integers and none is beyond 2^53, write CAST(a AS REAL) AS a for the integers"
+		apart     = "give each type a result column of its own, with NULL in the SELECTs without it"
+		others    = ", and give each other type a result column of its own, with NULL in the SELECTs without it"
+		oneType   = "; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real, or, for a column of a compound SELECT, "
+		inOrder   = ", and in ORDER BY write the column of the texts before that of the numbers, each in the same direction"
+		intersect = "INTERSECT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING count(*) = 2, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a IN (SELECT a FROM ...); where several SELECTs stand before the INTERSECT, the first of the two is all of them, in a subquery in FROM"
+		except    = "EXCEPT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(select_no) = 1, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...); where several SELECTs stand before the EXCEPT, the first of the two is all of them, in a subquery in FROM"
 		values    = "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each"
+		position  = "expression in ORDER BY; write the position that it has in the first SELECT with it in its list, as in ORDER BY 2, or, where no SELECT has it, read the compound in a subquery in FROM, and give it an alias in the list of the SELECT around that to order by"
 		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"
 	)
 	for _, tc := range []struct{ name, refused, message, follow string }{
@@ -313,47 +321,54 @@ func TestEngine_compoundRefusals(t *testing.T) {
 			"select k, a from p union all select k, p from c order by 1, 2 limit 20"},
 		{"should say to order by the other columns for a LIMIT", "select k, a from p union all select k, p from c order by a limit 20", "LIMIT on a compound SELECT whose rows can tie in the ORDER BY; order by 1 too",
 			"select k, a from p union all select k, p from c order by a, 1 limit 20"},
-		{"should say to order by the position of an expression", "select k, a + 1 from p union all select k, p from c order by a + 1", "expression in ORDER BY; write the position of the result column that holds it, as in ORDER BY 2, and add it to the list of each SELECT where none does",
+		{"should say to order by the position of an expression", "select k, a + 1 from p union all select k, p from c order by a + 1", position,
 			"select k, a + 1 from p union all select k, p from c order by 2"},
-		{"should say to write one type for UNION", "select a from p union select r from p", fmt.Sprintf(types, 1, "UNION"),
-			"select a * 1.0 from p union select r from p"},
-		{"should say to give each type a column for UNION", "select a from p union select s from p", fmt.Sprintf(types, 1, "UNION"), ""},
-		{"should say to write one type for ORDER BY", "select k, a from p union all select k, r from p order by a", fmt.Sprintf(types, 2, "ORDER BY"),
-			"select k, a * 1.0 as a from p union all select k, r from p order by a"},
+		{"should say to write one type for UNION", "select a from p union select r from p", fmt.Sprintf(types, 1, "UNION") + cast,
+			"select cast(a as real) as a from p union select r from p"},
+		{"should say to give each type a column for UNION", "select a from p union select s from p", fmt.Sprintf(types, 1, "UNION") + apart, ""},
+		{"should say to write one type for ORDER BY", "select k, a from p union all select k, r from p order by a", fmt.Sprintf(types, 2, "ORDER BY") + cast,
+			"select k, cast(a as real) as a from p union all select k, r from p order by a"},
 		{"should say to write the integers of a body as reals", "select max(r) from (select r from p union all select a from p)",
-			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
-			"select max(r) from (select r from p union all select a * 1.0 from p)"},
+			"integers and reals" + body + cast,
+			"select max(r) from (select r from p union all select cast(a as real) as a from p)"},
 		{"should say to write the integers of an arm of integers and reals as reals", "select v / 2 as v from (select case when k = 1 then 5 else 1.5 end as v from p union all select r from p)",
-			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
+			"integers and reals" + body + cast,
 			"select v / 2 as v from (select case when k = 1 then 5.0 else 1.5 end as v from p union all select r from p)"},
 		{"should find the reals of an arm behind one of NULL", "select max(v) from (select null as v union all select case when k = 1 then 5 else 1.5 end from p union all select r from p)",
-			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
+			"integers and reals" + body + cast,
 			"select max(v) from (select null as v union all select case when k = 1 then 5.0 else 1.5 end from p union all select r from p)"},
 		{"should find the reals of a compound in an arm, beside blobs", "select v from (select a as v from p union all select * from (select r from p union all select x'41'))",
-			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
-			"select v from (select a * 1.0 as v from p union all select * from (select r from p union all select x'41'))"},
+			"values of several types beside reals" + body + cast + others,
+			"select v from (select cast(a as real) as v from p union all select * from (select r from p union all select x'41'))"},
 		{"should say to write the integers as reals beside a text too", "select v from (select s as v from p union all select a from p union all select r from p)",
-			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
-			"select v from (select s as v from p union all select a * 1.0 from p union all select r from p)"},
+			"values of several types beside reals" + body + cast + others,
+			"select v from (select s as v from p union all select cast(a as real) as a from p union all select r from p)"},
 		{"should say to keep the numbers together under a UNION with a text", "select count(*) from (select s as v from p union select 1 union select 1.0)",
-			"values of several types beside reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0, and give each other type a column of its own, with NULL in the SELECTs without it",
+			"values of several types beside reals" + body + cast + others,
 			"select count(*) from (select s, null as r from p union select null, 1 * 1.0 union select null, 1.0)"},
 		{"should say to keep the numbers together under an ORDER BY with a text", "select v from (select 'x' as v union all select 1 union all select 'y' union all select 2.5 order by 1 limit 3)",
-			"values of several types beside reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0, and give each other type a column of its own, with NULL in the SELECTs without it",
+			"values of several types beside reals" + body + cast + others + inOrder,
 			"select coalesce(r, s) as v from (select 'x' as s, null as r union all select null, 1 * 1.0 union all select 'y', null union all select null, 2.5 order by s, r limit 3)"},
 		{"should say to give each type a column where a later arm needs it", "select v from (select r as v from p union all select a from p union all select coalesce(r, 'n/a') from p)",
-			"values of several types beside reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; give each type a column of its own, with NULL in the SELECTs without it", ""},
+			"values of several types beside reals" + body + cast + others, ""},
 		{"should say to give each type a column beside reals", "select v from (select coalesce(r, 'n/a') as v from p union all select r from p)",
-			"values of several types beside reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; give each type a column of its own, with NULL in the SELECTs without it", ""},
-		{"should say to order by the position of a value", "select 'b' union all select 'a' order by 'b' limit 1", "expression in ORDER BY; write the position of the result column that holds it, as in ORDER BY 2, and add it to the list of each SELECT where none does",
+			"values of several types beside reals" + body + cast + others, ""},
+		{"should say to order by the position of a value", "select 'b' union all select 'a' order by 'b' limit 1", position,
 			"select 'b' union all select 'a' order by 1 limit 1"},
 		{"should say to move the ORDER BY of a body", "with x as (select k from p union all select k from c order by k) select k from x", order,
 			"with x as (select k from p union all select k from c) select k from x order by k"},
 		{"should say to leave out the ORDER BY of a body under an aggregate", "with x as (select k from p union all select k from c order by k) select sum(k) from x", order,
 			"with x as (select k from p union all select k from c) select sum(k) from x"},
 		{"should say to write an EXISTS for each select", "select k from p where exists (select * from e union all select * from e) or k = 1",
-			"compound SELECT in EXISTS; write one EXISTS for each SELECT, joined by OR in parentheses",
+			"compound SELECT in EXISTS; write one EXISTS for each SELECT, joined by OR in parentheses, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
 			"select k from p where (exists (select * from e) or exists (select * from e)) or k = 1"},
+		{"should say to take the SELECTs before an operator together", "select a from p union all select p from c except select k from c where k < 3", except,
+			"select a from (select a, 1 as select_no from (select a from p union all select p from c) union select k, 2 from c where k < 3) group by a having max(select_no) = 1"},
+		{"should say to compare the column of one type around a compound", "select v from (select a as v from p union all select s from p) where v = 1", "an integer literal compared with the column v of type one of several" + oneType + apart,
+			"select a from (select a, null as s from p union all select null, s from p) where a = 1"},
+		{"should say to compare the columns of the types in a DISTINCT around a compound", "select distinct v from (select a as v from p union all select s from p)", "values of several types in DISTINCT" + oneType + apart, ""},
+		{"should say how to sort around a compound", "select v from (select a as v from p union all select s from p) order by v", "values of several types in ORDER BY" + oneType + apart + inOrder,
+			"select coalesce(a, s) from (select a, null as s from p union all select null, s from p) order by s, a"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := distinctDuo(t, 0)
@@ -404,6 +419,149 @@ func TestEngine_compoundRefusals(t *testing.T) {
 		slices.Sort(rows)
 		slices.Sort(want)
 		is.EqualSlice(t, want, rows)
+	})
+}
+
+// TestEngine_compoundAdvice follows the advice of the refusals on tables with rows that repeat, NULL, and numbers that are
+// equal as integers and as reals.
+func TestEngine_compoundAdvice(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	pick := func(vs ...string) string { return vs[r.IntN(len(vs))] }
+	fill := func(t *testing.T) *duo {
+		t.Helper()
+		var setup []string
+		for _, table := range []string{"x", "y", "z"} {
+			setup = append(setup, "create table "+table+" (k int primary key, i int, j int, r real, s text, b blob) strict, without rowid")
+			for k := range r.IntN(9) {
+				setup = append(setup, fmt.Sprintf("insert into %v values (%v, %v, %v, %v, %v, %v)", table, k, pick("null", "0", "1", "2"), pick("null", "1", "2"),
+					pick("null", "0.5", "1.0", "2.0", "-1.0"), pick("null", "''", "'1'", "'1.0'", "'a'"), pick("null", "x''", "x'31'", "x'61'")))
+			}
+		}
+		return newDuo(t, 0, setup...)
+	}
+	// refused gives the rows of SQLite for a statement that the engine refuses with the advice.
+	refused := func(t *testing.T, d *duo, src, advice string) []string {
+		t.Helper()
+		got := d.i.query(src)
+		is.Equal(t, "not supported", got.err, src)
+		is.True(t, strings.Contains(got.message, advice), got.message)
+		want := d.o.run(t, src)
+		is.Equal(t, "", want.err, want.message)
+		return want.rows
+	}
+
+	t.Run("should give the rows of INTERSECT and EXCEPT by groups, and by IN without NULL", func(t *testing.T) {
+		many := 0
+		for range 25 {
+			d := fill(t)
+			for range 20 {
+				columns := pick("i", "s", "b", "r", "i, s", "j, i", "r, b, i")
+				src := fmt.Sprintf("select %v from x", columns)
+				follow, in := src, ""
+				for n := range 1 + r.IntN(2) {
+					op, having, not := "intersect", "count(*) = 2", ""
+					if r.IntN(2) == 0 {
+						op, having, not = "except", "max(select_no) = 1", "not "
+					}
+					right := fmt.Sprintf("from %v where k < %v", []string{"y", "z"}[n], 2+r.IntN(9))
+					src += fmt.Sprintf(" %v select %v %v", op, columns, right)
+					first := "from (" + follow + ")"
+					in = ""
+					if n == 0 {
+						first = "from x"
+						if !strings.Contains(columns, ",") {
+							in = fmt.Sprintf("select distinct %[1]v from x where %[1]v is not null and %[1]v %[2]vin (select %[1]v %[3]v and %[1]v is not null)", columns, not, right)
+						}
+					}
+					follow = fmt.Sprintf("select %[1]v from (select %[1]v, 1 as select_no %[2]v union select %[1]v, 2 %[3]v) group by %[1]v having %[4]v", columns, first, right, having)
+				}
+				want := refused(t, d, src, "; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...)")
+				got := d.run(follow)
+				got.ok()
+				slices.Sort(want)
+				slices.Sort(got.got.rows)
+				is.EqualSlice(t, want, got.got.rows, src+"; "+follow)
+				if len(want) > 1 {
+					many++
+				}
+				if in == "" {
+					continue
+				}
+				got = d.run(in)
+				got.ok()
+				want = slices.DeleteFunc(want, func(row string) bool { return row == "null" })
+				slices.Sort(got.got.rows)
+				is.EqualSlice(t, want, got.got.rows, src+"; "+in)
+			}
+		}
+		is.True(t, many > 100, fmt.Sprint(many))
+	})
+
+	t.Run("should give the values of several types in the order of SQLite by a column for each type", func(t *testing.T) {
+		for range 25 {
+			d := fill(t)
+			for range 20 {
+				// The columns stand in the reverse of SQLite's order of the types.
+				kinds := [][]string{{"s", "i"}, {"b", "s"}, {"b", "s", "i"}, {"b", "r"}, {"s", "r"}, {"s", "r", "i"}, {"r", "i"}}[r.IntN(7)]
+				numbers := slices.Contains(kinds, "r") && slices.Contains(kinds, "i")
+				columns := slices.DeleteFunc(slices.Clone(kinds), func(k string) bool { return numbers && k == "i" })
+				var arms, split []string
+				for n, kind := range kinds {
+					where := fmt.Sprintf(" from %v where k < %v", []string{"x", "y", "z"}[n], 1+r.IntN(9))
+					arms = append(arms, "select "+kind+" as v"+where)
+					var list []string
+					for _, c := range columns {
+						switch {
+						case c == kind:
+							list = append(list, c)
+						case c == "r" && kind == "i":
+							list = append(list, "cast(i as real) as r")
+						default:
+							list = append(list, "null as "+c)
+						}
+					}
+					split = append(split, "select "+strings.Join(list, ", ")+where)
+				}
+				op := pick(" union ", " union all ")
+				src, follow := strings.Join(arms, op), strings.Join(split, op)
+				ordered := op == " union all " || r.IntN(2) == 0
+				if ordered {
+					desc, limit := pick("", " desc"), pick("", " limit 4")
+					src += " order by v" + desc + limit
+					follow += " order by " + strings.Join(columns, desc+", ") + desc + limit
+				}
+				advice := "with NULL in the SELECTs without it"
+				if numbers {
+					advice = "write CAST(a AS REAL) AS a for the integers"
+				}
+				want := refused(t, d, src, advice)
+				got := d.run(follow)
+				got.ok()
+				var rows []string
+				for _, row := range got.got.rows {
+					value := "null"
+					for v := range strings.SplitSeq(row, ",") {
+						if v != "null" {
+							value = v
+						}
+					}
+					rows = append(rows, value)
+				}
+				if numbers {
+					// The reals stand for the integers.
+					for i, v := range want {
+						if v == "0" || v == "1" || v == "2" {
+							want[i] = "real " + v
+						}
+					}
+				}
+				if !ordered {
+					slices.Sort(rows)
+					slices.Sort(want)
+				}
+				is.EqualSlice(t, want, rows, src+"; "+follow)
+			}
+		}
 	})
 }
 
