@@ -31,10 +31,10 @@ func (p *pair) ordersStar(s stmt.Statement) bool {
 
 // valued reports whether s is a select of the profile of the time with a condition between values or with
 // GROUP BY, whose WHERE [stmttest.PlanGroups] does not hold, which [pair.timeJoinOutcome] judges as it
-// does a join, or one that [pair.ordersStar] knows.
+// does a join, or one that [pair.ordersStar] knows. In the profile of JSON it is every select of a table.
 func (p *pair) valued(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue)) || p.ordersStar(s)
+	return ok && p.json && sel.HasTable() || ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue)) || p.ordersStar(s)
 }
 
 // modelled reports whether s is a join, a SELECT DISTINCT, or a select over a body, whose model [pair.joinOutcome] judges it by.
@@ -145,21 +145,30 @@ func (p *pair) reachTime(src string, got outcome) {
 }
 
 // timeJoinOutcome judges the run r of the call c of src, a join or a condition between values of the
-// profile of the time, whose functions and types [stmttest.JoinModel] does not hold, against SQLite's
-// rows, in their order where it has an ORDER BY and as a multiset without one: a QueryRow gives one of
-// them. [pair.timeQuirk] judges an evaluation error of s4ql.
+// profile of the time, or a join or a select over a body of that of JSON, whose functions and types
+// [stmttest.JoinModel] does not hold, against SQLite's rows, in their order where it has an ORDER BY and as a
+// multiset without one: a QueryRow gives one of them. [pair.timeQuirk] and [pair.jsonQuirk] judge an
+// evaluation error of s4ql.
 func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	if e, ok := stmttest.EvaluationOf(r.err); ok {
-		if !p.timeQuirk(firstStatement(src), s, args, e, o) {
+		if p.json && !p.jsonQuirk(firstStatement(src), s, args, e, o) || p.timed && !p.timeQuirk(firstStatement(src), s, args, e, o) {
 			return "SQLite's result of the operator of the error justifies it for no row"
 		}
 		p.y.excused(excusedEvaluation)
 		return ""
 	}
+	if p.json && strings.Contains(r.err, "join without a lookup on tags") && p.sideOf(s.Joins[0].Table, o).Indexes == nil {
+		// A rollback took the index that the profile creates.
+		return ""
+	}
 	want, err := p.joinQuery(o)(firstStatement(src), args)
 	if err != nil {
+		if p.json && c == callQueryRow && r.failed == "" {
+			// The row that fails in SQLite comes after the one that s4ql gives.
+			return ""
+		}
 		if r.err != err.Error() {
 			return fmt.Sprintf("SQLite fails with %v", err)
 		}
@@ -167,6 +176,16 @@ func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []a
 	}
 	if c == callQueryRow && r.err == "no rows" && len(want) == 0 {
 		return ""
+	}
+	if p.json && s.Joins != nil && r.err == "1/1: malformed JSON" {
+		// s4ql tests the conditions of a join in the order of the text, and SQLite by its plan, which can leave
+		// out the row whose text is no JSON.
+		bad, err := p.joinQuery(o)("select 1 from docs where not json_valid(d, 2) or not json_valid(j, 2) union all select 1 from tags where not json_valid(d, 2)", nil)
+		is.NotError(tb, err)
+		if len(bad) > 0 {
+			p.y.excused(excusedJSON)
+			return ""
+		}
 	}
 	if r.failed != "" {
 		return fmt.Sprintf("SQLite gives the rows %q", want)
@@ -194,6 +213,24 @@ func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []a
 	return p.listedColumns(src, c, args, raw, r, o)
 }
 
+// jsonQuirk reports whether the select s of the text src, of the profile of JSON, can have the evaluation error e,
+// by [stmttest.JoinFailure] for a join, and as [pair.timeQuirk] says for a select of a table. The generator draws every select over a body on documents that none fails for.
+func (p *pair) jsonQuirk(src string, s *stmt.Select, args []any, e *expr.Error, o runner) bool {
+	p.tb.Helper()
+	if s.Joins == nil {
+		return s.HasTable() && p.timeQuirk(src, s, args, e, o)
+	}
+	if s.HasAggregate() {
+		return true
+	}
+	tables := []stmttest.JoinTable{p.sideOf(s.Table, o), p.sideOf(s.Joins[0].Table, o)}
+	return stmttest.JoinFailure(s, tables, args, e, func(src string, args []any) bool {
+		rows, err := p.joinQuery(o)(src, args)
+		is.NotError(p.tb, err, src)
+		return len(rows) > 0
+	}) == ""
+}
+
 // timeQuirk reports whether the select s of the text src, of the profile of the time, has the operator
 // of the evaluation error e, in any of its expressions, and SQLite's own result of that operator, on o,
 // shows the quirk of its kind, as [stmttest.Quirk] says: in the select list, for a row that SQLite finds
@@ -216,6 +253,10 @@ func (p *pair) timeQuirk(src string, s *stmt.Select, args []any, e *expr.Error, 
 		}
 		quirk, bound := stmttest.Quirk(n, e.Kind, args)
 		rows, err := p.joinQuery(o)("select "+quirk+from, append(slices.Clone(bound), after...))
+		if p.json && err != nil && err.Error() == "1/1: malformed JSON" {
+			// Another row has a text that is no JSON, whose quirk SQLite cannot tell.
+			return true
+		}
 		is.NotError(tb, err)
 		return slices.Contains(rows, "1")
 	}
@@ -298,7 +339,7 @@ func prefixOf(distinct, body, union bool) string {
 func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
-	if p.timed {
+	if p.timed || p.json {
 		return p.timeJoinOutcome(src, c, s, args, raw, r, o)
 	}
 	side := func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }

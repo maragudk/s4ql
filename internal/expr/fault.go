@@ -1,10 +1,16 @@
 package expr
 
 import (
+	"errors"
+	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
+	"encoding/json/jsontext"
+
+	"maragu.dev/s4ql/internal/jsondoc"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -61,7 +67,146 @@ const (
 	FaultExtremeNull
 	// FaultRoundEven makes round without digits take a half to the even integer.
 	FaultRoundEven
+	// FaultJSONComma makes -> and ->> take a document with a comma after the last element or member, as SQLite does.
+	FaultJSONComma
+	// FaultJSONFirstName makes -> and ->> take a document with a name twice, and give the first value, as SQLite does.
+	FaultJSONFirstName
+	// FaultJSONMalformed makes -> and ->> give NULL for a text that is no JSON.
+	FaultJSONMalformed
+	// FaultJSONLast makes [#-n] count from the place after the last element.
+	FaultJSONLast
+	// FaultJSONSplitName splits a name in quotes at a dot.
+	FaultJSONSplitName
+	// FaultJSONMissing makes a path that leads to nothing lead to a JSON null.
+	FaultJSONMissing
+	// FaultJSONSpace makes -> write a space after each comma.
+	FaultJSONSpace
+	// FaultJSONCanonical makes -> write numbers and strings in their shortest spelling, and sort the members.
+	FaultJSONCanonical
+	// FaultJSONEscaped makes ->> leave the escapes in a string.
+	FaultJSONEscaped
+	// FaultJSONNull makes ->> of a JSON null in a cast to a text give the text null.
+	FaultJSONNull
+	// FaultJSONTrue makes ->> of a boolean give SQLite's 1 or 0 in a cast to a text or a real too.
+	FaultJSONTrue
+	// FaultJSONWide makes ->> of a number that is no integer of 64 bits give SQLite's integer for it in a cast to one.
+	FaultJSONWide
 )
+
+// faultyFind gives what [Bound.find] gives for the document doc at the path p with the planted fault of b.
+func (b Bound) faultyFind(doc string, p jsondoc.Path) (jsondoc.Value, bool, error) {
+	written := p.String()
+	switch b.fault {
+	case FaultJSONLast:
+		written = regexp.MustCompile(`#-[0-9]+`).ReplaceAllStringFunc(written, func(s string) string {
+			n, _ := strconv.Atoi(s[2:])
+			return fmt.Sprint("#-", n+1)
+		})
+	case FaultJSONSplitName:
+		written = strings.ReplaceAll(written, `."a.b"`, ".a.b")
+	}
+	if changed, err := jsondoc.ParsePath(written); err == nil {
+		p = changed
+	}
+	v, ok, err := jsondoc.Find(doc, p)
+	switch {
+	case b.fault == FaultJSONComma && errors.Is(err, jsondoc.ErrJSON5):
+		if v, ok, err := jsondoc.Find(regexp.MustCompile(`,(\s*[\]}])`).ReplaceAllString(doc, "$1"), p); err == nil {
+			return v, ok, nil
+		}
+	case b.fault == FaultJSONFirstName && errors.Is(err, jsondoc.ErrDuplicateName):
+		return jsondoc.Find(firstNames(doc), p)
+	case b.fault == FaultJSONMalformed && errors.Is(err, jsondoc.ErrMalformed):
+		return jsondoc.Value{}, false, nil
+	case b.fault == FaultJSONMissing && err == nil && !ok:
+		return jsondoc.Find("null", jsondoc.Path{})
+	}
+	return v, ok, err
+}
+
+// firstNames is the document doc, which has a name twice in an object, with the first member of each name alone.
+func firstNames(doc string) string {
+	d := jsontext.NewDecoder(strings.NewReader(doc), jsontext.AllowDuplicateNames(true))
+	var value func() string
+	value = func() string {
+		if k := d.PeekKind(); k != '{' && k != '[' {
+			v, err := d.ReadValue()
+			if err != nil {
+				panic(err)
+			}
+			return string(v)
+		}
+		open, _ := d.ReadToken()
+		var parts []string
+		seen := map[string]bool{}
+		for d.PeekKind() != '}' && d.PeekKind() != ']' {
+			if open.Kind() == '[' {
+				parts = append(parts, value())
+				continue
+			}
+			name, _ := d.ReadToken()
+			member := name.String()
+			quoted, _ := jsontext.AppendQuote(nil, member)
+			if text := value(); !seen[member] {
+				seen[member] = true
+				parts = append(parts, string(quoted)+":"+text)
+			}
+		}
+		end, _ := d.ReadToken()
+		return open.String() + strings.Join(parts, ",") + end.String()
+	}
+	return value()
+}
+
+// faultyJSON gives the text s of a ->, with the planted fault of b.
+func (b Bound) faultyJSON(s string) string {
+	v := jsontext.Value(s)
+	switch b.fault {
+	case FaultJSONSpace:
+		if err := v.Format(jsontext.Multiline(false), jsontext.SpaceAfterComma(true)); err != nil {
+			panic(err)
+		}
+	case FaultJSONCanonical:
+		if err := v.Canonicalize(); err != nil {
+			panic(err)
+		}
+	}
+	return string(v)
+}
+
+// faultyField gives the value of a cast to the function to of the value v with the planted fault of b, if ok, and
+// otherwise it is to be computed as it is without one.
+func (b Bound) faultyField(to stmt.Function, v jsondoc.Value) (value Value, ok bool) {
+	truth := v.Kind == jsondoc.Boolean
+	number := 0.0
+	if truth && v.True() {
+		number = 1
+	}
+	switch {
+	case b.fault == FaultJSONEscaped && to == stmt.FuncCastText && v.Kind == jsondoc.String:
+		s := v.JSON()
+		return textValue(s[1 : len(s)-1]), true
+	case b.fault == FaultJSONNull && to == stmt.FuncCastText && v.Kind == jsondoc.Null:
+		return textValue("null"), true
+	case b.fault == FaultJSONTrue && to == stmt.FuncCastText && truth:
+		return textValue(fmt.Sprint(number)), true
+	case b.fault == FaultJSONTrue && to == stmt.FuncCastReal && truth:
+		return realValue(number), true
+	case b.fault == FaultJSONWide && to == stmt.FuncCastInteger && (v.Kind == jsondoc.Integer || v.Kind == jsondoc.Real):
+		if i, ok := v.Integer(); ok {
+			return integerValue(i), true
+		}
+		switch f := stmt.RealOf(v.Number()); {
+		case f >= math.MaxInt64:
+			return integerValue(math.MaxInt64), true
+		case f <= math.MinInt64:
+			return integerValue(math.MinInt64), true
+		default:
+			return integerValue(int64(f)), true
+		}
+	}
+	return Value{}, false
+}
 
 // faultyCall gives the value of the call n of a function that [stmt.Function.Computes] for args with the
 // planted fault of b, if ok, and otherwise n is to be computed as it is without one.

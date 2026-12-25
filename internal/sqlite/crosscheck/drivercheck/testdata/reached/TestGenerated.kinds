@@ -2612,3 +2612,68 @@
 62	reached: correlated: update with a correlated subquery that computes a value
 3	reached: correlated: update with a correlated subquery that fails
 30	reached: correlated: write in a read-only transaction
+# -> and ->> of JSON, of the profile json: a third of what it reaches.
+407	reached: json: ->
+235	reached: json: ->> in a cast as INTEGER
+119	reached: json: ->> in a cast as REAL
+284	reached: json: ->> in a cast as TEXT
+76	reached: json: ->> tested for NULL
+78	reached: json: a document within a string of another
+2	reached: json: advice followed: -> after ->
+2	reached: json: advice followed: -> compared by its order
+3	reached: json: advice followed: -> compared with a number
+2	reached: json: advice followed: -> compared with a value that is no JSON
+3	reached: json: advice followed: -> in arithmetic
+3	reached: json: advice followed: ->> after ->
+5	reached: json: advice followed: ->> without a CAST
+5	reached: json: advice followed: ->> without a CAST in SET
+3	reached: json: advice followed: ->> without a CAST in WHERE
+4	reached: json: advice followed: a CAST of -> to INTEGER
+3	reached: json: advice followed: a CAST of -> to TEXT
+5	reached: json: advice followed: a CAST of ->> tested for NULL
+5	reached: json: advice followed: a CAST of ->> to BLOB
+4	reached: json: advice followed: a path that is a parameter
+5	reached: json: advice followed: a path that is an index
+3	reached: json: advice followed: a path with a name that needs quotes
+3	reached: json: advice followed: a path without $
+4	reached: json: advice followed: json
+5	reached: json: advice followed: json_array_length
+4	reached: json: advice followed: json_each
+3	reached: json: advice followed: json_extract
+3	reached: json: advice followed: json_extract tested for NULL
+4	reached: json: advice followed: json_set
+4	reached: json: advice followed: json_type
+24	reached: json: an operator in DO UPDATE
+12	reached: json: an operator in GROUP BY
+2	reached: json: an operator in HAVING
+41	reached: json: an operator in ON
+65	reached: json: an operator in ORDER BY
+65	reached: json: an operator in SET
+28	reached: json: an operator in VALUES
+276	reached: json: an operator in WHERE
+58	reached: json: an operator in an aggregate
+549	reached: json: an operator in the select list
+3	reached: json: refused: -> after ->
+4	reached: json: refused: -> compared by its order
+5	reached: json: refused: -> compared with a number
+4	reached: json: refused: -> compared with a value that is no JSON
+6	reached: json: refused: -> in arithmetic
+4	reached: json: refused: ->> after ->
+5	reached: json: refused: ->> without a CAST
+7	reached: json: refused: ->> without a CAST in SET
+5	reached: json: refused: ->> without a CAST in WHERE
+4	reached: json: refused: a CAST of -> to INTEGER
+4	reached: json: refused: a CAST of -> to TEXT
+6	reached: json: refused: a CAST of ->> tested for NULL
+7	reached: json: refused: a CAST of ->> to BLOB
+5	reached: json: refused: a path that is a parameter
+4	reached: json: refused: a path that is an index
+6	reached: json: refused: a path with a name that needs quotes
+4	reached: json: refused: a path without $
+6	reached: json: refused: json
+5	reached: json: refused: json_array_length
+5	reached: json: refused: json_each
+4	reached: json: refused: json_extract
+3	reached: json: refused: json_extract tested for NULL
+5	reached: json: refused: json_set
+5	reached: json: refused: json_type

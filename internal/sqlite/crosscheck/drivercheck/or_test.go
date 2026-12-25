@@ -173,3 +173,53 @@ func mattnError(tb testing.TB, o runner, src string) string {
 	}
 	return ""
 }
+
+// beyondRules reports whether s is an update or a delete of the profile of JSON with a condition between values,
+// an OR, or a LIKE, or with a RETURNING that computes, which no rule of the tests holds with a -> or ->>.
+func (p *pair) beyondRules(s stmt.Statement) bool {
+	if !p.json {
+		return false
+	}
+	var where []stmt.Condition
+	switch s := s.(type) {
+	case *stmt.Update:
+		where = s.Where
+	case *stmt.Delete:
+		where = s.Where
+	default:
+		return false
+	}
+	return filterChange(s) || slices.ContainsFunc(where, stmt.Condition.TestsValue) || returnsMore(s) && !stmttest.HoldsReturning(s)
+}
+
+// compareBeyond is [pair.compare] for a change s of [pair.beyondRules]: SQLite gives the same outcome of each run, but
+// for one with an evaluation error, which changes nothing, does not run in SQLite, and is none of a sound call.
+func (p *pair) compareBeyond(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
+	p.tb.Helper()
+	first := firstStatement(src)
+	if !slices.ContainsFunc(got.runs(), evaluated) {
+		p.y.compared()
+		want := p.poolAffected(s, p.runSQLite(o, c, s, first, runs))
+		if got = p.poolAffected(s, got); got.full() != want.full() && !atPrepare(c, got, want) {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs, got.full(), want.full())
+		}
+		return ""
+	}
+	for i, r := range got.runs() {
+		if r.call, r.next = "", nil; evaluated(r) {
+			if p.join.Sound && i == 0 {
+				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and no value of the sequence fails it", src, runs[i], r)
+			}
+			p.y.excused(excusedJSON)
+			continue
+		}
+		want := run(p.tb, o, callPrepareExec, first, runs[i:i+1], mattnText)
+		if returns(s) {
+			want = execByQuery(p.tb, o, callPrepareExec, first, runs[i:i+1])
+		}
+		if want.call, want.next = "", nil; r.full() != want.full() {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs[i], r.full(), want.full())
+		}
+	}
+	return ""
+}

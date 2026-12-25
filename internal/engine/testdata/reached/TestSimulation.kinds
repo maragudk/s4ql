@@ -2466,3 +2466,55 @@
 7	correlated: write of its own that fails
 129	correlated: write of the log
 935	correlated: write of the log before a transaction
+# -> and ->> of JSON, of the profile json: a third of what it reaches.
+1001	json: ->
+625	json: ->> in a cast as INTEGER
+320	json: ->> in a cast as REAL
+732	json: ->> in a cast as TEXT
+191	json: ->> tested for NULL
+191	json: a document within a string of another
+41	json: an operator in DO UPDATE
+41	json: an operator in GROUP BY
+7	json: an operator in HAVING
+73	json: an operator in ON
+176	json: an operator in ORDER BY
+154	json: an operator in SET
+49	json: an operator in VALUES
+737	json: an operator in WHERE
+138	json: an operator in an aggregate
+1451	json: an operator in the select list
+88	json: error of ->
+15	json: error of ->> in a cast as INTEGER
+14	json: error of ->> in a cast as REAL
+39	json: error of ->> in a cast as TEXT
+135	json: error of the document of ->>
+55	json: error: JSON value of another type than its CAST
+77	json: error: document that is JSON5 and no JSON
+63	json: error: document with a name twice in one object
+30	json: error: document with an unpaired surrogate
+37	json: error: document with the character NUL in a name
+3	json: error: text that is not valid UTF-8 or has the character NUL
+16	json: refused: -> after ->
+16	json: refused: -> compared by its order
+16	json: refused: -> compared with a number
+15	json: refused: -> compared with a value that is no JSON
+17	json: refused: -> in arithmetic
+16	json: refused: ->> after ->
+12	json: refused: ->> without a CAST
+18	json: refused: ->> without a CAST in SET
+17	json: refused: ->> without a CAST in WHERE
+20	json: refused: a CAST of -> to INTEGER
+18	json: refused: a CAST of -> to TEXT
+15	json: refused: a CAST of ->> tested for NULL
+15	json: refused: a CAST of ->> to BLOB
+18	json: refused: a path that is a parameter
+16	json: refused: a path that is an index
+16	json: refused: a path with a name that needs quotes
+16	json: refused: a path without $
+15	json: refused: json
+16	json: refused: json_array_length
+14	json: refused: json_each
+20	json: refused: json_extract
+14	json: refused: json_extract tested for NULL
+14	json: refused: json_set
+15	json: refused: json_type

@@ -3121,3 +3121,80 @@
 63	reached: correlated: update with a correlated subquery that computes a value
 2	reached: correlated: update with a correlated subquery that fails
 3	reached: correlated: update with a correlated subquery that the rules refuse
+# -> and ->> of JSON, of the profile json: a third of what it reaches.
+676	reached: json: ->
+375	reached: json: ->> in a cast as INTEGER
+199	reached: json: ->> in a cast as REAL
+467	reached: json: ->> in a cast as TEXT
+130	reached: json: ->> tested for NULL
+118	reached: json: a document within a string of another
+3	reached: json: advice followed: -> after ->
+4	reached: json: advice followed: -> compared by its order
+6	reached: json: advice followed: -> compared with a number
+4	reached: json: advice followed: -> compared with a value that is no JSON
+6	reached: json: advice followed: -> in arithmetic
+6	reached: json: advice followed: ->> after ->
+7	reached: json: advice followed: ->> without a CAST
+7	reached: json: advice followed: ->> without a CAST in SET
+5	reached: json: advice followed: ->> without a CAST in WHERE
+6	reached: json: advice followed: a CAST of -> to INTEGER
+6	reached: json: advice followed: a CAST of -> to TEXT
+8	reached: json: advice followed: a CAST of ->> tested for NULL
+9	reached: json: advice followed: a CAST of ->> to BLOB
+5	reached: json: advice followed: a path that is a parameter
+7	reached: json: advice followed: a path that is an index
+5	reached: json: advice followed: a path with a name that needs quotes
+5	reached: json: advice followed: a path without $
+7	reached: json: advice followed: json
+5	reached: json: advice followed: json_array_length
+7	reached: json: advice followed: json_each
+4	reached: json: advice followed: json_extract
+4	reached: json: advice followed: json_extract tested for NULL
+7	reached: json: advice followed: json_set
+6	reached: json: advice followed: json_type
+38	reached: json: an operator in DO UPDATE
+21	reached: json: an operator in GROUP BY
+4	reached: json: an operator in HAVING
+73	reached: json: an operator in ON
+108	reached: json: an operator in ORDER BY
+127	reached: json: an operator in SET
+52	reached: json: an operator in VALUES
+485	reached: json: an operator in WHERE
+90	reached: json: an operator in an aggregate
+848	reached: json: an operator in the select list
+87	reached: json: error of ->
+26	reached: json: error of ->> in a cast as INTEGER
+22	reached: json: error of ->> in a cast as REAL
+74	reached: json: error of ->> in a cast as TEXT
+153	reached: json: error of the document of ->>
+86	reached: json: error: JSON value of another type than its CAST
+105	reached: json: error: document that is JSON5 and no JSON
+46	reached: json: error: document with a name twice in one object
+46	reached: json: error: document with an unpaired surrogate
+25	reached: json: error: document with the character NUL in a name
+1	reached: json: error: real result that is not finite
+2	reached: json: error: text that is not valid UTF-8 or has the character NUL
+5	reached: json: refused: -> after ->
+5	reached: json: refused: -> compared by its order
+8	reached: json: refused: -> compared with a number
+6	reached: json: refused: -> compared with a value that is no JSON
+8	reached: json: refused: -> in arithmetic
+6	reached: json: refused: ->> after ->
+8	reached: json: refused: ->> without a CAST
+9	reached: json: refused: ->> without a CAST in SET
+6	reached: json: refused: ->> without a CAST in WHERE
+6	reached: json: refused: a CAST of -> to INTEGER
+6	reached: json: refused: a CAST of -> to TEXT
+8	reached: json: refused: a CAST of ->> tested for NULL
+10	reached: json: refused: a CAST of ->> to BLOB
+8	reached: json: refused: a path that is a parameter
+7	reached: json: refused: a path that is an index
+8	reached: json: refused: a path with a name that needs quotes
+7	reached: json: refused: a path without $
+9	reached: json: refused: json
+7	reached: json: refused: json_array_length
+7	reached: json: refused: json_each
+5	reached: json: refused: json_extract
+6	reached: json: refused: json_extract tested for NULL
+7	reached: json: refused: json_set
+9	reached: json: refused: json_type

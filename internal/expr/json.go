@@ -33,7 +33,11 @@ func (b Bound) json(n *node, row []*s4qlpb.Value) (Value, error) {
 	if err != nil || !ok || n.function == stmt.FuncJSONValue && v.Kind == jsondoc.Null {
 		return Value{}, err
 	}
-	return textValue(v.JSON()), nil
+	text := v.JSON()
+	if b.fault != 0 {
+		text = b.faultyJSON(text)
+	}
+	return textValue(text), nil
 }
 
 // find what the call n of a function that [stmt.Function.ReadsJSON] reads on the row, and whether there is
@@ -44,6 +48,9 @@ func (b Bound) find(n *node, row []*s4qlpb.Value) (jsondoc.Value, bool, error) {
 		return jsondoc.Value{}, false, err
 	}
 	v, ok, err := jsondoc.Find(doc.text, *n.path)
+	if b.fault != 0 {
+		v, ok, err = b.faultyFind(doc.text, *n.path)
+	}
 	if err != nil {
 		return jsondoc.Value{}, false, &Error{Kind: documentError(err), Op: n.kind, Function: n.function, Span: n.span}
 	}
@@ -72,6 +79,11 @@ func documentError(err error) error {
 // 1 or 0, and an integer is a real too.
 func (b Bound) field(n, read *node, row []*s4qlpb.Value) (Value, error) {
 	v, ok, err := b.find(read, row)
+	if b.fault != 0 && err == nil && ok {
+		if value, ok := b.faultyField(n.function, v); ok {
+			return value, nil
+		}
+	}
 	if err != nil || !ok || v.Kind == jsondoc.Null {
 		return Value{}, err
 	}
