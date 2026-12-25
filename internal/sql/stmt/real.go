@@ -18,7 +18,8 @@ import (
 
 // atof of the text of a real literal of SQLite's tokenizer, as sqlite3AtoF reads it: digits with a
 // fraction, an exponent, or both, such as 1.5, .5, 1., or 1e3, without a sign. The result can be
-// infinite, as for 1e999, and is never NaN.
+// infinite, as for 1e999, and is never NaN. It is infinite, too, for an exponent that SQLite's arithmetic
+// wraps to a small one: 1e228951821647873, which is 10.0 there, and 1e-228951821647873, which is 0.1.
 func atof(z string) float64 {
 	// at gives the byte at i, and 0 past the end, as the zero byte that ends a string in C.
 	at := func(i int) byte {
@@ -33,6 +34,8 @@ func atof(z string) float64 {
 		i int
 		s uint64 // the mantissa
 		d int64  // the value is s * 10^d
+		// wrapped is whether the exponent of the text is another number than that of SQLite's arithmetic.
+		wrapped bool
 	)
 	// The sign and the spaces that sqlite3AtoF reads never start a token of a real literal, so they
 	// are left out. So is what it gives for a text that is not a number, which no such token is.
@@ -72,19 +75,24 @@ func atof(z string) float64 {
 			i++
 		}
 		if isDigit(at(i)) {
-			exp := uint64(at(i) - '0')
+			exp, long := uint64(at(i)-'0'), false
 			i++
 			for isDigit(at(i)) {
-				// SQLite adds the bits from 32 to 39 again, which keeps most exponents of many digits large. Some wrap
-				// to a small one, as 1e228951821647873, which is 10.0.
+				// SQLite adds the bits from 32 to 39 again, which keeps most exponents of many digits large.
+				long = long || exp >= 1e9
 				exp = exp*10 + uint64(at(i)-'0') + exp&(0xff<<32)
 				i++
 			}
-			d += esign * int64(exp&(1<<48-1))
+			exp &= 1<<48 - 1
+			wrapped = long && exp < 1e9
+			d += esign * int64(exp)
 		}
 	}
 	if s == 0 {
 		return 0
+	}
+	if wrapped {
+		return math.Inf(1)
 	}
 	return fp10Convert2(s, d)
 }
