@@ -149,7 +149,6 @@
 # Lowered from 39 to 13, a third of the total of 40 in the recount of 2026-11-30, by the review of
 # subquery-rows: the floor stood just under its total, and most of the total is of the hammer
 # environment (32 of 40), whose count swings with the interleaving of its nodes.
-13	statements with a correlated subquery, refused
 # Lowered from 90 by the generated checks of arithmetic on 2026-11-25: a statement of the mixed
 # profile with a subquery whose WHERE has arithmetic now and then gets the refusal of its arithmetic,
 # or another WHERE: 87 that day. Lowered from 87 by the fixes after the review of the workload on
@@ -927,7 +926,6 @@
 14	rows: refused: VALUES
 13	rows: refused: WITH
 # Conditions with OR, of the profile or: a third of what it reaches.
-8	or: advice followed: count the rows of NOT EXISTS
 9	or: advice followed: write OR as a condition of its own
 10	or: advice followed: write the opposite operator
 666	or: and in an or
@@ -963,7 +961,6 @@
 19	or: or with a LIMIT that ends it
 57	or: refused by the rules: join without a lookup
 52	or: refused by the rules: left join without a lookup
-20	or: refused: count the rows of NOT EXISTS
 20	or: refused: write OR as a condition of its own
 15	or: refused: write one join for each side of the OR
 21	or: refused: write the opposite of each condition
@@ -1643,7 +1640,6 @@
 458	in: a subquery with an aggregate
 18	in: advice followed: leave out an ORDER BY that decides nothing
 12	in: advice followed: name the column of the table
-14	in: advice followed: write a left join for a correlated NOT IN
 13	in: advice followed: write one IN for each SELECT
 12	in: advice followed: write one NOT IN for each SELECT
 15	in: advice followed: write the value in the list
@@ -1679,13 +1675,10 @@
 14	in: or over both tables
 3	in: or read backward
 6	in: or read forward
-33	in: refused by the rules: correlated subquery in 
 21	in: refused by the rules: join without a lookup
 21	in: refused by the rules: left join without a lookup
-13	in: refused: join the table of a correlated IN
 31	in: refused: leave out an ORDER BY that decides nothing
 28	in: refused: name the column of the table
-20	in: refused: write a left join for a correlated NOT IN
 28	in: refused: write one IN for each SELECT
 26	in: refused: write one NOT IN for each SELECT
 26	in: refused: write the value in the list
@@ -2385,13 +2378,100 @@
 356	windows: window in another order than that of the scan
 279	windows: window whose first term ties
 290	windows: window with a descending term
+6	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+3	correlated subqueries of the generators of other profiles, in a write compared with SQLite
+15	correlated subqueries of the generators of other profiles, refused
+18	correlated subqueries of the generators of other profiles, with SQLite's error
+7	budget: a text of each run of a subquery
+7	budget: spools of a run of a subquery and of the statement
+7	budget: the sort of each run of a subquery
+7	budget: the texts of a count(distinct x) in a subquery
+7	budget: the texts of each run of a subquery
+7	budget: the texts of the statement around a subquery
+7	budget: two copies of the texts of a run of a subquery
+18	correlated: EXISTS in WHERE
+20	correlated: EXISTS in an OR of WHERE
+8	correlated: IN in ON of a left join
+5	correlated: IN in ON of an inner join
+63	correlated: IN in WHERE
+21	correlated: IN in an OR of WHERE
+3	correlated: NOT EXISTS in ON of a left join
+17	correlated: NOT EXISTS in WHERE
+21	correlated: NOT EXISTS in an OR of WHERE
+9	correlated: NOT IN in ON of a left join
+5	correlated: NOT IN in ON of an inner join
+71	correlated: NOT IN in WHERE
+22	correlated: NOT IN in an OR of WHERE
+7	correlated: advice followed: compute in the subquery of SET
+6	correlated: advice followed: compute with the alias of a subquery in FROM
+8	correlated: advice followed: write DISTINCT over a subquery in FROM
+7	correlated: advice followed: write EXISTS in HAVING as WHERE over a subquery in FROM
+4	correlated: advice followed: write HAVING as WHERE over a subquery in FROM
+6	correlated: advice followed: write IN for EXISTS of a join
+7	correlated: advice followed: write NOT IN for NOT EXISTS of a join
+9	correlated: advice followed: write the groups as a subquery in FROM
+309	correlated: delete with a correlated subquery
+90	correlated: delete with a correlated subquery and RETURNING
+191	correlated: delete with a correlated subquery that changes no row
+7	correlated: order by the value of a correlated subquery
+7	correlated: refused by the rules: correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM
+12	correlated: refused by the rules: join without a lookup
+11	correlated: refused by the rules: left join without a lookup
+15	correlated: refused: compute in the subquery of SET
+14	correlated: refused: compute with the alias of a subquery in FROM
+13	correlated: refused: run the outer of two levels for each row
+13	correlated: refused: select the subquery with an alias and order by it
+10	correlated: refused: select the values first and write CASE
+11	correlated: refused: write DISTINCT over a subquery in FROM
+17	correlated: refused: write EXISTS in HAVING as WHERE over a subquery in FROM
+7	correlated: refused: write HAVING as WHERE over a subquery in FROM
+12	correlated: refused: write IN for EXISTS of a join
+16	correlated: refused: write NOT IN for NOT EXISTS of a join
+10	correlated: refused: write the expression of the alias
+71	correlated: row that a correlated subquery leaves out
+6	correlated: scalar subquery in ON of a left join
+29	correlated: scalar subquery in WHERE
+3	correlated: scalar subquery in an OR of ON of a left join
+3	correlated: scalar subquery in an OR of ON of an inner join
+29	correlated: scalar subquery in an OR of WHERE
+86	correlated: scalar subquery in the select list
+230	correlated: select beyond the model
+19	correlated: select of a join of three tables
+38	correlated: select of a left join
+25	correlated: select of an inner join
+242	correlated: select of one table
+802	correlated: subquery for a NULL of the statement
+68	correlated: subquery of a join
+1076	correlated: subquery of the table of the statement
+937	correlated: subquery plain
+1323	correlated: subquery that differs from row to row
+402	correlated: subquery that gives a NULL
+5	correlated: subquery that names columns of two tables
+454	correlated: subquery that names two columns
+58	correlated: subquery with DISTINCT
+91	correlated: subquery with GROUP BY
+407	correlated: subquery with ORDER BY and LIMIT
+738	correlated: subquery with an aggregate
+1234	correlated: subquery without a row for a row
+9	correlated: under LIMIT 0
+592	correlated: update with a correlated subquery
+212	correlated: update with a correlated subquery and RETURNING
+499	correlated: update with a correlated subquery in SET
+238	correlated: update with a correlated subquery that changes no row
+408	correlated: update with a correlated subquery that computes a value
+3	correlated: update with a correlated subquery that fails
+10	correlated: update with a correlated subquery that the rules refuse
+185	correlated: write in a write transaction
+87	correlated: write of its own that changes nothing
+7	correlated: write of its own that fails
+129	correlated: write of the log
+935	correlated: write of the log before a transaction
 # The refusals and what their messages say to write, of the profile refusals: a third of what it reaches.
 135	refusals: compared with SQLite
 121	refusals: followed: BETWEEN
 46	refusals: followed: CASE of a refused condition
 71	refusals: followed: COLLATE
 11	refusals: followed: COLLATE in ORDER BY
-13	refusals: followed: EXISTS of another table
 50	refusals: followed: FILTER
 31	refusals: followed: INDEXED BY
 20	refusals: followed: INSERT OR IGNORE
@@ -2400,7 +2480,6 @@
 36	refusals: followed: ISNULL
 12	refusals: followed: LIMIT of one row
 67	refusals: followed: NOT
-19	refusals: followed: NOT EXISTS
 22	refusals: followed: NULLS FIRST or NULLS LAST
 65	refusals: followed: OFFSET
 9	refusals: followed: REPLACE
@@ -2438,7 +2517,6 @@
 4	refusals: refused in turn: FILTER
 5	refusals: refused in turn: IS a value
 5	refusals: refused in turn: NOT
-9	refusals: refused in turn: NOT EXISTS
 5	refusals: refused in turn: NULLS FIRST or NULLS LAST
 3	refusals: refused in turn: OFFSET
 8	refusals: refused in turn: a condition as a value

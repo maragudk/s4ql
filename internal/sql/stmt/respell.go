@@ -135,8 +135,6 @@ type respeller struct {
 	named   bool
 	// with is that the statement has a common table expression, whose names hide those of tables.
 	with bool
-	// count is the select of an EXISTS that is written as its count of rows, or nil.
-	count *ast.SimpleSelect
 	// target is the key of the name by which an UPDATE, a DELETE, or a DO UPDATE names its table, or "".
 	target string
 	// dropped is the key of the alias of the table that an UPDATE or a DELETE writes, which the rewrite does not
@@ -189,8 +187,6 @@ const (
 	RewriteNotKeepsAnd
 	// RewriteIsWithoutNull writes IS of two values as = alone, and IS NOT as <>.
 	RewriteIsWithoutNull
-	// RewriteNotInNull writes NOT EXISTS as NOT IN without the tests of NULL.
-	RewriteNotInNull
 	// RewriteArgumentsAsBefore does not say that the arguments change their order.
 	RewriteArgumentsAsBefore
 	// RewriteOffsetShort skips a row less than OFFSET.

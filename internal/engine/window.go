@@ -309,6 +309,11 @@ func (r *resultList) usedColumns(t *s4qlpb.CreateTable, keys []sortKey) []bool {
 				used[position] = true
 			}
 		}
+		if l := it.lateral(); l != nil {
+			for _, position := range l.columns {
+				used[position] = true
+			}
+		}
 	}
 	for _, k := range keys {
 		if k.item == nil && k.position < len(used) {

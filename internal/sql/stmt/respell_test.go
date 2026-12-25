@@ -35,7 +35,7 @@ func TestCheck_rewrite(t *testing.T) {
 		{"should name the arguments of the statement by their names", "select k from t where k = :id or n = :id",
 			stmt.Rewrite{SQL: "select k from t where k = ? or n = ?", Arguments: ":id, :id"}},
 		{"should say what the statement is refused for in turn", "select k from t where k between 1 and 2 and s in ((select 'x'), 'y')",
-			stmt.Rewrite{SQL: "select k from t where k >= 1 and k <= 2 and s in ((select 'x'), 'y')", Then: "subquery in an IN list; " + stmt.RefusalOf("subquery in an IN list").Advice}},
+			stmt.Rewrite{SQL: "select k from t where k >= 1 and k <= 2 and s in ((select 'x'), 'y')", Then: "subquery in an IN list; in a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a <> (SELECT ...) AND a NOT IN (...)"}},
 		{"should say what must hold for the statement", "select k from t where done is true",
 			stmt.Rewrite{SQL: "select k from t where done <> 0", If: "if no table of it has a column named true or false"}},
 		{"should give no statement where no rule changes the text", "select k from t where s glob 'x'", stmt.Rewrite{}},
@@ -92,25 +92,24 @@ func TestCheck_rewrite(t *testing.T) {
 		{"should give no statement that loses a limit of no row", "select k from t order by k limit -0 offset 1", ""},
 		{"should order by the alias before the column of the same name", "select k, n, n * -1 as n from t order by n, k limit 1 offset 1",
 			"select k, value1 as n, value2 as n from (select k, n as value1, n * -1 as value2, row_number() over (order by n * -1, k) as place from t) as page where place > 1 order by value2, k limit 1"},
-		{"should keep a condition over a subquery without a table around it", "select ? where not exists (select 1 from t where t.k = 1)", `select ? from (select 1 as x) as one where (select count(*) from t where k = 1) = 0`},
+		{"should keep a condition over a subquery without a table around it", "select ? where not exists (select 1 from t where t.k = 1)", `select ? from (select 1 as x) as one where not exists (select 1 from t where k = 1)`},
 		{"should read a value named true by another name in a subquery", "select true, k from t order by lower(s), k", `select value1 as "true", k from (select 1 as value1, k, lower(s) as key1 from t) as sorted order by key1, k`},
 		{"should give no statement for a text as a condition", "select n from t group by n having min(lower(s) || 'x')", ""},
 		{"should read a TRUE with a collation as a test of truth", "select k from t where n is true collate nocase", "select k from t where n <> 0"},
 		{"should read a TRUE in parentheses as a test of truth", "select k from t where n is ((true) collate nocase)", "select k from t where n <> 0"},
 		{"should give no statement for a position with a collation", "select k, s from t order by 2 collate nocase, k limit 3", ""},
 		{"should give no statement for a name with a collation that would become an alias", "select k, n is 1 as s from t order by +s collate nocase, k", ""},
-		{"should give no statement for an unqualified name of a subquery that USING merges around it", "select t.k from t join u using (s) where exists (select 1 from c where c.z = s)", ""},
+		{"should give no statement for an unqualified name of a subquery that USING merges around it", "select t.k from t join u using (s) where t.k is 1 and exists (select 1 from c where c.z = s)", ""},
 		{"should give no statement for an unqualified name of an IN that USING merges around it", "select t.k from t join u using (s) where t.k in (select i from c where c.z = s)", ""},
 		{"should give no statement for a select without FROM that reads a column named x", "select k from t where k in (select x where 1)", ""},
 		{"should give no statement for an alias named true", "select k, 0 as \"true\" from t where k is not distinct from true", ""},
 		{"should give no statement for a cast to a text as a condition", "select k from t where not cast(n as text)", ""},
 		{"should give no statement for a term of a compound select that USING merges in an arm", "select k, v from t join u using (k) union all select 3, 0 as k order by k", ""},
-		{"should give no statement for NOT EXISTS of an aggregate with a quoted name", "delete from t where not exists (select [count](*) from u)", ""},
+		{"should keep a NOT EXISTS beside another refused form", "delete from t where not exists (select u.k from u where u.k = t.k) and k is 1", "delete from t where not exists (select k from u where k = t.k) and k = 1"},
+		{"should give no statement for NOT EXISTS of an aggregate, which no EXISTS takes", "select k from t where k is 1 and not exists (select count(*) from u)", ""},
 		{"should give a sort key a name that no column has outside either", "select n as key1, s as key1 from t order by k limit 5 offset 1", "select value1 as key1, value2 as key1 from (select n as value1, s as value2, k as key2, row_number() over (order by k) as place from t) as page where place > 1 order by key2 limit 5"},
 		{"should give no statement for a limit of a negative zero that is a real", "select k from t order by k limit -0.0 offset 1", ""},
 		{"should read a TRUE with two collations as a test of truth", "select k from t where n is true collate binary collate nocase", "select k from t where n <> 0"},
-		{"should count the rows of a NOT EXISTS whose list has a subquery with an aggregate", "select k from t where not exists (select (select count(*) from c) from u)", "select k from t where (select count(*) from u) = 0"},
-		{"should give no statement for NOT EXISTS of an aggregate in a subquery that can be of the select around it", "delete from t where not exists (select (select json_group_array(u.k)) from u)", ""},
 		{"should give no statement for an alias of a text as a condition", "select '0' as flag where flag", ""},
 		{"should give no statement for a term of a compound select that a value of an arm would become", "select +n as other, k from t union all select 3, 0 as n order by n limit 1", ""},
 		{"should compare with 1 for a plus around TRUE", "select k from t where k is +(true collate binary)", "select k from t where k = 1 or k is null and typeof(1) = 'null'"},
@@ -122,7 +121,6 @@ func TestCheck_rewrite(t *testing.T) {
 		{"should give a column with a collation its text as a name in the outermost select", "select n collate binary from t", `select n as "n collate binary" from t`},
 		{"should test a value with a collation for NULL without it", "select k from t where s collate nocase is null", "select k from t where s is null"},
 		{"should compare IS of a text with a collation", "select k from t where s is 'A' collate nocase", "select k from t where lower(s) = lower('A')"},
-		{"should give no statement for NOT EXISTS with an aggregate in a subquery that names a table around it", "delete from t where not exists (select (select count(u.k)) from u where u.k = t.k)", ""},
 		{"should keep the collation of the left side of an IS", "select k from t where 'A' collate nocase is s collate rtrim", "select k from t where lower('A') = lower(s)"},
 		{"should keep the collation of the left side of an IS NOT", "select k from t where 'A' collate nocase is not s collate rtrim", "select k from t where lower('A') <> lower(s) or s is null"},
 		{"should give no statement for a comparison with a collation deep in one of its sides", "select k from t where s = case when s collate nocase = 'yes' then 'ok' else 'no' end", ""},
@@ -131,9 +129,6 @@ func TestCheck_rewrite(t *testing.T) {
 		{"should give no statement for the least value of an expression with a collation in it", "select min(case when s collate nocase = 'yes' then 'A' else s end) from t", ""},
 		{"should give no statement for DISTINCT of an expression with a collation in it", "select distinct case when s collate nocase = 'yes' then 'A' else s end from t", ""},
 		{"should respell a collation in a value that nothing compares", "select case when s collate nocase = 'yes' then 1 else 0 end as x from t", "select case when lower(s) = lower('yes') then 1 else 0 end as x from t"},
-		{"should give no statement for NOT EXISTS with an alias that its condition reads", "select t.k from t where not exists (select u.k as i from u where u.k = t.k and i = 1)", ""},
-		{"should give no statement for a count of rows with an alias that its condition reads", "select k from t where not exists (select k as i from u where i = 1)", ""},
-		{"should keep the select list of an EXISTS with an alias that its condition reads", "select t.k from t where exists (select u.k as i from u where u.k = t.k and i = 1)", "select t.k from t where exists (select k as i from u where k = t.k and i = 1)"},
 		{"should give no statement for a compound select that orders by an alias that the text of a value before it has too", "select +n, k as \"+n\" from t union all select 2, 3 order by \"+n\"", ""},
 		{"should give no statement for an ORDER BY of an alias that the text of a value before it has too", "select +n, -k as \"+n\" from t order by \"+n\"", ""},
 		{"should order by an alias that the text of a value after it has too", "select -k as \"+n\", +n from t order by \"+n\"", "select -k as \"+n\", n as \"+n\" from t order by \"+n\""},
@@ -147,7 +142,6 @@ func TestCheck_rewrite(t *testing.T) {
 		{"should give no statement for a comparison with a collation in an operand of one of its sides", "select k from t where s collate binary || '' = 'a' collate nocase", ""},
 		{"should read a NULL in parentheses as a test for NULL", "select k from t where n is (null)", "select k from t where n is null"},
 		{"should give no statement for an IS of rows", "select k from t where (k, n) is (1, 2)", ""},
-		{"should give no statement for an EXISTS of another aggregate", "delete from t where not exists (select json_group_array(k) from u)", ""},
 		{"should give no statement where TRUE in ORDER BY would be a position", "select g from t order by true, k", ""},
 		{"should give no statement where TRUE in GROUP BY would be a position", "select count(*) from t group by true", ""},
 		{"should give no statement where the name of a subquery for one row could hide an alias", "select 0 as x where x = 1", ""},
@@ -167,12 +161,6 @@ func TestCheck_rewrite(t *testing.T) {
 		is.Equal(t, "", rewriteOf(t, "select "+strings.Repeat("(k = 1 or k = 2) and (", 60)+"g = 1"+strings.Repeat(")", 60)+" as x from t").SQL)
 	})
 
-	t.Run("should count no rows in the advice for NOT EXISTS of an aggregate, which always gives one", func(t *testing.T) {
-		for _, src := range []string{"delete from t where not exists (select json_group_array(k) from u)", "delete from t where not exists (select median(k) from u)"} {
-			_, err := stmt.Check(src)
-			is.True(t, strings.Contains(err.Error(), "; write 1 = 0 in its place"), err)
-		}
-	})
 
 	t.Run("should give no statement of more than 20,000 bytes", func(t *testing.T) {
 		long := strings.Repeat(" ", 20_000)

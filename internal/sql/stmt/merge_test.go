@@ -115,3 +115,62 @@ func TestSelect_Merge(t *testing.T) {
 		}
 	})
 }
+
+func TestSelect_WithArguments(t *testing.T) {
+	// The columns of u become parameters.
+	for _, tc := range []struct {
+		name, sql, want string
+	}{
+		{"should put a parameter in place of a value", "select k from p where p.owner = u.id and x > u.n", "select k from p where p.owner = ? and x > ?"},
+		{"should test the column that is left where the text has it on the right", "select k from p where u.id = p.owner and u.n < x", "select k from p where ? = p.owner and ? < x"},
+		{"should test the expression that is left", "select k from p where u.id + 1 = x and x * u.n > u.id", "select k from p where ? + 1 = x and x * ? > ?"},
+		{"should test the expression that has a column where the other side loses its own", "select k from p where lower(u.s) = lower(p.s) and u.id = p.x + 1", "select k from p where lower(?) = lower(p.s) and ? = p.x + 1"},
+		{"should test a value where no side keeps a column", "select k from p where u.id = 1 and 2 < u.n and u.id = u.n and u.id + 1 > 3 and p.k = 1", "select k from p where ? = 1 and 2 < ? and ? = ? and ? + 1 > 3 and p.k = 1"},
+		{"should test a parameter for NULL", "select k from p where u.id is null and u.n is not null and p.x is null", "select k from p where ? is null and ? is not null and p.x is null"},
+		{"should test a parameter by IN, and put one in the list", "select k from p where u.id in (1, 2) and p.x not in (u.n, u.id + 1, 3)", "select k from p where ? in (1, 2) and p.x not in (?, ? + 1, 3)"},
+		{"should test a parameter by LIKE, and put one in the pattern and the escape character", "select k from p where u.s like 'a%' and p.s not like u.s || '%' escape u.e", "select k from p where ? like 'a%' and p.s not like ? || '%' escape ?"},
+		{"should go into the sides of an OR", "select k from p where (p.x = u.n or u.id = 3 and p.k = u.id) and p.k > 1", "select k from p where (p.x = ? or ? = 3 and p.k = ?) and p.k > 1"},
+		{"should go into the ON of a join", "select p.k from p join q on q.k = p.x and q.v = u.n left join r on r.k = u.id where q.x = u.id", "select p.k from p join q on q.k = p.x and q.v = ? left join r on r.k = ? where q.x = ?"},
+		{"should go into aggregates and the HAVING", "select sum(p.x + u.n) from p group by p.x having count(*) > u.n and max(p.x) + u.id > 1", "select sum(p.x + ?) from p group by p.x having count(*) > ? and max(p.x) + ? > 1"},
+		{"should go into an expression of the GROUP BY", "select max(p.x) from p group by p.x + u.n", "select max(p.x) from p group by p.x + ?"},
+		{"should go into the ORDER BY of groups", "select max(p.x) from p group by p.x order by max(p.x) * u.n, p.x limit 1", "select max(p.x) from p group by p.x order by max(p.x) * ?, p.x limit 1"},
+		{"should put a parameter in place of a result column", "select u.n from p", "select ? from p"},
+		{"should put a parameter in place of one of several result columns", "select u.n, p.k, u.id + 1, * from p", "select ?, p.k, ? + 1, * from p"},
+		{"should put a parameter in place of a value that CASE chooses", "select case when p.x = u.n then u.id else p.k end from p", "select case when p.x = ? then ? else p.k end from p"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed := func(sql string) *stmt.Select {
+				grouped := strings.Contains(sql, "group by")
+				if grouped {
+					// Only a subquery has a column of another table beside its groups.
+					sql = "select (" + sql + ") from u"
+				}
+				s, err := stmt.Check(sql)
+				is.NotError(t, err, sql)
+				if grouped {
+					return &s.(*stmt.Select).Subqueries[0]
+				}
+				return s.(*stmt.Select)
+			}
+			s, want := parsed(tc.sql), parsed(tc.want)
+			before := canonical(s)
+			n := 0
+			got := s.WithArguments(func(name stmt.Name) int {
+				if name.Qualifier != "u" {
+					return 0
+				}
+				n++
+				return n
+			})
+			is.Equal(t, canonical(want), canonical(got))
+			is.Equal(t, before, canonical(s), "the select itself stays")
+		})
+	}
+
+	t.Run("should give a parameter the number of its column each time", func(t *testing.T) {
+		s, err := stmt.Check("select k from p where p.x = u.n and p.k = u.id and p.owner = u.n")
+		is.NotError(t, err)
+		got := s.(*stmt.Select).WithArguments(func(name stmt.Name) int { return map[string]int{"n": 7, "id": 8}[name.Value] })
+		is.EqualSlice(t, []int{7, 8, 7}, []int{got.Where[0].Value.Parameter, got.Where[1].Value.Parameter, got.Where[2].Value.Parameter})
+	})
+}

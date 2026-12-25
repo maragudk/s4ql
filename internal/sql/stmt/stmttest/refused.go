@@ -305,6 +305,7 @@ func (d *refusedDraw) condition(depth int) string {
 	case 18:
 		return d.form("parentheses") + "(" + d.integer(0) + ") = (" + d.number(true) + ")"
 	case 19, 20:
+		// EXISTS and NOT EXISTS run, and are to stay as they are in a rewrite.
 		if d.jobs == "" || d.both || d.plain > 0 {
 			break
 		}
@@ -312,9 +313,9 @@ func (d *refusedDraw) condition(depth int) string {
 		if d.r.IntN(2) == 0 {
 			inner = " and " + d.pick("o.name is not null", "o.p > "+d.number(false), "o.name = "+d.text(false))
 		}
-		exists := d.form("EXISTS of another table") + "exists (select 1 from people as o where o.k = " + d.jobs + d.pick("k", "g") + inner + ")"
+		exists := "exists (select 1 from people as o where o.k = " + d.jobs + d.pick("k", "g") + inner + ")"
 		if d.r.IntN(2) == 0 {
-			return d.form("NOT EXISTS") + "not " + exists
+			return "not " + exists
 		}
 		return exists
 	case 21:
@@ -322,7 +323,7 @@ func (d *refusedDraw) condition(depth int) string {
 			// The list can give a column the name of another one, by which ORDER BY has the table's name before it.
 			return d.form("subquery with the name of its table") + d.column(d.jobs, "k") + d.pick(" in ", " not in ") + "(select o." + d.pick("p", "p as k", "k as p") + " from people as o where o.k > 0 order by o." + d.pick("p", "k desc, o.p") + " limit 3)"
 		}
-		return d.form("NOT EXISTS") + "not exists (select 1 from people where p = " + d.number(true) + ")"
+		return "not exists (select 1 from people where p = " + d.number(true) + ")"
 	}
 	if d.r.IntN(2) == 0 {
 		return d.word(0) + d.pick(" = ", " <> ", " > ") + d.text(true)

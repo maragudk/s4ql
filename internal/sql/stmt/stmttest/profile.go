@@ -225,6 +225,9 @@ type Profile struct {
 	// Sets makes every call one of [setSequence]: a statement with IN of a subquery, or a write to its
 	// tables. The area of IN of a subquery is off without it.
 	Sets bool
+	// Correlated makes every call one of [correlatedSequence]: a statement with a subquery that names a
+	// column of the statement, or a write to its tables. The area of correlated subqueries is off without it.
+	Correlated bool
 	// Uniques makes every call one of [uniqueSequence]: a statement on a table with constraints of
 	// uniqueness and unique indexes beside its primary key.
 	Uniques bool
@@ -548,6 +551,14 @@ var (
 	// spaces, and with parameters by name, by number, and by position; each followed by the statement that its
 	// message holds.
 	Refusals = &Profile{Name: "refusals", slot: 44, Weights: weights(1, 4, 16, 0, 3, 2, 0, 0), Transactions: 4, Parameters: 1, Refusals: true}
+	// CorrelatedSubqueries writes EXISTS, NOT EXISTS, IN, NOT IN, and scalar subqueries that name columns of the
+	// row around them, in WHERE of a select, an update, and a delete, in ON of an inner and of a left join, in
+	// the select list, and in SET, alone, beside other conditions, and in the sides of an OR, of one table, of
+	// a join of two and three, and over a body in FROM. The subqueries read the table of the statement, also
+	// one whose name hides it, or another one, by every access, with a value that is NULL, with aggregates,
+	// GROUP BY, ORDER BY, and LIMIT 1, and with errors; and it writes the forms that s4ql refuses with advice,
+	// each followed by the statement that the advice leads to. Its tables are those of Joins.
+	CorrelatedSubqueries = &Profile{Name: "correlated", slot: 39, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Correlated: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -555,7 +566,7 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
 func (p *Profile) DrawsJoins() bool {
-	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.TextFns
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.TextFns
 }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
@@ -592,11 +603,11 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 38 and 39 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slot 38 is reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, Union, Refusals}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, Refusals}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -725,6 +736,8 @@ const (
 	areaRefusals = "refusals"
 	// areaSets draws the tables and the calls of [setSequence].
 	areaSets = "sets"
+	// areaCorrelated draws the tables and the calls of [correlatedSequence].
+	areaCorrelated = "correlated"
 	// areaUniques draws the tables and the calls of [uniqueSequence].
 	areaUniques = "uniques"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
@@ -813,6 +826,8 @@ func (p *Profile) on(area string) bool {
 		return p.KeyColumns
 	case areaSets:
 		return p.Sets
+	case areaCorrelated:
+		return p.Correlated
 	case areaUniques:
 		return p.Uniques
 	case areaReturningExprs:

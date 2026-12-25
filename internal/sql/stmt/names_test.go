@@ -104,7 +104,7 @@ func TestCheck_positions(t *testing.T) {
 			{"select g, count(*) from t group by g, ?", "value in GROUP BY; leave out the term, which groups nothing (at offset 38)"},
 			{"select 5, count(*) from t group by 1", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING (at offset 35)"},
 			{"select 5 from t group by 1", "value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING (at offset 25)"},
-			{"select k from t where k = (select 5 from t group by 1)", "value in GROUP BY; read the value in a statement of its own, and bind it (at offset 52)"},
+			{"select k from t where k = (select 5 from t group by 1)", "value in GROUP BY; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset 52)"},
 			{"select g, count(*) from t group by g, 1", "column named twice in GROUP BY; leave out the later one (at offset 38)"},
 			{"select hex(randomblob(4)), count(*) from t group by 1", "randomblob in GROUP BY; group the rows in the application (at offset 52)"},
 			{"select g, 5, count(*) from t group by g order by 2", "value in ORDER BY; leave out the term, which orders nothing (at offset 49)"},

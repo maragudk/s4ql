@@ -43,7 +43,7 @@ func (r *respeller) scope() func() {
 // text of the clauses of s, with the space of s between two that both are there.
 func (c clauses) text(r *respeller, s *ast.SimpleSelect) spelled {
 	out := join(s.Select.Text)
-	if s.Distinct.Kind == token.Distinct && r.count != s {
+	if s.Distinct.Kind == token.Distinct {
 		out = join(out, " ", s.Distinct.Text)
 	}
 	out = join(out, " ", c.list)
@@ -91,15 +91,11 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 	if s.From != nil {
 		c.from = r.from(s, moved)
 	}
-	if r.count == s {
-		c.list = spelled{sql: "count(*)"}
-	} else {
-		for i, rc := range s.Columns {
-			if i > 0 {
-				c.list = join(c.list, r.source(s.Columns[i-1].Bounds().End, rc.Bounds().Start))
-			}
-			c.list = join(c.list, r.node(rc))
+	for i, rc := range s.Columns {
+		if i > 0 {
+			c.list = join(c.list, r.source(s.Columns[i-1].Bounds().End, rc.Bounds().Start))
 		}
+		c.list = join(c.list, r.node(rc))
 	}
 	if s.Where != nil {
 		c.where = r.where(s.Where, moved)
@@ -151,7 +147,7 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 		c.having = r.node(s.Having)
 	}
 	one := !arm && (s.From == nil && s.GroupBy == nil || oneRow(s)) && !limitsToNone(s.Limit)
-	if one || r.count == s {
+	if one {
 		return c, true
 	}
 	if s.OrderBy != nil {
@@ -333,7 +329,7 @@ func (r *respeller) where(w *ast.Where, moved map[ast.Expr]bool) spelled {
 // no row of a LEFT JOIN without a match, so it is a JOIN.
 func (r *respeller) from(s *ast.SimpleSelect, moved map[ast.Expr]bool) spelled {
 	items := s.From.Items
-	star := slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() && !c.Table.Present() }) && r.count != s
+	star := slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() && !c.Table.Present() })
 	asWritten := func() spelled {
 		clear(moved)
 		return r.copied(s.From, nil)
@@ -718,131 +714,4 @@ func (p *paged) term(t *ast.OrderingTerm) (string, spelled, bool) {
 		return "", r.collated(x, c), true
 	}
 	return "", r.value(x, false, false), true
-}
-
-// nestedAggregate reports whether a subquery in the select list of core has an aggregate of a column, which is one of
-// core itself if the column is.
-func nestedAggregate(core *ast.SimpleSelect) bool {
-	found := false
-	for _, c := range core.Columns {
-		ast.Walk(c, func(n ast.Node) bool {
-			if inner, ok := n.(*ast.SimpleSelect); ok {
-				ast.Walk(inner, func(n ast.Node) bool {
-					f, ok := n.(*ast.FuncCall)
-					found = found || ok && f.Over == nil && aggregates(f) && len(columnRefs(f)) > 0
-					return !found
-				})
-			}
-			return !found
-		})
-	}
-	return found
-}
-
-// aggregates reports whether SQLite has an aggregate of the name and the number of arguments of f.
-func aggregates(f *ast.FuncCall) bool {
-	switch name := nameKey(f.Name); name {
-	case "json_group_array", "json_group_object", "jsonb_group_array", "jsonb_group_object", "median", "percentile", "percentile_cont", "percentile_disc":
-		return true
-	default:
-		return isAggregateName(name, len(f.Args))
-	}
-}
-
-// gathers reports whether the select core gives one row for all that it reads, by any aggregate of SQLite.
-func gathers(core *ast.SimpleSelect) bool {
-	if core.GroupBy != nil {
-		return false
-	}
-	found := false
-	for _, c := range core.Columns {
-		ast.Walk(c, func(n ast.Node) bool {
-			f, ok := n.(*ast.FuncCall)
-			found = found || ok && f.Over == nil && aggregates(f)
-			_, inner := n.(*ast.SimpleSelect)
-			return !found && !inner
-		})
-	}
-	return found
-}
-
-// conditionReadsAlias reports whether the WHERE of s reads a name without a table that is an alias of its select list, which a
-// rewrite with another list does not have.
-func conditionReadsAlias(s *ast.SimpleSelect) bool {
-	aliases := map[string]bool{}
-	for _, c := range s.Columns {
-		if c.Alias.Present() {
-			aliases[nameKey(c.Alias)] = true
-		}
-	}
-	return len(aliases) > 0 && s.Where != nil && slices.ContainsFunc(columnRefs(s.Where), func(ref *ast.ColumnRef) bool {
-		return !ref.Table.Present() && aliases[nameKey(ref.Column)]
-	})
-}
-
-// existsIn gives an EXISTS whose subquery compares a column of its table by = with one of a table around it as
-// an IN of the values of that column, or its opposite if not want.
-func (r *respeller) existsIn(e *ast.Exists, want bool) (formula, bool) {
-	core, ok := e.Select.First.(*ast.SimpleSelect)
-	if !ok || len(e.Select.Compounds) > 0 || e.Select.With != nil || core.GroupBy != nil || core.Having != nil || core.Window != nil || limitsToNone(core.Limit) ||
-		gathers(core) || nestedAggregate(core) || core.From == nil || len(core.From.Items) != 1 || core.Where == nil || conditionReadsAlias(core) {
-		return formula{}, false
-	}
-	key, _ := itemName(core.From.Items[0])
-	if _, ok := core.From.Items[0].Source.(*ast.TableSource); !ok || key == "" {
-		return formula{}, false
-	}
-	outside := func(e ast.Expr) bool {
-		ref, ok := e.(*ast.ColumnRef)
-		return ok && ref.Table.Present() && !ref.Schema.Present() && nameKey(ref.Table) != key
-	}
-	inside := func(e ast.Expr) bool {
-		ref, ok := e.(*ast.ColumnRef)
-		return ok && ref.Table.Present() && !ref.Schema.Present() && nameKey(ref.Table) == key
-	}
-	var other, own ast.Expr
-	var rest []formula
-	target, merged, around := r.target, r.merged, r.around
-	defer func() { r.target, r.merged, r.around = target, merged, around }()
-	for _, c := range conjuncts(core.Where.X) {
-		if b, ok := c.(*ast.Binary); ok && b.Op.Kind == token.EQ && own == nil {
-			switch {
-			case inside(b.X) && outside(b.Y):
-				own, other = b.X, b.Y
-				continue
-			case inside(b.Y) && outside(b.X):
-				own, other = b.Y, b.X
-				continue
-			}
-		}
-		if slices.ContainsFunc(columnRefs(c), func(ref *ast.ColumnRef) bool { return outside(ref) }) {
-			return formula{}, false
-		}
-		r.enter()
-		r.target = key
-		rest = append(rest, r.condition(c, true))
-		r.target, r.merged, r.around = target, merged, around
-	}
-	if own == nil {
-		return formula{}, false
-	}
-	x := r.value(other, false, false)
-	r.enter()
-	r.target = key
-	y := r.value(own, false, false)
-	if !want && r.bug != RewriteNotInNull {
-		rest = append([]formula{leaf(true, y, " ", r.word("is not null"))}, rest...)
-	}
-	list := join("(", r.word("select"), " ", y, " ", r.word("from"), " ", r.fromSource(core.From.Items[0]))
-	if len(rest) > 0 {
-		list = join(list, " ", r.word("where"), " ", r.joined(token.And, rest...).text)
-	}
-	list = join(list, ")")
-	if want {
-		return leaf(false, x, " ", r.word("in"), " ", list), true
-	}
-	if r.bug == RewriteNotInNull {
-		return leaf(false, x, " ", r.word("not in"), " ", list), true
-	}
-	return r.joined(token.Or, leaf(true, x, " ", r.word("is null")), leaf(false, x, " ", r.word("not in"), " ", list)), true
 }

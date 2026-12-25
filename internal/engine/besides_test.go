@@ -336,7 +336,7 @@ func TestEngine_besidesForms(t *testing.T) {
 	t.Run("should refuse what s4ql does not support in the body itself first", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		for refused, what := range map[string]string{
-			"select p.k, x.g from p left join (select p, (select max(k) from c) as g from c) as x on x.p = p.k":                                       "subquery",
+			"select p.k, x.g from p left join (select p, (select max(k) from c) + 1 as g from c) as x on x.p = p.k":                                   "subquery in an expression; ",
 			"select p.k, x.m from p join (select p, coalesce(v, '') as g, max(k) as m from c group by p, lower(v)) as x on x.p = p.k where x.g = 'x'": "column outside GROUP BY",
 			"select p.k, x.latest from p join (select p, v, max(k) as latest from c group by p) as x on x.p = p.k":                                    "column outside GROUP BY",
 			"select p.k from p join (select p, k from c order by k) as x on x.p = p.k":                                                                "ORDER BY without LIMIT in a CTE or a subquery in FROM; ",
@@ -346,6 +346,22 @@ func TestEngine_besidesForms(t *testing.T) {
 		} {
 			got := d.i.query(refused)
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+what), got.message)
+		}
+	})
+
+	t.Run("should name no statement to write where a correlated subquery is in the body or around it", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		for _, refused := range []string{
+			"select p.k, x.k from p join (select k, p from c where exists (select 1 from p as o where o.k = c.p)) as x on x.p = p.k",
+			"with x as (select k, p, (select max(o.k) from p as o where o.k = c.p) as m from c) select p.k, x.m from p left join x on x.p = p.k",
+			"select p.k, x.k from p join (select k, p from c) as x on x.p = p.k where not exists (select 1 from c as o where o.p = x.k)",
+			"select p.k, (select count(*) from c as o where o.p = x.p) from p left join (select k, p from c) as x on x.p = p.k",
+			"with x as (select * from c) select p.k, x.k from p left join x on x.p = p.k and x.k in (select o.k from c as o where o.p = p.k)",
+			"select p.k, x.k from p join (select k, p from c) as x on x.p = p.k order by (select count(*) from c as o where o.p = x.k)",
+		} {
+			is.Equal(t, "", d.o.run(t, refused).err, refused)
+			got := d.i.query(refused)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: CTE or subquery in FROM beside another table; no rewrite as one statement is known"), refused, got.message)
 		}
 	})
 

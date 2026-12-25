@@ -55,7 +55,7 @@ func TestDrawRefused(t *testing.T) {
 		for form, n := range forms {
 			is.True(t, n >= 10, fmt.Sprintf("%v: %v", form, n))
 		}
-		is.Equal(t, 40, len(forms))
+		is.Equal(t, 38, len(forms))
 	})
 }
 

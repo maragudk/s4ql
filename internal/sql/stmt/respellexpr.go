@@ -870,22 +870,14 @@ func (r *respeller) truthTest(x ast.Expr, is, same bool) formula {
 	return r.joined(token.Or, f, leaf(true, r.nullTest(x, true)))
 }
 
-// exists e, or for its opposite a count of the rows of the subquery that is 0.
+// exists e, or its opposite if not want.
 func (r *respeller) exists(e *ast.Exists, want bool) formula {
-	if f, ok := r.existsIn(e, want); ok {
-		return f
-	}
+	text := r.within(true, func() spelled { return r.copied(e, nil) })
 	if want {
-		return leaf(true, r.within(true, func() spelled { return r.copied(e, nil) }))
+		return leaf(true, text)
 	}
-	core, ok := e.Select.First.(*ast.SimpleSelect)
-	if !ok || len(e.Select.Compounds) > 0 || e.Select.With != nil || core.GroupBy != nil || core.Having != nil || limitsToNone(core.Limit) || gathers(core) || nestedAggregate(core) || core.From == nil || conditionReadsAlias(core) {
+	if notExistsRefusal(e) != "" {
 		r.fail()
-		return formula{}
 	}
-	before := r.count
-	r.count = core
-	out := r.within(true, func() spelled { return r.node(e.Select) })
-	r.count = before
-	return leaf(true, "(", out, ") = 0")
+	return leaf(true, r.word("not"), " ", text)
 }

@@ -823,7 +823,7 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	if s, _ := stmt.Check(src); p.y != nil && p.uniques && s != nil {
 		p.reachUnique(s, got, o)
 	}
-	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || filterChange(s) {
+	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || filterChange(s) || p.lateral(s, o) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -1663,9 +1663,9 @@ const (
 	// it: [pair.checkQuotedSubquery] requires an error of the names of s4ql, when the statement runs,
 	// and does not run it in SQLite.
 	excusedQuotedSubquery = "a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names"
-	// excusedCorrelated is a statement with a correlated scalar subquery, which s4ql refuses after
-	// SQLite's errors of the names, and SQLite runs: it is checked against s4ql's rule by
-	// [pair.checkRefused], as [pair.subqueryRefusal] gives it, and not run in SQLite.
+	// excusedCorrelated is a statement with a scalar subquery that names a column of the statement in its
+	// ORDER BY, which s4ql refuses after SQLite's errors of the names, and SQLite runs: it is checked against
+	// s4ql's rule by [pair.checkRefused], as [pair.subqueryRefusal] gives it, and not run in SQLite.
 	excusedCorrelated = "a correlated subquery, checked against s4ql's rule"
 	// excusedSubqueryType is a statement with a scalar subquery whose column is of another declared
 	// type than the column that it is compared with, INT and INTEGER being one, which SQLite compares by
@@ -1774,6 +1774,8 @@ type pair struct {
 	sets    bool
 	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], and uniques for one of the second.
 	keys, uniques bool
+	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
+	correlated bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -2126,7 +2128,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	t := p.tx
 	st, _ := stmt.Check(src)
 	fails := func(err error, failed, where string) string {
-		if !p.modelled(st) {
+		if !p.modelled(st) && !p.lateral(st, inTx{Tx: t.o, outer: p.o}) {
 			return p.reopened(src, args, err, where)
 		}
 		// The directions that s4ql draws again decide which rows a join computes under a LIMIT, and which of
@@ -2158,7 +2160,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	}
 	var want string
 	var wanted bool
-	if sel, ok := st.(*stmt.Select); ok && !p.refusals && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || modelled(sel)) {
+	if sel, ok := st.(*stmt.Select); ok && !p.refusals && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || modelled(sel) || p.lateral(sel, inTx{Tx: t.o, outer: p.o})) {
 		// The ordered comparison already established whether there is a row.
 		// Stepping SQLite's original text can change or overflow a sum.
 		// [pair.closeRows] checks the reopened result with [pair.listedRun].
@@ -2252,7 +2254,7 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 		var failure string
 		if returnsMore(st) {
 			failure = p.returningOpenWrite(src, st, runs[0], got, o)
-		} else if filterChange(st) {
+		} else if filterChange(st) || p.lateral(st, o) {
 			var raw []any
 			firstSQL, raw, failure = p.filterOpenWrite(src, st, runs[0], got, o)
 			replay = [][]any{raw}
@@ -2377,7 +2379,7 @@ func (p *pair) closeRows() string {
 	}
 	is.NotError(tb, t.sRows.Close())
 	t.sRows, t.oRows, t.oAll = nil, nil, nil
-	if s, err := stmt.Check(t.opened); err == nil && !p.refusals && (listedStatement(s) || p.valued(s)) && !write {
+	if s, err := stmt.Check(t.opened); err == nil && !p.refusals && (listedStatement(s) || p.valued(s) || p.lateral(s, inTx{Tx: t.o, outer: p.o})) && !write {
 		// The rows of a select that s4ql's rules judge, read again on the state of the call that left
 		// them open, in a direction that s4ql draws again.
 		if sErr != nil {
@@ -2658,7 +2660,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	}
 	// A select list, a select without FROM, and EXISTS are judged by the rules, also for another
 	// number of arguments than parameters.
-	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s)) {
+	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o)) {
 		return p.checkListed(src, c, s, runs, got, o)
 	}
 	// Another number of arguments than parameters goes to [pair.checkArguments], since SQLite does
@@ -4387,7 +4389,7 @@ func refusalKind(s stmt.Statement, want string) string {
 	switch {
 	case stmttest.OrderRefusal(want):
 		return excusedOrder
-	case strings.HasPrefix(want, "s4ql: not supported: correlated subquery "):
+	case stmttest.IsCorrelatedRefusal(want):
 		return excusedCorrelated
 	case strings.HasPrefix(want, "s4ql: not supported: second subquery of * of more than one column "):
 		return excusedWideSubqueries
@@ -4606,8 +4608,7 @@ func (p *pair) checkQuotedSubquery(src string, s stmt.Statement, got outcome, o 
 // whose error comes first, also for one in double quotes that mattn's SQLite reads as a string. For a
 // statement that SQLite does not prepare on o, it is the refusal of a second subquery of * of more
 // than one column of an update or a delete, whose error SQLite gives for the one that its plan codes
-// first, and otherwise "". For one that SQLite prepares, it is the refusal of the first correlated
-// name, in the order of the conditions; then for an update the rule of its SET, but in a read-only
+// first, and otherwise "". For one that SQLite prepares, it is one of [stmttest.CorrelatedRefusals]; then for an update the rule of its SET, but in a read-only
 // transaction, which refuses the write first; then, condition by condition in the order of the text,
 // the rule of the type of a value, and for a subquery the rule of its conditions on its table, of its
 // argument of LIMIT, as [limitRefusal] gives it, and of the type of its column, which must be the
@@ -4653,24 +4654,8 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 		}
 		return refusals[0]
 	}
-	for _, c := range where {
-		q := c.Value.Subquery
-		if q == 0 {
-			continue
-		}
-		_, inner := p.columnsIn(o, subs[q-1].Table.Value)
-		names := slices.Clone(subs[q-1].Columns)
-		for _, c := range subs[q-1].Where {
-			names = append(names, c.Column)
-		}
-		for _, c := range subs[q-1].OrderBy {
-			names = append(names, c.Name)
-		}
-		for _, n := range names {
-			if stmttest.ColumnOf(inner, n) < 0 {
-				return fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset)
-			}
-		}
+	if refusals := stmttest.CorrelatedRefusals(s, columns, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }); len(refusals) > 0 {
+		return refusals[0]
 	}
 	if u, ok := s.(*stmt.Update); ok && (p.tx == nil || !p.tx.readOnly) {
 		set := &stmt.Update{Table: u.Table, Set: u.Set}
@@ -6914,8 +6899,8 @@ func TestPair(t *testing.T) {
 				// want is s4ql's error, kind the excuse, and want "" for one that the comparison takes.
 				want, kind string
 			}{
-				{src: "select v1 from t4 where v1 = (select v2 from t1)", want: "s4ql: not supported: correlated subquery (at offset " + at("select v1 from t4 where v1 = (select v2 from t1)", "v2 from") + ")", kind: excusedCorrelated},
-				{src: "delete from t4 where v1 = (select v1 from t1 order by v3)", want: "s4ql: not supported: correlated subquery (at offset " + at("delete from t4 where v1 = (select v1 from t1 order by v3)", "v3)") + ")", kind: excusedCorrelated},
+				{src: "select v1 from t4 where v1 = (select v2 from t1)", want: "s4ql: not supported: subquery 1, of the column t4.v2 of type TEXT, compared with the column t4.v1 of type INT", kind: excusedListedRefusal},
+				{src: "delete from t4 where v1 = (select v1 from t1 order by v3)", want: "s4ql: not supported: column outside a subquery in its ORDER BY; leave it out, as it orders nothing (at offset " + at("delete from t4 where v1 = (select v1 from t1 order by v3)", "v3)") + ")", kind: excusedCorrelated},
 				{src: "select v1 from t4 where v2 = (select v1 from t1)", want: "s4ql: not supported: subquery 1, of the column t1.v1 of type INT, compared with the column t4.v2 of type TEXT", kind: excusedSubqueryType},
 				{src: "update t4 set v2 = 'z' where v4 = (select v1 from t1) and (select v3 from t3) > v1", want: "s4ql: not supported: subquery 2, of the column t3.v3 of type REAL, compared with the column t4.v1 of type INT", kind: excusedSubqueryType},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 limit ?)", args: []any{int64(-1)}, want: "s4ql: not supported: argument 1, which is a negative integer, for LIMIT, which takes an integer from 0", kind: excusedSubqueryLimit},
@@ -7561,7 +7546,7 @@ func TestPair(t *testing.T) {
 			}{
 				{src: `delete from t4 where "nope" = 1 and exists (select * from t1) returning v1`, want: "the pinned build of SQLite gives"},
 				{src: "delete from t4 where exists (select v2 + 1 from t4) returning v1", want: "the rules refuse it"},
-				{src: "delete from t4 where exists (select v2 from t1) returning v1", want: "the rules refuse it"},
+				{src: "delete from t4 where exists (select * from t1 order by v2) returning v1", want: "the rules refuse it"},
 				{src: "delete from t4 where v1 = 1 / ? and exists (select * from t1) returning v1", args: []any{int64(0)}, want: "an expression without a column fails first"},
 				{src: "delete from t4 where exists (select * from t1 where 1 / (v1 - 1) = 0) returning v1", want: "subquery 1 fails first"},
 				{src: "delete from t4 where v1 = (select v1 from t1) and exists (select * from t1) returning v1", want: "subquery 1 fails first, as it finds two rows"},
@@ -8130,6 +8115,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows
 	p.uniques, p.refusals = q.Profile() == stmttest.Unique, q.Profile() == stmttest.Refusals
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
+	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8428,7 +8414,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns:
+	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.CorrelatedSubqueries:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
@@ -8927,7 +8913,7 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 			if st == nil {
 				break
 			}
-			if listedStatement(st) {
+			if listedStatement(st) || p.lateral(st, o) {
 				checkedListed = true
 				if want, refusals := p.listedPrepare(text, st, boundArgs(a), o); want != "" {
 					if len(refusals) > 0 {
@@ -8957,7 +8943,7 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 				// savepoint of the walk.
 				return i, outcome{}, fmt.Sprintf("s4ql gives %v, and runs the statement %q, whose check alone refuses it with %v", got, text, err)
 			}
-			if st != nil && listedStatement(st) && !checkedListed {
+			if st != nil && (listedStatement(st) || p.lateral(st, o)) && !checkedListed {
 				if want, refusals := p.listedPrepare(text, st, boundArgs(a), o); want != "" {
 					if len(refusals) > 0 {
 						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the rules refuse %q with one of %q", got, text, refusals)
@@ -9046,7 +9032,7 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 			return refusals[0]
 		}
 		return ""
-	case listedStatement(s):
+	case listedStatement(s) || p.lateral(s, o):
 		bound := boundArgs(args)
 		if want, refusals := p.listedPrepare(src, s, bound, o); want != "" {
 			if len(refusals) > 0 {

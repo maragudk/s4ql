@@ -235,12 +235,11 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("alias in WHERE", "n > 5", "select i + 1 as n from t where k > 0 and n > 5 order by k")
 		w.refused("alias in WHERE", "n = 3", "select i + 1 as n from t where 3 = k and n = 3")
 		w.refused("alias in WHERE", "n + 1", "select i + 1 as n, i + 2 as m from t where n + 1 < m")
-		// In a subquery, an alias is correlated.
-		w.refused("correlated subquery", "n)", "select s || 'x' as n from t where s = (select x from u where x = n)")
-		w.refused("correlated subquery", "n from u", "select s || 'x' as n from t where s = (select n from u)")
-		// The first in the text of an alias and a correlated name.
+		const inside = "alias of the select list in a subquery; write the column or the expression that it names in its place"
+		w.refused(inside, "n)", "select s || 'x' as n from t where s = (select x from u where x = n)")
+		w.refused(inside, "n from u", "select s || 'x' as n from t where s = (select n from u)")
 		w.refused("alias in WHERE", "n > 1", "select i + 1 as n from t where n > 1 and k = (select k from u where x = s)")
-		w.refused("correlated subquery", "s)", "select i + 1 as n from t where k = (select k from u where x = s) and n > 1")
+		w.refused("alias in WHERE", "n > 1", "select i + 1 as n from t where k = (select k from u where x = s) and n > 1")
 	})
 
 	t.Run("should refuse an expression of a type that its place does not take, after the errors of the names and the lengths, the select list before the WHERE", func(t *testing.T) {

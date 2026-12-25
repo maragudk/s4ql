@@ -1493,7 +1493,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	// The model has s4ql's refusal of an ON that names a later table, which SQLite refuses too under a left join,
 	// and the error of a subquery of IN with several columns.
 	if se := o.prepare(t, c.Src); se != nil && !strings.HasSuffix(se.Message, "ON clause references tables to its right") &&
-		(!stmttest.HasSet(s) || !strings.HasPrefix(se.Message, "sub-select returns ")) {
+		(!stmttest.HasSet(s) && !lateral(t, o, s) || !strings.HasPrefix(se.Message, "sub-select returns ")) {
 		if got.err != text.err {
 			return fail("the engine gives %v, and SQLite %v", got, text)
 		}
@@ -1568,7 +1568,9 @@ func judgeAdvice(c stmttest.Call, got answer, count func(string)) string {
 func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
 	prefix, what := "joins: ", "join"
-	if form := stmttest.FormOf(s); form != "" {
+	if p.correlated {
+		prefix, what = "correlated: ", "select"
+	} else if form := stmttest.FormOf(s); form != "" {
 		prefix, what = form, "select"
 	} else if p.uniques {
 		prefix, what = "unique: ", "select"
@@ -2258,18 +2260,16 @@ func TestJoinChainAdvice(t *testing.T) {
 		d := chained(t)
 		const joined = "select a.k from a join b on b.g=a.g join c on c.g=b.h order by a.k"
 		for _, tc := range []struct{ refused, keys, follow string }{
-			{"select a.k from a where exists (select b.k from b join c on c.g=b.h where b.g=a.g) order by a.k", joined, "select k from a where k in (?) order by k"},
-			{"select count(*) from a where exists (select b.k from b join c on c.g=b.h where b.g=a.g)", joined, "select count(*) from a where k in (?)"},
 			{"select a.k, exists (select b.k from b join c on c.g=b.h where b.g=a.g) from a order by a.k", joined, "select k, k in (?) from a order by k"},
 			{"select a.k from a where 2<(select count(*) from b join c on c.g=b.h where b.g=a.g) order by a.k",
 				"select a.k from a join b on b.g=a.g join c on c.g=b.h group by a.k having count(*)>2 order by a.k", "select k from a where k in (?) order by k"},
 			{"select a.k from a where 0=(select count(*) from b join c on c.g=b.h where b.g=a.g) order by a.k",
 				"select a.k from a left join b on b.g=a.g left join c on c.g=b.h group by a.k having count(c.k)=0 order by a.k", "select k from a where k in (?) order by k"},
-			{"update a set x=8 where exists (select b.k from b join c on c.g=b.h where b.g=a.g)", joined, "update a set x=8 where k in (?)"},
-			{"delete from a where exists (select b.k from b join c on c.g=b.h where b.g=a.g)", joined, "delete from a where k in (?)"},
+			{"update a set x=8 where 0<(select count(*) from b join c on c.g=b.h where b.g=a.g)", joined, "update a set x=8 where k in (?)"},
+			{"delete from a where 0<(select count(*) from b join c on c.g=b.h where b.g=a.g)", joined, "delete from a where k in (?)"},
 		} {
 			_, err := stmt.Check(tc.refused)
-			is.True(t, err != nil && strings.Contains(err.Error(), " that names a table outside it; read the keys of the outer rows first by a SELECT of the same transaction that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"), fmt.Sprint(tc.refused, err))
+			is.True(t, err != nil && strings.Contains(err.Error(), " that names a table outside it; read the rows of the statement around it first, in the same transaction, without any LIMIT, DISTINCT, GROUP BY, or aggregate, run the subquery for each of them with the columns of the row as arguments, and decide and compute with its value in the application"), fmt.Sprint(tc.refused, err))
 			first := d.i.query(tc.keys)
 			is.Equal(t, "", first.err, tc.keys)
 			is.True(t, len(first.rows) > 0, tc.keys)

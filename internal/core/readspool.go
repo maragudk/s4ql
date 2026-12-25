@@ -20,6 +20,27 @@ type SpoolUsage struct {
 	Used        bool
 	Rows, Bytes int64
 	budget      *sqlite.TempBudget
+	// of is the usage of the statement for one of [SpoolUsage.Repeated], or nil, and rows and bytes are the
+	// most that one run has retained, which that usage counts.
+	of          *SpoolUsage
+	rows, bytes int64
+}
+
+// Repeated gives a usage for the spools of a part of the statement that runs again and again, one run at a
+// time. They share the budget of the statement, and one that closes gives the bytes of its rows back to it.
+func (u *SpoolUsage) Repeated() *SpoolUsage { return &SpoolUsage{of: u} }
+
+// EndRun of a usage of [SpoolUsage.Repeated], whose spools are closed. The usage of the statement counts the
+// run that retained the most.
+func (u *SpoolUsage) EndRun() {
+	u.of.Used = u.of.Used || u.Used
+	if more := u.Rows - u.rows; more > 0 {
+		u.rows, u.of.Rows = u.Rows, u.of.Rows+more
+	}
+	if more := u.Bytes - u.bytes; more > 0 {
+		u.bytes, u.of.Bytes = u.Bytes, u.of.Bytes+more
+	}
+	u.Rows, u.Bytes = 0, 0
 }
 
 type spoolKey struct{}
@@ -40,7 +61,11 @@ func (u *SpoolUsage) SortBytes() int64 {
 }
 
 func (u *SpoolUsage) tempBudget(limit int64) *sqlite.TempBudget {
-	if u.budget == nil {
+	switch {
+	case u.budget != nil:
+	case u.of != nil:
+		u.budget = u.of.tempBudget(limit)
+	default:
 		u.budget = sqlite.NewTempBudget(limit - u.Bytes)
 	}
 	return u.budget
@@ -592,8 +617,14 @@ func (s *ReadSpool) finalizeWriters() error {
 	return err
 }
 
-// Close the connection, also after a partial scan.
+// Close the connection, also after a partial scan. A spool of [SpoolUsage.Repeated] gives its bytes back.
 func (s *ReadSpool) Close(ctx context.Context) error {
+	if s.usage.of != nil {
+		if s.buffer == nil || !s.uncharged() {
+			s.usage.budget.Reserve(-s.bytes)
+		}
+		s.bytes = 0
+	}
 	s.buffer = nil
 	if s.c == nil {
 		return nil

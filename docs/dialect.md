@@ -479,7 +479,7 @@ select id from posts where parent = ? or parent is null and ? is null;
   `select id from users where (id in ('u1', 'u2')) = 1` → `select id from users where case when id in ('u1', 'u2') then 1 when id not in ('u1', 'u2') then 0 end = 1`
 - **EXISTS as an operand**: leave the comparison out, as in EXISTS (...) for EXISTS (...) = 1, or run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
   `select id, exists (select id from posts) + 1 as n from users` → `select exists (select id from posts) as v` and `select id, 2 as n from users`
-- **EXISTS**: run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
+- **EXISTS in …**: run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
   `update users set active = exists (select id from posts where views > 5) where id = 'u1'` → `select exists (select id from posts where views > 5) as v` and `update users set active = 1 where id = 'u1'`
 - **LIKE in …**: write CASE WHEN a LIKE b THEN 1 WHEN a NOT LIKE b THEN 0 END in its place.
   `update users set active = name like 'a%'`
@@ -502,6 +502,7 @@ select id from posts where parent = ? or parent is null and ? is null;
 - **OR in …**: write CASE WHEN a THEN 1 WHEN b THEN 1 WHEN both are false THEN 0 END.
 - **condition as a value of CASE or a function**: write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in its place.
 - **value of a condition in parentheses**, **LIKE as an operand**, **LIKE tested for NULL**, **COLLATE beside LIKE**, **NOT GLOB**, **REGEXP, …**, **NOT REGEXP, …**, **MATCH, …**, **NOT MATCH, …**, **row value before IN**: the message says what to write.
+- **EXISTS**: run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
 - **LIKE**: write CASE WHEN a LIKE b THEN 1 WHEN a NOT LIKE b THEN 0 END in its place.
 - **WHERE clause**: test the rows in the application.
 - **WHEN**: write WHEN with a condition and THEN with a value.
@@ -545,15 +546,15 @@ select id from users where (select count(*) from tags where tag = 'c') = 0;
   `select id from posts where views = (select age - 26 from users where id = 'u1')` → `select age - 26 as v from users where id = 'u1'` and `select id from posts where views = 4`
 - **IN …**: run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
   `select id from users where id in (select 'u1')`
-- **subquery in an IN list**: run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
-  `select id from users where id in ((select user_id from posts where id = 1), 'u2')` → `select user_id from posts where id = 1` and `select id from users where id in ('u1', 'u2')`
-- **column with the name of a table**: leave the name of the schema out; in a subquery that names a column of the statement around it, leave that condition out and compare with IN, as in id IN (SELECT user\_id FROM posts), or run the subquery for each row.
+- **subquery in an IN list**: depends on the statement; here, in a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a \<> (SELECT ...) AND a NOT IN (...).
+  `select id from users where id in ((select user_id from posts where id = 1), 'u2')` → `select id from users where id = (select user_id from posts where id = 1) or id in ('u2')`
+- **column with the name of a table**: leave the name of the schema out.
   `select main.posts.id from posts` → `select posts.id from posts`
-- **correlated subquery**: no rewrite as one statement is known to give these rows; read the rows of the outer table, and then the subquery for each of them, or for all of them at once with IN, in statements of one transaction.
-  `select id from users where exists (select views from posts where user_id = email)` → `select id, email from users` and `select user_id from posts where user_id in ('ann@x', 'bob@x')`
-- **subquery**: run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?, or, for a value for each row, read the values with IN or a GROUP BY and put them beside the rows in the application.
-  `select id, (select count(*) from posts) as n from users` → `select count(*) from posts` and `select id, 4 as n from users`
-- **subquery in …**: run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
+- **correlated subquery in …**: the message says what to write.
+  `select distinct name, (select count(*) from posts where user_id = users.id) as n from users` → `select distinct * from (select name, (select count(*) from posts where user_id = users.id) as n from users) as x`
+- **aggregate of columns outside a subquery alone, …**: the message says what to write.
+  `select (select max(users.id) from posts) as v from users` → `select max(id) from users`
+- **subquery in …**: depends on the statement; here, run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments.
   `select id from users where id = (select user_id from posts where id = (select post_id from tags where id = 3))` → `select post_id from tags where id = 3` and `select id from users where id = (select user_id from posts where id = 3)`
 - **subquery of more than one column**: select the one column that is compared; SQLite gives an error too.
   `select id from posts where user_id = (select id, name from users where id = 'u1')`
@@ -563,8 +564,8 @@ select id from users where (select count(*) from tags where tag = 'c') = 0;
   `select id from users where exists (select count(*) from posts)` → `select id from users`
 - **GROUP BY clause**: in place of a \*, select the columns of GROUP BY and aggregates, the values that a group has; leave GROUP BY out of an EXISTS without HAVING; for another subquery, run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
   `select id from users where exists (select user_id from posts group by user_id)` → `select id from users where exists (select user_id from posts)`
-- **join in …**, **subquery after a sign**: run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
-- **subquery in FROM of a subquery**, **subquery beside LIKE**, **correlated subquery in …**, **date or time in the select list of a subquery**: the message says what to write.
+- **join in …**, **subquery**, **subquery after a sign**: run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
+- **subquery in FROM of a subquery**, **subquery beside LIKE**, **DISTINCT of a column outside a subquery**, **date or time in the select list of a subquery**: the message says what to write.
 - **second subquery of \* of more than one column**: select the one column that is compared; SQLite gives an error too.
 - **competing …**: correct the statement; SQLite gives an error for it too, or a value that no application wants.
 
@@ -924,7 +925,7 @@ select title || ': ' || cast(views as text) as label, views + 0.5 as mixed from 
 - **argument …, which …**: pass a value of the type that the place takes.
 - **argument … of type …**: pass an integer, a float64, a string, a \[]byte, or nil.
 - **… in …**: give the values one type with a CAST, or leave the call out.
-- **… of type … …**, **real …**, **blob …**: write a CAST(v AS ...) to the type that the place takes.
+- **… of type … …**, **real …**, **an alias …**, **blob …**: write a CAST(v AS ...) to the type that the place takes.
 - **column of values of several types …**: give the values one type with a CAST.
 
 <!-- end -->

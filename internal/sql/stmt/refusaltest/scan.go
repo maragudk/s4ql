@@ -670,7 +670,7 @@ func (s *scanner) format(x *ast.CallExpr) []string {
 				continue
 			}
 			part := s.printed(x.Args[at])
-			if len(made)*len(part) > 60 {
+			if len(made)*len(part) > 200 {
 				part = summary(part)
 			}
 			made = s.join(made, part)
