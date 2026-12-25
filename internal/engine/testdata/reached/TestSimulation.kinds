@@ -2599,3 +2599,81 @@
 2	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
 20	foreign keys: upsert of no column of a key that changes rows
 3	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
+# Statements of two features, of the profile crossed: a third of what it reaches.
+3	crossed: aggregate: 1/1: ESCAPE expression must be a single character
+46	crossed: aggregate: 1/1: no such table: goods
+5	crossed: aggregate: 1/1: no such table: parts
+11	crossed: aggregate: ran
+5	crossed: aggregate: refused
+36	crossed: aggregate: rows
+11	crossed: aggregate: s4ql: division by zero
+3	crossed: aggregate: s4ql: integer overflow
+10	crossed: aggregate: too big
+46	crossed: body: 1/1: no such table: goods
+6	crossed: body: 1/1: no such table: parts
+29	crossed: body: ran
+7	crossed: body: refused
+15	crossed: body: rows
+6	crossed: body: s4ql: division by zero
+2	crossed: body: s4ql: integer overflow
+7	crossed: body: too big
+27	crossed: delete: 1/1: no such table: goods
+11	crossed: delete: 8/8: attempt to write a readonly database
+48	crossed: delete: ran
+47	crossed: distinct: 1/1: no such table: goods
+4	crossed: distinct: 1/1: no such table: parts
+31	crossed: distinct: ran
+6	crossed: distinct: refused
+20	crossed: distinct: rows
+10	crossed: distinct: s4ql: division by zero
+2	crossed: distinct: s4ql: integer overflow
+7	crossed: distinct: too big
+49	crossed: groups: 1/1: no such table: goods
+33	crossed: groups: ran
+7	crossed: groups: refused
+17	crossed: groups: rows
+11	crossed: groups: s4ql: division by zero
+8	crossed: groups: too big
+26	crossed: join: 1/1: no such table: goods
+5	crossed: join: 1/1: no such table: parts
+14	crossed: join: ran
+5	crossed: join: rows
+5	crossed: join: s4ql: division by zero
+3	crossed: join: too big
+3	crossed: left join: 1/1: ESCAPE expression must be a single character
+18	crossed: left join: 1/1: no such table: goods
+4	crossed: left join: 1/1: no such table: parts
+16	crossed: left join: ran
+3	crossed: left join: refused
+7	crossed: left join: rows
+3	crossed: left join: s4ql: division by zero
+3	crossed: left join: too big
+3	crossed: select: 1/1: ESCAPE expression must be a single character
+64	crossed: select: 1/1: no such table: goods
+39	crossed: select: ran
+11	crossed: select: refused
+22	crossed: select: rows
+15	crossed: select: s4ql: division by zero
+3	crossed: select: s4ql: integer overflow
+12	crossed: select: too big
+6	crossed: subquery: 1/1: ESCAPE expression must be a single character
+76	crossed: subquery: 1/1: no such table: goods
+17	crossed: subquery: 1/1: no such table: parts
+56	crossed: subquery: ran
+7	crossed: subquery: refused
+21	crossed: subquery: rows
+13	crossed: subquery: s4ql: division by zero
+2	crossed: subquery: s4ql: integer overflow
+8	crossed: subquery: too big
+80	crossed: update: 1/1: no such table: goods
+30	crossed: update: 8/8: attempt to write a readonly database
+114	crossed: update: ran
+17	crossed: update: too big
+47	crossed: window: 1/1: no such table: goods
+3	crossed: window: 1/1: no such table: parts
+22	crossed: window: ran
+7	crossed: window: refused
+16	crossed: window: rows
+13	crossed: window: s4ql: division by zero
+3	crossed: window: s4ql: real result that is not finite
+7	crossed: window: too big
