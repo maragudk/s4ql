@@ -2746,9 +2746,9 @@
 21	reached: schema: subquery without a row
 22	reached: schema: subquery without a row for a row
 34	reached: schema: tested value of a column of text
-14	reached: schema: update with 
-14	reached: schema: update with  in SET
-14	reached: schema: update with  that computes a value
+14	reached: schema: update with a subquery
+14	reached: schema: update with a subquery in SET
+14	reached: schema: update with a subquery that computes a value
 1	reached: schema: update with like
 1	reached: schema: update with like in SET
 1	reached: schema: update with like that computes a value

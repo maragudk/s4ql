@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -349,10 +350,12 @@ func (p *pair) sameSchema(src string) string {
 	return ""
 }
 
-// byName compares two rows of [allObjects] by the name, each a row of quoted texts.
+// byName compares two rows of [allObjects] by the bytes of the name, each a row of quoted texts.
 func byName(a, b string) int {
 	name := func(row string) string {
-		_, name, _ := strings.Cut(row, ",")
+		_, rest, _ := strings.Cut(row, ",")
+		quoted, _ := strconv.QuotedPrefix(rest)
+		name, _ := strconv.Unquote(quoted)
 		return name
 	}
 	return strings.Compare(name(a), name(b))
