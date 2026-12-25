@@ -280,7 +280,7 @@ None.
 
 ### What I did
 
-Ran four rounds, each with a Claude reviewer on Opus and codex on `gpt-6.3-astra`: over the branch at 2ba6e7e2, and over the fixes at 3401f6ca, 16f32225, and 77d8b1c7. Every claim about SQLite that changed something was run against SQLite first.
+Ran six rounds, each with a Claude reviewer on Opus and codex on `gpt-6.3-astra`: over the branch at 2ba6e7e2, and over the fixes at 3401f6ca, 16f32225, 77d8b1c7, 1fd193bc, and a1aa3264. Every claim about SQLite that changed something was run against SQLite first.
 
 ### Why
 
@@ -304,7 +304,7 @@ When to stop. The last rounds found ever rarer statements, such as a default tha
 
 ### What warrants review
 
-The last commit of wording, which no reviewer has read.
+The last commit adds the words "by that FOREIGN KEY" to two messages, as both reviewers asked. No reviewer has read it.
 
 ### Future work
 

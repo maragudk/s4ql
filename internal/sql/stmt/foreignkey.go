@@ -209,7 +209,7 @@ func (r *recognizer) foreignKeyActions(s *CreateTable) {
 			if slices.ContainsFunc(k.Columns, func(n Name) bool {
 				return slices.ContainsFunc(other.Columns, func(o Name) bool { return o.Fold() == n.Fold() })
 			}) {
-				r.rejectAt("ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column; leave ON DELETE SET NULL out, and if no DELETE reaches a row by both, before a DELETE that does not read its columns, in the same transaction, set them to NULL in the rows that reference a deleted row, with an UPDATE", k.Offset)
+				r.rejectAt("ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column; leave ON DELETE SET NULL out, and if no DELETE reaches a row by both, before a DELETE that does not read its columns, in the same transaction, set them to NULL in the rows that reference a deleted row by that FOREIGN KEY, with an UPDATE", k.Offset)
 			}
 		}
 	}

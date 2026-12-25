@@ -337,7 +337,7 @@ func foreignKeys(ctx context.Context, w writer, t *s4qlpb.CreateTable, keys []st
 			return nil, err
 		}
 		if nulled != "" {
-			return nil, refuse(k.Parent, "FOREIGN KEY to the column %v, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before a DELETE that does not read the columns of that FOREIGN KEY, in the same transaction, set them to NULL in the rows that reference a deleted row, with an UPDATE", nulled)
+			return nil, refuse(k.Parent, "FOREIGN KEY to the column %v, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before a DELETE that does not read the columns of that FOREIGN KEY, in the same transaction, set them to NULL in the rows that reference a deleted row by that FOREIGN KEY, with an UPDATE", nulled)
 		}
 		made = append(made, data.Build())
 	}
