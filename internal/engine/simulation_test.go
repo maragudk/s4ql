@@ -229,6 +229,8 @@ type attempt struct {
 	// which [run.model] judges, or [run.rows] for an insert of several rows.
 	call  stmttest.Call
 	event map[string]string
+	// logged are the attributes of its last event in every profile, for [run.strayed].
+	logged map[string]string
 }
 
 // txRecord is a transaction that spans statements, as its caller saw it.
@@ -603,16 +605,15 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
+	logged := map[string]string{}
 	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs {
-		event = map[string]string{}
+		event = logged
 	}
 	rec.Attrs(func(a slog.Attr) bool {
 		if a.Key != engine.AttrSQL {
 			fmt.Fprint(&b, " ", a.Key, "=", a.Value)
 		}
-		if event != nil {
-			event[a.Key] = a.Value.String()
-		}
+		logged[a.Key] = a.Value.String()
 		switch a.Key {
 		case engine.AttrSQL:
 			ev.sql = true
@@ -638,7 +639,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	if id, ok := ctx.Value(idKey{}).(uint64); ok && rec.Message == engine.EventStatement {
 		h.r.mu.Lock()
 		a := h.r.attempts[id]
-		a.position, a.access, a.index, a.nothing, a.event = position, access, index, nothing, event
+		a.position, a.access, a.index, a.nothing, a.event, a.logged = position, access, index, nothing, event, logged
 		h.r.mu.Unlock()
 	}
 	if text, ok := ctx.Value(severalKey{}).(*severalText); ok && rec.Message == engine.EventStatement {
@@ -4796,7 +4797,7 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 		return ""
 	}
 	r.mu.Lock()
-	call, got, event := a.call, a.answer, a.event
+	call, got, event := a.call, a.answer, a.logged
 	r.mu.Unlock()
 	call.Query = a.query && !a.partial
 	if !isSelect {
