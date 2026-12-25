@@ -17,8 +17,8 @@ import (
 // the statement writes them, and nothing of the catalogue: the operators look the names up in the
 // transaction that runs the plan, which is where SQLite's errors about names come from.
 //
-// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*Insert], an
-// [*Update], a [*Delete], or a [*Query]. An insert, an update, a delete, and a query read their
+// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn],
+// an [*Insert], an [*Update], a [*Delete], or a [*Query]. An insert, an update, a delete, and a query read their
 // rows from a tree of [Node]s.
 type Plan interface {
 	plan()
@@ -49,6 +49,8 @@ type CreateTable struct {
 	// or nil where a column says PRIMARY KEY itself.
 	PrimaryKey []int
 	Key        []stmt.Name
+	// Unique holds the constraints of uniqueness, in the order of the text.
+	Unique []stmt.Unique
 	// SQL is the text that SQLite keeps for the table, as [stmt.CreateTable] gives it, which
 	// decides whether SQLite refuses the statement as too big. [Format] does not print it.
 	SQL string
@@ -74,10 +76,12 @@ type DropTable struct {
 	IfExists bool
 }
 
-// CreateIndex creates an index, which is not unique, on columns of a table, which must exist. No
+// CreateIndex creates an index on columns of a table, which must exist, and if Unique one that no two
+// rows of the table have the same values in, which the rows that it has must hold to already. No
 // table and no index of its name may exist, but, if IfNotExists, it does nothing where an index of
 // its name exists.
 type CreateIndex struct {
+	Unique      bool
 	Index       stmt.Name
 	IfNotExists bool
 	Table       stmt.Name
@@ -95,6 +99,21 @@ type DropIndex struct {
 	IfExists bool
 }
 
+// AddColumn adds a column to a table, which must exist and have no column of its name, after its last
+// column. SQLite refuses a column that is its PrimaryKey, once it has checked everything else that
+// it checks before the rows of the table. WithRows is the error that SQLite gives for the column on
+// a table that has a row, as [stmt.AddColumn.RowsError] gives it, or s4ql's refusal of a default that
+// SQLite computes there, or nil; [Format] does not print it.
+type AddColumn struct {
+	Table      stmt.Name
+	Column     ColumnDef
+	PrimaryKey bool
+	WithRows   error
+	// SQL is the text of the column, as [stmt.AddColumn] gives it, which decides whether SQLite takes
+	// the statement under the length limit. [Format] does not print it.
+	SQL string
+}
+
 // Insert inserts the rows of Source into a table, each as a new row. Source gives a value for each
 // of Columns, in their order, or, if Columns is nil, for each column of the table, in the order of
 // the table. It gives each row that it inserts, as the table stores it, if Returning is not nil. An
@@ -109,9 +128,10 @@ type Insert struct {
 }
 
 // Conflict is the ON CONFLICT clause of an upsert, an [Insert]: the columns of its Target, as the
-// statement writes them, which must be the primary key of the table, and its Action. With
-// [stmt.DoNothing], the upsert changes nothing where the table has a row of the key of the row that
-// it proposes. With [stmt.DoUpdate], it sets the columns of Set in that row, if every one of Where is
+// statement writes them, which must be those of the primary key, of a constraint of uniqueness, or of a
+// unique index of the table, and its Action. With [stmt.DoNothing], the upsert changes nothing where
+// the table has a row with the values of the target of the row that it proposes, or without a Target
+// one with the values of any of them. With [stmt.DoUpdate], it sets the columns of Set in that row, if every one of Where is
 // true of it, as an [Update] sets the columns of a row that its [Filter] gives. A value of Set and a
 // side of a condition of Where name the columns of the row that the table holds as an update does,
 // and those of the row that the insert proposes as excluded.c, [stmt.ExprExcluded], whose columns
@@ -483,6 +503,7 @@ func (*CreateTable) plan() {}
 func (*DropTable) plan()   {}
 func (*CreateIndex) plan() {}
 func (*DropIndex) plan()   {}
+func (*AddColumn) plan()   {}
 func (*Insert) plan()      {}
 func (*Update) plan()      {}
 func (*Delete) plan()      {}
@@ -521,21 +542,25 @@ func (*Arithmetic) expr()  {}
 func NewPlan(s stmt.Statement) Plan {
 	switch s := s.(type) {
 	case *stmt.CreateTable:
-		p := &CreateTable{Table: s.Table, IfNotExists: s.IfNotExists, PrimaryKey: s.Key(), Key: s.PrimaryKey, SQL: s.SQL}
+		p := &CreateTable{Table: s.Table, IfNotExists: s.IfNotExists, PrimaryKey: s.Key(), Key: s.PrimaryKey, Unique: s.Unique, SQL: s.SQL}
 		for _, c := range s.Columns {
-			column := ColumnDef{Name: c.Name, Type: columnType(c.Type), Nullable: !c.PrimaryKey && !c.NotNull, NotConstant: c.Default.NotConstant}
-			if c.Default.Value != nil || c.Default.Expression.Present() {
-				column.Default = term(stmt.Term{Value: c.Default.Value, Expression: c.Default.Expression})
-			}
-			p.Columns = append(p.Columns, column)
+			p.Columns = append(p.Columns, columnDef(c))
 		}
 		return p
 	case *stmt.DropTable:
 		return &DropTable{Table: s.Table, IfExists: s.IfExists}
 	case *stmt.CreateIndex:
-		return &CreateIndex{Index: s.Index, IfNotExists: s.IfNotExists, Table: s.Table, Columns: s.Columns, SQL: s.SQL}
+		return &CreateIndex{Unique: s.Unique, Index: s.Index, IfNotExists: s.IfNotExists, Table: s.Table, Columns: s.Columns, SQL: s.SQL}
 	case *stmt.DropIndex:
 		return &DropIndex{Index: s.Index, IfExists: s.IfExists}
+	case *stmt.AddColumn:
+		p := &AddColumn{Table: s.Table, Column: columnDef(s.Column), PrimaryKey: s.Column.PrimaryKey, SQL: s.SQL}
+		if err := s.RowsError(); err != nil {
+			p.WithRows = err
+		} else if s.Column.Default.CastOfLiteral() {
+			p.WithRows = columnOfCast(s.Table.Value, s.Column.Name.Value)
+		}
+		return p
 	case *stmt.Insert:
 		v := &Values{}
 		for _, terms := range s.Rows() {
@@ -859,10 +884,34 @@ func term(t stmt.Term) Expr {
 	panic(fmt.Sprintf("engine: a value of type %T", t.Value))
 }
 
+// columnDef of the column c of a statement.
+func columnDef(c stmt.Column) ColumnDef {
+	column := ColumnDef{Name: c.Name, Type: columnType(c.Type), Nullable: !c.PrimaryKey && !c.NotNull, NotConstant: c.Default.NotConstant}
+	if c.Default.Value != nil || c.Default.Expression.Present() {
+		column.Default = term(stmt.Term{Value: c.Default.Value, Expression: c.Default.Expression})
+	}
+	return column
+}
+
+// formatColumn writes the column c of a [CreateTable] or an [AddColumn], as [Format] prints it.
+func formatColumn(b *strings.Builder, c ColumnDef) {
+	fmt.Fprint(b, c.Name.Raw, " ", typeName(c.Type))
+	if c.Nullable {
+		b.WriteString(" NULL")
+	}
+	if c.Default != nil {
+		fmt.Fprint(b, " DEFAULT ", formatExpr(c.Default))
+	}
+	if c.NotConstant {
+		b.WriteString(" DEFAULT not constant")
+	}
+}
+
 // Format the plan p as text: a line for each statement and node, with the nodes that a node reads
 // from indented under it, and every name as the statement writes it. A column of a table that takes
 // NULL has NULL after its type, and every other column is NOT NULL; a column with a default has
-// DEFAULT and its literal or its expression after that, or DEFAULT not constant. An upsert has its ON CONFLICT clause after its columns, with its
+// DEFAULT and its literal or its expression after that, or DEFAULT not constant. The constraints of
+// uniqueness come after the columns, before the primary key or after it as SQLite makes their indexes. An upsert has its ON CONFLICT clause after its columns, with its
 // WHERE as a filter prints its conditions.
 func Format(p Plan) string {
 	var b strings.Builder
@@ -873,17 +922,16 @@ func Format(p Plan) string {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			fmt.Fprint(&b, c.Name.Raw, " ", typeName(c.Type))
-			if c.Nullable {
-				b.WriteString(" NULL")
-			}
-			if c.Default != nil {
-				fmt.Fprint(&b, " DEFAULT ", formatExpr(c.Default))
-			}
-			if c.NotConstant {
-				b.WriteString(" DEFAULT not constant")
+			formatColumn(&b, c)
+		}
+		unique := func(before bool) {
+			for _, u := range p.Unique {
+				if u.BeforePrimaryKey == before {
+					fmt.Fprint(&b, ", unique (", names(u.Columns), ")")
+				}
 			}
 		}
+		unique(true)
 		b.WriteString(", primary key (")
 		for i, position := range p.PrimaryKey {
 			if i > 0 {
@@ -891,11 +939,13 @@ func Format(p Plan) string {
 			}
 			b.WriteString(p.Columns[position].Name.Raw)
 		}
-		b.WriteString("))\n")
+		b.WriteString(")")
+		unique(false)
+		b.WriteString(")\n")
 	case *DropTable:
 		fmt.Fprint(&b, "drop table ", ifClause(p.IfExists, "if exists "), p.Table.Raw, "\n")
 	case *CreateIndex:
-		fmt.Fprint(&b, "create index ", ifClause(p.IfNotExists, "if not exists "), p.Index.Raw, " on ", p.Table.Raw, " (")
+		fmt.Fprint(&b, "create ", ifClause(p.Unique, "unique "), "index ", ifClause(p.IfNotExists, "if not exists "), p.Index.Raw, " on ", p.Table.Raw, " (")
 		for i, c := range p.Columns {
 			if i > 0 {
 				b.WriteString(", ")
@@ -908,13 +958,22 @@ func Format(p Plan) string {
 		b.WriteString(")\n")
 	case *DropIndex:
 		fmt.Fprint(&b, "drop index ", ifClause(p.IfExists, "if exists "), p.Index.Raw, "\n")
+	case *AddColumn:
+		fmt.Fprint(&b, "alter table ", p.Table.Raw, " add column ")
+		formatColumn(&b, p.Column)
+		b.WriteString(ifClause(p.PrimaryKey, " primary key"))
+		b.WriteString("\n")
 	case *Insert:
 		fmt.Fprint(&b, "insert into ", p.Table.Raw)
 		if p.Columns != nil {
 			fmt.Fprint(&b, " (", names(p.Columns), ")")
 		}
 		if c := p.Conflict; c != nil {
-			fmt.Fprint(&b, " on conflict (", names(c.Target), ") ", strings.ToLower(c.Action.String()))
+			b.WriteString(" on conflict ")
+			if c.Target != nil {
+				fmt.Fprint(&b, "(", names(c.Target), ") ")
+			}
+			b.WriteString(strings.ToLower(c.Action.String()))
 			if c.Action == stmt.DoUpdate {
 				fmt.Fprint(&b, " set ", formatSet(c.Set))
 			}
@@ -936,22 +995,38 @@ func Format(p Plan) string {
 		b.WriteString("query\n")
 		formatNode(&b, p.Root, 1)
 		formatSubqueries(&b, p.Subqueries)
-		for in := p.Body; in != nil; in = in.Query.Body {
-			b.WriteString(ifClause(in.Merged, "merged ") + ifClause(!in.Merged, "streamed ") + "body")
-			if in.Name.Raw != "" {
-				fmt.Fprint(&b, " ", in.Name.Raw)
-			}
-			if in.Columns != nil {
-				fmt.Fprint(&b, " (", names(in.Columns), ")")
-			}
-			b.WriteString("\n")
-			formatNode(&b, in.Query.Root, 1)
-			formatSubqueries(&b, in.Query.Subqueries)
-		}
+		formatBody(&b, p.Body, "")
 	default:
 		panic(fmt.Sprintf("engine: a plan of type %T", p))
 	}
 	return b.String()
+}
+
+// formatBody writes the body in and those inside it, each arm of a compound with a number after that of the
+// compound that it is in, which is arms.
+func formatBody(b *strings.Builder, in *Body, arms string) {
+	for ; in != nil; in = in.Query.Body {
+		if in.Arms != nil {
+			for i, a := range slices.Concat([]Arm{{Query: in.Query}}, in.Arms) {
+				number := arms + fmt.Sprint(i+1)
+				fmt.Fprint(b, ifClause(i > 0, strings.ToLower(a.Operator)+" "), "arm ", number, "\n")
+				formatNode(b, a.Query.Root, 1)
+				formatSubqueries(b, a.Query.Subqueries)
+				formatBody(b, a.Query.Body, number+".")
+			}
+			return
+		}
+		b.WriteString(ifClause(in.Merged, "merged ") + ifClause(!in.Merged, "streamed ") + "body")
+		if in.Name.Raw != "" {
+			fmt.Fprint(b, " ", in.Name.Raw)
+		}
+		if in.Columns != nil {
+			fmt.Fprint(b, " (", names(in.Columns), ")")
+		}
+		b.WriteString("\n")
+		formatNode(b, in.Query.Root, 1)
+		formatSubqueries(b, in.Query.Subqueries)
+	}
 }
 
 func formatNode(b *strings.Builder, n Node, depth int) {
@@ -1247,7 +1322,7 @@ func formatArithmetic(e stmt.Expression) string {
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Kind, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprCall:
-		return fmt.Sprint(e.Function, "(", list(e.Operands, ", "), ")")
+		return e.Function.Call(list(e.Operands, ", "))
 	case stmt.ExprCase, stmt.ExprMatch:
 		var b strings.Builder
 		b.WriteString("case ")

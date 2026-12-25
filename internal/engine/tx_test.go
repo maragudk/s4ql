@@ -416,9 +416,9 @@ func TestConn_netEffect(t *testing.T) {
 		{name: "should commit a row that was deleted and inserted again as its new values",
 			steps:  []txStep{{src: "delete from n where k = 2"}, {src: "insert into n values (2, 2.5, 'q')"}},
 			commit: `upsert n 2,real 2.5,"q"`, want: "n (k INT, r REAL NULL, s TEXT): 1,real 1.5,\"a\" 2,real 2.5,\"q\"\n"},
-		{name: "should commit a row under a new key as the new row and the delete of the old key",
+		{name: "should commit a row under a new key as the delete of the old key and then the new row",
 			steps:  []txStep{{src: "update n set k = 0 where k = 2"}},
-			commit: `upsert n 0,null,"b" delete n 2`, want: "n (k INT, r REAL NULL, s TEXT): 0,null,\"b\" 1,real 1.5,\"a\"\n"},
+			commit: `delete n 2 upsert n 0,null,"b"`, want: "n (k INT, r REAL NULL, s TEXT): 0,null,\"b\" 1,real 1.5,\"a\"\n"},
 		{name: "should commit a row that an update found, also when its values did not change",
 			steps:  []txStep{{src: "update n set s = 'a' where k = 1"}, {src: "update n set k = 3 where k = 9"}},
 			commit: `upsert n 1,real 1.5,"a"`, want: "n (k INT, r REAL NULL, s TEXT): 1,real 1.5,\"a\" 2,null,\"b\"\n"},
@@ -430,7 +430,7 @@ func TestConn_netEffect(t *testing.T) {
 				{src: "insert into n values (3, null, 'c')"}, {src: "update n set r = 3.5 where k >= 2"}, {src: "update n set k = 4 where k = 3"},
 				{src: "delete from n where k = 1"}, {src: "insert into n values (1, null, 'd')"}, {src: "update n set k = 5 where r is null"},
 			},
-			commit: `upsert n 2,real 3.5,"b" upsert n 4,real 3.5,"c" upsert n 5,null,"d" delete n 1`,
+			commit: `delete n 1 upsert n 2,real 3.5,"b" upsert n 4,real 3.5,"c" upsert n 5,null,"d"`,
 			want:   "n (k INT, r REAL NULL, s TEXT): 2,real 3.5,\"b\" 4,real 3.5,\"c\" 5,null,\"d\"\n"},
 	}
 	for _, c := range cases {
@@ -457,7 +457,7 @@ func TestConn_netEffect(t *testing.T) {
 		log := logChanges(t, w.byKey.store)
 		is.Equal(t, len(setup)+3, len(log))
 		is.Equal(t, `upsert n 1,real 0.5,"a" upsert n 2,real 0.5,"b"`, strings.Join(log[len(log)-3], " "))
-		is.Equal(t, `upsert n 3,real 0.5,"a" delete n 1`, strings.Join(log[len(log)-2], " "))
+		is.Equal(t, `delete n 1 upsert n 3,real 0.5,"a"`, strings.Join(log[len(log)-2], " "))
 		is.Equal(t, `delete n 2`, strings.Join(log[len(log)-1], " "))
 		is.Equal(t, `[[update n set r = 0.5] [update n set k = 3 where k = 1] [delete from n where s = 'b']]`,
 			fmt.Sprint(logAnnotations(t, w.byKey.store)[len(setup):]))
@@ -472,7 +472,7 @@ func TestConn_netEffect(t *testing.T) {
 // one by one: some in write transactions, some in read-only ones, and some on their own, each
 // transaction ended by a commit or by a roll back. It compares the answers and the counts of changes
 // after each statement, the tables after the end of each transaction, and the tables after a replay
-// of the log into an empty cache.
+// of the log into an empty cache. The sequences run in parallel, as [runSequences] says.
 //
 // What the full run of each profile must reach is in testdata/reached/TestConn_differential.tsv,
 // and what the profiles must reach together in testdata/reached/TestConn_differential.kinds, as
@@ -501,9 +501,9 @@ func TestConn_differential(t *testing.T) {
 	total := tally{}
 	runs := map[string]tally{}
 	var names []string
+	var seqs []sequenceRun
 	for _, p := range stmttest.Profiles {
-		y := tally{}
-		runs[p.Name], names = y, append(names, p.Name)
+		runs[p.Name], names = tally{}, append(names, p.Name)
 		times := uint64(1)
 		switch p {
 		case stmttest.Mixed, stmttest.Exists, stmttest.Defaults, stmttest.ValueFirst:
@@ -519,7 +519,10 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 			// Include each error.
 			times = 4
-		case stmttest.CTE:
+		case stmttest.AddColumns:
+			// Include each refusal of a column for a table that the transaction emptied.
+			times = 6
+		case stmttest.CTE, stmttest.Union:
 			// Include each form of a body, and each error over one.
 			times = 8
 		case stmttest.ValuesExprs:
@@ -528,20 +531,30 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Time, stmttest.ReturningExprs:
 			// Include each form in each place in both kinds of transactions, or each error of each statement.
 			times = 4
-		case stmttest.Conditional, stmttest.Keys:
+		case stmttest.Conditional, stmttest.Keys, stmttest.TextFns, stmttest.Unique:
 			// Include an upsert that chooses, and each advice that is followed.
 			times = 6
 		}
 		for k := range n * times {
 			// Other seeds of each profile than those of [TestDifferential].
-			txDifferential(t, p.Seed(2_000_000+k), 60, y)
+			seqs = append(seqs, sequenceRun{run: p.Name, seed: p.Seed(2_000_000 + k)})
 		}
-		t.Logf("%v, in transactions: %v", p.Name, y)
-		for kind, count := range y {
+	}
+	runSequences(t, seqs, runs, func(t *testing.T, seed uint64, y tally) string {
+		txDifferential(t, seed, 60, y)
+		return ""
+	})
+	for _, name := range names {
+		t.Logf("%v, in transactions: %v", name, runs[name])
+		for kind, count := range runs[name] {
 			total[kind] += count
 		}
 	}
 	t.Logf("%v calls ran in SQLite, and were compared with it", total[comparedWithSQLite])
+	if t.Failed() {
+		// A sequence that failed counted only some of its statements, so no count is checked or written.
+		return
+	}
 	if slow() {
 		noRecount(t)
 	} else {
@@ -570,6 +583,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	p.of(q.Profile())
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows
+	p.addsColumns(q.Profile())
 	defer p.other.close()
 	var log []string
 	fail := func(format string, args ...any) {
@@ -637,7 +651,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 		if failure := p.stepAt(c); failure != "" {
 			fail("%v", failure)
 		}
-		if failure := p.reachChoices(c); failure != "" {
+		if failure := p.reachForms(c); failure != "" {
 			fail("%v", failure)
 		}
 		if s, _ := stmt.Check(c.Src); open == "write" && p.last.err == "" && i.changes > 0 && changesRows(c.Src) {

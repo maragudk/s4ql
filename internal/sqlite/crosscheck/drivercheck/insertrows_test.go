@@ -38,7 +38,7 @@ func (p *pair) reachRows(src string, s *stmt.Insert, runs [][]any, got outcome, 
 		}
 		is.NotError(p.tb, ps.Close())
 		if _, columns := p.columnsIn(o, s.Table.Value); columns != nil {
-			if _, ok := insertQuotedMissing(columns, s); ok {
+			if _, ok := p.insertQuotedMissing(columns, s, o); ok {
 				continue
 			}
 		}

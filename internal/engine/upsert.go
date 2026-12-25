@@ -6,14 +6,19 @@ import (
 	"errors"
 	"slices"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// The upserts: `insert ... on conflict (key) do nothing` and `insert ... on conflict (key) do update
-// set ... [where ...]`. The insert proposes each of its rows in turn, as an insert does; where the
-// table has no row of its key, the upsert inserts it, and otherwise it does what its clause says.
+// The upserts: `insert ... on conflict [(target)] do nothing` and `insert ... on conflict (target) do
+// update set ... [where ...]`, whose target is the columns of the primary key, of a constraint of
+// uniqueness, or of a unique index. The insert proposes each of its rows in turn, as an insert does;
+// where the table has no row with its values in the target, the upsert inserts it, and otherwise it does
+// what its clause says. A row that has other unique values of another row fails the upsert, as SQLite
+// fails it, but not where it has those of the target too: the target comes first. Without a target, any
+// of them is a conflict.
 //
 // DO UPDATE reads two rows: the row that the table holds, whose columns it names as an update does,
 // and the row that the insert proposes, whose columns it names as excluded.c. The engine reads them as
@@ -103,32 +108,44 @@ func combinedConditions(where []Condition) []Condition {
 	return conditions
 }
 
-// conflictNames of the clause c of an upsert into the table t, whose primary key is the columns at the
-// positions key: SQLite's errors of its names, in SQLite's order, or the positions of the columns of
-// SET. First come the columns of the target, in their order, with `no such column` for one that the
+// conflictNames of the clause c of an upsert into the table t, which r reads: SQLite's errors of its
+// names, in SQLite's order, or the positions of the columns of SET, and the unique columns that the
+// target names, which are none for a clause without one. First come the columns of the target, in their order, with `no such column` for one that the
 // table does not have, and then `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE
-// constraint` for a target that is not the key. Then come the assignments of SET, in the order of the
+// constraint` for a target that is none of [uniqueSets]. Then come the assignments of SET, in the order of the
 // text, each its value before its column, as [checkSetNames] checks them, and then the conditions of
 // WHERE, one walk, as [build.walkConditions] says. The walks are those of [resolver], with a column
 // of excluded as a column, so one that the table does not have is `no such column: excluded.c`. The
 // bugs b are those planted in it.
-func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key []int, c *Conflict, b bugs) ([]int, error) {
+func conflictNames(ctx context.Context, r reader, t *s4qlpb.CreateTable, c *Conflict, b bugs) ([]int, uniqueSet, error) {
 	of := columnPositions(t)
 	var target []int
 	for _, name := range c.Target {
 		position, ok := of[name.Fold()]
 		if !ok {
-			return nil, noSuchResultColumn(name)
+			return nil, uniqueSet{}, noSuchResultColumn(name)
 		}
 		target = append(target, position)
 	}
-	// The planted bug anyTarget takes any target as the key.
-	if !sameColumns(target, key) && !b.anyTarget {
-		return nil, conflictTarget()
+	var matched uniqueSet
+	if c.Target != nil {
+		sets, err := uniqueSets(ctx, r, t)
+		if err != nil {
+			return nil, uniqueSet{}, err
+		}
+		i := slices.IndexFunc(sets, func(s uniqueSet) bool { return sameColumns(target, s.columns) })
+		if i < 0 && b.anyTarget {
+			// The planted bug takes any target as the key.
+			i = 0
+		}
+		if i < 0 {
+			return nil, uniqueSet{}, conflictTarget()
+		}
+		matched = sets[i]
 	}
 	positions, err := checkSetNames(t, of, c.Set)
 	if err != nil {
-		return nil, err
+		return nil, uniqueSet{}, err
 	}
 	if _, err := (build{}).walkConditions(ctx, c.Where, nil, func(name stmt.Name, _ bool) (int, error) {
 		if position, ok := of[name.Fold()]; ok {
@@ -136,9 +153,9 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key []int, c *Con
 		}
 		return 0, noSuchResultColumn(name)
 	}); err != nil {
-		return nil, err
+		return nil, uniqueSet{}, err
 	}
-	return positions, nil
+	return positions, matched, nil
 }
 
 // sameColumns reports whether the two sets of positions, each without one twice, hold the same columns
@@ -282,8 +299,8 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 }
 
 // upsert is the sink of an insert with ON CONFLICT: for each row, the insert of the row, which it checks
-// as an [insert] does, where the table has no row of its key, and otherwise nothing for DO NOTHING, or,
-// for DO UPDATE, the change of the row of the key that the table holds, if the conditions of where hold
+// as an [insert] does, where the table has no row with its values in the target, and otherwise nothing for DO NOTHING, or,
+// for DO UPDATE, the change of that row, also of its key, if the conditions of where hold
 // for it, with the values of set. A row whose record is too long gets `string or blob too big` before
 // the upsert looks for its key, as SQLite builds the record first, also where the table has a row of
 // the key, and so does the row that DO UPDATE changes, when the upsert writes it. Its RETURNING gives
@@ -291,6 +308,9 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 // it changes nothing.
 type upsert struct {
 	insert
+	// target holds the unique columns that the clause names, and is the zero value without a target, for
+	// any of the table.
+	target uniqueSet
 	// nothing reports whether the clause says DO NOTHING.
 	nothing bool
 	// set holds the assignments of DO UPDATE, as an [update] holds them, of the row of the combined
@@ -354,18 +374,21 @@ func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64,
 			return 1, u.ret.add(ctx, row)
 		}
 	}
-	key, inserted := valuesAt(row, u.key), false
+	on := core.Conflict{Target: u.target.columns, Any: u.target.columns == nil}
+	if on.Any && u.bugs.uniqueAnyIsKey {
+		// The planted bug.
+		on = core.Conflict{Target: u.key}
+	}
+	var old []*s4qlpb.Value
+	inserted := false
 	var err error
 	if u.bugs.keyConflictFirst {
 		// The planted bug: the row meets one that has the first column of its key.
-		var part []*s4qlpb.Value
-		if part, err = firstOfPart(ctx, u.w, name, key); part != nil {
-			key = valuesAt(part, u.key)
-		} else if err == nil {
-			inserted, err = u.w.insertNew(ctx, name, row)
+		if old, err = firstOfPart(ctx, u.w, name, valuesAt(row, u.key)); old == nil && err == nil {
+			inserted, err = u.w.insertNew(ctx, name, row, on)
 		}
 	} else {
-		inserted, err = u.w.insertNew(ctx, name, row)
+		inserted, err = u.w.insertNew(ctx, name, row, on)
 	}
 	if err != nil {
 		return 0, err
@@ -392,12 +415,22 @@ func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64,
 		}
 		return 0, nil
 	}
-	old, err := u.w.get(ctx, name, key)
-	if err != nil {
-		return 0, err
+	if old == nil {
+		target := u.target
+		if u.bugs.uniqueTargetIsKey {
+			// The planted bug: the row of the key of the row that the insert proposes.
+			target = uniqueSet{columns: u.key}
+		}
+		if old, err = target.holder(ctx, u.w, u.table, row); err != nil {
+			return 0, err
+		}
 	}
 	if old == nil {
-		return 0, internalError("the row of a key that an upsert did not insert is gone")
+		if u.bugs.uniqueTargetIsKey {
+			// The planted bug: no row to change.
+			return 0, nil
+		}
+		return 0, internalError("the row of a conflict for which an upsert did not insert its row is gone")
 	}
 	proposed := row
 	if u.bugs.excludedNoDefault {
@@ -433,7 +466,7 @@ func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64,
 	if err := u.set.checkNotNull(changed); err != nil {
 		return 0, err
 	}
-	if err := u.w.upsert(ctx, name, changed); err != nil {
+	if err := u.write(ctx, old, changed); err != nil {
 		return 0, err
 	}
 	u.updated++
@@ -446,4 +479,22 @@ func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64,
 		return 1, nil
 	}
 	return 1, u.ret.add(ctx, changed)
+}
+
+// write the row changed, which DO UPDATE made of the row old of the table: over it, or, where the clause
+// sets another key, as an update does, the old row deleted and the new one inserted.
+func (u *upsert) write(ctx context.Context, old, changed []*s4qlpb.Value) error {
+	name := u.table.GetTable()
+	same, err := sameValues(changed, old, u.key)
+	if err != nil {
+		return err
+	}
+	if same {
+		return u.w.upsert(ctx, name, changed)
+	}
+	if _, err := u.w.delete(ctx, name, valuesAt(old, u.key)); err != nil {
+		return err
+	}
+	_, err = u.w.insertNew(ctx, name, changed, core.Conflict{})
+	return err
 }

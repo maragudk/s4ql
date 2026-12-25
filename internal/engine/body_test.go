@@ -868,18 +868,6 @@ func TestEngine_bodyRefusals(t *testing.T) {
 		is.EqualSlice(t, want, tree)
 	})
 
-	t.Run("should say to run a compound SELECT as statements of their own", func(t *testing.T) {
-		d := distinctDuo(t, 0)
-		const refused = "select k from (select k from p where a = 1 union all select k from c) as x"
-		got := d.i.query(refused)
-		is.True(t, strings.Contains(got.message, "run each SELECT in a statement of its own, and put the rows together in the application"), got.message)
-		rows := slices.Concat(d.i.query("select k from p where a = 1").rows, d.i.query("select k from c").rows)
-		want := d.o.run(t, refused).rows
-		slices.Sort(rows)
-		slices.Sort(want)
-		is.EqualSlice(t, want, rows)
-	})
-
 	t.Run("should say to run a subquery with a body as a statement of its own", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		for _, tc := range []struct{ refused, alone string }{
@@ -1012,6 +1000,9 @@ func bodies(s stmt.Statement) bool {
 // rows with those that SQLite gives for the text.
 func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 	t.Helper()
+	if stmttest.Compounds(s) {
+		return judgeCompound(t, o, c, s, got, event, forced, count)
+	}
 	fail := func(format string, args ...any) string {
 		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
 	}
@@ -1112,11 +1103,11 @@ func sums(e stmt.Expression) bool {
 // each with SQLite, as [judgeBody] says: the other instance reads every row of the table.
 func (p *pair) checkBodyModel(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
-	prefix := "cte: "
-	if p.windows {
-		prefix = "windows: "
+	prefix, what := p.adviceOf(c), "select over a body"
+	if stmttest.Compounds(s) {
+		what = "compound select"
 	}
-	return p.checkModel(c, prefix, "select over a body", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+	return p.checkModel(c, prefix, what, func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 		return judgeBody(p.t, p.o, c, s, got, event, forced, count)
 	})
 }

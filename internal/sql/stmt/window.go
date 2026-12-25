@@ -373,7 +373,7 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 	case r.inner.Present() && exists:
 		const list = "window function in the list of EXISTS; "
 		switch {
-		case r.compound || limitsToNone(core.Limit) || oneRow(core) && core.Having != nil:
+		case r.inCompound || limitsToNone(core.Limit) || oneRow(core) && core.Having != nil:
 			r.reject(list + decideFirst + "write ? = 1" + ifItGives)
 		case oneRow(core):
 			r.reject(list + "write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row")

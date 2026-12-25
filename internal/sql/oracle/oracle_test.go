@@ -39,6 +39,12 @@ func TestJudge(t *testing.T) {
 			expected: parses(14)},
 		{name: "should parse a semicolon inside the arguments of a virtual table", src: "create virtual table v using m(a;b)",
 			expected: parses(35)},
+		{name: "should parse an ALTER TABLE of a table in an unknown schema", src: "alter table x.y add z int not null",
+			expected: oracle.Verdict{Kind: oracle.Parses, Offset: -1, Tail: 34, Setup: []string{`attach ':memory:' as "x"`, `create table "x"."y" (c)`}}},
+		{name: "should parse an ALTER TABLE of a table whose name in quotes holds a dot", src: `alter table "x.y" add z int not null`,
+			expected: oracle.Verdict{Kind: oracle.Parses, Offset: -1, Tail: 36, Setup: []string{`attach ':memory:' as "x"`, `create table "x"."y" (c)`, `create table "x.y" (c)`}}},
+		{name: "should parse an ALTER TABLE that adds a column of the name that the created table has at first", src: "alter table t add C int primary key",
+			expected: oracle.Verdict{Kind: oracle.Parses, Message: "Cannot add a PRIMARY KEY column", Offset: -1, Code: 1, Tail: 35, Setup: []string{`create table "t" (oracle_c)`}}},
 
 		// Parses, with an error that SQLite raised when the statement's end arrived.
 		{name: "should parse a statement with a missing table", src: "select * from nosuch",

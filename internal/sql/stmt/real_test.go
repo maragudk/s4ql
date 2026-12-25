@@ -159,6 +159,101 @@ func TestCheck_reals(t *testing.T) {
 	is.True(t, answers["real"] > n/2 && answers["infinite"] > 0)
 }
 
+// randomReal draws a finite real that is hard to write in few digits: of any bits, a short decimal and
+// its neighbours, one half between two decimals, an integer near a power of ten, and a subnormal.
+func randomReal(r *rand.Rand) float64 {
+	f := 0.0
+	switch r.IntN(6) {
+	case 0:
+		f = math.Float64frombits(r.Uint64())
+	case 1:
+		f = float64(r.Int64N(1e6)) / math.Pow(10, float64(r.IntN(12)))
+	case 2:
+		f = (float64(r.Int64N(1e6)) + 0.5) / math.Pow(10, float64(r.IntN(8)))
+	case 3:
+		f = math.Pow(10, float64(r.IntN(40)-18)) + float64(r.IntN(7)-3)
+	case 4:
+		f = math.Float64frombits(r.Uint64() >> (11 + r.IntN(53)))
+	default:
+		f = float64(r.Int64()) / float64(1+r.Int64N(1000))
+	}
+	switch r.IntN(4) {
+	case 0:
+		f = math.Nextafter(f, math.Inf(1))
+	case 1:
+		f = -f
+	}
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		return 1
+	}
+	return f
+}
+
+// TestRealText checks what the port of SQLite's conversions between a real and text gives against SQLite:
+// the text of a real, and a real rounded to a number of digits.
+func TestRealText(t *testing.T) {
+	d := open(t)
+	s, err := d.c.Prepare("select cast(?1 as text), round(?1, ?2)")
+	is.NotError(t, err)
+	t.Cleanup(func() { _ = s.Finalize() })
+	n := 200000
+	if slow() {
+		n /= 10
+	}
+	r := rand.New(rand.NewPCG(*seed, 0x7e87))
+	edges := []float64{0, math.Copysign(0, -1), 1, -1, 0.1, 49.47, 1e16, 1e17, 99999999999999999, 123456789012345678, 1e-4, 1e-5, 9.9999999999999995e-5,
+		math.MaxFloat64, math.SmallestNonzeroFloat64, 0x1p-1022, 1e100, 1e-100, 0.5, 2.5, 0.05, 0.95, 9.95, 99999.99999999999, 1e22, 1e23}
+	for i := range n + len(edges) {
+		f, digits := randomReal(r), 1+r.IntN(30)
+		if i < len(edges) {
+			f = edges[i]
+		}
+		is.NotError(t, s.BindDouble(1, f))
+		is.NotError(t, s.BindInt64(2, int64(digits)))
+		_, err := s.Step()
+		is.NotError(t, err)
+		text, rounded := s.ColumnText(0), s.ColumnDouble(1)
+		if got := stmt.RealText(f); got != text {
+			t.Fatalf("the text of %x is %q, and SQLite gives %q", f, got, text)
+		}
+		if got := stmt.RoundReal(f, digits); math.Abs(f) <= 1<<52 && math.Float64bits(got) != math.Float64bits(rounded) {
+			t.Fatalf("%x rounded to %v digits is %x, and SQLite gives %x", f, digits, got, rounded)
+		}
+		is.NotError(t, s.Reset())
+	}
+}
+
+// TestRealOf checks what the port of SQLite's conversion of a text to a real gives for texts that begin
+// with a number, or do not, against SQLite's cast.
+func TestRealOf(t *testing.T) {
+	d := open(t)
+	s, err := d.c.Prepare("select cast(?1 as real)")
+	is.NotError(t, err)
+	t.Cleanup(func() { _ = s.Finalize() })
+	n := 100000
+	if slow() {
+		n /= 10
+	}
+	r := rand.New(rand.NewPCG(*seed, 0x7e88))
+	pieces := []string{" ", "\t", "\n", "\v", "\f", "\r", "-", "+", ".", "e", "E", "0", "1", "9", "0x1f", "Inf", "nan", "_", ",", "é", "\u00a0", "1.5", "12e3", "\x85"}
+	for range n {
+		text := ""
+		for range r.IntN(7) {
+			text += pieces[r.IntN(len(pieces))]
+		}
+		if r.IntN(3) == 0 {
+			text += realText(r) + text
+		}
+		is.NotError(t, s.BindText(1, text))
+		_, err := s.Step()
+		is.NotError(t, err)
+		if got, want := stmt.RealOf(text), s.ColumnDouble(0); math.Float64bits(got) != math.Float64bits(want) {
+			t.Fatalf("%q is the real %v, and SQLite gives %v", text, got, want)
+		}
+		is.NotError(t, s.Reset())
+	}
+}
+
 // FuzzLiteral checks the value of any literal that the pass supports as a value of an insert, of a
 // condition of WHERE on either side of its column, or of an assignment of an update, against the
 // value that SQLite gives it. A text with commas is several values of an insert, or several

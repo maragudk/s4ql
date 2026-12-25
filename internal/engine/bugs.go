@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -642,14 +644,218 @@ type bugs struct {
 	likeNumber bool
 	// likePrefix makes a pattern of LIKE match the start of a text.
 	likePrefix bool
+	// lengthBytes makes length count the bytes of a text.
+	lengthBytes bool
+	// substrZero makes substr count its positions from 0.
+	substrZero bool
+	// substrStart makes substr count a negative position from the start.
+	substrStart bool
+	// upperUnicode makes upper change letters beyond ASCII too.
+	upperUnicode bool
+	// trimSpaces makes trim, ltrim, and rtrim take spaces off where they are given other characters.
+	trimSpaces bool
+	// replaceEmpty makes replace find the empty text before every character.
+	replaceEmpty bool
+	// castRounds makes a cast of a text to an integer round the number.
+	castRounds bool
+	// castHex makes a cast of a text to an integer read a number in hexadecimal.
+	castHex bool
+	// instrBytes makes instr count the bytes of a text.
+	instrBytes bool
+	// nullArgument makes a function that is NULL for a NULL give a value for it, but abs of a NULL and substr of one.
+	nullArgument bool
+	// extremeNull makes min and max of several arguments pass over a NULL.
+	extremeNull bool
+	// roundEven makes round take a half to the even integer.
+	roundEven bool
 
 	rowBugs
 	nameBugs
+	columnBugs
 	keyBugs
 	bodyBugs
+	compoundBugs
 	setBugs
 	returningBugs
 	valueBugs
+	uniqueBugs
+}
+
+// uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing
+// for a table without one. Those of a write are planted in the writer of the statement, [uniqueFaults].
+type uniqueBugs struct {
+	// uniquePlain makes CREATE UNIQUE INDEX create an index that is not unique.
+	uniquePlain bool
+	// uniqueBuildBlind makes CREATE UNIQUE INDEX on a table with two rows of the same values create an
+	// index that is not unique.
+	uniqueBuildBlind bool
+	// uniqueInsertReplaces makes an insert of a row with the unique values of another row delete that one.
+	uniqueInsertReplaces bool
+	// uniqueUpdateReplaces makes an update that gives a row the unique values of another delete that one.
+	uniqueUpdateReplaces bool
+	// uniqueStatementBlind makes a row of an insert with the unique values of an earlier row of the same
+	// statement delete that one.
+	uniqueStatementBlind bool
+	// uniqueNullsEqual takes two NULLs for the same value.
+	uniqueNullsEqual bool
+	// uniqueFirstColumn compares the first of several unique columns alone.
+	uniqueFirstColumn bool
+	// uniqueSelfCollides makes an update fail that leaves a row its key and the values of a set of unique
+	// columns, none of them NULL, since the row meets itself.
+	uniqueSelfCollides bool
+	// uniqueAsKey gives the result code of a primary key for the other unique columns.
+	uniqueAsKey bool
+	// uniqueOldestFirst gives the error of the constraint that was made first, the key before all others.
+	uniqueOldestFirst bool
+	// uniqueKeyOrder makes an update of a unique column change its rows in the order of the primary key.
+	uniqueKeyOrder bool
+	// uniqueTargetIsKey makes DO UPDATE change the row of the key that the insert proposes, whatever its
+	// target.
+	uniqueTargetIsKey bool
+	// uniqueAnyIsKey makes ON CONFLICT DO NOTHING without a target one of the primary key alone.
+	uniqueAnyIsKey bool
+	// uniqueOrderTotal takes an ORDER BY for total once it holds the columns of a unique index, and leaves
+	// out what comes after them, also for the rows with NULL there.
+	uniqueOrderTotal bool
+}
+
+// totalAfter is the ORDER BY by without the columns after those of a unique index of the indexes, for the
+// planted bug uniqueOrderTotal.
+func (uniqueBugs) totalAfter(indexes []*s4qlpb.CreateIndex, by []core.KeyColumn) []core.KeyColumn {
+	for n := range by {
+		if slices.ContainsFunc(indexes, func(ix *s4qlpb.CreateIndex) bool {
+			return ix.GetUnique() && !slices.ContainsFunc(ix.GetColumns(), func(c *s4qlpb.IndexColumn) bool {
+				return !slices.ContainsFunc(by[:n+1], func(k core.KeyColumn) bool { return k.Position == int(c.GetColumn()) })
+			})
+		}) {
+			return by[:n+1]
+		}
+	}
+	return by
+}
+
+// uniqueFaults is the writer of one statement with the planted bugs of a write of [uniqueBugs].
+type uniqueFaults struct {
+	writer
+	bugs uniqueBugs
+	// updates is whether the statement is an update.
+	updates bool
+	// written holds the keys of the rows that the statement wrote.
+	written map[string]bool
+}
+
+// plantUnique is w for a statement, with the planted bugs of a write if there is one.
+func (b uniqueBugs) plantUnique(w writer, updates bool) writer {
+	if _, lookups := w.(readOnly); lookups || b == (uniqueBugs{}) {
+		return w
+	}
+	return &uniqueFaults{writer: w, bugs: b, updates: updates, written: map[string]bool{}}
+}
+
+func (f *uniqueFaults) createIndex(ctx context.Context, ci *s4qlpb.CreateIndex) error {
+	err := f.writer.createIndex(ctx, ci)
+	if f.bugs.uniqueBuildBlind && collided(err) != nil {
+		plain := proto.CloneOf(ci)
+		plain.ClearUnique()
+		return f.writer.createIndex(ctx, plain)
+	}
+	return err
+}
+
+func (f *uniqueFaults) upsert(ctx context.Context, name string, row []*s4qlpb.Value) error {
+	_, err := f.write(ctx, name, row, core.Conflict{}, func() (bool, error) { return true, f.writer.upsert(ctx, name, row) })
+	return err
+}
+
+func (f *uniqueFaults) insertNew(ctx context.Context, name string, row []*s4qlpb.Value, on core.Conflict) (bool, error) {
+	return f.write(ctx, name, row, on, func() (bool, error) { return f.writer.insertNew(ctx, name, row, on) })
+}
+
+// write the row by the call do, with the planted bugs.
+func (f *uniqueFaults) write(ctx context.Context, name string, row []*s4qlpb.Value, on core.Conflict, do func() (bool, error)) (bool, error) {
+	t, err := f.table(ctx, name)
+	if err != nil {
+		return false, err
+	}
+	sets, err := uniqueSets(ctx, f, t)
+	if err != nil {
+		return false, err
+	}
+	key := valuesAt(row, sets[0].columns)
+	fail := func(s uniqueSet) (bool, error) {
+		if on.Any || len(on.Target) > 0 && sameColumns(on.Target, s.columns) {
+			return false, nil
+		}
+		return false, uniqueFailed(&core.UniqueError{PrimaryKey: s.index == "", Message: s.failure(t)})
+	}
+	for _, s := range sets[1:] {
+		holds := func(columns []int, nulls bool) (bool, error) {
+			for other, err := range f.scan(ctx, name, core.IndexScan{}) {
+				if err != nil {
+					return false, err
+				}
+				if self := slices.EqualFunc(valuesAt(other, sets[0].columns), key, equalValues); self != f.bugs.uniqueSelfCollides {
+					continue
+				}
+				if !slices.ContainsFunc(columns, func(p int) bool {
+					if row[p].HasNull() || other[p].HasNull() {
+						return !nulls || row[p].HasNull() != other[p].HasNull()
+					}
+					return !equalValues(row[p], other[p])
+				}) {
+					return true, nil
+				}
+			}
+			return false, nil
+		}
+		columns := s.columns
+		if f.bugs.uniqueFirstColumn {
+			columns = columns[:1]
+		}
+		if f.bugs.uniqueFirstColumn || f.bugs.uniqueNullsEqual || f.bugs.uniqueSelfCollides && f.updates {
+			if found, err := holds(columns, f.bugs.uniqueNullsEqual); err != nil {
+				return false, err
+			} else if found {
+				return fail(s)
+			}
+		}
+	}
+	wrote, err := do()
+	failed := collided(err)
+	replaces := f.bugs.uniqueInsertReplaces && !f.updates || f.bugs.uniqueUpdateReplaces && f.updates
+	switch {
+	case failed == nil:
+	case replaces || f.bugs.uniqueStatementBlind && !f.updates:
+		for _, s := range sets[1:] {
+			holder, err := s.holder(ctx, f, t, row)
+			if err != nil {
+				return false, err
+			}
+			if holder == nil || !replaces && !f.written[fmt.Sprint(valuesAt(holder, sets[0].columns))] {
+				continue
+			}
+			if _, err := f.delete(ctx, name, valuesAt(holder, sets[0].columns)); err != nil {
+				return false, err
+			}
+		}
+		wrote, err = do()
+	case f.bugs.uniqueAsKey:
+		return false, uniqueFailed(&core.UniqueError{PrimaryKey: true, Message: failed.Message})
+	case f.bugs.uniqueOldestFirst:
+		for _, s := range sets {
+			holder, err := s.holder(ctx, f, t, row)
+			if err != nil {
+				return false, err
+			}
+			if holder != nil && !slices.EqualFunc(valuesAt(holder, sets[0].columns), key, equalValues) || holder != nil && !f.updates {
+				return fail(s)
+			}
+		}
+	}
+	if err == nil && wrote {
+		f.written[fmt.Sprint(key)] = true
+	}
+	return wrote, err
 }
 
 // keyBugs are the planted bugs of a primary key of several columns, which change nothing for one of one
@@ -990,7 +1196,7 @@ func (r *returning) plantItem(i int, it resultItem, row []*s4qlpb.Value) (*s4qlp
 // errLeftOut leaves a row out of a RETURNING, for the planted bugs of [returning.plantItem].
 var errLeftOut = errors.New("left out by a planted bug")
 
-// fault that is planted in the evaluation of a CASE or a function that gives one of its arguments, or 0.
+// fault that is planted in the evaluation of a CASE, a function, or a CAST, or 0.
 func (b bugs) fault() expr.Fault {
 	switch {
 	case b.choiceEager:
@@ -1011,8 +1217,46 @@ func (b bugs) fault() expr.Fault {
 		return expr.FaultNullsEqual
 	case b.caseFirstType:
 		return expr.FaultFirstType
+	case b.lengthBytes:
+		return expr.FaultLengthBytes
+	case b.substrZero:
+		return expr.FaultSubstrZero
+	case b.substrStart:
+		return expr.FaultSubstrStart
+	case b.upperUnicode:
+		return expr.FaultUpperUnicode
+	case b.trimSpaces:
+		return expr.FaultTrimSpaces
+	case b.replaceEmpty:
+		return expr.FaultReplaceEmpty
+	case b.castRounds:
+		return expr.FaultCastRounds
+	case b.castHex:
+		return expr.FaultCastHex
+	case b.instrBytes:
+		return expr.FaultInstrBytes
+	case b.nullArgument:
+		return expr.FaultNullArgument
+	case b.extremeNull:
+		return expr.FaultExtremeNull
+	case b.roundEven:
+		return expr.FaultRoundEven
 	}
 	return 0
+}
+
+// columnBugs are the planted bugs of ALTER TABLE ADD COLUMN.
+type columnBugs struct {
+	// addedEarly makes a query read a table of four columns or more with its last two columns in the
+	// other order, as one does that puts a column that was added in another position.
+	addedEarly bool
+	// addedUnseen makes an insert bind its values against the columns that its table had at the first
+	// insert of the engine, also after a column was added.
+	addedUnseen bool
+	// addedNullable makes the column take NULL also where it says NOT NULL.
+	addedNullable bool
+	// addedDefaultLost adds the column without its default.
+	addedDefaultLost bool
 }
 
 // rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.
@@ -1077,6 +1321,164 @@ type bodyBugs struct {
 	bodyTotalLimited bool
 }
 
+// compoundBugs are the planted bugs of UNION ALL and UNION.
+type compoundBugs struct {
+	// unionKeeps gives every row of the arms of a UNION, sorted as without the bug.
+	unionKeeps bool
+	// unionWithinArms compares the rows of a UNION with those of their own arm alone.
+	unionWithinArms bool
+	// unionNulls has no two rows of a UNION equal that hold a NULL.
+	unionNulls bool
+	// unionAllDrops gives each row of a UNION ALL once.
+	unionAllDrops bool
+	// unionLastNames names the columns after those of the last arm.
+	unionLastNames bool
+	// unionTurned reads the arms from the last to the first.
+	unionTurned bool
+	// unionReadAhead reads every arm to its end before the first row of the first is given.
+	unionReadAhead bool
+	// unionErrorLost ends a compound, with success, at an error of an arm after the first.
+	unionErrorLost bool
+	// unionLimitPerArm takes the rows that the LIMIT says from each arm, and gives them all.
+	unionLimitPerArm bool
+	// unionOrderFirst sorts the rows of the first arm of a UNION ALL alone, and gives the others after them.
+	unionOrderFirst bool
+	// unionUncharged charges the spools of the arms to no budget of the statement.
+	unionUncharged bool
+}
+
+// plantCompounds moves the LIMIT or the ORDER BY of each compound in and around the level root into its arms, for the
+// planted bugs unionLimitPerArm and unionOrderFirst.
+func plantCompounds(root *level, bugs bugs) {
+	for _, l := range root.each() {
+		if !l.compound() {
+			continue
+		}
+		s := *l.query.Select
+		n, ok := s.Limit.Value.(stmt.Integer)
+		switch {
+		case bugs.unionLimitPerArm && s.Limited() && ok && n > 0 && s.Limit.Parameter == 0:
+			s.Limit = stmt.Term{}
+			*l = *l.replanned(&s)
+			l.planted = &plantedArms{n: new(int64(n))}
+		case bugs.unionOrderFirst && s.OrderBy != nil && !s.Distinct:
+			by := s.OrderBy
+			s.OrderBy = nil
+			*l = *l.replanned(&s)
+			l.bugs.bodyTiesTaken = true
+			l.planted = &plantedArms{by: by, of: columnPositions(l.from)}
+		}
+	}
+}
+
+// plantedArms gives the rows of its arms with the planted bugs of a compound.
+type plantedArms struct {
+	arms
+	bugs bugs
+	// union is whether the compound is a UNION.
+	union bool
+	// n is the number of rows of each arm under unionLimitPerArm, or nil, and by the ORDER BY of the first
+	// arm under unionOrderFirst, whose columns are at the positions of.
+	n  *int64
+	by []stmt.OrderColumn
+	of map[string]int
+}
+
+// plant the bugs in the arms of the level l.
+func (l *level) plant(all arms, bugs bugs) source {
+	if bugs.compoundBugs == (compoundBugs{}) {
+		return all
+	}
+	p := plantedArms{}
+	if l.planted != nil {
+		p = *l.planted
+	}
+	p.arms, p.bugs, p.union = all, bugs, l.compound() && l.query.Select.Distinct
+	return &p
+}
+
+func (p *plantedArms) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		order := slices.Clone(p.arms)
+		if p.bugs.unionTurned {
+			slices.Reverse(order)
+		}
+		seen := map[string]bool{}
+		var ahead [][]*s4qlpb.Value
+		for i, arm := range order {
+			if p.bugs.unionWithinArms {
+				clear(seen)
+			}
+			var held [][]*s4qlpb.Value
+			var given int64
+			for row, err := range arm.rows(ctx) {
+				if err != nil {
+					if i == 0 || !p.bugs.unionErrorLost {
+						yield(nil, err)
+					}
+					return
+				}
+				if p.n != nil && given == *p.n {
+					break
+				}
+				given++
+				if p.union && p.bugs.unionWithinArms || !p.union && p.bugs.unionAllDrops {
+					text := fmt.Sprint(row)
+					if seen[text] {
+						continue
+					}
+					seen[text] = true
+				}
+				switch {
+				case p.by != nil && i == 0:
+					held = append(held, slices.Clone(row))
+				case p.bugs.unionReadAhead:
+					ahead = append(ahead, slices.Clone(row))
+				default:
+					if !yield(row, nil) {
+						return
+					}
+				}
+			}
+			slices.SortStableFunc(held, p.compare)
+			for _, row := range held {
+				if !yield(row, nil) {
+					return
+				}
+			}
+		}
+		for _, row := range ahead {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// compare the rows a and b by the ORDER BY.
+func (p *plantedArms) compare(a, b []*s4qlpb.Value) int {
+	for _, o := range p.by {
+		at := p.of[o.Name.Fold()]
+		x, y := a[at], b[at]
+		c := 0
+		switch {
+		case x.HasNull() && !y.HasNull():
+			c = -1
+		case !x.HasNull() && y.HasNull():
+			c = 1
+		case !x.HasNull():
+			c, _ = compare(x, y)
+		}
+		if o.Descending {
+			c = -c
+		}
+		if c != 0 {
+			return c
+		}
+	}
+	return 0
+}
+
 // replanned is the level with the select s in place of its own.
 func (l *level) replanned(s *stmt.Select) *level {
 	q := queryOf(s)
@@ -1086,27 +1488,31 @@ func (l *level) replanned(s *stmt.Select) *level {
 	return &out
 }
 
-// plantBodies moves the LIMIT of a body, or a condition around one, for the planted bugs
-// bodyConditionBeforeLimit, bodyLimitLate, and bodyConditionInGroup, and changes a body with a window
-// function for bodyWindowMerged, bodyNumberOnce, and bodyTotalLimited.
-func plantBodies(segments []*level, bugs bugs) {
-	for i, l := range segments[1:] {
-		plantWindowBody(segments, i, bugs)
-		body, around := *segments[i].query.Select, *segments[i+1].query.Select
+// plantBodies of the segments in and around root moves the LIMIT of a body, or a condition around one, for the planted bugs
+// bodyConditionBeforeLimit, bodyLimitLate, and bodyConditionInGroup, and changes a body with a window function for
+// bodyWindowMerged, bodyNumberOnce, and bodyTotalLimited.
+func plantBodies(root *level, bugs bugs) {
+	for _, l := range root.each() {
+		if len(l.in) != 1 {
+			continue
+		}
+		in := l.in[0]
+		plantWindowBody(in, l, bugs)
+		body, around := *in.query.Select, *l.query.Select
 		if around.Where == nil {
 			continue
 		}
 		plain := body.GroupBy == nil && !body.Distinct && !body.HasAggregate()
 		if n, ok := body.Limit.Value.(stmt.Integer); ok && body.Limited() && body.Limit.Parameter == 0 && (plain && bugs.bodyConditionBeforeLimit || !plain && bugs.bodyLimitLate) {
 			body.Limit = stmt.Term{}
-			segments[i] = segments[i].replanned(&body)
+			l.in[0] = in.replanned(&body)
 			l.taken = new(int64(n))
 			continue
 		}
 		if !bugs.bodyConditionInGroup || !body.HasAggregate() {
 			continue
 		}
-		results := segments[i].expanded(bugs.nameBugs).Results
+		results := in.expanded(bugs.nameBugs).Results
 		of := columnPositions(l.from)
 		var kept []stmt.Condition
 		where := slices.Clone(body.Where)
@@ -1123,25 +1529,25 @@ func plantBodies(segments []*level, bugs bugs) {
 			kept = append(kept, c)
 		}
 		if body.Where, around.Where = where, kept; len(kept) < len(l.query.Select.Where) {
-			segments[i], segments[i+1] = segments[i].replanned(&body), l.replanned(&around)
+			l.in[0] = in.replanned(&body)
+			*l = *l.replanned(&around)
 		}
 	}
 }
 
-// plantWindowBody plants the bugs of the window functions of the segment i, a body, for the one around it.
-func plantWindowBody(segments []*level, i int, bugs bugs) {
-	body, l := *segments[i].query.Select, segments[i+1]
-	around := *l.query.Select
+// plantWindowBody plants the bugs of the window functions of the segment in, a body, for the segment l around it.
+func plantWindowBody(in, l *level, bugs bugs) {
+	body, around := *in.query.Select, *l.query.Select
 	if !body.HasWindow() {
 		return
 	}
 	if n, ok := around.Limit.Value.(stmt.Integer); ok && around.Limited() && around.Limit.Parameter == 0 && bugs.bodyTotalLimited {
-		segments[i].counted = new(int64(n))
+		in.counted = new(int64(n))
 	}
 	if !bugs.bodyWindowMerged && !bugs.bodyNumberOnce {
 		return
 	}
-	results := segments[i].expanded(bugs.nameBugs).Results
+	results := in.expanded(bugs.nameBugs).Results
 	of := columnPositions(l.from)
 	body.Results = slices.Clone(results)
 	where, kept := slices.Clone(body.Where), []stmt.Condition(nil)
@@ -1162,16 +1568,30 @@ func plantWindowBody(segments []*level, i int, bugs bugs) {
 		kept = append(kept, c)
 	}
 	body.Where, around.Where = where, kept
-	segments[i], segments[i+1] = segments[i].replanned(&body), l.replanned(&around)
+	*in, *l = *in.replanned(&body), *l.replanned(&around)
 }
 
-// shadowed reports whether the body has the name of a table, for the planted bug bodyShadowIgnored.
-func (b build) shadowed(ctx context.Context, body *Body) (bool, error) {
-	if !b.how.bugs.bodyShadowIgnored || body.Name.Raw == "" {
-		return false, nil
+// unshadow has each level in and around l whose body has the name of a table read that, for the planted bug
+// bodyShadowIgnored.
+func (b build) unshadow(ctx context.Context, l *level) error {
+	if !b.how.bugs.bodyShadowIgnored {
+		return nil
 	}
-	t, err := b.r.table(ctx, body.Name.Value)
-	return t != nil, err
+	if l.in != nil && l.query.Body.Name.Raw != "" {
+		if t, err := b.r.table(ctx, l.query.Body.Name.Value); err != nil {
+			return err
+		} else if t != nil {
+			l.query = new(*l.query)
+			l.query.Body, l.in = nil, nil
+			return nil
+		}
+	}
+	for _, in := range l.in {
+		if err := b.unshadow(ctx, in); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // turned gives the rows of its source from the last to the first: the planted bug bodyTurned.
@@ -1343,9 +1763,12 @@ type keptAccess string
 type keptIndexes string
 type keptColumns string
 
-// reader of a query on r: r, or with the planted bug openBound r as [openBounds] reads it, or with those of
-// [partKeys] as that does.
+// reader of a query on r: r, or with the planted bugs openBound and addedEarly r as [openBounds] and
+// [earlyColumns] read it, or with those of [partKeys] as that does.
 func (b bugs) reader(r reader) reader {
+	if b.addedEarly {
+		return earlyColumns{r}
+	}
 	if b.keyFirstFinds || b.keyRangePast {
 		return partKeys{r, b.keyBugs}
 	}
@@ -1365,6 +1788,39 @@ func (o openBounds) scan(ctx context.Context, name string, s core.IndexScan) ite
 	s.Lower.Open = s.Lower.Open || s.Lower.Value != nil
 	s.Upper.Open = s.Upper.Open || s.Upper.Value != nil
 	return o.reader.scan(ctx, name, s)
+}
+
+// earlyColumns gives the tables of its reader as the planted bug addedEarly does.
+type earlyColumns struct {
+	reader
+}
+
+func (e earlyColumns) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	t, err := e.reader.table(ctx, name)
+	if n := len(t.GetColumns()); n > 3 {
+		t = proto.CloneOf(t)
+		cs := t.GetColumns()
+		cs[n-2], cs[n-1] = cs[n-1], cs[n-2]
+	}
+	return t, err
+}
+
+// sameColumns gives the table t as an insert of the engine e knows it: with the planted bug addedUnseen
+// without the columns that were added since the first insert.
+func (b bugs) sameColumns(e *Engine, t *s4qlpb.CreateTable) *s4qlpb.CreateTable {
+	if !b.addedUnseen {
+		return t
+	}
+	key := keptTable(stmt.Name{Value: t.GetTable()}.Fold())
+	kept, ok := e.kept.Load(key)
+	if ok {
+		first := kept.(*s4qlpb.CreateTable)
+		if n := len(first.GetColumns()); n < len(t.GetColumns()) && slices.EqualFunc(first.GetColumns(), t.GetColumns()[:n], func(a, b *s4qlpb.Column) bool { return proto.Equal(a, b) }) {
+			return first
+		}
+	}
+	e.kept.Store(key, t)
+	return t
 }
 
 // turnedLike is the ORDER BY by with each column that the key holds in the direction of the first
@@ -1544,6 +2000,9 @@ func changedOneByOne(ctx context.Context, key []int, f *filter, updatesKey bool,
 			return int64(len(done)), nil
 		}
 		if err := change(next); err != nil {
+			if c, ok := errors.AsType[*updateCollision](err); ok {
+				err = c.failed
+			}
 			return int64(len(done)), err
 		}
 		done = append(done, next)

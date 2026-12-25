@@ -11,7 +11,7 @@ select k as key, s || '!' from t1 order by key desc;
 
 ### What is supported
 
-- A result column is any expression that s4ql evaluates: a literal, `null`, a `?`, a column, arithmetic, `||`, `lower`, and `hex`. Such columns mix with plain columns and `*`, in any number and order.
+- A result column is any expression that s4ql evaluates: a literal, `null`, a `?`, a column, arithmetic, `||`, `case`, `cast`, and [the functions](../roadmap.md#expressions-and-functions). Such columns mix with plain columns and `*`, in any number and order.
 - A result column, a plain column included, may have an alias with `as`. A name in double quotes is an alias like any other.
 - `?` in the select list is numbered in the order of the text, so before those of the `where`.
 - `order by` may name an alias, by SQLite's rule: an alias wins over a column of the table with the same name, and of two equal aliases the first wins. The alias of a plain column orders by that column, which an index may deliver. The engine sorts by an expression alias in Go up to 1 MiB of rows, and beyond that in a [read spool](operators.md#spooling-reads). The alias of a literal or a `?` orders nothing and is dropped as a key; an `order by` of such aliases alone gives the rows as a select without `order by` does.
@@ -123,7 +123,7 @@ Each with s4ql's `not supported` error, at the first token of the clause:
 - `where`: "WHERE without FROM", also where SQLite gives `no such column` for a name of the select list (`select k where 0`), since that is no syntax error.
 - `order by`: "ORDER BY without FROM".
 - `limit`: "LIMIT without FROM".
-- Everything step 1 refuses keeps its name: an alias without `as` ("alias without AS"), aggregates and `count(*)` ("function other than lower or hex"), `distinct` ("DISTINCT or ALL"), a comparison or `is` ("comparison as a result column"), `(1)` ("parentheses"), `exists` ("EXISTS"), and so do the other clauses after a select list, such as `group by` ("GROUP BY clause") and `union` ("compound SELECT"). Step 3 has since taken a comparison, `is null`, `is not null`, and `exists` as result columns; see [Step 3](#step-3-comparisons-and-exists-as-values).
+- Everything step 1 refuses keeps its name: an alias without `as` ("alias without AS"), aggregates and `count(*)` ("function other than lower or hex"), `distinct` ("DISTINCT or ALL"), a comparison or `is` ("comparison as a result column"), `(1)` ("parentheses"), `exists` ("EXISTS"), and so do the other clauses after a select list, such as `group by` ("GROUP BY clause") and `union` ("compound SELECT"). Step 3 has since taken a comparison, `is null`, `is not null`, and `exists` as result columns; see [Step 3](#step-3-comparisons-and-exists-as-values). `union` and `union all` run since 2026-12-24; see [union.md](union.md).
 - **A subquery without `from`** stays refused as "SELECT without FROM", at its closing parenthesis: `where k = (select k)`. Its select list takes only a column or `*`, which without a table is a correlated name (refused) or `no tables specified`; supporting a value there, such as `(select 1)`, needs the select list of a subquery to grow first.
 
 ### The rules decided

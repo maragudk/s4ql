@@ -74,13 +74,13 @@ func (p *pair) judgeAdvice(got outcome) string {
 	case p.exprs:
 		reached = func(kind string) { p.y.reached("values: " + kind) }
 	case p.distinct:
-		reached = func(kind string) { p.y.reached(prefixOf(true, false) + kind) }
-	case p.keys, p.advice == stmttest.Conditional.AdviceKind():
+		reached = func(kind string) { p.y.reached(prefixOf(true, false, false) + kind) }
+	case p.keys, stmttest.FormsOf(p.advice) != nil:
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case p.returnings:
 		reached = p.returningReached
 	case p.filters == "":
-		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false, p.body), kind)) }
+		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false, p.body, p.union), kind)) }
 	}
 	return p.join.JudgeAdvice(refused, reached)
 }
@@ -91,7 +91,7 @@ func (p *pair) joinReached(src string) func(string) {
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
 	body := sel != nil && sel.Body != nil || s == nil && p.body
-	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct, body)
+	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct, body, p.union && (s == nil || body))
 	if body {
 		if p.windows {
 			what = "windows: "
@@ -273,9 +273,11 @@ func outside(src, clause string) int {
 	return len(src)
 }
 
-// prefixOf the kinds that a select over a body, a SELECT DISTINCT, or a join reaches.
-func prefixOf(distinct, body bool) string {
+// prefixOf the kinds that a compound select, a select over a body, a SELECT DISTINCT, or a join reaches.
+func prefixOf(distinct, body, union bool) string {
 	switch {
+	case union:
+		return "union: "
 	case body:
 		return "cte: "
 	case distinct:
@@ -307,7 +309,38 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		Judge(got stmttest.JoinOutcome, count func(kind string)) (string, error)
 	}
 	var early bool
-	if s.Body != nil {
+	if stmttest.Compounds(s) {
+		b, err := stmttest.PlanCompound(s, args, side, nil, p.joinQuery(o))
+		if err != nil {
+			return fmt.Sprintf("the model of compounds does not hold it: %v", err)
+		}
+		if p.union && p.join.Src == src && p.join.Refusal != "" && r.notSupported() {
+			// The model has no types, for which s4ql can refuse the arms.
+			if why := p.join.JudgeAdvice(r.err, p.joinReached(src)); why != "" {
+				return why
+			}
+			p.y.excused(excusedListedRefusal)
+			return ""
+		}
+		if !p.union {
+			return p.unorderedOutcome(src, c, args, raw, r, o, "listed: a compound select outside its profile")
+		}
+		refusals, err := b.Refusals()
+		if err != nil {
+			return fmt.Sprintf("the model fails: %v", err)
+		}
+		want, first, err := b.Result()
+		switch {
+		case err != nil:
+			return fmt.Sprintf("the model fails: %v", err)
+		case r.affected != "" && (refusals != nil || want.Err != ""):
+			// Exec gives no rows for the model to judge, and none of its errors either.
+			return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails with %q", refusals, want.Err)
+		case r.affected != "":
+			return p.unorderedOutcome(src, c, args, raw, r, o, "union: compound select through Exec")
+		}
+		m, early = b, first
+	} else if s.Body != nil {
 		b, err := stmttest.PlanBody(s, args, side, nil, p.joinQuery(o))
 		if err != nil && (p.body || p.windows) {
 			return fmt.Sprintf("the model of bodies does not hold it: %v", err)

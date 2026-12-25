@@ -201,13 +201,23 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 
 // textsAtStart of the conditions, whose plans are fcs, and of those of their sides: the expressions
 // that SQLite computes when a statement starts, whatever a row reaches and also where the table has no
-// row. Those are the sides of a comparison and the elements of IN that are a concatenation of literals
-// and arguments alone. One with a call SQLite computes where a row reaches it, and so it does every
-// expression in ON of a left join, but for those in a subquery there, unless WHERE rejects the row of NULLs.
+// row, but for two known differences, a CASE and a long list. Those are the sides of a comparison and of
+// LIKE, its escape character, and the elements of IN that have a concatenation, of literals and arguments
+// alone, also in a CAST or arithmetic, which are no calls in SQLite. SQLite computes these where a row
+// reaches them:
+//
+//   - an expression with another call;
+//   - the parts of a LIKE without a column, which is a call itself;
+//   - the operand before IN, unless the list has one constant alone, since SQLite reads that as =;
+//   - an expression in ON of a left join, but for one in a subquery there, unless WHERE rejects the row
+//     of NULLs.
+//
+// SQLite also computes a CASE without a column at the start, which is not among the expressions here, and
+// an element of a list of three or more without a column where a row reaches it, which is.
 func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 	var texts []*expr.Bound
 	add := func(e Expr, bound *expr.Bound) {
-		if a, ok := e.(*Arithmetic); ok && a.Expression.Kind == stmt.ExprConcat && plainText(a.Expression) && bound != nil {
+		if a, ok := e.(*Arithmetic); ok && hasConcat(a.Expression) && plain(a.Expression) && bound != nil {
 			texts = append(texts, bound)
 		}
 	}
@@ -216,7 +226,12 @@ func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 		for j, side := range fc.Sides {
 			texts = append(texts, textsAtStart(side, c.sides[j])...)
 		}
-		add(fc.Tested, c.testedConstant)
+		if callsAlone(fc) {
+			continue
+		}
+		if testedAtStart(fc) {
+			add(fc.Tested, c.testedConstant)
+		}
 		add(fc.Value, c.constant)
 		for j, e := range fc.List {
 			add(e, c.list[j].constant)
@@ -225,21 +240,49 @@ func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 	return texts
 }
 
-// plainText reports whether the expression e is a literal, a parameter, or a concatenation of those.
-func plainText(e stmt.Expression) bool {
+// callsAlone reports whether the condition fc is a LIKE without a column, which SQLite computes as the call
+// that it is.
+func callsAlone(fc Condition) bool {
+	return (fc.Operator == stmt.OpLike || fc.Operator == stmt.OpNotLike) && fc.Tested != nil && !slices.ContainsFunc(fc.List, perRow)
+}
+
+// testedAtStart reports whether SQLite computes the left side of the condition fc, one without a column,
+// when a statement starts: not that of IN, unless its list has one constant alone.
+func testedAtStart(fc Condition) bool {
+	return fc.Operator == stmt.OpLike || fc.Operator == stmt.OpNotLike || len(fc.List) == 0 || len(fc.List) == 1 && !perRow(fc.List[0])
+}
+
+// perRow reports whether e has a value for each row, as [stmt.Expression.PerRow] says.
+func perRow(e Expr) bool {
+	a, ok := e.(*Arithmetic)
+	return ok && a.Expression.PerRow()
+}
+
+// hasConcat reports whether a node of the expression e is a concatenation.
+func hasConcat(e stmt.Expression) bool {
+	return e.Kind == stmt.ExprConcat || slices.ContainsFunc(e.Operands, hasConcat)
+}
+
+// plain reports whether every node of the expression e is a literal, a parameter, a concatenation, a
+// CAST, or arithmetic.
+func plain(e stmt.Expression) bool {
 	switch e.Kind {
 	case stmt.ExprValue, stmt.ExprParameter:
 		return true
-	case stmt.ExprConcat:
-		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !plainText(o) })
+	case stmt.ExprConcat, stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide:
+	default:
+		if e.Function.Cast() == 0 {
+			return false
+		}
 	}
-	return false
+	return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !plain(o) })
 }
 
-// evalTexts computes the texts for their errors.
+// evalTexts computes the texts for a length above the limit, as [expr.Bound.Long] does. Any other error
+// comes where a row reaches it.
 func evalTexts(texts []*expr.Bound) error {
 	for _, bound := range texts {
-		if _, err := bound.Eval(nil); err != nil {
+		if err := bound.Long(); err != nil {
 			return fromExpr(err)
 		}
 	}

@@ -223,7 +223,8 @@ sqlite-verify:
 # internal/store/s3test), and the tests of the SQL front end and of the engine compare with SQLite on
 # a tenth of the corpus and of the generated texts, as under the race detector. test-s3 runs the
 # first and test-sql the second without it. CI's jobs test, test-core, and test-engine run go test
-# ./... between them, without -short, with the credentials, and its job sql runs test-sql.
+# ./... between them, without -short, with the credentials, and its jobs sql and
+# sql-engine run what test-sql runs.
 .PHONY: test
 test: test-changes
 	go test -short -coverprofile cover.out -shuffle on ./...
@@ -245,13 +246,14 @@ test-changes:
 # first. So n is 1, which runs every test, or one more than the number of groups; anything else
 # fails. A name in RACEGROUPS that the package does not have fails, and so does a name given twice,
 # so that a stale name can neither run nothing nor leave a test out of the first shard. The groups
-# were chosen by the times of the tests under the race detector on 2026-12-20, so that each shard
+# were chosen by the times of the tests under the race detector on 2026-12-20 and 24, so that each shard
 # takes about as long: see docs/todo/ci.md. A heavy new test may need to move into a group.
 ENGINE ?= ./internal/engine
 RACESHARD ?= 1/1
 RACEGROUPS ?= \
-	FuzzSQL_core|TestSimulation|TestDifferential_plantedBugs|TestEngine_paths|FuzzTypes|TestConn_differential|FuzzSQL|TestPair_orderBy \
-	FuzzTypes_core|TestDifferential|TestEngine_selectList|TestHegel_series|FuzzChanges_core|TestEngine_update|FuzzWhere_core|TestEngine_orderBy_paths|TestEngine_valueFirst|TestEngine_where|TestEngine_indexes|TestEngine_namesOfTheCore
+	FuzzSQL_core|TestSimulation|TestEngine_paths|FuzzTypes|FuzzSQL|TestEngine_selectList \
+	TestDifferential_plantedBugs|TestConn_differential|TestPair_orderBy|TestHegel_series|TestEngine_where|TestEngine_indexes|TestEngine_valueFirst \
+	FuzzTypes_core|TestDifferential|FuzzChanges_core|TestEngine_update|FuzzWhere_core|TestEngine_orderBy_paths|TestEngine_namesOfTheCore
 .PHONY: test-engine-race
 test-engine-race:
 	shard='$(RACESHARD)'; i=$${shard%/*}; n=$${shard#*/}; \
@@ -295,13 +297,57 @@ test-s3:
 # test-sql runs the tests of the SQL front end and of the engine without the race detector and the
 # address sanitizer, under which they compare with SQLite on a tenth of the corpus and of the generated
 # texts only, and leave out the checks that need all of them, such as the use of every rule of the
-# grammar and the number of texts on which SQLite does not say. It leaves out the planted bugs of the
-# engine, which run no fewer seeds under the race detector or the sanitizer: test-engine-race and
-# asan-test run them, on the same seeds. It sets the timeout of go test to 30 minutes, since
-# internal/engine alone takes about 13 minutes in CI, and the default is 10.
+# grammar and the number of texts on which SQLite does not say. CI's job sql runs test-sql-front, and
+# its job sql-engine runs test-sql-engine in shards.
 .PHONY: test-sql
-test-sql:
-	go test -count 1 -shuffle on -timeout 30m -skip '^TestSimulation_plantedBugs$$' ./internal/sql/... ./internal/engine/...
+test-sql: test-sql-front test-sql-engine
+
+.PHONY: test-sql-front
+test-sql-front:
+	go test -count 1 -shuffle on -timeout 20m ./internal/sql/...
+
+# test-sql-engine runs the i-th of n shards of the tests of ENGINE, with SQLENGINESHARD=i/n. It
+# leaves out the planted bugs of the simulation, which run no fewer seeds under the race detector or
+# the sanitizer: test-engine-race and asan-test run them, on the same seeds. Every other test runs
+# whole and without S4QL_TEST_SHARD, since the generated tests check what all their profiles reach
+# together: the k-th group of SQLENGINEGROUPS, test names joined by |, runs in shard k+1, and every
+# test in no group in the first, which so takes each new test. So n is 1, which runs every test, or
+# one more than the number of groups. A name in SQLENGINEGROUPS that the package does not have fails,
+# and so does a name given twice. The generated tests run their sequences and seeds in parallel on
+# every core. SQLENGINEFLAGS go to go test, such as -v.
+SQLENGINESHARD ?= 1/1
+SQLENGINEFLAGS ?=
+SQLENGINEGROUPS ?= \
+	TestDifferential|TestDifferential_plantedBugs \
+	TestSimulation|TestConn_differential
+.PHONY: test-sql-engine
+test-sql-engine:
+	shard='$(SQLENGINESHARD)'; i=$${shard%/*}; n=$${shard#*/}; \
+	{ echo "$$shard" | grep -Eq '^[1-9][0-9]*/[1-9][0-9]*$$' && [ "$$i" -le "$$n" ]; } || \
+		{ echo "test-sql-engine: SQLENGINESHARD is i/n with 1 <= i <= n, such as 1/2, not $$shard" >&2; exit 1; }; \
+	groups='$(SQLENGINEGROUPS)'; set -- $$groups; \
+	[ "$$n" = 1 ] || [ "$$n" = $$(($$# + 1)) ] || \
+		{ echo "test-sql-engine: SQLENGINESHARD needs n = 1, or n = $$(($$# + 1)) for the $$# groups of SQLENGINEGROUPS, not $$shard" >&2; exit 1; }; \
+	bugs=TestSimulation_plantedBugs; \
+	tests=$$(go test -list . "$(ENGINE)") || { echo "test-sql-engine: cannot list the tests of $(ENGINE)" >&2; exit 1; }; \
+	names=$$(echo $$groups | tr ' |' '\n\n'); \
+	for name in $$bugs $$names; do \
+		echo "$$tests" | grep -qx "$$name" || { echo "test-sql-engine: $(ENGINE) has no test $$name" >&2; exit 1; }; \
+	done; \
+	twice=$$(printf '%s\n' $$bugs $$names | sort | uniq -d); \
+	[ -z "$$twice" ] || { echo "test-sql-engine: given twice in SQLENGINEGROUPS, or left out of every shard:" $$twice >&2; exit 1; }; \
+	test='go test -count 1 -shuffle on -timeout 20m $(SQLENGINEFLAGS)'; \
+	if [ "$$n" = 1 ]; then \
+		echo "test-sql-engine: shard $$shard: every test but $$bugs"; \
+		S4QL_TEST_SHARD= $$test -skip "^$$bugs\$$" "$(ENGINE)"; \
+	elif [ "$$i" = 1 ]; then \
+		echo "test-sql-engine: shard $$shard: every test in no group of SQLENGINEGROUPS, but $$bugs"; \
+		S4QL_TEST_SHARD= $$test -skip "^($$bugs|$$(echo $$groups | tr ' ' '|'))\$$" "$(ENGINE)"; \
+	else \
+		group=$$(echo $$groups | cut -d ' ' -f $$((i - 1))); \
+		echo "test-sql-engine: shard $$shard: $$group"; \
+		S4QL_TEST_SHARD= $$test -run "^($$group)\$$" "$(ENGINE)"; \
+	fi
 
 # BROWSERPKGS are the packages that build for GOOS=js GOARCH=wasm with the tag s4ql_browser, on the
 # official SQLite WebAssembly build in internal/sqlite/browser; see its README.
@@ -518,17 +564,19 @@ LINKSCAWK = '$$1 == "cgo" { c[$$2] = 1 } $$1 ~ /\.test$$/ { n++; t[n] = $$0 } \
 # every test, and every subtest of a test in ASANSHARDED once: see internal/testshard.
 #
 # Only the engine has groups, ASANENGINEGROUPS. They were chosen by the times of the tests under the
-# sanitizer on 2026-12-22, beside each shard's part of ASANSHARDED, so that each shard takes about as
-# long: see docs/todo/ci.md. A heavy new test may need to move into a group.
+# sanitizer on 2026-12-22, and split further on 2026-12-24, beside each shard's part of ASANSHARDED,
+# so that each shard takes about as long: see docs/todo/ci.md. A heavy new test may need to move into a group.
 ASANTIMEOUT ?= 10m
 ASANPKGS ?=
 ASANSKIPPKGS ?=
 ASANSHARD ?=
 ASANSHARDED ?= TestSimulation_plantedBugs|FuzzTypes|FuzzTypes_core|FuzzSQL_core
 ASANENGINEGROUPS := \
-	TestDifferential|TestDifferential_plantedBugs|TestEngine_update|TestEngine_where|TestPair_orderBy|FuzzChanges_core|TestCleanRuns|TestEngine_subquery|TestDifferential_defaults|TestEngine_aggregateSubquery \
-	TestConn_differential|TestEngine_indexes|TestEngine_orderBy_paths|FuzzSQL|FuzzWhere_core|TestEngine_delete|TestPair_arithmetic|TestEngine_aliasSpoolWide|TestEngine_rowsRead \
-	TestSimulation|TestEngine_paths|TestEngine_selectList|TestEngine_wideSortLimit|TestEngine_valueFirst|TestEngine_namesOfTheCore|TestReturningMemory|FuzzIndexes_core|TestEngine_cancelChange
+	TestDifferential|TestCleanRuns|TestEngine_subquery|TestDifferential_defaults|TestEngine_aggregateSubquery|TestEngine_rowsRead \
+	TestDifferential_plantedBugs|TestEngine_update|TestEngine_where|TestEngine_delete|TestEngine_cancelChange \
+	TestPair_orderBy|FuzzChanges_core|FuzzSQL|TestEngine_namesOfTheCore|TestReturningMemory|TestEngine_valueFirst|FuzzIndexes_core \
+	TestConn_differential|TestEngine_indexes|TestEngine_orderBy_paths|FuzzWhere_core|TestPair_arithmetic|TestEngine_aliasSpoolWide \
+	TestSimulation|TestEngine_paths|TestEngine_selectList|TestEngine_wideSortLimit
 ASANGROUPS ?= $(if $(filter %/internal/engine,$(ASANPKGS)),$(ASANENGINEGROUPS))
 .PHONY: asan-test
 asan-test:

@@ -3,6 +3,8 @@ package stmttest
 import (
 	"hash/fnv"
 	"math/bits"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
 // Profile of a [Sequence]: how often it writes each kind of statement, and the odds of each area
@@ -194,6 +196,9 @@ type Profile struct {
 	// Time makes every call one of [timeSequence]: a statement that reads the time of the statement, at
 	// the time [Call.At]. The area of the time is off without it.
 	Time bool
+	// Union makes every call one of [unionSequence]: a compound of selects with UNION ALL and UNION, alone and in
+	// a common table expression or a subquery in FROM, and what stands around it.
+	Union bool
 	// CTE makes every call one of [cteSequence]: a select over a common table expression or a subquery in
 	// FROM, or a write to its tables. The area of the two is off without it.
 	CTE bool
@@ -216,6 +221,9 @@ type Profile struct {
 	// Sets makes every call one of [setSequence]: a statement with IN of a subquery, or a write to its
 	// tables. The area of IN of a subquery is off without it.
 	Sets bool
+	// Uniques makes every call one of [uniqueSequence]: a statement on a table with constraints of
+	// uniqueness and unique indexes beside its primary key.
+	Uniques bool
 	// ReturningExprs makes every call one of [returningSequence]: a write whose RETURNING computes a
 	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
 	// RETURNING is off without it.
@@ -226,6 +234,12 @@ type Profile struct {
 	// Likes makes every call one of [likeSequence]: a statement with a LIKE, or a write to its tables. The
 	// area of LIKE is off without it.
 	Likes bool
+	// TextFns makes every call one of [textFnsSequence]: a statement with a function of
+	// [stmt.Function.Computes], or a write to its tables. The area of these is off without it.
+	TextFns bool
+	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
+	// tables. The area of the columns that are added is off without it.
+	AddColumns bool
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
@@ -484,6 +498,34 @@ var (
 	// guards it; and the forms that s4ql refuses with advice are each followed by the statement that the
 	// advice leads to. Its two tables are its own.
 	Like = &Profile{Name: "like", slot: 31, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Likes: true}
+	// TextFns writes length, upper, substr, replace, trim, instr, abs, round, unicode, char, typeof,
+	// octet_length, min and max of several arguments, and CAST on a table of every type and on a join of two others: in the
+	// select list, WHERE, ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates, SET, an upsert, and a default; with
+	// bytes that are no text, texts near the length limit, and the forms that s4ql refuses with advice, each
+	// followed by the statement that the advice leads to.
+	TextFns = &Profile{Name: "textfns", slot: 34, Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, TextFns: true}
+
+	// AddColumns writes ALTER TABLE ADD COLUMN on two tables of its own, of every class of column, with each
+	// form of a default and with NOT NULL, on tables with rows, without, and whose rows the transaction
+	// deleted, with a name that the table has, as a key, and with a default that is not constant; beside
+	// them every kind of statement on the columns that were added, whose older rows hold the default, on
+	// tables with indexes, also of such a column; and the other forms of ALTER TABLE, which s4ql refuses
+	// with advice. Its test begins transactions more often.
+	AddColumns = &Profile{Name: "addcolumn", slot: 36, Weights: weights(2, 8, 8, 1, 5, 3, 0, 0), Transactions: 2, Parameters: 1, AddColumns: true}
+	// Unique writes every statement on two tables with one to three unique sets of columns beside the key,
+	// of constraints and of unique indexes, which it also creates, over rows that break them too, and drops:
+	// inserts, updates, and upserts whose rows meet others, of their own statement too, on the key, on a
+	// unique set, and on any; NULL in a unique column; shifts and exchanges of unique values; and queries by
+	// the unique indexes; with the forms that s4ql refuses with advice, each followed by the statement that
+	// the advice leads to.
+	Unique = &Profile{Name: "unique", slot: 37, Weights: weights(1, 12, 9, 0, 11, 2, 2, 1), Indexes: 1, Transactions: 3, Parameters: 1, Uniques: true}
+	// Union writes selects joined by UNION ALL and UNION, two to four of them, of two tables of its own: each
+	// plain, with DISTINCT, an aggregate, or GROUP BY, of a join, over a body, without FROM, or a compound of
+	// its own, with NULL, duplicates, and errors; as a statement, as a common table expression, also one that
+	// two arms read, and as a subquery in FROM, under a select of every form; with an ORDER BY of names and
+	// positions and a LIMIT; the errors of the numbers of columns and of the ORDER BY; and the forms that s4ql
+	// refuses with advice, each followed by the statement that the advice leads to.
+	Union = &Profile{Name: "union", slot: 40, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Union: true}
 	// Windows writes count(*) over () and row_number() over (...) on a table of its own and on its joins
 	// with another, each with a key of one column or of two, and count(*) over () on their groups: windows
 	// by columns and expressions, ascending and descending, with NULL and with ties before the key that ends
@@ -500,7 +542,7 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
 func (p *Profile) DrawsJoins() bool {
-	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Sets
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.TextFns
 }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
@@ -511,19 +553,35 @@ func (p *Profile) AdviceKind() string {
 		return "case: "
 	case p.KeyColumns:
 		return "keys: "
+	case p.TextFns:
+		return "functions: "
+	case p.Uniques:
+		return "unique: "
 	}
 	return "joins: "
+}
+
+// FormsOf gives what counts the forms of expressions that the profile whose [Profile.AdviceKind] is advice
+// weighs, each in the place that it stands in, [CountChoices] or [CountFunctions], or nil for another profile.
+func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind string)) {
+	switch advice {
+	case Conditional.AdviceKind():
+		return CountChoices
+	case TextFns.AdviceKind():
+		return CountFunctions
+	}
+	return nil
 }
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 34 and 36 to 40 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 38 and 39 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, Windows}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, Union}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -646,14 +704,22 @@ const (
 	areaKeys = "keys"
 	// areaCTE draws the calls of [cteSequence].
 	areaCTE = "cte"
+	// areaUnion draws the tables and the calls of [unionSequence].
+	areaUnion = "union"
 	// areaSets draws the tables and the calls of [setSequence].
 	areaSets = "sets"
+	// areaUniques draws the tables and the calls of [uniqueSequence].
+	areaUniques = "uniques"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
 	areaValuesExprs = "valuesexprs"
 	// areaLikes draws the tables and the calls of [likeSequence].
 	areaLikes = "likes"
+	// areaTextFns draws the calls of [textFnsSequence].
+	areaTextFns = "textfns"
+	// areaAddColumns draws the tables and the calls of [addSequence].
+	areaAddColumns = "addcolumn"
 	// areaWindows draws the tables and the calls of [windowSequence].
 	areaWindows = "windows"
 	// areaOthers draws the texts of [Others].
@@ -712,6 +778,8 @@ func (p *Profile) on(area string) bool {
 		return p.CountDistinct
 	case areaCTE:
 		return p.CTE
+	case areaUnion:
+		return p.Union
 	case areaTime:
 		return p.Time
 	case areaRows:
@@ -726,12 +794,18 @@ func (p *Profile) on(area string) bool {
 		return p.KeyColumns
 	case areaSets:
 		return p.Sets
+	case areaUniques:
+		return p.Uniques
 	case areaReturningExprs:
 		return p.ReturningExprs
 	case areaValuesExprs:
 		return p.ValuesExprs
 	case areaLikes:
 		return p.Likes
+	case areaTextFns:
+		return p.TextFns
+	case areaAddColumns:
+		return p.AddColumns
 	case areaWindows:
 		return p.Windows
 	}

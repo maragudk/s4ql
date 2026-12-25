@@ -189,7 +189,8 @@ func (e *Engine) reading(query bool) reading {
 // terms. Only distinct grouping terms count, including their aliases.
 // An ungrouped aggregate also reads forward without a draw. A query that streams a body takes its
 // rows as they come, and draws only for the order of the groups or of the distinct rows that it
-// leaves open; the body draws after it, as the same select does as a statement.
+// leaves open; the body draws after it, as the same select does as a statement, and each arm of a compound
+// after the one before it.
 func (e *Engine) queryReading(q *Query) reading {
 	base := q
 	for base.Body != nil && base.Body.Merged {
@@ -198,6 +199,9 @@ func (e *Engine) queryReading(q *Query) reading {
 	how := e.levelReading(q, base.Joins, base.Body != nil)
 	if base.Body != nil {
 		how.body = new(e.queryReading(base.Body.Query))
+		for _, a := range base.Body.Arms {
+			how.arms = append(how.arms, e.queryReading(a.Query))
+		}
 	}
 	return how
 }
@@ -608,7 +612,7 @@ func planOf(s stmt.Statement, src string) (Plan, string) {
 func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []*s4qlpb.Value, returns bool) (_ Result, _ *returned, err error) {
 	if b := &c.e.bugs; b.tableKept || b.accessKept || b.indexesKept || b.columnsKept {
 		switch p.(type) {
-		case *CreateTable, *DropTable, *CreateIndex, *DropIndex:
+		case *CreateTable, *DropTable, *CreateIndex, *DropIndex, *AddColumn:
 			// The planted bugs miss DDL by a peer. A failed statement
 			// or a no-op leaves the local schema unchanged.
 			defer func() {
@@ -923,7 +927,7 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 			return err
 		}
 		if existing != nil {
-			return uniqueFailed(i.table, i.key)
+			return uniqueFailed(&core.UniqueError{PrimaryKey: true, Message: uniqueSet{columns: i.key}.failure(i.table)})
 		}
 	}
 	return nil
@@ -936,12 +940,13 @@ type readOnly struct {
 	readTx
 }
 
-func (readOnly) createTable(context.Context, *s4qlpb.CreateTable) error { return nil }
-func (readOnly) dropTable(context.Context, string) error                { return nil }
-func (readOnly) createIndex(context.Context, *s4qlpb.CreateIndex) error { return nil }
-func (readOnly) dropIndex(context.Context, string) error                { return nil }
-func (readOnly) upsert(context.Context, string, []*s4qlpb.Value) error  { return nil }
-func (readOnly) insertNew(context.Context, string, []*s4qlpb.Value) (bool, error) {
+func (readOnly) createTable(context.Context, *s4qlpb.CreateTable) error         { return nil }
+func (readOnly) dropTable(context.Context, string) error                        { return nil }
+func (readOnly) createIndex(context.Context, *s4qlpb.CreateIndex) error         { return nil }
+func (readOnly) dropIndex(context.Context, string) error                        { return nil }
+func (readOnly) addColumn(context.Context, string, *s4qlpb.Column, error) error { return nil }
+func (readOnly) upsert(context.Context, string, []*s4qlpb.Value) error          { return nil }
+func (readOnly) insertNew(context.Context, string, []*s4qlpb.Value, core.Conflict) (bool, error) {
 	return false, nil
 }
 func (readOnly) delete(context.Context, string, []*s4qlpb.Value) (bool, error)            { return false, nil }

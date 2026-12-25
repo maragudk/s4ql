@@ -2131,6 +2131,264 @@
 4	reached: like: update with like that fails
 27	reached: like: write in a read-only transaction
 
+# The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
+152	reached: functions: a function in an aggregate
+271	reached: functions: a function in DEFAULT
+57	reached: functions: a function in DO UPDATE
+71	reached: functions: a function in GROUP BY
+22	reached: functions: a function in HAVING
+70	reached: functions: a function in ON
+123	reached: functions: a function in ORDER BY
+95	reached: functions: a function in SET
+1131	reached: functions: a function in the select list
+471	reached: functions: a function in WHERE
+112	reached: functions: a function of an aggregate
+105	reached: functions: abs
+5	reached: functions: advice followed: a blob for a text
+2	reached: functions: advice followed: a column of numbers for a text
+4	reached: functions: advice followed: a column of numbers for a text in WHERE
+4	reached: functions: advice followed: a column of reals for an integer
+3	reached: functions: advice followed: a number for a text
+4	reached: functions: advice followed: a number for a text in SET
+3	reached: functions: advice followed: a text and a blob in instr
+2	reached: functions: advice followed: a text for a number
+2	reached: functions: advice followed: a text for an integer
+3	reached: functions: advice followed: another type of CAST for integers
+4	reached: functions: advice followed: another type of CAST for text
+3	reached: functions: advice followed: arithmetic of reals for an integer
+3	reached: functions: advice followed: CAST to numeric
+2	reached: functions: advice followed: char without an argument
+4	reached: functions: advice followed: NULL as the replacement
+4	reached: functions: advice followed: NULL for a text
+5	reached: functions: advice followed: several types in max
+145	reached: functions: cast as BLOB
+111	reached: functions: cast as INTEGER
+92	reached: functions: cast as REAL
+83	reached: functions: cast as TEXT
+57	reached: functions: char
+126	reached: functions: instr
+259	reached: functions: length
+55	reached: functions: ltrim
+98	reached: functions: max
+96	reached: functions: min
+52	reached: functions: octet_length
+4	reached: functions: refused: a blob for a text
+2	reached: functions: refused: a column of numbers for a text
+4	reached: functions: refused: a column of numbers for a text in WHERE
+3	reached: functions: refused: a column of reals for an integer
+4	reached: functions: refused: a number for a text
+4	reached: functions: refused: a number for a text in SET
+2	reached: functions: refused: a text and a blob in instr
+2	reached: functions: refused: a text for a number
+3	reached: functions: refused: a text for an integer
+4	reached: functions: refused: another type of CAST for integers
+5	reached: functions: refused: another type of CAST for text
+4	reached: functions: refused: arithmetic of reals for an integer
+5	reached: functions: refused: CAST to numeric
+4	reached: functions: refused: char without an argument
+3	reached: functions: refused: NULL as the replacement
+5	reached: functions: refused: NULL for a text
+4	reached: functions: refused: several types in max
+158	reached: functions: replace
+176	reached: functions: round
+66	reached: functions: rtrim
+281	reached: functions: substr
+109	reached: functions: substring
+71	reached: functions: trim
+86	reached: functions: typeof
+57	reached: functions: unicode
+175	reached: functions: upper
+# ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
+29	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
+40	addcolumn 1/1: Cannot add a column with non-constant default
+19	addcolumn Cannot add a PRIMARY KEY column
+92	addcolumn attempt to write a readonly database
+25	addcolumn default value of column
+159	addcolumn duplicate column name
+82	addcolumn no such table
+8	addcolumn not supported
+312	addcolumn ok
+14	addcolumn while rows are open
+# Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
+80	reached: unique: create unique index
+34	reached: unique: create unique index that fails
+6	reached: unique: create unique index that fails: UNIQUE constraint failed of a unique set
+34	reached: unique: delete
+9	reached: unique: delete that fails
+6	reached: unique: delivered order
+5	reached: unique: do nothing on the columns of a unique set
+3	reached: unique: do nothing on the columns of a unique set of several rows
+3	reached: unique: do nothing on the columns of a unique set of several rows that fails
+2	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+2	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+2	reached: unique: do nothing on the columns of a unique set that fails
+1	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+3	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of the key
+2	reached: unique: do nothing on the columns of no set of several rows that fails
+1	reached: unique: do nothing on the columns of no set that fails
+5	reached: unique: do nothing on the columns of the key
+2	reached: unique: do nothing on the columns of the key of several rows
+1	reached: unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+381	reached: unique: do nothing without a target
+28	reached: unique: do nothing without a target of several rows
+6	reached: unique: do nothing without a target of several rows that fails
+61	reached: unique: do nothing without a target that fails
+11	reached: unique: do update on the columns of a unique set
+15	reached: unique: do update on the columns of a unique set of several rows
+6	reached: unique: do update on the columns of a unique set of several rows that fails
+5	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+7	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+3	reached: unique: do update on the columns of a unique set that fails
+2	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+4	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
+4	reached: unique: do update on the columns of no set of several rows that fails
+4	reached: unique: do update on the columns of no set that fails
+6	reached: unique: do update on the columns of the key
+6	reached: unique: do update on the columns of the key of several rows
+3	reached: unique: do update on the columns of the key of several rows that fails
+2	reached: unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+3	reached: unique: do update on the columns of the key that fails
+1	reached: unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
+15	reached: unique: first row of a join
+9	reached: unique: inner join
+1	reached: unique: inner join in delivered order
+12	reached: unique: inner join that looks up by an index
+3	reached: unique: inner join with rows
+7	reached: unique: inner join without a row
+4	reached: unique: inner join: a NULL that supplies the lookup
+8	reached: unique: inner join: lookup by an index
+1	reached: unique: inner join: lookup by the primary key
+1	reached: unique: inner join: several matches of one row by an index
+18	reached: unique: insert
+4	reached: unique: insert of several rows
+11	reached: unique: insert of several rows that fails
+36	reached: unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
+19	reached: unique: insert of several rows that fails: UNIQUE constraint failed of the key
+9	reached: unique: insert that fails
+8	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
+9	reached: unique: insert that fails: UNIQUE constraint failed of the key
+12	reached: unique: left join
+3	reached: unique: left join in delivered order
+2	reached: unique: left join in sorted order
+9	reached: unique: left join that looks up by an index
+4	reached: unique: left join with rows
+9	reached: unique: left join: a NULL that supplies the lookup
+11	reached: unique: left join: lookup by an index
+1	reached: unique: left join: lookup by the primary key
+1	reached: unique: left join: several matches of one row by an index
+5	reached: unique: left row with a match
+21	reached: unique: left row without a match
+7	reached: unique: lookup by two columns
+1	reached: unique: loops backward and backward
+2	reached: unique: loops backward and forward
+2	reached: unique: loops forward and backward
+1	reached: unique: loops forward and forward
+1	reached: unique: refused by the rules: join without a lookup
+1	reached: unique: refused by the rules: left join without a lookup
+2	reached: unique: refused: add the key to the ORDER BY of a unique column
+4	reached: unique: refused: leave DESC out of a UNIQUE
+3	reached: unique: refused: leave UNIQUE out on the key
+4	reached: unique: refused: leave a second UNIQUE out
+6	reached: unique: refused: leave the name of a UNIQUE out
+2	reached: unique: refused: name the target of DO UPDATE
+4	reached: unique: refused: write one ON CONFLICT DO NOTHING
+15	reached: unique: select by a key of one column
+1	reached: unique: select by a range of the first column of the key
+20	reached: unique: select by an index
+3	reached: unique: select by an index and a range
+6	reached: unique: select by every row
+27	reached: unique: select with GROUP BY
+18	reached: unique: select with an aggregate
+91	reached: unique: update of a unique column
+24	reached: unique: update of a unique column that fails
+23	reached: unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
+13	reached: unique: update of no unique column
+6	reached: unique: update of no unique column that fails
+19	reached: unique: update of the key
+16	reached: unique: update of the key and of a unique column
+7	reached: unique: update of the key and of a unique column that fails
+4	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
+5	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
+6	reached: unique: update of the key that fails
+11	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
+148	reached: unique: update run in the order of s4ql, by the access of an index
+170	reached: unique: update run in the order of s4ql, by the access of the key
+# Compounds with UNION ALL and UNION, of the profile union: a third of what it reaches.
+8	reached: distinct: advice followed: write IN for INTERSECT
+7	reached: distinct: advice followed: write NOT IN for EXCEPT
+7	reached: or: advice followed: write an EXISTS for each select
+94	reached: union: LIMIT that cuts a compound
+22	reached: union: ORDER BY of a name of a later arm
+33	reached: union: ORDER BY of a name with its table
+21	reached: union: UNION ALL and UNION as a body
+23	reached: union: UNION ALL and UNION as a statement
+237	reached: union: UNION ALL as a body
+235	reached: union: UNION ALL as a statement
+146	reached: union: UNION as a body
+138	reached: union: UNION as a statement
+10	reached: union: advice followed: group for EXCEPT
+9	reached: union: advice followed: group for INTERSECT
+6	reached: union: advice followed: move the order out of the compound
+6	reached: union: advice followed: order by every column for a LIMIT
+7	reached: union: advice followed: order the compound for a LIMIT
+6	reached: union: advice followed: write a select for the row of VALUES
+8	reached: union: advice followed: write one type for ORDER BY
+6	reached: union: advice followed: write one type for UNION
+4	reached: union: advice followed: write one type in a body
+2	reached: union: advice followed: write one type in an arm of a body
+169	reached: union: arm with DISTINCT
+246	reached: union: arm with GROUP BY
+257	reached: union: arm with a body
+143	reached: union: arm with a join
+79	reached: union: arm with a join of three tables
+115	reached: union: arm with an aggregate
+937	reached: union: arm with no clause
+126	reached: union: arm with no table
+93	reached: union: common table expression that several arms read
+76	reached: union: compound in an arm of another
+506	reached: union: compound of 2 arms
+208	reached: union: compound of 3 arms
+87	reached: union: compound of 4 arms
+46	reached: union: compound that is not run
+269	reached: union: compound whose rows can come in several orders
+107	reached: union: compound with ORDER BY
+193	reached: union: compound with ORDER BY and LIMIT
+501	reached: union: compound with no ORDER BY
+223	reached: union: condition over a compound
+25	reached: union: duplicates that a UNION drops: across arms
+10	reached: union: duplicates that a UNION drops: across arms, with NULL
+179	reached: union: duplicates that a UNION drops: none
+38	reached: union: duplicates that a UNION drops: within an arm
+19	reached: union: duplicates that a UNION drops: within an arm and across arms
+15	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
+18	reached: union: duplicates that a UNION drops: within an arm, with NULL
+51	reached: union: error in a compound: s4ql: division by zero
+12	reached: union: error of the last arm of a UNION
+187	reached: union: first row over a compound
+33	reached: union: integers and reals in a column of a compound
+3	reached: union: refused by the rules: join without a lookup on notes
+3	reached: union: refused by the rules: left join without a lookup on notes
+3	reached: union: refused by the rules: left join without a lookup on tags
+12	reached: union: refused: group for EXCEPT
+10	reached: union: refused: group for INTERSECT
+7	reached: union: refused: move the order out of the compound
+16	reached: union: refused: order by every column for a LIMIT
+15	reached: union: refused: order the compound for a LIMIT
+7	reached: union: refused: write IN for INTERSECT
+7	reached: union: refused: write NOT IN for EXCEPT
+6	reached: union: refused: write a select for the row of VALUES
+9	reached: union: refused: write an EXISTS for each select
+16	reached: union: refused: write one type for ORDER BY
+14	reached: union: refused: write one type for UNION
+10	reached: union: refused: write one type in a body
+6	reached: union: refused: write one type in an arm of a body
+28	reached: union: rows before the error of a compound
+39	reached: union: select over a compound with DISTINCT
+97	reached: union: select over a compound with GROUP BY
+34	reached: union: select over a compound with ORDER BY and LIMIT
+56	reached: union: select over a compound with an aggregate
+178	reached: union: select over a compound with no clause
+
 # Window functions, of the profile windows: a third of what it reaches.
 7	reached: windows: LIMIT 0
 93	reached: windows: NULL in the ORDER BY of a window

@@ -1447,13 +1447,14 @@ func (p *pair) modelled(c stmttest.Call, s *stmt.Select) bool {
 
 // unmodelled judges what a comparison of the rows with SQLite's as a multiset leaves open, for the answer a
 // to the select of c that no model holds: the order of the rows, where ORDER BY is total, and that the
-// text has an operator or a sum that can fail as a fails.
+// text has an operator, a sum, or an abs that can fail as a fails.
 func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
 	p.t.Helper()
 	fails := true
 	switch {
 	case a.err == "1/1: integer overflow":
-		fails = strings.Contains(strings.ToLower(c.Src), "sum")
+		src := strings.ToLower(c.Src)
+		fails = strings.Contains(src, "sum") || strings.Contains(src, "abs")
 	case a.eval != nil && a.eval.Kind == expr.ErrDivisionByZero:
 		fails = strings.Contains(c.Src, "/")
 	case a.eval != nil && a.eval.Kind == expr.ErrOverflow:
@@ -1564,6 +1565,8 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	prefix, what := "joins: ", "join"
 	if form := stmttest.FormOf(s); form != "" {
 		prefix, what = form, "select"
+	} else if p.uniques {
+		prefix, what = "unique: ", "select"
 	} else if p.keys {
 		prefix, what = "keys: ", "select"
 	}

@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite"
@@ -114,6 +116,9 @@ type txTable struct {
 	dropped string
 	// created is the table that exists now, if the transaction created it. All its rows are new.
 	created *s4qlpb.CreateTable
+	// added are the columns that the transaction added to a table that existed when it began, in the
+	// order in which it added them. Those that it added to a table that it created are in created.
+	added []*s4qlpb.AddColumn
 	// touched and existed are the names of the two temporary tables that hold primary keys of the
 	// rows that the transaction upserted or deleted in a table that existed when it began: touched
 	// all of them, and existed those of the rows that existed then. Both are empty if there are
@@ -142,7 +147,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 	}
 	parent, err := d.w.position()
 	if err != nil {
-		if rollbackErr := d.w.rollback(); errors.Is(rollbackErr, errRollbackOpen) {
+		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
 			err = rollbackErr
 		}
 		err = d.cacheError(ctx, "begin", err)
@@ -163,7 +168,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 	}
 	d.mu.Unlock()
 	if err != nil {
-		if rollbackErr := d.w.rollback(); errors.Is(rollbackErr, errRollbackOpen) {
+		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
 			err = d.cacheError(ctx, "begin", rollbackErr)
 		}
 		d.unuse(d.w)
@@ -510,7 +515,8 @@ func (tx *Tx) changed(name string) *txTable {
 	return e
 }
 
-// maxKeyColumns is the largest number of columns of a primary key: see [checkCreateTable].
+// maxKeyColumns is the largest number of columns of a primary key, and of a constraint of uniqueness: see
+// [checkCreateTable].
 const maxKeyColumns = 250
 
 // checkCreateTable is one that a commit object can hold and the cache can make. Its error wraps
@@ -522,15 +528,20 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 	if reserved(ct.GetTable()) {
 		return fmt.Errorf("%w: %q", ErrReservedName, ct.GetTable())
 	}
-	// SQLite's default limit.
-	if len(ct.GetColumns()) > 2000 {
-		return invalidf("a table of %v columns, where the limit is 2000", len(ct.GetColumns()))
+	if len(ct.GetColumns()) > maxColumns {
+		return invalidf("a table of %v columns, where the limit is %v", len(ct.GetColumns()), maxColumns)
 	}
-	// A row is found by a condition with a term for each column of its primary key, and SQLite
+	// A row is found by a condition with a term for each column of its primary key, or of a constraint of
+	// uniqueness for a row that has the values of another, and SQLite
 	// refuses a condition that is nested deeper than a thousand levels, which a few hundred terms
 	// are.
 	if len(ct.GetPrimaryKey()) > maxKeyColumns {
 		return invalidf("a primary key of %v columns, where the limit is %v", len(ct.GetPrimaryKey()), maxKeyColumns)
+	}
+	for _, u := range ct.GetUnique() {
+		if len(u.GetColumns()) > maxKeyColumns {
+			return invalidf("a constraint of uniqueness of %v columns, where the limit is %v", len(u.GetColumns()), maxKeyColumns)
+		}
 	}
 	for _, c := range ct.GetColumns() {
 		if _, err := typeSQL(c.GetType()); err != nil {
@@ -600,6 +611,8 @@ func (tx *Tx) DropTable(ctx context.Context, name string) error {
 		e.created = nil
 	} else {
 		e.dropped = t.name
+		// The columns that the transaction added are gone with the table.
+		e.added = nil
 	}
 	return nil
 }
@@ -630,7 +643,7 @@ func (tx *Tx) touch(t *table, key []*s4qlpb.Value, existed bool) error {
 		tx.temps++
 		names := []string{fmt.Sprint("s4ql_touched_", tx.temps), fmt.Sprint("s4ql_existed_", tx.temps)}
 		for _, name := range names {
-			if err := tx.createKeyTable(t, name, nil); err != nil {
+			if err := tx.c.createKeyTable(t, name, nil); err != nil {
 				return err
 			}
 		}
@@ -649,7 +662,7 @@ func (tx *Tx) touch(t *table, key []*s4qlpb.Value, existed bool) error {
 // column c0, c1, and so on, of the type of each column of by, whose columns of the primary key are
 // unique, and beside it the table of the name with the suffix _sorted, whose column n numbers the
 // keys k0, k1, and so on in their order.
-func (tx *Tx) createKeyTable(t *table, name string, by []KeyColumn) error {
+func (c *conn) createKeyTable(t *table, name string, by []KeyColumn) error {
 	typed := func(b *strings.Builder, prefix string, positions []int) error {
 		for i, position := range positions {
 			typ, err := typeSQL(t.columns[position].typ)
@@ -671,29 +684,29 @@ func (tx *Tx) createKeyTable(t *table, name string, by []KeyColumn) error {
 		b.WriteString("primary key (")
 		b.WriteString(keyColumns("", len(t.key)))
 		b.WriteString(")) strict, without rowid")
-		return tx.c.c.Exec(b.String())
+		return c.c.Exec(b.String())
 	}
 	positions := make([]int, len(by))
-	for i, c := range by {
-		positions[i] = c.Position
+	for i, column := range by {
+		positions[i] = column.Position
 	}
 	if err := typed(&b, "c", positions); err != nil {
 		return err
 	}
 	_, keyed := orderColumns(t, by)
 	fmt.Fprint(&b, "unique (", keyed, ")) strict")
-	if err := tx.c.c.Exec(b.String()); err != nil {
+	if err := c.c.Exec(b.String()); err != nil {
 		return err
 	}
 	var sorted strings.Builder
 	fmt.Fprint(&sorted, "create table temp.", quote(name+"_sorted"), " (n integer primary key, ")
 	err := typed(&sorted, "k", t.key)
 	if err == nil {
-		err = tx.c.c.Exec(strings.TrimSuffix(sorted.String(), ", ") + ") strict")
+		err = c.c.Exec(strings.TrimSuffix(sorted.String(), ", ") + ") strict")
 	}
 	if err != nil {
 		// The set is not made, so its first table goes, which [Tx.dropKeys] would drop.
-		return cmp.Or(tx.c.c.Exec(fmt.Sprint("drop table temp.", quote(name))), err)
+		return cmp.Or(c.c.Exec(fmt.Sprint("drop table temp.", quote(name))), err)
 	}
 	return nil
 }
@@ -713,12 +726,17 @@ func (tx *Tx) dropTouched(e *txTable) error {
 	return nil
 }
 
-// tooBig is the error of a write that SQLite refused with err, which wraps [ErrTooBig] if SQLite
-// refused it as too big, and nil otherwise. SQLite refuses such a statement before it changes
-// anything, so the transaction can go on.
-func tooBig(err error) error {
+// refusedRow is the error of a write that SQLite refused with err, which wraps [ErrTooBig] if SQLite
+// refused it as too big, and is a [*UniqueError] if it did for the unique values of another row, and
+// nil otherwise. SQLite refuses such a statement before it changes anything, so the transaction can go
+// on.
+func refusedRow(err error) error {
 	if isTooBig(err) {
 		return fmt.Errorf("%w: %v", ErrTooBig, err)
+	}
+	var duplicate *UniqueError
+	if errors.As(err, &duplicate) {
+		return duplicate
 	}
 	return nil
 }
@@ -737,8 +755,9 @@ func keyColumns(prefix string, n int) string {
 // column's type, or NULL for a column that takes NULL. A real that is -0.0 is stored as 0.0, as
 // SQLite stores it. It fails with an error that wraps [ErrNoTable] if
 // there is no such table, with [ErrInvalid] for a row that the table cannot hold, and with
-// [ErrTooBig] for a text or a blob, or a row, that is larger than SQLite takes, after which the
-// transaction goes on without the row.
+// [ErrTooBig] for a text or a blob, or a row, that is larger than SQLite takes, and with a
+// [*UniqueError] for a row that has the values of a row with another key in the columns of a
+// constraint of uniqueness or of a unique index, after which the transaction goes on without the row.
 func (tx *Tx) Upsert(ctx context.Context, name string, row []*s4qlpb.Value) error {
 	const operation = "upsert"
 	if err := tx.check(ctx, operation); err != nil {
@@ -754,13 +773,13 @@ func (tx *Tx) Upsert(ctx context.Context, name string, row []*s4qlpb.Value) erro
 	}
 	key := t.keyOf(row)
 	var existed bool
-	if tx.recording(t) {
+	if tx.recording(t) || t.hasUnique() {
 		if existed, err = tx.c.exists(t, key); err != nil {
 			return tx.fail(ctx, operation, err)
 		}
 	}
-	if err := tx.c.upsert(t, row); err != nil {
-		if refused := tooBig(err); refused != nil {
+	if err := tx.c.upsert(t, row, existed); err != nil {
+		if refused := refusedRow(err); refused != nil {
 			return refused
 		}
 		return tx.fail(ctx, operation, err)
@@ -768,13 +787,28 @@ func (tx *Tx) Upsert(ctx context.Context, name string, row []*s4qlpb.Value) erro
 	return tx.fail(ctx, operation, tx.touch(t, key, existed))
 }
 
-// Insert a row into the table with the given name if the table has no row with the same primary
-// key, and report whether it did. The row is as for [Tx.Upsert]. It fails as Upsert fails, also
+// Conflict says what an insert does with a row that has the values of another row of its table in the
+// columns of the primary key, of a constraint of uniqueness, or of a unique index. The zero Conflict
+// fails the insert with a [*UniqueError].
+type Conflict struct {
+	// Target holds the columns, as positions in the table, of one of them, in any order, where the
+	// insert does nothing, or is empty. SQLite looks for a row with these values before it checks any
+	// other constraint, for which the insert fails.
+	Target []int
+	// Any makes the insert do nothing for each of them. Target is then empty.
+	Any bool
+}
+
+// Insert a row into the table with the given name, and report whether it did, which it does not where on
+// has it do nothing: see [Conflict]. The row is as for [Tx.Upsert]. It fails as Upsert fails, also
 // with [ErrTooBig] for a row that is larger than SQLite takes when the table has a row with its key:
 // SQLite builds the record of a row of a WITHOUT ROWID table before it looks for its key, so it
-// refuses such a row as too big before it finds the key. After ErrTooBig the transaction goes on
-// without the row.
-func (tx *Tx) Insert(ctx context.Context, name string, row []*s4qlpb.Value) (bool, error) {
+// refuses such a row as too big before it finds the key, though after the constraints and the indexes
+// that it checks before the key. Where a row has the values of others for several constraints, the
+// error is that of the first in SQLite's order: the indexes created last come first, and then the
+// constraints of the table, the last before the others, the primary key at its place among them. After
+// ErrTooBig and a UniqueError the transaction goes on without the row.
+func (tx *Tx) Insert(ctx context.Context, name string, row []*s4qlpb.Value, on Conflict) (bool, error) {
 	const operation = "insert"
 	if err := tx.check(ctx, operation); err != nil {
 		return false, err
@@ -787,9 +821,12 @@ func (tx *Tx) Insert(ctx context.Context, name string, row []*s4qlpb.Value) (boo
 	if err := t.checkRow(row, tx.c.limit); err != nil {
 		return false, err
 	}
-	inserted, err := tx.c.insert(t, row)
+	if on.Any && len(on.Target) > 0 || slices.ContainsFunc(on.Target, func(p int) bool { return p < 0 || p >= len(t.columns) }) {
+		return false, invalidf("an insert into the table %q of %v columns with the conflict %+v", t.name, len(t.columns), on)
+	}
+	inserted, err := tx.c.insert(t, row, on)
 	if err != nil {
-		if refused := tooBig(err); refused != nil {
+		if refused := refusedRow(err); refused != nil {
 			return false, refused
 		}
 		return false, tx.fail(ctx, operation, err)
@@ -910,7 +947,7 @@ func (tx *Tx) keys(ctx context.Context, name string, by []KeyColumn, f func(*Key
 	}
 	tx.temps++
 	temp := fmt.Sprint("s4ql_keys_", tx.temps)
-	if err := tx.createKeyTable(t, temp, by); err != nil {
+	if err := tx.c.createKeyTable(t, temp, by); err != nil {
 		tx.leave(ctx)
 		return tx.fail(ctx, operation, err)
 	}
@@ -1025,7 +1062,7 @@ func (k *KeySet) Add(ctx context.Context, key []*s4qlpb.Value) error {
 		return err
 	}
 	if err := tx.c.exec(k.add, values(key)...); err != nil {
-		if refused := tooBig(err); refused != nil {
+		if refused := refusedRow(err); refused != nil {
 			return refused
 		}
 		return tx.fail(ctx, operation, err)
@@ -1317,8 +1354,8 @@ func (tx *Tx) end(ctx context.Context) {
 type spooled struct {
 	spool *spool
 	name  format.Name
-	// changes is the number of tables and indexes created and dropped and of rows upserted and
-	// deleted.
+	// changes is the number of tables and indexes created and dropped, of columns added, and of rows
+	// upserted and deleted.
 	changes int
 }
 
@@ -1332,10 +1369,11 @@ type spooled struct {
 // Then, for each table name that the transaction changed, in the order in which it first changed
 // them, the net effect is: the drop of the table that was there when the transaction began, if the
 // transaction dropped it; then the table that is there now and all its rows, if the transaction
-// created it; and otherwise the rows that the transaction changed and that are there now, and the
-// keys of the rows that it changed, that were there when it began, and that are gone. So a primary
-// key appears at most once for each table, a table that is created and dropped leaves nothing, and
-// a table that is dropped and created again is a drop, a create, and its rows.
+// created it; and otherwise the columns that the transaction added to it, in the order in which it
+// added them, the keys of the rows that it changed, that were there when it began, and that are gone,
+// and then the rows that it changed and that are there now, with a value for every column. So a primary
+// key appears at most once for each table, a table that is created and dropped leaves nothing, and a
+// table that is dropped and created again is a drop, a create, and its rows.
 //
 // Last come the indexes that the transaction created and that are there now, in the order in which
 // it created them, which is the order that they have among the indexes of their table on every
@@ -1345,7 +1383,11 @@ type spooled struct {
 // Applied in this order to the state before the transaction, every change finds what it needs: a
 // dropped index is there, because nothing before it has dropped its table; a name is free for a
 // table, because the index or the table that had it was dropped before; and the table and the
-// columns of a created index are there, with all their rows, so that the index is built once.
+// columns of a created index are there, with all their rows, so that the index is built once. An
+// added column finds the rows that its table held when the transaction began, and [Tx.AddColumn]
+// refuses one that such rows do not take. The deleted rows of a table come before its upserted ones,
+// since a new row can have the unique values of a deleted one. An upserted row can have those that
+// another row has until a later one changes it, which [displaced] takes care of.
 func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 	d := tx.d
 	sp, err := d.newSpool("commit")
@@ -1394,7 +1436,14 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 		}
 		switch {
 		case e.created != nil:
-			if err := w.CreateTable(e.created); err != nil {
+			created := e.created
+			if d.bugs.uniqueForgotten {
+				// The planted bug.
+				created = proto.CloneOf(created)
+				created.SetUnique(nil)
+				created.ClearUniqueBeforePrimaryKey()
+			}
+			if err := w.CreateTable(created); err != nil {
 				return nil, fail(err)
 			}
 			out.changes++
@@ -1417,12 +1466,40 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 				out.changes++
 			}
 
-		case e.touched != "":
-			n, err := tx.spoolTouched(w, e)
-			if err != nil {
-				return nil, fail(err)
+		default:
+			columns := func() error {
+				added := e.added
+				if tx.d.bugs.addedReversed {
+					// The planted bug.
+					added = slices.Clone(added)
+					slices.Reverse(added)
+				}
+				for _, ac := range added {
+					if err := w.AddColumn(ac); err != nil {
+						return err
+					}
+					out.changes++
+				}
+				return nil
 			}
-			out.changes += n
+			rows := func() error {
+				if e.touched == "" {
+					return nil
+				}
+				n, err := tx.spoolTouched(w, e)
+				out.changes += n
+				return err
+			}
+			order := []func() error{columns, rows}
+			if tx.d.bugs.addedAfterRows {
+				// The planted bug.
+				order = []func() error{rows, columns}
+			}
+			for _, spool := range order {
+				if err := spool(); err != nil {
+					return nil, fail(err)
+				}
+			}
 		}
 	}
 
@@ -1465,8 +1542,8 @@ func positions(n int) []uint32 {
 }
 
 // spoolTouched writes the net effect on a table that existed when the transaction began and that
-// it did not drop: the rows whose keys it touched and that are there, and the keys that it touched
-// of rows that were there and are gone. It returns the number of both.
+// it did not drop: the keys that it touched of rows that were there and are gone, and then the rows
+// whose keys it touched and that are there. It returns the number of both.
 func (tx *Tx) spoolTouched(w *format.CommitWriter, e *txTable) (int, error) {
 	d := tx.d
 	// The folded name of the table finds it, whatever case the transaction used.
@@ -1495,6 +1572,27 @@ func (tx *Tx) spoolTouched(w *format.CommitWriter, e *txTable) (int, error) {
 		query = tx.c.queryUnlimited
 	}
 	var changes int
+	writeDeletes := func() error {
+		if d.bugs.forgetDelete {
+			// The planted bug.
+			return nil
+		}
+		deletes := fmt.Sprint("select ", order, " from temp.", quote(e.existed), " as k where not exists (select 1 from main.",
+			quote(t.name), " as t where ", match, ") order by ", order)
+		return query(deletes, func(s *sqlite.Stmt) error {
+			key, err := readRow(s, 0, len(t.key))
+			if err != nil {
+				return err
+			}
+			changes++
+			return w.DeleteRow(t.name, key)
+		})
+	}
+	if !d.bugs.deletesLast {
+		if err := writeDeletes(); err != nil {
+			return 0, err
+		}
+	}
 	upserts := fmt.Sprint("select t.* from temp.", quote(e.touched), " as k cross join main.", quote(t.name), " as t where ", match, " order by ", order)
 	if err := query(upserts, func(s *sqlite.Stmt) error {
 		row, err := readRow(s, 0, len(t.columns))
@@ -1513,22 +1611,11 @@ func (tx *Tx) spoolTouched(w *format.CommitWriter, e *txTable) (int, error) {
 	}); err != nil {
 		return 0, err
 	}
-
-	if d.bugs.forgetDelete {
+	if d.bugs.deletesLast {
 		// The planted bug.
-		return changes, nil
-	}
-	deletes := fmt.Sprint("select ", order, " from temp.", quote(e.existed), " as k where not exists (select 1 from main.",
-		quote(t.name), " as t where ", match, ") order by ", order)
-	if err := query(deletes, func(s *sqlite.Stmt) error {
-		key, err := readRow(s, 0, len(t.key))
-		if err != nil {
-			return err
+		if err := writeDeletes(); err != nil {
+			return 0, err
 		}
-		changes++
-		return w.DeleteRow(t.name, key)
-	}); err != nil {
-		return 0, err
 	}
 	return changes, nil
 }

@@ -27,6 +27,8 @@ var allowed = map[string]bool{
 	"PrimaryKeyConstraint": true, "PrimaryKeyConstraint.Primary": true, "PrimaryKeyConstraint.Key": true,
 	"CreateTable.Constraints": true, "TablePrimaryKey": true, "TablePrimaryKey.Primary": true, "TablePrimaryKey.Key": true,
 	"TablePrimaryKey.LParen": true, "TablePrimaryKey.Columns": true, "TablePrimaryKey.Commas": true, "TablePrimaryKey.RParen": true,
+	"UniqueConstraint": true, "UniqueConstraint.Unique": true,
+	"TableUnique": true, "TableUnique.Unique": true, "TableUnique.LParen": true, "TableUnique.Columns": true, "TableUnique.Commas": true, "TableUnique.RParen": true,
 	"NullConstraint": true, "NullConstraint.Not": true, "NullConstraint.Null": true,
 	"DefaultConstraint": true, "DefaultConstraint.Default": true, "DefaultConstraint.Sign": true, "DefaultConstraint.X": true,
 	"DefaultConstraint.LParen": true, "DefaultConstraint.RParen": true,
@@ -67,11 +69,14 @@ var allowed = map[string]bool{
 	"Drop": true, "Drop.Drop": true, "Drop.Object": true, "Drop.Name.Name": true, "Drop.IfExists.If": true,
 	"Drop.IfExists.Exists": true,
 
-	"CreateIndex": true, "CreateIndex.Create": true, "CreateIndex.Index": true, "CreateIndex.Name.Name": true,
+	"CreateIndex": true, "CreateIndex.Create": true, "CreateIndex.Unique": true, "CreateIndex.Index": true, "CreateIndex.Name.Name": true,
 	"CreateIndex.IfNotExists.If": true, "CreateIndex.IfNotExists.Not": true, "CreateIndex.IfNotExists.Exists": true,
 	"CreateIndex.On": true, "CreateIndex.Table": true, "CreateIndex.LParen": true, "CreateIndex.Columns": true,
 	"CreateIndex.Commas": true, "CreateIndex.RParen": true,
 	"OrderingTerm": true, "OrderingTerm.X": true, "OrderingTerm.Order": true,
+
+	"AlterTable": true, "AlterTable.Alter": true, "AlterTable.Table": true, "AlterTable.Name.Name": true,
+	"AlterTable.Action": true, "AddColumn": true, "AddColumn.Add": true, "AddColumn.Column": true, "AddColumn.Def": true,
 
 	"SimpleSelect.OrderBy": true, "OrderBy": true, "OrderBy.Order": true, "OrderBy.By": true, "OrderBy.Terms": true,
 	"OrderBy.Commas": true, "SimpleSelect.Limit": true, "Limit": true, "Limit.Limit": true, "Limit.X": true,
@@ -91,6 +96,7 @@ var allowed = map[string]bool{
 	"CTE": true, "CTE.Name": true, "CTE.Columns": true, "CTE.As": true, "CTE.LParen": true, "CTE.Select": true, "CTE.RParen": true,
 	"ColumnNames": true, "ColumnNames.LParen": true, "ColumnNames.Columns": true, "ColumnNames.Commas": true, "ColumnNames.RParen": true,
 	"ColumnName": true, "ColumnName.Name": true,
+	"Select.Compounds": true, "Compound": true, "Compound.Op": true, "Compound.All": true, "Compound.Core": true,
 	"SubquerySource": true, "SubquerySource.LParen": true, "SubquerySource.Select": true, "SubquerySource.RParen": true,
 
 	"Paren": true, "Paren.LParen": true, "Paren.X": true, "Paren.RParen": true,
@@ -100,6 +106,7 @@ var allowed = map[string]bool{
 	"Window": true, "Window.Partition": true, "Window.PartitionBy": true, "Window.PartitionExprs": true, "Window.PartitionCommas": true, "Window.OrderBy": true,
 
 	"Case": true, "Case.Case": true, "Case.Operand": true, "Case.Whens": true, "Case.Else": true, "Case.ElseX": true, "Case.End": true,
+	"Cast": true, "Cast.Cast": true, "Cast.LParen": true, "Cast.X": true, "Cast.As": true, "Cast.Type": true, "Cast.RParen": true,
 	"When": true, "When.When": true, "When.Condition": true, "When.Then": true, "When.Result": true,
 
 	"Insert.Upserts": true, "Upsert": true, "Upsert.On": true, "Upsert.Conflict": true, "Upsert.LParen": true,
@@ -225,6 +232,10 @@ func TestAllowList(t *testing.T) {
 		f := features(tree, types)
 		maps.Copy(seen, f)
 		if s, err := stmt.Check(sql); err == nil && s != nil {
+			if s, ok := s.(*stmt.Select); ok && s.WithError() != nil {
+				// The pass gives SQLite's error, and reads nothing else of the text.
+				continue
+			}
 			for k := range f {
 				if !allowed[k] {
 					t.Errorf("%q is supported, and has %v, which is absent from the allowlist", sql, k)

@@ -31,7 +31,7 @@ func TestCommitWriter(t *testing.T) {
 
 		var whole s4qlpb.CommitObject
 		is.NotError(t, proto.Unmarshal(b.Bytes(), &whole))
-		is.Equal(t, 8, len(whole.GetChanges()))
+		is.Equal(t, 9, len(whole.GetChanges()))
 		is.Equal(t, 2, len(whole.GetAnnotations()))
 
 		again, err := proto.MarshalOptions{Deterministic: true}.Marshal(&whole)
@@ -61,7 +61,7 @@ func TestCommitWriter(t *testing.T) {
 		is.True(t, bytes.Equal(parent[:], h.GetParent()), "parent differs")
 		is.True(t, bytes.Equal(testRandom[:], h.GetRandom()), "random value differs")
 
-		is.Equal(t, 10, len(items))
+		is.Equal(t, 11, len(items))
 		is.True(t, proto.Equal(exampleCreateTable(), items[0].change.GetCreateTable()), "create table differs")
 		is.True(t, proto.Equal(upsertRows("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1), text("a")}, []*s4qlpb.Value{integer(2), null()}), items[1].change), "first upsert differs")
 		is.True(t, proto.Equal(upsertRows("t", []uint32{1, 0}, []*s4qlpb.Value{blob([]byte{1}), integer(3)}), items[2].change), "upsert with other columns differs")
@@ -70,8 +70,9 @@ func TestCommitWriter(t *testing.T) {
 		is.True(t, proto.Equal(dropTable("t"), items[5].change), "drop differs")
 		is.True(t, proto.Equal(createIndex("u_v", "u", descending(1), ascending(0)), items[6].change), "create index differs")
 		is.True(t, proto.Equal(dropIndex("u_w"), items[7].change), "drop index differs")
-		is.True(t, proto.Equal(statement("insert into t values (?, ?)"), items[8].annotation), "first annotation differs")
-		is.True(t, proto.Equal(statement("drop table t"), items[9].annotation), "second annotation differs")
+		is.True(t, proto.Equal(addColumn("u", "w", s4qlpb.Type_TYPE_INT, literal(integer(1))), items[8].change), "add column differs")
+		is.True(t, proto.Equal(statement("insert into t values (?, ?)"), items[9].annotation), "first annotation differs")
+		is.True(t, proto.Equal(statement("drop table t"), items[10].annotation), "second annotation differs")
 	})
 
 	t.Run("should write other bytes and another name for another random value, and nothing else different", func(t *testing.T) {
@@ -312,7 +313,7 @@ func TestCommitWriter(t *testing.T) {
 	t.Run("should make one call of Write for the header and for each change and annotation", func(t *testing.T) {
 		var cw countingWriter
 		writeExample(t, &cw)
-		is.Equal(t, 11, cw.writes)
+		is.Equal(t, 12, cw.writes)
 	})
 
 	t.Run("should refuse a change after an annotation", func(t *testing.T) {
@@ -407,7 +408,7 @@ func TestCommitWriter(t *testing.T) {
 		}, cause: format.ErrNewerVersion, why: "columns[0].default.operation.operator is 20, which this version of s4ql does not know"},
 		{name: "should refuse a default with a function it does not know", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withExpression(everyType(), 3, call(unknownFunction, literal(text("a")))).GetCreateTable())
-		}, cause: format.ErrNewerVersion, why: "columns[3].default.call.function is 15, which this version of s4ql does not know"},
+		}, cause: format.ErrNewerVersion, why: "columns[3].default.call.function is 36, which this version of s4ql does not know"},
 		{name: "should refuse a default with an operand of a type that its operator does not take", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(text("1")))).GetCreateTable())
 		}, cause: format.ErrMalformed, why: "columns[0].default.operation.operands[1] is of type text, which OPERATOR_ADD does not take"},
@@ -468,6 +469,15 @@ func TestCommitWriter(t *testing.T) {
 		{name: "should refuse a create index whose name is not valid UTF-8", write: func(w *format.CommitWriter) error {
 			return w.CreateIndex(createIndex("\xff", "t", ascending(0)).GetCreateIndex())
 		}, cause: format.ErrMalformed, why: "create_index.index is not valid UTF-8"},
+		{name: "should refuse an add column without a table name", write: func(w *format.CommitWriter) error {
+			return w.AddColumn(addColumn("", "b", s4qlpb.Type_TYPE_INT, nil).GetAddColumn())
+		}, cause: format.ErrMalformed, why: "add_column.table is empty"},
+		{name: "should refuse an add column without a column", write: func(w *format.CommitWriter) error {
+			return w.AddColumn(s4qlpb.AddColumn_builder{Table: new("t")}.Build())
+		}, cause: format.ErrMalformed, why: "add_column has no column"},
+		{name: "should refuse an add column with a field it does not know", write: func(w *format.CommitWriter) error {
+			return w.AddColumn(withUnknown(addColumn("t", "b", s4qlpb.Type_TYPE_INT, nil).GetAddColumn(), 9, protowire.VarintType))
+		}, cause: format.ErrNewerVersion, why: "add_column holds field 9, which this version of s4ql does not know"},
 		{name: "should refuse a drop index without a name", write: func(w *format.CommitWriter) error {
 			return w.DropIndex("")
 		}, cause: format.ErrMalformed, why: "drop_index.index is empty"},
@@ -585,6 +595,8 @@ func FuzzCommitWriter(f *testing.F) {
 	f.Add([]byte{0, 0, 2, 0, 0, 6, 1, 2, 0, 6, 3, 0, 1, 7, 0, 7, 2, 6, 0, 1})
 	f.Add([]byte{2, 0, 0, 1, 2, 0, 0, 2, 3, 1, 0, 3, 1, 1, 4, 0})
 	f.Add(bytes.Repeat([]byte{2, 0, 0, 6, 1, 2, 3}, 40))
+	// Two columns added, between a row and another.
+	f.Add(join(make([]byte, 16), []byte{0, 2, 1}, make([]byte, 9), make([]byte, 9), []byte{0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0}, []byte{0, 8}, make([]byte, 9), []byte{1, 0}, []byte{0, 2, 1}, make([]byte, 18)))
 	// A create table of three columns, each with a default that is a tree: a sum of a negation of
 	// an integer, a quotient of a real and a real, and a concatenation of the hex of a blob and the
 	// lower of the hex of text.
@@ -616,7 +628,7 @@ func FuzzCommitWriter(f *testing.F) {
 			table := []string{"a", "b", "c"}[in.byte()%3]
 			var err error
 			var c *s4qlpb.Change
-			switch op := in.byte() % 8; op {
+			switch op := in.byte() % 9; op {
 			case 0:
 				c = createTable(table, []string{"x", "y", "z"}[:1+in.byte()%3], []uint32{0})
 				// The columns outside the primary key take NULL by the bits of a byte, and each column
@@ -644,6 +656,15 @@ func FuzzCommitWriter(f *testing.F) {
 					case s4qlpb.Value_Blob_case:
 						column.SetType(s4qlpb.Type_TYPE_BLOB)
 					}
+				}
+				// The highest bit gives the table a constraint of uniqueness on its second column, before
+				// the primary key by the bit below, or where that is one INTEGER column.
+				if columns := c.GetCreateTable().GetColumns(); nullable&0x80 != 0 && len(columns) > 1 {
+					before := 0
+					if nullable&0x40 != 0 || columns[0].GetType() == s4qlpb.Type_TYPE_INTEGER {
+						before = 1
+					}
+					unique(c, before, []uint32{1})
 				}
 				err = w.CreateTable(c.GetCreateTable())
 			case 1:
@@ -678,10 +699,31 @@ func FuzzCommitWriter(f *testing.F) {
 					}
 				}
 				c = createIndex(table+"_i", table, columns...)
+				if directions&0x80 != 0 {
+					uniqueIndex(c)
+				}
 				err = w.CreateIndex(c.GetCreateIndex())
 			case 7:
 				c = dropIndex(table + "_i")
 				err = w.DropIndex(table + "_i")
+			case 8:
+				// A column with a default, a value or a tree with it as a leaf, or without one, as a byte
+				// says.
+				v, typ := in.value(), s4qlpb.Type_TYPE_INT
+				switch v.WhichKind() {
+				case s4qlpb.Value_Real_case:
+					typ = s4qlpb.Type_TYPE_REAL
+				case s4qlpb.Value_Text_case:
+					typ = s4qlpb.Type_TYPE_TEXT
+				case s4qlpb.Value_Blob_case:
+					typ = s4qlpb.Type_TYPE_BLOB
+				}
+				var dflt *s4qlpb.Expression
+				if in.byte()%4 != 0 {
+					dflt = in.expression(v, 4)
+				}
+				c = addColumn(table, "added", typ, dflt)
+				err = w.AddColumn(c.GetAddColumn())
 			case 5:
 				a := statement(strings.ToValidUTF8(in.string(), "?"))
 				if err := w.Annotate(a); err != nil {
@@ -910,6 +952,7 @@ func writeExample(t *testing.T, w interface{ Write([]byte) (int, error) }) forma
 	is.NotError(t, cw.DropTable("t"))
 	is.NotError(t, cw.CreateIndex(createIndex("u_v", "u", descending(1), ascending(0)).GetCreateIndex()))
 	is.NotError(t, cw.DropIndex("u_w"))
+	is.NotError(t, cw.AddColumn(addColumn("u", "w", s4qlpb.Type_TYPE_INT, literal(integer(1))).GetAddColumn()))
 	is.NotError(t, cw.Annotate(statement("insert into t values (?, ?)")))
 	is.NotError(t, cw.Annotate(statement("drop table t")))
 	name, err := cw.Close()

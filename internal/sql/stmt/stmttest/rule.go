@@ -206,7 +206,9 @@ func DefaultMessage(table, column string, f Failure) string {
 //     and, for an overflow, SQLite's `string or blob too big` in place of the query, where the real
 //     of the overflow is too long a length; a default of text or a blob without randomblob has no
 //     evaluation error of its operators. A default with a CASE or a function that gives one of its
-//     arguments can have such an operator in a condition, so any value of it is justified in the same way.
+//     arguments can have such an operator in a condition, and one with a function of
+//     [stmt.Function.Computes] in an argument, which can turn a quirk into any value, as typeof does, so
+//     any value of it is justified in the same way.
 //
 // Two readings that SQLite computes to NULL are the same value, so a misreading that only changes
 // which error comes first, where both give NULL, is not found here.
@@ -240,8 +242,9 @@ func JustifyDefault(c TableColumn, e stmt.Expression, f Failure, query func(src 
 			return "", nil
 		}
 	}
-	// A default that chooses can compare the result of the operator, and then give any value.
-	if random || hasChoice(e) {
+	// A default that chooses can compare the result of the operator, and one with a function or a CAST can
+	// convert it, and then give any value.
+	if random || typedBySets(e) {
 		return "", nil
 	}
 	what := map[string]string{"1": "NULL", "2": "a real", "3": "a value that is neither NULL nor a real"}[rows[0]]
@@ -807,9 +810,9 @@ func TermText(t stmt.Term, subs []stmt.Select, args []any) (string, []any) {
 
 // ExpressionText of the expression e with the arguments args of the statement that holds it: every
 // column in double quotes, excluded.c with its column so, a ? for every literal and parameter, a
-// negation as -( ), a call with its argument, a test for NULL, IN of a list, and every binary
+// negation as -( ), a call with its arguments, a test for NULL, IN of a list, and every binary
 // operator, also a comparison, in parentheses, so that SQLite reads the tree of e, and the arguments of its ?, each literal as SQLite binds it, in the
-// order of the text.
+// order of the text. For abs of the smallest integer, which SQLite fails for, the text gives NULL.
 func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 	if e.Chooses() || e.Kind == stmt.ExprAnd {
 		var bound []any
@@ -824,8 +827,25 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 		if e.Function.Current() {
 			return e.Function.String() + "('now')", nil
 		}
-		text, bound := ExpressionText(e.Operands[0], args)
-		return e.Function.String() + "(" + text + ")", bound
+		var texts []string
+		var bound []any
+		for _, o := range e.Operands {
+			text, textArgs := ExpressionText(o, args)
+			texts, bound = append(texts, text), append(bound, textArgs...)
+		}
+		if e.Function == stmt.FuncAbs {
+			// SQLite fails for the smallest integer, also on a row that it sorts and does not give.
+			if e.Operands[0].Function == stmt.FuncAbs {
+				// The value of an abs is never below 0.
+				return "abs(" + texts[0] + ")", bound
+			}
+			if o := e.Operands[0]; hasAbs(o) && !o.HasAggregate() {
+				// A text that names its operand once, so that nested calls do not multiply it.
+				return "(select abs(case when typeof(stmttest_a) <> 'integer' or stmttest_a > -9223372036854775808 then stmttest_a end) from (select " + texts[0] + " as stmttest_a))", bound
+			}
+			return fmt.Sprintf("abs(case when typeof(%[1]v) <> 'integer' or %[1]v > -9223372036854775808 then %[1]v end)", texts[0]), slices.Concat(bound, bound, bound)
+		}
+		return e.Function.Call(strings.Join(texts, ", ")), bound
 	case stmt.ExprAggregate:
 		if e.Aggregate == stmt.AggCountStar {
 			return e.Aggregate.String(), nil
@@ -2019,6 +2039,9 @@ func IndexRule(tables map[string][]TableColumn, indexes map[string]bool, s stmt.
 	case *stmt.DropIndex:
 		if !indexes[s.Index.Fold()] {
 			return "no such index: " + s.Index.Value
+		}
+		if strings.HasPrefix(s.Index.Fold(), "sqlite_autoindex_") {
+			return "index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped"
 		}
 	}
 	return ""

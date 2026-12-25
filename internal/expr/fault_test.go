@@ -31,6 +31,20 @@ func TestFault(t *testing.T) {
 		{"should give an empty text without an ELSE", expr.FaultElseZero, "iif(a = 2, 'a')", none, expr.TextValue("")},
 		{"should match NULL with NULL", expr.FaultNullsEqual, "case b when null then 2 else 1 end", one, two},
 		{"should give a real for an integer after a real", expr.FaultFirstType, "coalesce(b + 0.5, a)", one, expr.RealValue(1)},
+		{"should count the bytes of a text", expr.FaultLengthBytes, "length('é')", one, two},
+		{"should count the bytes of a blob as without the fault", expr.FaultLengthBytes, "length(x'c3')", one, one},
+		{"should give what comes after a position", expr.FaultSubstrZero, "substr('ab', 1)", expr.TextValue("ab"), expr.TextValue("b")},
+		{"should count a negative position from the start", expr.FaultSubstrStart, "substr('abc', -1)", expr.TextValue("c"), expr.TextValue("abc")},
+		{"should change a letter beyond ASCII", expr.FaultUpperUnicode, "upper('aé')", expr.TextValue("Aé"), expr.TextValue("AÉ")},
+		{"should trim spaces in place of the set", expr.FaultTrimSpaces, "trim(' x', 'x')", expr.TextValue(" "), expr.TextValue("x")},
+		{"should put the replacement before every character", expr.FaultReplaceEmpty, "replace('a', '', 'b')", expr.TextValue("a"), expr.TextValue("bab")},
+		{"should round a text", expr.FaultCastRounds, "cast('1.5' as integer)", one, two},
+		{"should read a number in hexadecimal", expr.FaultCastHex, "cast('0x2' as integer)", expr.IntegerValue(0), two},
+		{"should count the bytes before a text", expr.FaultInstrBytes, "instr('éa', 'a')", two, expr.IntegerValue(3)},
+		{"should give a value for NULL", expr.FaultNullArgument, "substr('a', b)", none, expr.TextValue("a")},
+		{"should pass over a NULL", expr.FaultExtremeNull, "max(b, a, 2)", none, two},
+		{"should give the last of min that is not NULL", expr.FaultExtremeNull, "min(a, 2, b)", none, one},
+		{"should round a half to the even integer", expr.FaultRoundEven, "round(2.5)", expr.RealValue(3), expr.RealValue(2)},
 	}
 	eval := func(t *testing.T, src string, fault expr.Fault) (expr.Value, error) {
 		t.Helper()

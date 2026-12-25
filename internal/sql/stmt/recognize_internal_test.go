@@ -265,14 +265,15 @@ func TestRecognize_defaultFunctions(t *testing.T) {
 	}
 
 	t.Run("should take every function of the pass in a DEFAULT, and no other", func(t *testing.T) {
-		is.Equal(t, 14, len(defaultFunctions))
+		is.Equal(t, 35, len(defaultFunctions))
 		for _, f := range []Function{FuncLower, FuncHex, FuncStrftime, FuncRandomblob, FuncDate, FuncTime, FuncDatetime, FuncUnixepoch, FuncJulianday,
-			FuncCoalesce, FuncIfnull, FuncNullif, FuncIif, FuncIf} {
+			FuncCoalesce, FuncIfnull, FuncNullif, FuncIif, FuncIf, FuncLength, FuncUpper, FuncSubstr, FuncSubstring, FuncReplace, FuncTrim, FuncLtrim, FuncRtrim,
+			FuncInstr, FuncAbs, FuncRound, FuncUnicode, FuncChar, FuncTypeof, FuncOctetLength, FuncCastInteger, FuncCastReal, FuncCastText, FuncCastBlob, FuncMin, FuncMax} {
 			is.True(t, defaultFunctions[f], f.String())
 			is.True(t, f.InDefault(), f.String())
 		}
 		is.True(t, !Function(0).InDefault())
-		is.True(t, !(FuncIf + 1).InDefault())
+		is.True(t, !(FuncMax + 1).InDefault())
 	})
 
 	t.Run("should not support a function in a DEFAULT that is not among them, and support it elsewhere", func(t *testing.T) {
