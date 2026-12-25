@@ -703,7 +703,8 @@ func (o *oracle) keyRule(t testing.TB, s stmt.Statement) string {
 		}
 	case *stmt.DropIndex:
 		on := o.runAsWritten(t, "select tbl_name from sqlite_schema where type = 'index' and name = ? collate nocase", s.Index.Value).rows
-		if len(on) == 0 {
+		if len(on) == 0 || strings.HasPrefix(s.Index.Fold(), "sqlite_autoindex_") {
+			// SQLite's error for the name comes first.
 			return ""
 		}
 		parent, columns := o.columns(t, unquoted(t, on[0]))

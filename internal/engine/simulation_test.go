@@ -1240,7 +1240,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.modelled(s) || returnsMore(s) || r.judged(s) || r.filterChange(s) && stmttest.HasSet(s)) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.modelled(s) || returnsMore(s) || r.judged(s) || r.filterChange(s) && stmttest.HasSet(s) || r.keyed(s)) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
@@ -1251,7 +1251,8 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 			// of a statement of the select list, which it checks by [run.listed], or of a join or a
 			// DISTINCT, which it checks by [run.model], or of an expression of RETURNING, which it checks by
 			// [run.returningWrite], or of a column that is added, which it checks by [run.addColumn], or of a
-			// subquery of IN in a write, by [run.filterWrite].
+			// subquery of IN in a write, by [run.filterWrite], or of a statement on the schema for a foreign
+			// key, by [run.keyRefusal].
 			kind, a.typeRefused = excusedType, true
 		}
 		if kind == "" && (supported || a.answer.err == wrongArguments) {
@@ -2038,29 +2039,36 @@ func (r *run) checkCache(ctx context.Context, path, kind string) {
 	}
 }
 
-// integrityCheck of the database at path: the faults that `pragma integrity_check` gives, or none.
+// integrityCheck of the database at path: the faults that `pragma integrity_check` gives, and a row without
+// the row that its foreign key references, as `pragma foreign_key_check` finds it whether or not the database
+// enforces the key, or none.
 func integrityCheck(path string) (faults []string, err error) {
 	c, err := sqlite.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, c.Close()) }()
-	s, err := c.Prepare("pragma integrity_check")
-	if err != nil {
-		return nil, err
-	}
-	for {
-		ok, err := s.Step()
+	for _, check := range []string{"select integrity_check from pragma_integrity_check where integrity_check <> 'ok'",
+		`select 'a row of the table ' || "table" || ' lacks its parent in ' || parent from pragma_foreign_key_check`} {
+		s, err := c.Prepare(check)
 		if err != nil {
-			return nil, errors.Join(err, s.Finalize())
+			return nil, err
 		}
-		if !ok {
-			return faults, s.Finalize()
+		for {
+			ok, err := s.Step()
+			if err != nil {
+				return nil, errors.Join(err, s.Finalize())
+			}
+			if !ok {
+				break
+			}
+			faults = append(faults, s.ColumnText(0))
 		}
-		if fault := s.ColumnText(0); fault != "ok" {
-			faults = append(faults, fault)
+		if err := s.Finalize(); err != nil {
+			return nil, err
 		}
 	}
+	return faults, nil
 }
 
 // turnStore can interrupt a fetch during catch-up or delay a commit swap.
@@ -3597,6 +3605,12 @@ func (r *run) verify(ctx context.Context) {
 		}
 		for _, a := range refused[k] {
 			o.at(a)
+			if s, _ := stmt.Check(a.src); a.answer.err == "not supported" && r.keyed(s) {
+				if failure := r.keyRefusal(o, a, s); failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v %v", a.id, a.src, k, failure)
+				}
+				continue
+			}
 			if s, _ := stmt.Check(a.src); r.modelled(s) {
 				names := r.modelNames(s)
 				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
@@ -3832,6 +3846,9 @@ func (r *run) verify(ctx context.Context) {
 // state again that another check has built.
 func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, readOnly, counted bool) answer {
 	r.t.Helper()
+	if r.q.Profile() == stmttest.ForeignKeys {
+		return r.runKeyed(o, src, args, readOnly, counted)
+	}
 	if r.q.Profile() != stmttest.Unique {
 		return o.run(r.t, src, args...)
 	}
@@ -3857,6 +3874,46 @@ func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, r
 		r.event("unique: " + what)
 	}
 	return want
+}
+
+// keyed reports whether the foreign keys of the moment can refuse the statement s, in the profile of foreign
+// keys: one that creates or drops a table, adds a column, or drops an index.
+func (r *run) keyed(s stmt.Statement) bool {
+	switch s.(type) {
+	case *stmt.CreateTable, *stmt.AddColumn, *stmt.DropTable, *stmt.DropIndex:
+		return r.q.Profile() == stmttest.ForeignKeys
+	}
+	return false
+}
+
+// keyRefusal checks the refusal of the attempt a of s, a statement on the schema, against [oracle.keyRule] on
+// the database of o, the state that it saw. It gives what is wrong, or "".
+func (r *run) keyRefusal(o *oracle, a *attempt, s stmt.Statement) string {
+	r.t.Helper()
+	rule := o.keyRule(r.t, s)
+	if rule == "" || !strings.Contains(a.answer.message, rule) {
+		return fmt.Sprintf("is refused with %q, and the rule of foreign keys gives %q", a.answer.message, rule)
+	}
+	r.event("foreign keys: refused: " + rule)
+	return ""
+}
+
+// runKeyed is [run.runWrite] for the profile of foreign keys: SQLite's answer as [oracle.keyed] gives it, and
+// "not supported" for a statement that s4ql refuses by its rules.
+func (r *run) runKeyed(o *oracle, src string, args []any, readOnly, counted bool) answer {
+	r.t.Helper()
+	s, _ := stmt.Check(src)
+	k := o.keyed(r.t, s, src, args, readOnly)
+	if k.rule != "" {
+		return answer{err: "not supported", message: k.rule}
+	}
+	if counted && k.kind != "" {
+		r.event("foreign keys: " + k.kind)
+	}
+	if counted && k.missed {
+		r.event(miscounted)
+	}
+	return k.want
 }
 
 // verifyTexts checks the statements of each text of several statements outside a transaction in the
@@ -3963,6 +4020,12 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 		for _, a := range tx.stmts {
 			o.at(a)
 			s, _ := stmt.Check(a.src)
+			if a.answer.err == "not supported" && r.keyed(s) {
+				if failure := r.keyRefusal(o, a, s); failure != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v, %v", a.id, a.src, tx.id, kind, at, failure)
+				}
+				continue
+			}
 			if r.modelled(s) {
 				if a.position == "" || a.partial || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
 					continue
@@ -4563,7 +4626,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return countsDistinct(s) || distincts(s)
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
-	case stmttest.Keys, stmttest.Unique:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
 		return ok && sel.HasTable()
 	case stmttest.CTE:
 		return ok && (sel.Body != nil || joins(s))
@@ -4584,7 +4647,8 @@ func (r *run) filterChange(s stmt.Statement) bool {
 // profile of either, an insert with expressions in VALUES, or an ALTER TABLE ADD COLUMN.
 func (r *run) judged(s stmt.Statement) bool {
 	if _, ok := s.(*stmt.AddColumn); ok {
-		return true
+		// Those of the profile of foreign keys are judged by [run.runKeyed].
+		return r.q.Profile() != stmttest.ForeignKeys
 	}
 	return r.filterChange(s) || stmttest.HasValueExpressions(s)
 }
@@ -4815,7 +4879,7 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"join", "joins", "time: "}
 	case stmttest.Or, stmttest.Like:
 		return modelNames{"join", "joins", r.q.Profile().Name + ": "}
-	case stmttest.Keys, stmttest.Unique:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
 		switch {
 		case distincts(s):
 			return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
@@ -4893,7 +4957,8 @@ func severalRows(s stmt.Statement) bool {
 func (r *run) rows(o *oracle, a *attempt, readOnly bool) string {
 	r.t.Helper()
 	s := stmtOf(a.src)
-	if !severalRows(s) || a.position == "" {
+	if !severalRows(s) || a.position == "" || r.q.Profile() == stmttest.ForeignKeys {
+		// Rows that reference each other come in one statement, and one of them alone breaks its key.
 		return ""
 	}
 	r.mu.Lock()
@@ -5285,7 +5350,11 @@ func coreState(ctx context.Context, d *core.DB) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return b.String() + indexes, nil
+	b.WriteString(indexes)
+	for _, ct := range tables {
+		b.WriteString(engine.ForeignKeysText(ct))
+	}
+	return b.String(), nil
 }
 
 // simulation of one seed of a workload.
@@ -5843,11 +5912,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.ForeignKeys, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.ForeignKeys, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 
