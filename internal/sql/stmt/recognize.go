@@ -100,6 +100,10 @@ type reading struct {
 	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
 	// value of a result column.
 	inGroupBy, inHaving bool
+	// core is that of the select that it reads, the inner one in a subquery, or nil outside a select.
+	core *ast.SimpleSelect
+	// inCompound reports whether it is one of the selects of a compound.
+	inCompound bool
 	// inSort reports whether it reads a term of GROUP BY or ORDER BY.
 	inSort bool
 	// scalarAggregate permits aggregates and a result alias in this scalar subquery only.
@@ -1136,7 +1140,7 @@ func (r *recognizer) returning(ret *ast.Returning) Returning {
 		if i > 0 {
 			r.take(ret.Commas[i-1])
 		}
-		res, _ := r.result(rc)
+		res, _ := r.result(nil, false, rc)
 		results = append(results, res)
 		plain = plain && res.Column != (Name{}) && res.Alias == (Name{})
 		columns = append(columns, res.Column)
@@ -1502,6 +1506,10 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	height := 1
 	exists := r.exists
 	r.exists = false
+	outer := r.core
+	around := r.inCompound
+	r.core, r.inCompound = core, len(sel.Compounds) > 0
+	defer func() { r.core, r.inCompound = outer, around }()
 	distinct, distinctAt := r.distinct(core, exists)
 	if r.inner.Present() {
 		// A subquery of several columns has a refusal of its own.
@@ -1531,7 +1539,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			columns = r.resultColumn(rc, len(core.Columns), columns)
 		}
 	} else {
-		columns, results, height = r.selectList(core)
+		columns, results, height = r.selectList(core, exists)
 	}
 	if core.From == nil {
 		if r.inner.Present() {
@@ -1602,6 +1610,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		var depth int
 		s.Having, depth = r.having(h.X, s.GroupBy)
 		height = max(height, depth)
+	}
+	if w := core.Window; w != nil && r.isNext(w.Window) {
+		r.reject("WINDOW clause; leave it out, and write the window in the parentheses of OVER")
 	}
 	check := groupsCheck{aggregate: aggregate, grouped: grouped, limited: core.Limit != nil, scalar: r.inner.Present(), set: r.inBody}
 	if core.OrderBy != nil {
@@ -1909,7 +1920,7 @@ func aggregateResult(e ast.Expr) bool {
 		case *ast.Subquery, *ast.Exists:
 			return false
 		case *ast.FuncCall:
-			found = found || isAggregateName(asciiLower(dequote(c.Name)), len(c.Args))
+			found = found || !callsWindow(c) && isAggregateName(asciiLower(dequote(c.Name)), len(c.Args))
 		}
 		return !found
 	})
@@ -2021,6 +2032,7 @@ func (r *recognizer) orderBy(o *ast.OrderBy, s *Select, aggregate bool, advice s
 			r.accept(term)
 			c, ok := r.positionTerm(term, s, seen)
 			if !ok {
+				r.noWindowOrder(term.X)
 				r.refuseConstant(term.X)
 				var h int
 				c.Expression, h = r.sortExpression(term.X)
@@ -2049,8 +2061,12 @@ func (r *recognizer) positionTerm(o *ast.OrderingTerm, s *Select, seen map[strin
 	return c, true
 }
 
-// see adds what the term c of ORDER BY orders by to seen, and refuses it if seen has it.
+// see adds what the term c of ORDER BY orders by to seen, and refuses it if seen has it, or if it is
+// count(*) over ().
 func (r *recognizer) see(seen map[string]bool, c OrderColumn, results []ResultColumn) {
+	if isWindowCount(results, c.Result) {
+		panic(stop{&NotSupportedError{What: WindowCountInOrder, Offset: c.Name.Offset}})
+	}
 	target := c.target(results)
 	if target == "" {
 		return
@@ -2188,6 +2204,9 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 	}
 	x, ok := o.X.(*ast.ColumnRef)
 	if !ok {
+		if !s.Compound {
+			r.noWindowOrder(o.X)
+		}
 		if !s.Compound || positionInDisguise(o.X) {
 			// A value is a term of a compound where it is a result column of an arm.
 			r.refuseConstant(o.X)
@@ -2200,7 +2219,11 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 		case *ast.Subquery, *ast.Exists:
 			r.reject("subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement")
 		}
-		if advice == listedAdvice && namesAlias(s.Results, o.X) {
+		alias, window := namesAlias(s.Results, o.X)
+		if window {
+			r.reject(WindowAliasInOrder)
+		}
+		if advice == listedAdvice && alias {
 			advice = "add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias"
 		}
 		r.reject("expression in ORDER BY; " + advice)
@@ -2523,6 +2546,23 @@ func truth(e ast.Expr) bool {
 	return isBinary(e, token.Or) || ok && u.Op.Kind == token.Not || like
 }
 
+// limitsToNone reports whether the LIMIT l can leave no row where the select gives some: it is no number
+// above 0, or has an OFFSET.
+func limitsToNone(l *ast.Limit) bool {
+	if l == nil {
+		return false
+	}
+	n, _, ok := integerLiteral(l.X)
+	return !ok || n < 1 || l.Y != nil
+}
+
+// decideFirst says how to test the subquery of an EXISTS before the statement, where no condition of one
+// statement that is supported does. What follows it is the condition to write, and then [ifItGives].
+const decideFirst = "read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; "
+
+// ifItGives says what to bind to the parameter of the condition after [decideFirst].
+const ifItGives = ", with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN"
+
 // notRefusal names NOT of the condition or the value x, and what to write in its place: a condition
 // that is true, false, and NULL where NOT of x is.
 func notRefusal(x ast.Expr) string {
@@ -2546,6 +2586,17 @@ func notRefusal(x ast.Expr) string {
 			return name + "; write the opposite of each condition, with OR for AND and AND for OR"
 		}
 	case *ast.Exists:
+		core, ok := x.Select.First.(*ast.SimpleSelect)
+		one := ok && oneRow(core)
+		if ok && (len(x.Select.Compounds) > 0 || limitsToNone(core.Limit) || one && core.Having != nil) {
+			return name + "; " + decideFirst + "write ? = 0" + ifItGives
+		}
+		if one {
+			return name + "; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row"
+		}
+		if ok && core.GroupBy != nil {
+			return name + "; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL"
+		}
 		return name + "; write (SELECT count(*) FROM ... WHERE ...) = 0"
 	case *ast.Unary:
 		switch {
@@ -3605,6 +3656,7 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	}
 	var f Function
 	var argument place
+	r.noWindow(c)
 	name := asciiLower(dequote(c.Name))
 	if isAggregateName(name, len(c.Args)) {
 		if r.inDefault {
@@ -4183,6 +4235,7 @@ func isAggregateName(name string, args int) bool {
 // aggregate recognizes count(*) or one argument in parentheses, that of count with or without DISTINCT. Each call adds one
 // level to the height of its argument and counts toward [maxParentheses].
 func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expression, int) {
+	r.noWindow(c)
 	lower := asciiLower(dequote(c.Name))
 	numeric := lower == "sum" || lower == "avg"
 	if !numeric && lower != "count" && lower != "min" && lower != "max" {
@@ -4506,6 +4559,8 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 				r.reject("LIKE as an operand" + asCondition)
 			}
 			r.reject("LIKE tested for NULL; test each operand, the escape character too, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL")
+		case *ast.FuncCall:
+			r.noWindow(x)
 		}
 		if x, ok := e.X.(*ast.ColumnRef); ok {
 			height = referenceHeight(x) + 1
@@ -4592,6 +4647,12 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 	ref, ok := rc.Expr.(*ast.ColumnRef)
 	if !ok || ref.Table.Present() {
 		if r.at() == rc.Bounds().Start {
+			if c, ok := rc.Expr.(*ast.FuncCall); ok && r.inner.Present() && callsWindow(c) {
+				if what := windowForm(c, r.core); what != "" {
+					r.reject(what)
+				}
+				r.noWindowInSubquery(false)
+			}
 			if rc.Expr != nil && isDateOrTime(rc.Expr) {
 				r.timeResult(rc.Expr)
 			}
@@ -4613,7 +4674,7 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 // the names of a list of * alone or of columns alone without an alias, as [Select.Columns] holds
 // them, and any other list as [Select.Results] holds it, and the height of its deepest result column
 // as SQLite counts it.
-func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn, int) {
+func (r *recognizer) selectList(core *ast.SimpleSelect, exists bool) ([]Name, []ResultColumn, int) {
 	var results []ResultColumn
 	height := 1
 	hasAgg := false
@@ -4623,9 +4684,9 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 		if i > 0 {
 			r.take(core.Commas[i-1])
 		}
-		res, h := r.result(rc)
+		res, h := r.result(core, exists, rc)
 		aggPos, hasResAgg := firstAggregateOffset(res.Value.Expression)
-		colPos, forbidden := forbiddenBesideAggregate(res, rc.Bounds().Start)
+		colPos, forbidden := forbiddenBesideAggregate(core, res, rc.Bounds().Start)
 		if core.GroupBy != nil {
 			// A column outside a call is checked once the keys are known.
 			if res.Star && (len(core.Columns) > 1 || res.StarTable.Raw != "") {
@@ -4679,14 +4740,17 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 	return columns, nil, height
 }
 
-// forbiddenBesideAggregate reports the byte offset and refusal name if rc holds * or a bare column
-// outside every aggregate, or (0, "") if rc may stand beside an aggregate.
-func forbiddenBesideAggregate(rc ResultColumn, start int) (int, string) {
+// forbiddenBesideAggregate reports the byte offset and refusal name if the result column rc of core holds *
+// or a bare column outside every aggregate, or (0, "") if rc may stand beside an aggregate.
+func forbiddenBesideAggregate(core *ast.SimpleSelect, rc ResultColumn, start int) (int, string) {
 	if rc.Star {
 		return start, "* beside an aggregate"
 	}
 	if rc.Column != (Name{}) {
 		return rc.Column.Offset, "column beside an aggregate"
+	}
+	if rc.Value.Expression.Kind == ExprWindow {
+		return start, besideAggregate(core)
 	}
 	if off, ok := bareColumnOffset(rc.Value.Expression); ok {
 		return off, "column beside an aggregate"
@@ -4756,7 +4820,7 @@ func duplicateRandomAggregate(e Expression, seen *[]Expression) (int, bool) {
 // AS, and one in single quotes, brackets, or backticks, which the pass supports nowhere. It gives the
 // result column and its height as SQLite counts it: 1 for *, 2 for the * of a table, and that of its value,
 // where a column with the name of its table is higher than one without.
-func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
+func (r *recognizer) result(core *ast.SimpleSelect, exists bool, rc *ast.ResultColumn) (ResultColumn, int) {
 	if r.at() != rc.Bounds().Start {
 		// A token before the result column, such as DISTINCT, is next.
 		r.unexpected()
@@ -4805,7 +4869,9 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 				r.reject(subqueryInReturning)
 			}
 		}
-		if x, h, ok := r.conditionValue(rc.Expr); ok {
+		if c, ok := rc.Expr.(*ast.FuncCall); ok && callsWindow(c) {
+			res.Value = Term{Expression: r.window(core, exists, c), Span: spanOf(rc.Expr)}
+		} else if x, h, ok := r.conditionValue(rc.Expr); ok {
 			res.Value, height = Term{Expression: x, Span: spanOf(rc.Expr)}, h
 		} else if plainValue(rc.Expr) {
 			// SQLite reads a sign as an operator of its own, one deeper than its literal.

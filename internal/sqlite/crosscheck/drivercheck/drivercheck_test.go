@@ -149,8 +149,8 @@ type outcome struct {
 	// before are the rows of a query that failed at Next, each with its scan, as [outcome.pairs]
 	// gives them, that came before its error, which the text of the outcome does not hold.
 	before []string
-	// event holds the attributes of s4ql's event of the last run of a statement with GROUP BY, a
-	// join, an OR, or a LIKE, as [eventContext] says, or is nil.
+	// event holds the attributes of s4ql's event of the last run of a statement, as [eventContext]
+	// says, or is nil.
 	event map[string]string
 }
 
@@ -1757,6 +1757,8 @@ type pair struct {
 	timed bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
+	// windows is set for a sequence of [stmttest.Windows].
+	windows bool
 	// filters is the word before the kinds of the profile of OR, of that of LIKE, or of that of IN of a
 	// subquery, if it generates the calls, or "", and sets reports whether the last does.
 	filters string
@@ -8094,7 +8096,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// One call in begins outside a transaction is a begin: one in ten for the odds of most profiles,
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
-	p.countDistinct = q.Profile() == stmttest.CountDistinct
+	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows
 	p.uniques = q.Profile() == stmttest.Unique
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	// Keep the later grouped scalars, including those after a write.
@@ -8389,7 +8391,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Joins, stmttest.Joins3:
 		// Include each error of a join, and each advice that is followed.
 		return 200
-	case stmttest.Distinct, stmttest.CountDistinct:
+	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
 		return 100
 	case stmttest.Time:

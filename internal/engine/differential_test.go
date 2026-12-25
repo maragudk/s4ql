@@ -1325,7 +1325,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.of(q.Profile())
 	p.returnings = q.Profile() == stmttest.ReturningExprs
-	p.exprs = q.Profile() == stmttest.ValuesExprs
+	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows
 	p.addsColumns(q.Profile())
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
@@ -1505,6 +1505,8 @@ type pair struct {
 	// adds is set for a sequence of [stmttest.AddColumns], whose statements SQLite runs on a twin too, as
 	// [pair.addsColumns] sets it.
 	adds bool
+	// windows is set for a sequence of [stmttest.Windows], for [pair.checkWindowModel].
+	windows bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1674,6 +1676,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "cte: "
 	case p.returnings:
 		return "returning: "
+	case p.windows:
+		return "windows: "
 	case p.exprs:
 		return "values: "
 	case p.adds:
@@ -1726,13 +1730,19 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		}
 	}
 	if s, err := stmt.Check(src); err == nil && bodies(s) {
-		if p.bodies {
+		if p.bodies || p.windows {
 			return p.checkBodyModel(c, s.(*stmt.Select))
 		}
 		return p.checkBody(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && returnsMore(s) {
 		return p.checkReturning(c, s)
+	}
+	if s, err := stmt.Check(src); err == nil && hasWindow(s) {
+		if p.windows {
+			return p.checkWindowModel(c, s.(*stmt.Select))
+		}
+		return p.checkWindow(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && stmttest.FormOf(s) != "" && !distincts(s) {
 		return p.checkFilter(c, s)
@@ -5203,7 +5213,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
-	case stmttest.Distinct, stmttest.CountDistinct:
+	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
 		n *= 2
 	case stmttest.CTE, stmttest.Union:
@@ -6311,6 +6321,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select distinct a from m2 order by a",
 		"select x.k, y.b from ts as x left join m2 as y on y.a = x.k and y.b > 'x' order by x.k, y.a, y.b",
 		"select x.v, y.v from m2 as x join m2 as y on y.b = x.b and y.a = x.v",
+		"select a, b, row_number() over (partition by b order by a), count(*) over () from m2 order by a, b",
+		"select a, row_number() over (order by a) from m2",
 		// LIKE, which the pair judges by the same rules.
 		"select * from ts where s like 'A%' and k > 0",
 		`select k from ts where k like ? or s not like '%\_a' escape '\' order by k desc limit 2`,
@@ -6440,6 +6452,21 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select count(distinct s, nosuch), count(distinct s, k) from ts",
 		"select count(distinct s, k) from ts",
 		"select distinct v1 from t1 group by v1",
+		// Window functions, over a table, a join, and groups, with orders that tie, terms that fail or that
+		// are over the length limit, and names that no table has.
+		"select v1, count(*) over () from t1",
+		"select k, s, count(*) over () as n, row_number() over (partition by s order by k desc) from ts where k > 0 order by k limit 1",
+		"select s, row_number() over (order by s || ?, k), row_number() over (order by s desc, k) as n from ts order by n",
+		"select s, count(*), count(*) over () from ts group by s having count(*) > 0 order by s",
+		"select x.k, y.s, row_number() over (partition by y.s order by x.k, y.k) from ts x left join ts y on y.k = x.k and y.k > 1",
+		"select k, row_number() over (order by 6 / (k - 2), k) from ts",
+		"select k, row_number() over (order by s) from ts",
+		"select k, row_number() over (order by nosuch, k) from ts",
+		"select k, row_number() over (order by k) as n from ts where n = 1",
+		"select k, sum(k) over () from ts",
+		"select *, row_number() over (order by s, k) as x from ts order by x limit 2",
+		"select s as x, count(*) over () as n from ts group by x, n order by 1",
+		"delete from t1 returning count(*) over ()",
 		// Common table expressions and subqueries in FROM, which the pair judges by [pair.checkBody].
 		"with x as (select k, s from ts where k > 1) select s from x order by k desc limit 1",
 		"with x(a, b) as (select k, s from ts), y as (select b from x where a = 2) select * from y",
@@ -6452,6 +6479,10 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"with x as (select 1 as n, ? as m) select n + m from x where exists (select * from ts)",
 		"with x as (select k from ts order by k) select 1 from t1",
 		"with x as (select k from y), y as (select k from ts) select k from x",
+		"with x as (select t.*, row_number() over (partition by s order by k desc) as rn from ts as t) select k, s from x where rn = 1 order by k limit 3",
+		"select k, n from (select k, s, count(*) over () as n from ts where k < ?) where s is not null order by k desc limit 1",
+		"select s, c, row_number() over (order by c desc, s) as n from (select s, count(*) as c from ts group by s) as x order by n",
+		"select s, row_number() over (order by s) from (select s, 6 / (k - 2) as d from ts order by k limit 3) as x",
 		"with x as (select k from x) select k from x",
 		"with x as (select k from ts), X as (select 1) select * from x",
 		"with x(a) as (select k, s from ts) select a from x",
