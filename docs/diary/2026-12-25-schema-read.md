@@ -134,6 +134,8 @@ The counts prove that the profile `schema` moved no other one. A script compares
 
 `schemaStale` and `schemaRolledBack` ran on 100 seeds and not on 1,000, because I stopped that run. The seven bugs that ran on 1,000 before the last change of the generator were not run again.
 
+The first CI run failed in one of 42 checks, `asan-engine (5)`: `6 of 100 seeds of the profile schema find the bug, 1 of them by "select of one table in the drawn order without some rows: the engine gives"`, for `schemaBoundOpen`. Two are needed, and on the Mac the second is seed 91. Under the sanitizer the simulation runs no crashes, so a seed is another run there. The bug now gets up to 300 seeds.
+
 ### What I learned
 
 The four recounts took 56 minutes, with one process beside them for most of that time.
