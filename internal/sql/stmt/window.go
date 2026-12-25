@@ -380,7 +380,7 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 		case core.GroupBy != nil:
 			r.reject(list + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN")
 		}
-		r.reject(list + "write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it, write IN without the LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)")
+		r.reject(list + "write 1 in place of it, since the list is not computed, and leave out any LIMIT")
 	case r.inSubquery():
 		r.noWindowInSubquery(false)
 	case core.From == nil:
@@ -399,9 +399,9 @@ func (r *recognizer) noWindowInSubquery(read bool) {
 	}
 	switch {
 	case r.inBody:
-		r.reject("window function in a subquery of IN; first run the subquery as" + alone + "and write its values in the list")
+		r.reject("window function in a subquery of IN; first run the subquery as" + alone + "and write its values in the list" + forEachRow)
 	case r.inner.Present():
-		r.reject("window function in a subquery; read the value in" + alone + "and bind it")
+		r.reject("window function in a subquery; read the value in" + alone + "and bind it" + forEachRow)
 	}
 }
 

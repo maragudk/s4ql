@@ -374,7 +374,8 @@ func (d *setDraw) change() Call {
 	return d.bare(c)
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts one that follows it in the queue.
+// refused draws a statement that s4ql refuses with advice, and puts one that follows it in the queue, or a
+// correlated IN, which it runs, and puts a join of the same rows there.
 func (d *setDraw) refused() Call {
 	refuse := func(why, advice, src string, instead ...string) Call {
 		for _, src := range instead {
@@ -382,13 +383,16 @@ func (d *setDraw) refused() Call {
 		}
 		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
 	}
+	// correlated is a statement that s4ql runs, beside a join of the same rows.
+	correlated := func(src, join string) Call {
+		d.s.queue = append(d.s.queue, Call{Src: join, Query: true, Supported: true})
+		return Call{Src: src, Query: true}
+	}
 	switch d.r.IntN(8) {
 	case 0:
-		return refuse("join the table of a correlated IN", "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list",
-			"select k from authors where g in (select g from posts where posts.k = authors.h)", "select distinct authors.k from authors join posts on posts.k = authors.h and posts.g = authors.g")
+		return correlated("select k from authors where g in (select g from posts where posts.k = authors.h)", "select distinct authors.k from authors join posts on posts.k = authors.h and posts.g = authors.g")
 	case 1:
-		return refuse("write a left join for a correlated NOT IN", "correlated subquery in NOT IN; write a LEFT JOIN of its table with the conditions of the subquery and (x = c OR x IS NULL OR c IS NULL) in ON, for x NOT IN (SELECT c ...), and test the primary key of that table for NULL, and with LIMIT end ORDER BY with the primary keys of both tables",
-			"select k from authors where h not in (select h from posts where posts.k = authors.g)", "select authors.k from authors left join posts on posts.k = authors.g and (authors.h = posts.h or authors.h is null or posts.h is null) where posts.k is null")
+		return correlated("select k from authors where h not in (select h from posts where posts.k = authors.g)", "select authors.k from authors left join posts on posts.k = authors.g and (authors.h = posts.h or authors.h is null or posts.h is null) where posts.k is null")
 	case 2:
 		return refuse("write one IN for each SELECT", "compound SELECT in a subquery of IN; write one IN for each SELECT, joined by OR",
 			"select k from posts where g in (select g from authors union select h from authors)", "select k from posts where g in (select g from authors) or g in (select h from authors)")

@@ -4,7 +4,7 @@
 
 1. `in (select ...)` and `not in (select ...)`, uncorrelated. 19 applications, 11 in writes. Built on 2026-12-24 ([in-list.md](in-list.md#step-4-x-in-select--and-x-not-in-select-)).
 2. `like` and `not like`, with `escape`. 14. Built on 2026-12-24 ([text-functions.md](text-functions.md#like-and-not-like)).
-3. Correlated subqueries: `exists`, `not exists`, `in`, `not in`, and a scalar in the select list or in `set`. About 12.
+3. Correlated subqueries: `exists`, `not exists`, `in`, `not in`, and a scalar in the select list or in `set`. About 12. Built on 2026-12-24 ([subqueries.md](subqueries.md#correlated-subqueries-2026-12-24)).
 4. Text functions and `cast`: `length` first, then `substr`, `replace`, `trim`, `instr`, and `upper`. About 12. Built on 2026-12-24: see [text-functions.md](text-functions.md#more-functions-and-cast).
 5. `union` and `union all`, after [CTEs](cte.md). 11. Built on 2026-12-24 ([union.md](union.md)).
 6. Window functions, only `row_number` and `count(*) over ()`. 9. Built on 2026-12-24 ([aggregates.md](aggregates.md#window-functions-2026-12-24)).
@@ -16,5 +16,3 @@
 - Expressions in `values`.
 - Expressions in `returning`.
 - `group by` and `order by` by alias or position, and SQLite's order of name resolution in joins.
-
-**A fault** the research found, to fix with the refusal messages: the refusal of a correlated `not exists` advises `(select count(*) ...) = 0`, which is refused too. A `left join` with `is null` runs.

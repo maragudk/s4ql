@@ -90,7 +90,7 @@ Open: `stmttest.MissingColumn` (`internal/sql/stmt/stmttest/rule.go`) does not y
 
 ## Step 4: `x in (select ...)` and `x not in (select ...)`
 
-Built on 2026-12-24 on the branch `in-subquery`, for a subquery that is not correlated. The rule is in the [roadmap](../roadmap.md#order-of-rows-and-expressions), the code in the [engine's README](../../internal/engine/README.md#in-of-a-subquery), and the checks in the [generator's README](../../internal/sql/stmt/stmttest/README.md#in-of-a-subquery).
+Built on 2026-12-24 on the branch `in-subquery`, for a subquery that is not correlated. A correlated one came with [correlated subqueries](subqueries.md#correlated-subqueries-2026-12-24), whose rule is another. The rule is in the [roadmap](../roadmap.md#order-of-rows-and-expressions), the code in the [engine's README](../../internal/engine/README.md#in-of-a-subquery), and the checks in the [generator's README](../../internal/sql/stmt/stmttest/README.md#in-of-a-subquery).
 
 ```sql
 select name from users where id in (select user_id from orders where total > ?);
@@ -111,17 +111,11 @@ select a.k from a join b on b.k = a.k and b.g in (select max(g) from c group by 
 
 ### Refusals of IN of a subquery
 
-The join is advised where both sides of the `in` are columns of one type, every other name of the outer table stands in a comparison of two columns of one type that `and` joins, and, for `not in`, one of those is an equality.
-
 `TestEngine_inSubqueryRefusals` follows the advice of each and compares the result with SQLite's answer to the refused statement. `t` and `u` have the key `k`.
 
 | Form | Write instead |
 | --- | --- |
-| `select k from t where a in (select a from u where u.k = t.k)`, correlated | `select distinct t.k from t join u on u.k = t.k and u.a = t.a` |
-| `select k from t where a not in (select a from u where u.k = t.k)`, correlated | `select t.k from t left join u on u.k = t.k and (t.a = u.a or t.a is null or u.a is null) where u.k is null` |
-| The same in an `update` or a `delete` | Select the keys with that join and its `where` first, and write them in the list. A key of several columns goes in the `where`, as `(a = ? and b = ?) or (a = ? and b = ?)` |
-| The same where that join would be refused or give other rows | Select the rows without the condition, without an `or` around it, and without `distinct`, `limit`, and, unless it is in `having`, groups. Run the subquery for each row, and test the condition in the application. For a condition in the `on` of a left join, the refusal also says when to add the rows with NULL and to test the `where` |
-| A correlated `in` in the `on` of a `left join` of three tables or more | The keys of the rows where the condition is true, in place of the condition in `on`, such as `(a.k = 1 and b.k = 2 or a.k = 3 and b.k is null)`, or `1 = 0`. Select those keys and the columns that the condition names first, without the joins after it and the conditions of the `where` that name its table or a later one, and run the subquery for each row. SQLite's limit of depth allows about 990 rows. The joins after it then see the rows with NULL |
+| `select n, count(*) from t group by n having n in (select t from u where u.k = t.n)`, correlated in `having` | `select * from (select n, count(*) from t group by n) as x where x.n in (select u.t from u where u.k = x.n)`. A correlated `in` runs in `where` and `on`, and [its refusals](subqueries.md#refusals-of-correlated-subqueries) are in a table of their own |
 | `select k from t where a in (select distinct a from u order by k desc limit 1)` | Read the values in a statement of its own, and write them in the list. SQLite orders each value by the row that its scan visits first, so no `group by` gives the same values in every plan |
 | `a in (select a from u union select k from u)`, and `union all` | `a in (select a from u) or a in (select k from u)`; for `not in`, one `not in` for each `select`, joined by `and` |
 | `intersect` and `except` | Run each `select` first, combine the rows in the application, and write the values in the list |
@@ -147,6 +141,5 @@ Evaluation errors differ as they do everywhere: `a in (select k + 92233720368547
 
 ### Open after step 4
 
-- **Correlated subqueries.** `in` with a name of the statement around it comes together with a correlated `exists` ([the next forms](next-forms.md)).
 - **The depth of a `having` over a join.** `select x.n from t x join u y on y.k = x.k group by x.n, x.s having x.s is null and ...` with 998 terms runs in s4ql, and SQLite refuses it as too deep. It holds for every condition there, also without a subquery, and is older than this step.
 - **Lookups by the values.** They come together with lookups by the elements of a list; see [Open](#open) of step 1.

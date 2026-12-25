@@ -8,6 +8,10 @@ import (
 // inSubquery reports whether the recognizer reads the select of a subquery.
 func (r *recognizer) inSubquery() bool { return r.inner.Present() || r.inBody }
 
+// forEachRow follows what to write in place of a subquery, for one that has a value for each row of the statement
+// around it. The pass does not know the columns of a table, so it cannot tell which subquery that is.
+const forEachRow = ", or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
+
 // checkInSelect refuses what no IN of a subquery takes, before the operand of e, with what to write instead.
 func (r *recognizer) checkInSelect(e *ast.InSelect) {
 	first := "run the subquery as a statement of its own first, and "
@@ -24,11 +28,11 @@ func (r *recognizer) checkInSelect(e *ast.InSelect) {
 	}
 	switch {
 	case r.inSubquery():
-		r.reject("IN of a subquery in a subquery; run the inner SELECT as a statement of its own first, and write its values in the list")
+		r.nested("IN of a subquery in a subquery; run the inner SELECT as a statement of its own first, and write its values in the list")
 	case r.doUpdate:
-		r.reject("IN of a subquery in DO UPDATE; " + first + "write its values in the list")
+		r.reject("IN of a subquery" + inUpsert + "and write its values in the list")
 	case r.inResult && !r.inHaving:
-		r.reject("IN of a subquery as a value; " + first + "write its values in the list")
+		r.reject("IN of a subquery as a value; " + first + "write its values in the list" + forEachRow)
 	}
 	s := e.Select
 	if len(s.Compounds) > 0 && s.With == nil {
@@ -63,7 +67,7 @@ func compoundRefusal(s *ast.Select, not bool) string {
 	case union:
 		return "compound SELECT in a subquery of IN; write one IN for each SELECT, joined by OR"
 	}
-	return "compound SELECT in a subquery of IN; run each SELECT as a statement of its own first, combine their rows in the application, and write the values in the list"
+	return "compound SELECT in a subquery of IN; run each SELECT as a statement of its own first, combine their rows in the application, and write the values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 }
 
 // inTable refuses e with what to write instead.

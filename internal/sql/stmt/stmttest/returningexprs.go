@@ -527,7 +527,7 @@ func (s *returningSequence) refused(d *returningDraw) Call {
 		}
 		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
 	}
-	const after = "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction"
+	const after = "subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction"
 	switch d.r.IntN(8) {
 	case 6, 7:
 		// A whole real, which SQLite gives as an integer here.
