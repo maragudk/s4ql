@@ -529,6 +529,15 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 		is.Equal(t, moved, advice("update t set p = 2 where k = 9"))
 		d.run("create table e (id int primary key, r int references t (p)) strict, without rowid").ok()
 		is.Equal(t, moved+"; and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (r) REFERENCES t (p)", advice("update t set p = 2 where k = 9"))
+		// The first child changes the row that it references again, and the second gets the value from before.
+		d = newDuo(t, 0, "create table t (k int primary key, a int, b int, c int, unique (a, b), foreign key (b, c) references t (a, b) on update cascade) strict, without rowid",
+			"insert into t values (1, 1, 1, 1), (2, 3, 1, 1)")
+		is.Equal(t, "a row with the values must be in the table that is referenced when the statement ends: t (b, c) REFERENCES t (a, b)", advice("update t set a = 2 where k = 1"))
+		// Two cascades to one table that lead nowhere else break neither of their keys.
+		d = newDuo(t, 0, "create table p (id int primary key) strict, without rowid", "create table r (id int primary key) strict, without rowid",
+			"create table c (a int primary key references p (id) on update cascade references r (id), b int references p (id) on update cascade) strict, without rowid",
+			"insert into p values (1)", "insert into r values (1)", "insert into c values (1, 1)")
+		is.Equal(t, "a row with the values must be in the table that is referenced when the statement ends: c (a) REFERENCES r (id)", advice("update p set id = 2"))
 	})
 }
 
@@ -1640,9 +1649,15 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 			nulled, err := strconv.ParseInt(event["statement.delete.nulled"], 10, 64)
 			// A row that one action deletes and another sets to NULL is set to NULL only if that action comes first,
 			// in the order of the rows of one key, which is another than SQLite's by an index with more columns. Each
-			// key can do so once.
+			// key that sets to NULL can do so once.
+			nulling := int64(0)
+			for _, key := range (keyed{t, p.o}).Keys() {
+				if key.OnDelete == stmt.SetNull {
+					nulling++
+				}
+			}
 			off := nulled - k.nulled
-			if acts != k.acts || acts && (err != nil || deleted != fmt.Sprint(k.cascaded) || max(off, -off) > k.cascaded*int64(len(keyed{t, p.o}.Keys()))) {
+			if acts != k.acts || acts && (err != nil || deleted != fmt.Sprint(k.cascaded) || max(off, -off) > k.cascaded*nulling) {
 				return fail("the event says that the actions deleted %q rows and set %q to NULL, and SQLite %v and %v", deleted, event["statement.delete.nulled"], k.cascaded, k.nulled)
 			}
 			if updated, updates := event["statement.update.cascaded"]; updates != k.updates || updates && updated != fmt.Sprint(k.updated) {

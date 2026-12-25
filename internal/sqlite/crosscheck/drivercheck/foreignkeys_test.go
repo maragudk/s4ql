@@ -199,7 +199,7 @@ func (p *pair) miscounted(src string, c call, s stmt.Statement, runs [][]any, go
 		if want := p.runSQLite(on, callExec, s, firstStatement(src), [][]any{runs[i]}); want.failed == "" && orphans() {
 			missed[i] = true
 			exec("rollback to s4ql_run")
-			if r.err != "19/787: FOREIGN KEY constraint failed" || r.failed == "prepare" || len(r.rows)+len(r.before) > 0 {
+			if r.err != "19/787: FOREIGN KEY constraint failed" || r.failed == "prepare" || r.failed == "rows" || len(r.rows)+len(r.before) > 0 {
 				failure = fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand in SQLite, whose count misses it, a row lacks its parent", src, runs[i], r.full())
 			}
 		}

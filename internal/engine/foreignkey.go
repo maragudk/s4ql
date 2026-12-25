@@ -123,18 +123,17 @@ func keyText(t *s4qlpb.CreateTable, k *s4qlpb.ForeignKey) string {
 
 // keysOfUpdate are the keys that an update of the columns sets of the table t can break through the rows that
 // reference its rows: given holds those of the tables that a cascade gives new values, other than the one
-// that cascades, and left those to a table whose values change that do not cascade. A cascade
-// can also give another primary key to a row that the cascade of another key is to change, which then leaves the
-// row out, so given holds the keys that cascade to a table where two do and one changes the primary key.
+// that cascades, and left those to a table whose values change that do not cascade. Where the
+// cascades come back to a table, one can change a row again before the cascade around it has given the row's first
+// new values to all of its children, or move a child away from it, so given holds the keys around such a circle.
 func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []int) (given, left []string, err error) {
 	type change struct {
 		table *s4qlpb.CreateTable
 		sets  []int
 	}
-	// cascading are the keys that cascade to each table, by its folded name, and moved the tables of which one
-	// changes the primary key, in the order in which they are found.
-	cascading := map[string][]string{}
-	var moved []string
+	// cascading are the keys that cascade, with the folded names of their tables.
+	type cascade struct{ parent, child, text string }
+	var cascading []cascade
 	seen := map[string]bool{}
 	for next := []change{{t, sets}}; len(next) > 0; next = next[1:] {
 		p := next[0]
@@ -163,11 +162,7 @@ func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []i
 				}
 				continue
 			}
-			child := fold(r.Child)
-			cascading[child] = append(cascading[child], text)
-			if !slices.Contains(moved, child) && slices.ContainsFunc(c.GetPrimaryKey(), func(p uint32) bool { return slices.Contains(r.Columns, int(p)) }) {
-				moved = append(moved, child)
-			}
+			cascading = append(cascading, cascade{fold(p.table.GetTable()), fold(r.Child), text})
 			for _, k := range c.GetForeignKeys() {
 				if other := keyText(c, k); !sameKeyAs(c, k, p.table, r) && !slices.Contains(given, other) && slices.ContainsFunc(k.GetColumns(), func(p uint32) bool { return slices.Contains(r.Columns, int(p)) }) {
 					given = append(given, other)
@@ -176,14 +171,17 @@ func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []i
 			next = append(next, change{c, r.Columns})
 		}
 	}
-	for _, child := range moved {
-		if len(cascading[child]) < 2 {
-			continue
-		}
-		for _, k := range cascading[child] {
-			if !slices.Contains(given, k) {
-				given = append(given, k)
+	for _, k := range cascading {
+		reached := []string{k.child}
+		for n := 0; n < len(reached); n++ {
+			for _, on := range cascading {
+				if on.parent == reached[n] && !slices.Contains(reached, on.child) {
+					reached = append(reached, on.child)
+				}
 			}
+		}
+		if slices.Contains(reached, k.parent) && !slices.Contains(given, k.text) {
+			given = append(given, k.text)
 		}
 	}
 	return given, left, nil
