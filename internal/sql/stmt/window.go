@@ -86,7 +86,7 @@ func besideAggregate(core *ast.SimpleSelect) string {
 		// SQLite takes the column from the row of a min or a max.
 		return "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of " + rowOfAggregate + ", each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
 	}
-	return "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application"
+	return "window function beside an aggregate without GROUP BY; leave it out, since there is one row, or, where a UNION or a SELECT around it needs the column, write its value for that row, such as 1 for count(*) over (), and apply a LIMIT in the application"
 }
 
 // listsColumn reports whether the select core, or none if nil, lists * or a column outside every aggregate.
@@ -431,7 +431,7 @@ func distinctWindow(core *ast.SimpleSelect, x ast.Expr) string {
 	case core.GroupBy != nil:
 		return ""
 	case oneRow(core):
-		return "DISTINCT with a window function beside an aggregate; leave out both, since there is one row, and apply a LIMIT in the application"
+		return "DISTINCT with a window function beside an aggregate; leave out both, since there is one row, or, where a UNION or a SELECT around it needs the column, write the value of the window function for that row, such as 1 for count(*) over (), and apply a LIMIT in the application"
 	case numbers && !c.Over.Window.Partition.Present():
 		return "DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number"
 	}

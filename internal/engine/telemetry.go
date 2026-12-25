@@ -112,8 +112,8 @@ const (
 	attrWindows = "statement.windows"
 	// attrWindowRows is the number of rows that the window functions of a select see, all of which the
 	// statement reads before it gives the first: those that passed the conditions, or the groups, before
-	// the LIMIT, of which [attrRows] are left. It counts those that each body of the select sees too. Only
-	// a select with a window function has it.
+	// the LIMIT, of which [attrRows] are left. It counts those that each body of the select and each arm of a
+	// compound sees too. Only a select with a window function has it.
 	attrWindowRows = "statement.windows.rows"
 	// attrBodies is how each common table expression and each subquery in FROM of a select ran, merged
 	// into the select around it or streamed, the innermost first, joined by commas. Only a select with
@@ -558,21 +558,32 @@ func (r *report) readsBodies() []slog.Attr {
 type armsRead struct {
 	tables, accesses, rows []string
 	subqueries             []subqueryRead
+	// windowed is the number of rows that the window functions of the arms and of the bodies around them see.
+	windowed int64
+}
+
+// see adds the rows that the window functions of the scan s, or nil, see.
+func (a *armsRead) see(s *scan) {
+	if s != nil && s.windows != nil {
+		a.windowed += s.windows.rows
+	}
 }
 
 // of adds what the arms under the scan s, or nil, read, if there are any, and reports whether there are. The
-// subqueries of s itself are not among those that it adds.
+// subqueries and the window functions of s itself are not among those that it adds.
 func (a *armsRead) of(s *scan) bool {
 	var around []subqueryRead
 	for s != nil && s.streams {
 		if s.body.arms == nil {
-			if s = s.body.scanned(); s != nil {
+			s = s.body.scanned()
+			if a.see(s); s != nil {
 				around = slices.Concat(s.subqueries, around)
 			}
 			continue
 		}
 		for _, arm := range s.body.arms {
 			in := arm.scanned()
+			a.see(in)
 			if a.of(in) {
 				a.subqueries = append(a.subqueries, in.subqueries...)
 				continue
@@ -612,6 +623,7 @@ func (a *armsRead) of(s *scan) bool {
 // readsArms records what the arms of a compound read, and gives the attributes of it.
 func (r *report) readsArms(read *armsRead) []slog.Attr {
 	r.read, r.access, r.index, r.join = slices.Concat(read.subqueries, r.read), "none", "", nil
+	r.seen += read.windowed
 	for _, access := range []string{"primary_key", "index", "full_scan"} {
 		if slices.Contains(read.accesses, access) {
 			r.access = access
