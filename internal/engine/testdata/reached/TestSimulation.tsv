@@ -3,8 +3,8 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-default	10713	3571	NULL values in the log
-default	41263	13754	SQLite's error
+default	11440	3813	NULL values in the log
+default	42759	14253	SQLite's error
 default	15	5	addcolumn: advice followed: add the column without UNIQUE
 default	12	4	addcolumn: advice followed: give the column a constant default
 default	8	2	addcolumn: advice followed: put the comment after a semicolon
@@ -385,12 +385,12 @@ default	4	1	case: refused: a condition beside the operand of CASE
 default	16	5	case: refused: a condition without a comparison
 default	14	4	case: refused: a literal before IS in CASE
 default	10	3	case: refused: a subquery in a function
-default	1435	478	close and open
-default	13639	4546	commits
+default	1487	495	close and open
+default	14449	4816	commits
 default	1206	402	commits of an insert that computed a default expression
-default	2598	866	commits of more than one statement
-default	4332	1444	commits with a parameter
-default	31596	10532	committed writes
+default	2784	928	commits of more than one statement
+default	4566	1522	commits with a parameter
+default	33486	11162	committed writes
 default	307	102	compound selects in a read-only transaction compared with SQLite
 default	987	329	compound selects in a write transaction compared with SQLite
 default	885	295	compound selects of their own compared with SQLite
@@ -533,17 +533,17 @@ default	14	4	countdistinct: rows before the error of a count(distinct x)
 default	196	65	countdistinct: several count(distinct x)
 default	43	14	countdistinct: value of another count(distinct x)
 default	228	76	countdistinct: value of the group before
-default	529	176	crash, then a copy of the cache
-default	537	179	crash, then an empty cache
-default	244	81	crash, then an empty cache, of a log with an index
+default	552	184	crash, then a copy of the cache
+default	554	184	crash, then an empty cache
+default	254	84	crash, then an empty cache, of a log with an index
 default	270	90	create index: 1/1: index … already exists
 default	79	26	create index: 1/1: no such column: …
 default	1514	504	create index: 1/1: no such table: …
 default	230	76	create index: 1/1: there is already a table named …
-default	309	103	create index: 8/8: attempt to write a readonly database
-default	5170	1723	create index: ok
+default	312	104	create index: 8/8: attempt to write a readonly database
+default	5561	1853	create index: ok
 default	343	114	create tables with a default expression in the log
-default	495	165	create tables with a default in the log
+default	502	167	create tables with a default in the log
 default	103	34	cte: CTE that shadows a table for a later one
 default	3	1	cte: a merged body under DISTINCT
 default	9	3	cte: a merged body under DISTINCT and LIMIT
@@ -627,7 +627,7 @@ default	369	123	cte: streamed body with ORDER BY and LIMIT
 default	111	37	cte: streamed body with an aggregate
 default	72	24	cte: streamed body with no clause
 default	109	36	cte: streamed body with no table
-default	265	88	deletes read by an index
+default	296	98	deletes read by an index
 default	70	23	deletes with arithmetic that changed rows in a transaction
 default	45	15	deletes with arithmetic that changed rows of their own
 default	254	84	deletes with arithmetic that succeeded in a transaction
@@ -697,23 +697,151 @@ default	112	37	distinct: sorted order with LIMIT
 default	5	1	distinct: ties backward
 default	6	2	distinct: ties forward
 default	497	165	drop index: 1/1: no such index: …
-default	23	7	drop index: 8/8: attempt to write a readonly database
-default	899	299	drop index: ok
+default	24	8	drop index: 8/8: attempt to write a readonly database
+default	903	301	drop index: ok
 default	172	57	evaluation errors that SQLite's result of their operator justifies
-default	3689	1229	failed: no lease
-default	214	71	failed: stopped
-default	1306	435	failed: timeout
-default	1190	396	fault: broken read
-default	380	126	fault: conflict
-default	575	191	fault: cut-off
-default	2063	687	fault: lost request
-default	2001	667	fault: lost response
-default	1772	590	fault: no answer
-default	212	70	fault: outage
-default	4231	1410	fault: slow way
-default	146	48	fault: write applied after a crash
-default	436	145	fault: write applied after its caller gave up
-default	1261	420	fault: write stuck in the network
+default	3819	1273	failed: no lease
+default	225	75	failed: stopped
+default	1394	464	failed: timeout
+default	1229	409	fault: broken read
+default	406	135	fault: conflict
+default	602	200	fault: cut-off
+default	2154	718	fault: lost request
+default	2084	694	fault: lost response
+default	1856	618	fault: no answer
+default	220	73	fault: outage
+default	4406	1468	fault: slow way
+default	152	50	fault: write applied after a crash
+default	460	153	fault: write applied after its caller gave up
+default	1352	450	fault: write stuck in the network
+default	60	20	foreign keys: delete from a child that changes no row
+default	88	29	foreign keys: delete from a child that changes rows
+default	26	8	foreign keys: delete from a parent, with cascade and set null that changes no row
+default	26	8	foreign keys: delete from a parent, with cascade and set null that changes rows
+default	13	4	foreign keys: delete from a parent, with cascade and set null that fails: 19/787: FOREIGN KEY constraint failed
+default	14	4	foreign keys: delete from a parent, with cascade and set null whose actions delete rows
+default	9	3	foreign keys: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+default	12	4	foreign keys: delete from a parent, with cascade and set null whose actions set rows to NULL
+default	63	21	foreign keys: delete from a parent, with cascade that changes no row
+default	43	14	foreign keys: delete from a parent, with cascade that changes rows
+default	28	9	foreign keys: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+default	70	23	foreign keys: delete from a parent, with cascade whose actions delete rows
+default	4	1	foreign keys: delete from a parent, with cascade whose actions delete rows and set others to NULL
+default	26	8	foreign keys: delete from a parent, with no action that changes no row
+default	94	31	foreign keys: delete from a parent, with no action that changes rows
+default	74	24	foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+default	35	11	foreign keys: delete from a parent, with set null that changes no row
+default	57	19	foreign keys: delete from a parent, with set null that changes rows
+default	32	10	foreign keys: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+default	65	21	foreign keys: delete from a parent, with set null whose actions set rows to NULL
+default	25	8	foreign keys: delivered order
+default	217	72	foreign keys: do nothing into a child and parent of several rows that changes no row
+default	257	85	foreign keys: do nothing into a child and parent of several rows that changes rows
+default	44	14	foreign keys: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+default	21	7	foreign keys: do nothing into a child and parent that changes no row
+default	115	38	foreign keys: do nothing into a child and parent that changes rows
+default	3	1	foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+default	138	46	foreign keys: do nothing into a child of several rows that changes no row
+default	236	78	foreign keys: do nothing into a child of several rows that changes rows
+default	38	12	foreign keys: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+default	3	1	foreign keys: do nothing into a child that changes no row
+default	14	4	foreign keys: do nothing into a child that changes rows
+default	5	1	foreign keys: do nothing into a child that fails: 19/787: FOREIGN KEY constraint failed
+default	110	36	foreign keys: do nothing into a parent of several rows that changes no row
+default	65	21	foreign keys: do nothing into a parent of several rows that changes rows
+default	9	3	foreign keys: do nothing into a parent that changes no row
+default	101	33	foreign keys: do nothing into a parent that changes rows
+default	17	5	foreign keys: inner join
+default	11	3	foreign keys: inner join in delivered order
+default	9	3	foreign keys: inner join of a table with itself
+default	8	2	foreign keys: inner join that looks up by an index
+default	5	1	foreign keys: inner join that looks up by every column of the key
+default	4	1	foreign keys: inner join without a row
+default	10	3	foreign keys: inner join: a NULL that supplies the lookup
+default	8	2	foreign keys: inner join: lookup by an index
+default	9	3	foreign keys: inner join: lookup by the primary key
+default	109	36	foreign keys: insert into a child and parent of several rows that changes rows
+default	20	6	foreign keys: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+default	11	3	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+default	26	8	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+default	61	20	foreign keys: insert into a child and parent that changes rows
+default	15	5	foreign keys: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+default	5	1	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of a unique set
+default	13	4	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of the key
+default	15	5	foreign keys: insert into a child of several rows that changes rows
+default	19	6	foreign keys: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+default	14	4	foreign keys: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+default	61	20	foreign keys: insert into a child that changes rows
+default	15	5	foreign keys: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+default	7	2	foreign keys: insert into a child that fails: UNIQUE constraint failed of the key
+default	9	3	foreign keys: insert into a parent of several rows that changes rows
+default	5	1	foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+default	28	9	foreign keys: insert into a parent that changes rows
+default	4	1	foreign keys: insert into a parent that fails: UNIQUE constraint failed of a unique set
+default	6	2	foreign keys: insert into a parent that fails: UNIQUE constraint failed of the key
+default	53	17	foreign keys: left join
+default	13	4	foreign keys: left join in delivered order
+default	20	6	foreign keys: left join of a table with itself
+default	12	4	foreign keys: left join that looks up by a key of one column
+default	26	8	foreign keys: left join that looks up by an index
+default	17	5	foreign keys: left join that looks up by every column of the key
+default	41	13	foreign keys: left join without a row
+default	8	2	foreign keys: left join: a NULL that supplies the lookup
+default	20	6	foreign keys: left join: lookup by an index
+default	33	11	foreign keys: left join: lookup by the primary key
+default	41	13	foreign keys: left row with a match
+default	20	6	foreign keys: left row without a match
+default	8	2	foreign keys: lookup by two columns
+default	8	2	foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+default	17	5	foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+default	17	5	foreign keys: refused: give the two the same type
+default	10	3	foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
+default	11	3	foreign keys: refused: leave MATCH out
+default	13	4	foreign keys: refused: leave ON DELETE SET DEFAULT out
+default	13	4	foreign keys: refused: leave ON UPDATE CASCADE out
+default	15	5	foreign keys: refused: leave ON UPDATE NO ACTION out
+default	10	3	foreign keys: refused: leave SET NULL out for a NOT NULL column
+default	15	5	foreign keys: refused: leave one of two actions on a column out
+default	16	5	foreign keys: refused: leave the name of a FOREIGN KEY out
+default	14	4	foreign keys: refused: name the columns of the parent
+default	30	10	foreign keys: refused: that are not unique together
+default	23	7	foreign keys: refused: which does not exist; create it first
+default	6	2	foreign keys: refused: which the table firms does not have
+default	10	3	foreign keys: refused: write NO ACTION for RESTRICT
+default	18	6	foreign keys: select by 1 of 2 columns of the key
+default	131	43	foreign keys: select by a key of one column
+default	7	2	foreign keys: select by a range of the first column of the key
+default	6	2	foreign keys: select by an index
+default	23	7	foreign keys: select by every row
+default	9	3	foreign keys: select in delivered order
+default	6	2	foreign keys: select in delivered order backward
+default	3	1	foreign keys: select in sorted order
+default	61	20	foreign keys: select with an aggregate
+default	46	15	foreign keys: select with rows
+default	62	20	foreign keys: select without a row
+default	32	10	foreign keys: update of columns that are referenced that changes no row
+default	34	11	foreign keys: update of columns that are referenced that changes rows
+default	16	5	foreign keys: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+default	7	2	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+default	8	2	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of the key
+default	16	5	foreign keys: update of columns that reference and are referenced that changes no row
+default	12	4	foreign keys: update of columns that reference and are referenced that changes rows
+default	7	2	foreign keys: update of columns that reference and are referenced that fails: 19/787: FOREIGN KEY constraint failed
+default	4	1	foreign keys: update of columns that reference and are referenced that fails: UNIQUE constraint failed of a unique set
+default	59	19	foreign keys: update of columns that reference that changes no row
+default	84	28	foreign keys: update of columns that reference that changes rows
+default	26	8	foreign keys: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+default	38	12	foreign keys: update of no column of a key that changes no row
+default	74	24	foreign keys: update of no column of a key that changes rows
+default	14	4	foreign keys: update of no column of a key that fails: UNIQUE constraint failed of the key
+default	5	1	foreign keys: upsert of columns that reference and are referenced that changes rows
+default	17	5	foreign keys: upsert of columns that reference of several rows that changes rows
+default	9	3	foreign keys: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+default	27	9	foreign keys: upsert of columns that reference that changes rows
+default	6	2	foreign keys: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+default	20	6	foreign keys: upsert of no column of a key of several rows that changes rows
+default	23	7	foreign keys: upsert of no column of a key that changes rows
+default	3	1	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
 default	333	111	functions: a function in DEFAULT
 default	83	27	functions: a function in DO UPDATE
 default	149	49	functions: a function in GROUP BY
@@ -967,14 +1095,14 @@ default	82	27	in: write of its own that changes nothing
 default	24	8	in: write of its own that fails
 default	125	41	in: write of the log
 default	569	189	in: write of the log before a transaction
-default	522	174	indexes dropped while the rows of a query that read by them were open
+default	524	174	indexes dropped while the rows of a query that read by them were open
 default	56	18	inserts that compute a default judged by the rules
 default	12	4	inserts with an evaluation error of a default: s4ql: division by zero
 default	59	19	inserts with an evaluation error of a default: s4ql: integer overflow
 default	8	2	inserts with an evaluation error of a default: s4ql: length of randomblob that is NULL or below 1
-default	1066	=	integrity checks after a crash
-default	1066	=	integrity checks after the replay
-default	2132	=	integrity checks at the end
+default	1106	=	integrity checks after a crash
+default	1106	=	integrity checks after the replay
+default	2212	=	integrity checks at the end
 default	1299	433	joins in a read-only transaction compared with SQLite
 default	3895	1298	joins in a write transaction compared with SQLite
 default	3366	1122	joins of their own compared with SQLite
@@ -1403,7 +1531,7 @@ default	72	24	names: ORDER BY an alias before a column
 default	4	1	names: error: a position out of range in GROUP BY
 default	27	9	names: error: a position out of range in ORDER BY
 default	56	18	names: the select list a grouping term in another writing for one table
-default	12308	4102	not run
+default	13015	4338	not run
 default	8	2	or: advice followed: write OR as a condition of its own
 default	11	3	or: advice followed: write the opposite operator
 default	601	200	or: and in an or
@@ -1467,11 +1595,11 @@ default	74	24	or: write of its own that changes nothing
 default	11	3	or: write of its own that fails
 default	101	33	or: write of the log
 default	448	149	or: write of the log before a transaction
-default	1381	460	pending
-default	7093	2364	query not read to its end
-default	4509	1503	read-only transactions
-default	3303	1101	refused for the type
-default	717	239	replays of a log with an index
+default	1435	478	pending
+default	7252	2417	query not read to its end
+default	4690	1563	read-only transactions
+default	3404	1134	refused for the type
+default	749	249	replays of a log with an index
 default	533	177	returning: * beside other result columns
 default	24	8	returning: SQLite's error: ESCAPE expression must be a single character
 default	63	21	returning: SQLite's error: NOT NULL constraint failed
@@ -1556,7 +1684,7 @@ default	802	267	returning: write of its own that changes nothing
 default	52	17	returning: write of its own that fails
 default	706	235	returning: write of the log
 default	3350	1116	returning: write of the log before a transaction
-default	16777	5592	rows of several columns
+default	18560	6186	rows of several columns
 default	43	14	rows: RETURNING in the order of the text
 default	29	9	rows: RETURNING in the reverse of the order of the text
 default	52	17	rows: a default with randomblob for each row
@@ -1634,12 +1762,12 @@ default	387	129	selects over a body in a read-only transaction compared with SQL
 default	878	292	selects over a body in a write transaction compared with SQLite
 default	921	307	selects over a body of their own compared with SQLite
 default	53	17	selects over a body of their own refused or failed, checked by the rules
-default	2271	757	selects read by an index
+default	2285	761	selects read by an index
 default	89	29	selects refused for a LIMIT whose ORDER BY can tie
 default	42	14	selects with LIMIT and without ORDER BY with SQLite's error
 default	4099	1366	selects with LIMIT that succeeded
-default	3369	1123	selects with ORDER BY that gave rows
-default	5880	1960	selects with ORDER BY with SQLite's error
+default	3436	1145	selects with ORDER BY that gave rows
+default	5919	1973	selects with ORDER BY with SQLite's error
 default	4027	1342	selects with WHERE in a transaction compared with SQLite
 default	508	169	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default	1042	347	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
@@ -1660,11 +1788,11 @@ default	715	238	selects with subqueries that succeeded of their own
 default	239	79	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	139	46	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 default	1157	385	selects with subqueries with SQLite's error
-default	11112	3704	skipped
-default	83897	27965	statements in a transaction
-default	5970	1990	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	4890	1630	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	1674	558	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	11340	3780	skipped
+default	88255	29418	statements in a transaction
+default	7088	2362	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	5360	1786	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	1728	576	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	211	70	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	13	4	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	122	40	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -1683,25 +1811,25 @@ default	1062	354	statements of the select list judged by the rules, select read 
 default	53	17	statements of the select list of their own in the log, checked by the rules
 default	247	82	statements of the select list of their own refused or failed, checked by the rules
 default	656	218	statements of the select list refused or failed in a transaction, checked by the rules
-default	16414	5471	statements on an engine that forces an index path
+default	18355	6118	statements on an engine that forces an index path
 default	728	242	statements read by the index that their engine forces
-default	3584	1194	statements that do nothing in a transaction, compared with SQLite
-default	2386	795	statements that do nothing, compared with SQLite
-default	9228	3076	statements with RETURNING
-default	561	187	statements with RETURNING in a transaction whose rows are compared with SQLite
-default	558	186	statements with RETURNING of their own that gave rows
-default	61	20	statements with RETURNING of their own through Query that failed in their write transaction
-default	45	15	statements with RETURNING of their own through Query whose outcome is unknown
-default	204	68	statements with RETURNING of their own whose rows are compared with the log
-default	548	182	statements with RETURNING that gave rows in a transaction
-default	212	70	statements with RETURNING that gave rows in a transaction that was rolled back
-default	4448	1482	statements with RETURNING with SQLite's error
+default	4316	1438	statements that do nothing in a transaction, compared with SQLite
+default	2772	924	statements that do nothing, compared with SQLite
+default	9653	3217	statements with RETURNING
+default	646	215	statements with RETURNING in a transaction whose rows are compared with SQLite
+default	587	195	statements with RETURNING of their own that gave rows
+default	70	23	statements with RETURNING of their own through Query that failed in their write transaction
+default	47	15	statements with RETURNING of their own through Query whose outcome is unknown
+default	233	77	statements with RETURNING of their own whose rows are compared with the log
+default	592	197	statements with RETURNING that gave rows in a transaction
+default	229	76	statements with RETURNING that gave rows in a transaction that was rolled back
+default	4659	1553	statements with RETURNING with SQLite's error
 default	25	8	statements with a subquery of another type than its column, refused
 default	3395	1131	statements with a value on the left
 default	481	160	statements with a value on the left read by a key or an index
 default	360	120	statements with a value on the left that found rows
 default	1458	486	statements with a value on the left with SQLite's error
-default	15268	5089	statements with arithmetic
+default	15504	5168	statements with arithmetic
 default	324	108	statements with arithmetic refused by the rules of its types
 default	463	154	statements with arithmetic refused for its types in a transaction
 default	249	83	statements with arithmetic refused for its types of their own
@@ -1712,7 +1840,7 @@ default	76	25	statements with arithmetic that failed: s4ql: integer overflow in 
 default	47	15	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	26	8	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	6	2	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	5385	1795	statements with arithmetic with SQLite's error
+default	5495	1831	statements with arithmetic with SQLite's error
 default	24	8	statements with randomblob in SET refused for the type
 default	3	1	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 default	47	15	statements with randomblob in SET that found no row
@@ -1738,23 +1866,23 @@ default	64	21	subqueries of the log: subquery whose value was that of its one ro
 default	5	1	subqueries of their own: subquery that gave ErrSubqueryRows
 default	65	21	subqueries of their own: subquery whose value was NULL
 default	41	13	subqueries of their own: subquery whose value was that of its one row
-default	69630	23210	succeeded
-default	2138	712	texts of several statements in a transaction
-default	1378	459	texts of several statements of their own
+default	73690	24563	succeeded
+default	2518	839	texts of several statements in a transaction
+default	1605	535	texts of several statements of their own
 default	134	44	texts of several statements refused before any statement ran
-default	411	137	texts of several statements that failed after a statement succeeded in a transaction
-default	512	170	texts of several statements that failed after a statement succeeded of their own
-default	422	140	texts of several statements that failed after a statement succeeded, as SQLite's error
-default	246	82	texts of several statements that failed after a statement succeeded, as failed
+default	483	161	texts of several statements that failed after a statement succeeded in a transaction
+default	580	193	texts of several statements that failed after a statement succeeded of their own
+default	507	169	texts of several statements that failed after a statement succeeded, as SQLite's error
+default	284	94	texts of several statements that failed after a statement succeeded, as failed
 default	98	32	texts of several statements that failed after a statement succeeded, as skipped
-default	157	52	texts of several statements that failed after a statement succeeded, as unknown
-default	710	236	texts of several statements that failed at their first statement in a transaction
-default	413	137	texts of several statements that failed at their first statement of their own
-default	936	312	texts of several statements that ran to their end in a transaction
-default	353	117	texts of several statements that ran to their end of their own
-default	18	6	texts of several statements whose call did not return after a statement succeeded
-default	463	154	texts of several statements with a commit of each of two statements or more
-default	211	70	texts of several statements with one commit
+default	174	58	texts of several statements that failed after a statement succeeded, as unknown
+default	814	271	texts of several statements that failed at their first statement in a transaction
+default	479	159	texts of several statements that failed at their first statement of their own
+default	1140	380	texts of several statements that ran to their end in a transaction
+default	441	147	texts of several statements that ran to their end of their own
+default	19	6	texts of several statements whose call did not return after a statement succeeded
+default	545	181	texts of several statements with a commit of each of two statements or more
+default	246	82	texts of several statements with one commit
 default	337	112	texts with aggregate that s4ql does not support
 default	11	3	time: advice followed: leave the column out of an insert
 default	16	5	time: advice followed: leave the modifier out
@@ -1822,10 +1950,10 @@ default	39	13	time: unixepoch in a subquery
 default	49	16	time: unixepoch in the WHERE of DO UPDATE
 default	99	33	time: unixepoch in the argument of an aggregate
 default	116	38	time: unixepoch in the select list
-default	11138	3712	transactions committed
-default	354	118	transactions not committed
-default	4021	1340	transactions rolled back
-default	284	94	transactions unknown
+default	11606	3868	transactions committed
+default	380	126	transactions not committed
+default	4184	1394	transactions rolled back
+default	297	99	transactions unknown
 default	111	37	union: LIMIT that cuts a compound
 default	38	12	union: ORDER BY of a name of a later arm
 default	50	16	union: ORDER BY of a name with its table
@@ -2009,18 +2137,18 @@ default	18	6	unique: update of the key that changes no row
 default	40	13	unique: update of the key that changes rows
 default	16	5	unique: update of the key that fails: UNIQUE constraint failed of the key
 default	12	4	unique: update of the key that fails: attempt to write a readonly database
-default	692	230	unknown
-default	17582	5860	updates and deletes
-default	3673	1224	updates and deletes in a transaction whose count of changes is compared with SQLite
-default	1042	347	updates and deletes of their own whose count of changes is compared with SQLite
-default	1275	425	updates and deletes that change no row, compared with SQLite
-default	3627	1209	updates and deletes that succeeded and changed rows
-default	6627	2209	updates and deletes with SQLite's error
-default	533	177	updates read by an index
-default	936	312	updates with arithmetic that changed rows in a transaction
-default	526	175	updates with arithmetic that changed rows of their own
-default	1504	501	updates with arithmetic that succeeded in a transaction
-default	958	319	updates with arithmetic that succeeded of their own
+default	726	242	unknown
+default	19341	6447	updates and deletes
+default	4171	1390	updates and deletes in a transaction whose count of changes is compared with SQLite
+default	1179	393	updates and deletes of their own whose count of changes is compared with SQLite
+default	1407	469	updates and deletes that change no row, compared with SQLite
+default	4108	1369	updates and deletes that succeeded and changed rows
+default	7245	2415	updates and deletes with SQLite's error
+default	561	187	updates read by an index
+default	974	324	updates with arithmetic that changed rows in a transaction
+default	542	180	updates with arithmetic that changed rows of their own
+default	1569	523	updates with arithmetic that succeeded in a transaction
+default	1005	335	updates with arithmetic that succeeded of their own
 default	26	8	updates with subqueries and RETURNING that gave rows
 default	64	21	updates with subqueries that changed rows in a transaction
 default	53	17	updates with subqueries that changed rows of their own
@@ -2031,21 +2159,21 @@ default	146	48	updates with subqueries that succeeded of their own
 default	87	29	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	63	21	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 default	328	109	updates with subqueries with SQLite's error
-default	40462	13487	upserts
-default	12920	4306	upserts in a transaction whose count of changes is compared with SQLite
+default	42222	14074	upserts
+default	13586	4528	upserts in a transaction whose count of changes is compared with SQLite
 default	85	28	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	22	7	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	3237	1079	upserts of their own in the log, checked by the rules
-default	3135	1045	upserts of their own whose count of changes is compared with SQLite
+default	3429	1143	upserts of their own in the log, checked by the rules
+default	3320	1106	upserts of their own whose count of changes is compared with SQLite
 default	174	58	upserts refused by s4ql's rules
-default	3846	1282	upserts that change no row, compared with SQLite
-default	9977	3325	upserts with DO NOTHING that succeeded and changed a row
-default	9700	3233	upserts with DO NOTHING that succeeded and changed no row
-default	1155	385	upserts with DO UPDATE that succeeded and changed a row
+default	3992	1330	upserts that change no row, compared with SQLite
+default	10535	3511	upserts with DO NOTHING that succeeded and changed a row
+default	10081	3360	upserts with DO NOTHING that succeeded and changed no row
+default	1217	405	upserts with DO UPDATE that succeeded and changed a row
 default	71	23	upserts with DO UPDATE that succeeded and changed no row
-default	9017	3005	upserts with SQLite's error
+default	9385	3128	upserts with SQLite's error
 default	174	58	upserts with an evaluation error
-default	1373	457	values of a default in the log
+default	1381	460	values of a default in the log
 default	211	70	values: NULL of an expression for a column with a default
 default	170	56	values: NULL of an expression for a column without a default
 default	53	17	values: a later row fails: NOT NULL constraint failed
@@ -2252,7 +2380,7 @@ default	163	54	windows: window function with LIMIT
 default	395	131	windows: window in another order than that of the scan
 default	305	101	windows: window whose first term ties
 default	312	104	windows: window with a descending term
-default	1129	376	writes with arithmetic in the log
+default	1191	397	writes with arithmetic in the log
 default/mixed	33	11	NULL values in the log
 default/mixed	1551	517	SQLite's error
 default/mixed	45	15	close and open
@@ -8523,6 +8651,235 @@ default/correlated	660	220	upserts with DO NOTHING that succeeded and changed a 
 default/correlated	553	184	upserts with DO NOTHING that succeeded and changed no row
 default/correlated	300	100	upserts with SQLite's error
 default/correlated	87	29	writes with arithmetic in the log
+default/foreignkeys	727	242	NULL values in the log
+default/foreignkeys	1496	498	SQLite's error
+default/foreignkeys	52	17	close and open
+default/foreignkeys	810	270	commits
+default/foreignkeys	186	62	commits of more than one statement
+default/foreignkeys	234	78	commits with a parameter
+default/foreignkeys	1890	630	committed writes
+default/foreignkeys	23	7	crash, then a copy of the cache
+default/foreignkeys	17	5	crash, then an empty cache
+default/foreignkeys	10	3	crash, then an empty cache, of a log with an index
+default/foreignkeys	3	1	create index: 8/8: attempt to write a readonly database
+default/foreignkeys	391	130	create index: ok
+default/foreignkeys	7	2	create tables with a default in the log
+default/foreignkeys	31	10	deletes read by an index
+default/foreignkeys	4	1	drop index: ok
+default/foreignkeys	130	43	failed: no lease
+default/foreignkeys	11	3	failed: stopped
+default/foreignkeys	88	29	failed: timeout
+default/foreignkeys	39	13	fault: broken read
+default/foreignkeys	26	8	fault: conflict
+default/foreignkeys	27	9	fault: cut-off
+default/foreignkeys	91	30	fault: lost request
+default/foreignkeys	83	27	fault: lost response
+default/foreignkeys	84	28	fault: no answer
+default/foreignkeys	8	2	fault: outage
+default/foreignkeys	175	58	fault: slow way
+default/foreignkeys	6	2	fault: write applied after a crash
+default/foreignkeys	24	8	fault: write applied after its caller gave up
+default/foreignkeys	91	30	fault: write stuck in the network
+default/foreignkeys	60	20	foreign keys: delete from a child that changes no row
+default/foreignkeys	88	29	foreign keys: delete from a child that changes rows
+default/foreignkeys	26	8	foreign keys: delete from a parent, with cascade and set null that changes no row
+default/foreignkeys	26	8	foreign keys: delete from a parent, with cascade and set null that changes rows
+default/foreignkeys	13	4	foreign keys: delete from a parent, with cascade and set null that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	14	4	foreign keys: delete from a parent, with cascade and set null whose actions delete rows
+default/foreignkeys	9	3	foreign keys: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+default/foreignkeys	12	4	foreign keys: delete from a parent, with cascade and set null whose actions set rows to NULL
+default/foreignkeys	63	21	foreign keys: delete from a parent, with cascade that changes no row
+default/foreignkeys	43	14	foreign keys: delete from a parent, with cascade that changes rows
+default/foreignkeys	28	9	foreign keys: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	70	23	foreign keys: delete from a parent, with cascade whose actions delete rows
+default/foreignkeys	4	1	foreign keys: delete from a parent, with cascade whose actions delete rows and set others to NULL
+default/foreignkeys	26	8	foreign keys: delete from a parent, with no action that changes no row
+default/foreignkeys	94	31	foreign keys: delete from a parent, with no action that changes rows
+default/foreignkeys	74	24	foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	35	11	foreign keys: delete from a parent, with set null that changes no row
+default/foreignkeys	57	19	foreign keys: delete from a parent, with set null that changes rows
+default/foreignkeys	32	10	foreign keys: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	65	21	foreign keys: delete from a parent, with set null whose actions set rows to NULL
+default/foreignkeys	25	8	foreign keys: delivered order
+default/foreignkeys	217	72	foreign keys: do nothing into a child and parent of several rows that changes no row
+default/foreignkeys	257	85	foreign keys: do nothing into a child and parent of several rows that changes rows
+default/foreignkeys	44	14	foreign keys: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	21	7	foreign keys: do nothing into a child and parent that changes no row
+default/foreignkeys	115	38	foreign keys: do nothing into a child and parent that changes rows
+default/foreignkeys	3	1	foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	138	46	foreign keys: do nothing into a child of several rows that changes no row
+default/foreignkeys	236	78	foreign keys: do nothing into a child of several rows that changes rows
+default/foreignkeys	38	12	foreign keys: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	3	1	foreign keys: do nothing into a child that changes no row
+default/foreignkeys	14	4	foreign keys: do nothing into a child that changes rows
+default/foreignkeys	5	1	foreign keys: do nothing into a child that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	110	36	foreign keys: do nothing into a parent of several rows that changes no row
+default/foreignkeys	65	21	foreign keys: do nothing into a parent of several rows that changes rows
+default/foreignkeys	9	3	foreign keys: do nothing into a parent that changes no row
+default/foreignkeys	101	33	foreign keys: do nothing into a parent that changes rows
+default/foreignkeys	17	5	foreign keys: inner join
+default/foreignkeys	11	3	foreign keys: inner join in delivered order
+default/foreignkeys	9	3	foreign keys: inner join of a table with itself
+default/foreignkeys	8	2	foreign keys: inner join that looks up by an index
+default/foreignkeys	5	1	foreign keys: inner join that looks up by every column of the key
+default/foreignkeys	4	1	foreign keys: inner join without a row
+default/foreignkeys	10	3	foreign keys: inner join: a NULL that supplies the lookup
+default/foreignkeys	8	2	foreign keys: inner join: lookup by an index
+default/foreignkeys	9	3	foreign keys: inner join: lookup by the primary key
+default/foreignkeys	109	36	foreign keys: insert into a child and parent of several rows that changes rows
+default/foreignkeys	20	6	foreign keys: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	11	3	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+default/foreignkeys	26	8	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+default/foreignkeys	61	20	foreign keys: insert into a child and parent that changes rows
+default/foreignkeys	15	5	foreign keys: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	5	1	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of a unique set
+default/foreignkeys	13	4	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of the key
+default/foreignkeys	15	5	foreign keys: insert into a child of several rows that changes rows
+default/foreignkeys	19	6	foreign keys: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	14	4	foreign keys: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+default/foreignkeys	61	20	foreign keys: insert into a child that changes rows
+default/foreignkeys	15	5	foreign keys: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	7	2	foreign keys: insert into a child that fails: UNIQUE constraint failed of the key
+default/foreignkeys	9	3	foreign keys: insert into a parent of several rows that changes rows
+default/foreignkeys	5	1	foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+default/foreignkeys	28	9	foreign keys: insert into a parent that changes rows
+default/foreignkeys	4	1	foreign keys: insert into a parent that fails: UNIQUE constraint failed of a unique set
+default/foreignkeys	6	2	foreign keys: insert into a parent that fails: UNIQUE constraint failed of the key
+default/foreignkeys	53	17	foreign keys: left join
+default/foreignkeys	13	4	foreign keys: left join in delivered order
+default/foreignkeys	20	6	foreign keys: left join of a table with itself
+default/foreignkeys	12	4	foreign keys: left join that looks up by a key of one column
+default/foreignkeys	26	8	foreign keys: left join that looks up by an index
+default/foreignkeys	17	5	foreign keys: left join that looks up by every column of the key
+default/foreignkeys	41	13	foreign keys: left join without a row
+default/foreignkeys	8	2	foreign keys: left join: a NULL that supplies the lookup
+default/foreignkeys	20	6	foreign keys: left join: lookup by an index
+default/foreignkeys	33	11	foreign keys: left join: lookup by the primary key
+default/foreignkeys	41	13	foreign keys: left row with a match
+default/foreignkeys	20	6	foreign keys: left row without a match
+default/foreignkeys	8	2	foreign keys: lookup by two columns
+default/foreignkeys	8	2	foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+default/foreignkeys	17	5	foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+default/foreignkeys	17	5	foreign keys: refused: give the two the same type
+default/foreignkeys	10	3	foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
+default/foreignkeys	11	3	foreign keys: refused: leave MATCH out
+default/foreignkeys	13	4	foreign keys: refused: leave ON DELETE SET DEFAULT out
+default/foreignkeys	13	4	foreign keys: refused: leave ON UPDATE CASCADE out
+default/foreignkeys	15	5	foreign keys: refused: leave ON UPDATE NO ACTION out
+default/foreignkeys	10	3	foreign keys: refused: leave SET NULL out for a NOT NULL column
+default/foreignkeys	15	5	foreign keys: refused: leave one of two actions on a column out
+default/foreignkeys	16	5	foreign keys: refused: leave the name of a FOREIGN KEY out
+default/foreignkeys	14	4	foreign keys: refused: name the columns of the parent
+default/foreignkeys	30	10	foreign keys: refused: that are not unique together
+default/foreignkeys	23	7	foreign keys: refused: which does not exist; create it first
+default/foreignkeys	6	2	foreign keys: refused: which the table firms does not have
+default/foreignkeys	10	3	foreign keys: refused: write NO ACTION for RESTRICT
+default/foreignkeys	18	6	foreign keys: select by 1 of 2 columns of the key
+default/foreignkeys	131	43	foreign keys: select by a key of one column
+default/foreignkeys	7	2	foreign keys: select by a range of the first column of the key
+default/foreignkeys	6	2	foreign keys: select by an index
+default/foreignkeys	23	7	foreign keys: select by every row
+default/foreignkeys	9	3	foreign keys: select in delivered order
+default/foreignkeys	6	2	foreign keys: select in delivered order backward
+default/foreignkeys	3	1	foreign keys: select in sorted order
+default/foreignkeys	61	20	foreign keys: select with an aggregate
+default/foreignkeys	46	15	foreign keys: select with rows
+default/foreignkeys	62	20	foreign keys: select without a row
+default/foreignkeys	32	10	foreign keys: update of columns that are referenced that changes no row
+default/foreignkeys	34	11	foreign keys: update of columns that are referenced that changes rows
+default/foreignkeys	16	5	foreign keys: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	7	2	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+default/foreignkeys	8	2	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of the key
+default/foreignkeys	16	5	foreign keys: update of columns that reference and are referenced that changes no row
+default/foreignkeys	12	4	foreign keys: update of columns that reference and are referenced that changes rows
+default/foreignkeys	7	2	foreign keys: update of columns that reference and are referenced that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	4	1	foreign keys: update of columns that reference and are referenced that fails: UNIQUE constraint failed of a unique set
+default/foreignkeys	59	19	foreign keys: update of columns that reference that changes no row
+default/foreignkeys	84	28	foreign keys: update of columns that reference that changes rows
+default/foreignkeys	26	8	foreign keys: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	38	12	foreign keys: update of no column of a key that changes no row
+default/foreignkeys	74	24	foreign keys: update of no column of a key that changes rows
+default/foreignkeys	14	4	foreign keys: update of no column of a key that fails: UNIQUE constraint failed of the key
+default/foreignkeys	5	1	foreign keys: upsert of columns that reference and are referenced that changes rows
+default/foreignkeys	17	5	foreign keys: upsert of columns that reference of several rows that changes rows
+default/foreignkeys	9	3	foreign keys: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	27	9	foreign keys: upsert of columns that reference that changes rows
+default/foreignkeys	6	2	foreign keys: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	20	6	foreign keys: upsert of no column of a key of several rows that changes rows
+default/foreignkeys	23	7	foreign keys: upsert of no column of a key that changes rows
+default/foreignkeys	3	1	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
+default/foreignkeys	40	=	integrity checks after a crash
+default/foreignkeys	40	=	integrity checks after the replay
+default/foreignkeys	80	=	integrity checks at the end
+default/foreignkeys	707	235	not run
+default/foreignkeys	54	18	pending
+default/foreignkeys	159	53	query not read to its end
+default/foreignkeys	181	60	read-only transactions
+default/foreignkeys	101	33	refused for the type
+default/foreignkeys	32	10	replays of a log with an index
+default/foreignkeys	1783	594	rows of several columns
+default/foreignkeys	14	4	selects read by an index
+default/foreignkeys	67	22	selects with ORDER BY that gave rows
+default/foreignkeys	39	13	selects with ORDER BY with SQLite's error
+default/foreignkeys	228	76	skipped
+default/foreignkeys	4358	1452	statements in a transaction
+default/foreignkeys	1118	372	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/foreignkeys	470	156	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/foreignkeys	54	18	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/foreignkeys	1941	647	statements on an engine that forces an index path
+default/foreignkeys	732	244	statements that do nothing in a transaction, compared with SQLite
+default/foreignkeys	386	128	statements that do nothing, compared with SQLite
+default/foreignkeys	425	141	statements with RETURNING
+default/foreignkeys	85	28	statements with RETURNING in a transaction whose rows are compared with SQLite
+default/foreignkeys	29	9	statements with RETURNING of their own that gave rows
+default/foreignkeys	9	3	statements with RETURNING of their own through Query that failed in their write transaction
+default/foreignkeys	29	9	statements with RETURNING of their own whose rows are compared with the log
+default/foreignkeys	44	14	statements with RETURNING that gave rows in a transaction
+default/foreignkeys	17	5	statements with RETURNING that gave rows in a transaction that was rolled back
+default/foreignkeys	211	70	statements with RETURNING with SQLite's error
+default/foreignkeys	236	78	statements with arithmetic
+default/foreignkeys	110	36	statements with arithmetic with SQLite's error
+default/foreignkeys	4060	1353	succeeded
+default/foreignkeys	380	126	texts of several statements in a transaction
+default/foreignkeys	227	75	texts of several statements of their own
+default/foreignkeys	72	24	texts of several statements that failed after a statement succeeded in a transaction
+default/foreignkeys	68	22	texts of several statements that failed after a statement succeeded of their own
+default/foreignkeys	85	28	texts of several statements that failed after a statement succeeded, as SQLite's error
+default/foreignkeys	38	12	texts of several statements that failed after a statement succeeded, as failed
+default/foreignkeys	17	5	texts of several statements that failed after a statement succeeded, as unknown
+default/foreignkeys	104	34	texts of several statements that failed at their first statement in a transaction
+default/foreignkeys	66	22	texts of several statements that failed at their first statement of their own
+default/foreignkeys	204	68	texts of several statements that ran to their end in a transaction
+default/foreignkeys	88	29	texts of several statements that ran to their end of their own
+default/foreignkeys	82	27	texts of several statements with a commit of each of two statements or more
+default/foreignkeys	35	11	texts of several statements with one commit
+default/foreignkeys	468	156	transactions committed
+default/foreignkeys	26	8	transactions not committed
+default/foreignkeys	163	54	transactions rolled back
+default/foreignkeys	13	4	transactions unknown
+default/foreignkeys	34	11	unknown
+default/foreignkeys	1759	586	updates and deletes
+default/foreignkeys	498	166	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/foreignkeys	137	45	updates and deletes of their own whose count of changes is compared with SQLite
+default/foreignkeys	132	44	updates and deletes that change no row, compared with SQLite
+default/foreignkeys	481	160	updates and deletes that succeeded and changed rows
+default/foreignkeys	618	206	updates and deletes with SQLite's error
+default/foreignkeys	28	9	updates read by an index
+default/foreignkeys	38	12	updates with arithmetic that changed rows in a transaction
+default/foreignkeys	16	5	updates with arithmetic that changed rows of their own
+default/foreignkeys	65	21	updates with arithmetic that succeeded in a transaction
+default/foreignkeys	47	15	updates with arithmetic that succeeded of their own
+default/foreignkeys	1760	586	upserts
+default/foreignkeys	666	222	upserts in a transaction whose count of changes is compared with SQLite
+default/foreignkeys	192	64	upserts of their own in the log, checked by the rules
+default/foreignkeys	185	61	upserts of their own whose count of changes is compared with SQLite
+default/foreignkeys	146	48	upserts that change no row, compared with SQLite
+default/foreignkeys	558	186	upserts with DO NOTHING that succeeded and changed a row
+default/foreignkeys	381	127	upserts with DO NOTHING that succeeded and changed no row
+default/foreignkeys	62	20	upserts with DO UPDATE that succeeded and changed a row
+default/foreignkeys	368	122	upserts with SQLite's error
+default/foreignkeys	8	2	values of a default in the log
+default/foreignkeys	62	20	writes with arithmetic in the log
 default/json	632	210	NULL values in the log
 default/json	1188	396	SQLite's error
 default/json	3	1	aggregates: count(x) text
@@ -9161,8 +9518,8 @@ idle/transactions	5	1	updates and deletes that change no row, compared with SQLi
 idle/transactions	17	5	updates and deletes that succeeded and changed rows
 idle/transactions	105	35	updates and deletes with SQLite's error
 idle/transactions	5	1	updates read by an index
-hammer	17259	5753	NULL values in the log
-hammer	100307	33435	SQLite's error
+hammer	18213	6071	NULL values in the log
+hammer	103462	34487	SQLite's error
 hammer	8	2	addcolumn: advice followed: add the column without UNIQUE
 hammer	19	6	addcolumn: advice followed: give the column a constant default
 hammer	14	4	addcolumn: advice followed: put the comment after a semicolon
@@ -9549,11 +9906,11 @@ hammer	29	9	case: refused: a condition beside the operand of CASE
 hammer	15	5	case: refused: a condition without a comparison
 hammer	26	8	case: refused: a literal before IS in CASE
 hammer	22	7	case: refused: a subquery in a function
-hammer	20458	6819	commits
+hammer	21579	7193	commits
 hammer	1913	637	commits of an insert that computed a default expression
-hammer	4364	1454	commits of more than one statement
-hammer	8882	2960	commits with a parameter
-hammer	51613	17204	committed writes
+hammer	4654	1551	commits of more than one statement
+hammer	9282	3094	commits with a parameter
+hammer	54355	18118	committed writes
 hammer	741	247	compound selects in a read-only transaction compared with SQLite
 hammer	1734	578	compound selects in a write transaction compared with SQLite
 hammer	2034	678	compound selects of their own compared with SQLite
@@ -9704,10 +10061,10 @@ hammer	946	315	create index: 1/1: index … already exists
 hammer	168	56	create index: 1/1: no such column: …
 hammer	3374	1124	create index: 1/1: no such table: …
 hammer	578	192	create index: 1/1: there is already a table named …
-hammer	609	203	create index: 8/8: attempt to write a readonly database
-hammer	8995	2998	create index: ok
+hammer	619	206	create index: 8/8: attempt to write a readonly database
+hammer	9611	3203	create index: ok
 hammer	424	141	create tables with a default expression in the log
-hammer	641	213	create tables with a default in the log
+hammer	656	218	create tables with a default in the log
 hammer	219	73	cte: CTE that shadows a table for a later one
 hammer	10	3	cte: a merged body under DISTINCT
 hammer	17	5	cte: a merged body under DISTINCT and LIMIT
@@ -9795,7 +10152,7 @@ hammer	893	297	cte: streamed body with ORDER BY and LIMIT
 hammer	210	70	cte: streamed body with an aggregate
 hammer	149	49	cte: streamed body with no clause
 hammer	236	78	cte: streamed body with no table
-hammer	564	188	deletes read by an index
+hammer	623	207	deletes read by an index
 hammer	136	45	deletes with arithmetic that changed rows in a transaction
 hammer	103	34	deletes with arithmetic that changed rows of their own
 hammer	456	152	deletes with arithmetic that succeeded in a transaction
@@ -9864,22 +10221,153 @@ hammer	555	185	distinct: sorted order
 hammer	180	60	distinct: sorted order with LIMIT
 hammer	21	7	distinct: ties backward
 hammer	9	3	distinct: ties forward
-hammer	1394	464	drop index: 1/1: no such index: …
-hammer	88	29	drop index: 8/8: attempt to write a readonly database
-hammer	1742	580	drop index: ok
+hammer	1395	465	drop index: 1/1: no such index: …
+hammer	94	31	drop index: 8/8: attempt to write a readonly database
+hammer	1749	583	drop index: ok
 hammer	332	110	evaluation errors that SQLite's result of their operator justifies
-hammer	5357	1785	failed: no lease
-hammer	13424	4474	failed: timeout
-hammer	85	28	fault: broken read
-hammer	731	243	fault: conflict
-hammer	290	96	fault: cut-off
-hammer	1080	360	fault: lost request
-hammer	1061	353	fault: lost response
-hammer	1217	405	fault: no answer
-hammer	115	38	fault: outage
-hammer	2237	745	fault: slow way
-hammer	451	150	fault: write applied after its caller gave up
-hammer	2024	674	fault: write stuck in the network
+hammer	5632	1877	failed: no lease
+hammer	14140	4713	failed: timeout
+hammer	91	30	fault: broken read
+hammer	762	254	fault: conflict
+hammer	304	101	fault: cut-off
+hammer	1144	381	fault: lost request
+hammer	1122	374	fault: lost response
+hammer	1290	430	fault: no answer
+hammer	122	40	fault: outage
+hammer	2363	787	fault: slow way
+hammer	475	158	fault: write applied after its caller gave up
+hammer	2123	707	fault: write stuck in the network
+hammer	96	32	foreign keys: delete from a child that changes no row
+hammer	162	54	foreign keys: delete from a child that changes rows
+hammer	44	14	foreign keys: delete from a parent, with cascade and set null that changes no row
+hammer	55	18	foreign keys: delete from a parent, with cascade and set null that changes rows
+hammer	38	12	foreign keys: delete from a parent, with cascade and set null that fails: 19/787: FOREIGN KEY constraint failed
+hammer	41	13	foreign keys: delete from a parent, with cascade and set null whose actions delete rows
+hammer	36	12	foreign keys: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+hammer	37	12	foreign keys: delete from a parent, with cascade and set null whose actions set rows to NULL
+hammer	100	33	foreign keys: delete from a parent, with cascade that changes no row
+hammer	59	19	foreign keys: delete from a parent, with cascade that changes rows
+hammer	17	5	foreign keys: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+hammer	50	16	foreign keys: delete from a parent, with cascade whose actions delete rows
+hammer	5	1	foreign keys: delete from a parent, with cascade whose actions delete rows and set others to NULL
+hammer	101	33	foreign keys: delete from a parent, with no action that changes no row
+hammer	83	27	foreign keys: delete from a parent, with no action that changes rows
+hammer	58	19	foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+hammer	60	20	foreign keys: delete from a parent, with set null that changes no row
+hammer	94	31	foreign keys: delete from a parent, with set null that changes rows
+hammer	39	13	foreign keys: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+hammer	113	37	foreign keys: delete from a parent, with set null whose actions set rows to NULL
+hammer	45	15	foreign keys: delivered order
+hammer	239	79	foreign keys: do nothing into a child and parent of several rows that changes no row
+hammer	371	123	foreign keys: do nothing into a child and parent of several rows that changes rows
+hammer	56	18	foreign keys: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer	52	17	foreign keys: do nothing into a child and parent that changes no row
+hammer	145	48	foreign keys: do nothing into a child and parent that changes rows
+hammer	10	3	foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+hammer	207	69	foreign keys: do nothing into a child of several rows that changes no row
+hammer	342	114	foreign keys: do nothing into a child of several rows that changes rows
+hammer	46	15	foreign keys: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer	8	2	foreign keys: do nothing into a child that changes no row
+hammer	38	12	foreign keys: do nothing into a child that changes rows
+hammer	11	3	foreign keys: do nothing into a child that fails: 19/787: FOREIGN KEY constraint failed
+hammer	148	49	foreign keys: do nothing into a parent of several rows that changes no row
+hammer	109	36	foreign keys: do nothing into a parent of several rows that changes rows
+hammer	46	15	foreign keys: do nothing into a parent that changes no row
+hammer	133	44	foreign keys: do nothing into a parent that changes rows
+hammer	30	10	foreign keys: inner join
+hammer	23	7	foreign keys: inner join in delivered order
+hammer	12	4	foreign keys: inner join of a table with itself
+hammer	5	1	foreign keys: inner join that looks up by a key of one column
+hammer	13	4	foreign keys: inner join that looks up by an index
+hammer	8	2	foreign keys: inner join that looks up by every column of the key
+hammer	3	1	foreign keys: inner join without a row
+hammer	24	8	foreign keys: inner join: a NULL that supplies the lookup
+hammer	14	4	foreign keys: inner join: lookup by an index
+hammer	16	5	foreign keys: inner join: lookup by the primary key
+hammer	123	41	foreign keys: insert into a child and parent of several rows that changes rows
+hammer	19	6	foreign keys: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer	14	4	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+hammer	33	11	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+hammer	81	27	foreign keys: insert into a child and parent that changes rows
+hammer	30	10	foreign keys: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+hammer	7	2	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of a unique set
+hammer	18	6	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of the key
+hammer	27	9	foreign keys: insert into a child of several rows that changes rows
+hammer	35	11	foreign keys: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer	34	11	foreign keys: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+hammer	87	29	foreign keys: insert into a child that changes rows
+hammer	23	7	foreign keys: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+hammer	20	6	foreign keys: insert into a child that fails: UNIQUE constraint failed of the key
+hammer	22	7	foreign keys: insert into a parent of several rows that changes rows
+hammer	8	2	foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of a unique set
+hammer	14	4	foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+hammer	47	15	foreign keys: insert into a parent that changes rows
+hammer	6	2	foreign keys: insert into a parent that fails: UNIQUE constraint failed of a unique set
+hammer	7	2	foreign keys: insert into a parent that fails: UNIQUE constraint failed of the key
+hammer	86	28	foreign keys: left join
+hammer	26	8	foreign keys: left join in delivered order
+hammer	46	15	foreign keys: left join of a table with itself
+hammer	16	5	foreign keys: left join that looks up by a key of one column
+hammer	35	11	foreign keys: left join that looks up by an index
+hammer	28	9	foreign keys: left join that looks up by every column of the key
+hammer	52	17	foreign keys: left join without a row
+hammer	15	5	foreign keys: left join: a NULL that supplies the lookup
+hammer	42	14	foreign keys: left join: lookup by an index
+hammer	44	14	foreign keys: left join: lookup by the primary key
+hammer	76	25	foreign keys: left row with a match
+hammer	30	10	foreign keys: left row without a match
+hammer	30	10	foreign keys: lookup by two columns
+hammer	21	7	foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+hammer	30	10	foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+hammer	35	11	foreign keys: refused: give the two the same type
+hammer	24	8	foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
+hammer	21	7	foreign keys: refused: leave MATCH out
+hammer	24	8	foreign keys: refused: leave ON DELETE SET DEFAULT out
+hammer	22	7	foreign keys: refused: leave ON UPDATE CASCADE out
+hammer	23	7	foreign keys: refused: leave ON UPDATE NO ACTION out
+hammer	21	7	foreign keys: refused: leave SET NULL out for a NOT NULL column
+hammer	27	9	foreign keys: refused: leave one of two actions on a column out
+hammer	21	7	foreign keys: refused: leave the name of a FOREIGN KEY out
+hammer	22	7	foreign keys: refused: name the columns of the parent
+hammer	41	13	foreign keys: refused: that are not unique together
+hammer	57	19	foreign keys: refused: which does not exist; create it first
+hammer	12	4	foreign keys: refused: which the table firms does not have
+hammer	29	9	foreign keys: refused: write NO ACTION for RESTRICT
+hammer	62	20	foreign keys: select by 1 of 2 columns of the key
+hammer	228	76	foreign keys: select by a key of one column
+hammer	23	7	foreign keys: select by a range of the first column of the key
+hammer	17	5	foreign keys: select by an index
+hammer	48	16	foreign keys: select by every row
+hammer	16	5	foreign keys: select in delivered order
+hammer	12	4	foreign keys: select in delivered order backward
+hammer	7	2	foreign keys: select in sorted order
+hammer	143	47	foreign keys: select with an aggregate
+hammer	104	34	foreign keys: select with rows
+hammer	99	33	foreign keys: select without a row
+hammer	75	25	foreign keys: update of columns that are referenced that changes no row
+hammer	41	13	foreign keys: update of columns that are referenced that changes rows
+hammer	30	10	foreign keys: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+hammer	10	3	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+hammer	18	6	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of the key
+hammer	14	4	foreign keys: update of columns that reference and are referenced that changes no row
+hammer	13	4	foreign keys: update of columns that reference and are referenced that changes rows
+hammer	14	4	foreign keys: update of columns that reference and are referenced that fails: 19/787: FOREIGN KEY constraint failed
+hammer	107	35	foreign keys: update of columns that reference that changes no row
+hammer	118	39	foreign keys: update of columns that reference that changes rows
+hammer	33	11	foreign keys: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+hammer	63	21	foreign keys: update of no column of a key that changes no row
+hammer	121	40	foreign keys: update of no column of a key that changes rows
+hammer	12	4	foreign keys: update of no column of a key that fails: UNIQUE constraint failed of the key
+hammer	4	1	foreign keys: upsert of columns that reference and are referenced that changes rows
+hammer	16	5	foreign keys: upsert of columns that reference of several rows that changes rows
+hammer	15	5	foreign keys: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer	27	9	foreign keys: upsert of columns that reference that changes rows
+hammer	10	3	foreign keys: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+hammer	17	5	foreign keys: upsert of no column of a key of several rows that changes rows
+hammer	6	2	foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer	5	1	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
+hammer	37	12	foreign keys: upsert of no column of a key that changes rows
+hammer	6	2	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
 hammer	959	319	functions: a function in DEFAULT
 hammer	153	51	functions: a function in DO UPDATE
 hammer	218	72	functions: a function in GROUP BY
@@ -10144,13 +10632,13 @@ hammer	159	53	in: write of its own that changes nothing
 hammer	45	15	in: write of its own that fails
 hammer	256	85	in: write of the log
 hammer	2329	776	in: write of the log before a transaction
-hammer	940	313	indexes dropped while the rows of a query that read by them were open
+hammer	945	315	indexes dropped while the rows of a query that read by them were open
 hammer	63	21	inserts that compute a default judged by the rules
 hammer	25	8	inserts with an evaluation error of a default: s4ql: division by zero
 hammer	115	38	inserts with an evaluation error of a default: s4ql: integer overflow
 hammer	6	2	inserts with an evaluation error of a default: s4ql: real result that is not finite
-hammer	1213	=	integrity checks after the replay
-hammer	1213	=	integrity checks at the end
+hammer	1253	=	integrity checks after the replay
+hammer	1253	=	integrity checks at the end
 hammer	3309	1103	joins in a read-only transaction compared with SQLite
 hammer	7854	2618	joins in a write transaction compared with SQLite
 hammer	8546	2848	joins of their own compared with SQLite
@@ -10617,7 +11105,7 @@ hammer	16	5	names: error: a position out of range in GROUP BY
 hammer	36	12	names: error: a position out of range in ORDER BY
 hammer	7	2	names: error: an aggregate in GROUP BY
 hammer	146	48	names: the select list a grouping term in another writing for one table
-hammer	34517	11505	not run
+hammer	36402	12134	not run
 hammer	17	5	or: advice followed: write OR as a condition of its own
 hammer	21	7	or: advice followed: write the opposite operator
 hammer	1368	456	or: and in an or
@@ -10681,10 +11169,10 @@ hammer	128	42	or: write of its own that changes nothing
 hammer	22	7	or: write of its own that fails
 hammer	165	55	or: write of the log
 hammer	1396	465	or: write of the log before a transaction
-hammer	15687	5229	query not read to its end
-hammer	11374	3791	read-only transactions
-hammer	8308	2769	refused for the type
-hammer	848	282	replays of a log with an index
+hammer	15979	5326	query not read to its end
+hammer	11794	3931	read-only transactions
+hammer	8510	2836	refused for the type
+hammer	885	295	replays of a log with an index
 hammer	1936	645	returning: * beside other result columns
 hammer	48	16	returning: SQLite's error: ESCAPE expression must be a single character
 hammer	133	44	returning: SQLite's error: NOT NULL constraint failed
@@ -10772,7 +11260,7 @@ hammer	1215	405	returning: write of its own that changes nothing
 hammer	107	35	returning: write of its own that fails
 hammer	1463	487	returning: write of the log
 hammer	13858	4619	returning: write of the log before a transaction
-hammer	27079	9026	rows of several columns
+hammer	29630	9876	rows of several columns
 hammer	79	26	rows: RETURNING in the order of the text
 hammer	64	21	rows: RETURNING in the reverse of the order of the text
 hammer	53	17	rows: a default with randomblob for each row
@@ -10850,12 +11338,12 @@ hammer	915	305	selects over a body in a read-only transaction compared with SQLi
 hammer	2142	714	selects over a body in a write transaction compared with SQLite
 hammer	2595	865	selects over a body of their own compared with SQLite
 hammer	152	50	selects over a body of their own refused or failed, checked by the rules
-hammer	5115	1705	selects read by an index
+hammer	5147	1715	selects read by an index
 hammer	295	98	selects refused for a LIMIT whose ORDER BY can tie
 hammer	183	61	selects with LIMIT and without ORDER BY with SQLite's error
 hammer	9449	3149	selects with LIMIT that succeeded
-hammer	6815	2271	selects with ORDER BY that gave rows
-hammer	15877	5292	selects with ORDER BY with SQLite's error
+hammer	6944	2314	selects with ORDER BY that gave rows
+hammer	15979	5326	selects with ORDER BY with SQLite's error
 hammer	11382	3794	selects with WHERE in a transaction compared with SQLite
 hammer	435	145	selects with WHERE in a transaction compared with SQLite, read by an index
 hammer	2280	760	selects with WHERE in a transaction that give rows, compared with SQLite
@@ -10874,11 +11362,11 @@ hammer	703	234	selects with subqueries that succeeded, whose subqueries the engi
 hammer	435	145	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	74	24	selects with subqueries that the engine computed in a read-only transaction after a write was committed
 hammer	3171	1057	selects with subqueries with SQLite's error
-hammer	27490	9163	skipped
-hammer	181208	60402	statements in a transaction
-hammer	12692	4230	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	6156	2052	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer	2718	906	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer	27926	9308	skipped
+hammer	188989	62996	statements in a transaction
+hammer	14813	4937	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	6721	2240	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	2833	944	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 hammer	878	292	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	63	21	statements of the select list judged by the rules, listed: EXISTS failed before any row
 hammer	484	161	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -10897,23 +11385,23 @@ hammer	4325	1441	statements of the select list judged by the rules, select read 
 hammer	101	33	statements of the select list of their own in the log, checked by the rules
 hammer	785	261	statements of the select list of their own refused or failed, checked by the rules
 hammer	1852	617	statements of the select list refused or failed in a transaction, checked by the rules
-hammer	7044	2348	statements that do nothing in a transaction, compared with SQLite
-hammer	5648	1882	statements that do nothing, compared with SQLite
-hammer	19814	6604	statements with RETURNING
-hammer	1237	412	statements with RETURNING in a transaction whose rows are compared with SQLite
-hammer	1071	357	statements with RETURNING of their own that gave rows
-hammer	169	56	statements with RETURNING of their own through Query that failed in their write transaction
-hammer	111	37	statements with RETURNING of their own through Query whose outcome is unknown
-hammer	433	144	statements with RETURNING of their own whose rows are compared with the log
-hammer	1160	386	statements with RETURNING that gave rows in a transaction
-hammer	348	116	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer	9412	3137	statements with RETURNING with SQLite's error
+hammer	8371	2790	statements that do nothing in a transaction, compared with SQLite
+hammer	6442	2147	statements that do nothing, compared with SQLite
+hammer	20661	6887	statements with RETURNING
+hammer	1383	461	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer	1123	374	statements with RETURNING of their own that gave rows
+hammer	179	59	statements with RETURNING of their own through Query that failed in their write transaction
+hammer	116	38	statements with RETURNING of their own through Query whose outcome is unknown
+hammer	485	161	statements with RETURNING of their own whose rows are compared with the log
+hammer	1233	411	statements with RETURNING that gave rows in a transaction
+hammer	373	124	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer	9838	3279	statements with RETURNING with SQLite's error
 hammer	88	29	statements with a subquery of another type than its column, refused
 hammer	12149	4049	statements with a value on the left
 hammer	1946	648	statements with a value on the left read by a key or an index
 hammer	1100	366	statements with a value on the left that found rows
 hammer	5786	1928	statements with a value on the left with SQLite's error
-hammer	37048	12349	statements with arithmetic
+hammer	37537	12512	statements with arithmetic
 hammer	811	270	statements with arithmetic refused by the rules of its types
 hammer	1289	429	statements with arithmetic refused for its types in a transaction
 hammer	714	238	statements with arithmetic refused for its types of their own
@@ -10924,7 +11412,7 @@ hammer	268	89	statements with arithmetic that failed: s4ql: integer overflow in 
 hammer	153	51	statements with arithmetic that failed: s4ql: integer overflow of their own
 hammer	67	22	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 hammer	37	12	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer	14058	4686	statements with arithmetic with SQLite's error
+hammer	14289	4763	statements with arithmetic with SQLite's error
 hammer	41	13	statements with randomblob in SET refused for the type
 hammer	10	3	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	104	34	statements with randomblob in SET that found no row
@@ -10950,22 +11438,22 @@ hammer	147	49	subqueries of the log: subquery whose value was that of its one ro
 hammer	33	11	subqueries of their own: subquery that gave ErrSubqueryRows
 hammer	291	97	subqueries of their own: subquery whose value was NULL
 hammer	143	47	subqueries of their own: subquery whose value was that of its one row
-hammer	134105	44701	succeeded
-hammer	3212	1070	texts of several statements in a transaction
-hammer	2411	803	texts of several statements of their own
+hammer	140586	46862	succeeded
+hammer	3900	1300	texts of several statements in a transaction
+hammer	2902	967	texts of several statements of their own
 hammer	134	44	texts of several statements refused before any statement ran
-hammer	629	209	texts of several statements that failed after a statement succeeded in a transaction
-hammer	1393	464	texts of several statements that failed after a statement succeeded of their own
-hammer	671	223	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer	1139	379	texts of several statements that failed after a statement succeeded, as failed
+hammer	765	255	texts of several statements that failed after a statement succeeded in a transaction
+hammer	1596	532	texts of several statements that failed after a statement succeeded of their own
+hammer	825	275	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer	1305	435	texts of several statements that failed after a statement succeeded, as failed
 hammer	55	18	texts of several statements that failed after a statement succeeded, as skipped
-hammer	157	52	texts of several statements that failed after a statement succeeded, as unknown
-hammer	866	288	texts of several statements that failed at their first statement in a transaction
-hammer	630	210	texts of several statements that failed at their first statement of their own
-hammer	1640	546	texts of several statements that ran to their end in a transaction
-hammer	331	110	texts of several statements that ran to their end of their own
-hammer	532	177	texts of several statements with a commit of each of two statements or more
-hammer	457	152	texts of several statements with one commit
+hammer	176	58	texts of several statements that failed after a statement succeeded, as unknown
+hammer	1118	372	texts of several statements that failed at their first statement in a transaction
+hammer	828	276	texts of several statements that failed at their first statement of their own
+hammer	1940	646	texts of several statements that ran to their end in a transaction
+hammer	421	140	texts of several statements that ran to their end of their own
+hammer	617	205	texts of several statements with a commit of each of two statements or more
+hammer	558	186	texts of several statements with one commit
 hammer	1448	482	texts with aggregate that s4ql does not support
 hammer	6	2	time: advice followed: leave the column out of an insert
 hammer	25	8	time: advice followed: leave the modifier out
@@ -11033,10 +11521,10 @@ hammer	63	21	time: unixepoch in a subquery
 hammer	82	27	time: unixepoch in the WHERE of DO UPDATE
 hammer	255	85	time: unixepoch in the argument of an aggregate
 hammer	225	75	time: unixepoch in the select list
-hammer	25091	8363	transactions committed
-hammer	836	278	transactions not committed
-hammer	8876	2958	transactions rolled back
-hammer	519	173	transactions unknown
+hammer	25933	8644	transactions committed
+hammer	878	292	transactions not committed
+hammer	9194	3064	transactions rolled back
+hammer	545	181	transactions unknown
 hammer	244	81	union: LIMIT that cuts a compound
 hammer	61	20	union: ORDER BY of a name of a later arm
 hammer	109	36	union: ORDER BY of a name with its table
@@ -11241,18 +11729,18 @@ hammer	50	16	unique: update of the key that changes no row
 hammer	66	22	unique: update of the key that changes rows
 hammer	39	13	unique: update of the key that fails: UNIQUE constraint failed of the key
 hammer	37	12	unique: update of the key that fails: attempt to write a readonly database
-hammer	1055	351	unknown
-hammer	41816	13938	updates and deletes
-hammer	7395	2465	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer	1800	600	updates and deletes of their own whose count of changes is compared with SQLite
-hammer	2635	878	updates and deletes that change no row, compared with SQLite
-hammer	6837	2279	updates and deletes that succeeded and changed rows
-hammer	16686	5562	updates and deletes with SQLite's error
-hammer	1006	335	updates read by an index
-hammer	1796	598	updates with arithmetic that changed rows in a transaction
-hammer	870	290	updates with arithmetic that changed rows of their own
-hammer	2954	984	updates with arithmetic that succeeded in a transaction
-hammer	1731	577	updates with arithmetic that succeeded of their own
+hammer	1110	370	unknown
+hammer	45426	15142	updates and deletes
+hammer	8183	2727	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer	2027	675	updates and deletes of their own whose count of changes is compared with SQLite
+hammer	2858	952	updates and deletes that change no row, compared with SQLite
+hammer	7559	2519	updates and deletes that succeeded and changed rows
+hammer	17915	5971	updates and deletes with SQLite's error
+hammer	1056	352	updates read by an index
+hammer	1854	618	updates with arithmetic that changed rows in a transaction
+hammer	899	299	updates with arithmetic that changed rows of their own
+hammer	3080	1026	updates with arithmetic that succeeded in a transaction
+hammer	1807	602	updates with arithmetic that succeeded of their own
 hammer	76	25	updates with subqueries and RETURNING that gave rows
 hammer	133	44	updates with subqueries that changed rows in a transaction
 hammer	99	33	updates with subqueries that changed rows of their own
@@ -11263,21 +11751,21 @@ hammer	372	124	updates with subqueries that succeeded of their own
 hammer	325	108	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	195	65	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	1222	407	updates with subqueries with SQLite's error
-hammer	78576	26192	upserts
-hammer	22512	7504	upserts in a transaction whose count of changes is compared with SQLite
+hammer	81864	27288	upserts
+hammer	23450	7816	upserts in a transaction whose count of changes is compared with SQLite
 hammer	231	77	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 hammer	32	10	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-hammer	2495	831	upserts of their own in the log, checked by the rules
-hammer	2399	799	upserts of their own whose count of changes is compared with SQLite
+hammer	2751	917	upserts of their own in the log, checked by the rules
+hammer	2647	882	upserts of their own whose count of changes is compared with SQLite
 hammer	407	135	upserts refused by s4ql's rules
-hammer	5523	1841	upserts that change no row, compared with SQLite
-hammer	13609	4536	upserts with DO NOTHING that succeeded and changed a row
-hammer	16296	5432	upserts with DO NOTHING that succeeded and changed no row
-hammer	2080	693	upserts with DO UPDATE that succeeded and changed a row
+hammer	5710	1903	upserts that change no row, compared with SQLite
+hammer	14387	4795	upserts with DO NOTHING that succeeded and changed a row
+hammer	16818	5606	upserts with DO NOTHING that succeeded and changed no row
+hammer	2166	722	upserts with DO UPDATE that succeeded and changed a row
 hammer	114	38	upserts with DO UPDATE that succeeded and changed no row
-hammer	14619	4873	upserts with SQLite's error
+hammer	15332	5110	upserts with SQLite's error
 hammer	358	119	upserts with an evaluation error
-hammer	2532	844	values of a default in the log
+hammer	2546	848	values of a default in the log
 hammer	524	174	values: NULL of an expression for a column with a default
 hammer	344	114	values: NULL of an expression for a column without a default
 hammer	91	30	values: a later row fails: NOT NULL constraint failed
@@ -11498,7 +11986,7 @@ hammer	376	125	windows: window function with LIMIT
 hammer	674	224	windows: window in another order than that of the scan
 hammer	532	177	windows: window whose first term ties
 hammer	558	186	windows: window with a descending term
-hammer	2060	686	writes with arithmetic in the log
+hammer	2152	717	writes with arithmetic in the log
 hammer/mixed	63	21	NULL values in the log
 hammer/mixed	2807	935	SQLite's error
 hammer/mixed	553	184	commits
@@ -17908,6 +18396,232 @@ hammer/correlated	844	281	upserts with DO NOTHING that succeeded and changed a r
 hammer/correlated	881	293	upserts with DO NOTHING that succeeded and changed no row
 hammer/correlated	527	175	upserts with SQLite's error
 hammer/correlated	123	41	writes with arithmetic in the log
+hammer/foreignkeys	954	318	NULL values in the log
+hammer/foreignkeys	3155	1051	SQLite's error
+hammer/foreignkeys	1121	373	commits
+hammer/foreignkeys	290	96	commits of more than one statement
+hammer/foreignkeys	400	133	commits with a parameter
+hammer/foreignkeys	2742	914	committed writes
+hammer/foreignkeys	10	3	create index: 8/8: attempt to write a readonly database
+hammer/foreignkeys	616	205	create index: ok
+hammer/foreignkeys	15	5	create tables with a default in the log
+hammer/foreignkeys	59	19	deletes read by an index
+hammer/foreignkeys	6	2	drop index: 8/8: attempt to write a readonly database
+hammer/foreignkeys	7	2	drop index: ok
+hammer/foreignkeys	275	91	failed: no lease
+hammer/foreignkeys	716	238	failed: timeout
+hammer/foreignkeys	6	2	fault: broken read
+hammer/foreignkeys	31	10	fault: conflict
+hammer/foreignkeys	14	4	fault: cut-off
+hammer/foreignkeys	64	21	fault: lost request
+hammer/foreignkeys	61	20	fault: lost response
+hammer/foreignkeys	73	24	fault: no answer
+hammer/foreignkeys	7	2	fault: outage
+hammer/foreignkeys	126	42	fault: slow way
+hammer/foreignkeys	24	8	fault: write applied after its caller gave up
+hammer/foreignkeys	99	33	fault: write stuck in the network
+hammer/foreignkeys	96	32	foreign keys: delete from a child that changes no row
+hammer/foreignkeys	162	54	foreign keys: delete from a child that changes rows
+hammer/foreignkeys	44	14	foreign keys: delete from a parent, with cascade and set null that changes no row
+hammer/foreignkeys	55	18	foreign keys: delete from a parent, with cascade and set null that changes rows
+hammer/foreignkeys	38	12	foreign keys: delete from a parent, with cascade and set null that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	41	13	foreign keys: delete from a parent, with cascade and set null whose actions delete rows
+hammer/foreignkeys	36	12	foreign keys: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+hammer/foreignkeys	37	12	foreign keys: delete from a parent, with cascade and set null whose actions set rows to NULL
+hammer/foreignkeys	100	33	foreign keys: delete from a parent, with cascade that changes no row
+hammer/foreignkeys	59	19	foreign keys: delete from a parent, with cascade that changes rows
+hammer/foreignkeys	17	5	foreign keys: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	50	16	foreign keys: delete from a parent, with cascade whose actions delete rows
+hammer/foreignkeys	5	1	foreign keys: delete from a parent, with cascade whose actions delete rows and set others to NULL
+hammer/foreignkeys	101	33	foreign keys: delete from a parent, with no action that changes no row
+hammer/foreignkeys	83	27	foreign keys: delete from a parent, with no action that changes rows
+hammer/foreignkeys	58	19	foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	60	20	foreign keys: delete from a parent, with set null that changes no row
+hammer/foreignkeys	94	31	foreign keys: delete from a parent, with set null that changes rows
+hammer/foreignkeys	39	13	foreign keys: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	113	37	foreign keys: delete from a parent, with set null whose actions set rows to NULL
+hammer/foreignkeys	45	15	foreign keys: delivered order
+hammer/foreignkeys	239	79	foreign keys: do nothing into a child and parent of several rows that changes no row
+hammer/foreignkeys	371	123	foreign keys: do nothing into a child and parent of several rows that changes rows
+hammer/foreignkeys	56	18	foreign keys: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	52	17	foreign keys: do nothing into a child and parent that changes no row
+hammer/foreignkeys	145	48	foreign keys: do nothing into a child and parent that changes rows
+hammer/foreignkeys	10	3	foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	207	69	foreign keys: do nothing into a child of several rows that changes no row
+hammer/foreignkeys	342	114	foreign keys: do nothing into a child of several rows that changes rows
+hammer/foreignkeys	46	15	foreign keys: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	8	2	foreign keys: do nothing into a child that changes no row
+hammer/foreignkeys	38	12	foreign keys: do nothing into a child that changes rows
+hammer/foreignkeys	11	3	foreign keys: do nothing into a child that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	148	49	foreign keys: do nothing into a parent of several rows that changes no row
+hammer/foreignkeys	109	36	foreign keys: do nothing into a parent of several rows that changes rows
+hammer/foreignkeys	46	15	foreign keys: do nothing into a parent that changes no row
+hammer/foreignkeys	133	44	foreign keys: do nothing into a parent that changes rows
+hammer/foreignkeys	30	10	foreign keys: inner join
+hammer/foreignkeys	23	7	foreign keys: inner join in delivered order
+hammer/foreignkeys	12	4	foreign keys: inner join of a table with itself
+hammer/foreignkeys	5	1	foreign keys: inner join that looks up by a key of one column
+hammer/foreignkeys	13	4	foreign keys: inner join that looks up by an index
+hammer/foreignkeys	8	2	foreign keys: inner join that looks up by every column of the key
+hammer/foreignkeys	3	1	foreign keys: inner join without a row
+hammer/foreignkeys	24	8	foreign keys: inner join: a NULL that supplies the lookup
+hammer/foreignkeys	14	4	foreign keys: inner join: lookup by an index
+hammer/foreignkeys	16	5	foreign keys: inner join: lookup by the primary key
+hammer/foreignkeys	123	41	foreign keys: insert into a child and parent of several rows that changes rows
+hammer/foreignkeys	19	6	foreign keys: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	14	4	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+hammer/foreignkeys	33	11	foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+hammer/foreignkeys	81	27	foreign keys: insert into a child and parent that changes rows
+hammer/foreignkeys	30	10	foreign keys: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	7	2	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of a unique set
+hammer/foreignkeys	18	6	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of the key
+hammer/foreignkeys	27	9	foreign keys: insert into a child of several rows that changes rows
+hammer/foreignkeys	35	11	foreign keys: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	34	11	foreign keys: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+hammer/foreignkeys	87	29	foreign keys: insert into a child that changes rows
+hammer/foreignkeys	23	7	foreign keys: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	20	6	foreign keys: insert into a child that fails: UNIQUE constraint failed of the key
+hammer/foreignkeys	22	7	foreign keys: insert into a parent of several rows that changes rows
+hammer/foreignkeys	8	2	foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of a unique set
+hammer/foreignkeys	14	4	foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+hammer/foreignkeys	47	15	foreign keys: insert into a parent that changes rows
+hammer/foreignkeys	6	2	foreign keys: insert into a parent that fails: UNIQUE constraint failed of a unique set
+hammer/foreignkeys	7	2	foreign keys: insert into a parent that fails: UNIQUE constraint failed of the key
+hammer/foreignkeys	86	28	foreign keys: left join
+hammer/foreignkeys	26	8	foreign keys: left join in delivered order
+hammer/foreignkeys	46	15	foreign keys: left join of a table with itself
+hammer/foreignkeys	16	5	foreign keys: left join that looks up by a key of one column
+hammer/foreignkeys	35	11	foreign keys: left join that looks up by an index
+hammer/foreignkeys	28	9	foreign keys: left join that looks up by every column of the key
+hammer/foreignkeys	52	17	foreign keys: left join without a row
+hammer/foreignkeys	15	5	foreign keys: left join: a NULL that supplies the lookup
+hammer/foreignkeys	42	14	foreign keys: left join: lookup by an index
+hammer/foreignkeys	44	14	foreign keys: left join: lookup by the primary key
+hammer/foreignkeys	76	25	foreign keys: left row with a match
+hammer/foreignkeys	30	10	foreign keys: left row without a match
+hammer/foreignkeys	30	10	foreign keys: lookup by two columns
+hammer/foreignkeys	21	7	foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+hammer/foreignkeys	30	10	foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+hammer/foreignkeys	35	11	foreign keys: refused: give the two the same type
+hammer/foreignkeys	24	8	foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
+hammer/foreignkeys	21	7	foreign keys: refused: leave MATCH out
+hammer/foreignkeys	24	8	foreign keys: refused: leave ON DELETE SET DEFAULT out
+hammer/foreignkeys	22	7	foreign keys: refused: leave ON UPDATE CASCADE out
+hammer/foreignkeys	23	7	foreign keys: refused: leave ON UPDATE NO ACTION out
+hammer/foreignkeys	21	7	foreign keys: refused: leave SET NULL out for a NOT NULL column
+hammer/foreignkeys	27	9	foreign keys: refused: leave one of two actions on a column out
+hammer/foreignkeys	21	7	foreign keys: refused: leave the name of a FOREIGN KEY out
+hammer/foreignkeys	22	7	foreign keys: refused: name the columns of the parent
+hammer/foreignkeys	41	13	foreign keys: refused: that are not unique together
+hammer/foreignkeys	57	19	foreign keys: refused: which does not exist; create it first
+hammer/foreignkeys	12	4	foreign keys: refused: which the table firms does not have
+hammer/foreignkeys	29	9	foreign keys: refused: write NO ACTION for RESTRICT
+hammer/foreignkeys	62	20	foreign keys: select by 1 of 2 columns of the key
+hammer/foreignkeys	228	76	foreign keys: select by a key of one column
+hammer/foreignkeys	23	7	foreign keys: select by a range of the first column of the key
+hammer/foreignkeys	17	5	foreign keys: select by an index
+hammer/foreignkeys	48	16	foreign keys: select by every row
+hammer/foreignkeys	16	5	foreign keys: select in delivered order
+hammer/foreignkeys	12	4	foreign keys: select in delivered order backward
+hammer/foreignkeys	7	2	foreign keys: select in sorted order
+hammer/foreignkeys	143	47	foreign keys: select with an aggregate
+hammer/foreignkeys	104	34	foreign keys: select with rows
+hammer/foreignkeys	99	33	foreign keys: select without a row
+hammer/foreignkeys	75	25	foreign keys: update of columns that are referenced that changes no row
+hammer/foreignkeys	41	13	foreign keys: update of columns that are referenced that changes rows
+hammer/foreignkeys	30	10	foreign keys: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	10	3	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+hammer/foreignkeys	18	6	foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of the key
+hammer/foreignkeys	14	4	foreign keys: update of columns that reference and are referenced that changes no row
+hammer/foreignkeys	13	4	foreign keys: update of columns that reference and are referenced that changes rows
+hammer/foreignkeys	14	4	foreign keys: update of columns that reference and are referenced that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	107	35	foreign keys: update of columns that reference that changes no row
+hammer/foreignkeys	118	39	foreign keys: update of columns that reference that changes rows
+hammer/foreignkeys	33	11	foreign keys: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	63	21	foreign keys: update of no column of a key that changes no row
+hammer/foreignkeys	121	40	foreign keys: update of no column of a key that changes rows
+hammer/foreignkeys	12	4	foreign keys: update of no column of a key that fails: UNIQUE constraint failed of the key
+hammer/foreignkeys	4	1	foreign keys: upsert of columns that reference and are referenced that changes rows
+hammer/foreignkeys	16	5	foreign keys: upsert of columns that reference of several rows that changes rows
+hammer/foreignkeys	15	5	foreign keys: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	27	9	foreign keys: upsert of columns that reference that changes rows
+hammer/foreignkeys	10	3	foreign keys: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	17	5	foreign keys: upsert of no column of a key of several rows that changes rows
+hammer/foreignkeys	6	2	foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	5	1	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
+hammer/foreignkeys	37	12	foreign keys: upsert of no column of a key that changes rows
+hammer/foreignkeys	6	2	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
+hammer/foreignkeys	5	1	indexes dropped while the rows of a query that read by them were open
+hammer/foreignkeys	40	=	integrity checks after the replay
+hammer/foreignkeys	40	=	integrity checks at the end
+hammer/foreignkeys	1885	628	not run
+hammer/foreignkeys	292	97	query not read to its end
+hammer/foreignkeys	420	140	read-only transactions
+hammer/foreignkeys	202	67	refused for the type
+hammer/foreignkeys	37	12	replays of a log with an index
+hammer/foreignkeys	2551	850	rows of several columns
+hammer/foreignkeys	32	10	selects read by an index
+hammer/foreignkeys	129	43	selects with ORDER BY that gave rows
+hammer/foreignkeys	102	34	selects with ORDER BY with SQLite's error
+hammer/foreignkeys	436	145	skipped
+hammer/foreignkeys	7781	2593	statements in a transaction
+hammer/foreignkeys	2121	707	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/foreignkeys	565	188	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/foreignkeys	115	38	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/foreignkeys	1327	442	statements that do nothing in a transaction, compared with SQLite
+hammer/foreignkeys	794	264	statements that do nothing, compared with SQLite
+hammer/foreignkeys	847	282	statements with RETURNING
+hammer/foreignkeys	146	48	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer/foreignkeys	52	17	statements with RETURNING of their own that gave rows
+hammer/foreignkeys	10	3	statements with RETURNING of their own through Query that failed in their write transaction
+hammer/foreignkeys	5	1	statements with RETURNING of their own through Query whose outcome is unknown
+hammer/foreignkeys	52	17	statements with RETURNING of their own whose rows are compared with the log
+hammer/foreignkeys	73	24	statements with RETURNING that gave rows in a transaction
+hammer/foreignkeys	25	8	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer/foreignkeys	426	142	statements with RETURNING with SQLite's error
+hammer/foreignkeys	489	163	statements with arithmetic
+hammer/foreignkeys	231	77	statements with arithmetic with SQLite's error
+hammer/foreignkeys	6481	2160	succeeded
+hammer/foreignkeys	688	229	texts of several statements in a transaction
+hammer/foreignkeys	491	163	texts of several statements of their own
+hammer/foreignkeys	136	45	texts of several statements that failed after a statement succeeded in a transaction
+hammer/foreignkeys	203	67	texts of several statements that failed after a statement succeeded of their own
+hammer/foreignkeys	154	51	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/foreignkeys	166	55	texts of several statements that failed after a statement succeeded, as failed
+hammer/foreignkeys	19	6	texts of several statements that failed after a statement succeeded, as unknown
+hammer/foreignkeys	252	84	texts of several statements that failed at their first statement in a transaction
+hammer/foreignkeys	198	66	texts of several statements that failed at their first statement of their own
+hammer/foreignkeys	300	100	texts of several statements that ran to their end in a transaction
+hammer/foreignkeys	90	30	texts of several statements that ran to their end of their own
+hammer/foreignkeys	85	28	texts of several statements with a commit of each of two statements or more
+hammer/foreignkeys	101	33	texts of several statements with one commit
+hammer/foreignkeys	842	280	transactions committed
+hammer/foreignkeys	42	14	transactions not committed
+hammer/foreignkeys	318	106	transactions rolled back
+hammer/foreignkeys	26	8	transactions unknown
+hammer/foreignkeys	55	18	unknown
+hammer/foreignkeys	3610	1203	updates and deletes
+hammer/foreignkeys	788	262	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/foreignkeys	227	75	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/foreignkeys	223	74	updates and deletes that change no row, compared with SQLite
+hammer/foreignkeys	722	240	updates and deletes that succeeded and changed rows
+hammer/foreignkeys	1229	409	updates and deletes with SQLite's error
+hammer/foreignkeys	50	16	updates read by an index
+hammer/foreignkeys	58	19	updates with arithmetic that changed rows in a transaction
+hammer/foreignkeys	29	9	updates with arithmetic that changed rows of their own
+hammer/foreignkeys	126	42	updates with arithmetic that succeeded in a transaction
+hammer/foreignkeys	76	25	updates with arithmetic that succeeded of their own
+hammer/foreignkeys	3288	1096	upserts
+hammer/foreignkeys	938	312	upserts in a transaction whose count of changes is compared with SQLite
+hammer/foreignkeys	256	85	upserts of their own in the log, checked by the rules
+hammer/foreignkeys	248	82	upserts of their own whose count of changes is compared with SQLite
+hammer/foreignkeys	187	62	upserts that change no row, compared with SQLite
+hammer/foreignkeys	778	259	upserts with DO NOTHING that succeeded and changed a row
+hammer/foreignkeys	522	174	upserts with DO NOTHING that succeeded and changed no row
+hammer/foreignkeys	86	28	upserts with DO UPDATE that succeeded and changed a row
+hammer/foreignkeys	713	237	upserts with SQLite's error
+hammer/foreignkeys	14	4	values of a default in the log
+hammer/foreignkeys	92	30	writes with arithmetic in the log
 hammer/json	742	247	NULL values in the log
 hammer/json	2218	739	SQLite's error
 hammer/json	3	1	aggregates: count(x) all NULL
