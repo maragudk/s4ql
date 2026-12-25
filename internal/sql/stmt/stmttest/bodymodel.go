@@ -34,6 +34,10 @@ type BodyModel struct {
 	shadows bool
 	// renamed is whether a list of names gives a column the name of another column of its select.
 	renamed bool
+	// given are the rows of the compound that the innermost select reads, or nil without one, and columns the
+	// names of the result columns.
+	given   *bodyRows
+	columns []string
 }
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
@@ -100,9 +104,15 @@ type bodyRows struct {
 // PlanBody models the select q, which has a body, with the arguments args, as [PlanJoin] models a join.
 // The function table gives a table by its name. An error is a statement that it does not model.
 func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery) (*BodyModel, error) {
-	b := &BodyModel{args: args, query: query, forced: forced}
+	return planBody(q, args, table, forced, query, nil, nil)
+}
+
+// planBody is [PlanBody] for a select whose innermost body can be a compound with the rows given, whose
+// columns have the names.
+func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery, given *bodyRows, names []string) (*BodyModel, error) {
+	b := &BodyModel{args: args, query: query, forced: forced, given: given}
 	levels := []*stmt.Select{q}
-	for s := q; s.Body != nil; s = s.Body.Select {
+	for s := q; s.Body != nil && !s.Body.Select.Compound; s = s.Body.Select {
 		levels = append(levels, s.Body.Select)
 	}
 	slices.Reverse(levels)
@@ -113,8 +123,22 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	hidden := false
 	for i, s := range levels {
 		var from []bodyColumn
-		switch i {
-		case 0:
+		switch {
+		case i == 0 && given != nil:
+			g := stagedSegment(len(names))
+			for c, name := range names {
+				if s.Body.Columns != nil {
+					if len(s.Body.Columns) != len(names) {
+						return nil, errors.New("a list of names of another length")
+					}
+					name = s.Body.Columns[c].Value
+				}
+				from = append(from, bodyColumn{name: name, value: columnOf("", fmt.Sprint("c", c))})
+				// No column of a compound tells its rows apart but all of them together.
+				key = append(key, c)
+			}
+			b.segments = append(b.segments, g)
+		case i == 0:
 			g := &bodySegment{sel: &stmt.Select{Table: s.Table, Alias: s.Alias, Joins: slices.Clone(s.Joins)}, tables: make([]JoinTable, 1), staged: -1}
 			if s.HasTable() {
 				g.tables[0] = table(s.Table)
@@ -148,23 +172,23 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			merged := mergesBody(levels[i-1], s, from)
 			b.merged = append(b.merged, merged)
 			if !merged {
-				g := &bodySegment{sel: &stmt.Select{}, tables: make([]JoinTable, 1), staged: len(from), one: key == nil && !hidden}
-				g.tables[0].Columns = []TableColumn{{Name: "seq", Type: "INT", PrimaryKey: true}}
+				g := stagedSegment(len(from))
+				g.one = key == nil && !hidden
 				from = slices.Clone(from)
 				for c := range from {
-					name := fmt.Sprint("c", c)
-					g.tables[0].Columns = append(g.tables[0].Columns, TableColumn{Name: name, Type: "INT", Nullable: true})
-					from[c].value, from[c].constant, from[c].test = columnOf("", name), false, false
+					from[c].value, from[c].constant, from[c].test = columnOf("", fmt.Sprint("c", c)), false, false
 				}
 				b.segments = append(b.segments, g)
 			}
 		}
 		if slices.ContainsFunc(from, func(c bodyColumn) bool {
-			return slices.ContainsFunc(from, func(o bodyColumn) bool { return i > 0 && o.name != c.name && asciiFold(o.name) == asciiFold(c.name) }) || strings.Contains(c.name, ":")
+			return slices.ContainsFunc(from, func(o bodyColumn) bool {
+				return (i > 0 || given != nil) && o.name != c.name && asciiFold(o.name) == asciiFold(c.name)
+			}) || strings.Contains(c.name, ":")
 		}) {
 			return nil, errors.New("two columns of one name")
 		}
-		if i > 0 {
+		if i > 0 || given != nil {
 			seen := map[string]bool{}
 			for _, c := range from {
 				if seen[asciiFold(c.name)] {
@@ -173,11 +197,11 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 				seen[asciiFold(c.name)] = true
 			}
 		}
-		out, err := b.segments[len(b.segments)-1].add(s, from, i == 0)
+		out, err := b.segments[len(b.segments)-1].add(s, from, i == 0 && given == nil)
 		if err != nil {
 			return nil, err
 		}
-		if i > 0 && !s.Distinct && s.GroupBy == nil && !s.HasAggregate() && s.Limited() && b.refusal == "" {
+		if (i > 0 || given != nil) && !s.Distinct && s.GroupBy == nil && !s.HasAggregate() && s.Limited() && b.refusal == "" {
 			ordered := func(at int) bool {
 				return slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool {
 					n := o.Name
@@ -191,7 +215,7 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 				b.refusal, b.refusedAt = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ", s.Limit.Span.Start
 			}
 		}
-		if i == 0 {
+		if i == 0 && given == nil {
 			key = nil
 			g := b.segments[0]
 			for c := range from {
@@ -210,6 +234,9 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 		key, hidden = bodyKey(s, position, out, key, hidden)
 		columns = out
 	}
+	for _, c := range columns {
+		b.columns = append(b.columns, c.name)
+	}
 	if g := b.segments[0]; g.joined() && b.refusal == "" {
 		if g.sel.Distinct {
 			if d, err := PlanDistinct(g.sel, args, g.tables, forced, query); err == nil && strings.Contains(d.refusal, refusedLookup) {
@@ -220,6 +247,16 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 		}
 	}
 	return b, nil
+}
+
+// stagedSegment reads rows of so many columns from the segment before it.
+func stagedSegment(columns int) *bodySegment {
+	g := &bodySegment{sel: &stmt.Select{}, tables: make([]JoinTable, 1), staged: columns}
+	g.tables[0].Columns = []TableColumn{{Name: "seq", Type: "INT", PrimaryKey: true}}
+	for c := range columns {
+		g.tables[0].Columns = append(g.tables[0].Columns, TableColumn{Name: fmt.Sprint("c", c), Type: "INT", Nullable: true})
+	}
+	return g
 }
 
 // columnOf the name with the name of a table before it, unless that is "".
@@ -1017,6 +1054,11 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		}
 		groups = sorted
 	}
+	one := ""
+	if !m.q.HasAggregate() {
+		// SQLite takes no HAVING of a select with neither an aggregate in its list nor GROUP BY.
+		one = " group by null"
+	}
 	for i, gr := range groups {
 		source, err := literalRows(columns, gr.rows)
 		if err != nil {
@@ -1033,7 +1075,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		if ranked {
 			continue
 		}
-		row, err := b.query("select "+list+" from "+source+clause("having", append(slices.Clone(having), "count(*) >= 0")), nil)
+		row, err := b.query("select "+list+" from "+source+one+clause("having", append(slices.Clone(having), "count(*) >= 0")), nil)
 		if err != nil {
 			return fail(joinError(err), false)
 		}
@@ -1301,7 +1343,7 @@ func (b *BodyModel) Outcome(event map[string]string) (JoinOutcome, []*bodyRows, 
 		}
 	}
 	var ran []*bodyRows
-	var before *bodyRows
+	before := b.given
 	for i, g := range b.segments {
 		out, err := b.run(g, before, drawn[i] == "backward", inner)
 		if err != nil {

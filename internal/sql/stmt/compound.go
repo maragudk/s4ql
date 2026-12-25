@@ -1,0 +1,288 @@
+package stmt
+
+import (
+	"fmt"
+
+	"maragu.dev/s4ql/internal/sql/ast"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
+	"maragu.dev/s4ql/internal/sql/token"
+)
+
+// A compound select is two or more selects, its arms, with UNION or UNION ALL between them. UNION ALL
+// gives the rows of its arms, one arm after the other, and UNION one of every two that are equal among
+// all before it. Both read as a select of every column of a [Body] with several arms, which is
+// [Select.Compound], and is [Select.Distinct] for UNION:
+//
+//	select a from t union all select b from u order by a
+//	select          * from (t's a, then u's b) order by a
+//	select a from t union     select b from u
+//	select distinct * from (t's a, then u's b)
+//
+// SQLite reads the operators from the left, so the last UNION drops the duplicates of every arm before
+// it, and the arms after it, each after a UNION ALL, add their rows to that.
+
+// Arm of a compound select after its first.
+type Arm struct {
+	// Union reports whether the operator before the arm is UNION, and otherwise it is UNION ALL. Offset
+	// is that of the operator.
+	Union  bool
+	Offset int
+	Select *Select
+}
+
+// Operator before the arm, as SQLite writes it.
+func (a Arm) Operator() string {
+	if a.Union {
+		return "UNION"
+	}
+	return "UNION ALL"
+}
+
+// coreAt gives the i-th core of the select sel, from 0.
+func coreAt(sel *ast.Select, i int) ast.SelectCore {
+	if i == 0 {
+		return sel.First
+	}
+	return sel.Compounds[i-1].Core
+}
+
+// compoundError is the error that SQLite gives while it parses the compounds of the statement sel, and the
+// offset at which it has read the select of it, or nil: for an ORDER BY or a LIMIT before an operator, and
+// for more than 500 arms.
+func compoundError(sel *ast.Select) (*sqlerr.Error, int) {
+	// SQLite's SQLITE_MAX_COMPOUND_SELECT.
+	const maxArms = 500
+	var first *sqlerr.Error
+	at := 0
+	ast.Walk(sel, func(n ast.Node) bool {
+		s, ok := n.(*ast.Select)
+		if !ok || len(s.Compounds) == 0 || first != nil && s.Bounds().End >= at {
+			return true
+		}
+		message := ""
+		if _, values := s.Compounds[len(s.Compounds)-1].Core.(*ast.Values); !values && len(s.Compounds)+1 > maxArms {
+			message = "too many terms in compound SELECT"
+		}
+		for i := len(s.Compounds) - 1; i >= 0; i-- {
+			core, ok := coreAt(s, i).(*ast.SimpleSelect)
+			if !ok || core.OrderBy == nil && core.Limit == nil {
+				continue
+			}
+			clause := "ORDER BY"
+			if core.OrderBy == nil {
+				clause = "LIMIT"
+			}
+			if len(s.Compounds)-i+1 <= maxArms {
+				// SQLite counts the arms from the last until it finds one.
+				message = fmt.Sprintf("%v clause should come after %v not before", clause, operatorName(s.Compounds[i]))
+			}
+			break
+		}
+		if message != "" {
+			first, at = withError(message), s.Bounds().End
+		}
+		return true
+	})
+	return first, at
+}
+
+func operatorName(c *ast.Compound) string {
+	switch {
+	case c.All.Present():
+		return "UNION ALL"
+	case c.Op.Kind == token.Intersect:
+		return "INTERSECT"
+	case c.Op.Kind == token.Except:
+		return "EXCEPT"
+	}
+	return "UNION"
+}
+
+// compound sel: selects as [recognizer.selectOf] reads one that is a statement, with UNION or UNION ALL
+// between them, and an ORDER BY and a LIMIT of them all, whose terms are names or positions.
+func (r *recognizer) compound(sel *ast.Select) *Select {
+	r.accept(sel)
+	around := r.reading
+	var arms []Arm
+	last := sel.Compounds[len(sel.Compounds)-1].Core
+	for i := range len(sel.Compounds) + 1 {
+		var arm Arm
+		if i > 0 {
+			c := sel.Compounds[i-1]
+			if c.Op.Kind != token.Union && r.isNext(c.Op) {
+				r.reject(setRefusal(c))
+			}
+			r.accept(c)
+			arm.Offset = r.take(c.Op).Offset
+			if arm.Union = !c.All.Present(); !arm.Union {
+				r.take(c.All)
+			}
+		}
+		core, ok := coreAt(sel, i).(*ast.SimpleSelect)
+		if !ok {
+			r.reject("VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each")
+		}
+		end := around.bodyEnd
+		if i < len(sel.Compounds) {
+			end = sel.Compounds[i].Op
+		} else {
+			// Its ORDER BY and its LIMIT are those of the compound.
+			r.accept(core)
+			alone := *core
+			alone.OrderBy, alone.Limit = nil, nil
+			switch core = &alone; {
+			case last.(*ast.SimpleSelect).OrderBy != nil:
+				end = last.(*ast.SimpleSelect).OrderBy.Order
+			case last.(*ast.SimpleSelect).Limit != nil:
+				end = last.(*ast.SimpleSelect).Limit.Limit
+			}
+		}
+		r.reading = reading{bodyEnd: end, arm: true}
+		arm.Select, _ = r.selectOf(&ast.Select{First: core})
+		r.reading = around
+		arms = append(arms, arm)
+	}
+
+	of := func(arms []Arm) *Select {
+		return &Select{
+			Compound: true,
+			Body:     &Body{Select: arms[0].Select, Arms: arms[1:]},
+			Span:     Span{Start: arms[0].Select.Span.Start, End: arms[len(arms)-1].Select.Span.End},
+		}
+	}
+	s := of(arms)
+	for i := len(arms) - 1; i > 0; i-- {
+		if !arms[i].Union {
+			continue
+		}
+		if s = of(arms[: i+1 : i+1]); i < len(arms)-1 {
+			s.Distinct, s.DistinctAt = true, arms[i].Offset
+			s = of(append([]Arm{{Select: s}}, arms[i+1:]...))
+			break
+		}
+		s.Distinct, s.DistinctAt = true, arms[i].Offset
+		break
+	}
+	if core := last.(*ast.SimpleSelect); core.OrderBy != nil {
+		if around.bodyEnd.Present() && !around.inBody && core.Limit == nil && r.isNext(core.OrderBy.Order) {
+			r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY")
+		}
+		r.qualified = true
+		s.OrderBy, _ = r.orderBy(core.OrderBy, s, false, "write the position that it has in the first SELECT with it in its list, as in ORDER BY 2, or, where no SELECT has it, read the compound in a subquery in FROM, and give it an alias in the list of the SELECT around that to order by")
+	}
+	if core := last.(*ast.SimpleSelect); core.Limit != nil {
+		s.Limit = r.limit(core.Limit)
+	}
+	r.reading = around
+	s.Span.End = r.tokens[r.next-1].End()
+	return s
+}
+
+// setRefusal of the compound c, INTERSECT or EXCEPT, with what to write instead. UNION over a number for
+// each select drops the duplicates of each alone, and GROUP BY takes NULL for equal to NULL as the operator
+// does, so the first rewrite gives the same rows. IN does not, and it converts a value for a column of another type.
+// In a compound of more than two selects, the operator takes the rows of every select before it.
+func setRefusal(c *ast.Compound) string {
+	name, having, in := "INTERSECT", "count(*) = 2", "IN"
+	if c.Op.Kind == token.Except {
+		name, having, in = "EXCEPT", "max(select_no) = 1", "NOT IN"
+	}
+	return fmt.Sprintf("%v; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING %v, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a %v (SELECT a FROM ...); where several SELECTs stand before the %[1]v, the first of the two is all of them, in a subquery in FROM", name, having, in)
+}
+
+// existsTakes reports whether an EXISTS can have the select core: one that reads one table by its name alone, without
+// GROUP BY, an aggregate, a subquery, an alias, or a column with its table.
+func (r *recognizer) existsTakes(core *ast.SimpleSelect) bool {
+	if core.From == nil || len(core.From.Items) > 1 || core.GroupBy != nil || core.Having != nil || aggregatesIn(core) {
+		return false
+	}
+	table, ok := core.From.Items[0].Source.(*ast.TableSource)
+	if !ok || core.From.Items[0].Alias.Present() || core.From.Items[0].Indexed != nil || table.Name.Schema.Present() {
+		return false
+	}
+	if c, _ := r.scope.find(table.Name); c != nil {
+		return false
+	}
+	alone := true
+	ast.Walk(core, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Select:
+			alone = false
+		case *ast.ColumnRef:
+			alone = alone && !n.Table.Present()
+		case *ast.ResultColumn:
+			alone = alone && !n.Table.Present() && !n.Alias.Present()
+		}
+		return alone
+	})
+	return alone
+}
+
+// rejectCompound refuses the operator of the compound sel, a scalar subquery, or one of EXISTS.
+func (r *recognizer) rejectCompound(sel *ast.Select, exists bool) {
+	if len(sel.Compounds) == 0 || !r.isNext(sel.Compounds[0].Op) {
+		return
+	}
+	union := exists
+	for i := range len(sel.Compounds) + 1 {
+		core, ok := coreAt(sel, i).(*ast.SimpleSelect)
+		union = union && (i == 0 || sel.Compounds[i-1].Op.Kind == token.Union) && ok && core.Limit == nil && r.existsTakes(core)
+	}
+	// The pass does not know the columns of a table, so it cannot tell which SELECT names one of the statement around it.
+	const correlated = ", or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
+	switch {
+	case union && r.inResult:
+		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, each a result column of its own, and join them by OR in the application" + correlated)
+	case union:
+		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, joined by OR in parentheses" + correlated)
+	case exists:
+		r.reject("compound SELECT in EXISTS; run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated)
+	}
+	r.reject("compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row" + correlated)
+}
+
+// failedCompound gives the statement sel with the error of [compoundError] and with nothing else of its text but the
+// numbers of its parameters, or nil without that error. Two common table expressions of one name that SQLite
+// reads before have their own.
+func (r *recognizer) failedCompound(sel *ast.Select) *Select {
+	err, at := compoundError(sel)
+	if err == nil || r.tokens[0].Offset != sel.Bounds().Start {
+		return nil
+	}
+	if d, end := duplicateNameAt(sel); d != nil && end < at {
+		return nil
+	}
+	span := Span{Start: sel.Bounds().Start, End: sel.Bounds().End}
+	s := &Select{Results: []ResultColumn{{Value: Term{Value: Integer(1), Span: span}}}, Span: span, withError: err}
+	end := 0
+	for _, t := range r.tokens {
+		if t.Offset >= span.End {
+			break
+		}
+		end++
+		if t.Kind == token.Variable {
+			if t.Text != "?" {
+				return nil
+			}
+			s.Unread = append(s.Unread, len(s.Unread)+1)
+		}
+	}
+	r.next = end
+	return s
+}
+
+// bodiesDeep is the number of the bodies that the select reads each through the one before it, at most, where a
+// compound counts none of its own.
+func (s *Select) bodiesDeep() int {
+	if s.Body == nil {
+		return 0
+	}
+	deep := s.Body.Select.bodiesDeep()
+	for _, a := range s.Body.Arms {
+		deep = max(deep, a.Select.bodiesDeep())
+	}
+	if s.Compound {
+		return deep
+	}
+	return deep + 1
+}

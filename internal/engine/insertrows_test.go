@@ -396,7 +396,7 @@ func TestInsertAdvice(t *testing.T) {
 
 	t.Run("should follow the advice for VALUES and WITH as a statement", func(t *testing.T) {
 		d := newDuo(t, 0, "create table a (k int primary key) strict, without rowid", "insert into a values (1), (2), (3)")
-		is.Equal(t, "s4ql: not supported: VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row", message(d.i.query("values (1, 'a'), (2, 'b')")))
+		is.Equal(t, "s4ql: not supported: VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row, with UNION ALL between them", message(d.i.query("values (1, 'a'), (2, 'b')")))
 		var rows []string
 		for _, src := range []string{"select 1, 'a'", "select 2, 'b'"} {
 			rows = append(rows, d.i.query(src).rows...)
