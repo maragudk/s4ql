@@ -1332,13 +1332,14 @@ func formatExpr(e Expr) string {
 // binary operator and comparison in parentheses, so that the text shows the tree, and a test for NULL
 // after its operand. OR and AND have all their operands in one pair of parentheses.
 func formatArithmetic(e stmt.Expression) string {
-	list := func(es []stmt.Expression, separator string) string {
+	texts := func(es []stmt.Expression) []string {
 		texts := make([]string, len(es))
 		for i, o := range es {
 			texts[i] = formatArithmetic(o)
 		}
-		return strings.Join(texts, separator)
+		return texts
 	}
+	list := func(es []stmt.Expression, separator string) string { return strings.Join(texts(es), separator) }
 	switch e.Kind {
 	case stmt.ExprValue:
 		return formatExpr(term(stmt.Term{Value: e.Value}))
@@ -1353,7 +1354,7 @@ func formatArithmetic(e stmt.Expression) string {
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Kind, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprCall:
-		return e.Function.Call(list(e.Operands, ", "))
+		return e.Function.Call(texts(e.Operands)...)
 	case stmt.ExprCase, stmt.ExprMatch:
 		var b strings.Builder
 		b.WriteString("case ")
