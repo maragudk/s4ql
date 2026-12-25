@@ -37,10 +37,10 @@ type recognizer struct {
 	// accepted nodes, which the recognizer has read as part of a supported form, besides the root.
 	// The name of a token that stops it comes from them; see [recognizer.describe].
 	accepted map[ast.Node]bool
-	// parameters that the recognizer has taken so far. SQLite numbers a plain ? one more than the one
-	// before it in the text, and the recognizer takes the tokens in the order of the text, inside a
-	// subquery too.
+	// parameters is the largest number of a parameter that the recognizer has taken so far, by the numbering
+	// of the statement. The recognizer takes the tokens in the order of the text, inside a subquery too.
 	parameters int
+	numbering  numbering
 	// bodies of the common table expressions that the statement reads, and withError, as
 	// [recognizer.resolveBodies] finds them, unreadParameters of those that it does not read, and the
 	// scope of the select that the recognizer reads.
@@ -145,7 +145,7 @@ func recognize(src string, tree *ast.Statement) (s Statement, err *NotSupportedE
 			if !ok {
 				panic(v)
 			}
-			s, err = nil, st.err
+			s, err = nil, inKind(st.err, variables(r.tokens))
 		}
 	}()
 	s = r.statement()
@@ -156,6 +156,7 @@ func recognize(src string, tree *ast.Statement) (s Statement, err *NotSupportedE
 		r.unexpected()
 	}
 	s.setSpan(Span{Start: r.tokens[0].Offset, End: r.tokens[len(r.tokens)-1].End()})
+	s.setParameterNames(r.numbering.names)
 	return s, nil
 }
 
@@ -683,7 +684,7 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	r.take(d.LParen)
 	r.parentheses++
 	r.inDefault = true
-	before := r.parameters
+	before := len(r.numbering.taken)
 	var def Default
 	switch x := d.X.(type) {
 	case *ast.Subquery:
@@ -708,7 +709,7 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	r.inDefault = false
 	r.parentheses--
 	if def.NotConstant {
-		def.Parameters = r.parameters - before
+		def.Parameters = len(r.numbering.taken) - before
 	}
 	// SQLite keeps the text between the parentheses, without the spaces at its ends, and with its
 	// comments.
@@ -975,8 +976,6 @@ func (r *recognizer) insteadInValues(what string, offset int) string {
 	switch what {
 	case "name in brackets", "name in backticks", "single-quoted name", "empty name", "schema name", "column with the name of a table", "parameter", "infinite real number":
 		return ""
-	case "numbered parameter", "named parameter":
-		return "; write ? for each place that it stands in, and pass the values in the order of the text"
 	case "parameter beyond SQLite's limit":
 		return "; insert the rows in several statements, in one transaction"
 	case "parentheses":
@@ -1331,25 +1330,16 @@ func (r *recognizer) term(e ast.Expr) Term {
 // internal/sqlite keeps at its default.
 const maxParameters = 32766
 
-// parameter v: a plain ?, after the parameters that the recognizer has taken. SQLite numbers a ? one
-// more than the largest number before it, and each parameter before it is a plain ? too, so its
-// number is one more than theirs. After [maxParameters] parameters, it is `parameter beyond SQLite's
-// limit`.
+// parameter v: its number, as [recognizer.number] gives it.
 func (r *recognizer) parameter(v *ast.Variable) (int, Span) {
-	if r.isNext(v.Name) && v.Name.Text != "?" {
-		if v.Name.Text[0] == '?' {
-			r.reject("numbered parameter")
-		}
-		r.reject("named parameter")
-	}
-	if r.parameters == maxParameters && r.isNext(v.Name) {
-		// SQLite gives `too many SQL variables` while it parses, whatever the database holds.
-		r.reject("parameter beyond SQLite's limit")
+	number := 0
+	if r.isNext(v.Name) {
+		number = r.number(v.Name.Text)
 	}
 	r.accept(v)
 	r.take(v.Name)
-	r.parameters++
-	return r.parameters, Span{Start: v.Name.Offset, End: v.Name.End()}
+	r.numbering.taken = append(r.numbering.taken, number)
+	return number, Span{Start: v.Name.Offset, End: v.Name.End()}
 }
 
 // literal value: a decimal integer literal that fits in 64 bits or a real literal, with at most one
@@ -1591,9 +1581,7 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 		// Its bodies can go in a circle.
 		value := Term{Value: Integer(1), Span: s.Span}
 		s = &Select{Results: []ResultColumn{{Value: value}}, Span: s.Span, withError: r.withError}
-		for n := range r.parameters {
-			s.Unread = append(s.Unread, n+1)
-		}
+		s.Unread = r.numbering.taken
 		return s
 	}
 	if s.bodiesDeep() > 100 {

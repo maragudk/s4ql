@@ -1359,6 +1359,30 @@ func TestStmt_ColumnName(t *testing.T) {
 	})
 }
 
+func TestStmt_BindParameterName(t *testing.T) {
+	t.Run("should give the number of parameters of a statement and the name of each", func(t *testing.T) {
+		for _, tc := range []struct {
+			sql   string
+			names []string
+		}{
+			{"select 1", nil},
+			{"select ?, ?", []string{"", ""}},
+			{"select ?3, ?1", []string{"?1", "", "?3"}},
+			{"select :a, @a, $a, :a", []string{":a", "@a", "$a"}},
+		} {
+			c := memory(t)
+			s, err := c.Prepare(tc.sql)
+			is.NotError(t, err)
+			var names []string
+			for i := range s.BindParameterCount() {
+				names = append(names, s.BindParameterName(i+1))
+			}
+			is.EqualSlice(t, tc.names, names, tc.sql)
+			is.NotError(t, s.Finalize())
+		}
+	})
+}
+
 func TestStmt_ColumnDeclType(t *testing.T) {
 	t.Run("should report the declared type of a column, in upper case if it is one of the types of a strict table, and none for an expression or a column without one", func(t *testing.T) {
 		c := memory(t)

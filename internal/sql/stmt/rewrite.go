@@ -79,7 +79,13 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	for i, n := range arguments {
 		inOrder = inOrder && n == i+1
 	}
-	if !inOrder {
+	switch names := variables(tokens); {
+	case len(names) > 0 && names[0] != "?":
+		// A name has its number from its first place in the text.
+		if order := sameParameters(names, arguments); order != "" {
+			what += order
+		}
+	case !inOrder:
 		what += ", with the arguments in the order " + strings.Trim(strings.ReplaceAll(fmt.Sprint(arguments), " ", ", "), "[]")
 	}
 	what += "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table"
@@ -87,6 +93,32 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 		what += "; LIMIT needs the primary key of each table in ORDER BY"
 	}
 	return what + ":\n" + sql + "\n"
+}
+
+// sameParameters says how to pass the arguments of a statement to its rewrite, which has the parameters of
+// the texts names, in the order of the text of the statement, in the given order: "" where each has the number
+// that it has in the statement, as one of a number always has.
+func sameParameters(names []string, order []int) string {
+	if names[0][0] == '?' {
+		return ""
+	}
+	var before, after []string
+	add := func(to []string, name string) []string {
+		if slices.Contains(to, name) {
+			return to
+		}
+		return append(to, name)
+	}
+	for _, name := range names {
+		before = add(before, name)
+	}
+	for _, n := range order {
+		after = add(after, names[n-1])
+	}
+	if slices.Equal(before, after) {
+		return ""
+	}
+	return ", with the arguments by name, or by position in the order " + strings.Join(after, ", ")
 }
 
 // rewriter of a statement with bodies beside other tables.

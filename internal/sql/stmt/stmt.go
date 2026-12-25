@@ -123,16 +123,23 @@ type Statement interface {
 	Bounds() Span
 
 	// Parameters of the statement: how many arguments it takes, as sqlite3_bind_parameter_count
-	// gives it. Every parameter is a plain ?, so this is the number of them.
+	// gives it: the largest number of a parameter, which for plain ? is the number of them.
 	Parameters() int
 
+	// ParameterNames of the statement by their number less one, as [parameterNames.ParameterNames] says, or
+	// nil for a statement whose parameters are plain, or that has none.
+	ParameterNames() []string
+
 	setSpan(Span)
+	setParameterNames([]string)
 }
 
 // CreateTable of one table, with one or more columns, of which one or more are its primary key. The
 // table is STRICT and WITHOUT ROWID. A column outside the primary key takes NULL unless it is
 // declared NOT NULL. A column may have a DEFAULT.
 type CreateTable struct {
+	parameterNames
+
 	Span Span
 	// IfNotExists reports whether the statement says IF NOT EXISTS. With it, SQLite does nothing and
 	// gives no error when a table of the name exists, whatever its columns are: not the error of
@@ -558,6 +565,8 @@ func (Null) isValue()    {}
 // Insert of one or more rows, which [Insert.Rows] gives. Without a list of columns, the values are for
 // the columns of the table, in the order of the table.
 type Insert struct {
+	parameterNames
+
 	Span  Span
 	Table Name
 	// Columns of the list of columns, in the order of the text, or nil if the statement has none. No
@@ -686,8 +695,8 @@ type Term struct {
 	// [Null], never nil.
 	Value Value
 	// Parameter is the number of the parameter that gives the value, from 1 as SQLite counts them, or
-	// 0 if the value is a literal or a subquery. Every parameter is a plain ?, which SQLite numbers
-	// one more than the one before it, in the order of the text, also inside a subquery.
+	// 0 if the value is a literal or a subquery. SQLite numbers a plain ? one more than the one before it, in
+	// the order of the text, also inside a subquery, and gives a name that it has met its number again.
 	Parameter int
 	// Subquery is the number of the scalar subquery that gives the value, from 1, in the Subqueries
 	// of the statement, or 0 if the value is a literal or a parameter. Only the value of a condition
@@ -814,7 +823,7 @@ type ExpressionKind int
 const (
 	// ExprValue is a literal: an integer or a real, or a string or a blob in text.
 	ExprValue ExpressionKind = iota + 1
-	// ExprParameter is a plain ?.
+	// ExprParameter is a parameter of any kind.
 	ExprParameter
 	// ExprColumn is the value of a column of the row.
 	ExprColumn
@@ -1373,6 +1382,8 @@ func (e Expression) setParameters(subqueries []Select) int {
 // the columns that it names, or every column, in the order of its ORDER BY clause, and at most as
 // many as its LIMIT clause says. A select without FROM has no table, and gives one row.
 type Select struct {
+	parameterNames
+
 	Alias Name
 	// Joins holds the tables after the first, in the order of the text.
 	Joins []Join
@@ -1743,6 +1754,8 @@ func (o Operator) Swapped() Operator {
 // Update of the rows of one table that meet the conditions of its WHERE clause, or of every row: each
 // gets the values of the assignments of its SET clause.
 type Update struct {
+	parameterNames
+
 	Span  Span
 	Table Name
 	// Set holds the assignments of the SET clause, in the order of the text, one or more. No two of
@@ -1773,6 +1786,8 @@ type Assignment struct {
 
 // Delete of the rows of one table that meet the conditions of its WHERE clause, or of every row.
 type Delete struct {
+	parameterNames
+
 	Span  Span
 	Table Name
 	// Where holds the conditions of the WHERE clause, in the order of the text, as for a [Select], or
@@ -1788,6 +1803,8 @@ type Delete struct {
 
 // DropTable of one table.
 type DropTable struct {
+	parameterNames
+
 	Span Span
 	// IfExists reports whether the statement says IF EXISTS. With it, SQLite does nothing and gives
 	// no error when no table of the name exists, also when an index has the name.
@@ -1797,6 +1814,8 @@ type DropTable struct {
 
 // CreateIndex of one index on one table, by one or more of its columns.
 type CreateIndex struct {
+	parameterNames
+
 	Span Span
 	// Unique reports whether the statement says UNIQUE: no two rows of the table have the same values in
 	// the columns, unless one of the values is NULL.
@@ -1832,6 +1851,8 @@ type IndexColumn struct {
 
 // DropIndex of one index.
 type DropIndex struct {
+	parameterNames
+
 	Span Span
 	// IfExists reports whether the statement says IF EXISTS. With it, SQLite does nothing and gives
 	// no error when no index of the name exists, also when a table has the name.
@@ -1842,6 +1863,8 @@ type DropIndex struct {
 // AddColumn is ALTER TABLE ADD COLUMN: it adds one column to a table, after its last one. Every row
 // that the table has then holds the default of the column there, or NULL if it has none.
 type AddColumn struct {
+	parameterNames
+
 	Span  Span
 	Table Name
 	// Column to add. It may be one that SQLite refuses, with the error of [AddColumn.ColumnError]
@@ -1897,7 +1920,12 @@ func (s *AddColumn) Bounds() Span { return s.Span }
 
 // Parameters of the statement: those of its default that is not constant, as [Default.Parameters]
 // counts them. A statement with one always fails, with an error of [AddColumn.ColumnError].
-func (s *AddColumn) Parameters() int { return s.Column.Default.Parameters }
+func (s *AddColumn) Parameters() int {
+	if s.names != nil {
+		return len(s.names)
+	}
+	return s.Column.Default.Parameters
+}
 
 // Bounds of the statement in the text.
 func (s *CreateTable) Bounds() Span { return s.Span }
@@ -1928,6 +1956,9 @@ func (s *DropIndex) Bounds() Span { return s.Span }
 // [CreateTable.ColumnsError], unless it says IF NOT EXISTS and a table of the name exists: SQLite then
 // does nothing, and the statement still takes its arguments.
 func (s *CreateTable) Parameters() int {
+	if s.names != nil {
+		return len(s.names)
+	}
 	n := 0
 	for _, c := range s.Columns {
 		n += c.Default.Parameters
@@ -2050,6 +2081,9 @@ func NamesError(rows []RowShape, names func(row int) error) error {
 // Parameters of the statement: the number of those of its values, and of the parameters of the
 // assignments and the conditions of its ON CONFLICT, which come after them in the text.
 func (s *Insert) Parameters() int {
+	if s.names != nil {
+		return len(s.names)
+	}
 	n := 0
 	for _, row := range s.Rows() {
 		for _, v := range row {
@@ -2068,6 +2102,9 @@ func (s *Insert) Parameters() int {
 // those of its [Select.Body], once for one that several arms read, and of the common table expressions that
 // nothing reads.
 func (s *Select) Parameters() int {
+	if s.names != nil {
+		return len(s.names)
+	}
 	return s.parameters(map[*Body]bool{})
 }
 
@@ -2110,6 +2147,9 @@ func (s *Select) parameters(counted map[*Body]bool) int {
 // that are a parameter, with those of its subqueries and its expressions. Those of the assignments
 // come first, as SQLite numbers them in the order of the text.
 func (s *Update) Parameters() int {
+	if s.names != nil {
+		return len(s.names)
+	}
 	n := 0
 	for _, a := range s.Set {
 		n += parametersOf(a.Value, s.Subqueries)
@@ -2120,6 +2160,9 @@ func (s *Update) Parameters() int {
 // Parameters of the statement: the number of the values of its conditions that are a parameter, with
 // those of its subqueries.
 func (s *Delete) Parameters() int {
+	if s.names != nil {
+		return len(s.names)
+	}
 	return conditionParameters(s.Where, s.Subqueries) + s.Returning.parameters()
 }
 

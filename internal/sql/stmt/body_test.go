@@ -348,7 +348,7 @@ func TestBody_refusals(t *testing.T) {
 		{"with x as (select k from t where exists (select 1 from u where hex(randomblob(4)) > 'a')) select * from x", "randomblob", random},
 		{"with x as (select nosuch(k) from t) select k from t", "nosuch", unread},
 		{"with x as (select k from t order by k) select k from t", "order", unread},
-		{"with x as (select k from t where k = :a) select k from t", ":a", unread},
+		{"with x as (select k from t where k = #a) select k from t", "#a", unread},
 		{"with x as (select k from t) select k from t where k = (select max(k) from x)", "x)", inCTE},
 		{"with x as (select k from t) select k from t where exists (select 1 from x)", "x)", inCTE},
 		{"select k from t where k = (select max(k) from (select k from u))", "(select k from u", inFrom},

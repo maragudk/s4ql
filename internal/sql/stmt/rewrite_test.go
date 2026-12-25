@@ -135,7 +135,7 @@ func TestBody_beside(t *testing.T) {
 			{"select count(*) from (select k from t) as x join u on u.k2 = x.k group by k, x.k", "(select"},
 			{"select x.k, count(*) from (select k from t) as x join u on u.k = x.k group by 1, x.k", "(select"},
 			// The rewrite would be refused.
-			{"select x.k from (select k from t) as x join u on u.k = x.k where x.k = :a", "(select"},
+			{"select x.k from (select k from t) as x join u on u.k = x.k where x.k = ?01", "(select"},
 		} {
 			is.Equal(t, apart, refusal(t, tc.sql, tc.at), tc.sql)
 		}
