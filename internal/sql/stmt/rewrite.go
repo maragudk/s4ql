@@ -82,7 +82,7 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	if !inOrder {
 		what += ", with the arguments in the order " + strings.Trim(strings.ReplaceAll(fmt.Sprint(arguments), " ", ", "), "[]")
 	}
-	what += "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by ="
+	what += "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by = outside OR"
 	if w.core.Limit != nil {
 		what += "; LIMIT needs the primary key of each table in ORDER BY"
 	}
@@ -162,8 +162,9 @@ type edit struct {
 //     table. The conditions of a body after LEFT JOIN go into its ON: a row that fails them then matches
 //     nothing, as a row that the body does not have. Those of any other body go into WHERE, since no join gives
 //     a row of NULLs in place of one of its rows, and a row that the body does not have is in no row of the
-//     join, or in none that WHERE keeps. They come first there, and no ON can fail, so that nothing computes a
-//     value of a row that the body does not have, which could fail for it.
+//     join, or in none that WHERE keeps. No ON fails for any row.
+//   - WHERE is a [plainCondition] too. Any other could compute a value of a row that no body has, and fail for
+//     it: SQLite can test WHERE before an ON, and s4ql tests the conditions of a table before it joins the next.
 //   - Each name around the bodies means the same column with the table in place, as [rewriter.owner] says. No
 //     name alone is in ORDER BY beside a *, since it is the first column that the * shows under it, and a body
 //     can show it under another name than its table. None stands in place of an alias where each body has a *
@@ -171,8 +172,8 @@ type edit struct {
 //   - No other select is in the statement, and WITH holds only the bodies.
 //   - ORDER BY has columns, aliases, positions, and aggregates; DISTINCT is without ORDER BY and LIMIT, and
 //     LIMIT without DISTINCT, GROUP BY, and aggregates, and with ORDER BY. No column is twice in ORDER BY or
-//     GROUP BY, in whatever writing, and two terms of GROUP BY are both columns. The others run or not by the schema of the tables, which the pass does
-//     not know.
+//     GROUP BY, in whatever writing: two terms of GROUP BY are both columns, and at most one of ORDER BY is a
+//     value that is computed. The others run or not by the schema of the tables, which the pass does not know.
 func (w *rewriter) rewriteBodies() (string, []int, bool) {
 	core := w.core
 	if len(w.sel.Compounds) > 0 || core.Window != nil || !w.readItems() || !w.withOnlyBodies() || !w.clausesFit() {
@@ -382,6 +383,9 @@ func (w *rewriter) withOnlyBodies() bool {
 // clausesFit reports whether the clauses around the bodies are those of the list of [rewriter.rewriteBodies].
 func (w *rewriter) clausesFit() bool {
 	core := w.core
+	if core.Where != nil && !plainCondition(core.Where.X, func(*ast.ColumnRef) bool { return true }) {
+		return false
+	}
 	totals := core.GroupBy != nil || core.Having != nil || aggregatesIn(core)
 	distinct := core.Distinct.Kind == token.Distinct
 	if distinct && (core.OrderBy != nil || core.Limit != nil || totals) || core.Limit != nil && (core.OrderBy == nil || totals) {
@@ -408,10 +412,10 @@ func (w *rewriter) clausesFit() bool {
 // same column for the name, or that the statement has one at all.
 //
 // A name with a table is a column of that table. One without is, in SQLite, that of the only table that has the
-// column, and the table of a body can have columns that the body does not show. So the name stays the same if
-// the only list of a body has it, since each other item has the columns that it had. If no list has it, it is
-// that of the only item without a list, whose name the rewrite then writes. If the pass knows the columns of
-// every item, it writes the name of the only one that has it.
+// column, and the table of a body can have columns that the body does not show, or lack one that its list
+// names. So the rewrite writes the name of the item before it: the only list that has it, if every item has a
+// list, or, if no list has it, the only item without one. Where a list has the name and an item has no list, the
+// name can be that of a column of both, which SQLite refuses.
 func (w *rewriter) owner(ref *ast.ColumnRef) (int, bool, bool) {
 	key := nameKey(ref.Column)
 	if ref.Schema.Present() || isTrueOrFalse(ref) || renamed(key) {
@@ -434,8 +438,6 @@ func (w *rewriter) owner(ref *ast.ColumnRef) (int, bool, bool) {
 		}
 	}
 	switch {
-	case len(having) == 1 && len(lists) == 1:
-		return having[0], false, true
 	case len(having) == 1 && len(others) == 0:
 		return having[0], true, true
 	case len(having) == 0 && len(others) == 1 && len(lists) > 0 && aliasIn(w.core, ref) == nil:
@@ -536,19 +538,11 @@ func (w *rewriter) names() bool {
 // termsDiffer reports whether no term of GROUP BY, and none of ORDER BY, is another one again, in whatever
 // writing, as far as the pass can tell: SQLite takes such a term, and s4ql refuses it once it knows the tables.
 func (w *rewriter) termsDiffer() bool {
-	value := func(e ast.Expr) (string, bool) {
-		ref, ok := e.(*ast.ColumnRef)
-		if !ok {
-			return strings.ToLower(w.src[e.Bounds().Start:e.Bounds().End]), true
-		}
-		i, _, ok := w.owner(ref)
-		return fmt.Sprint(i, " ", nameKey(ref.Column)), ok
-	}
 	differ := func(terms []ast.Expr, ordered bool) bool {
 		if len(terms) < 2 {
 			return true
 		}
-		seen := map[string]bool{}
+		seen, computed := map[string]bool{}, false
 		for _, e := range terms {
 			if l, ok := e.(*ast.Literal); ok {
 				// A position.
@@ -560,10 +554,17 @@ func (w *rewriter) termsDiffer() bool {
 			} else if c := aliasIn(w.core, e); ordered && c != nil {
 				e = c.Expr
 			}
-			if _, ok := e.(*ast.ColumnRef); !ok && !ordered {
-				return false
+			ref, ok := e.(*ast.ColumnRef)
+			if !ok {
+				// Two values can be the same one in other words.
+				if !ordered || computed {
+					return false
+				}
+				computed = true
+				continue
 			}
-			key, ok := value(e)
+			i, _, ok := w.owner(ref)
+			key := fmt.Sprint(i, " ", nameKey(ref.Column))
 			if !ok || seen[key] {
 				return false
 			}
@@ -645,9 +646,9 @@ func columnRefs(e ast.Node) []*ast.ColumnRef {
 	return refs
 }
 
-// finds reports whether the condition on of the i-th item is a [plainCondition] on it and earlier items, and compares a column of the
-// item by = with one of an earlier item or with a constant, so that a key or an index of its table can find its
-// rows.
+// finds reports whether the condition on of the i-th item is a [plainCondition] on it and earlier items, and
+// compares a column of the item by = with one of an earlier item or with a constant, so that a key or an index
+// of its table can find its rows.
 func (w *rewriter) finds(i int, on ast.Expr) bool {
 	earlier := func(ref *ast.ColumnRef) bool {
 		of, _, ok := w.owner(ref)

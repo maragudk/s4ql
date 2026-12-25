@@ -67,11 +67,10 @@ func followRewrite(t testing.TB, o *oracle, query func(src string, args []any) a
 			}
 		}
 	}
-	// The message says that a join can need an index. Of the columns by which an ON of [stmttest.DrawBesides]
-	// compares, h is the one that can have none.
+	// The message says that a join can need an index, as [stmttest.DrawBesides] says too.
 	var indexes []string
 	got := query(rewrite, arguments)
-	for strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =") {
+	for strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by = outside OR") {
 		_, table, ok := strings.Cut(got.message, " without a lookup on ")
 		table, _, _ = strings.Cut(table, ";")
 		index := "besides_" + table
@@ -286,8 +285,8 @@ func TestEngine_besidesForms(t *testing.T) {
 			refused: "select p.*, x.v from p join (select p, v from c) as x on x.p = p.k",
 			rewrite: "select p.*, x.v from p join c as x on x.p = p.k"},
 		{name: "should write the table before a name that only the other table has",
-			refused: "with x as (select p, v from c) select p.k, a, v from p join x on x.p = k where a = 1 order by p.k, v",
-			rewrite: "select p.k, p.a, v from p join c as x on x.p = p.k where p.a = 1 order by p.k, v"},
+			refused: "with x as (select p, v from c) select p.k, a, x.v from p join x on x.p = k where a = 1 order by p.k, x.v",
+			rewrite: "select p.k, p.a, x.v from p join c as x on x.p = p.k where p.a = 1 order by p.k, x.v"},
 		{name: "should give the arguments in the order of the new text",
 			refused: "with x as (select p, v from c where v = ?) select ? as q, x.v from p join x on x.p = p.k and p.a = ? where p.k > ?", args: []any{"x", 5, 1, 0},
 			rewrite: "select ? as q, x.v from p join c as x on x.p = p.k and p.a = ? where x.v = ? and p.k > ?", arguments: []any{5, 1, "x", 0}},
@@ -303,9 +302,6 @@ func TestEngine_besidesForms(t *testing.T) {
 		{name: "should group and total over the table of a body",
 			refused: "with x as (select p, k from c) select x.p as v, count(*) from p join x on x.p = p.k group by x.p having count(*) > 0 order by count(*) desc, x.p",
 			rewrite: "select x.p as v, count(*) from p join c as x on x.p = p.k group by x.p having count(*) > 0 order by count(*) desc, x.p"},
-		{name: "should test the conditions of a body before what can fail for a row that it leaves out",
-			refused: "with x as (select k, p from c where k < 3) select x.k from p join x on x.p = p.k where 9223372036854775805 + x.k > 0",
-			rewrite: "select x.k from p join c as x on x.p = p.k where x.k < 3 and 9223372036854775805 + x.k > 0"},
 		{name: "should join three tables",
 			refused: "select p.k, x.v, z.k from p left join (select p, v from c where v <> 'z') as x on x.p = p.k join (select k, a from p where a in (1, 2)) as z on z.k = p.k",
 			rewrite: "select p.k, x.v, z.k from p left join c as x on x.p = p.k and x.v <> 'z' join p as z on z.k = p.k where z.a in (1, 2)"},
@@ -327,7 +323,7 @@ func TestEngine_besidesForms(t *testing.T) {
 
 	t.Run("should name each column as the table spells it", func(t *testing.T) {
 		d := distinctDuo(t, 0)
-		const refused = "select x.k, V from p join (select K, P, V from c) as x on x.p = p.k"
+		const refused = "select x.k, x.V from p join (select K, P, V from c) as x on x.p = p.k"
 		message := d.i.query(refused).message
 		is.True(t, strings.Contains(message, "gives the same rows, with each column named as its table spells it;"), message)
 		rewrite, _, _ := stmttest.FollowRewrite(message, nil)
@@ -340,7 +336,7 @@ func TestEngine_besidesForms(t *testing.T) {
 		d := distinctDuo(t, 0)
 		const refused = "with x as (select k, p, v from c) select p.k, x.v from p join x on x.k = p.a order by x.v limit 3"
 		message := d.i.query(refused).message
-		is.True(t, strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =; LIMIT needs the primary key of each table in ORDER BY:\n"), message)
+		is.True(t, strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by = outside OR; LIMIT needs the primary key of each table in ORDER BY:\n"), message)
 		rewrite, _, _ := stmttest.FollowRewrite(message, nil)
 		full := func(src string) string { return strings.Replace(src, " limit ", ", p.k, x.k limit ", 1) }
 		got := d.run(full(rewrite))
@@ -386,7 +382,9 @@ func TestEngine_besidesForms(t *testing.T) {
 			"select p.k from p join (select p, v = 'x' as big from c) as x on x.p = p.k where x.big = 1",
 			"select p.k, x.v from p join (select p, v from c) as x on x.p = p.k order by p.k + 1, x.v",
 			"with x as (select p, count(*) as n from c group by p) select x.n, max(x.p) from x join p on p.k = x.p group by x.n having x.n > 1",
-			// The ON would fail for a row that the body leaves out.
+			// The ON and the WHERE would fail for a row that the body leaves out.
+			"with x as (select k, p from c where k < 3) select x.k from p join x on x.p = p.k where 9223372036854775805 + x.k > 0",
+			"select p.k, x.k from p left join (select k, p from c where k < 3) as x on x.p = p.k where x.p > 0 and 9223372036854775805 + x.k > 0",
 			"with x as (select k, p from c where k < 3) select x.k from p join x on x.p = p.k and 9223372036854775805 + x.k > 0",
 			// A name in ORDER BY is the first column that a * shows under it, and an alias behind it is not.
 			"select x.*, p.s as v from p join (select p, v from c) as x on x.p = p.k order by v, p.k, x.v, x.p",

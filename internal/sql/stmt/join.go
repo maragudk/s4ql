@@ -58,6 +58,7 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 					r.next = slices.Index(r.tokens, sub.LParen)
 					r.take(sub.LParen)
 					r.body(sub.Select, sub.RParen, "", &Body{})
+					r.take(sub.RParen)
 				}
 			}
 			panic(stop{&NotSupportedError{What: r.bodyInJoin(core), Offset: start}})

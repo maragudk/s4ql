@@ -14,7 +14,7 @@ func TestBody_beside(t *testing.T) {
 	const (
 		beside = "CTE or subquery in FROM beside another table; "
 		same   = beside + "write this statement, which gives the same rows, with each column named as its table spells it"
-		index  = "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by ="
+		index  = "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by = outside OR"
 		limit  = "; LIMIT needs the primary key of each table in ORDER BY"
 		apart  = beside + "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON is k = v, or k = v and further conditions joined to it by AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
 	)
@@ -33,8 +33,8 @@ func TestBody_beside(t *testing.T) {
 			"select x.k, x.v, u.* from t as x join u on u.k = x.k where x.v > 1"},
 		{"should put the conditions of a body after LEFT JOIN behind its ON", "select u.k from u left join (select k, v from t where v > 1) as x on u.k = x.k where x.k is null", "(select", same + index,
 			"select u.k from u left join t as x on u.k = x.k and x.v > 1 where x.k is null"},
-		{"should put the conditions of a body before those of WHERE", "with x as (select k, v from t where v > 1 or v < 0) select u.k from u join x on u.k = x.k where u.k + 1 > 2 or u.k = 5", "x on", same + index,
-			"select u.k from u join t as x on u.k = x.k where (x.v > 1 or x.v < 0) and (u.k + 1 > 2 or u.k = 5)"},
+		{"should put the conditions of a body before those of WHERE", "with x as (select k, v from t where v > 1 or v < 0) select u.k from u join x on u.k = x.k where u.k > 2 or u.k = 5", "x on", same + index,
+			"select u.k from u join t as x on u.k = x.k where (x.v > 1 or x.v < 0) and (u.k > 2 or u.k = 5)"},
 		{"should write keywords as the statement does", "WITH x AS (SELECT k FROM t WHERE k > 1) SELECT x.k FROM u JOIN x ON u.k = x.k", "x ON", same + index,
 			"SELECT x.k FROM u JOIN t AS x ON u.k = x.k WHERE x.k > 1"},
 		{"should give the order of the arguments", "with x as (select k from t where k > ?) select ? as a, x.k from u join x on u.k = x.k", "x on", same + ", with the arguments in the order 2, 1" + index,
@@ -47,6 +47,8 @@ func TestBody_beside(t *testing.T) {
 			"select a from t as x join u on u.k = x.k order by b"},
 		{"should keep terms of ORDER BY that name different columns", "select x.k, u.v as w, u.k + 1 from (select k from t) as x join u on u.k = x.k order by 3, w, 1, u.k", "(select", same + index,
 			"select x.k, u.v as w, u.k + 1 from t as x join u on u.k = x.k order by 3, w, 1, u.k"},
+		{"should write the name of the body before the name of a column alone", "select k, j from (select k from t) as x join (select j from u) as y on j = k order by j", "(select k", same + index,
+			"select x.k, y.j from t as x join u as y on y.j = x.k order by y.j"},
 		{"should put spaces between tokens that the rewrite brings together", `with x as(select"k"from t where"k">1)select"x"."k"from u join x on"x"."k"=u.k`, "x on", same + index,
 			`select"x"."k"from u join t as x on"x"."k"=u.k where x."k">1`},
 	} {
@@ -96,6 +98,8 @@ func TestBody_beside(t *testing.T) {
 			{"select a from (select k from t) as x join u on u.k = x.k join v on v.k = x.k", "(select"},
 			{"select a + 1 from (select k from t) as x join u on u.k = x.k", "(select"},
 			{"select *, u.v as k from (select k from t) as x join u on u.k = x.k order by k", "(select"},
+			{"select x.k from (select k from t) as x join u on u.k = x.k where x.k + 1 > 2", "(select"},
+			{"select x.k from u left join (select k, v from t where v <> 'xx') as x on u.k = x.k where x.v like '%' escape x.v and x.k > 0", "(select"},
 			{"select u.v as w from (select * from t) as x join u on u.k = x.k where w = 1", "(select"},
 			{"select x.k from (select k from t) as x join u on u.k = x.k order by x.k + 1", "(select"},
 			{"select x.k from (select k from t) as x join u on u.k = x.k limit 1", "(select"},
@@ -108,6 +112,11 @@ func TestBody_beside(t *testing.T) {
 			{"select u.*, x.k as v from (select k from t) as x join u on u.k = x.k order by v, u.v", "(select"},
 			{"select u.*, x.k from (select k from t) as x join u on u.k = x.k order by k, u.k", "(select"},
 			{"select count(*) from (select k from t) as x join u on u.k2 = x.k group by k + 1, x.k + 1", "(select"},
+			{"select k + 1 as a, x.k + 1 as b from (select k from t) as x join u on u.k2 = x.k group by x.k + 1 order by a, b", "(select"},
+			// Both tables can have the column.
+			{"select k from (select id, k from t) as x join u on u.k2 = x.id", "(select"},
+			// The name of the result column would change.
+			{"select k + 1 from (select k from t) as x join (select j from u) as y on y.j = x.k", "(select k"},
 			// The name k is the column that is grouped, and the alias of another one.
 			{"select u.v as k, count(*) from (select k from t) as x join u on u.k2 = x.k group by k", "(select"},
 			{"select x.k from (select k from t) as x join u on u.k2 = x.k order by k, x.k", "(select"},

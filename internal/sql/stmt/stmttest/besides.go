@@ -148,7 +148,7 @@ func joinAll(sep string, terms ...joinTerm) joinTerm {
 }
 
 // DrawBesides draws a statement over the tables of [CTE]: of any form, or, if listed, of one whose refusal must
-// name a rewrite as one statement.
+// name a rewrite as one statement. A join of such a rewrite needs at most an index on the column h of its table.
 func DrawBesides(r Rand, listed bool) Besides {
 	for {
 		d := &besidesDraw{r: r}
@@ -413,7 +413,6 @@ func (d *besidesDraw) ref(i int, c besidesColumn, inValue bool) string {
 		}
 	}
 	switch {
-	case it.listed && lists == 1:
 	case it.listed && others == 0, !it.listed && others == 1 && lists > 0:
 		if inValue {
 			d.apart("a name without its table")
@@ -578,7 +577,8 @@ func (d *besidesDraw) around(listed bool) (joinTerm, joinTerm) {
 			j, c := some()
 			where = joinAll(d.pick(" and ", " or "), where, text(d.ref(j, c, false), " is ", d.pick("null", "not null")))
 		}
-		if value := d.guarded(len(d.items) - 1); value != "" && d.one(2) {
+		if value := d.guarded(len(d.items) - 1); value != "" && !listed && d.one(2) {
+			d.apart("a computed value in WHERE")
 			if strings.Contains(where.text, " or ") {
 				where = joinAll("", text("("), where, text(")"))
 			}
