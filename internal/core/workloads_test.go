@@ -771,6 +771,7 @@ var markers = map[string]string{
 	"stops for a failed walk write":               "stopped for the failed walk write",
 	"damaged reads of a catch-up's spool":         "gives a byte that was not written",
 	"writes of a catch-up's spool to a full disk": "finds the disk full",
+	"catch-ups that gave back their spool":        "catch_up.disk_full=true",
 	"failed spool reads":                          "failed a spool read",
 	"failed spool writes":                         "failed a spool write",
 	"stops for a failed read":                     "stopped for the failed read",

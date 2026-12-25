@@ -47,8 +47,10 @@ func (c *conn) walCheckpoint(mode string) (walState, error) {
 //
 // Any other error of the checkpoint stops the instance for good with a local I/O failure, which it
 // returns: a failed sync leaves the cache in a state that cannot be trusted until it is opened
-// again. That is why the core checkpoints itself: SQLite's automatic checkpoint drops its error.
-func (d *DB) checkpoint(ctx context.Context) error {
+// again. That is why the core checkpoints itself: SQLite's automatic checkpoint drops its error. A
+// checkpoint that finds the disk full copied nothing that it counts, and every frame stays in the
+// log, so it runs once more if giveBack, which may be nil, reports that it made room.
+func (d *DB) checkpoint(ctx context.Context, giveBack func() bool) error {
 	before, err := d.w.walCheckpoint("noop")
 	if err == nil && before.log < d.options.checkpointAfter {
 		return nil
@@ -61,6 +63,9 @@ func (d *DB) checkpoint(ctx context.Context) error {
 	after := before
 	if err == nil {
 		after, err = d.w.walCheckpoint("passive")
+		if isFull(err) && giveBack != nil && giveBack() {
+			after, err = d.w.walCheckpoint("passive")
+		}
 	}
 	if err != nil && d.bugs.ignoreCheckpointError {
 		// The planted bug: the error is dropped, as SQLite's automatic checkpoint drops it.

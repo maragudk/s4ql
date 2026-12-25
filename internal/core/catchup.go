@@ -24,7 +24,8 @@ import (
 // not in the log, with [ErrCacheNotInLog]; a commit object that needs a newer version of s4ql, is
 // malformed, or whose bytes do not match its name after a second download, with the error of the
 // reader; a commit object that is not in the store or does not fit the cache, with
-// [ErrLogBroken]; and a failure of the cache or of the file of the spool, with [ErrLocal]. It never
+// [ErrLogBroken]; and a failure of the cache or of the file of the spool, with [ErrLocal], but not a
+// disk that is full while the spool can give back its space. It never
 // skips a commit object and never rebuilds the cache. A download that fails for another reason, such
 // as one of the store, is tried again where it failed, so that a long log is caught up also when not
 // every download of it succeeds in a row. It fails only when
@@ -48,7 +49,8 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 	}
 	ctx = clock.trace(ctx, spanCatchUp, false)
 
-	var applied, downloads int
+	// damaged counts the commit objects whose bytes in the spool did not match their name.
+	var applied, downloads, damaged int
 	var bytes int64
 	// walk is how long the walk took, once it is over.
 	var walk slog.Attr
@@ -68,7 +70,7 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 		}
 		d.finish(ctx, &clock, level, eventCatchUp, err, slog.String(attrOutcome, outcome), slog.String(attrCatchUpFrom, from.String()),
 			slog.String(attrCatchUpTo, head.String()), slog.Int(attrCatchUpCommits, applied), slog.Int(attrCatchUpDownloads, downloads),
-			slog.Int64(attrCatchUpSpooled, spool.most), slog.Int64(attrBytes, bytes), walk, clock.total(), errAttr(err))
+			slog.Int64(attrCatchUpSpooled, spool.most), slog.Int(attrCatchUpDamaged, damaged), slog.Bool(attrCatchUpDiskFull, spool.full), slog.Int64(attrBytes, bytes), walk, clock.total(), errAttr(err))
 	}()
 	fetch := func(name format.Name, use func(body io.Reader) error) error {
 		return d.fetchAgain(ctx, name, &downloads, use)
@@ -122,7 +124,7 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 			bytes += done.bytes
 			return err
 		}
-		done, err := d.applyWalked(ctx, spool, missing[i], func(body io.Reader) error { return apply(body, d.bugs.trustingSpool()) })
+		done, err := d.applyWalked(ctx, spool, missing[i], &damaged, func(body io.Reader) error { return apply(body, d.bugs.trustingSpool()) })
 		if !done {
 			err = fetch(name, func(body io.Reader) error { return apply(body, d.bugs) })
 		}
@@ -134,7 +136,7 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 			return err
 		}
 		applied++
-		if err := d.checkpoint(ctx); err != nil {
+		if err := d.checkpoint(ctx, spool.giveBack); err != nil {
 			return err
 		}
 	}
@@ -143,11 +145,12 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 }
 
 // applyWalked applies the commit object w from the spool through apply, and reports whether that
-// settles it, with the error of the catch-up. It does not settle it if the spool does not hold the
+// settles it, applied or with an error that no other try can cure. It does not settle it if the spool does not hold the
 // commit object, if the bytes that it gives do not match the name, which only a fault of the disk
-// can cause, since the walk has checked them, or if the cache failed in a way that another try can
-// cure. Nothing of the commit object is applied then, and the caller downloads it.
-func (d *DB) applyWalked(ctx context.Context, spool *walkSpool, w walked, apply func(body io.Reader) error) (bool, error) {
+// can cause, since the walk has checked them, and which it counts in damaged, if the cache found the
+// disk full and the spool gave its space back, or if the cache failed in a way that another try can
+// cure. Nothing of the commit object is applied then, and its bytes have to be downloaded.
+func (d *DB) applyWalked(ctx context.Context, spool *walkSpool, w walked, damaged *int, apply func(body io.Reader) error) (bool, error) {
 	if err := d.keepLease(ctx); err != nil {
 		return true, err
 	}
@@ -159,7 +162,12 @@ func (d *DB) applyWalked(ctx context.Context, spool *walkSpool, w walked, apply 
 	case !ok && err == nil && d.bugs.spoolSkipped:
 		// The planted bug.
 		return true, d.w.setPosition(w.name)
-	case !ok && err == nil, errors.Is(err, format.ErrNameMismatch):
+	case !ok && err == nil:
+		return false, nil
+	case errors.Is(err, format.ErrNameMismatch):
+		*damaged++
+		return false, nil
+	case isFull(err) && !errors.Is(err, errRollbackOpen) && spool.giveBack():
 		return false, nil
 	case d.bugs.spoolFailureHidden && isWalkSpoolError(err):
 		// The planted bug.

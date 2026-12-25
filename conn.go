@@ -747,7 +747,7 @@ type result struct {
 // LastInsertId is not supported for any statement: every table is WITHOUT ROWID, and SQLite records
 // no insert into such a table, so its 0 would pass for a key.
 func (r result) LastInsertId() (int64, error) {
-	return 0, notSupported("LastInsertId, since no table has a rowid; write insert ... returning <key> and read the key with QueryRow")
+	return 0, notSupported("LastInsertId, since no table has a rowid; the statement has run; to get a key, write insert ... returning <key> and read it with QueryRow")
 }
 
 // RowsAffected is SQLite's count of changes on the connection after the statement, which a statement

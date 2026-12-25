@@ -21,9 +21,9 @@ type walked struct {
 // can find after it: not the next catch-up, and not the process that starts after a crash.
 //
 // It holds [Options.CatchUpSpoolLimit] bytes at the most. A commit object that does not fit is not
-// held, and neither is any when the disk is full, which gives back the space. Both are downloaded
-// again when they are applied, so neither fails a catch-up. Any other failure of the file is a
-// [walkSpoolError].
+// held, and neither is any when the disk is full, for the file or for the cache beside it, which
+// gives back the space: see [walkSpool.giveBack]. Both are downloaded again when they are applied, so
+// neither fails a catch-up. Any other failure of the file is a [walkSpoolError].
 //
 // What it gives back is checked against the name as a download is: see [DB.applyWalked].
 type walkSpool struct {
@@ -34,7 +34,7 @@ type walkSpool struct {
 	// end of the commit objects that are held, which is where the next one starts, and most the
 	// highest it was.
 	end, most int64
-	// full is whether the disk was full.
+	// full is whether the disk was full, and the file was closed for it or could not be created.
 	full bool
 	// writing is how many bytes of the commit object that is being read are written, and left is
 	// whether it is left out, since it did not fit or the file failed with err.
@@ -98,8 +98,8 @@ func (s *walkSpool) flush() error {
 func (s *walkSpool) check(err error) {
 	switch {
 	case err == nil:
-	case errors.Is(err, syscall.ENOSPC):
-		s.full, s.left = true, true
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		s.left, s.full = true, true
 		s.close()
 	case s.d.bugs.spoolFailureHidden:
 		// The planted bug.
@@ -109,8 +109,20 @@ func (s *walkSpool) check(err error) {
 	}
 }
 
-// walkWriter writes the commit object that is being read to the spool. Its writes never fail, so
-// that the download goes on without the spool.
+// giveBack the space of the file to a disk that is full, and report whether there was any. The spool
+// holds nothing from then on.
+func (s *walkSpool) giveBack() bool {
+	if s.file == nil {
+		return false
+	}
+	s.full = true
+	s.close()
+	return true
+}
+
+// walkWriter writes the commit object that is being read to the spool. A write fails only for a
+// failure of the file that ends the walk, and not for a commit object that is left out, so that its
+// download goes on.
 type walkWriter walkSpool
 
 func (w *walkWriter) Write(p []byte) (int, error) {
@@ -135,14 +147,14 @@ func (w *walkWriter) Write(p []byte) (int, error) {
 		file, err := s.d.newSpool("walk")
 		if err != nil {
 			s.check(err)
-			return read, nil
+			return read, s.err
 		}
 		s.file = file
 	}
 	n, err := s.file.Write(p)
 	s.writing += int64(n)
 	s.check(err)
-	return read, nil
+	return read, s.err
 }
 
 // read the bytes of w, or report false if the spool does not hold them. A read of the file that
@@ -176,7 +188,7 @@ func (r walkReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// close the file, which gives back its space.
+// close the file.
 func (s *walkSpool) close() {
 	s.file.close()
 	s.file = nil

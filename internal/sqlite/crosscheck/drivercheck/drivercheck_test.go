@@ -6266,9 +6266,8 @@ func columnsSteps(t *testing.T, w *world, types []string, key int, nullable []in
 	p.close()
 }
 
-// TestPair_staleCounts has the statements that set no count of changes, which
-// TestResult_RowsAffected of the root package lists too: RowsAffected gives the count of the statement
-// before on the connection, in s4ql and in mattn's driver.
+// TestPair_staleCounts has the statements that set no count of changes: RowsAffected gives the count
+// of the statement before on the connection, in s4ql and in mattn's driver.
 func TestPair_staleCounts(t *testing.T) {
 	t.Run("should give the same RowsAffected as mattn's driver, the count of the statement before, for every statement that sets none", func(t *testing.T) {
 		p := newPair(t, newWorld(t), true, nil)

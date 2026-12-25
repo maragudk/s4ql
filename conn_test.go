@@ -61,7 +61,7 @@ func noLastInsertID(t *testing.T, res sql.Result) {
 	t.Helper()
 	id, err := res.LastInsertId()
 	is.Equal(t, int64(0), id)
-	is.Equal(t, "LastInsertId, since no table has a rowid; write insert ... returning <key> and read the key with QueryRow", notSupported(t, err))
+	is.Equal(t, "LastInsertId, since no table has a rowid; the statement has run; to get a key, write insert ... returning <key> and read it with QueryRow", notSupported(t, err))
 }
 
 func TestResult_LastInsertId(t *testing.T) {
@@ -120,30 +120,6 @@ func TestResult_LastInsertId(t *testing.T) {
 	})
 }
 
-// staleCounts are the statements that set no count of changes, each after what it needs, so that
-// RowsAffected gives the count of the statement before it on the connection. The check against
-// mattn/go-sqlite3 has the same list, in TestPair_staleCounts of drivercheck.
-var staleCounts = []string{
-	"create table n (k int primary key) strict, without rowid",
-	"create table if not exists n (k int primary key) strict, without rowid",
-	"create table if not exists n2 (k int primary key) strict, without rowid",
-	"alter table l add column w int",
-	"alter table l add column x int not null default 5",
-	"create index i on l (v)",
-	"create unique index j on l (k, v)",
-	"create index if not exists i on l (v)",
-	"select k from l",
-	"select k from l where k = 99",
-	"select count(*) from l",
-	"with c as (select k from l) select k from c",
-	"select k from l union all select k from n",
-	"drop index i",
-	"drop index if exists i",
-	"drop table n",
-	"drop table if exists n",
-	"drop table if exists l",
-}
-
 func TestResult_RowsAffected(t *testing.T) {
 	t.Run("should give the count of the statement before on the connection for a statement that sets none", func(t *testing.T) {
 		db := newWorld(t).serve(t, "a")
@@ -161,7 +137,26 @@ func TestResult_RowsAffected(t *testing.T) {
 		// A new connection has counted nothing.
 		is.Equal(t, int64(0), run("create table l (k int primary key, v text) strict, without rowid"))
 		is.Equal(t, int64(3), run("insert into l values (1, 'a'), (2, 'b'), (3, 'c')"))
-		for _, src := range staleCounts {
+		for _, src := range []string{
+			"create table n (k int primary key) strict, without rowid",
+			"create table if not exists n (k int primary key) strict, without rowid",
+			"create table if not exists n2 (k int primary key) strict, without rowid",
+			"alter table l add column w int",
+			"alter table l add column x int not null default 5",
+			"create index i on l (v)",
+			"create unique index j on l (k, v)",
+			"create index if not exists i on l (v)",
+			"select k from l",
+			"select k from l where k = 99",
+			"select count(*) from l",
+			"with c as (select k from l) select k from c",
+			"select k from l union all select k from n",
+			"drop index i",
+			"drop index if exists i",
+			"drop table n",
+			"drop table if exists n",
+			"drop table if exists l",
+		} {
 			is.Equal(t, int64(3), run(src), src)
 		}
 	})

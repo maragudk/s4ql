@@ -228,6 +228,12 @@ func (b bugs) classify(err error) errorKind {
 	return kindOther
 }
 
+// isFull reports whether err says that SQLite found the disk full.
+func isFull(err error) bool {
+	sqliteErr, ok := errors.AsType[*sqlite.Error](err)
+	return ok && sqliteErr.Code.Primary() == 13 // SQLITE_FULL
+}
+
 // mustStop reports whether the error of a rollback of the cache stops the instance, whatever the
 // transaction was rolled back for: a transaction that stayed open, or a local I/O failure. Any other
 // is SQLite's "no transaction is active", after an error for which SQLite had ended the transaction.
