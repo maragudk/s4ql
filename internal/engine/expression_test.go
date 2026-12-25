@@ -230,7 +230,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 			return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", c.Src, args, got.message, why)
 		}
 		if sel, ok := s.(*stmt.Select); ok && p.computed == nil && !p.i.e.Forced() && p.modelled(c, sel) {
-			return excuse, p.firstDue(c, sel, got)
+			return excuse, p.firstDue(c, sel)
 		}
 		return excuse, ""
 	case "":
@@ -251,15 +251,11 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 	return "", ""
 }
 
-// firstDue judges first, the answer to the call c of the select s, which has an error of an operator and which
-// [stmttest.JoinModel] holds, and then runs c again, and gives what is wrong with either by the model, or "": the
-// error must be the first that the rows of the access have, in one of its directions, and the second time in that of
-// the event.
-func (p *pair) firstDue(c stmttest.Call, s *stmt.Select, first answer) string {
+// firstDue runs the call c of the select s, which has an error of an operator and which [stmttest.JoinModel] holds,
+// again, and gives what is wrong with its answer by the model, or "": the error must be the first that the rows of
+// the access have, in the direction of the event.
+func (p *pair) firstDue(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
-	if failure := judgeJoin(p.t, p.o, c, s, first, nil, nil, nil); failure != "" {
-		return failure
-	}
 	var event map[string]string
 	if p.i.events != nil {
 		p.i.events.keep(true)

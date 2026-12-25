@@ -6,14 +6,18 @@ What judges an answer of s4ql in the generated checks, since 2026-12-25. The aud
 
 - **A statement that no model holds is judged by its text.** `stmttest.Raised` writes the statement again from its own text, so that SQLite says where an operator has a value for which s4ql gives an error: each such operator stands in a `case` that raises, and the conditions of a `where` in one that tests them in the written order. It holds every statement that the parser reads, because it changes nothing but the operators. `judgeText`, in `internal/engine/oracle_test.go`, compares an answer with it:
   - **Rows** must be those of SQLite. Where the length limit or an overflow makes SQLite fail, they are compared with those that SQLite gives without the limit, or with the operators computed in the written order.
-  - **Rows without an error** also fail the check where an operator has an error for a row that s4ql must reach.
-  - **The rows before an error** must be rows that SQLite gives for the statement with NULL for the operators that fail.
+  - **The order of the rows** must be one that the `order by` allows. SQLite gives each row with the values of the terms behind it, and rows with the same values can come in any order.
+  - **Rows without an error** also fail the check where an operator has an error for a row that s4ql must reach. For a join that is a row for which its other conditions are true, and for a `limit`, only where it cuts no row.
+  - **The rows before an error** must be rows that SQLite gives for the statement with NULL for the operators that fail. The row that fails is none of them, and under an `order by` they are the first ones, with none left out.
   - **An error of evaluation, `string or blob too big`, or an error of `like`** must be that of an operator of the text, by its message and offset, for a row that some order of reading reaches, or of a value that is computed before the rows.
   - **Another error** must be SQLite's, with its code, message, and offset.
-  - **A refusal** must be, word for word, one that the rules give for the statement. Where they give several, any of them passes: which one comes first is the engine's own order.
+  - **A refusal** must be one that the rules give for the statement, and come before any row. Where they give several, any of them passes: which one comes first is the engine's own order. Where they give one, an answer without a refusal fails.
+  - **The count of changes** stays as it was after a `select` and a refusal.
+- **The driver's check judges the profile `crossed` in the same way** (`pair.textOutcome`), but for the length limit, which it does not lower.
+- **An excuse must be a known difference.** Where a model or the text allows another answer than SQLite's, that answer must be what one of the differences of its excuse says, or the check fails (`oracle.disagrees`).
 - **Rows are compared with SQLite also where a limit made SQLite fail.** This holds for every model too (`textAnswer`). The model of the limit says alone where s4ql has that error.
 - **What s4ql tests first guards the rest.** The text of a statement has three ranks of conditions: one with a value for the whole statement, one on a column of a key or an index, and every other in the written order. The first two around a merged body go before the conditions in it, and the first alone around a streamed one.
-- **The models that came before still judge what they hold:** they know the access, the directions, and the first error, which the text does not. The text says that an error is due for some row, and not that it is due first. For a join and for a `select` with a `limit`, it does not demand an error where s4ql gives rows.
+- **The models that came before still judge what they hold:** they know the access, the directions, and the first error, which the text does not. The text says that an error is due for some row, and not that it is due first.
 
 ## The registry of known differences (2026-12-25)
 
@@ -31,6 +35,9 @@ It has slot 50, and draws two features in one statement: a body, a join, a left 
 ## Open
 
 - **An aggregate around a streamed body** (`drawn-body` in the registry) adds reals in the direction drawn for the body, so the last bit of its sum can differ between two runs. Whether the decision on the sum of reals covers it is Markus's to say.
+- **What the text does not see.** Missing rows before an error, where no `order by` stands. An error in a row that a `limit` cuts. An error that comes only by an order of reading that s4ql does not use, since `Raised.Dues` tries more orders than the access has. The order of a compound.
+- **A refusal that a model of a join or a body gives** is compared by how it starts, and not by the offset and the advice behind that (`refusedWith`).
+- **The sign of a zero** is excused for every column of a `select` that shows one of several equal rows. The branch `aggregate-forward` decides that sign, and with it this excuse goes.
 - **The offset of SQLite's error is compared where the text judges.** The models of the older profiles compare code and message.
 - **`groupTooBig`** takes `string or blob too big` of a grouped `select` by an upper bound on the record of a group, and not by the exact length that SQLite's sorter builds.
 - **The driver's check draws no lowered length limit.** Mattn's driver cannot set it for a statement, so its two sides would not be atomic alike.
