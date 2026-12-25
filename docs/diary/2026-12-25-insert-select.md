@@ -287,6 +287,8 @@ The seed of `FuzzSQL` failed only in some directions of the scan, so it needs se
 
 I merged `main` with #414 and ran `S4QL_RECOUNT=1 go test -run '^TestSimulation$' ./internal/engine/`, in 843 seconds. A script compared the counts with those of `main`.
 
+`main` moved again before I reported, with JSON reads, #408, and a pull request with conflicts gets no CI. I merged it too, and added the counts of the two branches by script in place of a second recount. I computed the numbers of sequences and seeds in the README from the code: both branches had raised some to the same value, so git merged them without a conflict, and wrong. `insert ... select` of `->` and `->>` needed no change, and has a test.
+
 ### Why
 
 The merge moved the schedule of the simulation, and CI checks the counts but cannot write them.

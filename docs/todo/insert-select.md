@@ -17,7 +17,7 @@
 - **Foreign keys are judged when the statement ends,** as for every other write, so its rows can reference each other in any order, and rows of the table that it reads.
 - **The advice of the refused `alter table` forms copies the rows with this form,** through a second table without foreign keys, since a second table that references the first would stand in the way of its `drop`.
 - **The event of the `insert` has the attributes of its `select` too.** The direction of the `select` is `statement.insert.direction`, since `statement.direction` is that of `returning`.
-- **The profile `insertselect` has slot 47 of `stmttest.Slots`,** and its shard is 42 of 42.
+- **The profile `insertselect` has slot 47 of `stmttest.Slots`,** and its shard is 42 of 43.
 - **The profile `inserts` has another text for its refusal of `insert ... select`,** `values` before a `union all`, since the old one now runs. This text alone moved the digest and the counts of `inserts`.
 
 ### Refusals that name a rewrite

@@ -13,7 +13,7 @@ The agreed list below is complete; [gaps-2026-12-25.md](../research/gaps-2026-12
 
 **Agreed** with Markus on 2026-12-25: `insert ... select`, which he had left out on 2026-12-23. Built that day ([insert-select.md](insert-select.md)).
 
-**Stay refused,** each with a message that names the rewrite: `offset` (13; the lead noted that page numbers have no clean rewrite), the JSON functions (11), named parameters, `between`, `not`, `collate nocase`, and the rest of what the research's table marks "refuse with rewrite".
+**Stay refused,** each with a message that names the rewrite: `offset` (13; the lead noted that page numbers have no clean rewrite), the JSON functions (11; `->` and `->>`, to which their messages lead where they can, run since 2026-12-25, see [json.md](json.md)), named parameters, `between`, `not`, `collate nocase`, and the rest of what the research's table marks "refuse with rewrite".
 
 **Also started** that day, decided by the lead as details of agreed work, and since built:
 

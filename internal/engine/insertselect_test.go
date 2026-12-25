@@ -118,6 +118,30 @@ func TestEngine_insertSelect(t *testing.T) {
 		d.same()
 	})
 
+	t.Run("should insert values out of JSON, and fail with the error of one before a row is written", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		d.run("create table j (k int primary key, d text) strict, without rowid").ok()
+		d.run(`insert into j values (1, '{"a":1,"b":"x"}'), (2, '{"a":2}'), (3, null), (4, '{"a":[1,2]}')`).ok()
+		for _, src := range []string{
+			"insert into c (k, x) select k + 100, d -> '$.a' from j",
+			"insert into c (k, x) select k + 200, cast(d ->> '$.b' as text) from j",
+			"insert into c (k, a) select k + 300, cast(d ->> '$.a' as int) from j where k < 4",
+			"insert into c (k, x) select k, d -> '$.a' from j where true on conflict (k) do update set x = excluded.x",
+		} {
+			d.run(src).ok()
+			d.same()
+		}
+		for src, want := range map[string]string{
+			"insert into c (k, a) select k + 400, cast(d ->> '$.a' as int) from j order by k": evaluationError,
+			"insert into c (k, a) select k + 500, d -> '$.a' from j":                          "not supported",
+			"insert into c (k, a) select k + 600, d ->> '$.a' from j":                         "not supported",
+		} {
+			got := d.i.execValues(src, nil)
+			is.Equal(t, want, got.err, src)
+			d.same()
+		}
+	})
+
 	t.Run("should judge the foreign keys of the rows when the statement ends", func(t *testing.T) {
 		d := selectDuo(t, 0)
 		d.run("create table n (k int primary key, up int references n (k), s int references s (k) on delete cascade) strict, without rowid").ok()
