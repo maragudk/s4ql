@@ -888,39 +888,55 @@ func TestEngine_groupZeros(t *testing.T) {
 	is.Equal(t, "", got.err, got.message)
 	is.EqualSlice(t, d.o.run(t, src).rows, got.rows)
 
-	// SQLite takes the calls of two names for one value of a body as one, where it writes the body into the
-	// query, and decides by the text of the values. It then takes the zero from the row of another call.
-	d = newDuo(t, 0, "create table t (k int primary key, r real, s text) strict, without rowid",
-		"insert into t values (1, 0.0, 'a'), (2, -0.0, 'a')")
-	for _, body := range []string{
-		"select r, s, k, k + 1 as a, k + 1 as b from t",
-		"select r, s, k, k + 1 as a, k + 1 as b, 1 as c from t",
-		"select r, s, k, k as a, t.k as b, 1 as c from t",
-		"select r, s, k, k + 1.0 as a, k + 1.00 as b from t",
-		"select * from (select r, s, k, k + 1 as a, k + 1 as b, 1 as c from t)",
-		"select r, s, k, a, a as b from (select distinct r, s, k, k + 1 as a from t)",
+	// SQLite writes a body into the query, and then compares the calls by the texts of the values of the body.
+	// It takes two names for one value for one call, and two copies of a subquery for two.
+	d = newDuo(t, 0, "create table t (k int primary key, r real, s text, w int) strict, without rowid",
+		"insert into t values (1, 0.0, 'a', 5), (2, -0.0, 'a', 4), (3, 0.0, 'a', 9)")
+	rewrite := strings.NewReplacer("select r,", "select r + 0.0,", "group by r", "group by r + 0.0")
+	for _, test := range []struct {
+		body, query string
+		refused     bool
+	}{
+		{"select r, k, k + 1 as a, k + 1 as b from t", "select r, min(a), max(k), min(b) from x group by r", true},
+		{"select r, k, k + 1 as a, k + 1 as b, 1 as c from t", "select r, min(a), max(k), min(b) from x group by r", true},
+		{"select r, k, k as a, t.k as b, 1 as c from t", "select r, min(a), max(k), min(x.b) from x group by r", true},
+		{"select r, k, k + 1.0 as a, k + 1.00 as b from t", "select r, max(k) like min(a), min(b) from x group by r", true},
+		{"select * from (select r, k, k + 1 as a, k + 1 as b, 1 as c from t)", "select r, min(a), max(k), min(b) from x group by r", true},
+		{"select r, k, k as a, k as b from t", "select r, min(a + 1.0), min(b + 1.00), max(k), min(b + 1.0) from x group by r", true},
+		{"select r, w, 0 - w as a, 0 - w as b from t", "select r, min(b + 1.00), min(a + 1.0), min(w), min(a + 1.00) from x group by r", true},
+		{"select r, k, 1 as a, -1 as b, 1 as c from t", "select r, min(k * a), min(k * b), min(k * c) from x group by r", true},
+		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, min(a), max(w) from x group by r order by min(a)", true},
+		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, min(a) as m, max(w) from x group by r order by m", true},
+		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, min(a), max(w) from x group by r having min(a) > 0", true},
+		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, max(w), min(a), min(a) from x group by r", false},
+		{"select r, w, 0 - w as a, 0 - w as b from t", "select r, min(a), min(w), min(x.a) from x group by r order by min(a)", false},
+		{"select r, w, 0 - w as a, 0 - w as b from t", "select r, max(w), min(a), min(b) from x group by r", false},
+		{"select r, k, w, 0 - w as a, 1 - w as b from t", "select r, min(a), max(k), min(b) from x group by r", false},
+		{"select distinct r, k, k + 1 as a, k + 1 as b from t", "select r, min(a), max(k), min(b) from x group by r", false},
+		{"select r, a, a as b, k from (select distinct r, k, k + 1 as a from t)", "select r, min(a), max(k), min(b) from x group by r", true},
+		// The keys show nothing of the row.
+		{"select r, s, k, k as a, k as b from t", "select s || s, min(a), max(k), min(b) from x group by s || s", false},
+		{"select s, w, k + 1 as a, k + 1 as b from t", "select s, min(a), max(w), min(b), (select max(u.w) from t as u group by u.r order by u.r limit 1) as z from x group by s", false},
+		{"select k + c as g, k, a, b from (select k, k as a, k as b, 1 as c from t)", "select g, min(a), max(k), min(b) from x group by g", false},
+		{"select r * c as g, k, a, b from (select r, k, k as a, k as b, 1 as c from t)", "select g + 0.0, min(a), max(k), min(b) from x group by g + 0.0", false},
 	} {
-		for _, src := range []string{
-			"select r, min(a), max(k), min(x.b) from (" + body + ") as x group by r",
-			"select r, min(b) from (" + body + ") as x group by r having max(k) is not null and min(a) is not null order by min(a)",
-			"select r, max(k) like min(a), min(b) from (" + body + ") as x group by r",
-		} {
-			got := d.i.query(src)
-			if strings.Contains(src, "having") {
-				is.Equal(t, "", got.err, src, got.message)
-				is.EqualSlice(t, d.o.run(t, src).rows, got.rows, src)
-				continue
-			}
-			is.True(t, strings.Contains(got.message, "not supported: MIN or MAX of a column of a subquery with the value of an earlier one and another MIN or MAX between them; name the earlier column"), src, got.message)
-			src = strings.NewReplacer("min(x.b)", "min(a)", "min(b)", "min(a)").Replace(src)
-			got = d.i.query(src)
-			is.Equal(t, "", got.err, src, got.message)
-			is.EqualSlice(t, d.o.run(t, src).rows, got.rows, src)
-		}
-		// The key shows nothing of the row that a call chose.
-		src := "select s, min(a), max(k), min(b) from (" + body + ") as x group by s"
+		src := "with x as (" + test.body + ") " + test.query
 		got := d.i.query(src)
+		if test.refused {
+			is.True(t, strings.Contains(got.message, "not supported: real key of GROUP BY beside MIN or MAX of columns of a subquery that can be one value; write + 0.0 after the key in GROUP BY and in the select list"), src, got.message)
+			src = "with x as (" + test.body + ") " + rewrite.Replace(test.query)
+			got = d.i.query(src)
+		}
 		is.Equal(t, "", got.err, src, got.message)
-		is.EqualSlice(t, d.o.run(t, src).rows, got.rows, src)
+		is.EqualSlice(t, slices.Sorted(slices.Values(d.o.run(t, src).rows)), slices.Sorted(slices.Values(got.rows)), src)
 	}
+	// The values are longer than any statement when they are written out.
+	long := "select r, k, k as a from t"
+	for range 60 {
+		long = "select r, k, a + a as a from (" + long + ")"
+	}
+	got = d.i.query("select r, min(a), max(k) from (" + long + ") where k < 0 group by r")
+	is.Equal(t, "", got.err, got.message)
+	got = d.i.query("select r, min(a), max(k), min(a + 0) from (" + long + ") where k < 0 group by r")
+	is.Equal(t, "not supported", got.err, got.message)
 }

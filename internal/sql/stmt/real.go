@@ -13,8 +13,9 @@ import (
 // internal/sqlite/c/sqlite3.c, line for line, with the same integer arithmetic. SQLite's routine is
 // not Go's strconv.ParseFloat: it keeps only about the first 19 significant digits of a literal, so
 // for a longer one it can round to another float than the nearest. A port of the same integer
-// arithmetic gives the same bits for every input, which the tests check against SQLite. A new version
-// of SQLite that changes these routines needs this file changed with it.
+// arithmetic gives the same bits for every input, which the tests check against SQLite, but for an
+// exponent that the arithmetic wraps, for which the port gives an infinity. A new version of SQLite that
+// changes these routines needs this file changed with it.
 
 // atof of the text of a real literal of SQLite's tokenizer, as sqlite3AtoF reads it: digits with a
 // fraction, an exponent, or both, such as 1.5, .5, 1., or 1e3, without a sign. The result can be
@@ -99,7 +100,7 @@ func atof(z string) float64 {
 
 // RealOf the longest prefix of the text z that is a number, after spaces, as SQLite's CAST(z AS REAL)
 // reads it: with or without a sign, a fraction, and an exponent, and 0.0 where there is none. It can be
-// infinite, as for 1e999 and for the text inf in any case, up to a NUL, with or without a sign, and is
+// infinite, as for 1e999, for an exponent that SQLite's arithmetic wraps, such as 1e228951821647873, and for the text inf in any case, up to a NUL, with or without a sign, and is
 // never NaN.
 func RealOf(z string) float64 {
 	for len(z) > 0 && isSpace(z[0]) {

@@ -14,8 +14,12 @@ import "slices"
 // select, whose joins then have an empty On. The names of the result columns are lost. The last hidden result columns are not of s: they only
 // sort the rows.
 func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int) {
-	m := newMerge(body, names)
-	m.places = make([]int, len(s.GroupBy))
+	m := &merge{body: body, columns: map[string]int{}, groups: map[string]int{}, places: make([]int, len(s.GroupBy))}
+	for i, name := range names {
+		if _, ok := m.columns[asciiLower(name)]; !ok {
+			m.columns[asciiLower(name)] = i
+		}
+	}
 	out := *s
 	out.Table, out.Alias, out.Body, out.Qualified = body.Table, body.Alias, body.Body, body.Qualified
 	out.GroupBy, out.GroupOffsets, out.GroupResults = nil, nil, nil
@@ -158,17 +162,6 @@ type merge struct {
 	places []int
 	// subqueries of the merged select, each numbered where a value or a condition names it.
 	subqueries []Select
-}
-
-// newMerge of the select body, whose result columns have the names.
-func newMerge(body *Select, names []string) *merge {
-	m := &merge{body: body, columns: map[string]int{}, groups: map[string]int{}}
-	for i, name := range names {
-		if _, ok := m.columns[asciiLower(name)]; !ok {
-			m.columns[asciiLower(name)] = i
-		}
-	}
-	return m
 }
 
 // subquery of the number k of the select s: its number in the merged select, which has one of its own
@@ -390,41 +383,23 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 	return &out
 }
 
-// Within gives the expression e of a select over the body with the values of the body in place of its
-// columns, which e knows by the names. No part of e is a grouping term. See [Select.Merge] for the body.
-func (body *Select) Within(e Expression, names []string) Expression {
-	return newMerge(body, names).expression(e, true)
-}
-
-// Extrema are the distinct calls of min and max of the select, in the order in which SQLite looks at them.
-func (s *Select) Extrema() []Expression {
+// Extrema are the calls of min and max in e, in the order in which SQLite looks at them.
+func (e Expression) Extrema() []Expression {
+	if e.Kind == ExprAggregate {
+		if e.Aggregate == AggMin || e.Aggregate == AggMax {
+			return []Expression{e}
+		}
+		return nil
+	}
+	operands := e.Operands
+	if e.Kind == ExprLike {
+		// SQLite looks at the pattern before the operand that LIKE tests.
+		operands = slices.Clone(operands)
+		operands[0], operands[1] = operands[1], operands[0]
+	}
 	var calls []Expression
-	var walk func(Expression)
-	walk = func(e Expression) {
-		if e.Kind == ExprAggregate {
-			if (e.Aggregate == AggMin || e.Aggregate == AggMax) && !slices.ContainsFunc(calls, e.Equal) {
-				calls = append(calls, e)
-			}
-			return
-		}
-		operands := e.Operands
-		if e.Kind == ExprLike {
-			// SQLite looks at the pattern before the operand that LIKE tests.
-			operands = slices.Clone(operands)
-			operands[0], operands[1] = operands[1], operands[0]
-		}
-		for _, o := range operands {
-			walk(o)
-		}
-	}
-	for _, r := range s.Results {
-		walk(r.Value.Expression)
-	}
-	for _, c := range s.OrderBy {
-		walk(c.Expression)
-	}
-	for _, e := range s.Having {
-		walk(e)
+	for _, o := range operands {
+		calls = append(calls, o.Extrema()...)
 	}
 	return calls
 }

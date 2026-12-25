@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -119,6 +120,10 @@ func TestBound_Eval_function(t *testing.T) {
 		{src: "cast(' -INF' as real)", sqlite: r(math.Inf(-1)), err: expr.ErrNotFinite},
 		{src: "cast(x'2b496e6600ff' as real)", sqlite: r(math.Inf(1)), err: expr.ErrNotFinite},
 		{src: "cast('inf ' as real)", sqlite: r(0)},
+		{src: "cast('1e228951821647873' as real)", sqlite: r(10), err: expr.ErrNotFinite},
+		{src: "cast(' -1.0e-228951821647873x' as real)", sqlite: r(-0.1), err: expr.ErrNotFinite},
+		{src: "cast('0e228951821647873' as real)", sqlite: r(0)},
+		{src: "cast('1e-9999999999999' as real)", sqlite: r(0)},
 		{src: "cast('infinity' as real)", sqlite: r(0)},
 		{src: "cast('- inf' as real)", sqlite: r(0)},
 		{src: "cast('nan' as real)", sqlite: r(0)},
@@ -290,6 +295,11 @@ func (r *reference) function(e stmt.Expression) (expr.Value, *refError) {
 	}
 	if f, ok := v.Real(); ok && math.IsInf(f, 0) {
 		return fail(expr.ErrNotFinite)
+	}
+	if e.Function.Cast() == stmt.TypeReal && wrapsExponent(args[0]) {
+		v, err := fail(expr.ErrNotFinite)
+		err.wraps = true
+		return v, err
 	}
 	if s, ok := v.Text(); ok && !storable(s) {
 		return fail(expr.ErrInvalidText)
@@ -532,4 +542,22 @@ func TestDifferential_function(t *testing.T) {
 	for _, failure := range failures {
 		t.Error(failure)
 	}
+}
+
+// wrapsExponent reports whether the text or blob v begins with a number whose exponent SQLite reads as a small
+// one, since its arithmetic has 48 bits. s4ql takes the number for an infinity.
+func wrapsExponent(v expr.Value) bool {
+	text, ok := v.Text()
+	if b, blob := v.Blob(); blob {
+		text, ok = string(b), true
+	}
+	number := regexp.MustCompile(`^[ \t\n\v\f\r]*[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)[eE][+-]?0*([0-9]{10,})`).FindStringSubmatch(text)
+	if !ok || number == nil || strings.Trim(number[1], "0.") == "" {
+		return false
+	}
+	var exponent uint64
+	for _, c := range number[2] {
+		exponent = exponent*10 + uint64(c-'0') + exponent&(0xff<<32)
+	}
+	return exponent&(1<<48-1) < 1e9
 }

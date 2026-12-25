@@ -2778,6 +2778,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			if err := b.list.bindAggregate(b, s.table, b.agg); err != nil {
 				return nil, err
 			}
+			if err := b.level.oneExtremum(s.table, b.agg, b.list.inputs); err != nil {
+				return nil, err
+			}
 		} else if err := b.list.bind(b, s.table); err != nil {
 			return nil, err
 		}

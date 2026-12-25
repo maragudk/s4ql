@@ -248,13 +248,10 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		}
 	}
 	o.explicit = len(o.columns)
-	// signed reports whether two rows of a group can show different keys: equal values of a column of another
-	// type are the same value.
-	var signed bool
 	for i, e := range a.GroupBy {
 		pos := of[e.Column.Fold()]
-		signed = signed || e.Kind != stmt.ExprColumn || t.GetColumns()[pos].GetType() == s4qlpb.Type_TYPE_REAL
-		if list.inputs != nil || signed {
+		if list.inputs != nil || t.GetColumns()[pos].GetType() == s4qlpb.Type_TYPE_REAL {
+			// Equal values of a column of another type are the same value.
 			list.extremum = a.Extremum
 		}
 		if list.inputs != nil {
@@ -264,10 +261,6 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		if !slices.ContainsFunc(o.columns, func(c core.KeyColumn) bool { return c.Position == pos }) {
 			o.columns = append(o.columns, core.KeyColumn{Position: pos})
 		}
-	}
-	if signed && a.Extremum != 0 && b.level != nil && b.level.sharedExtremum() {
-		list.refuse(&stmt.NotSupportedError{Offset: b.level.query.Body.Offset,
-			What: "MIN or MAX of a column of a subquery with the value of an earlier one and another MIN or MAX between them; name the earlier column"})
 	}
 	// SQLite rejects an aggregate in GROUP BY after resolving every
 	// grouping term, before returning to the outer name walk.
