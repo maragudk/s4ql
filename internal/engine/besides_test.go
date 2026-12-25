@@ -41,13 +41,7 @@ func followRewrite(t testing.TB, o *oracle, query func(src string, args []any) a
 	if !ok {
 		return false, ""
 	}
-	run := func(src string, args []any) answer {
-		// As the message says, the names of the columns are those of the table, and not as the body spells them.
-		a := o.run(t, src, oracleArgs(args)...)
-		a.columns = strings.ToLower(a.columns)
-		return a
-	}
-	want := run(src, args)
+	want := o.run(t, src, oracleArgs(args)...)
 	if strings.Contains(want.err, "no such table") {
 		// The rewrite can name another table that is missing.
 		return true, ""
@@ -55,29 +49,42 @@ func followRewrite(t testing.TB, o *oracle, query func(src string, args []any) a
 	fail := func(who, failure string) (bool, string) {
 		return true, fmt.Sprintf("the refusal of %q with %#v says to write %q with %#v, for which %v gives %v", src, args, rewrite, arguments, who, failure)
 	}
-	if failure := sameRows(run(rewrite, arguments), want, ordered); failure != "" {
+	written := o.run(t, rewrite, oracleArgs(arguments)...)
+	columns := written.columns
+	// As the message says, the names of the columns are those of the table, and not as the body spells them.
+	written.columns, want.columns = strings.ToLower(columns), strings.ToLower(want.columns)
+	if failure := sameRows(written, want, ordered); failure != "" {
 		return fail("SQLite", failure)
 	}
 	if query == nil {
 		return true, ""
 	}
-	got := query(rewrite, arguments)
-	if _, table, ok := strings.Cut(got.message, " without a lookup on "); ok && strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =") {
-		// Of the columns of the tables of [stmttest.DrawBesides] by which an ON compares, only h is the first of
-		// no key and no index.
-		table, _, _ = strings.Cut(table, ";")
-		both := func(src string) {
-			for _, a := range []answer{query(src, nil), o.run(t, src)} {
-				if a.err != "" {
-					t.Fatalf("%q: %v (%v)", src, a.err, a.message)
-				}
+	want.columns = columns
+	both := func(src string) {
+		for _, a := range []answer{query(src, nil), o.run(t, src)} {
+			if a.err != "" {
+				t.Fatalf("%q: %v (%v)", src, a.err, a.message)
 			}
 		}
-		both(fmt.Sprintf("create index besides_h on %v (h)", table))
-		got = query(rewrite, arguments)
-		both("drop index besides_h")
 	}
-	got.columns = strings.ToLower(got.columns)
+	// The message says that a join can need an index. Of the columns by which an ON of [stmttest.DrawBesides]
+	// compares, h is the one that can have none.
+	var indexes []string
+	got := query(rewrite, arguments)
+	for strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =") {
+		_, table, ok := strings.Cut(got.message, " without a lookup on ")
+		table, _, _ = strings.Cut(table, ";")
+		index := "besides_" + table
+		if !ok || slices.Contains(indexes, index) {
+			break
+		}
+		both(fmt.Sprintf("create index %v on %v (h)", index, table))
+		indexes = append(indexes, index)
+		got = query(rewrite, arguments)
+	}
+	for _, index := range indexes {
+		both("drop index " + index)
+	}
 	if got.err == "not supported" {
 		return fail("the engine", "the refusal "+got.message)
 	}
@@ -349,6 +356,7 @@ func TestEngine_besidesForms(t *testing.T) {
 			"select p.k, x.latest from p join (select p, v, max(k) as latest from c group by p) as x on x.p = p.k":                                    "column outside GROUP BY",
 			"select p.k from p join (select p, k from c order by k) as x on x.p = p.k":                                                                "ORDER BY without LIMIT in a CTE or a subquery in FROM; ",
 			"select x.k from (select k from p) as x join (select p from c union select k from c) as y on y.p = x.k":                                   "compound SELECT in a CTE or a subquery in FROM; ",
+			"with x as (select k from p) select x.k from x join (select p from c where exists (select 1 from x)) as y on y.p = x.k":                   "CTE in a subquery; ",
 			"select p.k from p join (select p from c union select k from c) as x on x.p = p.k":                                                        "compound SELECT in a CTE or a subquery in FROM; ",
 		} {
 			got := d.i.query(refused)

@@ -620,6 +620,7 @@ func (d *besidesDraw) around(listed bool) (joinTerm, joinTerm) {
 		}
 		if !listed && d.one(6) && strings.Contains(after.text, " order by ") {
 			after.text += ", " + group + " limit 2"
+			d.b.Ordered = true
 			d.apart("LIMIT over groups")
 		}
 		return head, after
@@ -641,7 +642,7 @@ func (d *besidesDraw) around(listed bool) (joinTerm, joinTerm) {
 	})
 	if alias != "" {
 		order = append(order, alias)
-		if d.showsList(list[0]) {
+		if strings.Contains(list[0], "*") {
 			d.apart("a name alone in ORDER BY beside a *")
 		}
 	}
@@ -682,9 +683,4 @@ func (d *besidesDraw) around(listed bool) (joinTerm, joinTerm) {
 		after = joinAll("", after, joinTerm{text: " limit ?", args: []any{int64(1 + d.r.IntN(4))}})
 	}
 	return head, after
-}
-
-// showsList reports whether the result column is a * that shows the columns of a body with a list.
-func (d *besidesDraw) showsList(column string) bool {
-	return slices.ContainsFunc(d.items, func(i besidesItem) bool { return i.listed && (column == "*" || column == i.name+".*") })
 }

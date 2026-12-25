@@ -17,7 +17,7 @@ import (
 // Every other form gets [apart], which holds for any statement.
 const (
 	beside = "CTE or subquery in FROM beside another table; "
-	apart  = "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON has k = v, alone or beside AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
+	apart  = "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON is k = v, or k = v and further conditions joined to it by AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
 )
 
 // bodyInJoin gives the name of the refusal of a body beside another table in the FROM of core, whose scope is
@@ -164,13 +164,14 @@ type edit struct {
 //     a row of NULLs in place of one of its rows, and a row that the body does not have is in no row of the
 //     join, or in none that WHERE keeps. They come first there, and no ON can fail, so that nothing computes a
 //     value of a row that the body does not have, which could fail for it.
-//   - Each name around the bodies means the same column with the table in place, as [rewriter.owner] says. A
-//     name alone in ORDER BY is no column that a * shows where the rewrite writes the columns of the *, and none
-//     in place of an alias where each body has a * and the pass knows no column.
+//   - Each name around the bodies means the same column with the table in place, as [rewriter.owner] says. No
+//     name alone is in ORDER BY beside a *, since it is the first column that the * shows under it, and a body
+//     can show it under another name than its table. None stands in place of an alias where each body has a *
+//     and the pass knows no column, and none in GROUP BY is an alias too.
 //   - No other select is in the statement, and WITH holds only the bodies.
 //   - ORDER BY has columns, aliases, positions, and aggregates; DISTINCT is without ORDER BY and LIMIT, and
 //     LIMIT without DISTINCT, GROUP BY, and aggregates, and with ORDER BY. No column is twice in ORDER BY or
-//     GROUP BY, in whatever writing. The others run or not by the schema of the tables, which the pass does
+//     GROUP BY, in whatever writing, and two terms of GROUP BY are both columns. The others run or not by the schema of the tables, which the pass does
 //     not know.
 func (w *rewriter) rewriteBodies() (string, []int, bool) {
 	core := w.core
@@ -314,10 +315,11 @@ func (w *rewriter) plainBody(sel *ast.Select, s *scope) *plainBody {
 }
 
 // renamed reports whether a body can have a column of the key where its table has another: SQLite names a
-// column true or false of a body by its place there, as in column2.
+// column true or false of a body by its place there, as in column2, or in column2:1 where the body has that
+// name already.
 func renamed(key string) bool {
 	number, ok := strings.CutPrefix(key, "column")
-	return key == "true" || key == "false" || ok && number != "" && strings.Trim(number, "0123456789") == ""
+	return key == "true" || key == "false" || ok && number != "" && number[0] >= '0' && number[0] <= '9'
 }
 
 // owns reports whether ref is a column of the table of the body.
@@ -454,7 +456,8 @@ func (w *rewriter) names() bool {
 			}
 		}
 	}
-	fits, listed, stars := true, slices.ContainsFunc(w.items, joinedItem.lists), false
+	fits, listed := true, slices.ContainsFunc(w.items, joinedItem.lists)
+	stars := slices.ContainsFunc(w.core.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() })
 	see := func(n ast.Node, column *ast.ResultColumn) {
 		ast.Walk(n, func(n ast.Node) bool {
 			switch n := n.(type) {
@@ -496,8 +499,7 @@ func (w *rewriter) names() bool {
 	}
 	for _, c := range w.core.Columns {
 		if c.Star.Present() {
-			written, ok := w.star(c)
-			fits, stars = fits && ok, stars || written
+			fits = fits && w.star(c)
 			continue
 		}
 		see(c.Expr, c)
@@ -511,6 +513,8 @@ func (w *rewriter) names() bool {
 		see(w.core.Where.X, nil)
 	}
 	if w.core.GroupBy != nil {
+		// Whether such a name is the column or the alias decides what stands outside the group.
+		fits = fits && !slices.ContainsFunc(w.core.GroupBy.Exprs, func(e ast.Expr) bool { return aliasIn(w.core, e) != nil })
 		see(w.core.GroupBy, nil)
 	}
 	if w.core.Having != nil {
@@ -518,8 +522,6 @@ func (w *rewriter) names() bool {
 	}
 	if w.core.OrderBy != nil {
 		for _, t := range w.core.OrderBy.Terms {
-			// A name alone is that of the first column that a * shows under it, or an alias. A column that the
-			// rewrite writes in place of the * has no such name.
 			ref, ok := t.X.(*ast.ColumnRef)
 			fits = fits && (!ok || !stars || ref.Table.Present())
 		}
@@ -542,7 +544,7 @@ func (w *rewriter) termsDiffer() bool {
 		i, _, ok := w.owner(ref)
 		return fmt.Sprint(i, " ", nameKey(ref.Column)), ok
 	}
-	differ := func(terms []ast.Expr, aliases bool) bool {
+	differ := func(terms []ast.Expr, ordered bool) bool {
 		if len(terms) < 2 {
 			return true
 		}
@@ -555,8 +557,11 @@ func (w *rewriter) termsDiffer() bool {
 					return false
 				}
 				e = w.core.Columns[n-1].Expr
-			} else if c := aliasIn(w.core, e); aliases && c != nil {
+			} else if c := aliasIn(w.core, e); ordered && c != nil {
 				e = c.Expr
+			}
+			if _, ok := e.(*ast.ColumnRef); !ok && !ordered {
+				return false
 			}
 			key, ok := value(e)
 			if !ok || seen[key] {
@@ -579,18 +584,18 @@ func (w *rewriter) termsDiffer() bool {
 }
 
 // star writes the columns of each list that the result column c shows, which is a * or a table.*. It reports
-// whether there are any, and whether c names items of FROM.
-func (w *rewriter) star(c *ast.ResultColumn) (bool, bool) {
+// whether c names items of FROM.
+func (w *rewriter) star(c *ast.ResultColumn) bool {
 	shown := w.items
 	if c.Table.Present() {
 		i := slices.IndexFunc(w.items, func(i joinedItem) bool { return i.key == nameKey(c.Table) })
 		if i < 0 {
-			return false, false
+			return false
 		}
 		shown = w.items[i : i+1]
 	}
 	if !slices.ContainsFunc(shown, joinedItem.lists) {
-		return false, true
+		return true
 	}
 	var columns []piece
 	next := func(pieces ...piece) {
@@ -613,7 +618,7 @@ func (w *rewriter) star(c *ast.ResultColumn) (bool, bool) {
 		}
 	}
 	w.replace(c.Bounds(), columns...)
-	return true, true
+	return true
 }
 
 // qualified gives the text of e, which stands in the body of the item, with the name of the item before each

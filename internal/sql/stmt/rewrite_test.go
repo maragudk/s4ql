@@ -16,7 +16,7 @@ func TestBody_beside(t *testing.T) {
 		same   = beside + "write this statement, which gives the same rows, with each column named as its table spells it"
 		index  = "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by ="
 		limit  = "; LIMIT needs the primary key of each table in ORDER BY"
-		apart  = beside + "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON has k = v, alone or beside AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
+		apart  = beside + "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON is k = v, or k = v and further conditions joined to it by AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
 	)
 	refusal := func(t *testing.T, sql, at string) string {
 		t.Helper()
@@ -101,7 +101,15 @@ func TestBody_beside(t *testing.T) {
 			{"select x.k from (select k from t) as x join u on u.k = x.k limit 1", "(select"},
 			{"select distinct x.k from (select k from t) as x join u on u.k = x.k order by x.k", "(select"},
 			{"select x.k from (select k from t) as x join u on u.k = x.k group by x.k order by x.k limit 1", "(select"},
-			// A term twice, which the engine refuses once it knows the tables.
+			{"select x.\"column2:1\" from (select * from t) as x join u on u.k = x.k", "(select"},
+			{"select *, u.v as column2 from (select * from t) as x join u on u.k = x.k order by column2", "(select"},
+			{"select x.*, u.v as \"true\" from (select * from t) as x join u on u.k = x.k order by \"true\"", "(select"},
+			// A term twice, in another writing.
+			{"select u.*, x.k as v from (select k from t) as x join u on u.k = x.k order by v, u.v", "(select"},
+			{"select u.*, x.k from (select k from t) as x join u on u.k = x.k order by k, u.k", "(select"},
+			{"select count(*) from (select k from t) as x join u on u.k2 = x.k group by k + 1, x.k + 1", "(select"},
+			// The name k is the column that is grouped, and the alias of another one.
+			{"select u.v as k, count(*) from (select k from t) as x join u on u.k2 = x.k group by k", "(select"},
 			{"select x.k from (select k from t) as x join u on u.k2 = x.k order by k, x.k", "(select"},
 			{"select x.k from (select k from t) as x join u on u.k = x.k order by x.k, 1", "(select"},
 			{"select x.k as a from (select k from t) as x join u on u.k = x.k order by a, x.k", "(select"},
