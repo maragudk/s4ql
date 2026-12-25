@@ -381,6 +381,13 @@ type GroupResult struct {
 	Filtered, EarlyRejected, Rejected        bool
 	Displaced, TieDisplaced                  bool
 	Decides                                  []bool
+
+	// ResultFailed holds if Failure is that of a result column.
+	ResultFailed bool
+	// Failures are those that the select can give where a limit on groups that an aggregate sorts decides
+	// which result columns it computes, and nil elsewhere. MustFail holds if one of its rows has one.
+	Failures []Failure
+	MustFail bool
 }
 
 type groupQuery func(string, []any) ([]string, error)
@@ -585,6 +592,18 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 		if !q.HasAggregate() {
 			input += " limit 1"
 		}
+		// The result columns are computed once the group has passed, when the groups before it are given.
+		rw := NewRowWalk(1_000_000_000)
+		if code, params := rw.AggregateValues(resultExpressions(q), args); code != "null" {
+			codes, err := query("select coalesce("+code+", 0)"+input, slices.Concat(params, bound))
+			if err != nil {
+				return result, err
+			}
+			if result.Failure, err = codeFailure(rw, codes[0]); err != nil || result.Failure != nil {
+				result.ResultFailed = true
+				return result, err
+			}
+		}
 		result.Rows++
 		result.Queries = append(result.Queries, GroupRow{SQL: list + input, Args: slices.Concat(values, bound)})
 		if result.Rows == maxRows {
@@ -593,6 +612,27 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 		}
 	}
 	return result, nil
+}
+
+// resultExpressions gives the expressions of the select list of q, in the order of the text.
+func resultExpressions(q *stmt.Select) []stmt.Expression {
+	var es []stmt.Expression
+	for _, r := range q.Results {
+		if r.Value.Expression.Present() {
+			es = append(es, r.Value.Expression)
+		}
+	}
+	return es
+}
+
+// codeFailure gives the failure of the code of rw that ends the row, or nil for a code of 0.
+func codeFailure(rw *RowWalk, row string) (*Failure, error) {
+	n, err := strconv.Atoi(row[strings.LastIndex(row, ",")+1:])
+	if err != nil || n == 0 {
+		return nil, err
+	}
+	f := rw.Failure(n)
+	return &f, nil
 }
 
 // GroupCardinalityError is the strict scalar failure at the opening
@@ -608,6 +648,20 @@ func GroupCardinalityError(s stmt.Statement, j int) Failure {
 // match must follow a failed forward comparison or a known direction.
 func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, count func(string)) {
 	add := func(kind string) { count("groups: " + kind) }
+	switch {
+	case r.Failures != nil:
+		add("result column fails under a limit of ranked groups")
+		return
+	case r.ResultFailed && p.Ranked:
+		add("result column fails before ranked groups")
+		return
+	case r.ResultFailed && r.Rows == 0:
+		add("result column fails in the first group")
+		return
+	case r.ResultFailed:
+		add("result column fails after earlier groups")
+		return
+	}
 	if p.Computed || p.Ranked {
 		p.spoolKinds(q, r, back, add)
 		return

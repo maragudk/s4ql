@@ -52,9 +52,10 @@ func FilterWord(s stmt.Statement) string {
 	return "or"
 }
 
-// holdsLike gives an error for a statement with a LIKE that names a column of REAL or BLOB outside of the
-// operands of LIKE and the select list, where the model has the texts and the integers of [Joins] alone.
-func (m *JoinModel) holdsLike() error {
+// holdsTypes gives an error for a statement that names a column of REAL or BLOB outside of the operands of
+// LIKE and the select list, also one that a subquery reads from the statement around it, where the model has the
+// texts and the integers of [Joins] alone.
+func (m *JoinModel) holdsTypes() error {
 	var failed error
 	see := func(n stmt.Name) {
 		if side, position, err := m.resolve(n); err == nil && !plainType(m.tables[side].Columns[position].Type) {
@@ -109,6 +110,13 @@ func (m *JoinModel) holdsLike() error {
 		names(o.Expression)
 		if side, position, ok, err := m.orderColumn(o); ok && err == nil {
 			see(stmt.Name{Qualifier: m.names[side], Raw: "o", Value: m.tables[side].Columns[position].Name})
+		}
+	}
+	for _, l := range m.laterals {
+		for i := 0; l != nil && i < len(l.names); i++ {
+			if c := m.tables[l.names[i].side].Columns[l.names[i].position]; !plainType(c.Type) {
+				failed = errors.New("a column of the type " + c.Type + " in a subquery")
+			}
 		}
 	}
 	return failed

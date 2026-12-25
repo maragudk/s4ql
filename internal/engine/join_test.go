@@ -1467,6 +1467,18 @@ func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
 	return ""
 }
 
+// unmodelledBoth is [pair.unmodelled] for the answers of both instances that [pair.checkValues] has.
+func (p *pair) unmodelledBoth(c stmttest.Call, total bool) string {
+	p.t.Helper()
+	if failure := p.unmodelled(c, p.last, total); failure != "" {
+		return failure
+	}
+	if failure := p.unmodelled(c, p.otherLast, total); failure != "" {
+		return "by the other instance: " + failure
+	}
+	return ""
+}
+
 // judgeJoin compares the answer got of the engine to the call c of the join s, and the event of the
 // statement, or nil, with SQLite by [stmttest.JoinModel], on the database of o. A path that the
 // engine is forced to is forced. It counts what the join reached with count, unless it is nil, and gives

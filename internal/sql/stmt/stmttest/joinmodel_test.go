@@ -257,10 +257,14 @@ func TestJoinModel_Judge(t *testing.T) {
 		{"should report a direction that the event lacks", inner, stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: with(event(""), "statement.join.direction", "")}, "the event of the join has statement.join.direction "},
 		{"should report a direction that the engine cannot draw", inner + " order by a.k", stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: with(event(""), "statement.order", "delivered")}, "the event of the join has statement.direction "},
 		{"should report the error of another operator", inner + " and 6 / b.h > 0 and 5 / b.h > 0", stmttest.JoinOutcome{Err: stmttest.JoinDivision + " in / (at offset 63)"}, "inner join in the drawn order with another error: "},
-		{"should report a refusal after a row", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; index it", Rows: rows("1")}, "the engine refuses the join after "},
-		{"should report a refusal that names another table", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on a; index it"}, "the engine refuses the join with "},
-		{"should report a refusal that the rules do not have", inner, stmttest.JoinOutcome{Refused: "join without a lookup on b"}, "the engine refuses the join with "},
-		{"should report the refusal of another rule", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "LIMIT on a join"}, "the engine refuses the join with "},
+		{"should report a refusal after a row", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; create an index on b(h) (at offset 23)", Rows: rows("1")}, "the engine refuses the join after "},
+		{"should report a refusal that names another table", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on a; create an index on a(h) (at offset 23)"}, "the engine refuses the join with "},
+		{"should report a refusal that the rules do not have", inner, stmttest.JoinOutcome{Refused: "join without a lookup on b; create an index on b(h) (at offset 23)"}, "the engine refuses the join with "},
+		{"should report the refusal of another rule", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "LIMIT on a join without ORDER BY on both primary keys; include a.k, b.k (at offset 23)"}, "the engine refuses the join with "},
+		{"should take the refusal of the rules", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; create an index on b(h) or write the tables in the other order (at offset 23)"}, ""},
+		{"should report a refusal with another advice", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; index it (at offset 23)"}, "the engine refuses the join with "},
+		{"should report a refusal with more text", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; create an index on b(h) (at offset 23) or something"}, "the engine refuses the join with "},
+		{"should report a refusal at another place", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; create an index on b(h) (at offset 24)"}, "the engine refuses the join with "},
 		{"should report rows where the rules refuse", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{}, "the engine refuses the join with "},
 	}
 	for _, test := range tests {

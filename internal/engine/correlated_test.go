@@ -59,7 +59,7 @@ func (p *pair) checkLateral(c stmttest.Call, s stmt.Statement) string {
 	failure := p.checkValues(c, s)
 	if failure == "" && isSelect && sel.Table.Raw != "" && p.last.err != "not supported" {
 		total := o.prepare(t, c.Src) == nil && !sel.Distinct && stmttest.TotalJoinOrder(sel, o.joinTables(t, sel))
-		if failure = p.unmodelled(c, p.last, total); failure == "" && p.last.err == "" {
+		if failure = p.unmodelledBoth(c, total); failure == "" && p.last.err == "" {
 			p.count("correlated: select beyond the model")
 		}
 	}

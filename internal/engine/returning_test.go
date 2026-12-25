@@ -1213,17 +1213,10 @@ func judgeReturning(w *returningWrite, got answer, event map[string]string, quer
 		return ""
 	case got.columns != w.want.columns:
 		return fmt.Sprintf("the engine names the columns %q, and SQLite %q", got.columns, w.want.columns)
-	case got.backward == nil && len(w.want.rows) > 1:
-		return "the engine says no direction of its rows"
+	case len(w.want.rows) < 2 && !slices.Equal(got.rows, w.want.rows):
+		return fmt.Sprintf("the engine gives the rows\n%v\nand SQLite\n%v", got.rows, w.want.rows)
 	}
-	rows, backward := slices.Clone(w.want.rows), got.backward != nil && *got.backward
-	if backward {
-		slices.Reverse(rows)
-	}
-	if !slices.Equal(got.rows, rows) {
-		return fmt.Sprintf("the engine gives the rows\n%v\nbackward: %v, and SQLite, in the order of its writes,\n%v", got.rows, backward, w.want.rows)
-	}
-	return ""
+	return returnedAs(got, w.want)
 }
 
 // checkReturning runs the call c of the statement s, which [returnsMore] reports, on both instances of the

@@ -1574,9 +1574,12 @@ type pair struct {
 	ways int
 	// last is the engine's answer of the last call of [pair.step].
 	last answer
+	// otherLast is the answer of the other instance to the last call of [pair.checkValues].
+	otherLast answer
+
 	// otherOrdered is the answer of the other instance to the query of the call of [pair.bothWays], if
-	// it is a select with ORDER BY or LIMIT that gives rows on both, which [pair.step] compares with
-	// SQLite in order, or nil.
+	// it is a select with ORDER BY or LIMIT, or a write with RETURNING, that gives rows on both, which
+	// [pair.step] compares with SQLite in order, or nil.
 	otherOrdered *answer
 	// rnd draws the candidates of [pair.everyPath], from a seed of the pair's own, so that the
 	// sequence draws as it would without them.
@@ -1982,7 +1985,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return failure
 		}
 		if sel := s.(*stmt.Select); !p.modelled(c, sel) {
-			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel)))
+			return p.unmodelledBoth(c, stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel)))
 		}
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	} else if err == nil && p.namedTwice(c, s) {
@@ -2256,6 +2259,17 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if c.Query && got.err == "" && want.err == "" {
 		if failure := p.checkReturned(u, got, inOrder); failure != "" {
 			return fmt.Sprintf("%q with the arguments %v: %v", src, args, failure)
+		}
+		if stmttest.ReturningOf(u).Present() {
+			answers := []answer{got}
+			if p.otherOrdered != nil {
+				answers = append(answers, *p.otherOrdered)
+			}
+			for n, a := range answers {
+				if failure := returnedAs(a, want); failure != "" {
+					return fmt.Sprintf("%q with the arguments %v: %v%v", src, args, []string{"", "by the path of the other instance, "}[n], failure)
+				}
+			}
 		}
 	}
 	// SQLite's count of changes: the engine's result sets it, and a statement that fails keeps it,
@@ -2540,6 +2554,27 @@ func (p *pair) checkReturned(s stmt.Statement, got answer, inOrder []string) str
 	}
 	if !slices.Equal(turned, inOrder) {
 		p.count(kind + " with RETURNING whose rows came in the " + map[bool]string{false: "order", true: "reverse of the order"}[*got.backward] + " of the key")
+	}
+	return ""
+}
+
+// returnedAs gives what is wrong with the order of the rows got of the engine to a write with RETURNING that
+// SQLite answers with want, or "". SQLite gives the rows of an update and of a delete in the order of the primary
+// key of the rows as they were, since it reads the keys into a table of its own first, and those of an insert in
+// the order of the text. The engine must give them so, or in reverse where it drew backward.
+func returnedAs(got, want answer) string {
+	if got.err != "" || want.err != "" || len(want.rows) < 2 {
+		return ""
+	}
+	if got.backward == nil {
+		return "the engine says no direction of its rows"
+	}
+	rows := slices.Clone(want.rows)
+	if *got.backward {
+		slices.Reverse(rows)
+	}
+	if !slices.Equal(got.rows, rows) {
+		return fmt.Sprintf("the engine gives the rows\n%v\nbackward: %v, and SQLite, in the order of its writes,\n%v", got.rows, *got.backward, want.rows)
 	}
 	return ""
 }
@@ -3330,7 +3365,13 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 	// in [pair.step].
 	same := all.String() == got.String()
 	p.otherOrdered = nil
-	if sel, ok := s.(*stmt.Select); ok && c.Query && (sel.OrderBy != nil || sel.Limited()) && all.err == "" && got.err == "" {
+	if failure := p.walked(c, s, got, p.computed, false); failure != "" {
+		return failure
+	}
+	if failure := p.walked(c, s, all, otherComputed, true); failure != "" {
+		return fmt.Sprintf("by the path %+v: %v", path, failure)
+	}
+	if sel, ok := s.(*stmt.Select); c.Query && (ok && (sel.OrderBy != nil || sel.Limited()) || stmttest.ReturningOf(s).Present()) && all.err == "" && got.err == "" {
 		otherAnswer := all
 		p.otherOrdered = &otherAnswer
 	}
@@ -3420,6 +3461,31 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 			rows, allRows = allRows, rows
 		}
 		return fmt.Sprintf("%q with %#v: after it, the table holds\n%v\nby the key, and\n%v\nwith every row read", c.Src, c.Args, rows, allRows)
+	}
+	return ""
+}
+
+// walked judges the answer a, of the other instance if other, to the call c of the select s, which computes a value
+// in its WHERE, where an instance of the pair has an error of a value for it: by the walk of the rows of the access
+// that the answer reports, as [pair.listedOutcome] says, which gives the rows before the error too. Each instance
+// can have the error at another row, or not at all, since each reads by an access of its own. It leaves a statement
+// that SQLite or the rules refuse to the caller. It gives what is wrong, or "".
+func (p *pair) walked(c stmttest.Call, s stmt.Statement, a answer, computed []*s4qlpb.Value, other bool) string {
+	p.t.Helper()
+	sel, ok := s.(*stmt.Select)
+	args := oracleArgs(c.Args)
+	if !ok || !sel.HasTable() || !expressed(s) || a.err != "" && a.err != evaluationError && a.err != tooBig || len(args) != s.Parameters() || p.o.prepare(p.t, c.Src) != nil {
+		return ""
+	}
+	if kind, _ := checkArguments(c, a); kind != "" || len(arithmeticRefusals(p.t, p.o, s, args, p.readOnly)) > 0 {
+		return ""
+	}
+	// The kinds of the walk are those of the statements of the select list.
+	y := p.y
+	p.y = nil
+	defer func() { p.y = y }()
+	if why := p.listedOutcome(c, s, args, a, computed, other); why != "" {
+		return fmt.Sprintf("%q with %#v: the engine gives %v (%v) after the rows %v, and %v", c.Src, c.Args, a, a.message, a.before, why)
 	}
 	return ""
 }

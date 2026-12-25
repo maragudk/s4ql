@@ -88,7 +88,7 @@ func TestJoinModel_Refusal_sets(t *testing.T) {
 
 func TestJoinModel_Judge_setRefusals(t *testing.T) {
 	const src = "select k from a where k in (select k from b limit 1) and k in (select x.k from a x join b y on y.h = x.k)"
-	for _, refused := range []string{"LIMIT without ORDER BY; add", "join without a lookup on b; create"} {
+	for _, refused := range []string{"LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of b, such as its primary key k (at offset 51)", "join without a lookup on b; create an index on b(h) (at offset 90)"} {
 		t.Run("should take the refusal of either subquery: "+refused, func(t *testing.T) {
 			got, err := planSets(t, src).Judge(stmttest.JoinOutcome{Refused: refused}, nil)
 			is.NotError(t, err)
@@ -96,12 +96,12 @@ func TestJoinModel_Judge_setRefusals(t *testing.T) {
 		})
 	}
 	t.Run("should take the refusal of the second subquery with a name in quotes", func(t *testing.T) {
-		got, err := planSets(t, `select k from a where k in (select k from b limit 1) and k in (select distinct g from b as "q x" order by "q x".k limit 1)`).Judge(stmttest.JoinOutcome{Refused: `ORDER BY "q x".k outside the list of SELECT DISTINCT; read`}, nil)
+		got, err := planSets(t, `select k from a where k in (select k from b limit 1) and k in (select distinct g from b as "q x" order by "q x".k limit 1)`).Judge(stmttest.JoinOutcome{Refused: `ORDER BY "q x".k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list (at offset 90)`}, nil)
 		is.NotError(t, err)
 		is.Equal(t, "", got)
 	})
 	t.Run("should take no other refusal", func(t *testing.T) {
-		got, err := planSets(t, src).Judge(stmttest.JoinOutcome{Refused: "join without a lookup on a; "}, nil)
+		got, err := planSets(t, src).Judge(stmttest.JoinOutcome{Refused: "join without a lookup on a; create an index on a(h) (at offset 90)"}, nil)
 		is.NotError(t, err)
 		is.True(t, got != "")
 	})
@@ -114,7 +114,7 @@ func TestDistinctModel_Judge_setRefusals(t *testing.T) {
 		sel := s.(*stmt.Select)
 		m, err := stmttest.PlanDistinct(sel, nil, []stmttest.JoinTable{setTable(sel.Table)}, nil, joinQuery(t))
 		is.NotError(t, err)
-		got, err := m.Judge(stmttest.JoinOutcome{Refused: `ORDER BY "q x".k outside the list of SELECT DISTINCT; read`}, nil)
+		got, err := m.Judge(stmttest.JoinOutcome{Refused: `ORDER BY "q x".k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list (at offset 90)`}, nil)
 		is.NotError(t, err)
 		is.Equal(t, "", got)
 	})
@@ -212,9 +212,11 @@ func TestPlanOrWrite_sets(t *testing.T) {
 	})
 
 	t.Run("should take the refusal of the subquery alone, with the prefix of the driver or without it", func(t *testing.T) {
+		const refused = "LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of b, such as its primary key k (at offset 49)"
 		w := plan(t, "delete from a where k in (select k from b limit 1)")
-		is.Equal(t, "", w.Judge("", "LIMIT without ORDER BY; add an ORDER BY", nil))
-		is.Equal(t, "", w.Judge("", "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY", nil))
+		is.True(t, w.Judge("", "LIMIT without ORDER BY; add an ORDER BY", nil) != "")
+		is.Equal(t, "", w.Judge("", refused, nil))
+		is.Equal(t, "", w.Judge("", "s4ql: not supported: "+refused, nil))
 		is.True(t, w.Judge("", "", nil) != "")
 		is.True(t, w.Judge("", "correlated subquery in IN", nil) != "")
 		is.True(t, plan(t, "delete from a where k in (select k from b)").Judge("", "LIMIT without ORDER BY; ", nil) != "")

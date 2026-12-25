@@ -841,7 +841,7 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 		readAll := func(open func()) {
 			backward, drawn := rows.Backward()
 			got, err = readRows(rows, open)
-			if s := stmtOf(a.src); drawn && (severalRows(s) || returnsMore(s)) {
+			if drawn {
 				got.backward = &backward
 			}
 		}
@@ -3846,6 +3846,9 @@ func (r *run) verify(ctx context.Context) {
 						}
 						r.violate(ctx, "%vcommit %v, %q, gives the rows of RETURNING %v in SQLite, and its caller read %v", difference, k+1, note, ran, a.answer)
 					}
+					if failure := returnedAs(a.answer, ran); failure != "" {
+						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
+					}
 					r.event("statements with RETURNING of their own whose rows are compared with the log")
 				}
 				if a := of; a != nil && a.tx == nil && a.state == succeeded && a.write {
@@ -4279,6 +4282,9 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				}
 			}
 			if a.query && a.state == succeeded && hasReturning(a.src) {
+				if failure := returnedAs(a.answer, want); failure != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+				}
 				r.event("statements with RETURNING in a transaction whose rows are compared with SQLite")
 			}
 			if s, _ := stmt.Check(a.src); a.state == succeeded && (isChange(s) || isUpsert(s)) {
@@ -4905,6 +4911,8 @@ func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 	case !known:
 	case a.query && !a.partial && got.String() != want.String():
 		return fmt.Sprintf("the engine gives %v, and SQLite %v", got, want)
+	case a.query && !a.partial && returnedAs(got, want) != "":
+		return returnedAs(got, want)
 	case a.unchanged && changes != 0:
 		return fmt.Sprintf("the engine changes no row, and SQLite %v", changes)
 	case a.changes != changes:

@@ -1564,7 +1564,7 @@ func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	}
 	if b.refusal != "" || got.Refused != "" {
 		switch {
-		case b.refusal == "" || !strings.HasPrefix(got.Refused, b.refusal) || b.refusedAt >= 0 && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", b.refusedAt)):
+		case b.refusal == "" || !refusedWith(got.Refused, b.refusal) || b.refusedAt >= 0 && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", b.refusedAt)):
 			return fmt.Sprintf("the engine refuses the select with %q, and the rules with %q at offset %v", got.Refused, b.refusal, b.refusedAt), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the select after the rows %v", got.Rows), nil

@@ -201,6 +201,9 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		if isSelect && sel.OrderBy != nil && sel.Limited() && !slices.Equal(got.rows, want.rows) {
 			return fail("the engine gives the rows %q in order, and SQLite %q", got.rows, want.rows)
 		}
+		if failure := returnedAs(got, want); stmttest.ReturningOf(s).Present() && failure != "" {
+			return fail("%v", failure)
+		}
 		if isSelect && (sel.Limited() || joins(s)) {
 			return ""
 		}
@@ -679,4 +682,173 @@ func shortColumns(n int) string {
 		fmt.Fprintf(&b, ",c%v int", i)
 	}
 	return b.String()
+}
+
+// wrongAnswers are answers that differ from one that the engine gives in a single way, for [TestPair_planted]: each
+// gives the answer of a statement changed in that way, and false where it has nothing to change.
+var wrongAnswers = map[string]func(a answer) (answer, bool){
+	"two rows in each other's place": func(a answer) (answer, bool) {
+		if len(a.rows) < 3 || a.rows[0] == a.rows[1] {
+			return a, false
+		}
+		a.rows = slices.Clone(a.rows)
+		a.rows[0], a.rows[1] = a.rows[1], a.rows[0]
+		return a, true
+	},
+	"the rows in reverse": func(a answer) (answer, bool) {
+		if len(a.rows) < 2 {
+			return a, false
+		}
+		a.rows = slices.Clone(a.rows)
+		slices.Reverse(a.rows)
+		return a, true
+	},
+	"no error and no row": func(a answer) (answer, bool) {
+		return answer{columns: "k INT"}, a.err != ""
+	},
+	"a text that is too long for the error": func(a answer) (answer, bool) {
+		return answer{err: tooBig}, a.err != ""
+	},
+	"no first row before the error": func(a answer) (answer, bool) {
+		if len(a.before) == 0 {
+			return a, false
+		}
+		a.before = a.before[1:]
+		return a, true
+	},
+	"no last row before the error": func(a answer) (answer, bool) {
+		if len(a.before) == 0 {
+			return a, false
+		}
+		a.before = a.before[:len(a.before)-1]
+		return a, true
+	},
+	"a row twice before the error": func(a answer) (answer, bool) {
+		if len(a.before) == 0 {
+			return a, false
+		}
+		a.before = append(slices.Clone(a.before), a.before[0])
+		return a, true
+	},
+	"a refusal with other advice": func(a answer) (answer, bool) {
+		a.message = strings.Replace(a.message, " (at offset", " or something (at offset", 1)
+		return a, a.err == "not supported"
+	},
+	"a refusal with more text": func(a answer) (answer, bool) {
+		a.message += " or something"
+		return a, a.err == "not supported"
+	},
+}
+
+// TestPair_planted plants a wrong answer in the reply of one instance of the pair, or of both, which every check
+// took before 2026-12-25, and shows that the pair takes the answer as it is and no wrong one.
+func TestPair_planted(t *testing.T) {
+	const (
+		order   = "two rows in each other's place"
+		reverse = "the rows in reverse"
+		none    = "no error and no row"
+		long    = "a text that is too long for the error"
+		first   = "no first row before the error"
+		last    = "no last row before the error"
+		twice   = "a row twice before the error"
+		more    = "a refusal with more text"
+		advice  = "a refusal with other advice"
+	)
+	tests := []struct {
+		profile *stmttest.Profile
+		setup   []string
+		src     string
+		wrong   []string
+	}{
+		{profile: stmttest.Or, src: "delete from t where a = 1 or k = 5 returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.Or, src: "update t set h = 0 where a = 1 or k = 5 returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.InSubquery, src: "delete from t where a in (select g from u) returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.Like, src: "delete from t where s like '%b%' returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.CorrelatedSubqueries, src: "update t set h = 0 where exists (select 1 from u where u.g = t.a) returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.ForeignKeys, setup: []string{"create table c (k int primary key, p int references t (k)) strict, without rowid"}, src: "delete from t where k > 2 returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.Mixed, src: "delete from t where a = 1 or k = 5 returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.Mixed, src: "update t set a = 9 where k > 2 returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.Mixed, src: "delete from t where k > 2 returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.Mixed, src: "delete from t where k + 0 > 2 returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.Mixed, src: "insert into t values (11, 1, 'x', 1), (13, 1, 'x', 1), (12, 1, 'x', 1) returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.Mixed, src: "select k from t where a / (k - 2) = 1 order by k", wrong: []string{none, long}},
+		{profile: stmttest.Mixed, src: "select k from t where 10 / (k - 3) > 0 order by k", wrong: []string{none, long}},
+		{profile: stmttest.Mixed, src: "select k from t where 10 / (k - 5) < 0", wrong: []string{none, long, first, last, twice}},
+		{profile: stmttest.Mixed, src: "select k from t where a / (k - 2) = 1", wrong: []string{none, long, first, last, twice}},
+		{profile: stmttest.Arithmetic, src: "select k from t where 10 / (k - 5) < 0", wrong: []string{none, long, first, last, twice}},
+		{profile: stmttest.Aggregates, src: "select a, 10 / (sum(k) - 7) from t group by a order by a", wrong: []string{none, long, first, last, twice}},
+		{profile: stmttest.Aggregates, src: "select a, 10 / sum(k - 2) from t group by a order by a", wrong: []string{none, long, first, last, twice}},
+		{profile: stmttest.Aggregates, src: "select a, 10 / (sum(k) - 7) from t group by a", wrong: []string{none, long, first, last, twice}},
+		{profile: stmttest.Aggregates, src: "select a, sum(k) + 9223372036854775807 from t group by a order by a", wrong: []string{none, long}},
+		{profile: stmttest.CorrelatedSubqueries, setup: []string{"create table r (k int primary key, a int, s text, r real) strict, without rowid", "insert into r values (1, 1, 'a', 0.5), (2, 2, 'b', 1.5), (3, 1, 'c', null), (4, 7, 'd', 2.0)"}, src: "select k, (select g from u where u.k = r.a) from r order by k", wrong: []string{order, reverse}},
+		{profile: stmttest.CorrelatedSubqueries, setup: []string{"create table r (k int primary key, a int, s text, r blob) strict, without rowid", "insert into r values (1, 1, 'a', x'01'), (2, 2, 'b', x'02'), (3, 1, 'c', null), (4, 7, 'd', x'')"}, src: "select k from r where exists (select 1 from u where u.k = r.a) order by k", wrong: []string{order, reverse}},
+		{profile: stmttest.Joins, src: "select t.k, u.k from t join u on u.g = t.a order by t.k, u.k limit 3", wrong: []string{more, advice}},
+		{profile: stmttest.ForeignKeys, setup: []string{"create table c (k int primary key, p int references t (k)) strict, without rowid"}, src: "drop table t", wrong: []string{more, advice}},
+	}
+	// both is the pair, and the others are its instances.
+	const both = "both instances"
+	where := []string{"the main instance", "the other instance", both}
+	for _, test := range tests {
+		c := stmttest.Call{Src: test.src, Query: strings.HasPrefix(test.src, "select") || strings.Contains(test.src, " returning ")}
+		if test.profile == stmttest.Mixed {
+			c.Supported = true
+		}
+		// step runs the statement on a pair of its own, with the wrong answers planted at the place, and gives
+		// whether each was planted and what the pair says.
+		step := func(t *testing.T, seed uint64, at string, wrong func(answer) (answer, bool)) (planted bool, failure string) {
+			t.Helper()
+			p := newPair(t, newInstanceSeeded(t, engine.Options{}, nil, 0, seed), nil)
+			for _, src := range append([]string{
+				"create table t (k int primary key, a int, s text, h int not null) strict, without rowid", "create index ta on t (a)",
+				"create table u (k int primary key, g int, s text) strict, without rowid",
+				"insert into t values (1, 1, 'ab', 5), (2, 2, 'b', 4), (3, 1, 'abc', 3), (4, null, null, 2), (5, 2, 'c', 1)",
+				"insert into u values (1, 2, 'x'), (2, 1, 'y'), (3, 1, 'x'), (4, 7, null)",
+			}, test.setup...) {
+				is.Equal(t, "", p.step(stmttest.Call{Src: src}), src)
+			}
+			p.of(test.profile)
+			// The other instance reads by a path in turn.
+			p.ways = int(seed)
+			for n, i := range []*instance{p.i, p.other} {
+				if at != both && at != where[n] {
+					continue
+				}
+				i.overlay = func(src string, a answer) answer {
+					if src != test.src {
+						return a
+					}
+					b, ok := wrong(a)
+					planted = planted || ok
+					if !ok {
+						return a
+					}
+					return b
+				}
+			}
+			return planted, p.step(c)
+		}
+		t.Run(fmt.Sprintf("should take the answer to %v in %v, and none with something wrong", test.src, test.profile.Name), func(t *testing.T) {
+			if _, failure := step(t, 1, both, func(a answer) (answer, bool) { return a, false }); failure != "" {
+				t.Fatal(failure)
+			}
+			for _, name := range test.wrong {
+				for _, at := range where {
+					// An instance has rows before its error only in some of the directions that it can draw.
+					planted := 0
+					for seed := uint64(1); seed <= 4; seed++ {
+						ok, failure := step(t, seed, at, wrongAnswers[name])
+						if ok {
+							planted++
+						}
+						if ok && failure == "" {
+							t.Errorf("the pair takes %v of %v with the seed %v", name, at, seed)
+						}
+					}
+					if planted == 0 {
+						t.Errorf("%v: %v has nothing to plant", name, at)
+					}
+				}
+			}
+		})
+	}
 }

@@ -1106,7 +1106,7 @@ func (p *pair) checkFilter(c stmttest.Call, s stmt.Statement) string {
 		if failure := p.checkValues(c, s); failure != "" || !isSelect {
 			return failure
 		}
-		return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel)))
+		return p.unmodelledBoth(c, stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel)))
 	}
 	if sel, ok := s.(*stmt.Select); ok {
 		return p.checkJoinModel(c, sel)
@@ -1263,6 +1263,9 @@ func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 	for _, got := range answers {
 		if got.String() != want.String() {
 			return fail("the engine gives %v, and SQLite %v", got, want)
+		}
+		if failure := returnedAs(got, want); failure != "" {
+			return fail("%v", failure)
 		}
 	}
 	changes, _ := o.changes(t)

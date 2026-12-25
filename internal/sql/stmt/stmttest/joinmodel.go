@@ -110,9 +110,6 @@ type JoinModel struct {
 	used []bool
 	// wide is set where one of them has several columns, which is the error in Failed.
 	wide bool
-	// likes is set where a table may have a column of REAL or BLOB, which only a LIKE and the select list
-	// then name.
-	likes bool
 }
 
 // joinLoop is one join of a [JoinModel]: the reads of its table for each row of the tables before it.
@@ -183,17 +180,11 @@ func newJoinModel(q *stmt.Select, tables []JoinTable) *JoinModel {
 // rules choose. It computes the constants and the subqueries of q with query. An error is a statement
 // that it does not model, or one of query.
 func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*JoinModel, error) {
-	return planJoin(q, args, tables, forced, query, HasLike(q))
+	return planJoinBy(q, args, tables, forced, forced, query)
 }
 
-// planJoin is [PlanJoin] for a statement whose tables can have columns of every type if likes, as one with
-// a LIKE can.
-func planJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery, likes bool) (*JoinModel, error) {
-	return planJoinBy(q, args, tables, forced, forced, query, likes)
-}
-
-// planJoinBy is [planJoin] with path as the access that the correlated subqueries of q are forced to.
-func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Access, query JoinQuery, likes bool) (*JoinModel, error) {
+// planJoinBy is [PlanJoin] with path as the access that the correlated subqueries of q are forced to.
+func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Access, query JoinQuery) (*JoinModel, error) {
 	// The alias of a value ties every row, and no sort reads it.
 	ordered := *q
 	ordered.OrderBy = slices.DeleteFunc(slices.Clone(q.OrderBy), func(o stmt.OrderColumn) bool {
@@ -205,7 +196,7 @@ func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Ac
 	})
 	q = &ordered
 	m := newJoinModel(q, tables)
-	m.args, m.query, m.forced, m.path, m.likes = args, query, forced != nil && forced.Full, path, likes
+	m.args, m.query, m.forced, m.path = args, query, forced != nil && forced.Full, path
 	if q.Limited() {
 		n, ok := BoundValue(q.Limit, args).(int64)
 		if !ok {
@@ -245,17 +236,7 @@ func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Ac
 
 // holds gives an error for a statement with a type, a value, or an operation that the model does not have.
 func (m *JoinModel) holds() error {
-	for _, t := range m.tables {
-		for _, c := range t.Columns {
-			if !plainType(c.Type) && !m.likes {
-				return fmt.Errorf("a column of the type %v", c.Type)
-			}
-		}
-	}
-	var failed error
-	if m.likes {
-		failed = m.holdsLike()
-	}
+	failed := m.holdsTypes()
 	// ofLike gives an error for an operand of LIKE that the model does not have. It has every literal and
 	// argument.
 	var ofLike func(e stmt.Expression) error
@@ -1767,6 +1748,26 @@ func (m *JoinModel) Refusal() string {
 	return ""
 }
 
+// refusedAt is the offset of the refusal that [JoinModel.Refusal] gives, or -1 for one of a subquery.
+func (m *JoinModel) refusedAt() int {
+	if c := m.later(); c != nil {
+		return m.loops[c.join-1].Table.Offset
+	}
+	switch {
+	case m.twice != "" || m.refusals != nil:
+		// The refusal of a term has its offset.
+		return -1
+	case !m.Keyed:
+		return m.q.Limit.Span.Start
+	}
+	for _, l := range m.loops {
+		if len(l.access.Pins) == 0 {
+			return l.Table.Offset
+		}
+	}
+	return -1
+}
+
 // JoinRefusal reports whether message, of an error of s4ql, is that of a refusal that
 // [JoinModel.Refusal] can give for a join, and not that of another rule or of a subquery.
 func JoinRefusal(message string) bool {
@@ -1782,6 +1783,8 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		switch {
 		case want == "" || !refusedWith(got.Refused, want):
 			return fmt.Sprintf("the engine refuses the join with %q, and the rules with %q", got.Refused, want), nil
+		case m.refusedAt() >= 0 && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", m.refusedAt())):
+			return fmt.Sprintf("the engine refuses the join with %q, and the rules at offset %v", got.Refused, m.refusedAt()), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the join after the rows %v, and the rules before any", got.Rows), nil
 		case count != nil:

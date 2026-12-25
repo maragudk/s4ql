@@ -924,7 +924,7 @@ func (d *CountDistinctModel) Judge(got JoinOutcome, count func(kind string)) (st
 	}
 	if want := d.Refusal(); want != "" || got.Refused != "" {
 		switch {
-		case want == "" || !strings.HasPrefix(asciiFold(got.Refused), asciiFold(want)):
+		case want == "" || !refusedWith(got.Refused, want):
 			return fmt.Sprintf("the engine refuses the count(distinct x) with %q, and the rules with %q", got.Refused, want), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the count(distinct x) after the rows %v", got.Rows), nil
