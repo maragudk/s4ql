@@ -278,34 +278,57 @@ func (l *level) gives(position int) bool {
 	if l.compound() {
 		return l.computes(position)
 	}
-	results := l.expanded(nameBugs{}).Results
-	if position >= len(results) {
-		return true
+	// A column can be read in many places of the level around it, and so on outwards.
+	if given, ok := l.zeros[position]; ok {
+		return given
 	}
-	if r := results[position]; r.Column != (stmt.Name{}) {
-		return l.signed(stmt.Expression{Kind: stmt.ExprColumn, Column: r.Column})
-	} else if v := r.Value.Value; v != nil {
-		return l.signed(stmt.Expression{Kind: stmt.ExprValue, Value: v})
-	} else {
-		return l.signed(r.Value.Expression)
+	given := true
+	if results := l.expanded(nameBugs{}).Results; position < len(results) {
+		switch r := results[position]; {
+		case r.Column != (stmt.Name{}):
+			given = l.signed(stmt.Expression{Kind: stmt.ExprColumn, Column: r.Column})
+		case r.Value.Value != nil:
+			given = l.signed(stmt.Expression{Kind: stmt.ExprValue, Value: r.Value.Value})
+		default:
+			given = l.signed(r.Value.Expression)
+		}
 	}
+	if l.zeros == nil {
+		l.zeros = map[int]bool{}
+	}
+	l.zeros[position] = given
+	return given
 }
 
-// signed reports whether the expression e over the rows that the level reads can be -0.0, as far as its text says: a
-// sum is, of two that are, and one with 0.0 never.
+// signed reports whether the expression e over the rows that the level reads can be -0.0, as far as its text says: x + y
+// is, of two that are, and x + 0.0 never.
 func (l *level) signed(e stmt.Expression) bool {
 	switch e.Kind {
 	case stmt.ExprValue:
 		v, real := e.Value.(stmt.Real)
-		return real && math.Signbit(float64(v))
+		return real && v == 0 && math.Signbit(float64(v))
 	case stmt.ExprColumn:
 		at, ok := columnPositions(l.table)[e.Column.Fold()]
 		return !ok || l.computes(at)
 	case stmt.ExprAdd:
 		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !l.signed(o) })
+	case stmt.ExprAggregate:
+		if e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax || e.Aggregate == stmt.AggSum {
+			return l.signed(e.Operands[0])
+		}
 	case stmt.ExprCall:
-		if e.Function == stmt.FuncCoalesce || e.Function == stmt.FuncIfnull {
+		switch e.Function {
+		case stmt.FuncCoalesce, stmt.FuncIfnull, stmt.FuncAbs:
 			return slices.ContainsFunc(e.Operands, l.signed)
+		case stmt.FuncCastReal:
+			// That of the text -0.0 is.
+			x := e.Operands[0]
+			at, ok := columnPositions(l.table)[x.Column.Fold()]
+			if x.Kind != stmt.ExprColumn || !ok {
+				return true
+			}
+			t := l.table.GetColumns()[at].GetType()
+			return t != s4qlpb.Type_TYPE_INTEGER && t != s4qlpb.Type_TYPE_INT
 		}
 	}
 	return true
@@ -381,6 +404,9 @@ type level struct {
 	// counted is the LIMIT around the level by which the planted bug bodyTotalLimited bounds its count(*)
 	// over (), or nil.
 	counted *int64
+
+	// zeros holds what [level.gives] said of the result columns, by their position.
+	zeros map[int]bool
 
 	// stage at which the build of the level stops, and what it has there: the table that the level
 	// reads, with its scope, and its select list.

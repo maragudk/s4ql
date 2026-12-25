@@ -76,6 +76,8 @@ type bodySegment struct {
 	// other than a real in every row.
 	extremum bool
 	whole    *bool
+	// fewer is whether two of its calls of min and max are one in the merged select.
+	fewer bool
 	// ordered is whether it has an ORDER BY, also one of values alone, which is not in sel.
 	ordered bool
 	// around is the number of its conditions that come from the selects around the innermost.
@@ -239,6 +241,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 		g := b.segments[len(b.segments)-1]
 		g.extremum = g.extremum || s.GroupExtremum.Present()
 		out, err := g.add(s, from, i == 0 && given == nil)
+		g.fewer = g.fewer || err == nil && len(extrema(g.sel)) < len(extrema(s))
 		if err != nil {
 			return nil, err
 		}
@@ -1108,14 +1111,15 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 	}
 	var groups []group
 	// The copy of a segment with a window has the whole of the segment.
-	sorts := b.segments[len(b.segments)-1].whole == g.whole && b.sorted && !slices.ContainsFunc(g.sel.GroupBy, func(e stmt.Expression) bool { return e.Kind == stmt.ExprColumn })
-	if extremum && (g.merges || g.windowed() || g.doubled || b.sorted) {
-		var other []string
+	sorts := b.segments[len(b.segments)-1].whole == g.whole && b.sorted
+	if extremum {
+		var whole []string
 		for _, e := range m.q.GroupBy {
-			other = append(other, "typeof("+m.expression(e)+") in ('real', 'null')")
+			whole = append(whole, "count("+m.expression(e)+") > 0 and max(typeof("+m.expression(e)+") = 'real') = 0")
 		}
-		other, err := b.query("select 1 from "+from+" group by 1 having max("+strings.Join(other, " or ")+") = 0", args)
-		*g.whole = err == nil && len(other) == 1
+		seen, err := b.query("select 1 from "+from+" group by 1 having "+strings.Join(append(whole, "1"), " and "), args)
+		// An error is one of the rows, which end before it, and leaves the types unknown.
+		*g.whole = err == nil && len(seen) == 1
 	}
 	for _, text := range rows {
 		key, row, err := cutRow(text, len(keys))
@@ -1138,7 +1142,16 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		}
 		if signed != groups[at].signed && extremum {
 			b.signs = true
-			b.refuses = b.refuses || g.merges || sorts
+			b.refuses = b.refuses || g.merges
+			for i, e := range g.sel.GroupBy {
+				one, _, _ := cutRow(signed+",", i+1)
+				other, _, _ := cutRow(groups[at].signed+",", i+1)
+				// The first term that differs, of an arm whose rows SQLite sorts.
+				if one != other {
+					b.refuses = b.refuses || sorts && e.Kind != stmt.ExprColumn
+					break
+				}
+			}
 		}
 		groups[at].rows = append(groups[at].rows, row)
 	}
@@ -1677,8 +1690,32 @@ func (b *BodyModel) mixes() bool {
 		if g.sel.GroupBy == nil || !g.extremum || *g.whole {
 			return false
 		}
-		return g.merges || g.windowed() || g.doubled || b.sorts(g)
+		return g.merges || g.windowed() || g.doubled || g.fewer || b.sorts(g)
 	})
+}
+
+// extrema gives the different calls of min and max of the select s.
+func extrema(s *stmt.Select) []stmt.Expression {
+	var calls []stmt.Expression
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate && (e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax) && !slices.ContainsFunc(calls, e.Equal) {
+			calls = append(calls, e)
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range s.Results {
+		walk(r.Value.Expression)
+	}
+	for _, h := range s.Having {
+		walk(h)
+	}
+	for _, o := range s.OrderBy {
+		walk(o.Expression)
+	}
+	return calls
 }
 
 // sorts reports whether SQLite can sort the rows of the segment g as those of an arm, and then computes the terms again.

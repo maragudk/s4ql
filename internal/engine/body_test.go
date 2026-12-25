@@ -1364,6 +1364,7 @@ func TestEngine_groupOfBody(t *testing.T) {
 		{"select z, max(k) from (select k, z, 1 as one from (select k, r as z from t union all select k, r * 0.0 from t)) group by z", "select z, max(k) from (select k, z, 1 as one from (select k, r as z from t union all select k, r * 0.0 + 0.0 from t)) group by z"},
 		{"select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 as z, k as m from t group by r * 0.0, k)) group by z", "select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 + 0.0 as z, k as m from t group by r * 0.0 + 0.0, k)) group by z"},
 		{"select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) as z, k from t group by k)) group by z", "select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) + 0.0 as z, k from t group by k)) group by z"},
+		{"select z, max(k) from (select k, cast(cast(r * 0.0 as text) as real) as z, 1 as one from t) group by z", "select z, max(k) from (select k, cast(cast(r * 0.0 as text) as real) + 0.0 as z, 1 as one from t) group by z"},
 		{"select z, z2, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z, z2", "select z + 0.0, z2 + 0.0, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z + 0.0, z2 + 0.0"},
 	} {
 		src, advised := test[0], test[1]
@@ -1389,6 +1390,10 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"select r * 0.0, max(k) from t group by r * 0.0 union all select 5.0, 1",
 			"select z, m from (select r * 0.0 as z, max(k) as m from t group by r * 0.0 union all select 5.0, 1) order by m desc",
 			"select coalesce(r, 0.0), max(k) from t group by coalesce(r, 0.0) union select 5.0, 1",
+			"select coalesce(r, -1.0), max(k) from t group by coalesce(r, -1.0) union select 5.0, 1",
+			"select cast(a as real) as x, max(k) as k from t group by x union select r, k from t",
+			"select abs(r) as x, max(k) from t group by x union select 5.0, 1",
+			"select total, max(latest) from (select total, latest, 'x' as kind from (select g, max(k) as latest, sum(r) as total from t group by g)) group by total",
 			"select k = null, max(k) from t group by k = null union select 5, 1",
 			"select g * 2, max(k) from (select g, k, 1 as one from t) group by g * 2 union all select g + 0, min(k) from t group by g + 0",
 		} {

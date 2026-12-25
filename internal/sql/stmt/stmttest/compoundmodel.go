@@ -89,6 +89,11 @@ func (m *CompoundModel) sorts(s *stmt.Select) {
 	}
 }
 
+// groupsExtremum reports whether the select s, or one in it, groups beside a min or max.
+func groupsExtremum(s *stmt.Select) bool {
+	return s.GroupBy != nil && s.GroupExtremum.Present() || s.Body != nil && (groupsExtremum(s.Body.Select) || slices.ContainsFunc(s.Body.Arms, func(a stmt.Arm) bool { return groupsExtremum(a.Select) }))
+}
+
 // Compounds reports whether the select, or a body in it, is a compound.
 func Compounds(s *stmt.Select) bool { return CompoundOf(s) != nil }
 
@@ -575,7 +580,7 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 	}
 	if strings.HasPrefix(got.Refused, MixedZeros) {
 		// A select that the rules refuse for another reason too has not run.
-		if mixes := m.mixes || m.refusals != nil; !mixes || len(got.Rows) > 0 {
+		if mixes := m.mixes || m.refusals != nil && groupsExtremum(m.sel); !mixes || len(got.Rows) > 0 {
 			return fmt.Sprintf("the engine refuses the compound select with %q after the rows %v, and the model has such a GROUP BY: %v", got.Refused, got.Rows, mixes), nil
 		}
 		count("refused: " + MixedZeros)
