@@ -57,11 +57,28 @@ func TestExpressionFailure_functions(t *testing.T) {
 		{src: "trim('a', ?)", args: []any{a(5)}, limit: 50, kind: expr.ErrTooLong, at: "trim"},
 		{src: "char(" + strings.Repeat("128578, ", 11) + "128578, 97, 97)", limit: 50},
 		{src: "char(" + strings.Repeat("128578, ", 11) + "128578, 97, 97, 97)", limit: 50, kind: expr.ErrTooLong, at: "char"},
+		{src: "'{\"a\":1}' -> '$.a'"},
+		{src: "'{a:1}' -> '$.a'", kind: expr.ErrJSON5, at: "'"},
+		{src: "'{\"a\":1' -> '$.a'", kind: expr.ErrJSONMalformed, at: "'"},
+		{src: "'{\"a\":1,\"a\":1}' -> '$.b'", kind: expr.ErrJSONDuplicate, at: "'"},
+		{src: "'[{\"a\\u0000\":1}]' ->> '$.b' is null", kind: expr.ErrJSONName, at: "'"},
+		{src: "cast('[\"\\ud83d\"]' ->> '$.b' as text)", kind: expr.ErrJSONSurrogate, at: "'"},
+		{src: "cast(? ->> '$.b' as text)", args: []any{nil}},
+		{src: "cast(? ->> '$.b' as text)", args: []any{`{"b":null}`}},
+		{src: "cast(? ->> '$.b' as integer)", args: []any{`{"b":1.0}`}, kind: expr.ErrJSONType, at: "cast"},
+		{src: "cast(? ->> '$.b' as integer)", args: []any{`{"b":9223372036854775808}`}, kind: expr.ErrJSONType, at: "cast"},
+		{src: "cast(? ->> '$.b' as integer)", args: []any{`{"b":true}`}},
+		{src: "cast(? ->> '$.b' as real)", args: []any{`{"b":true}`}, kind: expr.ErrJSONType, at: "cast"},
+		{src: "cast(? ->> '$.b' as real)", args: []any{`{"b":-1e999}`}, kind: expr.ErrNotFinite, at: "cast"},
+		{src: "cast(? ->> '$.b' as text)", args: []any{`{"b":[]}`}, kind: expr.ErrJSONType, at: "cast"},
+		{src: "cast(? ->> '$.b' as text)", args: []any{`{"b":"\u0000"}`}, kind: expr.ErrInvalidText, at: "cast"},
+		{src: "coalesce(cast(? ->> '$.b' as text), '{' -> '$')", args: []any{`{"b":""}`}},
+		{src: "upper(cast('{\"b\":1}' ->> '$.b' as text)) || ('{' -> '$')", kind: expr.ErrJSONType, at: "cast"},
 	} {
 		s, err := stmt.Check("select " + c.src)
-		is.NotError(t, err, c.src)
+		is.NotError(t, err, fmt.Sprint(c.src, c.args))
 		got, err := stmttest.ExpressionFailure(s.(*stmt.Select).Results[0].Value.Expression, c.args, c.limit, walkQuery(t))
-		is.NotError(t, err, c.src)
+		is.NotError(t, err, fmt.Sprint(c.src, c.args))
 		if c.kind == nil {
 			is.True(t, got == nil, fmt.Sprint(c.src, ": ", got))
 			continue
@@ -96,7 +113,7 @@ func TestArithmeticRefusals_functions(t *testing.T) {
 		{src: "update t set r = round(k), i = cast(r as int)"},
 	} {
 		s, err := stmt.Check(c.src)
-		is.NotError(t, err, c.src)
+		is.NotError(t, err, fmt.Sprint(c.src, c.args))
 		got := stmttest.ArithmeticRefusals("t", arithmeticColumns, s, c.args, false, arithmeticColumnsOf)
 		got = append(got, stmttest.SelectListRefusals("t", arithmeticColumns, s, c.args, arithmeticColumnsOf)...)
 		if c.want == "" {

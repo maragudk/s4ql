@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"maragu.dev/s4ql/internal/jsondoc"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -64,6 +65,30 @@ var (
 	// text for.
 	ErrInvalidText = errors.New("s4ql: text that is not valid UTF-8 or has the character NUL")
 
+	// ErrJSONMalformed is the kind of an [*Error] of -> or ->> of a text that is no JSON for SQLite either,
+	// where SQLite fails too, with SQLITE_ERROR, `malformed JSON`.
+	ErrJSONMalformed = errors.New("s4ql: malformed JSON")
+
+	// ErrJSON5 is the kind of an [*Error] of -> or ->> of a text that is no JSON by RFC 8259 and that SQLite
+	// reads as JSON5.
+	ErrJSON5 = errors.New("s4ql: document that is JSON5 and no JSON")
+
+	// ErrJSONDuplicate is the kind of an [*Error] of -> or ->> of a document with an object that has a name
+	// twice, of which SQLite reads the first and other engines the last.
+	ErrJSONDuplicate = errors.New("s4ql: document with a name twice in one object")
+
+	// ErrJSONSurrogate is the kind of an [*Error] of -> or ->> of a document with an escape for half of a
+	// surrogate pair without the other half, which is no character.
+	ErrJSONSurrogate = errors.New("s4ql: document with an unpaired surrogate")
+
+	// ErrJSONName is the kind of an [*Error] of -> or ->> of a document with a name that has the character
+	// NUL, which SQLite takes for the end of the name.
+	ErrJSONName = errors.New("s4ql: document with the character NUL in a name")
+
+	// ErrJSONType is the kind of an [*Error] of a CAST of a ->> whose value has another type than the CAST
+	// names, which SQLite converts, an object to 0.
+	ErrJSONType = errors.New("s4ql: JSON value of another type than its CAST")
+
 	// ErrInternal is matched by the error of a fault of s4ql: something happened that the evaluator
 	// rules out, such as a value of another type than its column in a row.
 	ErrInternal = errors.New("s4ql: internal error")
@@ -74,8 +99,9 @@ var (
 // from a row or an argument.
 type Error struct {
 	// Kind of the error: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], [ErrTooLong],
-	// [ErrTimeRange], [ErrRandomLength], [ErrLikePattern], [ErrLikeEscape], [ErrAbsolute], or
-	// [ErrInvalidText].
+	// [ErrTimeRange], [ErrRandomLength], [ErrLikePattern], [ErrLikeEscape], [ErrAbsolute],
+	// [ErrInvalidText], [ErrJSONMalformed], [ErrJSON5], [ErrJSONDuplicate], [ErrJSONSurrogate],
+	// [ErrJSONName], or [ErrJSONType].
 	Kind error
 	// Op is the operator that failed, [stmt.ExprCall] for a scalar call,
 	// [stmt.ExprAggregate] for an aggregate, or [stmt.ExprValue] for a literal.
@@ -86,12 +112,19 @@ type Error struct {
 	Aggregate stmt.Aggregate
 	// Span of the operator's node in the text of the statement, as [stmt.Expression] has it.
 	Span stmt.Span
+	// found at the path of a document, such as "a string", where Kind is [ErrJSONType].
+	found string
+	path  *jsondoc.Path
 }
 
 // Error gives the message of the kind, the operator, function, or aggregate, and the offset of its node,
 // such as "s4ql: integer overflow in + (at offset 17)" or "s4ql: text or blob longer than the length
-// limit in hex (at offset 17)".
+// limit in hex (at offset 17)". That of an [ErrJSONType] says what is at which path: "s4ql: a string at $.n in a
+// CAST to INTEGER, which takes a number of 64 bits without a fraction or an exponent, or a boolean (at offset 7)".
 func (e *Error) Error() string {
+	if e.found != "" {
+		return fmt.Sprintf("%v (at offset %v)", typeMessage(e.Function, e.found, e.path), e.Span.Start)
+	}
 	name := nodeName(e.Op, e.Function)
 	if e.Op == stmt.ExprAggregate {
 		name = e.Aggregate.String()

@@ -146,7 +146,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 			if !conflict && !stmttest.Once(site.Root, n) {
 				continue
 			}
-			kinds := stmttest.EvaluationKinds
+			kinds := stmttest.KindsOf(n)
 			if ee != nil {
 				if n.Span.Start != ee.Span.Start || n.Kind.String() != ee.Op.String() {
 					continue
