@@ -468,7 +468,7 @@ func TestEngine_correlatedRefusals(t *testing.T) {
 	t.Run("should say what to write, which gives SQLite's rows of the refused statement", func(t *testing.T) {
 		const (
 			from    = "; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE "
-			joined  = "join in a subquery that names a table outside it; write 1 IN (SELECT 1 FROM ...) in place of EXISTS, and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS, with the rest of the subquery, each alias of its list written out, each column with its table before it, and without any ORDER BY and LIMIT above zero"
+			joined  = "join in a subquery that names a table outside it; write 1 IN (SELECT 1 FROM ...) in place of EXISTS, and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS, with the rest of the subquery, each alias of its list that is no column of its tables written out, each column with its table before it, and without any ORDER BY and LIMIT above zero"
 			compute = "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x"
 		)
 		for _, c := range []struct{ src, what, at, rewrite string }{
@@ -532,25 +532,34 @@ func TestEngine_correlatedRefusals(t *testing.T) {
 		}
 	})
 
-	t.Run("should say to select the keys of a subquery first for one in it, which gives SQLite's rows of the refused statement", func(t *testing.T) {
-		for _, middle := range []string{"exists (select 1 from u where u.t = t.n and %v)", "not exists (select 1 from u where u.t = t.n and %v)", "exists (select 1 from u where u.t = t.n and (u.a = 10 or %v))", "k = (select count(*) from u where %v)", "exists (select u.t from u where u.t = t.n and %v order by u.k limit 1)"} {
-			for _, inner := range []string{"exists (select 1 from t where t.a = u.a)", "not exists (select 1 from t where t.a = u.a)", "exists (select 1 from t where t.a > u.a and t.a < u.a)", "u.k = (select min(o.k) from t as o where o.a = u.a)"} {
-				d := newDuo(t, 0, inSubquerySetUp...)
-				src := "select k from t where " + fmt.Sprintf(middle, inner)
-				want := d.o.runAsWritten(t, src+" order by k")
-				is.Equal(t, "", want.err, src)
-				is.True(t, strings.HasPrefix(d.i.query(src).message, "s4ql: not supported: subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column of the SELECT around it, first select the primary keys k of the table of that SELECT for which the condition with the inner SELECT holds, in the same transaction, and write k IN (?, ...), or 1 = 0 without a key, in place of the condition (at offset "), src)
-				keys := d.i.query("select k from u where " + inner)
-				is.Equal(t, "", keys.err, inner, keys.message)
-				in := "1 = 0"
-				if len(keys.rows) > 0 {
-					in = "u.k in (" + strings.Join(keys.rows, ", ") + ")"
+	t.Run("should say to run a subquery with another in it for each row, which gives SQLite's rows of the refused statement", func(t *testing.T) {
+		for _, c := range []struct {
+			// outer is the subquery with another in it, and the statement has it in condition, which holds for the rows that it gives.
+			condition, outer string
+			holds            func(k string, rows []string) bool
+		}{
+			{"exists (%v)", "select 1 from u where u.t = t.n and exists (select 1 from t as o where o.a = u.a)", func(_ string, rows []string) bool { return len(rows) > 0 }},
+			{"not exists (%v)", "select 1 from u where u.t = t.n and not exists (select 1 from t as o where o.a = u.a)", func(_ string, rows []string) bool { return len(rows) == 0 }},
+			{"not exists (%v)", "select 1 from u where u.t = t.n and not exists (select 1 from t as o where o.a = u.a and o.k = t.k)", func(_ string, rows []string) bool { return len(rows) == 0 }},
+			{"exists (%v)", "select 1 from u where u.t = t.n and (u.a = 10 or exists (select 1 from t as o where o.a = t.a and o.k > t.k))", func(_ string, rows []string) bool { return len(rows) > 0 }},
+			{"k = (%v)", "select count(*) from u where u.t = t.n and u.k >= (select min(o.k) from t as o where o.a = u.a)", func(k string, rows []string) bool { return len(rows) == 1 && rows[0] == k }},
+		} {
+			d := newDuo(t, 0, inSubquerySetUp...)
+			src := "select k from t where " + fmt.Sprintf(c.condition, c.outer)
+			want := d.o.runAsWritten(t, src+" order by k")
+			is.Equal(t, "", want.err, src)
+			is.True(t, strings.HasPrefix(d.i.query(src).message, "s4ql: not supported: subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, and run the SELECT around it for each of them in the same transaction, with the columns of the row as arguments (at offset "), src)
+			var rows []string
+			for _, row := range d.i.query("select k, n, a from t order by k").rows {
+				values := strings.Split(row, ",")
+				one := strings.NewReplacer("t.k", values[0], "t.n", values[1], "t.a", values[2]).Replace(c.outer)
+				got := d.i.query(one)
+				is.Equal(t, "", got.err, one, got.message)
+				if c.holds(values[0], got.rows) {
+					rows = append(rows, values[0])
 				}
-				rewrite := "select k from t where " + fmt.Sprintf(middle, in) + " order by k"
-				got := d.i.query(rewrite)
-				is.Equal(t, "", got.err, rewrite, got.message)
-				is.EqualSlice(t, want.rows, got.rows, rewrite)
 			}
+			is.EqualSlice(t, want.rows, rows, src)
 		}
 	})
 

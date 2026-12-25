@@ -516,7 +516,7 @@ Three statements in four are calm, which means that no subquery of theirs is dra
 
 | `Refusal` | The call that follows |
 | --- | --- |
-| `select the keys of the outer of two levels first` | The select of those keys, by the condition with the inner subquery |
+| `run the outer of two levels for each row` | The rows of the statement, and the outer subquery alone for two of them |
 | `write IN for EXISTS of a join` | `1 in (select 1 ...)` with the rest of the subquery |
 | `write NOT IN for NOT EXISTS of a join` | `1 not in (select 1 ...)` with the rest of the subquery |
 | `compute with the alias of a subquery in FROM` | The select of the subquery with an alias, in FROM, and the expression around it |

@@ -238,7 +238,7 @@ None.
 
 ### What I did
 
-Seven rounds, on 3acfb39e, 00d11fb0, 57e1f7f9, 7b73b4b2, ccf8f3ce, 2021c3e4, and the commit after it. The first found the internal error of a subquery with `randomblob` in an update that reads its rows again, the aggregate of outer columns in IN, and columns of the statement beside an aggregate. Every later round found faults of advice only: no statement that ran gave other rows than SQLite.
+Eight rounds, on 3acfb39e, 00d11fb0, 57e1f7f9, 7b73b4b2, ccf8f3ce, 2021c3e4, eccddbf7, and the commit after it. The first found the internal error of a subquery with `randomblob` in an update that reads its rows again, the aggregate of outer columns in IN, and columns of the statement beside an aggregate. Every later round found faults of advice only: no statement that ran gave other rows than SQLite.
 
 `TestSimulation` of the other profiles then panicked, since a few subqueries of their generators, which the engine refused before, now run as correlated ones. `run.strayed` in `/internal/engine/simulation_test.go` judges those, and counts them.
 
@@ -248,11 +248,11 @@ The refusals are part of the interface. An agent follows them without a person, 
 
 ### What worked
 
-Other forms replaced those that needed a list of exceptions. `1 in (select 1 from ...)` and `1 not in (select 1 from ...)` stand for `exists` and `not exists` of a join. `group by u.k = u.k`, over a key, stands for `group by` of an outer column, and keeps `having`, `in`, and the absence of a group for no rows. For a subquery in a subquery, the keys of the rows for which the condition holds are selected first, and `k in (?, ...)` stands in its place, whatever the condition is.
+Other forms replaced those that needed a list of exceptions. `1 in (select 1 from ...)` and `1 not in (select 1 from ...)` stand for `exists` and `not exists` of a join. `group by u.k = u.k`, over a key, stands for `group by` of an outer column, and keeps `having`, `in`, and the absence of a group for no rows. For a subquery in a subquery, the application reads the rows of the statement and runs the outer subquery for each, whatever the two are.
 
 ### What didn't work
 
-The first advice for `exists` of a join, `x in (select c ...)`, was amended three times: for an aggregate and an `offset`, for a left join, and for an `or`. Each round found the next exception, the last one a missing pair of parentheses around `x is null or x not in (...)` beside `and`, with which a `delete` takes rows that it should keep. The advice for `group by` first said to put the `having` into a `case`, which gives a value for no rows with `having count(*) < 2`. The advice for a subquery in a subquery was a join of the two tables, which is wrong under an `or`, beside a group, for an aggregate, and where the joined table hides the one of the statement.
+The first advice for `exists` of a join, `x in (select c ...)`, was amended three times: for an aggregate and an `offset`, for a left join, and for an `or`. Each round found the next exception, the last one a missing pair of parentheses around `x is null or x not in (...)` beside `and`, with which a `delete` takes rows that it should keep. The advice for `group by` first said to put the `having` into a `case`, which gives a value for no rows with `having count(*) < 2`. The advice for a subquery in a subquery was a join of the two tables, which is wrong under an `or`, beside a group, for an aggregate, and where the joined table hides the one of the statement. Selecting the keys for which the condition holds came next. It fails where the inner subquery names the statement, as relational division does.
 
 `TestSimulation -short` failed with `panic: runtime error: index out of range [-1]` in `subqueryRule`, and later in `WhereRule`. Both look up the column of a subquery in its own table, where a correlated one has none.
 
