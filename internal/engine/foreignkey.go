@@ -473,25 +473,31 @@ func cycleOf(ctx context.Context, w writer, t *s4qlpb.CreateTable) ([]tableKey, 
 
 // breaking says how to break a cycle of foreign keys: by the drop of the column of one of them. There is one,
 // since a CREATE TABLE references only tables that exist, so the last key of a cycle was written in an ALTER
-// TABLE ADD COLUMN, and neither the primary key nor a constraint of the table holds its column. It takes the
-// last key where that can go without the drop of a table, since it references the table that the statement
-// drops, and otherwise the one that takes the fewest statements.
+// TABLE ADD COLUMN, and neither the primary key nor a constraint of the table holds its column. Of the
+// keys that can go without the drop of a table, or of all where there is none, it takes the last, since it
+// references the table that the statement drops, or else the one that takes the fewest statements.
 func breaking(ctx context.Context, w writer, cycle []tableKey) (string, error) {
-	var fewest []string
+	var best *drops
 	for i, k := range cycle {
-		d := drops{w: w, gone: map[string]bool{}}
+		d := &drops{w: w, gone: map[string]bool{}}
 		dropped, err := d.column(ctx, k.table, int(k.key.GetColumns()[0]))
 		if err != nil {
 			return "", err
 		}
-		if dropped && (fewest == nil || i == len(cycle)-1 && !d.tables || len(d.statements) < len(fewest)) {
-			fewest = d.statements
+		if !dropped {
+			continue
+		}
+		switch {
+		case best == nil, best.tables && !d.tables:
+			best = d
+		case d.tables == best.tables && (i == len(cycle)-1 || len(d.statements) < len(best.statements)):
+			best = d
 		}
 	}
-	if fewest == nil {
+	if best == nil {
 		return "", internalError("a cycle of foreign keys of which none is of a column that can be dropped")
 	}
-	return "break the cycle with " + strings.Join(fewest, " and then "), nil
+	return "break the cycle with " + strings.Join(best.statements, " and then "), nil
 }
 
 // drops are statements that drop columns, indexes, and tables with all that must go before, each once, for an
@@ -499,7 +505,7 @@ func breaking(ctx context.Context, w writer, cycle []tableKey) (string, error) {
 type drops struct {
 	w          writer
 	statements []string
-	// gone holds the statements.
+	// gone holds the statements, so that each comes once, and no table or column is looked at again.
 	gone map[string]bool
 	// tables reports whether one of the statements drops a table.
 	tables bool
