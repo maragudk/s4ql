@@ -492,8 +492,8 @@ func TestEngine_schemaColumns(t *testing.T) {
 		for _, c := range rows.Columns() {
 			got = append(got, fmt.Sprintf("%q", c.Name))
 		}
-		for range rows.All() {
-			t.Fatal("it gives a row")
+		for _, err := range rows.All() {
+			t.Fatalf("it gives a row, or the error %v", err)
 		}
 		is.NotError(t, rows.Close())
 		is.EqualSlice(t, want.rows, got)

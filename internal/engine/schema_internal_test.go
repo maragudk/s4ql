@@ -67,7 +67,8 @@ func TestScanSchema(t *testing.T) {
 
 	t.Run("should stop where its caller does", func(t *testing.T) {
 		n := 0
-		for range scanSchema(t.Context(), list, core.IndexScan{}) {
+		for _, err := range scanSchema(t.Context(), list, core.IndexScan{}) {
+			is.NotError(t, err)
 			n++
 			break
 		}
