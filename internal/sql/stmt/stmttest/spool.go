@@ -105,15 +105,26 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 }
 
 // spoolResults looks for the first group whose result columns fail, in sql, the select of the groups in the order in
-// which they are given, whose list and table are the first headLen bytes. Where the engine gives each group as it
-// ends, the groups before it are given. Where it sorts them by an aggregate, it computes them in the order of their
-// terms, forward, before any is given: the result columns outside the sort first, and then the terms of the sort. A
-// limit then computes some of them only for the groups that it keeps so far, and [GroupResult.Failures] has them all.
+// which they are given, whose list and table are the first headLen bytes. Groups that come in the order of their
+// terms are each given before the next is computed. Those that an aggregate sorts are computed in the order of their
+// terms, forward, before any is given: the result columns outside the sort first, and then the terms of the sort.
+// Under a limit the terms of the sort come first, and the other result columns only for a group that is one of the
+// best so far.
 func (r *GroupResult) spoolResults(p GroupPlan, src string, q *stmt.Select, cols []TableColumn, sql string, headLen int, query groupQuery) error {
-	es := resultExpressions(q)
-	given := sql
+	rest, keys := resultExpressions(q), []stmt.Expression(nil)
+	// whole is sql without its LIMIT, and unordered is it without its ORDER BY either.
+	whole, unordered := sql, sql
+	for _, t := range token.Tokens(sql[headLen:]) {
+		if t.Kind == token.Order && unordered == sql {
+			unordered = sql[:headLen+t.Offset]
+		}
+		if t.Kind == token.Limit {
+			whole = sql[:headLen+t.Offset]
+			break
+		}
+	}
+	var terms []string
 	if p.Ranked {
-		var rest, keys []stmt.Expression
 		for _, o := range q.OrderBy {
 			if o.Expression.Present() {
 				keys = append(keys, o.Expression)
@@ -121,22 +132,8 @@ func (r *GroupResult) spoolResults(p GroupPlan, src string, q *stmt.Select, cols
 				keys = append(keys, q.Results[o.Result-1].Value.Expression)
 			}
 		}
-		for _, e := range es {
-			if !slices.ContainsFunc(keys, e.Equal) {
-				rest = append(rest, e)
-			}
-		}
-		es = slices.Concat(rest, keys)
-		// The groups in the order of their terms: without the ORDER BY of the text, and all of them.
-		end := len(sql)
-		for _, t := range token.Tokens(sql[headLen:]) {
-			if t.Kind == token.Order {
-				end = headLen + t.Offset
-				break
-			}
-		}
-		sql = sql[:end]
-		for i, b := range p.By {
+		rest = slices.DeleteFunc(slices.Clone(rest), func(e stmt.Expression) bool { return slices.ContainsFunc(keys, e.Equal) })
+		for _, b := range p.By {
 			var term string
 			if p.Computed {
 				e := q.GroupBy[b.Position]
@@ -144,51 +141,102 @@ func (r *GroupResult) spoolResults(p GroupPlan, src string, q *stmt.Select, cols
 			} else {
 				term = Quote(cols[b.Position].Name)
 			}
-			sql += map[bool]string{true: " order by ", false: ", "}[i == 0] + "+(" + term + ")"
+			term = "+(" + term + ")"
 			if b.Descending {
-				sql += " desc"
+				term += " desc"
 			}
+			terms = append(terms, term)
 		}
 	}
 	rw := NewRowWalk(1_000_000_000)
-	code, params := rw.AggregateValues(es, nil)
-	if code == "null" {
-		return nil
-	}
-	// The code follows the select list, so that a term that is a position keeps its result column.
+	// codes gives the numbers that values, a list of expressions for SQLite, have for each group in the order of sql. They
+	// follow the select list, so that a term that is a position keeps its result column.
 	from := strings.LastIndex(strings.ToLower(src[q.Span.Start:q.Table.Offset]), "from")
-	coded := func(sql string) ([]string, error) {
-		return query(sql[:from]+", coalesce("+code+", 0) "+sql[from:], params)
+	codes := func(sql string, params []any, values ...string) ([][]int, error) {
+		rows, err := query(sql[:from]+", "+strings.Join(values, ", ")+" "+sql[from:], params)
+		if err != nil {
+			return nil, err
+		}
+		var all [][]int
+		for _, row := range rows {
+			fields := strings.Split(row, ",")
+			var ns []int
+			for _, field := range fields[len(fields)-len(values):] {
+				n, err := strconv.Atoi(field)
+				if err != nil {
+					return nil, err
+				}
+				ns = append(ns, n)
+			}
+			all = append(all, ns)
+		}
+		return all, nil
 	}
-	rows, err := coded(sql)
-	if err != nil {
-		return err
+	fails := func(n, given int) {
+		f := rw.Failure(n)
+		r.Failure, r.ResultFailed, r.Rows = &f, true, given
 	}
-	for i, row := range rows {
-		f, err := codeFailure(rw, row)
+
+	if p.Ranked && q.Limited() {
+		first, params := rw.AggregateValues(keys, nil)
+		second, more := rw.AggregateValues(rest, nil)
+		if first == "null" && second == "null" {
+			return nil
+		}
+		groups, err := codes(whole, slices.Concat(params, more), "coalesce("+first+", 0)", "coalesce("+second+", 0)", "row_number() over (order by "+strings.Join(terms, ", ")+")")
 		if err != nil {
 			return err
 		}
+		// The place of a group is that in the result without its limit, and the groups come by their numbers.
+		arrived := make([]int, len(groups))
+		for place, g := range groups {
+			arrived[g[2]-1] = place
+		}
+		n := int(BoundValue(q.Limit, nil).(int64))
+		var best []int
+		for _, place := range arrived {
+			if k := groups[place][0]; k != 0 {
+				fails(k, 0)
+				return nil
+			}
+			if len(best) == n && place > best[n-1] {
+				continue
+			}
+			if v := groups[place][1]; v != 0 {
+				fails(v, 0)
+				r.LimitFailed = true
+				return nil
+			}
+			best = append(best[:min(len(best), n-1)], place)
+			slices.Sort(best)
+		}
+		return nil
+	}
+
+	code, params := rw.AggregateValues(slices.Concat(rest, keys), nil)
+	if code == "null" {
+		return nil
+	}
+	if p.Ranked {
+		sql = unordered + " order by " + strings.Join(terms, ", ")
+	}
+	groups, err := codes(sql, params, "coalesce("+code+", 0)")
+	if err != nil {
+		return err
+	}
+	for i, g := range groups {
 		switch {
-		case f == nil:
-		case p.Ranked && q.Limited():
-			r.Failures = append(r.Failures, *f)
+		case g[0] == 0:
 		case p.Ranked:
-			r.Failure, r.ResultFailed, r.Rows = f, true, 0
+			fails(g[0], 0)
 			return nil
 		case i < r.Rows:
-			r.Failure, r.ResultFailed, r.Rows = f, true, i
+			fails(g[0], i)
 			if i > 0 {
 				r.Queries = []GroupRow{{SQL: fmt.Sprintf("select * from (%s) limit %d", sql, i)}}
 			}
 			return nil
 		}
-	}
-	if r.Failures != nil {
-		if rows, err = coded(given); err != nil {
-			return err
-		}
-		r.MustFail = slices.ContainsFunc(rows, func(row string) bool { return !strings.HasSuffix(row, ",0") })
 	}
 	return nil
 }

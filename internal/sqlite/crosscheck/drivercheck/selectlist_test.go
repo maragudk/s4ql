@@ -1436,7 +1436,7 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 		w = run(tb, o, single, first, [][]any{raw}, mattnText)
 	}
 	w.call, r.call = "", ""
-	if c == callQueryRow && r.failed == "" && w.failed == "" && len(r.rows) == 1 && slices.Contains(w.rows, r.rows[0]) {
+	if c == callQueryRow && r.failed == "" && w.failed == "" && gaveFirst(s, r, w.rows) {
 		w.rows = r.rows
 	}
 	if strings.HasPrefix(kind, "listed: loose") {

@@ -155,14 +155,7 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 		if len(rows) != result.Rows {
 			t.Fatalf("%s: expected %d reference rows, got %v", c.Src, result.Rows, rows)
 		}
-		if result.Failures != nil && (a.err != "" || result.MustFail) {
-			failure := a
-			failure.before = nil
-			if len(a.before) > 0 || !slices.ContainsFunc(result.Failures, func(f stmttest.Failure) bool { return gaveListed(failure, f) }) {
-				reasons = append(reasons, fmt.Sprintf("backward %v: a result column fails for a group, by one of %v, got %v after %v", back, result.Failures, a.message, a.before))
-				continue
-			}
-		} else if f := result.Failure; f != nil {
+		if f := result.Failure; f != nil {
 			failure := a
 			failure.before = nil
 			if !gaveListed(failure, *f) {
@@ -215,9 +208,6 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	is.NotError(p.t, err)
 	if result.Failure != nil {
 		return nil, []stmttest.Failure{*result.Failure}, "final", false
-	}
-	if result.Failures != nil {
-		return nil, result.Failures, "final", false
 	}
 	switch result.Rows {
 	case 0:

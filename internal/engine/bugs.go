@@ -826,7 +826,7 @@ func (r *crossedRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 type orderedBugs struct {
 	// returningFilterSwaps swaps the first two rows of RETURNING of an update or a delete with an OR or a LIKE.
 	returningFilterSwaps bool
-	// returningNestedSwaps does so for an update or a delete with a subquery in its WHERE.
+	// returningNestedSwaps does so for an update or a delete with a subquery.
 	returningNestedSwaps bool
 	// returningInsertSwaps does so for an insert, also an upsert.
 	returningInsertSwaps bool
@@ -848,8 +848,7 @@ type orderedBugs struct {
 
 // swaps reports whether the rows of RETURNING of the plan p come with the first two swapped.
 func (b orderedBugs) swaps(p Plan) bool {
-	var where func(n Node) []Condition
-	where = func(n Node) []Condition {
+	where := func(n Node) []Condition {
 		if f, ok := n.(*Filter); ok {
 			return f.Conditions
 		}

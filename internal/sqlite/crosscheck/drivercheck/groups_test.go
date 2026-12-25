@@ -103,14 +103,7 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 	}
 	is.Equal(p.tb, result.Rows, len(want.rows), src)
 	_, at := stages(c)
-	if result.Failures != nil && (result.MustFail || r.failed == at && r.err != "no rows") {
-		// A limit on groups that an aggregate sorts decides which of the failures the select gives.
-		failure := r
-		failure.before = nil
-		if len(r.before) > 0 || !slices.ContainsFunc(result.Failures, func(f stmttest.Failure) bool { return gaveFailure(failure, at, f) }) {
-			return fmt.Sprintf("backward %v: a result column fails for a group, by one of %v, got %v after %v", back, result.Failures, r.err, r.before)
-		}
-	} else if f := result.Failure; f != nil {
+	if f := result.Failure; f != nil {
 		failure := r
 		failure.before = nil
 		if !gaveFailure(failure, at, *f) || at == "rows" && !slices.Equal(r.before, want.pairs()) {

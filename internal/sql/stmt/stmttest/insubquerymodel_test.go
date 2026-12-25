@@ -77,7 +77,7 @@ func TestJoinModel_Refusal_sets(t *testing.T) {
 	for _, test := range []struct{ name, src, want string }{
 		{"should not refuse a correlated subquery", "select k from a where k in (select k from b where b.h = a.h)", ""},
 		{"should refuse a LIMIT of the subquery without an order", "select k from a where k in (select k from b limit 1)", "LIMIT without ORDER BY; "},
-		{"should refuse a join of the subquery without a lookup", "select k from a where k in (select x.k from a x join b y on y.h = x.k)", "join without a lookup on b; "},
+		{"should refuse a join of the subquery without a lookup", "select k from a where k in (select x.k from a x join b y on y.h = x.k)", "join without a lookup on b; create an index on b(h)"},
 		{"should give the refusal of a subquery before that of the select", "select k from a where k in (select k from b limit 1) order by g limit 1", "LIMIT without ORDER BY; "},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -96,7 +96,7 @@ func TestJoinModel_Judge_setRefusals(t *testing.T) {
 		})
 	}
 	t.Run("should take the refusal of the second subquery with a name in quotes", func(t *testing.T) {
-		got, err := planSets(t, `select k from a where k in (select k from b limit 1) and k in (select distinct g from b as "q x" order by "q x".k limit 1)`).Judge(stmttest.JoinOutcome{Refused: `ORDER BY "q x".k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list (at offset 90)`}, nil)
+		got, err := planSets(t, `select k from a where k in (select k from b limit 1) and k in (select distinct g from b as "q x" order by "q x".k limit 1)`).Judge(stmttest.JoinOutcome{Refused: `ORDER BY "q x".k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset 90)`}, nil)
 		is.NotError(t, err)
 		is.Equal(t, "", got)
 	})
@@ -114,7 +114,7 @@ func TestDistinctModel_Judge_setRefusals(t *testing.T) {
 		sel := s.(*stmt.Select)
 		m, err := stmttest.PlanDistinct(sel, nil, []stmttest.JoinTable{setTable(sel.Table)}, nil, joinQuery(t))
 		is.NotError(t, err)
-		got, err := m.Judge(stmttest.JoinOutcome{Refused: `ORDER BY "q x".k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list (at offset 90)`}, nil)
+		got, err := m.Judge(stmttest.JoinOutcome{Refused: `ORDER BY "q x".k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset 90)`}, nil)
 		is.NotError(t, err)
 		is.Equal(t, "", got)
 	})

@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"testing"
 
 	"maragu.dev/is"
@@ -92,7 +91,7 @@ func (p *pair) valuesOutcome(src string, c call, s *stmt.Insert, args, raw []any
 		want = run(tb, o, single, first, [][]any{raw}, mattnText)
 	}
 	want.call, r.call = "", ""
-	if c == callQueryRow && r.failed == "" && want.failed == "" && len(r.rows) == 1 && slices.Contains(want.rows, r.rows[0]) {
+	if c == callQueryRow && r.failed == "" && want.failed == "" && gaveFirst(s, r, want.rows) {
 		want.rows = r.rows
 	}
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, want); got.full() != want.full() {

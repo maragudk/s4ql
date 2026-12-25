@@ -2,7 +2,6 @@ package stmttest
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 )
 
@@ -427,23 +426,14 @@ func (c Call) Unserved(refused string) bool {
 	return c.Lookup != "" && strings.Contains(refused, " join without a lookup on ") && strings.Contains(refused, "; create an index on "+c.Lookup)
 }
 
-// refusedAt matches the end of the message of a refusal, but for one that has no place in the text.
-var refusedAt = regexp.MustCompile(` \(at offset \d+\)$`)
-
-// advised reports whether the message refused holds the advice and is right as a whole: it ends with the advice and
-// its offset, if it has one, or it is one of the messages of [refusalForms] or [adviceText]. The advice to create an index for a join
-// can go on with that to write the tables in another order.
+// advised reports whether the message refused holds the advice and is right as a whole: it is the advice, with or
+// without its offset, or one of the messages of [refusalForms] or [adviceText].
 func advised(refused, advice string) bool {
-	if whole := strings.TrimPrefix(refused, "s4ql: not supported: "); strings.Contains(refused, advice) && (refusalPattern().MatchString(whole) || advisedPattern().MatchString(whole)) {
+	whole := strings.TrimPrefix(refused, "s4ql: not supported: ")
+	if text, _, _ := strings.Cut(whole, " (at offset "); text == advice {
 		return true
 	}
-	text := refusedAt.ReplaceAllString(refused, "")
-	for _, more := range []string{"", " or write the tables in the other order", " or write the first two tables in the other order"} {
-		if strings.HasSuffix(text, advice+more) {
-			return true
-		}
-	}
-	return false
+	return strings.Contains(refused, advice) && (wholeRefusal(whole) || advisedPattern().MatchString(whole))
 }
 
 // refused turns the join into one that s4ql refuses with advice, and puts the calls that follow the

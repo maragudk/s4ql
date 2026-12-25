@@ -173,16 +173,12 @@ func (d *orderedDraw) failing() Call {
 
 // groups is a select of the groups of items whose result column most often fails for one of several.
 func (d *orderedDraw) groups() Call {
-	key := d.pick("g", "g", "g", "h", "s", "g, h", "g + 1", "h % 3")
-	if strings.Contains(key, "%") {
-		key = "h / 2"
-	}
-	list := key
+	key := d.pick("g", "g", "g", "h", "s", "g, h", "g + 1", "h / 2")
 	aggregate := d.pick("count(*)", "sum(k)", "max(h)", "min(k)", "sum(h)", "count(g)")
 	value := d.pick(
 		"10 / ("+aggregate+" - "+fmt.Sprint(1+d.r.IntN(4))+")", "10 / ("+aggregate+" - "+fmt.Sprint(2+d.r.IntN(8))+")",
 		aggregate+" / ("+aggregate+" - "+fmt.Sprint(2+d.r.IntN(6))+")", aggregate+" + 9223372036854775804", "min(k) / (max(h) - "+fmt.Sprint(3+d.r.IntN(3))+")")
-	src := "select " + list + ", " + value + d.pick("", " as v") + ", " + aggregate + " from items"
+	src := "select " + key + ", " + value + d.pick("", " as v") + ", " + aggregate + " from items"
 	src += d.pick("", "", " where k > 1", " where h < 5", " where g is not null") + " group by " + key
 	if d.r.IntN(4) == 0 {
 		src += " having " + d.pick("count(*) > 1", "max(h) > 2", "min(k) < 5")

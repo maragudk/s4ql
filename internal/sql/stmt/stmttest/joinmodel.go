@@ -121,6 +121,8 @@ type joinLoop struct {
 	guard []*joinCondition
 	// probes are the columns of the tables before it that supply the lookup's values.
 	probes []joinColumn
+	// index is what an index on the table needs to serve the join, as CREATE INDEX writes it, or "".
+	index string
 }
 
 // joinColumn is the column at the position of the table at side in FROM.
@@ -590,6 +592,9 @@ func (m *JoinModel) lookupOf(inner int) error {
 		column := columns[p.position]
 		if p.op == stmt.OpIsNull && !takesNull(column) {
 			continue
+		}
+		if loop.index == "" && (p.op == stmt.OpEqual || p.op == stmt.OpIsNull) {
+			loop.index = loop.Table.Value + "(" + column.Name + ")"
 		}
 		term := stmt.Condition{Column: stmt.Name{Raw: Quote(column.Name), Value: column.Name}, Operator: p.op}
 		if p.op != stmt.OpIsNull && p.op != stmt.OpIsNotNull {
@@ -1735,14 +1740,22 @@ func (m *JoinModel) Refusal() string {
 		return refusedUnordered
 	case !m.Keyed && m.one:
 		return refusedTie
-	case !m.Keyed && len(m.tables) > 2:
-		return refusedLimits
 	case !m.Keyed:
-		return refusedLimit
+		var keys []string
+		for i, t := range m.tables {
+			for _, k := range KeyOf(t.Columns) {
+				keys = append(keys, m.names[i]+"."+t.Columns[k].Name)
+			}
+		}
+		return map[bool]string{true: refusedLimits, false: refusedLimit}[len(m.tables) > 2] + strings.Join(keys, ", ") + " (at"
 	}
 	for _, l := range m.loops {
 		if len(l.access.Pins) == 0 {
-			return map[bool]string{true: "left "}[l.Left] + refusedLookup + l.Table.Value + "; "
+			start := map[bool]string{true: "left "}[l.Left] + refusedLookup + l.Table.Value + "; "
+			if l.index != "" {
+				start += "create an index on " + l.index
+			}
+			return start
 		}
 	}
 	return ""

@@ -2638,8 +2638,7 @@ func (p *pair) checkReturned(s stmt.Statement, got answer, inOrder []string) str
 
 // returnedAs gives what is wrong with the order of the rows got of the engine to a write with RETURNING that
 // SQLite answers with want, or "". SQLite gives the rows of an update and of a delete in the order of the primary
-// key of the rows as they were, since it reads the keys into a table of its own first, and those of an insert in
-// the order of the text. The engine must give them so, or in reverse where it drew backward.
+// key of the rows as they were, and those of an insert in the order of the text. The engine must give them so, or in reverse where it drew backward.
 func returnedAs(got, want answer) string {
 	if got.err != "" || want.err != "" || len(want.rows) < 2 {
 		return ""
@@ -3544,10 +3543,10 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 }
 
 // walked judges the answer a, of the other instance if other, to the call c of the select s, which computes a value
-// in its WHERE, where an instance of the pair has an error of a value for it: by the walk of the rows of the access
-// that the answer reports, as [pair.listedOutcome] says, which gives the rows before the error too. Each instance
-// can have the error at another row, or not at all, since each reads by an access of its own. It leaves a statement
-// that SQLite or the rules refuse to the caller. It gives what is wrong, or "".
+// in its WHERE, by the walk of the rows of the access that the answer reports, as [pair.listedOutcome] says: its
+// rows, or its error of a value and the rows before it. Each instance can have the error at another row, or not at
+// all, since each reads by an access of its own. It gives what is wrong, or "", also for a statement that SQLite or
+// the rules refuse, and for any other error, which it does not judge.
 func (p *pair) walked(c stmttest.Call, s stmt.Statement, a answer, computed []*s4qlpb.Value, other bool) string {
 	p.t.Helper()
 	sel, ok := s.(*stmt.Select)

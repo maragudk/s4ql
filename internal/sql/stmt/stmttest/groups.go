@@ -384,10 +384,8 @@ type GroupResult struct {
 
 	// ResultFailed holds if Failure is that of a result column.
 	ResultFailed bool
-	// Failures are those that the select can give where a limit on groups that an aggregate sorts decides
-	// which result columns it computes, and nil elsewhere. MustFail holds if one of its rows has one.
-	Failures []Failure
-	MustFail bool
+	// LimitFailed holds if a limit on groups that an aggregate sorts decided whether that column was computed.
+	LimitFailed bool
 }
 
 type groupQuery func(string, []any) ([]string, error)
@@ -649,7 +647,7 @@ func GroupCardinalityError(s stmt.Statement, j int) Failure {
 func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, count func(string)) {
 	add := func(kind string) { count("groups: " + kind) }
 	switch {
-	case r.Failures != nil:
+	case r.LimitFailed:
 		add("result column fails under a limit of ranked groups")
 		return
 	case r.ResultFailed && p.Ranked:

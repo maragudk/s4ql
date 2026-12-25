@@ -2887,13 +2887,13 @@ func (p *pair) matchQueryRow(src string, c call, s stmt.Statement, first string,
 	}
 	// A QueryRow gives the row that comes first, and each side reads in an order of its own, so
 	// the two rows need not be the same row: s4ql's must be one of the rows that SQLite gives for
-	// the query when all of them are read.
+	// the query when all of them are read, and the first or the last of a write with RETURNING.
 	all := *want
 	if !returns(s) {
 		all = run(tb, o, callQuery, first, mattnRuns, mattnText)
 	}
-	if all.failed != "" || len(got.rows) != 1 || !slices.Contains(all.rows, got.rows[0]) {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql's QueryRow gives\n%v\nwhose row is none of the rows that SQLite gives:\n%v", src, runs, got, all)
+	if all.failed != "" || !gaveFirst(s, got, all.rows) {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql's QueryRow gives\n%v\nwhose row is not the first of the rows that SQLite gives, or none of them:\n%v", src, runs, got, all)
 	}
 	want.rows = got.rows
 	return ""
@@ -2963,6 +2963,21 @@ func returnedAs(s stmt.Statement, got, want outcome) string {
 		}
 	}
 	return ""
+}
+
+// gaveFirst reports whether the one row of the QueryRow got of the statement s can come first of the rows that
+// SQLite gives for it: the first or the last of a write with RETURNING, by the direction of the event, and any
+// row of a select.
+func gaveFirst(s stmt.Statement, got outcome, rows []string) bool {
+	switch {
+	case len(got.rows) != 1 || len(rows) == 0:
+		return false
+	case s == nil || !returningOf(s).Present() || got.event == nil:
+		return slices.Contains(rows, got.rows[0])
+	case got.event["statement.direction"] == "backward":
+		return got.rows[0] == rows[len(rows)-1]
+	}
+	return got.rows[0] == rows[0]
 }
 
 // rowsReturnedAs is [returnedAs] for the rows got and want of one run with the event.

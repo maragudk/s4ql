@@ -146,7 +146,7 @@ func (p *pair) returningOutcome(src string, c call, s stmt.Statement, args, raw 
 	}
 	want := execByQuery(tb, o, single, first, [][]any{raw})
 	want.call, r.call = "", ""
-	if c == callQueryRow && r.failed == "" && want.failed == "" && len(r.rows) == 1 && slices.Contains(want.rows, r.rows[0]) {
+	if c == callQueryRow && r.failed == "" && want.failed == "" && gaveFirst(s, r, want.rows) {
 		want.rows = r.rows
 	}
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, want); got.full() != want.full() {

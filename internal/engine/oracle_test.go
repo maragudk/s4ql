@@ -858,76 +858,6 @@ func shortColumns(n int) string {
 	return b.String()
 }
 
-// wrongAnswers are answers that differ from one that the engine gives in a single way, for [TestPair_planted]: each
-// gives the answer of a statement changed in that way, and false where it has nothing to change.
-var wrongAnswers = map[string]func(a answer) (answer, bool){
-	"two rows in each other's place": func(a answer) (answer, bool) {
-		if len(a.rows) < 3 || a.rows[0] == a.rows[1] {
-			return a, false
-		}
-		a.rows = slices.Clone(a.rows)
-		a.rows[0], a.rows[1] = a.rows[1], a.rows[0]
-		return a, true
-	},
-	"the rows in reverse": func(a answer) (answer, bool) {
-		if len(a.rows) < 2 {
-			return a, false
-		}
-		a.rows = slices.Clone(a.rows)
-		slices.Reverse(a.rows)
-		return a, true
-	},
-	"no error and no row": func(a answer) (answer, bool) {
-		return answer{columns: "k INT"}, a.err != ""
-	},
-	"a text that is too long for the error": func(a answer) (answer, bool) {
-		return answer{err: tooBig}, a.err != ""
-	},
-	"no first row before the error": func(a answer) (answer, bool) {
-		if len(a.before) == 0 {
-			return a, false
-		}
-		a.before = a.before[1:]
-		return a, true
-	},
-	"no last row before the error": func(a answer) (answer, bool) {
-		if len(a.before) == 0 {
-			return a, false
-		}
-		a.before = a.before[:len(a.before)-1]
-		return a, true
-	},
-	"a row twice before the error": func(a answer) (answer, bool) {
-		if len(a.before) == 0 {
-			return a, false
-		}
-		a.before = append(slices.Clone(a.before), a.before[0])
-		return a, true
-	},
-	"one change more": func(a answer) (answer, bool) {
-		a.result.Changes++
-		return a, a.err == "" && a.result.SetsChanges
-	},
-	"columns of other names": func(a answer) (answer, bool) {
-		if a.err != "" || len(a.rows) == 0 {
-			return a, false
-		}
-		a.columns = "x" + a.columns
-		return a, true
-	},
-	"a row in place of the refusal": func(a answer) (answer, bool) {
-		return answer{columns: "k INT", rows: []string{"1"}}, a.err == "not supported"
-	},
-	"a refusal with other advice": func(a answer) (answer, bool) {
-		a.message = strings.Replace(a.message, " (at offset", " or something (at offset", 1)
-		return a, a.err == "not supported"
-	},
-	"a refusal with more text": func(a answer) (answer, bool) {
-		a.message += " or something"
-		return a, a.err == "not supported"
-	},
-}
-
 // TestPair_planted plants a wrong answer in the reply of one instance of the pair, or of both, and shows that the pair
 // takes the answer as it is and no wrong one.
 func TestPair_planted(t *testing.T) {
@@ -944,7 +874,79 @@ func TestPair_planted(t *testing.T) {
 		row     = "a row in place of the refusal"
 		names   = "columns of other names"
 		changes = "one change more"
+		value   = "the row of a group in place of the error of another"
 	)
+	// wrongAnswers are each made of the one that it is given, or false where that has nothing to make it of.
+	wrongAnswers := map[string]func(a answer) (answer, bool){
+		order: func(a answer) (answer, bool) {
+			if len(a.rows) < 3 || a.rows[0] == a.rows[1] {
+				return a, false
+			}
+			a.rows = slices.Clone(a.rows)
+			a.rows[0], a.rows[1] = a.rows[1], a.rows[0]
+			return a, true
+		},
+		reverse: func(a answer) (answer, bool) {
+			if len(a.rows) < 2 {
+				return a, false
+			}
+			a.rows = slices.Clone(a.rows)
+			slices.Reverse(a.rows)
+			return a, true
+		},
+		value: func(a answer) (answer, bool) {
+			return answer{columns: "a INT, 10 / (count(*) - 1) INT", rows: []string{"1,10"}}, a.err == evaluationError
+		},
+		none: func(a answer) (answer, bool) {
+			return answer{columns: "k INT"}, a.err != ""
+		},
+		long: func(a answer) (answer, bool) {
+			return answer{err: tooBig}, a.err != ""
+		},
+		first: func(a answer) (answer, bool) {
+			if len(a.before) == 0 {
+				return a, false
+			}
+			a.before = a.before[1:]
+			return a, true
+		},
+		last: func(a answer) (answer, bool) {
+			if len(a.before) == 0 {
+				return a, false
+			}
+			a.before = a.before[:len(a.before)-1]
+			return a, true
+		},
+		twice: func(a answer) (answer, bool) {
+			if len(a.before) == 0 {
+				return a, false
+			}
+			a.before = append(slices.Clone(a.before), a.before[0])
+			return a, true
+		},
+		changes: func(a answer) (answer, bool) {
+			a.result.Changes++
+			return a, a.err == "" && a.result.SetsChanges
+		},
+		names: func(a answer) (answer, bool) {
+			if a.err != "" || len(a.rows) == 0 {
+				return a, false
+			}
+			a.columns = "x" + a.columns
+			return a, true
+		},
+		row: func(a answer) (answer, bool) {
+			return answer{columns: "k INT", rows: []string{"1"}}, a.err == "not supported"
+		},
+		advice: func(a answer) (answer, bool) {
+			a.message = strings.Replace(a.message, " (at offset", " or something (at offset", 1)
+			return a, a.err == "not supported"
+		},
+		more: func(a answer) (answer, bool) {
+			a.message += " or something"
+			return a, a.err == "not supported"
+		},
+	}
 	tests := []struct {
 		profile *stmttest.Profile
 		setup   []string
@@ -979,6 +981,12 @@ func TestPair_planted(t *testing.T) {
 		{profile: stmttest.Mixed, src: "select k from t where 10 / (k - 5) < 0", wrong: []string{none, long, first, last, twice}},
 		{profile: stmttest.Mixed, src: "select k from t where a / (k - 2) = 1", wrong: []string{none, long, first, last, twice}},
 		{profile: stmttest.Arithmetic, src: "select k from t where 10 / (k - 5) < 0", wrong: []string{none, long, first, last, twice}},
+		{profile: stmttest.Or, src: "delete from t where exists (select 1 from u where g = 1) returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.Subquery, src: "delete from t where k < (select max(g) from u) returning k", wrong: []string{order, reverse}},
+		{profile: stmttest.Aggregates, src: "select a, 10 / (count(*) - 1) from t group by a order by count(*) desc, a limit 1", wrong: []string{value, none}},
+		{profile: stmttest.Aggregates, src: "select a, 10 / (count(*) - 2) from t group by a order by count(*), a limit 1", wrong: []string{names}},
+		{profile: stmttest.Subquery, src: "select k from t where k <> (select 10 / (count(*) - 1) from t group by a order by count(*) desc, a limit 1)", wrong: []string{none, long}},
+		{profile: stmttest.Subquery, src: "select k from t where k <> (select 10 / (count(*) - 2) from t group by a order by count(*), a limit 1)", wrong: []string{names}},
 		{profile: stmttest.Aggregates, src: "select a, 10 / (sum(k) - 7) from t group by a order by a", wrong: []string{none, long, first, last, twice}},
 		{profile: stmttest.Aggregates, src: "select a, 10 / sum(k - 2) from t group by a order by a", wrong: []string{none, long, first, last, twice}},
 		{profile: stmttest.Aggregates, src: "select a, 10 / (sum(k) - 7) from t group by a", wrong: []string{none, long, first, last, twice}},
@@ -1028,7 +1036,8 @@ func TestPair_planted(t *testing.T) {
 					return b
 				}
 			}
-			return planted, p.step(c)
+			failure = p.step(c)
+			return planted, failure
 		}
 		t.Run(fmt.Sprintf("should take the answer to %v in %v, and none with something wrong", test.src, test.profile.Name), func(t *testing.T) {
 			if _, failure := step(t, 1, both, func(a answer) (answer, bool) { return a, false }); failure != "" {
