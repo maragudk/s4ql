@@ -44,6 +44,9 @@ func (q *Query) resolved(ctx context.Context, r reader, b nameBugs) (*Query, err
 	}
 	if s != nil {
 		resolved.Root, resolved.aliased = rootOf(s), nil
+		if q.Select != nil {
+			resolved.Select = s
+		}
 	}
 	return &resolved, nil
 }
@@ -100,7 +103,40 @@ func (q *Query) resolvedBodies(ctx context.Context, r reader, b nameBugs) (*Quer
 		planned.Unread, planned.WithError, planned.Select = q.Unread, q.WithError, selects[root]
 		q = planned
 	}
+	streams, err := q.streamed(ctx, r)
+	if streams == nil || err != nil {
+		return q, err
+	}
+	for i, l := range levels {
+		l.streams = streams[i]
+	}
 	return q.resolvedLevel(ctx, r, root, b)
+}
+
+// streamed reports for each level of the query q, in the order of [level.each], whether a subquery of it names a
+// column of its body. No such name survives in a merged select, so the level streams its body. It gives nil where
+// the build of the query gives an error.
+func (q *Query) streamed(ctx context.Context, r reader) ([]bool, error) {
+	levels := levelsOf(q).each()
+	streams := make([]bool, len(levels))
+	if !slices.ContainsFunc(levels, func(l *level) bool { return l.query.Body != nil && l.query.Subqueries != nil }) {
+		return streams, nil
+	}
+	for i, l := range levels {
+		if err := (build{r: r}).check(ctx, l, stageTables); err != nil {
+			return nil, nil
+		}
+		var err error
+		if streams[i], err = l.correlated(ctx, r); err != nil {
+			return nil, err
+		}
+		if l.first {
+			if err := l.show(l.around); err != nil {
+				return nil, nil
+			}
+		}
+	}
+	return streams, nil
 }
 
 // resolvedLevel gives the query q of the level l with the subqueries of each level resolved, and with the
@@ -119,6 +155,7 @@ func (q *Query) resolvedLevel(ctx context.Context, r reader, l *level, b nameBug
 		return &resolved, nil
 	}
 	body := *q.Body
+	body.Merged = body.Merged && !l.streams
 	resolved.Body = &body
 	if body.Query, err = body.Query.resolvedLevel(ctx, r, l.in[0], b); err != nil {
 		return nil, err
@@ -130,6 +167,25 @@ func (q *Query) resolvedLevel(ctx context.Context, r reader, l *level, b nameBug
 		}
 	}
 	return &resolved, nil
+}
+
+// correlated reports whether a subquery of the level, whose table is found, names a column of that table.
+func (l *level) correlated(ctx context.Context, r reader) (bool, error) {
+	s := newSubqueries(l.query.Subqueries)
+	if s == nil || l.query.Body == nil {
+		return false, nil
+	}
+	s.called(l.query.scan())
+	s.outer = scopedTable(s.outerName, l.table)
+	for _, in := range s.list {
+		if err := in.find(ctx, r); err != nil {
+			return false, err
+		}
+		if names, _ := s.outside(in, columnPositions(in.s.table)); names != nil {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // resolvedSubqueries gives the plans qs as [Query.resolved] does, for each its own table only.

@@ -88,15 +88,15 @@ func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 		if k.item == nil {
 			key[i] = row[k.position]
 		} else {
-			v, err := k.item.bound.Eval(row)
+			v, err := k.item.compute(row)
 			if err != nil {
 				if r.how.bugs.keyFailsLate {
 					// The planted bug drains the partial spool before the error.
-					return lateKeyError{fromExpr(err)}
+					return lateKeyError{err}
 				}
-				return fromExpr(err)
+				return err
 			}
-			key[i] = v.Proto()
+			key[i] = v
 			body = append(body, key[i])
 		}
 		// [compareKey], [wideRowKey], and SQLite order a term alike only
@@ -245,7 +245,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 			if c.Result == 0 && c.Group == 0 {
 				k.expression = &c.Expression
 			}
-		case c.Result > 0 && (r.items[c.Result-1].plain != nil || r.items[c.Result-1].exists != nil):
+		case c.Result > 0 && (r.items[c.Result-1].plain != nil || r.items[c.Result-1].subquery != nil):
 			// The groups are not what SQLite takes, and have its error.
 			continue
 		case c.Result > 0 && r.items[c.Result-1].arithmetic != nil:
@@ -507,14 +507,10 @@ func (it *resultItem) groupValue(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 	if it.position >= 0 {
 		return row[it.position], nil
 	}
-	if it.bound == nil {
+	if it.bound == nil && it.lateral() == nil {
 		return it.value, nil
 	}
-	v, err := it.bound.Eval(row)
-	if err != nil {
-		return nil, fromExpr(err)
-	}
-	return v.Proto(), nil
+	return it.compute(row)
 }
 
 // recordLength counts the fields of SQLite's sorter record. The spool's

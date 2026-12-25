@@ -311,7 +311,7 @@ func never(t *s4qlpb.CreateTable, conditions []condition) bool {
 			}
 		case stmt.OpIsNotNull:
 		case stmt.OpExists:
-			if !c.value.HasInteger() || c.value.GetInteger() != 1 {
+			if !c.exists() {
 				return true
 			}
 		default:

@@ -72,13 +72,15 @@ func (d *DistinctModel) setOutcome() (JoinOutcome, error) {
 }
 
 // plans models each subquery of an IN as a statement of its own, which reads forward, before the select that
-// has it, whose refusals are those of its subqueries too. One with a name that its own tables do not have is
-// correlated.
+// has it, whose refusals are those of its subqueries too. A correlated one is a [joinLateral].
 func (m *JoinModel) plans() error {
+	if err := m.planLaterals(); err != nil || m.refusals != nil {
+		return err
+	}
 	m.planned = make([]setModel, len(m.q.Subqueries))
 	for i := range m.q.Subqueries {
 		q := &m.q.Subqueries[i]
-		if !q.Set {
+		if !q.Set || !m.has(i) || m.lateralAt(i) != nil {
 			continue
 		}
 		tables := []JoinTable{m.tables[0].Others(q.Table)}
@@ -88,10 +90,6 @@ func (m *JoinModel) plans() error {
 		if n := setWidth(q, tables); n != 1 {
 			m.wide, m.Failed = true, fmt.Sprintf("1/1: sub-select returns %v columns - expected 1", n)
 			continue
-		}
-		if newJoinModel(q, tables).conditions() != nil {
-			m.refusals = []string{refusedCorrelated}
-			return nil
 		}
 		q = Named(q, ColumnsOf(tables)...)
 		if q.Limit.Span == (stmt.Span{}) {

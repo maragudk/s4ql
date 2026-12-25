@@ -143,7 +143,7 @@ func conflictNames(ctx context.Context, r reader, t *s4qlpb.CreateTable, c *Conf
 		}
 		matched = sets[i]
 	}
-	positions, err := checkSetNames(t, of, c.Set)
+	positions, err := checkSetNames(t, of, c.Set, nil)
 	if err != nil {
 		return nil, uniqueSet{}, err
 	}
