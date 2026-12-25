@@ -12,10 +12,11 @@ Measured on 2026-11-26 with the shell of SQLite 3.54.1, on `t (k int primary key
   - the update sets a column of the index that its access reads by, also to itself (a column of another index does not count);
   - the WHERE has a subquery (a subquery in SET does not count);
   - the statement has RETURNING, which SQLite runs as a trigger;
-  - (outside what s4ql supports: a trigger, a foreign key, `or replace`, a nested statement.)
+  - since 2026-12-25, the update sets a column of a foreign key of its table, or one that a foreign key references. SQLite then looks for the rows on the other side, and takes two passes (`sqlite3FkRequired`);
+  - (outside what s4ql supports: a trigger, `or replace`, a nested statement.)
 - **A row in one pass is found, checked, and written before the next row is read,** so an error of the WHERE of a later row (SQLite's `string or blob too big` of an expression with a column) comes after the error of an earlier row's SET. With two passes, every WHERE is evaluated before any row changes.
 - **The rows of RETURNING come in the order of the primary key,** for an update and a delete, by every access measured: the primary key, its range, an index with an equality, an index with a range, a scan, and a scan through an index. That follows from the rule above: RETURNING is never one pass.
-- **A delete without RETURNING can fail on no row in what s4ql supports:** it has no trigger and no foreign key, so the only error of a row is one of its WHERE, whose message is the same for every row. Its order decides no error. With [expressions in RETURNING](writing.md#expressions-in-returning-2026-12-23) a row can fail, and the order is that of the primary key, as above. Without RETURNING, SQLite runs it in one pass under the same rules, without the one on the columns that the statement sets.
+- **A delete without RETURNING can fail on no row in what s4ql supports:** it has no trigger, so the only error of a row is one of its WHERE, whose message is the same for every row. Its order decides no error. Since 2026-12-25 a foreign key fails a delete at its end, for no row, and `triggers nested too deep` has one message too. With [expressions in RETURNING](writing.md#expressions-in-returning-2026-12-23) a row can fail, and the order is that of the primary key, as above. Without RETURNING, SQLite runs it in one pass under the same rules, without the one on the columns that the statement sets.
 - **`changes()` after a statement that fails partway** is 0 for a constraint error and a record that is too long, whatever row failed, as SQLite sets it when it rolls the statement back (the pair checks this already), so the order does not change it.
 
 ## Where SQLite's planner decides, and the engine cannot know it

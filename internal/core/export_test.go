@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 
+	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
@@ -19,6 +20,24 @@ func (o *Options) Plant(name string) {
 		panic("core: no planted bug is named " + name)
 	}
 	set(&o.bugs)
+}
+
+// AddChildren is [KeySet.addChildren].
+func (k *KeySet) AddChildren(ctx context.Context, positions []int, of []*s4qlpb.Value) error {
+	return k.addChildren(ctx, positions, of)
+}
+
+// ChildPlan appends SQLite's plan of the read by which [Tx.Children] finds each child of the reference r to
+// plan.
+func (tx *Tx) ChildPlan(r Reference, plan *[]string) error {
+	t, err := tx.table(context.Background(), "plan", r.Child)
+	if err != nil {
+		return err
+	}
+	return tx.c.query("explain query plan "+t.childSQL(r.Columns, t.leadsWith(r.Columns) == ""), func(s *sqlite.Stmt) error {
+		*plan = append(*plan, s.ColumnText(3))
+		return nil
+	})
 }
 
 // plantable bugs, by the names of the fields of [bugs].
@@ -71,6 +90,9 @@ var plantable = map[string]func(b *bugs){
 	"deletesLast":           func(b *bugs) { b.deletesLast = true },
 	"swapRefused":           func(b *bugs) { b.swapRefused = true },
 	"uniqueForgotten":       func(b *bugs) { b.uniqueForgotten = true },
+	"keysForgotten":         func(b *bugs) { b.keysForgotten = true },
+	"keysInReplay":          func(b *bugs) { b.keysInReplay = true },
+	"cacheActs":             func(b *bugs) { b.cacheActs = true },
 }
 
 // Planted reports whether o has a planted bug.

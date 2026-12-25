@@ -421,19 +421,31 @@ func (tx *Tx) unused(ctx context.Context, operation, name string) error {
 }
 
 // DropIndex with the given name. Its table and the rows of its table stay. It fails with an error
-// that wraps [ErrNoIndex] if there is none.
+// that wraps [ErrNoIndex] if there is none, and [ErrReferenced] if a foreign key needs it: if it is unique,
+// and the only one of the table with the parent columns of the key.
 func (tx *Tx) DropIndex(ctx context.Context, name string) error {
 	const operation = "drop index"
 	if err := tx.check(ctx, operation); err != nil {
 		return err
 	}
 	defer tx.leave(ctx)
-	_, ix, err := tx.c.lookUpIndex(name)
+	t, ix, err := tx.c.lookUpIndex(name)
 	if err != nil {
 		return tx.fail(ctx, operation, err)
 	}
 	if ix == nil {
 		return fmt.Errorf("%w: %q", ErrNoIndex, name)
+	}
+	if ix.unique {
+		references, err := tx.c.references(t)
+		if err != nil {
+			return tx.fail(ctx, operation, err)
+		}
+		for _, r := range references {
+			if len(t.uniqueSets(r.columns, ix)) == 0 {
+				return fmt.Errorf("%w: the index %q, by the table %q", ErrReferenced, ix.name, r.child.name)
+			}
+		}
 	}
 	if err := tx.c.dropIndex(ix); err != nil {
 		return tx.fail(ctx, operation, err)

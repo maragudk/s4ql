@@ -230,6 +230,9 @@ type Profile struct {
 	// Uniques makes every call one of [uniqueSequence]: a statement on a table with constraints of
 	// uniqueness and unique indexes beside its primary key.
 	Uniques bool
+	// ForeignKeys makes every call one of [foreignSequence]: a statement on tables whose foreign keys
+	// reference each other.
+	ForeignKeys bool
 	// ReturningExprs makes every call one of [returningSequence]: a write whose RETURNING computes a
 	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
 	// RETURNING is off without it.
@@ -552,6 +555,14 @@ var (
 	// GROUP BY, ORDER BY, and LIMIT 1, and with errors; and it writes the forms that s4ql refuses with advice,
 	// each followed by the statement that the advice leads to. Its tables are those of Joins.
 	CorrelatedSubqueries = &Profile{Name: "correlated", slot: 39, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Correlated: true}
+	// ForeignKeys writes every statement on three tables whose foreign keys reference each other, themselves,
+	// and in a circle, by one column and by several, to the primary key and to other unique columns, with each
+	// action of ON DELETE: inserts, updates, upserts, and deletes that break a key and that do not; chains of
+	// rows, whose rows come in any order in one statement, and their deletes; the texts that move children
+	// from a row to another; drops of parents and of their unique indexes, and keys that no parent serves,
+	// which s4ql refuses; joins of a child and its parent; and the forms of a key that s4ql refuses with
+	// advice, each followed by the statement that the advice leads to.
+	ForeignKeys = &Profile{Name: "foreignkeys", slot: 41, Weights: weights(2, 10, 8, 1, 7, 8, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, ForeignKeys: true}
 	// InLookups writes selects, joins, updates, and deletes with an IN of a list in WHERE, on the tables of
 	// Keys: on a column of the key or of an index, with = before it and with = or a range after it, beside
 	// another IN, NOT IN, and other conditions; of one value and of many, in any order, twice, NULL, and that
@@ -565,7 +576,7 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
 func (p *Profile) DrawsJoins() bool {
-	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.TextFns || p.Lookups
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.ForeignKeys || p.TextFns || p.Lookups
 }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
@@ -580,6 +591,8 @@ func (p *Profile) AdviceKind() string {
 		return "functions: "
 	case p.Uniques:
 		return "unique: "
+	case p.ForeignKeys:
+		return "foreign keys: "
 	case p.Lookups:
 		return "inlookup: "
 	}
@@ -602,11 +615,11 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 38 and 41 to 52 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 38 and 42 to 52 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, InLookups}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, InLookups}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -739,6 +752,8 @@ const (
 	areaLookups = "lookups"
 	// areaUniques draws the tables and the calls of [uniqueSequence].
 	areaUniques = "uniques"
+	// areaForeignKeys draws the tables and the calls of [foreignSequence].
+	areaForeignKeys = "foreignkeys"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
@@ -829,6 +844,8 @@ func (p *Profile) on(area string) bool {
 		return p.Lookups
 	case areaUniques:
 		return p.Uniques
+	case areaForeignKeys:
+		return p.ForeignKeys
 	case areaReturningExprs:
 		return p.ReturningExprs
 	case areaValuesExprs:

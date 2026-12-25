@@ -23,6 +23,9 @@ const (
 	// CodeConstraintNotNull is SQLITE_CONSTRAINT_NOTNULL, the extended code of a column of NOT NULL
 	// that a statement would leave without a value.
 	CodeConstraintNotNull = CodeConstraint | 5<<8
+	// CodeConstraintForeignKey is SQLITE_CONSTRAINT_FOREIGNKEY, the extended code of a row that a statement
+	// would leave without the row that its foreign key references.
+	CodeConstraintForeignKey = CodeConstraint | 3<<8
 	// CodeReadOnly is SQLITE_READONLY, the code of a write that the connection may not make, such as
 	// one under `pragma query_only`.
 	CodeReadOnly = 8

@@ -4523,6 +4523,179 @@ union	425	141	reached: upsert in a read-only transaction attempt to write a read
 union	1689	563	reached: upsert on a conflict ok
 union	1682	560	reached: upsert without a conflict ok
 union	38	12	update with a parameter attempt to write a readonly database
+foreignkeys	4	1	addcolumn attempt to write a readonly database
+foreignkeys	17	5	addcolumn no such table
+foreignkeys	17	5	addcolumn not supported
+foreignkeys	25	8	addcolumn ok
+foreignkeys	169	56	delete attempt to write a readonly database
+foreignkeys	438	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
+foreignkeys	99	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
+foreignkeys	73	24	reached: commit of a transaction whose statement with RETURNING gave rows
+foreignkeys	152	50	reached: commit of a transaction whose update or delete changed rows
+foreignkeys	14	4	reached: foreign keys: advice followed: leave DEFERRABLE INITIALLY DEFERRED out
+foreignkeys	12	4	reached: foreign keys: advice followed: leave MATCH out
+foreignkeys	12	4	reached: foreign keys: advice followed: leave ON DELETE SET DEFAULT out
+foreignkeys	13	4	reached: foreign keys: advice followed: leave ON UPDATE CASCADE out
+foreignkeys	19	6	reached: foreign keys: advice followed: leave ON UPDATE NO ACTION out
+foreignkeys	14	4	reached: foreign keys: advice followed: leave SET NULL out for a NOT NULL column
+foreignkeys	23	7	reached: foreign keys: advice followed: leave one of two actions on a column out
+foreignkeys	19	6	reached: foreign keys: advice followed: leave the name of a FOREIGN KEY out
+foreignkeys	12	4	reached: foreign keys: advice followed: name the columns of the parent
+foreignkeys	23	7	reached: foreign keys: advice followed: write NO ACTION for RESTRICT
+foreignkeys	59	19	reached: foreign keys: delete from a child that changes no row
+foreignkeys	105	35	reached: foreign keys: delete from a child that changes rows
+foreignkeys	35	11	reached: foreign keys: delete from a parent, with cascade and set null that changes no row
+foreignkeys	50	16	reached: foreign keys: delete from a parent, with cascade and set null that changes rows
+foreignkeys	13	4	reached: foreign keys: delete from a parent, with cascade and set null that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	29	9	reached: foreign keys: delete from a parent, with cascade and set null whose actions delete rows
+foreignkeys	31	10	reached: foreign keys: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+foreignkeys	28	9	reached: foreign keys: delete from a parent, with cascade and set null whose actions set rows to NULL
+foreignkeys	76	25	reached: foreign keys: delete from a parent, with cascade that changes no row
+foreignkeys	97	32	reached: foreign keys: delete from a parent, with cascade that changes rows
+foreignkeys	44	14	reached: foreign keys: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	112	37	reached: foreign keys: delete from a parent, with cascade whose actions delete rows
+foreignkeys	6	2	reached: foreign keys: delete from a parent, with cascade whose actions delete rows and set others to NULL
+foreignkeys	30	10	reached: foreign keys: delete from a parent, with no action that changes no row
+foreignkeys	127	42	reached: foreign keys: delete from a parent, with no action that changes rows
+foreignkeys	129	43	reached: foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	64	21	reached: foreign keys: delete from a parent, with set null that changes no row
+foreignkeys	76	25	reached: foreign keys: delete from a parent, with set null that changes rows
+foreignkeys	21	7	reached: foreign keys: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	107	35	reached: foreign keys: delete from a parent, with set null whose actions set rows to NULL
+foreignkeys	58	19	reached: foreign keys: delivered order
+foreignkeys	276	92	reached: foreign keys: do nothing into a child and parent of several rows that changes no row
+foreignkeys	485	161	reached: foreign keys: do nothing into a child and parent of several rows that changes rows
+foreignkeys	56	18	reached: foreign keys: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	28	9	reached: foreign keys: do nothing into a child and parent that changes no row
+foreignkeys	162	54	reached: foreign keys: do nothing into a child and parent that changes rows
+foreignkeys	8	2	reached: foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	138	46	reached: foreign keys: do nothing into a child of several rows that changes no row
+foreignkeys	287	95	reached: foreign keys: do nothing into a child of several rows that changes rows
+foreignkeys	63	21	reached: foreign keys: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	6	2	reached: foreign keys: do nothing into a child that changes no row
+foreignkeys	21	7	reached: foreign keys: do nothing into a child that changes rows
+foreignkeys	108	36	reached: foreign keys: do nothing into a parent of several rows that changes no row
+foreignkeys	116	38	reached: foreign keys: do nothing into a parent of several rows that changes rows
+foreignkeys	16	5	reached: foreign keys: do nothing into a parent that changes no row
+foreignkeys	141	47	reached: foreign keys: do nothing into a parent that changes rows
+foreignkeys	36	12	reached: foreign keys: inner join
+foreignkeys	32	10	reached: foreign keys: inner join in delivered order
+foreignkeys	13	4	reached: foreign keys: inner join of a table with itself
+foreignkeys	10	3	reached: foreign keys: inner join that looks up by a key of one column
+foreignkeys	11	3	reached: foreign keys: inner join that looks up by an index
+foreignkeys	18	6	reached: foreign keys: inner join that looks up by every column of the key
+foreignkeys	7	2	reached: foreign keys: inner join without a row
+foreignkeys	25	8	reached: foreign keys: inner join: a NULL that supplies the lookup
+foreignkeys	14	4	reached: foreign keys: inner join: lookup by an index
+foreignkeys	22	7	reached: foreign keys: inner join: lookup by the primary key
+foreignkeys	159	53	reached: foreign keys: insert into a child and parent of several rows that changes rows
+foreignkeys	27	9	reached: foreign keys: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	14	4	reached: foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+foreignkeys	32	10	reached: foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+foreignkeys	71	23	reached: foreign keys: insert into a child and parent that changes rows
+foreignkeys	32	10	reached: foreign keys: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	10	3	reached: foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of a unique set
+foreignkeys	27	9	reached: foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of the key
+foreignkeys	18	6	reached: foreign keys: insert into a child of several rows that changes rows
+foreignkeys	32	10	reached: foreign keys: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	23	7	reached: foreign keys: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+foreignkeys	67	22	reached: foreign keys: insert into a child that changes rows
+foreignkeys	22	7	reached: foreign keys: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	13	4	reached: foreign keys: insert into a child that fails: UNIQUE constraint failed of the key
+foreignkeys	10	3	reached: foreign keys: insert into a parent of several rows that changes rows
+foreignkeys	13	4	reached: foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+foreignkeys	46	15	reached: foreign keys: insert into a parent that changes rows
+foreignkeys	7	2	reached: foreign keys: insert into a parent that fails: UNIQUE constraint failed of a unique set
+foreignkeys	7	2	reached: foreign keys: insert into a parent that fails: UNIQUE constraint failed of the key
+foreignkeys	128	42	reached: foreign keys: left join
+foreignkeys	32	10	reached: foreign keys: left join in delivered order
+foreignkeys	45	15	reached: foreign keys: left join of a table with itself
+foreignkeys	24	8	reached: foreign keys: left join that looks up by a key of one column
+foreignkeys	50	16	reached: foreign keys: left join that looks up by an index
+foreignkeys	46	15	reached: foreign keys: left join that looks up by every column of the key
+foreignkeys	87	29	reached: foreign keys: left join without a row
+foreignkeys	25	8	reached: foreign keys: left join: a NULL that supplies the lookup
+foreignkeys	49	16	reached: foreign keys: left join: lookup by an index
+foreignkeys	79	26	reached: foreign keys: left join: lookup by the primary key
+foreignkeys	92	30	reached: foreign keys: left row with a match
+foreignkeys	43	14	reached: foreign keys: left row without a match
+foreignkeys	35	11	reached: foreign keys: lookup by two columns
+foreignkeys	13	4	reached: foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+foreignkeys	31	10	reached: foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+foreignkeys	37	12	reached: foreign keys: refused: give the two the same type
+foreignkeys	23	7	reached: foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
+foreignkeys	19	6	reached: foreign keys: refused: leave MATCH out
+foreignkeys	19	6	reached: foreign keys: refused: leave ON DELETE SET DEFAULT out
+foreignkeys	17	5	reached: foreign keys: refused: leave ON UPDATE CASCADE out
+foreignkeys	27	9	reached: foreign keys: refused: leave ON UPDATE NO ACTION out
+foreignkeys	22	7	reached: foreign keys: refused: leave SET NULL out for a NOT NULL column
+foreignkeys	30	10	reached: foreign keys: refused: leave one of two actions on a column out
+foreignkeys	29	9	reached: foreign keys: refused: leave the name of a FOREIGN KEY out
+foreignkeys	15	5	reached: foreign keys: refused: name the columns of the parent
+foreignkeys	57	19	reached: foreign keys: refused: that are not unique together
+foreignkeys	53	17	reached: foreign keys: refused: which does not exist; create it first
+foreignkeys	10	3	reached: foreign keys: refused: which the table firms does not have
+foreignkeys	33	11	reached: foreign keys: refused: write NO ACTION for RESTRICT
+foreignkeys	78	26	reached: foreign keys: select by 1 of 2 columns of the key
+foreignkeys	286	95	reached: foreign keys: select by a key of one column
+foreignkeys	31	10	reached: foreign keys: select by a range of the first column of the key
+foreignkeys	34	11	reached: foreign keys: select by an index
+foreignkeys	31	10	reached: foreign keys: select by every row
+foreignkeys	245	81	reached: foreign keys: select in a read-only transaction
+foreignkeys	128	42	reached: foreign keys: select in a write transaction
+foreignkeys	203	67	reached: foreign keys: select in a write transaction after a change of rows
+foreignkeys	14	4	reached: foreign keys: select in delivered order
+foreignkeys	12	4	reached: foreign keys: select in delivered order backward
+foreignkeys	7	2	reached: foreign keys: select in sorted order
+foreignkeys	163	54	reached: foreign keys: select with an aggregate
+foreignkeys	157	52	reached: foreign keys: select with rows
+foreignkeys	112	37	reached: foreign keys: select without a row
+foreignkeys	49	16	reached: foreign keys: update of columns that are referenced that changes no row
+foreignkeys	24	8	reached: foreign keys: update of columns that are referenced that changes rows
+foreignkeys	37	12	reached: foreign keys: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	15	5	reached: foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+foreignkeys	30	10	reached: foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of the key
+foreignkeys	19	6	reached: foreign keys: update of columns that reference and are referenced that changes no row
+foreignkeys	8	2	reached: foreign keys: update of columns that reference and are referenced that changes rows
+foreignkeys	12	4	reached: foreign keys: update of columns that reference and are referenced that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	75	25	reached: foreign keys: update of columns that reference that changes no row
+foreignkeys	109	36	reached: foreign keys: update of columns that reference that changes rows
+foreignkeys	30	10	reached: foreign keys: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	50	16	reached: foreign keys: update of no column of a key that changes no row
+foreignkeys	113	37	reached: foreign keys: update of no column of a key that changes rows
+foreignkeys	17	5	reached: foreign keys: update of no column of a key that fails: UNIQUE constraint failed of the key
+foreignkeys	14	4	reached: foreign keys: upsert of columns that reference of several rows that changes rows
+foreignkeys	20	6	reached: foreign keys: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	24	8	reached: foreign keys: upsert of columns that reference that changes rows
+foreignkeys	17	5	reached: foreign keys: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	20	6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
+foreignkeys	6	2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
+foreignkeys	34	11	reached: foreign keys: upsert of no column of a key that changes rows
+foreignkeys	30	10	reached: roll back of a transaction whose statement with RETURNING gave rows
+foreignkeys	65	21	reached: roll back of a transaction whose update or delete changed rows
+foreignkeys	255	85	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+foreignkeys	837	279	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+foreignkeys	460	153	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+foreignkeys	320	106	reached: several statements: a text in a read-only transaction
+foreignkeys	429	143	reached: several statements: a text in a write transaction
+foreignkeys	36	12	reached: several statements: a text of 2 statements that ran to its end
+foreignkeys	83	27	reached: several statements: a text of 3 statements that ran to its end
+foreignkeys	133	44	reached: several statements: a text of 4 statements that ran to its end
+foreignkeys	85	28	reached: several statements: a text of 5 statements that ran to its end
+foreignkeys	97	32	reached: several statements: commit of a read-only transaction in which a text failed
+foreignkeys	50	16	reached: several statements: commit of a write transaction in which a text failed
+foreignkeys	36	12	reached: several statements: one commit of a text outside a transaction
+foreignkeys	62	20	reached: several statements: roll back of a read-only transaction in which a text failed
+foreignkeys	26	8	reached: several statements: roll back of a write transaction in which a text failed
+foreignkeys	124	41	reached: several statements: stopped after a statement ran, in a read-only transaction
+foreignkeys	40	13	reached: several statements: stopped after a statement ran, in a write transaction
+foreignkeys	128	42	reached: several statements: stopped at a middle statement: SQLite's error
+foreignkeys	36	12	reached: several statements: stopped at a middle statement: a constraint
+foreignkeys	215	71	reached: several statements: stopped at the first statement: SQLite's error
+foreignkeys	68	22	reached: several statements: stopped at the first statement: a constraint
+foreignkeys	26	8	reached: several statements: stopped at the last statement: a constraint
+foreignkeys	111	37	update attempt to write a readonly database
+foreignkeys	101	33	update with a parameter attempt to write a readonly database
 inlookup	5	1	delete attempt to write a readonly database
 inlookup	5	=	excused: evaluation error that SQLite's result of its operator justifies
 inlookup	71	23	reached: WHERE run by every path on a table with an index
