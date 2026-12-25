@@ -1176,7 +1176,8 @@ func scanned(t *table, scan IndexScan, limit int, bugs bugs) (*index, error) {
 // if the table has no such index, and [ErrTooBig] for a text or a blob longer than SQLite takes.
 // It wraps [ErrInvalid] for a scan that pins more columns than the key has, a bound after the last
 // column of the key or that is NULL, a value that the column does not hold, a column of Order that
-// the table does not have, or an invalid reversal of key columns.
+// the table does not have, an invalid reversal of key columns, or an In without Order, in a column
+// beyond those that Equal pins, or with values that are NULL or not in ascending order, each once.
 //
 // A scan with ReverseTo reverses the specified part of the key. It may
 // first visit distinct prefixes, then scan under each one, sorting the

@@ -354,8 +354,9 @@ func (o orderBy) better(a, best access) bool {
 // The rows of the winner are sorted, as [ordering] says, unless it delivers the order.
 //
 // Rules 1 and 2 do not depend on the indexes: the access is no row, or the row of a primary key, for
-// no indexes exactly when it is for any. They deliver every order. The values of the conditions are
-// of the types of their columns, as [checkType] checks them.
+// no indexes exactly when it is for any. They deliver every order. Rule 3 does not depend on them
+// either, but its rows have an order. The values of the conditions are of the types of their
+// columns, as [checkType] checks them.
 func chooseAccess(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, conditions []condition, o orderBy, b bugs) (access, error) {
 	if never(t, conditions) {
 		return o.sort(t, access{none: true}), nil
