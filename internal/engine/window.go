@@ -458,7 +458,7 @@ func fixedLength(e stmt.Expression) bool {
 	return e.Function == stmt.FuncRandomblob && !e.Operands[0].Random()
 }
 
-// windowGrowth bounds the value of e.
+// windowGrowth bounds the value of e, and what SQLite allocates to compute it.
 func (b build) windowGrowth(e stmt.Expression) windowGrowth {
 	// number is the most bytes of the text of a number, and of what a function of date and time or a
 	// specifier of strftime gives.
@@ -481,8 +481,10 @@ func (b build) windowGrowth(e stmt.Expression) windowGrowth {
 		g.times = 1
 		return g
 	}
+	var last windowGrowth
 	for _, o := range e.Operands {
 		of := b.windowGrowth(o)
+		last = of
 		g.times += of.times
 		g.more += of.more
 	}
@@ -494,9 +496,12 @@ func (b build) windowGrowth(e stmt.Expression) windowGrowth {
 		factor = number
 	case stmt.FuncReplace:
 		// Each byte of the first operand can become all of the third.
-		if factor = most; b.windowGrowth(e.Operands[2]).times == 0 {
-			factor = min(1+b.windowGrowth(e.Operands[2]).more, most)
+		if factor = most; last.times == 0 {
+			factor = min(1+last.more, most)
 		}
+	case stmt.FuncTrim, stmt.FuncLtrim, stmt.FuncRtrim:
+		// SQLite allocates 12 bytes for each character of the set.
+		factor = 12
 	case stmt.FuncRandomblob:
 		n := int64(most)
 		if v := value(e.Operands[0]); v != nil && v.HasInteger() {

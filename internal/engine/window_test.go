@@ -278,6 +278,8 @@ func TestEngine_window(t *testing.T) {
 			"select k, max(s) || max(s), count(*) over () from t group by k order by k desc limit 1",
 			// Each match makes the text longer.
 			"select k, replace('" + strings.Repeat("m", 20) + "', 'm', '" + strings.Repeat("z", 40) + "'), replace('" + strings.Repeat("n", 20) + "', 'n', '" + strings.Repeat("z", 40) + "'), row_number() over (order by k) from t where k = 2 order by k desc limit 1",
+			// SQLite allocates more for the characters of a set than they have, also for a row that the LIMIT drops.
+			"select k, trim('a', iif(k = 1, '" + strings.Repeat("x", 130) + "', 'x')), count(*) over () from t order by k desc limit 1",
 			// SQLite takes the column of a term of GROUP BY beside the aggregates.
 			"select s is null, max('" + strings.Repeat("z", 450) + "'), count(*) over () from t group by s is null",
 			// Many short values are long together.
@@ -306,7 +308,9 @@ func TestEngine_window(t *testing.T) {
 		}
 		ordered(t, d, "select k, coalesce(hex(randomblob(k)), ''), count(*) over () from t order by k",
 			"select k, case when k > 1 then hex(randomblob(k)) end, row_number() over (order by k) from t order by k",
-			"select k, max(hex(randomblob(k))), count(*) over () from t group by k order by k")
+			"select k, max(hex(randomblob(k))), count(*) over () from t group by k order by k",
+			// The bound of a value takes as long as the expression is, however deep.
+			"select k, "+strings.Repeat("replace('x', 'x', ", 40)+"'x'"+strings.Repeat(")", 40)+", count(*) over () from t order by k")
 		ordered(t, d, "select k, s, row_number() over (order by k) from t order by k", "select k, s, count(*) over () from t order by k",
 			"select k, row_number() over (order by k) from t order by k", "select k, count(*) over () from t group by k order by k")
 	})
