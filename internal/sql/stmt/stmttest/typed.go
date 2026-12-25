@@ -64,7 +64,7 @@ type typedParameter struct {
 // Of the n arguments, same reports whether two are the same value. Two parameters with the same value can
 // become one that the text repeats, if they stand after the same name, or are the values of one column of an
 // insert, so that a refusal of the argument for its type says the same of both, which it does not for a value of
-// SET and one of WHERE; and not if both are in terms
+// SET and one of WHERE, or an operand of an arithmetic operator and one of a comparison; and not if both are in terms
 // that SQLite compares as expressions, as those of GROUP BY and of the select list are, since no plain ? is
 // the same expression as another, and not in a text with a common table expression or a subquery in FROM,
 // whose refusal can say in which order another statement takes the arguments. A number below the
@@ -81,11 +81,13 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 	statement := 0
 	// clauses is the clause of the statement and of each open parenthesis.
 	clauses := []typedClause{{}}
-	name := ""
+	// name is the last name, and after the last keyword since that makes the refusal of an argument another one.
+	name, after := "", ""
 	bodies := false
 	// compared are the clauses whose terms SQLite compares as expressions.
 	compared := []token.Kind{token.Select, token.Group, token.Having, token.Order, token.Over, token.Returning}
-	for _, t := range token.Tokens(src) {
+	tokens := token.Tokens(src)
+	for i, t := range tokens {
 		c := &clauses[len(clauses)-1]
 		switch t.Kind {
 		case token.Variable:
@@ -106,6 +108,10 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 				p.beside = fmt.Sprint("value ", c.commas)
 			case c.kind == token.Set:
 				p.beside = "set " + name
+			}
+			p.beside += " " + after
+			if operand(tokens, i) {
+				p.beside += " computed"
 			}
 			plain = append(plain, p)
 		case token.LP:
@@ -131,11 +137,13 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 		case token.Select, token.From, token.Join, token.Where, token.On, token.Group, token.Having, token.Order, token.Limit, token.Offset, token.Over, token.Set, token.Values, token.Returning:
 			bodies = bodies || t.Kind == token.Select && (c.kind == token.From || c.kind == token.Join)
 			*c = typedClause{kind: t.Kind}
-			name = strings.ToLower(src[t.Offset : t.Offset+t.Len])
-		case token.And, token.Or, token.Not, token.In, token.Between, token.Is, token.Null, token.LikeKw, token.Escape, token.Then, token.Else, token.When, token.Case:
+			name, after = strings.ToLower(src[t.Offset:t.Offset+t.Len]), ""
+		case token.And, token.Or, token.Not, token.In, token.Between, token.Is, token.Null:
+		case token.LikeKw, token.Escape, token.Then, token.Else, token.When, token.Case:
+			after = strings.ToLower(src[t.Offset : t.Offset+t.Len])
 		default:
 			if text := src[t.Offset : t.Offset+t.Len]; text != "" && (isLetter(text[0]) || text[0] == '"') && t.Kind != token.Blob {
-				name = stmt.Name{Value: strings.Trim(text, "\"")}.Fold()
+				name, after = stmt.Name{Value: strings.Trim(text, "\"")}.Fold(), ""
 			}
 		}
 	}
@@ -220,6 +228,25 @@ type plainParameter struct {
 	at, statement int
 	compared      bool
 	beside        string
+}
+
+// operand reports whether the token of the number i is one of an operator that computes a value.
+func operand(tokens []token.Token, i int) bool {
+	operators := []token.Kind{token.Plus, token.Minus, token.Star, token.Slash, token.Rem, token.Concat, token.Ptr, token.BitAnd, token.BitOr, token.BitNot, token.LShift, token.RShift}
+	for _, side := range []struct {
+		step  int
+		paren token.Kind
+	}{{-1, token.LP}, {1, token.RP}} {
+		for j := i + side.step; j >= 0 && j < len(tokens); j += side.step {
+			if kind := tokens[j].Kind; kind != token.Space && kind != token.Comment && kind != side.paren {
+				if slices.Contains(operators, kind) {
+					return true
+				}
+				break
+			}
+		}
+	}
+	return false
 }
 
 // typedClause is a clause of a text as [Retype] reads it: how many parentheses deep it is in the values of an

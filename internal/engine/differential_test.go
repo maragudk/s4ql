@@ -824,8 +824,10 @@ type instance struct {
 	force *stmttest.Typed
 	// salt draws the kinds of the parameters of the statements, with their text, and names is SQLite with the
 	// tables of the instance, which gives the names of the parameters, or nil.
-	salt  uint64
-	names *oracle
+	salt uint64
+	// asWritten runs every statement with the parameters that its text has, for a test of what holds the text.
+	asWritten bool
+	names     *oracle
 	// events records the events of the statements of the engines of the instance whose options have
 	// no logger of their own, while it is on, or is nil before the first such engine.
 	events *recorder
@@ -1068,7 +1070,10 @@ func (i *instance) execValues(src string, args []*s4qlpb.Value) answer {
 // typed is the call of src with args as the instance runs it, as [typedOf] says, by the salt of the instance.
 func (i *instance) typed(src string, args []*s4qlpb.Value) typedCall {
 	i.t.Helper()
-	call := typedOf(src, args, i.salt)
+	call := typedCall{src: src, args: args}
+	if !i.asWritten {
+		call = typedOf(src, args, i.salt)
+	}
 	if i.force != nil && src == i.force.Plain && len(args) == i.force.Arguments() {
 		call = forcedCall(*i.force, args)
 	}

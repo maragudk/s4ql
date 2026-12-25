@@ -531,6 +531,8 @@ func TestConn_ExecNamed(t *testing.T) {
 			is.Equal(t, tc.want, fmt.Sprint(engine.CheckNamed(tc.src, tc.names, len(tc.names))))
 			is.Equal(t, tc.want, fmt.Sprint(engine.CheckAllNamed(tc.src, tc.names, len(tc.names))))
 		}
+		// The names are judged before the statements run, also before one that is no SQL.
+		is.Equal(t, `s4ql: wrong arguments: two arguments named "a"`, fmt.Sprint(engine.CheckAllNamed("delete from t where k = :a; delete frm t", []string{"a", "a"}, 2)))
 		for _, src := range []string{"select k from t where k = :a", "delete from t where k = :a; delete from t where n = :a"} {
 			for _, n := range []int{0, 2} {
 				is.Equal(t, fmt.Sprintf("s4ql: wrong arguments: 1 names for %v arguments", n), fmt.Sprint(engine.CheckAllNamed(src, []string{"a"}, n)))

@@ -88,12 +88,22 @@ func TestRetype(t *testing.T) {
 		}
 	})
 
-	t.Run("should not make one parameter of a value of SET and one of WHERE, whose refusals differ", func(t *testing.T) {
-		for seed := range uint64(300) {
-			y, ok := stmttest.Retype(rand.New(rand.NewPCG(seed, 0)), "update t set n = ? where n = ?", 2, equal(1, 1), false)
-			is.True(t, ok)
-			vs := variables(y.Src)
-			is.True(t, vs[0].text != vs[1].text, y.Src)
+	t.Run("should not make one parameter of two after one name whose refusals differ", func(t *testing.T) {
+		for _, src := range []string{
+			"update t set n = ? where n = ?",
+			"select k from t where n >= ? and n <> /* c */ ? + 1",
+			"select k from t where n = ? and n < 1 - ( ?)",
+			"select k from t where s = ? and s like ?",
+			"select k from t where s like ? escape ?",
+			"insert into t values (?), (? * 2)",
+			"select k from t where n = case n when ? then ? end",
+		} {
+			for seed := range uint64(300) {
+				y, ok := stmttest.Retype(rand.New(rand.NewPCG(seed, 0)), src, 2, equal(1, 1), false)
+				is.True(t, ok)
+				vs := variables(y.Src)
+				is.True(t, vs[0].text != vs[1].text, y.Src)
+			}
 		}
 	})
 

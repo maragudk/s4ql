@@ -565,6 +565,7 @@ func TestEngine_types(t *testing.T) {
 
 	t.Run("should store -0.0 as 0.0, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
+		i.asWritten = true
 		is.Equal(t, "", i.exec("create table t (v real primary key) strict, without rowid").err)
 		negative := []*s4qlpb.Value{s4qlpb.Value_builder{Real: new(math.Copysign(0, -1))}.Build()}
 		is.Equal(t, "", i.execValues("insert into t (v) values (?)", negative).err)
@@ -1177,6 +1178,7 @@ func TestEngine_annotations(t *testing.T) {
 
 	t.Run("should annotate an insert of several values with its text, whose arguments are in its row and not in the annotation", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
+		i.asWritten = true
 		is.Equal(t, "", i.exec(t3).err)
 		is.Equal(t, "", i.execValues("insert into t3 (v3, v1, v2) values (?, 1, ?)", values([]any{1.5, "a"})).err)
 		is.Equal(t, "", i.execValues("insert into t3 values (?, ?, ?)", values([]any{int64(2), "b", 2.5})).err)
@@ -2107,6 +2109,7 @@ func TestEngine_nulls(t *testing.T) {
 
 	t.Run("should take NULL as a literal, as a nil argument, and for a column that the list leaves out, give it back as NULL, and keep the nil argument in the row and out of the annotation", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
+		i.asWritten = true
 		o := newOracle(t)
 		cases := []struct {
 			src  string
@@ -2220,6 +2223,7 @@ func TestEngine_nulls(t *testing.T) {
 
 	t.Run("should take NULL in a transaction, also after a roll back to the savepoint of a statement that failed, and refuse it in a read-only one", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
+		i.asWritten = true
 		is.Equal(t, "", i.exec(create).err)
 		is.NotError(t, i.c.Begin(t.Context()))
 		is.Equal(t, "", i.execValues("insert into t values (?, ?, ?, ?)", values([]any{nil, int64(1), 1.5, nil})).err)

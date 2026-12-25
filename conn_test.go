@@ -459,7 +459,7 @@ func TestPrepare(t *testing.T) {
 		_, err = db.PrepareContext(t.Context(), "delete from t1 where v1 = (select v1, v1 from t1)")
 		is.Equal(t, "subquery of more than one column (at offset 38)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values ($v::w)")
-		is.Equal(t, "parameter with another name than ASCII letters, digits, and _; write one such as :name, which no other parameter has (at offset 28)", notSupported(t, err))
+		is.Equal(t, "parameter with another name than ASCII letters, digits, and _; write one such as $name, which no other parameter has (at offset 28)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "create table t2 (v2 int(10) primary key) strict, without rowid")
 		is.Equal(t, "column type other than INT, INTEGER, REAL, TEXT, or BLOB (at offset 23)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (1e999)")

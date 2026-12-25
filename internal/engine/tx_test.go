@@ -899,6 +899,7 @@ func TestConn_isolation(t *testing.T) {
 func TestConn_Commit(t *testing.T) {
 	t.Run("should write one commit object for a transaction, annotated in order with each statement that succeeded and wrote, by its text", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
+		i.asWritten = true
 		is.Equal(t, "", i.exec(t1).err)
 		is.NotError(t, i.c.Begin(t.Context()))
 		for _, s := range []txStep{
