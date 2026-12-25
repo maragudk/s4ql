@@ -646,7 +646,7 @@ func TestHunt(t *testing.T) {
 				rewrite: "select id from u where exists (select 1 from p where p.owner = u.id)"},
 			huntStep{src: "delete from u where not exists (select max(u.id) from p where p.owner = u.id)", refused: "aggregate in a subquery (at offset "},
 			huntStep{src: "select id, exists (select p.*, json_group_array(u.id) from p group by p.title) as v from u", refused: "* of a table (at offset 26)"},
-			huntStep{src: "select id from u where not exists (select title, json_group_array(views) from p group by title)", refused: "function that s4ql does not have; "},
+			huntStep{src: "select id from u where not exists (select title, json_group_array(views) from p group by title)", refused: "json_group_array or json_group_object, for which SQL has nothing else; "},
 			huntStep{src: "select id, exists (select count(*), json_group_array(u.id) from p) as v from u", refused: "aggregate in a subquery (at offset 26)"},
 			huntStep{src: "select id, exists (select count((select u.id + v.id from t as v limit 1)) from p) as v from u", refused: "aggregate in a subquery (at offset 26)"},
 			huntStep{src: "select id from u where not exists (select title from p group by 1 having count(*) > 1)", refused: "GROUP BY clause (at offset 55)"},

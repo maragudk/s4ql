@@ -2,6 +2,7 @@ package expr_test
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"maragu.dev/is"
@@ -45,6 +46,13 @@ func TestFault(t *testing.T) {
 		{"should pass over a NULL", expr.FaultExtremeNull, "max(b, a, 2)", none, two},
 		{"should give the last of min that is not NULL", expr.FaultExtremeNull, "min(a, 2, b)", none, one},
 		{"should round a half to the even integer", expr.FaultRoundEven, "round(2.5)", expr.RealValue(3), expr.RealValue(2)},
+		{"should count from the place after the last element", expr.FaultJSONLast, "'[1,2]' -> '$[#-1]'", expr.TextValue("2"), expr.TextValue("1")},
+		{"should split a name in quotes at its dot", expr.FaultJSONSplitName, `'{"a.b":1,"a":{"b":2}}' -> '$."a.b"'`, expr.TextValue("1"), expr.TextValue("2")},
+		{"should give a JSON null where the path leads to nothing", expr.FaultJSONMissing, "'{}' -> '$.a'", none, expr.TextValue("null")},
+		{"should write a space after a comma", expr.FaultJSONSpace, "'[1, 2]' -> '$'", expr.TextValue("[1,2]"), expr.TextValue("[1, 2]")},
+		{"should write a number in its shortest spelling", expr.FaultJSONCanonical, "'1.50' -> '$'", expr.TextValue("1.50"), expr.TextValue("1.5")},
+		{"should leave an escape in a string", expr.FaultJSONEscaped, `cast('"\u0061"' ->> '$' as text)`, expr.TextValue("a"), expr.TextValue(`\u0061`)},
+		{"should give a text for a JSON null", expr.FaultJSONNull, "cast('null' ->> '$' as text)", none, expr.TextValue("null")},
 	}
 	eval := func(t *testing.T, src string, fault expr.Fault) (expr.Value, error) {
 		t.Helper()
@@ -62,6 +70,31 @@ func TestFault(t *testing.T) {
 			is.NotError(t, err)
 			is.Equal(t, test.right, v)
 			v, err = eval(t, test.src, test.fault)
+			is.NotError(t, err)
+			is.Equal(t, test.wrong, v)
+		})
+	}
+
+	// These faults give SQLite's value, or NULL, where the value right is an error.
+	for _, test := range []struct {
+		name  string
+		fault expr.Fault
+		src   string
+		right error
+		wrong expr.Value
+	}{
+		{"should take a comma after the last element", expr.FaultJSONComma, "'[1, ]' -> '$[0]'", expr.ErrJSON5, expr.TextValue("1")},
+		{"should give the first value of a name that comes twice", expr.FaultJSONFirstName, `'{"a":1,"b":[{"a":2,"a":3}],"a":4}' -> '$'`, expr.ErrJSONDuplicate, expr.TextValue(`{"a":1,"b":[{"a":2}]}`)},
+		{"should give NULL for a text that is no JSON", expr.FaultJSONMalformed, "'{' -> '$'", expr.ErrJSONMalformed, none},
+		{"should give 1 for true as a text", expr.FaultJSONTrue, "cast('true' ->> '$' as text)", expr.ErrJSONType, expr.TextValue("1")},
+		{"should give 0 for false as a real", expr.FaultJSONTrue, "cast('false' ->> '$' as real)", expr.ErrJSONType, expr.RealValue(0)},
+		{"should give the largest integer for a larger number", expr.FaultJSONWide, "cast('9223372036854775808' ->> '$' as integer)", expr.ErrJSONType, expr.IntegerValue(math.MaxInt64)},
+		{"should cut a fraction off", expr.FaultJSONWide, "cast('-2.5' ->> '$' as integer)", expr.ErrJSONType, expr.IntegerValue(-2)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := eval(t, test.src, 0)
+			is.Error(t, test.right, err)
+			v, err := eval(t, test.src, test.fault)
 			is.NotError(t, err)
 			is.Equal(t, test.wrong, v)
 		})

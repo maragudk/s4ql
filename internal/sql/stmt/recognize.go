@@ -198,8 +198,8 @@ func (r *recognizer) reject(what string) {
 	panic(stop{&NotSupportedError{What: what, Offset: r.at()}})
 }
 
-// rejectAt rejects the statement as not supported, with what, at the offset of a token that is taken
-// already.
+// rejectAt rejects the statement as not supported, with what, at the offset of another token than the
+// next.
 func (r *recognizer) rejectAt(what string, offset int) {
 	panic(stop{&NotSupportedError{What: what, Offset: offset}})
 }
@@ -710,6 +710,7 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	r.take(d.LParen)
 	r.parentheses++
 	r.inDefault = true
+	r.rejectJSONInDefault(d.X)
 	before := r.parameters
 	var def Default
 	switch x := d.X.(type) {
@@ -2059,6 +2060,7 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 		}
 		c, height, ok := r.conditionValue(e)
 		if !ok {
+			r.jsonCondition(e)
 			r.reject(r.havingRefusal(e))
 		}
 		if height > maxDepth {
@@ -3163,6 +3165,7 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	case *ast.InSelect:
 		r.checkInSelect(e)
 		r.accept(e)
+		r.jsonCompared(0, []ast.Expr{e.X, nil})
 		x := r.operand(e.X)
 		op, value, height := r.inSelect(e, x.height, "WHERE deeper than SQLite's limit")
 		return x.tests(Condition{Operator: op, Value: value}), height
@@ -3195,6 +3198,7 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		if what := functionOfLike(asciiLower(dequote(e.Name))); what != "" {
 			r.reject(what)
 		}
+		r.rejectJSONFunction(e)
 	}
 	b, _ := e.(*ast.Binary)
 	var op Operator
@@ -3202,9 +3206,11 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		op = comparisons[b.Op.Kind]
 	}
 	if op == 0 {
+		r.jsonCondition(e)
 		r.unexpected()
 	}
 	r.accept(b)
+	r.jsonCompared(op, []ast.Expr{b.X, b.Y})
 	left := r.operand(b.X)
 	r.take(b.Op)
 	right := r.operand(b.Y)
@@ -3269,6 +3275,7 @@ func conditionOf(op Operator, left, right comparand) Condition {
 // gives the condition and its height as SQLite counts it, as [inHeight] says.
 func (r *recognizer) inCondition(e *ast.InList) (Condition, int) {
 	r.accept(e)
+	r.jsonCompared(0, append([]ast.Expr{e.X}, e.List...))
 	x := r.operand(e.X)
 	op, list, heights := r.inList(e, r.element)
 	height := inHeight(op, x.height, list, heights)
@@ -3840,6 +3847,12 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 	case *ast.Paren:
 		return r.parenthesized(x, deep, p)
 	case *ast.Binary:
+		if x.Op.Kind == token.Ptr {
+			if what := p.jsonRefusal(x); what != "" {
+				r.reject(what)
+			}
+			return r.json(x, deep)
+		}
 		return r.operators(x, deep, p)
 	case *ast.Unary:
 		return r.unary(x, deep, p)
@@ -3888,7 +3901,7 @@ func (r *recognizer) operators(b *ast.Binary, deep string, p place) (Expression,
 		operands place
 	}
 	var levels []level
-	for left := b; left != nil; left, _ = left.X.(*ast.Binary) {
+	for left := b; left != nil && left.Op.Kind != token.Ptr; left, _ = left.X.(*ast.Binary) {
 		b = left
 		kind, operands := r.operator(b, p)
 		levels = append(levels, level{b, kind, operands})
@@ -4312,6 +4325,7 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		if what := functionOfLike(name); what != "" {
 			r.reject(what)
 		}
+		r.rejectJSONFunction(c)
 		r.reject("function that s4ql does not have; " + r.inApplication(c))
 	}
 	if r.inDefault && !defaultFunctions[f] {
@@ -4386,7 +4400,7 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 var computing = func() map[string]Function {
 	names := map[string]Function{}
 	for f := range signatures {
-		if f.Cast() == 0 {
+		if f.Cast() == 0 && !f.ReadsJSON() {
 			names[f.String()] = f
 		}
 	}
@@ -4485,7 +4499,17 @@ func (r *recognizer) cast(c *ast.Cast, deep string, p place) (Expression, int) {
 	}
 	r.take(c.LParen)
 	r.parentheses++
-	x, height := r.argument(c.X, deep, argumentPlace(FuncCastText, 0))
+	var x Expression
+	var height int
+	if b := jsonValue(c.X); b != nil {
+		x, height = r.castOfJSON(b, f, deep)
+	} else {
+		r.needlessAroundJSON(c.X)
+		if readsJSON(c.X) != nil {
+			r.castOfJSONText(f)
+		}
+		x, height = r.argument(c.X, deep, argumentPlace(FuncCastText, 0))
+	}
 	r.take(c.As)
 	if f == 0 {
 		r.reject("type of CAST other than INTEGER, REAL, TEXT, and BLOB; write " + affinityOf(c.Type))
@@ -4574,6 +4598,9 @@ func (r *recognizer) choice(c *ast.FuncCall, f Function, deep string, p place) (
 	if len(c.Args) < 2 || two && len(c.Args) > 2 || len(c.Args) > 1000 {
 		r.reject("wrong number of arguments")
 	}
+	if f == FuncNullif {
+		r.jsonCompared(0, c.Args)
+	}
 	e := Expression{Kind: ExprCall, Function: f}
 	height := 0
 	for i, a := range c.Args {
@@ -4633,6 +4660,11 @@ func (r *recognizer) caseOf(c *ast.Case, deep string, p place) (Expression, int)
 	}
 	if c.Operand != nil {
 		e.Kind = ExprMatch
+		compared := []ast.Expr{c.Operand}
+		for _, w := range c.Whens {
+			compared = append(compared, w.Condition)
+		}
+		r.jsonCompared(0, compared)
 		add(r.chosen(c.Operand, deep, anywhere))
 	}
 	for _, w := range c.Whens {
@@ -4890,9 +4922,11 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 		if isTest(e) {
 			r.unexpected()
 		}
+		r.rejectJSONFunction(e)
 		if ref, ok := e.(*ast.ColumnRef); ok && isTrueOrFalse(ref) {
 			r.reject(`TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0, or "true" <> 0 for a column of that name`)
 		}
+		r.jsonCondition(e)
 		r.reject("condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real")
 	}
 	return c, height
@@ -5217,6 +5251,13 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 		if height > maxDepth {
 			r.reject("WHERE deeper than SQLite's limit")
 		}
+	} else if b := readsJSON(e.X); b != nil {
+		x := comparand{term: Term{Span: spanOf(b)}}
+		x.term.Expression, x.height = r.json(b, "WHERE deeper than SQLite's limit")
+		c, height = x.tests(c), x.height+1
+		if height > maxDepth {
+			r.reject("WHERE deeper than SQLite's limit")
+		}
 	} else if testedForNull(e.X) {
 		x := r.operand(e.X)
 		c.Tested, height = x.term, x.height+1
@@ -5224,6 +5265,9 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 			r.reject("WHERE deeper than SQLite's limit")
 		}
 	} else {
+		if readsJSON(withoutParentheses(e.X)) != nil {
+			r.reject("parentheses" + leaveOut)
+		}
 		x := e.X
 		if like, ok := withoutParentheses(x).(*ast.Like); ok {
 			for p, ok := x.(*ast.Paren); ok; p, ok = p.X.(*ast.Paren) {
@@ -5245,6 +5289,11 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 			r.reject("LIKE tested for NULL; test each operand, the escape character too, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL")
 		case *ast.FuncCall:
 			r.noWindow(x)
+			r.rejectJSONFunction(x)
+		case *ast.Cast:
+			if jsonValue(x.X) != nil && isNull(e.Y) {
+				r.reject("CAST of ->> tested for NULL; write x ->> '$.a' IS NULL, or IS NOT NULL")
+			}
 		}
 		if x, ok := e.X.(*ast.ColumnRef); ok {
 			height = referenceHeight(x) + 1
@@ -5723,7 +5772,14 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 		return Expression{Kind: ExprExists, Subquery: k, Span: span}, height, true
 	case *ast.Is:
 		r.accept(x)
-		operand, height := r.comparisonOperand(x.X)
+		var operand Expression
+		var height int
+		if b := jsonValue(x.X); b != nil {
+			operand, height = r.json(b, deep)
+		} else {
+			r.needlessAroundJSON(x.X)
+			operand, height = r.comparisonOperand(x.X)
+		}
 		if height+1 > maxDepth {
 			r.reject(deep)
 		}
@@ -5751,6 +5807,7 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 			return Expression{}, 0, false
 		}
 		r.accept(x)
+		r.jsonCompared(op, []ast.Expr{x.X, x.Y})
 		left, hl := r.comparisonOperand(x.X)
 		if hl+1 > maxDepth {
 			r.reject(deep)
@@ -5763,6 +5820,7 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 		return Expression{Kind: ExprCompare, Operator: op, Operands: []Expression{left, right}, Span: spanOf(e)}, max(hl, hr) + 1, true
 	case *ast.InList:
 		r.accept(x)
+		r.jsonCompared(0, append([]ast.Expr{x.X}, x.List...))
 		left, hl := r.comparisonOperand(x.X)
 		op, list, heights := r.inList(x, func(e ast.Expr) (Term, int) {
 			ex, height := r.comparisonOperand(e)
@@ -5795,6 +5853,7 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 	case *ast.InSelect:
 		r.checkInSelect(x)
 		r.accept(x)
+		r.jsonCompared(0, []ast.Expr{x.X, nil})
 		left, hl := r.comparisonOperand(x.X)
 		op, value, height := r.inSelect(x, hl, deep)
 		return Expression{Kind: ExprIn, Operator: op, Operands: []Expression{left}, Subquery: value.Subquery, Span: spanOf(e)}, height, true
