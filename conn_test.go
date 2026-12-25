@@ -91,6 +91,14 @@ func TestExec(t *testing.T) {
 		is.Equal(t, int64(1), run(select1))
 		is.Equal(t, int64(1), run("drop table t2"))
 
+		// An insert of the rows of a select counts them.
+		is.Equal(t, int64(1), run("create table t3 (v1 int primary key) strict, without rowid"))
+		is.Equal(t, int64(3), run("insert into t3 (v1) values (1), (2), (3)"))
+		is.Equal(t, int64(2), run("insert into t3 (v1) select v1 + 10 from t3 where v1 > 1"))
+		is.Equal(t, int64(1), run("insert into t3 (v1) select v1 + 20 from t1"))
+		is.EqualSlice(t, []int64{1, 2, 3, 12, 13, 21}, values(t, conn, "select v1 from t3 order by v1"))
+		is.Equal(t, int64(1), run("drop table t3"))
+
 		// An insert that fails on its key sets the count to 0.
 		_, err = conn.ExecContext(t.Context(), insert1)
 		is.Equal(t, "UNIQUE constraint failed: t1.v1", failed(t, err).Error())
@@ -131,7 +139,7 @@ func TestExec(t *testing.T) {
 
 		_, err := db.ExecContext(t.Context(), "select * from t1 group by v1")
 		is.Equal(t, "GROUP BY clause (at offset 17)", notSupported(t, err))
-		_, err = db.QueryContext(t.Context(), "insert into t1 (v1) select 1")
+		_, err = db.QueryContext(t.Context(), "insert or ignore into t1 (v1) values (1)")
 		is.True(t, notSupported(t, err) != "")
 		_, err = db.QueryContext(t.Context(), insert1+"; "+insert1)
 		is.Equal(t, "second statement (at offset 32)", notSupported(t, err))
@@ -217,7 +225,7 @@ func TestExec(t *testing.T) {
 				}
 
 				// A text that s4ql does not support gets the "not supported" that it gets without arguments.
-				for _, src := range []string{"select * from t1 where v1 between ? and 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1)", "insert into t1 (v1) select ?", "begin", "", " ; -- nothing"} {
+				for _, src := range []string{"select * from t1 where v1 between ? and 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1)", "insert or ignore into t1 (v1) values (?)", "begin", "", " ; -- nothing"} {
 					err := call(src, args...)
 					is.Equal(t, notSupported(t, call(src)), notSupported(t, err), name, src)
 				}

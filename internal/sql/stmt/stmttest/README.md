@@ -477,7 +477,7 @@ A compound before an ON CONFLICT is ordered by every column, since the event doe
 - **The select** is judged by the model of its form: `PlanJoin`, `PlanBody`, or `PlanCompound`, in the directions that the event names, `statement.insert.direction` among them. Where the event does not tell, each set of directions gives an outcome, and the engine's answer must be one of them.
 - **Its rows are then an insert of VALUES** of arguments, which [`ValuesPlan`](#the-model-of-expressions-in-values) judges. A `SelectedOutcome` holds the rows and the error of the select, that plan, and the table after the insert.
 - **`Judge` compares** the error, the rows of RETURNING, the count of changes, `statement.insert.rows` and `statement.insert.failed_row` of the event, and the table after the insert.
-- **`ErrSelectNotHeld`** is for a select that no model holds, such as one with CAST AS TEXT. The caller compares such an insert with SQLite alone.
+- **`ErrSelectNotHeld`** is for a select that no model holds, such as one with CAST AS TEXT, and for a RETURNING with an expression without a column, such as `1 + 2`. The caller compares such an insert with SQLite alone.
 
 To change a rule, change the model and add a case to `insertselectmodel_test.go`.
 

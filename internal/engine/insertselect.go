@@ -203,7 +203,7 @@ func (i *insert) checkSelected(root *level) error {
 }
 
 // lossIn says what a CAST of values of the types c to typ makes of those that SQLite refuses to store in a column of
-// that type, or is "" where SQLite stores the same.
+// that type or stores as another value, or is "" where SQLite stores the same.
 func (c columnTypes) lossIn(typ s4qlpb.Type) string {
 	var parts []string
 	integer := columnClass(typ) == classInteger
@@ -213,8 +213,13 @@ func (c columnTypes) lossIn(typ s4qlpb.Type) string {
 	if columnClass(typ) == classBlob {
 		parts = append(parts, "stores the bytes of its text")
 	}
-	if columnClass(typ) == classText && c&blobs != 0 && c != integers|reals|texts|blobs {
-		parts = append(parts, "reads the bytes of a blob as text")
+	if columnClass(typ) == classText && c&blobs != 0 {
+		blob := "a blob"
+		if c == integers|reals|texts|blobs {
+			// The expression may have none.
+			blob = "a blob, if there is one,"
+		}
+		parts = append(parts, "reads the bytes of "+blob+" as text")
 	}
 	if c&(texts|blobs) != 0 {
 		switch {

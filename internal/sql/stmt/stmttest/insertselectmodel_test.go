@@ -148,6 +148,8 @@ func TestSelectedPlan_Judge(t *testing.T) {
 			"insert into b (k, h) select k + 10, h as true from a where true":                                                                 1,
 			"insert into b (k, h) select k + 10, h from a union all select k + 20, h as \"TRUE\" from a where true":                           1,
 			"insert into b (k, h) select k + 10, h as true from a where true union select k + 20, h from a union all select k + 30, h from a": 1,
+			"insert into b (k, h) select k + 10, h as true from (select k, h from a union all select k + 5, h from a) where true":             1,
+			"insert into b (k, h) select k + 10, k from (select k, h as true from a where k > 0 union all select k + 5, h from a) where true": 0,
 			"insert into b (k, h) select k + 10, h as true from a where k > 0":                                                                0,
 			"insert into b (k, h) select k + 10, h as true from a union all select k + 20, h from a where true":                               0,
 		} {

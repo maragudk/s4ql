@@ -21,8 +21,8 @@ import (
 // selects, which give its rows in the order of the directions that the event names, and the insert by [ValuesPlan] as
 // one of arguments.
 
-// ErrSelectNotHeld is the error of [PlanSelected] for an insert whose select no model of selects holds, or that has a part
-// of RETURNING that is computed before the select.
+// ErrSelectNotHeld is the error of [PlanSelected] for an insert whose select no model of selects holds, or whose RETURNING
+// has an expression without a column, such as 1 + 2, which the insert can compute before the select.
 var ErrSelectNotHeld = errors.New("no model of selects holds the insert")
 
 // SelectedPlan is what an insert of the rows of a select does by its rule.
@@ -139,13 +139,14 @@ func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name
 	return p, nil
 }
 
-// computesOnce reports whether the expression e of RETURNING has a part without a column, which can be computed before the select,
-// also where that gives no row, and can fail. The model does neither.
+// computesOnce reports whether the expression e of RETURNING is or holds one with operands and without a column. The insert can compute
+// that before the select, also where that gives no row, and it can fail. The model has neither.
 func computesOnce(e stmt.Expression) bool {
 	return len(e.Operands) > 0 && !e.PerRow() || slices.ContainsFunc(e.Operands, computesOnce)
 }
 
-// coresOf the select s of an insert: the arms of a compound, and of the compounds in it, or s itself.
+// coresOf the select s of an insert: the arms of a compound, and of the compounds in it, or s itself. Unlike [Arms], it does
+// not look into the body of a select that is no compound, whose names SQLite does not look up in the WHERE around it.
 func coresOf(s *stmt.Select) []*stmt.Select {
 	if !s.Compound {
 		return []*stmt.Select{s}

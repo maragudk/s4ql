@@ -29,7 +29,7 @@ What a `select` is refused for as a statement, it is refused for here, with the 
 | `insert into t values (1) union all select 2` | A `select` without `from` in place of `values`, once for each row. |
 | `where true` on a table with a column named `true`, or beside a result column with that alias | `where 1 = 1`. |
 
-Where the `cast` stores a value that SQLite refuses for the column, the message says so. For `1.5` or `'1x'` in an `int` column SQLite fails, and `cast(x as int)` stores 1. For `'1e3'` SQLite stores 1000, and the `cast` 1. The same goes for a blob in a `text` column, and for a number or a text in a `blob` column.
+Where the `cast` stores a value that SQLite refuses for the column or stores as another, the message says so. For `1.5` or `'1x'` in an `int` column SQLite fails, and `cast(x as int)` stores 1. SQLite also fails for a blob in a `text` column, and for a number or a text in a `blob` column. For `'1e3'` in an `int` column SQLite stores 1000, and the `cast` 1.
 
 `insert or ignore`, `insert or replace`, and their like stay refused, also with a `select`. So does `with` before an `insert` of `values`.
 
