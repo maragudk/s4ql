@@ -24,6 +24,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/ctxtest"
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
@@ -1654,6 +1655,80 @@ func TestConn(t *testing.T) {
 			t.Fatalf("unexpected row or error after Conn.Close: %v", err)
 		}
 		noneOpen(t, i)
+	})
+}
+
+// TestEngine_forward runs statements whose answer depends on the order of the rows that they read, under many draws
+// of the directions. Each must give one answer, also to a second connection.
+func TestEngine_forward(t *testing.T) {
+	setup := []string{
+		"create table t (k int primary key, g int, r real, i int, h int, s text) strict, without rowid",
+		"insert into t values (1, 1, -1e100, 9223372036854775807, 0, 'a'), (2, 1, -2e10, 1, 1, 'b'), (3, 1, 1.0, -1, 2, 'a'), (4, 1, 0.3, 0, 3, 'c'), (5, 1, 0.1, 0, 1, 'b'), (6, 1, 1e100, 0, 2, 'a')",
+		"create table u (k int primary key, r real, j int) strict, without rowid",
+		"insert into u values (0, 1e308, 1), (1, 1e308, 1), (2, -1e308, 2), (3, 0.0, 3)",
+	}
+	// zeros has 0.0 first, and then five rows of -0.0.
+	const zeros = "select (h - 1) * -0.0 as z from t"
+	for _, tc := range []struct {
+		name, src string
+		// err is the error of s4ql where SQLite has none, or nil for SQLite's answer.
+		err error
+	}{
+		{"should add the reals of a UNION forward", "select sum(r) from (select k, r from t where g = 1 union select k, r from t where k > 100)", nil},
+		{"should add the integers of a DISTINCT forward", "select sum(i) from (select distinct k, i from t)", nil},
+		{"should add the reals of a UNION ALL forward", "select sum(r) from (select k, r from u union all select k, r from u where k > 100)", expr.ErrNotFinite},
+		{"should average the reals of a UNION forward", "select avg(r), sum(r) from (select k, r from t union select 7, 0.5)", nil},
+		{"should add the rows of a body of a body forward", "select sum(i) from (select i from (select distinct k, i from t) where k > 0)", nil},
+		{"should add the groups of a body forward", "select sum(n) from (select k, sum(i) as n from t group by k)", nil},
+		{"should add the rows of a window function forward", "select sum(i) from (select i, row_number() over (order by k) as n from t)", nil},
+		{"should add the rows of a UNION ALL under a condition forward", "select sum(x) from (select k, i as x from t union all select k, 0 from u) where x <> 0", nil},
+		{"should add the rows of each group of a body forward", "select g, sum(i) from (select distinct k, g, i from t) group by g", nil},
+		{"should add the rows of a group for a HAVING forward", "select g from (select distinct k, g, i from t) group by g having sum(i) > 0", nil},
+		{"should add the rows of a group for an ORDER BY forward", "select g from (select distinct k, g, i from t) group by g order by sum(i)", nil},
+		{"should keep the first of two equal zeros in a max of a body", "select max(z), min(z) from (select distinct k, (h - 1) * -0.0 as z from t)", nil},
+		{"should keep the first of two equal zeros in a group of a body", "select z, count(*) from (select distinct k, (h - 1) * -0.0 as z from t) group by z", nil},
+		{"should keep the first of two equal zeros in a DISTINCT of a body", "select distinct z from (select distinct k, (h - 1) * -0.0 as z from t)", nil},
+		{"should keep the first of two equal zeros in a UNION", zeros + " union select 5.0 order by 1", nil},
+		{"should keep the first of two equal zeros under a LIMIT of a UNION ALL", zeros + " union all select 5.0 order by 1 limit 1", nil},
+		{"should keep the first of two equal zeros under a LIMIT over a UNION ALL", "select z from (" + zeros + " union all select 5.0) order by z limit 1", nil},
+		{"should number the rows of a UNION ALL that are equal in the order of its arms", "select z, row_number() over (order by z) as n from (" + zeros + " union all select 5.0) order by n", nil},
+		{"should leave out the same rows of a join under a LIMIT", "select t.k, 6 / (t.h - 1) as x from t join u on u.k = t.h order by t.s desc, u.k, t.k limit 1", expr.ErrDivisionByZero},
+		{"should leave out the same rows of a body under a LIMIT", "select k, 6 / (h - 1) as x from (select distinct k, h, s from t) order by s desc, k, h limit 1", expr.ErrDivisionByZero},
+		{"should stop a DISTINCT under a LIMIT at the same row", "select distinct 1 from t where 6 / (k - 6) <> 3 limit 1", nil},
+		{"should stop a DISTINCT over a body under a LIMIT at the same row", "select distinct 1 from (select distinct k, 6 / (k - 6) as x from t) limit 1", nil},
+		{"should give the same of two errors under a LIMIT", "select k, 6 / (k - 2) + (9223372036854775807 + (k - 5)) as x from t order by x, k limit 1", expr.ErrDivisionByZero},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDuo(t, 0, setup...)
+			want := d.o.run(t, tc.src).String()
+			var first answer
+			for seed := range uint64(40) {
+				d.i.e.SetSeed(seed)
+				got := d.i.queryValues(tc.src, nil)
+				if seed == 0 {
+					first = got
+				}
+				is.Equal(t, first.String(), got.String(), fmt.Sprint(tc.src, " with the seed ", seed))
+				is.Equal(t, first.message, got.message, fmt.Sprint(tc.src, " with the seed ", seed))
+			}
+			if tc.err != nil {
+				is.True(t, first.eval != nil, tc.src)
+				is.Error(t, tc.err, first.eval, tc.src)
+				return
+			}
+			is.Equal(t, want, first.String(), tc.src)
+		})
+	}
+
+	t.Run("should still draw the order of the rows that a row_number() of a UNION ALL counts", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		const src = "select k, row_number() over (order by k, i) as n from (select k, i from t union all select 9, 9)"
+		seen := map[string]bool{}
+		for seed := range uint64(40) {
+			d.i.e.SetSeed(seed)
+			seen[strings.Join(d.i.queryValues(src, nil).rows, " ")] = true
+		}
+		is.True(t, len(seen) == 2 && seen["1,1 2,2 3,3 4,4 5,5 6,6 9,7"] && seen["9,7 6,6 5,5 4,4 3,3 2,2 1,1"], fmt.Sprint(seen))
 	})
 }
 

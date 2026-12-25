@@ -38,6 +38,9 @@ type BodyModel struct {
 	// names of the result columns.
 	given   *bodyRows
 	columns []string
+	// turns is whether those rows are of a UNION ALL without an ORDER BY, whose order a row_number over them
+	// takes over.
+	turns bool
 }
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
@@ -317,6 +320,24 @@ func (b *BodyModel) windowTies(s *stmt.Select, i int, place func(n stmt.Name) in
 }
 
 func (g *bodySegment) windowed() bool { return HasWindow(g.sel) }
+
+// numbers reports whether the segment has a row_number.
+func (g *bodySegment) numbers() bool {
+	return slices.ContainsFunc(g.sel.Results, func(r stmt.ResultColumn) bool {
+		return r.Value.Expression.Kind == stmt.ExprWindow && r.Value.Expression.Window.Function == stmt.WindowRowNumber
+	})
+}
+
+// settles reports whether the order of the rows that the segment reads can decide more than the order of
+// those that it gives: a sum or its error, which of two equal values it gives, or which row it does not
+// compute. s4ql then reads them forward, whatever it draws.
+func (g *bodySegment) settles() bool { return g.grouped() || g.sel.Distinct || g.sel.Limited() }
+
+// settled reports whether the segment i reads forward, since a LIMIT is its own, or since a segment around
+// it settles.
+func (b *BodyModel) settled(i int) bool {
+	return b.segments[i].sel.Limited() || slices.ContainsFunc(b.segments[i+1:], (*bodySegment).settles)
+}
 
 // columnOf the name with the name of a table before it, unless that is "".
 func columnOf(table, name string) stmt.Expression {
@@ -856,7 +877,7 @@ func (b *BodyModel) run(g *bodySegment, before *bodyRows, backward bool, inner [
 	case aggregated:
 		return out, b.group(g, m, list, from, where, args, before, backward, out)
 	case g.windowed():
-		return out, b.window(g, from, args, before, out)
+		return out, b.window(g, from, args, before, backward, out)
 	}
 	if access.Sorted && len(g.sel.OrderBy) > 0 && (g.staged >= 0 || !g.columnsAlone()) {
 		return out, b.sort(g, m, list, from, args, before, backward, out)
@@ -1334,8 +1355,9 @@ func (b *BodyModel) runWindow(g *bodySegment, backward bool) (*bodyRows, error) 
 }
 
 // window runs the segment, which has a window function, over the rows of from, those of before that
-// pass its conditions. The rows that tie in its ORDER BY keep their order.
-func (b *BodyModel) window(g *bodySegment, from string, args []any, before *bodyRows, out *bodyRows) error {
+// pass its conditions. The rows that tie in its ORDER BY keep their order, but for those of a compound whose
+// arms run forward for its row_number, which turn with backward.
+func (b *BodyModel) window(g *bodySegment, from string, args []any, before *bodyRows, backward bool, out *bodyRows) error {
 	w, err := planWindowOver(g.sel, b.args, g.tables, from, args, b.query)
 	if err != nil {
 		return err
@@ -1343,7 +1365,7 @@ func (b *BodyModel) window(g *bodySegment, from string, args []any, before *body
 	if before != nil {
 		w.ends = before.err
 	}
-	if err := b.numbered(w, false, out); err != nil {
+	if err := b.numbered(w, backward && b.turns && g == b.segments[0] && g.numbers(), out); err != nil {
 		return err
 	}
 	out.ended = out.err != "" && out.err == w.ends
@@ -1530,16 +1552,17 @@ func (b *BodyModel) Outcome(event map[string]string) (JoinOutcome, []*bodyRows, 
 	inner := make([]bool, len(b.segments[0].tables)-1)
 	for i, d := range strings.Split(event["statement.join.direction"], ",") {
 		if i < len(inner) {
-			inner[i] = d == "backward"
+			inner[i] = d == "backward" && !b.settled(0)
 		}
 	}
 	var ran []*bodyRows
 	before := b.given
 	for i, g := range b.segments {
-		out, err := b.run(g, before, drawn[i] == "backward", inner)
+		out, err := b.run(g, before, drawn[i] == "backward" && !b.settled(i), inner)
 		if err != nil {
 			return JoinOutcome{}, nil, err
 		}
+		out.drawn = out.drawn && !b.settled(i)
 		ran, before = append(ran, out), out
 	}
 	return JoinOutcome{Rows: before.rows, Err: before.err}, ran, nil

@@ -1347,6 +1347,10 @@ func (m *JoinModel) directions(drawn []bool) []bool {
 // GROUP BY that is the direction of the terms that ORDER BY omits.
 func (m *JoinModel) draws() []bool {
 	drawn := make([]bool, len(m.tables))
+	if m.limit >= 0 {
+		// A LIMIT reads forward: a draw would decide which rows it leaves out before their values are computed.
+		return drawn
+	}
 	if m.aggregated() {
 		drawn[0] = m.omits()
 		return drawn
@@ -1777,7 +1781,7 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	drawn := make([]bool, len(m.tables))
 	for i, d := range append([]string{got.Event["statement.direction"]}, strings.Split(got.Event["statement.join.direction"], ",")...) {
 		if i < len(drawn) {
-			drawn[i] = d == "backward"
+			drawn[i] = d == "backward" && m.limit < 0
 		}
 	}
 	want, err := m.Outcome(drawn)

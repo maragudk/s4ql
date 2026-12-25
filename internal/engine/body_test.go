@@ -616,22 +616,21 @@ func TestEngine_bodyAccess(t *testing.T) {
 	})
 }
 
-// TestEngine_bodyDirectionBugs has the statements of two seeds of [TestSimulation] that found a planted bug by the
-// direction of a body alone, since an index or the key delivers an order that no longer needs a sort.
+// TestEngine_bodyDirectionBugs has a statement for each of two planted bugs that show in the direction of a body alone,
+// since the access that the condition of the body leads to reads one row at most, or none, which no draw orders.
 func TestEngine_bodyDirectionBugs(t *testing.T) {
 	setup := []string{
 		"create table items (k int primary key, s text, g int, h int) strict, without rowid", "create index items_g on items (g)",
 		"insert into items values (1, 'b', 2, 1)", "insert into items values (3, 'A', 2, 5)", "insert into items values (4, 'c', 3, 1)",
 	}
-	for _, tc := range []struct{ bug, q, trailing string }{
-		// The condition pins the column of ORDER BY, so that a draw decides which of the rows that tie comes
-		// first. Without it the index on g delivers the order.
-		{"bodyConditionDropped", "with owners as (select k, g as s from items where g = 2 and h <> 0), x6 as (select distinct y4.s from owners as y4 order by s desc limit 2) select s * 3 as n7, count(*) as n8, avg(s) as k from x6 where s = null group by s * 3 order by count(*), s * 3 desc limit 3", ""},
-		// The name k of the list is on lower(s), whose order takes a sort. By name it is on the key, which
-		// delivers the order.
-		{"bodyListByName", "with x4(n2, n3, k) as (select items.k, k as n2, lower(s) as n3 from items where 2 < items.k and (2 > 3 or g not in (1, 7))), x9 as (select count(*) as n8 from (select x4.n2, 2 as n6 from x4 where 2 > 3 order by x4.k, n2 desc limit 3) as q7) select n8 as k, n8 from x9 where (x9.n8 in (1, 2) or n8 = null and n8 <> n8 or n8 <> 1) limit 2", ","},
+	const drawn = "backward forward"
+	for _, tc := range []struct{ bug, q, without, with string }{
+		// The condition gives one row by its key. Without it the body reads every row.
+		{"bodyConditionDropped", "with owners as (select g, h from items where k = 1), x as (select distinct h from owners) select h from x where h = null", "", drawn},
+		// The name k of the list is on lower(s), which can be NULL. By name it is on the key, which never is.
+		{"bodyListByName", "with x4(n2, n3, k) as (select items.k, g as n2, lower(s) as n3 from items) select n2 from (select distinct x4.n2 from x4 where x4.k is null) as q7", drawn, ""},
 	} {
-		t.Run("should draw no direction for a body with the bug "+tc.bug+", and one without it", func(t *testing.T) {
+		t.Run("should draw a direction for a body with or without the bug "+tc.bug+", and not both", func(t *testing.T) {
 			o := newOracle(t)
 			for _, q := range setup {
 				is.Equal(t, "", o.runAsWritten(t, q).err, q)
@@ -657,8 +656,8 @@ func TestEngine_bodyDirectionBugs(t *testing.T) {
 				}
 				return strings.Join(slices.Sorted(maps.Keys(seen)), " ")
 			}
-			is.Equal(t, "backward"+tc.trailing+" forward"+tc.trailing, directions())
-			is.Equal(t, "", directions(tc.bug))
+			is.Equal(t, tc.without, directions())
+			is.Equal(t, tc.with, directions(tc.bug))
 		})
 	}
 }

@@ -27,7 +27,14 @@ type CompoundModel struct {
 	arms     []*stmt.Select
 	refusals []string
 	// made holds the answers of the selects that are run already: several arms can read one.
-	made map[*stmt.Select]compoundAnswer
+	made map[settledSelect]compoundAnswer
+}
+
+// settledSelect is a select, and whether it runs forward since a select around it settles, as
+// [bodySegment.settles] says.
+type settledSelect struct {
+	sel     *stmt.Select
+	settled bool
 }
 
 // compoundAnswer is what a select can give: the names of its columns, and an outcome for each set of
@@ -52,7 +59,7 @@ type compoundRows struct {
 // PlanCompound models the select q, which has a compound in it, with the arguments args, as [PlanBody]
 // models one with a body. An error is a statement that it does not model.
 func PlanCompound(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery) (*CompoundModel, error) {
-	return &CompoundModel{sel: q, args: args, table: table, forced: forced, query: query, arms: Arms(q), made: map[*stmt.Select]compoundAnswer{}}, nil
+	return &CompoundModel{sel: q, args: args, table: table, forced: forced, query: query, arms: Arms(q), made: map[settledSelect]compoundAnswer{}}, nil
 }
 
 // Compounds reports whether the select, or a body in it, is a compound.
@@ -83,9 +90,29 @@ func Arms(s *stmt.Select) []*stmt.Select {
 	return arms
 }
 
-// of gives the answer of the select s.
-func (m *CompoundModel) of(s *stmt.Select) (compoundAnswer, error) {
-	if a, ok := m.made[s]; ok {
+// ran gives the answer that [CompoundModel.of] gave for the select s.
+func (m *CompoundModel) ran(s *stmt.Select) compoundAnswer {
+	if a, ok := m.made[settledSelect{s, false}]; ok {
+		return a
+	}
+	return m.made[settledSelect{s, true}]
+}
+
+// settles reports whether one of the selects from s to the compound c in its bodies takes its rows forward, as
+// [bodySegment.settles] says, or numbers those of a UNION ALL, which can be equal in every column.
+func settles(s, c *stmt.Select) bool {
+	for ; s != c; s = s.Body.Select {
+		g := bodySegment{sel: s}
+		if g.settles() || g.numbers() && !c.Distinct {
+			return true
+		}
+	}
+	return false
+}
+
+// of gives the answer of the select s, all of which runs forward if settled.
+func (m *CompoundModel) of(s *stmt.Select, settled bool) (compoundAnswer, error) {
+	if a, ok := m.made[settledSelect{s, settled}]; ok {
 		return a, nil
 	}
 	c := CompoundOf(s)
@@ -93,16 +120,16 @@ func (m *CompoundModel) of(s *stmt.Select) (compoundAnswer, error) {
 	var err error
 	switch c {
 	case nil:
-		a, err = m.over(s, nil, compoundRows{given: []int{0}})
+		a, err = m.over(s, nil, compoundRows{given: []int{0}}, settled)
 	case s:
-		a, err = m.compound(s)
+		a, err = m.compound(s, settled)
 	default:
 		var in compoundAnswer
-		if in, err = m.of(c); err != nil || m.refusals != nil {
+		if in, err = m.of(c, settled || settles(s, c)); err != nil || m.refusals != nil {
 			return a, err
 		}
 		for _, rows := range in.outcomes {
-			o, err := m.over(s, in.names, rows)
+			o, err := m.over(s, in.names, rows, settled)
 			if err != nil {
 				return a, err
 			}
@@ -113,7 +140,7 @@ func (m *CompoundModel) of(s *stmt.Select) (compoundAnswer, error) {
 	if err == nil && len(a.outcomes) > 400 {
 		err = errors.New("a compound with more than 400 outcomes")
 	}
-	m.made[s] = a
+	m.made[settledSelect{s, settled}] = a
 	return a, err
 }
 
@@ -129,8 +156,8 @@ func (a *compoundAnswer) add(outcomes ...compoundRows) {
 }
 
 // over runs the select s, which has no compound, or whose innermost body is one with the rows given and the
-// names, in every direction.
-func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows) (compoundAnswer, error) {
+// names, in every direction, or forward if settled.
+func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows, settled bool) (compoundAnswer, error) {
 	forced := m.forced
 	var before *bodyRows
 	if names != nil {
@@ -154,8 +181,14 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows)
 		m.refusals = append(m.refusals, b.refusal)
 		return a, nil
 	}
+	if c := CompoundOf(s); c != nil {
+		b.turns = !c.Distinct && c.OrderBy == nil && !c.Limited()
+	}
 	loops := len(b.segments[0].tables) - 1
 	bits := len(b.segments) + loops
+	if settled {
+		bits = 0
+	}
 	word := func(set int, from, n int) []string {
 		var words []string
 		for i := range n {
@@ -191,8 +224,8 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows)
 	return a, nil
 }
 
-// compound puts the rows of the arms of s together.
-func (m *CompoundModel) compound(s *stmt.Select) (compoundAnswer, error) {
+// compound puts the rows of the arms of s together, which run forward if settled, for a UNION, and for a LIMIT.
+func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, error) {
 	a := compoundAnswer{outcomes: []compoundRows{{}}}
 	arms := []*stmt.Select{s.Body.Select}
 	for _, arm := range s.Body.Arms {
@@ -200,7 +233,7 @@ func (m *CompoundModel) compound(s *stmt.Select) (compoundAnswer, error) {
 	}
 	sorted := s.Distinct || s.OrderBy != nil
 	for i, arm := range arms {
-		next, err := m.of(arm)
+		next, err := m.of(arm, settled || s.Distinct || s.Limited())
 		if err != nil {
 			return a, err
 		}
@@ -280,7 +313,7 @@ func (m *CompoundModel) compound(s *stmt.Select) (compoundAnswer, error) {
 			slices.Sort(o.rows)
 		}
 		for _, backward := range []bool{false, true} {
-			if backward && !s.Distinct {
+			if backward && (!s.Distinct || settled || s.Limited()) {
 				break
 			}
 			terms := slices.Clone(by)
@@ -355,9 +388,12 @@ func (m *CompoundModel) resultNamed(arm *stmt.Select, n stmt.Name) (int, error) 
 	var from []column
 	switch {
 	case arm.Body != nil:
-		a, err := m.of(arm.Body.Select)
-		if err != nil {
-			return -1, err
+		a := m.ran(arm.Body.Select)
+		if a.names == nil {
+			var err error
+			if a, err = m.of(arm.Body.Select, true); err != nil {
+				return -1, err
+			}
 		}
 		table := arm.Body.Name.Value
 		if arm.Alias.Raw != "" {
@@ -454,14 +490,14 @@ func (m *CompoundModel) sort(rows []string, columns int, terms []compoundTerm) (
 
 // Refusals are the starts of the messages with one of which s4ql refuses the statement. An error is one of the query.
 func (m *CompoundModel) Refusals() ([]string, error) {
-	_, err := m.of(m.sel)
+	_, err := m.of(m.sel, false)
 	return m.refusals, err
 }
 
 // Result is an outcome of the statement, one without an error if there is one, and whether every error comes before a
 // row is read: as soon as the statement runs.
 func (m *CompoundModel) Result() (JoinOutcome, bool, error) {
-	a, err := m.of(m.sel)
+	a, err := m.of(m.sel, false)
 	if err != nil || m.refusals != nil {
 		return JoinOutcome{}, false, err
 	}
@@ -480,7 +516,7 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 	if count == nil {
 		count = func(string) {}
 	}
-	a, err := m.of(m.sel)
+	a, err := m.of(m.sel, false)
 	if err != nil {
 		return "", err
 	}
@@ -710,9 +746,9 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 	if c.Distinct {
 		count(m.duplicates(c))
 	}
-	for i := range m.made[c].names {
+	for i := range m.ran(c).names {
 		integers, reals := false, false
-		for _, row := range m.made[c].outcomes[0].rows {
+		for _, row := range m.ran(c).outcomes[0].rows {
 			values, err := splitRow(row)
 			if err != nil {
 				return err
@@ -739,7 +775,7 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 		if len(o.rows) > 0 {
 			count("rows before the error of a compound")
 		}
-		if later := !slices.Contains(o.given, -1) && slices.ContainsFunc(m.made[m.arms[len(m.arms)-1]].outcomes, func(p compoundRows) bool { return p.err == o.err }); later && c.Distinct {
+		if later := !slices.Contains(o.given, -1) && slices.ContainsFunc(m.ran(m.arms[len(m.arms)-1]).outcomes, func(p compoundRows) bool { return p.err == o.err }); later && c.Distinct {
 			count("error of the last arm of a UNION")
 		}
 	case c.Limited():
@@ -765,7 +801,7 @@ func (m *CompoundModel) duplicates(c *stmt.Select) string {
 	within, across, null := false, false, false
 	seen := map[string]bool{}
 	for _, arm := range arms {
-		outcomes := m.made[arm].outcomes
+		outcomes := m.ran(arm).outcomes
 		if len(outcomes) == 0 {
 			continue
 		}

@@ -192,7 +192,7 @@ func qualifiedColumn(t *s4qlpb.CreateTable, position int) string {
 // windowRows gives the rows of src, those of the scan s that pass the conditions, with the value of
 // each window function: in the order of keys, those of the ORDER BY of the statement, and, limited, at
 // most the first n. Without a total order, the rows that tie turn with backward, and so do all of them
-// without keys, but for the rows of a body, which stay in its order.
+// without keys. Those of a body stay in its order, unless it is a compound whose rows a row_number() counts.
 func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64, backward bool) source {
 	r := b.list
 	width := len(s.table.GetColumns())
@@ -264,11 +264,11 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		at.access.order = sorted
 	}
 	last := slices.Clip(keys)
-	// The rows of a body keep its order where they tie.
-	at.windows.drawn = !total && !s.streams
+	at.windows.drawn = !total
 	switch {
 	case s.streams:
-		last = append(last, sortKey{position: width + len(r.windows)})
+		// The rows of a body keep its order where they tie, or turn where [Engine.queryReading] says so.
+		last = append(last, sortKey{position: width + len(r.windows), descending: backward && !total})
 	case !at.windows.drawn:
 	case len(keys) == 0:
 		last = []sortKey{{position: width + len(r.windows), descending: backward}}

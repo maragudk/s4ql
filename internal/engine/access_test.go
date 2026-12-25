@@ -1183,9 +1183,8 @@ func TestEngine_events_order(t *testing.T) {
 			{src: "select k from t where b = null order by b", access: "none", order: "delivered"},
 			{src: "select k from t order by b", access: "full_scan", order: "sorted", direction: true},
 			{src: "select k from t where a = 1 order by b desc", access: "index", index: "ta", order: "sorted", direction: true},
-			// A sort under a LIMIT holds the key, so no rows tie, but the event still has the direction
-			// that the query drew.
-			{src: "select k from t where a = 1 order by b desc, k limit 1", access: "index", index: "ta", order: "sorted", direction: true},
+			// A LIMIT reads forward, whatever the query drew.
+			{src: "select k from t where a = 1 order by b desc, k limit 1", access: "index", index: "ta", order: "sorted"},
 			{src: "select k from t where a = 1", access: "index", index: "ta", direction: true},
 			{src: "select k from t", access: "full_scan", direction: true},
 			{src: "update t set b = 'y' where a = 1", access: "index", index: "ta"},
