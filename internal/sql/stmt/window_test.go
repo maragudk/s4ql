@@ -262,7 +262,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select k from t where exists (select count(*) over (), max(k) from u except select k from t)", "window function in the list of EXISTS; " + decide + "write ? = 1" + gives, 37},
 		{"select k from t where exists (select row_number() over (order by a) from u group by a)", "window function in the list of EXISTS; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN", 37},
 		{"select k from t where not exists (select max(k) from u except select k from t)", "NOT operator; " + decide + "write ? = 0" + gives + ", unless the argument of an aggregate has only columns of the statement around the subquery", 22},
-		{"select k from t where not exists (select k from u limit 1 offset 1)", "NOT operator; " + decide + "write ? = 0" + gives + ", unless the argument of an aggregate has only columns of the statement around the subquery", 22},
+		{"select k from t where not exists (select k from u limit 1 offset 1)", "NOT operator; " + decide + "write ? = 0" + gives, 22},
 		{"select k from t where not exists (select max(k) from u)", "NOT operator; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery", 22},
 		{"select count(*) over (partition by a), max(a) from t", beside, 7},
 		{"select max(a), count(a) over () from t", over, 15},

@@ -40,7 +40,7 @@ Several reviews by reading, of the driver, the core, the writes, the aggregates,
 - `order by g is null, g` beside `group by g`: add the expression to the end of `group by` too. The message says so only where every column of the expression is a term of `group by`, and without `distinct` and parameters.
 - `having count(*)`: write `<> 0` or `<> 0.0`. A text, a blob, `null`, a parameter, and a subquery get no advice.
 - `exists (select count(*) from u)`: write `1 = 1`. With `group by`, `having`, or a `limit` of zero it is another form, and the message says which. An aggregate of nothing but columns of the statement around the subquery, as in `select id, exists (select max(t.id) from p) from t`, has none: SQLite computes it over the rows of the statement, which then has one row.
-- `exists (select u.* from u)`: write `select 1`. The message says so only without a call that can be an aggregate that s4ql does not know, such as `json_group_array`, and without an alias that another clause names.
+- `exists (select u.* from u)`: write `select 1`. The message says so only without a call beside the star, which can be an aggregate that s4ql does not know, such as `json_group_array`, and without an alias that another clause names. The same holds for the advice of a `not exists` and of a window function in the list of `exists`.
 - A correlated subquery beside `group by` that reads a column outside it is refused as `column outside GROUP BY in a correlated subquery`, or without `group by` as `column beside an aggregate in a correlated subquery`. The advice was a subquery in `from`, which does not have that column.
 
 ### Known differences
@@ -51,7 +51,6 @@ Several reviews by reading, of the driver, the core, the writes, the aggregates,
 ### Open
 
 - **A column outside `group by` in a correlated subquery names no rewrite.** `select u.id, (select count(*) from p where p.title = u.name) from u group by u.id` has one: `name` has one value for each `id`, so it can stand in `group by` too, and the groups in `from`. The pass cannot tell that where the key of the table is not in `group by`, and the refusal of such a column in the select list names none either.
-- **`exists` over a window function beside an aggregate of columns outside alone** still names a rewrite that gives other rows, as in `exists (select count(*) over (), max(t.id) from p)`.
 - **An upload has `ObjectTimeout` for all of it.** A large commit object on a slow link fails its commit, and nothing tries it for ever.
 - **The lease is not renewed while one change is applied,** such as the build of a large index, nor while the walk back through the log waits for a download. An instance that loses it starts over from the position that its cache has reached.
 - **A legal statement of 4 MB still takes about 1 GB in the check.** A real bound would be a limit on the text, which is a question for Markus.

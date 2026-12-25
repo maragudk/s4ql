@@ -630,6 +630,14 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "select id from u where exists (select p.*, json_group_array(p.id) from p where 1 = 0)", refused: "* of a table (at offset 38)"},
 			huntStep{src: "select id from u where exists (select p.*, total(p.id) from p where 1 = 0)", refused: "* of a table; write 1 = 1 in place of the EXISTS", rewrite: "select id from u where 1 = 1"},
 			huntStep{src: "select id from u where exists (select p.*, views as score from p where score > 100)", refused: "* of a table (at offset 38)"},
+			huntStep{src: "select id from u where exists (select title, views as boss, count(*) from p where boss > 8 group by title)", refused: "alias in a subquery (at offset 51)"},
+			huntStep{src: "select id from u where not exists (select title, views as boss, count(*) from p where boss > 8 group by title)", refused: "alias in a subquery (at offset 55)"},
+			huntStep{src: "select id from u where not exists (select title, max(views) as boss from p group by title having boss > 8)", refused: "aggregate in a subquery (at offset 49)"},
+			huntStep{src: "select id from u where exists (select row_number() over (order by title), views as boss from p where boss > 8 group by title)", refused: "window function in the list of EXISTS (at offset 38)"},
+			huntStep{src: "select id, exists (select count(*) over (), max(u.id) from p) as v from u", refused: "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite"},
+		)},
+		{name: "an aggregate of another subquery decides no refusal", steps: hunted(
+			huntStep{src: "select id from u where not exists (select title from p group by title) and id = (select max(u.id) from p)", refused: "NOT operator; write (SELECT count(*) FROM"},
 		)},
 		{name: "having an alias that is named false", steps: hunted(
 			huntStep{src: "select count(*) as false from u having false", refused: "HAVING other than a condition; write a column of that name with its table before it, or, where there is none, the expression that the alias names, and <> 0",

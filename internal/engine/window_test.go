@@ -1180,7 +1180,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select n, rn from (select n, rn, g, k, row_number() over (order by r, k) as x, row_number() over (partition by n, rn order by g, k) as first from (select n, g, r, k, row_number() over (partition by g order by k) as rn from p)) where first = 1 order by x, g, k"},
 		{refused: "select distinct n from p order by row_number() over (partition by g order by n desc, k) limit 2", what: byNumber, at: "row",
 			rewrite: "select n from (select n, g, k, row_number() over (partition by g order by n desc, k) as rn, row_number() over (partition by n order by g, n desc, k) as first from p) where first = 1 order by rn, g, n desc, k limit 2"},
-		{refused: "select k from p where not exists (select distinct v from c limit 1 offset 4) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives + ", unless the argument of an aggregate has only columns of the statement around the subquery", at: "not",
+		{refused: "select k from p where not exists (select distinct v from c limit 1 offset 4) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives, at: "not",
 			rewrite: "select v from c", apply: func(rows []string) []string {
 				return follow("select k from p where ? = 0 order by k", int64(min(max(len(rows)-4, 0), 1))).rows
 			}},

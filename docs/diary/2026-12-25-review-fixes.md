@@ -156,6 +156,8 @@ Both reviewed 20435e8e. They agreed that the message for an `exists` with `group
 
 These were right and are fixed. Two walks still called themselves for each operator before the check of the depth, `recognizer.negatesKey` and `plainCondition`, and `recognizer.tokensOf` read every token of the statement for each condition. The download that reads back a commit object after a lost answer had one timeout for all of it, in `Tx.uploaded`. The advice for `like` forgot the escape character. The advice for `exists` gave other rows for an aggregate of outer columns, for `json_group_array`, and for an alias that `where` names. An alias named `false` was read as FALSE. A null column lost its type when the engine merged the select around it. A stalled download was reported as a cancellation, since `s3store.ended` did not look at the cause.
 
+The second round, over ad284f3a, had two reviewers on Opus, because codex stopped with "You've hit your usage limit" before it wrote anything. Both found that `not exists`, and a window function in the list of `exists`, still had the advice that drops an alias. One found a fault that I had just made: `notExistsRefusal` walked the whole statement for each `not exists`, also in a statement that runs, so 500 of them took 1.3 seconds and 10,000 took 97. It walks the subquery alone now, and only where it refuses. The test of allocations has such a statement: 15,002 bytes for each condition, and 272,565 with the fault put back.
+
 ### Why
 
 An advice that runs and gives other rows is the worst kind, so where the pass cannot tell, the message now names no rewrite.
