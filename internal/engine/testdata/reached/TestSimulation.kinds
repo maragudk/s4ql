@@ -2604,6 +2604,8 @@
 #   windows: window function that fails: 1/1: integer overflow
 
 # Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
+# Left out, since the same catch-up moved it from three times to two, and the profile distinct reaches it 54 times:
+#   uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
 7	uniqueorder: DISTINCT over a left join
 41	uniqueorder: DISTINCT over a table
 4	uniqueorder: DISTINCT over a table: duplicates dropped
@@ -2700,7 +2702,6 @@
 20	uniqueorder: partitions of several rows
 56	uniqueorder: refused by the rules: LIMIT
 29	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
-1	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
 71	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
 73	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
 3	uniqueorder: refused by the rules: LIMIT without ORDER BY
