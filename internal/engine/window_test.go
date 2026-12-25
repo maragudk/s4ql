@@ -431,10 +431,9 @@ func TestEngine_window(t *testing.T) {
 
 // TestEngine_windowBody runs window functions in a CTE or a subquery in FROM, and around one.
 func TestEngine_windowBody(t *testing.T) {
-	// ordered runs each statement in several directions, whose rows come in SQLite's order.
-	ordered := func(t *testing.T, srcs ...string) {
+	// ordersAs runs each statement on d, and ordered on the tables of [windowDuo], in several directions, whose rows come in SQLite's order.
+	ordersAs := func(t *testing.T, d *duo, srcs ...string) {
 		t.Helper()
-		d := windowDuo(t, 0)
 		for _, src := range srcs {
 			for seed := range uint64(6) {
 				d.i.e.SetSeed(seed)
@@ -444,6 +443,10 @@ func TestEngine_windowBody(t *testing.T) {
 				is.EqualSlice(t, want.rows, got.rows, src)
 			}
 		}
+	}
+	ordered := func(t *testing.T, srcs ...string) {
+		t.Helper()
+		ordersAs(t, windowDuo(t, 0), srcs...)
 	}
 
 	t.Run("should give the latest rows of each group", func(t *testing.T) {
@@ -457,6 +460,60 @@ func TestEngine_windowBody(t *testing.T) {
 			"select a, b from (select a, b, row_number() over (partition by a order by n desc, b) as rn from m) where rn = 1 order by a, b limit 2",
 			"with r(x, y, z) as (select k, g, row_number() over (partition by g order by k desc) from p) select x, y from r where z = 1 order by y, x",
 		)
+	})
+
+	t.Run("should run in the arms of UNION ALL and UNION, each over the rows of its own arm", func(t *testing.T) {
+		const latest = "row_number() over (partition by g order by n desc, k)"
+		ordered(t,
+			"select k, count(*) over () as c from p where n = 3 union all select k, count(*) over () from c order by c, k",
+			"select k, "+latest+" as rn from p union select k, row_number() over (order by k) from c order by rn, k limit 5",
+			"select k, g from (select p.*, "+latest+" as rn from p) where rn = 1 union all select k, v from c where k < 3 order by k, g",
+			"with r as (select k, g, "+latest+" as rn from p) select k from r where rn = 1 union select k from r where rn = 2 and g = 'a' order by k",
+			"select g, count(*) as n, count(*) over () as c from p group by g union all select v, count(*), count(*) over () from c group by v order by 1, 2, 3",
+		)
+	})
+
+	t.Run("should see every row of a compound", func(t *testing.T) {
+		const both = "(select k, g, n from p union all select k, v, p from c)"
+		ordered(t,
+			"select k, g, n, count(*) over () as c from "+both+" where k < 5 order by k, g, n limit 3",
+			"select k, g, n from (select k, g, n, row_number() over (partition by g order by n desc, k) as rn from "+both+") where rn = 1 order by k, g, n",
+			"with a as (select k, g from p union select k, v from c), r as (select k, g, row_number() over (partition by k order by g desc) as rn from a) select k, g from r where rn = 1 order by k, g limit 4",
+			"select rn, count(*) as c from (select row_number() over (partition by g order by k, n) as rn from "+both+") group by rn order by rn",
+		)
+	})
+
+	t.Run("should take functions and CAST in the terms of a window, and a column that was added", func(t *testing.T) {
+		ordered(t,
+			"select k, row_number() over (partition by upper(g) order by cast(r as int) desc, abs(k - 4), k) as rn from p order by k",
+			"select k, length(g) as l, row_number() over (partition by typeof(n) order by hex(b), k) as rn, count(*) over () from p order by k",
+			"select x, count(*) as c from (select upper(g) as x, row_number() over (partition by upper(g) order by k) as rn from p) where rn < 3 and x like 'a%' group by x order by x",
+			"select k from (select k, row_number() over (partition by g order by k) as rn from p) where rn = 1 and k in (select k from c) order by k",
+		)
+		d := newDuo(t, 0, "create table t (k int primary key) strict, without rowid", "insert into t values (1), (2)",
+			"alter table t add column g text default 'a'", "insert into t values (3, 'b'), (4, 'a'), (5, null)")
+		ordersAs(t, d, "select k, g, row_number() over (partition by g order by k desc) as rn from t order by k",
+			"select k, g from (select t.*, row_number() over (partition by g order by k desc) as rn from t) where rn = 1 order by g, k")
+	})
+
+	t.Run("should ask for the primary key beside a unique column, which changes no number", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, code int not null unique, g int) strict, without rowid",
+			"insert into t values (1, 30, 1), (2, 10, 1), (3, 20, 2), (4, 5, null)")
+		for _, tc := range [][3]string{
+			{"select k, row_number() over (order by code) as rn from t order by k", "row_number under an ORDER BY that can tie; add k to the ORDER BY of its window",
+				"select k, row_number() over (order by code, k) as rn from t order by k"},
+			{"select code, row_number() over (partition by g order by code desc) as rn from (select k, code, g from t) order by code", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by k too",
+				"select code, row_number() over (partition by g order by code desc, k) as rn from (select k, code, g from t) order by code"},
+			{"select code, row_number() over (order by code) as rn from (select distinct code, g from t) order by code",
+				"row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by g too",
+				"select code, row_number() over (order by code, g) as rn from (select distinct code, g from t) order by code"},
+		} {
+			got := d.i.query(tc[0])
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", tc[1], strings.Index(tc[0], "row_number")), got.message)
+			rewritten := d.i.query(tc[2])
+			is.Equal(t, "", rewritten.err, rewritten.message)
+			is.EqualSlice(t, d.o.runAsWritten(t, tc[0]).rows, rewritten.rows, tc[0])
+		}
 	})
 
 	t.Run("should count the rows of the body, whatever the conditions and the LIMIT around it", func(t *testing.T) {
@@ -645,29 +702,32 @@ func TestEngine_windowSpool(t *testing.T) {
 // the application has done its part.
 func TestEngine_windowAdvice(t *testing.T) {
 	const (
-		other     = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
-		aggregate = "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY"
-		filter    = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
-		inFrom    = "in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and "
-		apart     = "put the SELECT, without DISTINCT, ORDER BY, and LIMIT, " + inFrom
-		around    = ", with those clauses, in a SELECT around it, whose ORDER BY ends with that key if it has a LIMIT"
-		sorted    = "put the SELECT, without ORDER BY and LIMIT, " + inFrom + "in a SELECT around it select the expression with an alias, order by the alias and then by that key, and write any LIMIT"
-		aliased   = "expression with the alias of a window function in ORDER BY; " + sorted + ", or give the function another alias if the name is that of a column"
-		larger    = "expression with a window function in ORDER BY; " + sorted
-		operand   = "window function in an expression; " + apart + "compute the expression" + around
-		outside   = "window function outside the select list; " + apart + "write what reads it" + around
-		below     = "window function outside the select list; select it, with an alias, beside the primary key and what the rest of the SELECT reads, in a subquery in FROM, and write the SELECT, with the alias in its place, around it"
-		alone     = "window function outside the select list; select it as a column in a statement of its own, and write what it gives as arguments"
-		distinct  = "DISTINCT with a window function; " + apart + "write DISTINCT and those clauses in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT"
-		counted   = "count(*) over () in ORDER BY; leave it out, since every row has the same count, and with a LIMIT order by columns that tell the rows apart, such as a primary key"
-		grouped   = "row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows, by an ORDER BY of the window that ends with those terms, with those clauses, in a SELECT around it, whose ORDER BY ends with those terms too if it has a LIMIT"
-		numbered  = "row_number with GROUP BY; put the SELECT, without what reads the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows, by an ORDER BY of the window that ends with those terms, in a SELECT around it, which is in a subquery in FROM too, and write what reads the number, with those clauses, in a SELECT around that, whose ORDER BY has an alias for each expression, and ends with those terms if it has a LIMIT"
-		one       = "window function beside an aggregate without GROUP BY; write 1 in place of it, since there is one row, and apply a LIMIT in the application"
-		beside    = "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL in the list under an alias that is no column, ORDER BY the alias, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
-		byNumber  = "window function in the ORDER BY of SELECT DISTINCT; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with an alias for each value of the list and each value that the ORDER BY reads, and row_number() OVER (PARTITION BY the list ORDER BY t) AS first, where t is the terms of the first window that has some, those of its PARTITION BY before the others, and then the primary key, and in a SELECT around it write WHERE first = 1, and the ORDER BY with an alias for each expression, then t, and any LIMIT; with GROUP BY, read all this from the groups in a subquery in FROM, where its terms stand for the primary key"
-		grouping  = "window function in the list of EXISTS; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN"
-		decide    = "read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; "
-		gives     = ", with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN"
+		other       = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
+		aggregate   = "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY"
+		filter      = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
+		inFrom      = "in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and "
+		apart       = "put the SELECT, without DISTINCT, ORDER BY, and LIMIT, " + inFrom
+		around      = ", with those clauses, in a SELECT around it, whose ORDER BY ends with that key if it has a LIMIT"
+		sorted      = "put the SELECT, without ORDER BY and LIMIT, " + inFrom + "in a SELECT around it select the expression with an alias, order by the alias and then by that key, and write any LIMIT"
+		aliased     = "expression with the alias of a window function in ORDER BY; " + sorted + ", or give the function another alias if the name is that of a column"
+		larger      = "expression with a window function in ORDER BY; " + sorted
+		operand     = "window function in an expression; " + apart + "compute the expression" + around
+		outside     = "window function outside the select list; " + apart + "write what reads it" + around
+		below       = "window function outside the select list; select it, with an alias, beside the primary key and what the rest of the SELECT reads, in a subquery in FROM, and write the SELECT, with the alias in its place, around it"
+		alone       = "window function outside the select list; select it as a column in a statement of its own, and write what it gives as arguments"
+		distinct    = "DISTINCT with a window function; " + apart + "write DISTINCT and those clauses in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT"
+		counted     = "count(*) over () in ORDER BY; leave it out, since every row has the same count, and with a LIMIT order by columns that tell the rows apart, such as a primary key"
+		grouped     = "row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows, by an ORDER BY of the window that ends with those terms, with those clauses, in a SELECT around it, whose ORDER BY ends with those terms too if it has a LIMIT"
+		numbered    = "row_number with GROUP BY; put the SELECT, without what reads the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows, by an ORDER BY of the window that ends with those terms, in a SELECT around it, which is in a subquery in FROM too, and write what reads the number, with those clauses, in a SELECT around that, whose ORDER BY has an alias for each expression, and ends with those terms if it has a LIMIT"
+		one         = "window function beside an aggregate without GROUP BY; write 1 in place of it, since there is one row, and apply a LIMIT in the application"
+		oneRow      = "window function beside an aggregate without GROUP BY; leave it out, since there is one row, or, where a UNION or a SELECT around it needs the column, write its value for that row, such as 1 for count(*) over (), and apply a LIMIT in the application"
+		oneRowTwice = "DISTINCT with a window function beside an aggregate; leave out both, since there is one row, or, where a UNION or a SELECT around it needs the column, write the value of the window function for that row, such as 1 for count(*) over (), and apply a LIMIT in the application"
+		armed       = "expression in ORDER BY; write the position that it has in the first SELECT with it in its list, as in ORDER BY 2, or, where no SELECT has it, read the compound in a subquery in FROM, and give it an alias in the list of the SELECT around that to order by"
+		beside      = "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL in the list under an alias that is no column, ORDER BY the alias, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
+		byNumber    = "window function in the ORDER BY of SELECT DISTINCT; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with an alias for each value of the list and each value that the ORDER BY reads, and row_number() OVER (PARTITION BY the list ORDER BY t) AS first, where t is the terms of the first window that has some, those of its PARTITION BY before the others, and then the primary key, and in a SELECT around it write WHERE first = 1, and the ORDER BY with an alias for each expression, then t, and any LIMIT; with GROUP BY, read all this from the groups in a subquery in FROM, where its terms stand for the primary key"
+		grouping    = "window function in the list of EXISTS; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN"
+		decide      = "read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; "
+		gives       = ", with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN"
 	)
 	d := windowDuo(t, 0)
 	// each applies f to the columns of each row.
@@ -879,11 +939,11 @@ func TestEngine_windowAdvice(t *testing.T) {
 			})},
 		{refused: "select k, count(*) over w from p where k = 1 window w as ()", what: "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER", at: "count",
 			rewrite: "select k, count(*) over () from p where k = 1"},
-		{refused: "select max(k), count(*) over (partition by g) from p", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, or, where a UNION or a SELECT around it needs the column, write its value for that row, such as 1 for count(*) over (), and apply a LIMIT in the application", at: "count",
+		{refused: "select max(k), count(*) over (partition by g) from p", what: oneRow, at: "count",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
 		{refused: "select max(k), sum(n) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL in the list under an alias that is no column, ORDER BY the alias, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
 			rewrite: "select k, n from p order by k desc limit 1"},
-		{refused: "select max(k), ntile(2) over () from p", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, or, where a UNION or a SELECT around it needs the column, write its value for that row, such as 1 for count(*) over (), and apply a LIMIT in the application", at: "ntile",
+		{refused: "select max(k), ntile(2) over () from p", what: oneRow, at: "ntile",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
 		{refused: "select sum(n) over (order by max(k)) from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL in the list under an alias that is no column, ORDER BY the alias, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
 			rewrite: "select n from p order by k desc limit 1"},
@@ -893,15 +953,25 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select 42, max(k) from p"},
 		{refused: "select count(*) over (), k, max(n) from p", what: beside, at: "max",
 			rewrite: "select k, n from p order by n desc, k limit 1", apply: each(func(_ int, row []string) []string { return append([]string{"1"}, row...) })},
-		{refused: "select max(k), count(*) over () from p limit 1", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, or, where a UNION or a SELECT around it needs the column, write its value for that row, such as 1 for count(*) over (), and apply a LIMIT in the application", at: "count",
+		{refused: "select max(k), count(*) over () from p limit 1", what: oneRow, at: "count",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
-		{refused: "select max(k) from p order by row_number() over (order by k)", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, or, where a UNION or a SELECT around it needs the column, write its value for that row, such as 1 for count(*) over (), and apply a LIMIT in the application", at: "row",
+		{refused: "select max(k) from p order by row_number() over (order by k)", what: oneRow, at: "row",
 			rewrite: "select max(k) from p"},
-		{refused: "select max(k) from p order by sum(max(k)) over ()", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, or, where a UNION or a SELECT around it needs the column, write its value for that row, such as 1 for count(*) over (), and apply a LIMIT in the application", at: "sum",
+		{refused: "select max(k) from p order by sum(max(k)) over ()", what: oneRow, at: "sum",
 			rewrite: "select max(k) from p"},
-		{refused: "select distinct count(*) over (), max(k) from p limit 0", what: "DISTINCT with a window function beside an aggregate; leave out both, since there is one row, or, where a UNION or a SELECT around it needs the column, write the value of the window function for that row, such as 1 for count(*) over (), and apply a LIMIT in the application", at: "distinct",
+		{refused: "select max(k), count(*) over () from p union all select k, p from c order by 1, 2", what: oneRow, at: "count",
+			rewrite: "select max(k), 1 from p union all select k, p from c order by 1, 2"},
+		{refused: "select m + n from (select max(k) as m, count(*) over () as n from p)", what: oneRow, at: "count",
+			rewrite: "select m + n from (select max(k) as m, 1 as n from p)"},
+		{refused: "select distinct count(*) over (), max(k) from p union select 1, 2 order by 1, 2", what: oneRowTwice, at: "distinct",
+			rewrite: "select 1, max(k) from p union select 1, 2 order by 1, 2"},
+		{refused: "select k, count(*) over () as c from p union all select k, p from c order by c + 1, k", what: armed, at: "c + 1",
+			rewrite: "select k, c, c + 1 as d from (select k, count(*) over () as c from p union all select k, p from c) order by d, k", misused: "1/1: 1st ORDER BY term does not match any column in the result set"},
+		{refused: "select k, count(*) over () from p union all select k, p from c order by count(*) over (), k", what: armed, at: "count",
+			rewrite: "select k, count(*) over () from p union all select k, p from c order by 2, k", misused: "1/1: 1st ORDER BY term does not match any column in the result set"},
+		{refused: "select distinct count(*) over (), max(k) from p limit 0", what: oneRowTwice, at: "distinct",
 			rewrite: "select max(k) from p", apply: func([]string) []string { return nil }},
-		{refused: "select distinct count(*) over (), max(k) from p", what: "DISTINCT with a window function beside an aggregate; leave out both, since there is one row, or, where a UNION or a SELECT around it needs the column, write the value of the window function for that row, such as 1 for count(*) over (), and apply a LIMIT in the application", at: "distinct",
+		{refused: "select distinct count(*) over (), max(k) from p", what: oneRowTwice, at: "distinct",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append([]string{"1"}, row...) })},
 		{refused: "select g, row_number() over (order by count(*), g) from p group by g order by g limit 2", what: grouped, at: "row",
 			rewrite: "select g, row_number() over (order by c, g) from (select g, count(*) as c from p group by g) order by g limit 2"},
@@ -999,7 +1069,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 			what: "window function in GROUP BY; leave out the term, since a window function sees the groups", at: "2 order",
 			rewrite: "select g, count(*) over () from p group by g order by g", misused: "1/1: misuse of window function count()"},
 		{refused: "select max(k), count(*) over () from p",
-			what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, or, where a UNION or a SELECT around it needs the column, write its value for that row, such as 1 for count(*) over (), and apply a LIMIT in the application", at: "count",
+			what: oneRow, at: "count",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
 		{refused: "select g, row_number() over (order by g desc) from p group by g order by g desc", what: grouped, at: "row",
 			rewrite: "select g, row_number() over (order by g desc) from (select g from p group by g) order by g desc"},

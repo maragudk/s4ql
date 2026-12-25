@@ -193,7 +193,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 | `over w` and `window w as (...)` | The window in the parentheses of `over` |
 | `row_number()` without `over` or without `order by` in its window, or with an `order by` that can tie | An `order by` that ends with the primary key of each table |
 | A frame, a constant term, and `row_number(*)` | The same without it; for a constant that is the whole `order by`, the primary key |
-| Any other window function than the two beside an aggregate, without `group by` and without a column as an argument | The same without it, since there is one row |
+| Any other window function than the two beside an aggregate, without `group by` and without a column as an argument | The same without it, since there is one row, or its value for that row where a `union` or a `select` around it needs the column |
 | `sum(max(k)) over ()`, any other window function than the two over an aggregate, and one that reads a column beside an aggregate, as `max(k), sum(n) over ()`, without `group by` | The aggregate, and for `min` or `max` a column of its row with `order by k desc limit 1`, or `k is null as missing` in the list and `order by missing, k limit 1` for `min`, each in a statement of its own, and the value in the application |
 | A term with an aggregate, without `group by` | 1, and the aggregate as a column of its own, since there is one row |
 | `nulls last` and `nulls first` in a window | `n is null, n` and `n is not null, n` |
@@ -205,7 +205,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 | `order by count(*) over ()`, or its alias or position | The same without that term |
 | A larger term with a window function in `order by`, such as `order by 0 - row_number() over (...)`, or `order by 0 - rn` with its alias | The same without `order by` and `limit` in a subquery in `from`, with the number and the other values that the `order by` reads, and around it the expression with an alias, and `order by` the alias and then the primary key |
 | The position of a `count(*) over ()` in `group by`, which SQLite refuses too | The same without that term |
-| `select max(k), count(*) over ()` without `group by` | The same without the window function, since there is one row |
+| `select max(k), count(*) over ()` without `group by` | The same without the window function, since there is one row, or 1 in its place where a `union` or a `select` around it needs the column |
 | `select k, max(n), count(*) over ()` without `group by` | The aggregate, and for `min` or `max` the columns of its row in the same way, each in a statement of its own |
 | `row_number()` with `group by`, also in `order by` | The groups in a subquery in `from`, and the number around it; an expression or a condition that reads the number goes around that |
 | `select max(k), count(*) over () + 1` without `group by` | 1 in place of the window function, since there is one row |
@@ -253,6 +253,9 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 - **The number of an expression ends the order of a `limit` too.** A plain body can turn a column into an expression, as in `select k, row_number() over (partition by x order by k) as rn from (select k, a + 1 as x from t) order by x, rn limit 5`. So an expression in `partition by` counts as named in the `order by` if a term of that is the same expression.
 - **`statement.windows` and `statement.windows.rows` are sums** over the statement and its bodies.
 
+- **Each arm of a `union` or `union all` has windows of its own,** which see the rows of that arm. A window around a compound sees every row that the compound gives. The two attributes of the event are sums over the arms too.
+- **A `unique` column does not make a window total.** `row_number() over (order by code)` with `code int not null unique` is refused and asks for the primary key, as a `limit` does. Nothing ties, so the key that the refusal adds changes no number.
+
 ### Known differences from SQLite
 
 Here s4ql gives an error where SQLite gives rows, and never other rows.
@@ -261,5 +264,6 @@ Here s4ql gives an error where SQLite gives rows, and never other rows.
 
 ### Open for window functions in a body
 
+- **Open: a `not null unique` column as the end of the order** of a window and of a `limit`, which ties no two rows either.
 - **Open: `limit` around `where rn = 1` ordered by the terms of the `partition by`,** as `select g, ts from ranked where rn = 1 order by g limit 10`, or around any filter ordered by a number without `partition by`. No two rows tie, but s4ql asks for the primary key too.
 - **Open: a condition around the body on the terms of every `partition by`,** which could choose the access of the body.
