@@ -3279,9 +3279,11 @@ func (p *pair) checkNotSupported(src string, c call, supported bool, runs [][]an
 	if got.err != want {
 		return fmt.Sprintf("%q: s4ql gives %v, where its check of the text gives %v", src, got, want)
 	}
-	// The message of a statement of a text of several has another offset, and the first statement of one says what to
-	// write for it alone where the call takes several.
-	if _, several := stmt.Split(src); err != nil && stmt.Plain(got.says) == got.err && got.says != err.Error() && (several == nil || got.says != several.Error()) {
+	// The message of a statement of a text of several has another offset, and Exec, which takes such a text, says for
+	// its first statement what to write for that alone.
+	_, first := stmt.Split(src)
+	alone := (c == callExec || c == callExecArgument) && first != nil && got.says == first.Error()
+	if err != nil && stmt.Plain(got.says) == got.err && got.says != err.Error() && !alone {
 		return fmt.Sprintf("%q: s4ql says %q, where its check of the text says %q", src, got.says, err)
 	}
 	if (c == callPrepareExec || c == callPrepareQuery || c == callPrepareExecRuns || c == callStmtExec || c == callStmtQuery) && got.failed != "prepare" {

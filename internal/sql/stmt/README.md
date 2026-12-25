@@ -1808,6 +1808,7 @@ It adds nothing to `name in brackets`, `name in backticks`, `single-quoted name`
 | `NOT operator; leave out both NOTs` | NOT stands before the NOT of a condition. |
 | `NOT operator; compare the value with 0, as in v = 0` | NOT stands before a value, as in `where not v`. |
 | `NOT operator; compare the number at the start of the value with 0, as in CAST(v AS REAL) = 0.0` | NOT stands before a value that is a text or a blob by its text alone, as in `where not trim(s)`, of which SQLite reads a number at the start. |
+| `NOT operator; compare the number at the start of the value with 0, as in CAST(v AS REAL) <> 0.0` | NOT stands before the NOT of a value that is a text or a blob by its text alone, as in `where not not trim(s)`. |
 | `NOT operator; compare the value with 0, as in v <> 0` | NOT stands before the NOT of a value, as in `where not not v`. |
 | `NOT operator; select each condition as a result column of its own` | A result column is NOT of conditions joined by AND or OR. |
 | `NOT operator; group by each condition as a key of its own, and combine the groups` | A term of GROUP BY is NOT of conditions joined by AND or OR. |

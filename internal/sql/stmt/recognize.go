@@ -2787,6 +2787,8 @@ func notRefusal(x ast.Expr) string {
 		switch {
 		case x.Op.Kind == token.Not && isCondition(x.X):
 			return name + "; leave out both NOTs"
+		case x.Op.Kind == token.Not && givesText(x.X):
+			return name + "; compare the number at the start of the value with 0, as in CAST(v AS REAL) <> 0.0"
 		case x.Op.Kind == token.Not:
 			return name + "; compare the value with 0, as in v <> 0"
 		}

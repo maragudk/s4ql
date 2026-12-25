@@ -2,7 +2,6 @@ package stmt
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -114,32 +113,38 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 		}
 		c.from = spelled{sql: r.word("from") + " (" + r.word("select") + " 1 " + r.word("as") + " x) " + r.word("as") + " one"}
 	}
-	if arm {
-		for key := range r.aliases {
-			if _, found := r.arms[key]; !found {
-				r.arms[key] = false
-			}
-		}
-		respelled := slices.Collect(maps.Keys(r.merged))
+	if s.Distinct.Kind == token.Distinct {
 		for _, column := range s.Columns {
-			if ref, ok := peeled(column.Expr).(*ast.ColumnRef); ok && withoutParentheses(column.Expr) != ref {
-				respelled = append(respelled, nameKey(ref.Column))
-			}
-			if column.Alias.Present() || column.Expr == nil {
-				continue
-			}
-			if name := r.textName(column); r.node(column).sql != name {
-				// Its text can become its alias.
-				respelled = append(respelled, asciiLower(name))
+			if column.Expr != nil {
+				r.unnested(column.Expr)
 			}
 		}
-		for _, key := range respelled {
+	}
+	if arm {
+		names := map[string]bool{}
+		for _, column := range s.Columns {
+			if key, respelled := r.nameOf(column); key != "" {
+				if _, found := names[key]; !found {
+					names[key] = respelled
+				}
+			}
+		}
+		for key := range r.merged {
+			names[key] = names[key] || r.aliases[key] == nil
+		}
+		for _, column := range s.Columns {
+			if ref, ok := peeled(column.Expr).(*ast.ColumnRef); ok && withoutParentheses(column.Expr) != ref && r.aliases[nameKey(ref.Column)] == nil {
+				names[nameKey(ref.Column)] = true
+			}
+		}
+		for key, respelled := range names {
 			if _, found := r.arms[key]; !found {
-				r.arms[key] = true
+				r.arms[key] = respelled
 			}
 		}
 	}
 	if s.GroupBy != nil {
+		r.unnested(s.GroupBy.Exprs...)
 		c.group = r.node(s.GroupBy)
 	}
 	if s.Having != nil {
@@ -150,12 +155,51 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 		return c, true
 	}
 	if s.OrderBy != nil {
+		if !arm {
+			r.hidden(s)
+		}
 		c.order = r.orderBy(s.OrderBy, arm)
 	}
 	if s.Limit != nil {
 		c.limit = r.node(s.Limit)
 	}
 	return c, false
+}
+
+// nameOf gives the key of the alias of the result column c, or, without one, that of its text, or "" for a column
+// that keeps its name, and whether that text becomes an alias in the rewrite.
+func (r *respeller) nameOf(c *ast.ResultColumn) (string, bool) {
+	if c.Alias.Present() {
+		return nameKey(c.Alias), false
+	}
+	if c.Expr == nil {
+		return "", false
+	}
+	if name := r.textName(c); r.node(c).sql != name {
+		return asciiLower(name), true
+	}
+	return "", false
+}
+
+// hidden fails where a quoted name alone in ORDER BY would name a value of the select list of s before the alias that
+// it names, once the text of the value is its alias.
+func (r *respeller) hidden(s *ast.SimpleSelect) {
+	for _, t := range s.OrderBy.Terms {
+		ref, ok := collationless(t.X).(*ast.ColumnRef)
+		if !ok || ref.Table.Present() || asciiLower(ref.Column.Text) == nameKey(ref.Column) {
+			continue
+		}
+		for _, c := range s.Columns {
+			key, respelled := r.nameOf(c)
+			if key != nameKey(ref.Column) {
+				continue
+			}
+			if respelled {
+				r.fail()
+			}
+			break
+		}
+	}
 }
 
 // orderBy o without the terms that repeat one before them, which order nothing, and without the NULLS FIRST or
@@ -185,6 +229,7 @@ func (r *respeller) orderBy(o *ast.OrderBy, arm bool) spelled {
 // ordering is the value of the term x of ORDER BY. A name alone is an alias of the select list before it is a
 // column, and in any other expression the other way round.
 func (r *respeller) ordering(x ast.Expr, arm bool) spelled {
+	r.unnested(x)
 	value := r.value(x, false, false)
 	if turnsPosition(x, value.sql) {
 		return r.fail()
@@ -721,12 +766,26 @@ func gathers(core *ast.SimpleSelect) bool {
 	return found
 }
 
+// conditionReadsAlias reports whether the WHERE of s reads a name without a table that is an alias of its select list, which a
+// rewrite with another list does not have.
+func conditionReadsAlias(s *ast.SimpleSelect) bool {
+	aliases := map[string]bool{}
+	for _, c := range s.Columns {
+		if c.Alias.Present() {
+			aliases[nameKey(c.Alias)] = true
+		}
+	}
+	return len(aliases) > 0 && s.Where != nil && slices.ContainsFunc(columnRefs(s.Where), func(ref *ast.ColumnRef) bool {
+		return !ref.Table.Present() && aliases[nameKey(ref.Column)]
+	})
+}
+
 // existsIn gives an EXISTS whose subquery compares a column of its table by = with one of a table around it as
 // an IN of the values of that column, or its opposite if not want.
 func (r *respeller) existsIn(e *ast.Exists, want bool) (formula, bool) {
 	core, ok := e.Select.First.(*ast.SimpleSelect)
 	if !ok || len(e.Select.Compounds) > 0 || e.Select.With != nil || core.GroupBy != nil || core.Having != nil || core.Window != nil || limitsToNone(core.Limit) ||
-		gathers(core) || nestedAggregate(core) || core.From == nil || len(core.From.Items) != 1 || core.Where == nil {
+		gathers(core) || nestedAggregate(core) || core.From == nil || len(core.From.Items) != 1 || core.Where == nil || conditionReadsAlias(core) {
 		return formula{}, false
 	}
 	key, _ := itemName(core.From.Items[0])

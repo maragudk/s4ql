@@ -146,8 +146,9 @@ type respeller struct {
 	merged map[string]string
 	// around are the keys of the columns that USING merges in the queries around the one being read.
 	around map[string]bool
-	// arms has the keys of the aliases and of the columns that USING merges in the arms of a compound select up to
-	// the one being read, each with whether the first arm that has it merges it.
+	// arms has the keys of the names of the values in the arms of a compound select up to the one being read, each
+	// with whether the rewrite spells it differently in the first arm that has it: a column that USING merges or that
+	// has a plus or a collation, or the text of a value, which becomes its alias.
 	arms map[string]bool
 	// truthful is that a select names a column true or false, which hides the value.
 	truthful bool

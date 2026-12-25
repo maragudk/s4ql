@@ -2020,6 +2020,8 @@ var checkCases = []checkCase{
 	{name: "not of not exists in group by", src: "select count(*) from t group by not not exists (select * from t)", err: "s4ql: not supported: EXISTS in a sort key (at offset 32)"},
 	{name: "not of not", src: "select * from t where not not v = 1", err: "s4ql: not supported: NOT operator; leave out both NOTs (at offset 22)"},
 	{name: "not of a text", src: "select * from t where not trim(v)", err: "s4ql: not supported: NOT operator; compare the number at the start of the value with 0, as in CAST(v AS REAL) = 0.0 (at offset 22)"},
+	{name: "not of not of a text", src: "select * from t where not not trim(v)", err: "s4ql: not supported: NOT operator; compare the number at the start of the value with 0, as in CAST(v AS REAL) <> 0.0 (at offset 22)"},
+	{name: "not of timediff", src: "select * from t where not timediff(v, v)", err: "s4ql: not supported: NOT operator; compare the number at the start of the value with 0, as in CAST(v AS REAL) = 0.0 (at offset 22)"},
 	{name: "not of a column", src: "select * from t where not v", err: "s4ql: not supported: NOT operator; compare the value with 0, as in v = 0 (at offset 22)"},
 	{name: "not of like", src: "select * from t where not v like 'a'", err: "s4ql: not supported: NOT operator; write NOT LIKE for LIKE, and LIKE for NOT LIKE (at offset 22)"},
 	{name: "not in having", src: "select v from t group by v having not (count(*) in (1))", err: "s4ql: not supported: NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites (at offset 34)"},

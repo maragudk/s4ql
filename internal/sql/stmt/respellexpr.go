@@ -217,6 +217,17 @@ func (r *respeller) truth() {
 // call of a function: iif with an OR as a CASE, and any other as it is.
 func (r *respeller) call(c *ast.FuncCall) spelled {
 	name := nameKey(c.Name)
+	if name == "min" || name == "max" || name == "nullif" || c.Distinct.Kind == token.Distinct {
+		r.unnested(c.Args...)
+	}
+	if c.Over != nil {
+		ast.Walk(c.Over, func(n ast.Node) bool {
+			if n, ok := n.(*ast.Collate); ok && !isWord(n.Name, "binary") {
+				r.fail()
+			}
+			return true
+		})
+	}
 	if (name == "iif" || name == "if") && len(c.Args) >= 2 && c.Over == nil && c.Filter == nil && !c.Distinct.Present() {
 		conditions := map[ast.Node]spelled{}
 		or := false
@@ -251,6 +262,10 @@ func (r *respeller) call(c *ast.FuncCall) spelled {
 // caseOf c, with a WHEN for each side of an OR.
 func (r *respeller) caseOf(c *ast.Case) spelled {
 	if c.Operand != nil {
+		r.unnested(c.Operand)
+		for _, w := range c.Whens {
+			r.unnested(w.Condition)
+		}
 		return r.copied(c, nil)
 	}
 	whens := map[ast.Node]spelled{}
@@ -495,7 +510,7 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 		// SQLite reads a number from the start of a text that stands as a condition, and compares none with one.
 		r.fail()
 	}
-	if _, ok := withoutParentheses(e).(*ast.Variable); ok {
+	if _, ok := peeled(e).(*ast.Variable); ok {
 		r.given("where an argument that stands alone as a condition is an integer, a real, or NULL")
 	}
 	if want {
@@ -523,7 +538,8 @@ func givesText(e ast.Expr) bool {
 	case *ast.FuncCall:
 		switch nameKey(e.Name) {
 		case "lower", "upper", "trim", "ltrim", "rtrim", "substr", "substring", "replace", "hex", "char", "typeof", "quote", "format", "printf",
-			"date", "time", "datetime", "strftime", "group_concat", "string_agg", "concat", "concat_ws":
+			"date", "time", "datetime", "strftime", "group_concat", "string_agg", "concat", "concat_ws", "timediff",
+			"unhex", "zeroblob", "randomblob":
 			return true
 		case "min", "max", "coalesce", "ifnull", "nullif", "iif", "if":
 			return slices.ContainsFunc(e.Args, givesText)
@@ -586,6 +602,7 @@ func (r *respeller) comparison(e *ast.Binary, want bool) formula {
 		return r.rows(left.Exprs, op, right.Exprs)
 	}
 	if collation(e.X) == "" && collation(e.Y) == "" && want {
+		r.unnested(e.X, e.Y)
 		return leaf(true, r.copied(e, map[ast.Node]spelled{e.X: r.value(e.X, false, false), e.Y: r.value(e.Y, false, false)}))
 	}
 	return leaf(true, r.compared(e.X, op, e.Y))
@@ -633,14 +650,11 @@ func collation(e ast.Expr) string {
 func (r *respeller) collated(e ast.Expr, collation string) spelled {
 	x := uncollated(e)
 	if x == e {
-		ast.Walk(e, func(n ast.Node) bool {
-			if _, ok := n.(*ast.Collate); ok {
-				// A collation in an operand of e can be the one that SQLite compares with.
-				r.fail()
-			}
-			_, inner := n.(*ast.Select)
-			return !inner
-		})
+		r.unnested(e)
+	}
+	if l, ok := withoutParentheses(x).(*ast.Literal); ok && l.Value.Kind != token.String && l.Value.Kind != token.Null && collation != "" && collation != "binary" {
+		// A function of text would change the value, which no collation compares.
+		return r.fail()
 	}
 	switch collation {
 	case "", "binary":
@@ -651,6 +665,20 @@ func (r *respeller) collated(e ast.Expr, collation string) spelled {
 		return join("rtrim(", r.value(x, false, false), ")")
 	}
 	return r.fail()
+}
+
+// unnested fails where one of the values has a COLLATE in it that does not stand around the whole of it: SQLite
+// compares, sorts, and groups the value by that collation too.
+func (r *respeller) unnested(values ...ast.Expr) {
+	for _, e := range values {
+		ast.Walk(uncollated(e), func(n ast.Node) bool {
+			if _, ok := n.(*ast.Collate); ok {
+				r.fail()
+			}
+			_, inner := n.(*ast.Select)
+			return !inner
+		})
+	}
 }
 
 // collationless is e without the COLLATEs and the parentheses around it, with which SQLite reads a name as it reads
@@ -784,9 +812,13 @@ func (r *respeller) is(e *ast.Is, want bool) formula {
 	if ref, ok := collationless(y).(*ast.ColumnRef); ok && isTrueOrFalse(ref) {
 		return r.truthTest(x, isWord(ref.Column, "true"), same)
 	}
-	if constant(x) && (collation(x) == "" || collation(y) == "") {
-		// The collation of the left side is that of the comparison.
-		x, y = y, x
+	tested, constantly := x, constant(y)
+	if constant(x) {
+		tested, constantly = y, true
+		if collation(x) == "" || collation(y) == "" {
+			// Otherwise the collation of the left side is that of the comparison.
+			x, y = y, x
+		}
 	}
 	op, null := "=", true
 	if !same {
@@ -796,12 +828,12 @@ func (r *respeller) is(e *ast.Is, want bool) formula {
 	if r.bug == RewriteIsWithoutNull {
 		return equal
 	}
-	if constant(y) {
+	if constantly {
 		if same {
 			return equal
 		}
-		r.repeated(x)
-		return r.joined(token.Or, equal, leaf(true, r.nullTest(x, null)))
+		r.repeated(tested)
+		return r.joined(token.Or, equal, leaf(true, r.nullTest(tested, null)))
 	}
 	r.repeated(x)
 	r.repeated(y)
@@ -847,7 +879,7 @@ func (r *respeller) exists(e *ast.Exists, want bool) formula {
 		return leaf(true, r.within(true, func() spelled { return r.copied(e, nil) }))
 	}
 	core, ok := e.Select.First.(*ast.SimpleSelect)
-	if !ok || len(e.Select.Compounds) > 0 || e.Select.With != nil || core.GroupBy != nil || core.Having != nil || limitsToNone(core.Limit) || gathers(core) || nestedAggregate(core) || core.From == nil {
+	if !ok || len(e.Select.Compounds) > 0 || e.Select.With != nil || core.GroupBy != nil || core.Having != nil || limitsToNone(core.Limit) || gathers(core) || nestedAggregate(core) || core.From == nil || conditionReadsAlias(core) {
 		r.fail()
 		return formula{}
 	}

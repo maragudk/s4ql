@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,11 +58,11 @@ func FollowStatement(message, src string, args []any) (string, []any, bool) {
 }
 
 // NamesMissingTable reports whether failed, the error of SQLite for a statement that the refusal of src says to write,
-// is that of a missing table that src names too. SQLite leaves out a side of an AND that is false whatever the other is
-// before it looks for the tables of that, so src can have rows where the table is missing.
+// is that of a missing table that src reads too. SQLite can run src all the same, as for a subquery beside a constant
+// that is false: 0 and exists (select 1 from missing).
 func NamesMissingTable(src, failed string) bool {
 	_, name, ok := strings.Cut(failed, ": no such table: ")
-	return ok && slices.ContainsFunc(token.Tokens(src), func(t token.Token) bool { return strings.EqualFold(strings.Trim(t.Text(src), "\"`[]"), name) })
+	return ok && regexp.MustCompile("(?i)(\\b(from|join|in)|,)(\\s+|\\s*[\"\x60\\[])"+regexp.QuoteMeta(name)+"\\b").MatchString(src)
 }
 
 // numberOf the parameter of the name in src, or 0: SQLite gives a ? and a new name the number after the highest one
