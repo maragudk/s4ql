@@ -136,7 +136,7 @@ The counts prove that the profile `schema` moved no other one. A script compares
 
 ### What I learned
 
-The four recounts took 38 minutes with one process beside them.
+The four recounts took 56 minutes, with one process beside them for most of that time.
 
 ### What was tricky
 
