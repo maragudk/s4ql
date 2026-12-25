@@ -4799,7 +4799,7 @@ func storedColumn(c ColumnDef, b bugs, limit int, env expr.Env) (*s4qlpb.Column,
 		column.Default = tree
 	default:
 		// The literal of the DEFAULT, which the pass gives only of the type of its column, or
-		// NULL. The storage keeps a -0.0 as 0.0, which is what SQLite stores for it.
+		// NULL.
 		v, err := eval(c.Default, nil)
 		if err != nil {
 			return nil, err

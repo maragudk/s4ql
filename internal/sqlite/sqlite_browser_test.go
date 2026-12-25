@@ -301,7 +301,7 @@ func TestStmt_BindDouble(t *testing.T) {
 		is.Equal(t, "null", s.ColumnText(1))
 	})
 
-	t.Run("should store reals in a strict table, where -0.0 reads back as 0.0, as in the cgo build", func(t *testing.T) {
+	t.Run("should store reals in a strict table, and read the same bits back, also of -0.0, as in the cgo build", func(t *testing.T) {
 		c := open(t, ":memory:")
 		is.NotError(t, c.Exec("create table t1 (k1 int primary key, v1 real) strict"))
 		values := []float64{1.5, 3, math.MaxFloat64, math.Inf(-1), math.Copysign(0, -1)}
@@ -320,7 +320,7 @@ func TestStmt_BindDouble(t *testing.T) {
 		s, err := c.Prepare("select v1 from t1 order by k1")
 		is.NotError(t, err)
 		defer func() { is.NotError(t, s.Finalize()) }()
-		for _, v := range []float64{1.5, 3, math.MaxFloat64, math.Inf(-1), 0} {
+		for _, v := range []float64{1.5, 3, math.MaxFloat64, math.Inf(-1), math.Copysign(0, -1)} {
 			ok, err := s.Step()
 			is.NotError(t, err)
 			is.True(t, ok)

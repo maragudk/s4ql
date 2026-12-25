@@ -2283,7 +2283,7 @@ func randomSavepoints(t *testing.T, seed uint64, verbose bool) savepointCounts {
 				return false
 			}
 			ch, ok := m.changed[folded]
-			return !ok || (!ch.created && ch.touched[text(stored(key))] == nil)
+			return !ok || (!ch.created && ch.touched[keyText(key)] == nil)
 		}
 		rollbackTo := func() {
 			is.NotError(t, tx.RollbackTo(ctx))
@@ -2329,7 +2329,7 @@ func randomSavepoints(t *testing.T, seed uint64, verbose bool) savepointCounts {
 					ct = nullableTable(ct, 1)
 				}
 				// Each column has a default five times in eight: NULL one time in eight, an edge of its
-				// type three times, -0.0 among them, which the table then holds as 0.0, and an operation
+				// type three times, -0.0 among them, and an operation
 				// or a call of its type one time, where there is one.
 				for _, column := range ct.GetColumns() {
 					switch defaults.IntN(8) {
@@ -2603,7 +2603,7 @@ func TestTx_types(t *testing.T) {
 				// -0.0 is the key 0.0, which may be deleted already.
 				row, err := tx.Get(ctx, ct.GetTable(), []*s4qlpb.Value{k})
 				is.NotError(t, err)
-				is.Equal(t, text(m.now.tables[foldName(ct.GetTable())].rows[text(stored([]*s4qlpb.Value{k}))]), text(row), text([]*s4qlpb.Value{k}))
+				is.Equal(t, text(m.now.tables[foldName(ct.GetTable())].rows[keyText([]*s4qlpb.Value{k})]), text(row), text([]*s4qlpb.Value{k}))
 				if i%2 == 0 {
 					_, want := m.remove(ct.GetTable(), []*s4qlpb.Value{k})
 					found, err := tx.Delete(ctx, ct.GetTable(), []*s4qlpb.Value{k})
@@ -2669,7 +2669,7 @@ func TestTx_types(t *testing.T) {
 		is.Equal(t, committed.text(), mdl.states[len(mdl.states)-1].text(), "a strict replay of the log")
 	})
 
-	t.Run("should take -0.0 as the key 0.0, and store, commit, and replay 0.0 for it", func(t *testing.T) {
+	t.Run("should take -0.0 as the key 0.0, and store, commit, and replay each with its sign", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
 		negative := math.Copysign(0, -1)
@@ -2678,7 +2678,7 @@ func TestTx_types(t *testing.T) {
 			is.NotError(t, tx.Upsert(t.Context(), "t", row(negative, negative)))
 			got, err := tx.Get(t.Context(), "t", row(0.0))
 			is.NotError(t, err)
-			is.Equal(t, "r0,r0", text(got))
+			is.Equal(t, "r-0,r-0", text(got))
 			is.NotError(t, tx.Upsert(t.Context(), "t", row(0.0, 1.0)))
 			is.NotError(t, tx.Annotate(t.Context(), "insert into t values (?, ?)"))
 		})
@@ -2687,18 +2687,50 @@ func TestTx_types(t *testing.T) {
 		transact(t, d, func(t *testing.T, tx *core.Tx) {
 			is.NotError(t, tx.Upsert(t.Context(), "t", row(negative, negative)))
 		})
-		is.EqualSlice(t, []string{"upsert t [0 1] r0,r0"}, w.commits(t)[1])
+		is.EqualSlice(t, []string{"upsert t [0 1] r-0,r-0"}, w.commits(t)[1])
 		transact(t, d, remove("t", true, negative))
-		is.EqualSlice(t, []string{"delete t r0"}, w.commits(t)[2])
+		is.EqualSlice(t, []string{"delete t r-0"}, w.commits(t)[2])
 		transact(t, d, upsert("t", negative, 2.0))
-		is.Equal(t, "t(c0*0:real,c1:real): r0,r2", read(t, d))
+		is.Equal(t, "t(c0*0:real,c1:real): r-0,r2", read(t, d))
 		is.NotError(t, d.Close(t.Context()))
 
 		_, state, err := cacheDump(filepath.Join(w.dir, "a.db"))
 		is.NotError(t, err)
-		is.Equal(t, "t(c0*0:real,c1:real): r0,r2", show(state))
+		is.Equal(t, "t(c0*0:real,c1:real): r-0,r2", show(state))
 		replayed := w.serve(t, "b", core.Options{})
-		is.Equal(t, "t(c0*0:real,c1:real): r0,r2", read(t, replayed))
+		is.Equal(t, "t(c0*0:real,c1:real): r-0,r2", read(t, replayed))
+	})
+
+	t.Run("should keep the sign of a zero that a later write gives, in the key, in an indexed column, and in a unique one, the same live, in a warm cache, and after a replay", func(t *testing.T) {
+		for _, unique := range []bool{false, true} {
+			w := newWorld(t)
+			d := w.serve(t, "a", core.Options{})
+			negative := math.Copysign(0, -1)
+			transact(t, d, func(t *testing.T, tx *core.Tx) {
+				is.NotError(t, tx.CreateTable(t.Context(), typedTable("t", s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_REAL)))
+				is.NotError(t, tx.CreateIndex(t.Context(), s4qlpb.CreateIndex_builder{Index: new("i"), Table: new("t"), Unique: new(unique), Columns: []*s4qlpb.IndexColumn{s4qlpb.IndexColumn_builder{Column: new(uint32(1))}.Build()}}.Build()))
+				is.NotError(t, tx.Upsert(t.Context(), "t", row(1.0, 1.0)))
+			})
+			for _, values := range [][]*s4qlpb.Value{row(0.0, 0.0), row(negative, 0.0), row(negative, negative), row(0.0, negative), row(negative, 2.0), row(0.0, 2.0)} {
+				var live string
+				transact(t, d, func(t *testing.T, tx *core.Tx) {
+					is.NotError(t, tx.Upsert(t.Context(), "t", values))
+					got, err := tx.Get(t.Context(), "t", row(0.0))
+					is.NotError(t, err)
+					live = text(got)
+				})
+				is.Equal(t, text(values), live)
+				commits := w.commits(t)
+				is.EqualSlice(t, []string{"upsert t [0 1] " + text(values)}, commits[len(commits)-1])
+			}
+			transact(t, d, upsert("t", negative, negative))
+			is.NotError(t, d.Close(t.Context()))
+			for _, cache := range []string{"a", "b"} {
+				again := w.serve(t, cache, core.Options{})
+				is.True(t, strings.HasSuffix(read(t, again), ": r-0,r-0 | r1,r1"), read(t, again))
+				is.NotError(t, again.Close(t.Context()))
+			}
+		}
 	})
 
 	t.Run("should refuse a value of another type than its column, a real that is not a number or infinite, and text that is not UTF-8 or holds NUL, and go on", func(t *testing.T) {
@@ -2836,15 +2868,12 @@ func TestTx_readFails(t *testing.T) {
 		is.NotError(t, vfs.Close())
 	})
 
-	// Found by seed 25 of the workload of the planted bug localAsBroken: the check gives a row for the
-	// page that it cannot read, which SQLite's statement does not look for, so SQLite adds the column.
-	t.Run("should stop when only SQLite's check of the older rows cannot read a page while a column is added, which SQLite does not report", func(t *testing.T) {
+	t.Run("should read no page of the older rows when a column is added", func(t *testing.T) {
 		vfs, w, d := setUp(t)
 		ctx := t.Context()
-		head := w.manifest(t).Head
 		tx, err := d.Begin(ctx)
 		is.NotError(t, err)
-		// SQLite's page cache holds the last rows after this, so that the check reads the first ones.
+		// SQLite's page cache holds the last rows after this, so that a scan would read the first ones.
 		for _, err := range tx.Scan(ctx, "t") {
 			is.NotError(t, err)
 		}
@@ -2853,10 +2882,9 @@ func TestTx_readFails(t *testing.T) {
 		vfs.Fail(once)
 		err = tx.AddColumn(ctx, addColumnOf("t", intColumn("w", 7)))
 		vfs.Fail(faultvfs.Fault{})
-		is.Equal(t, 1, vfs.Failures(), "no read failed in the check")
-		isUnreportedStop(t, d, err)
-		isUnreportedStop(t, d, tx.Commit(ctx))
-		is.Equal(t, head, w.manifest(t).Head, "the log has a new commit object")
+		is.NotError(t, err)
+		is.Equal(t, 0, vfs.Failures(), "the older rows were read")
+		is.NotError(t, tx.Commit(ctx))
 		is.NotError(t, d.Close(ctx))
 		is.NotError(t, vfs.Close())
 
@@ -2866,7 +2894,7 @@ func TestTx_readFails(t *testing.T) {
 		n := 0
 		for values, err := range r.Scan(ctx, "t") {
 			is.NotError(t, err)
-			is.Equal(t, text(row(key(n), n)), text(values))
+			is.Equal(t, text(row(key(n), n, 7)), text(values))
 			n++
 		}
 		is.Equal(t, rows, n)
@@ -3999,7 +4027,7 @@ func TestTx_Keys(t *testing.T) {
 			// The model: each key once, as the cache holds it, in the order of the key.
 			var want [][]*s4qlpb.Value
 			for _, k := range keys {
-				key := stored([]*s4qlpb.Value{k})
+				key := []*s4qlpb.Value{k}
 				if !slices.ContainsFunc(want, func(w []*s4qlpb.Value) bool { return compareKeys(w, key) == 0 }) {
 					want = append(want, key)
 				}

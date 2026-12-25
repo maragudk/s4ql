@@ -350,8 +350,8 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 // order of the table, the key among them, that does not take NULL and that it gives NULL or leaves
 // out, with "not supported" for a value other than NULL of another type than its column, with
 // `string or blob too big` for a row that is longer than the limit, also when its key exists, and
-// with SQLite's error of a key that exists. A real that is -0.0 is stored as 0.0, as SQLite stores
-// it, and its key is the key of 0.0.
+// with SQLite's error of a key that exists. A real that is -0.0 is stored with its
+// sign, as SQLite stores it, and its key is the key of 0.0.
 //
 // A select fails, in this order, with SQLite's `no such table`, with `no such column` for a column of
 // its select list, and then for one of its conditions, as SQLite looks them up, with `string or blob

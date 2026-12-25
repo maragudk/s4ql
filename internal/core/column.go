@@ -115,7 +115,6 @@ func (tx *Tx) AddColumn(ctx context.Context, ac *s4qlpb.AddColumn) error {
 		return err
 	}
 	if c := ac.GetColumn(); c != nil {
-		c = withoutNegativeZero(s4qlpb.CreateTable_builder{Columns: []*s4qlpb.Column{c}}.Build()).GetColumns()[0]
 		ac = s4qlpb.AddColumn_builder{Table: new(t.name), Column: c}.Build()
 	}
 	if err := format.CheckAddColumn(ac); err != nil {

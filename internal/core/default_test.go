@@ -82,7 +82,7 @@ func defaultTables() []*s4qlpb.CreateTable {
 
 // expressionTables are tables whose defaults are operations and calls, which the database keeps
 // and never computes: one with a tree on its primary key and on columns of every type that a tree
-// has, with every operator and every function, an operand of -0.0, which stays, each of the odd
+// has, with every operator and every function, an operand of -0.0, each of the odd
 // texts as an operand, and a blob of every byte value as an argument, beside a literal default and
 // a column without one; one whose key of two columns has a tree on both; one with a tree of
 // [format.MaxExpressionNodes] nodes, the most that the commit format allows; and goqite's table,
@@ -148,17 +148,6 @@ func deepTables() []*s4qlpb.CreateTable {
 	return []*s4qlpb.CreateTable{withExpression(withExpression(typedTable("x_deep", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT), 1, deep), 2, calls)}
 }
 
-// storedTable is ct as the database stores it: a copy in which a default of -0.0 is 0.0.
-func storedTable(ct *s4qlpb.CreateTable) *s4qlpb.CreateTable {
-	ct = proto.CloneOf(ct)
-	for _, c := range ct.GetColumns() {
-		if d := c.GetDefault().GetLiteral(); d.HasReal() && d.GetReal() == 0 {
-			c.SetDefault(literal(row(0.0)[0]))
-		}
-	}
-	return ct
-}
-
 func TestTx_CreateTable_defaults(t *testing.T) {
 	// giveBack checks that the tables of all, created in one transaction with a row each, are what
 	// the transaction, the commit object, a read, a close and an open, and a replay into an empty cache
@@ -175,8 +164,8 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 				is.NotError(t, tx.CreateTable(t.Context(), ct), ct.GetTable())
 				got, err := tx.Table(t.Context(), ct.GetTable())
 				is.NotError(t, err)
-				is.True(t, proto.Equal(storedTable(ct), got), "the table in the transaction differs", ct.GetTable())
-				is.Equal(t, describe(storedTable(ct)), describe(got))
+				is.True(t, proto.Equal(ct, got), "the table in the transaction differs", ct.GetTable())
+				is.Equal(t, describe(ct), describe(got))
 
 				// A row of the default of each column, or an edge of its type where there is none, it is
 				// NULL, or it is an operation or a call, which the database does not compute, in the same
@@ -189,8 +178,8 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 					}
 				}
 				is.NotError(t, tx.Upsert(t.Context(), ct.GetTable(), values))
-				want[describe(storedTable(ct))] = []string{text(values)}
-				lines = append(lines, "create "+describe(storedTable(ct)), fmt.Sprint("upsert ", ct.GetTable(), " ", columnPositions(len(values)), " ", text(values)))
+				want[describe(ct)] = []string{text(values)}
+				lines = append(lines, "create "+describe(ct), fmt.Sprint("upsert ", ct.GetTable(), " ", columnPositions(len(values)), " ", text(values)))
 			}
 		})
 		is.Equal(t, strings.Join(lines, "\n"), strings.Join(w.commits(t)[0], "\n"), "the commit object")
@@ -200,7 +189,7 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 		for _, ct := range tables {
 			got, err := r.Table(t.Context(), ct.GetTable())
 			is.NotError(t, err)
-			is.True(t, proto.Equal(storedTable(ct), got), "the table of a read differs", ct.GetTable())
+			is.True(t, proto.Equal(ct, got), "the table of a read differs", ct.GetTable())
 		}
 		is.NotError(t, r.Close(t.Context()))
 		is.NotError(t, d.Close(t.Context()))
@@ -211,7 +200,7 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 			tables, err := tx.Tables(t.Context())
 			is.NotError(t, err)
 			for _, got := range tables {
-				is.True(t, proto.Equal(storedTable(tableNamed(all(), got.GetTable())), got), "the table after an open differs", got.GetTable())
+				is.True(t, proto.Equal(tableNamed(all(), got.GetTable()), got), "the table after an open differs", got.GetTable())
 			}
 		})
 		is.NotError(t, again.Close(t.Context()))
@@ -370,7 +359,7 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 		is.True(t, !strings.Contains(read(t, d), "t("), "a refused table is there")
 	})
 
-	t.Run("should keep the operand -0.0 of a default that is a tree, which is no value that a column stores", func(t *testing.T) {
+	t.Run("should keep the operand -0.0 of a default that is a tree", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
 		ct := withExpression(typedTable("t", s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_REAL), 1, operation(s4qlpb.Operator_OPERATOR_NEGATE, constant(math.Copysign(0, -1))))
@@ -388,7 +377,7 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 		}
 	})
 
-	t.Run("should take a default of -0.0 as 0.0, which is what a column stores for it, commit 0.0, and leave the table it is handed as it is", func(t *testing.T) {
+	t.Run("should keep the sign of a default of -0.0 in the transaction, the commit object, the cache, and a replay", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
 		ct := withDefault(typedTable("t", s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_REAL), 1, math.Copysign(0, -1))
@@ -398,12 +387,16 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 			got, err := tx.Table(t.Context(), "t")
 			is.NotError(t, err)
 			for _, c := range got.GetColumns() {
-				is.True(t, !math.Signbit(c.GetDefault().GetLiteral().GetReal()), "the default has the sign of -0.0")
+				is.True(t, math.Signbit(c.GetDefault().GetLiteral().GetReal()), "the default lost its sign")
 			}
 		})
-		is.True(t, math.Signbit(ct.GetColumns()[1].GetDefault().GetLiteral().GetReal()), "the table that was handed in changed")
-		is.Equal(t, "create t(c0*0:real=r0,c1:real=r0)", w.commits(t)[0][0])
-		is.Equal(t, "t(c0*0:real=r0,c1:real=r0): ", read(t, d))
+		is.Equal(t, "create t(c0*0:real=r-0,c1:real=r-0)", w.commits(t)[0][0])
+		is.NotError(t, d.Close(t.Context()))
+		for _, cache := range []string{"a", "b"} {
+			again := w.serve(t, cache, core.Options{})
+			is.Equal(t, "t(c0*0:real=r-0,c1:real=r-0): ", read(t, again))
+			is.NotError(t, again.Close(t.Context()))
+		}
 	})
 
 	t.Run("should keep a default of its own, apart from the table it is handed and the table it gives", func(t *testing.T) {

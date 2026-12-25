@@ -1592,7 +1592,7 @@ type Column_builder struct {
 	//
 	// A default that is a literal alone is an expression of that one literal:
 	// NULL, or a value of the column's type, which is an integer for INT and
-	// INTEGER, as a row holds it, so never -0.0. Every other default is an
+	// INTEGER, as a row holds it. Every other default is an
 	// operation or a call whose type is the column's type. A reader refuses a
 	// create table with another. DEFAULT NULL is allowed on a column that does
 	// not take NULL and on a primary-key column, as SQLite allows it.
@@ -3246,7 +3246,7 @@ type Value_builder struct {
 	// A 64-bit signed integer.
 	Integer *int64
 	// A 64-bit IEEE 754 floating-point number. It is never NaN and never
-	// infinite, and never -0.0, which SQLite stores as 0.0.
+	// infinite. The sign of -0.0 is kept, which is the key of 0.0.
 	Real *float64
 	// Text. It is always valid UTF-8, and never holds the character NUL.
 	Text *string
@@ -3300,7 +3300,7 @@ type value_Integer struct {
 
 type value_Real struct {
 	// A 64-bit IEEE 754 floating-point number. It is never NaN and never
-	// infinite, and never -0.0, which SQLite stores as 0.0.
+	// infinite. The sign of -0.0 is kept, which is the key of 0.0.
 	Real float64 `protobuf:"fixed64,2,opt,name=real,oneof"`
 }
 

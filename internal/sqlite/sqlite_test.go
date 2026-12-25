@@ -1004,7 +1004,7 @@ func TestStmt_BindDouble(t *testing.T) {
 		is.EqualSlice(t, []string{`null:,text:"null"`}, rows(t, s))
 	})
 
-	t.Run("should store bound reals in a strict table and read the same bits back, but -0.0 as 0.0 and a NaN as NULL", func(t *testing.T) {
+	t.Run("should store bound reals in a strict table and read the same bits back, also of -0.0, but a NaN as NULL", func(t *testing.T) {
 		c := memory(t)
 		is.NotError(t, c.Exec("create table t1 (k1 int primary key, v1 real) strict"))
 		insert := prepare(t, c, "insert into t1 (k1, v1) values (?, ?)")
@@ -1017,7 +1017,7 @@ func TestStmt_BindDouble(t *testing.T) {
 		}
 
 		// SQLite stores a real without a fraction as an integer in the record, and reads it back as a
-		// real, so the sign of -0.0 does not survive. And a NaN is NULL before it is stored.
+		// real, but -0.0, whose sign an integer would lose. And a NaN is NULL before it is stored.
 		is.EqualSlice(t, []string{
 			`float:1.5,text:"real"`,
 			`float:3,text:"real"`,
@@ -1025,7 +1025,7 @@ func TestStmt_BindDouble(t *testing.T) {
 			`float:5e-324,text:"real"`,
 			`float:+Inf,text:"real"`,
 			`float:-Inf,text:"real"`,
-			`float:0,text:"real"`,
+			`float:-0,text:"real"`,
 			`null:,text:"null"`,
 		}, query(t, c, "select v1, typeof(v1) from t1 order by k1"))
 
@@ -2383,8 +2383,7 @@ func FuzzStmt_BindDouble(f *testing.F) {
 		is.Equal(t, sqlite.TypeFloat, s.ColumnType(0))
 		is.Equal(t, math.Float64bits(v), math.Float64bits(s.ColumnDouble(0)))
 
-		// Store the value and read it back, so it is not only passed through. Only the sign of -0.0 is
-		// lost there.
+		// Store the value and read it back, so it is not only passed through.
 		is.NotError(t, c.Exec("create table t1 (v1 real) strict"))
 		insert := prepare(t, c, "insert into t1 (v1) values (?)")
 		is.NotError(t, insert.BindDouble(1, v))
@@ -2398,11 +2397,7 @@ func FuzzStmt_BindDouble(f *testing.F) {
 		is.NotError(t, err)
 		is.True(t, ok)
 		is.Equal(t, sqlite.TypeFloat, sel.ColumnType(0))
-		expected := v
-		if v == 0 {
-			expected = 0
-		}
-		is.Equal(t, math.Float64bits(expected), math.Float64bits(sel.ColumnDouble(0)))
+		is.Equal(t, math.Float64bits(v), math.Float64bits(sel.ColumnDouble(0)))
 		is.Equal(t, int64(1), sel.ColumnInt64(1))
 	})
 }

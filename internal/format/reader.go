@@ -81,7 +81,7 @@ var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 2*MaxExpressionDep
 //     column without a position, or a column listed twice, and a drop index with no name
 //   - the name of a table, a column, or an index that holds the character NUL
 //   - text that is not valid UTF-8, anywhere, and, in a row, a primary key, or the default of a
-//     column, text that holds the character NUL and a real that is NaN, infinite, or -0.0
+//     column, text that holds the character NUL and a real that is NaN or infinite
 //   - a record larger than [MaxRecordSize], and bytes that are not Protocol Buffers
 //
 // It skips an annotation of a kind it does not know. It does not refuse a field it does not know

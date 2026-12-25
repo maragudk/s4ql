@@ -625,7 +625,7 @@ var functions = map[s4qlpb.Function]signature{
 }
 
 // checkDefault of a column of the type typ, which is one of two things. A literal alone is a value
-// that a column of the type holds, as [checkStoredValue] checks it, of the column's storage class or
+// that a column of the type holds, as [checkValue] checks it, of the column's storage class or
 // NULL. NULL is a default of any column, also of one that does not take NULL and of a primary-key
 // column, as SQLite takes it: such a default stores nothing, since a row without a value for the
 // column is refused. An operation or a call is a tree as [checkExpression] checks it, whose type is
@@ -636,7 +636,7 @@ func checkDefault(typ s4qlpb.Type, e *s4qlpb.Expression) error {
 	want := typeOfColumn(typ)
 	if e.WhichKind() == s4qlpb.Expression_Literal_case {
 		v := e.GetLiteral()
-		if err := checkStoredValue(v); err != nil {
+		if err := checkValue(v); err != nil {
 			return in(err, "literal")
 		}
 		if kind := v.WhichKind(); kind != s4qlpb.Value_Null_case && typeOfValue(v) != want {
@@ -980,25 +980,12 @@ func checkPrimaryKey(want int, values []*s4qlpb.Value) error {
 	return nil
 }
 
-// checkStored values of a row or a primary key: each is valid, and a real is not -0.0, which SQLite
-// stores in a column as 0.0, so that a commit object holds what a cache holds.
+// checkStored values of a row or a primary key: each is valid, as [checkValue] checks it.
 func checkStored(values []*s4qlpb.Value) error {
 	for i, v := range values {
-		if err := checkStoredValue(v); err != nil {
+		if err := checkValue(v); err != nil {
 			return inElement(err, "values", i)
 		}
-	}
-	return nil
-}
-
-// checkStoredValue is a value that a column holds: it is valid, and a real is not -0.0, which
-// SQLite stores in a column as 0.0.
-func checkStoredValue(v *s4qlpb.Value) error {
-	if err := checkValue(v); err != nil {
-		return err
-	}
-	if v.WhichKind() == s4qlpb.Value_Real_case && v.GetReal() == 0 && math.Signbit(v.GetReal()) {
-		return refuse(ErrMalformed, "is a real that is -0.0, which a column holds as 0.0")
 	}
 	return nil
 }

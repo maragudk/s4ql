@@ -160,8 +160,7 @@ func (c *conn) close(keepLog bool) error {
 }
 
 // bind args to the parameters of s, from the first on: an int64, a string, or a [*s4qlpb.Value]. A
-// real that is -0.0 is bound as 0.0, which is what a column of the cache holds for it, so that no
-// row, no key, and no temporary table of a transaction holds the sign.
+// real is bound with its bits as they are, since a REAL column keeps the sign of -0.0.
 func bind(s *sqlite.Stmt, args ...any) error {
 	for i, arg := range args {
 		var err error
@@ -175,12 +174,7 @@ func bind(s *sqlite.Stmt, args ...any) error {
 			case s4qlpb.Value_Integer_case:
 				err = s.BindInt64(i+1, arg.GetInteger())
 			case s4qlpb.Value_Real_case:
-				r := arg.GetReal()
-				if r == 0 {
-					// -0.0 becomes 0.0.
-					r = 0
-				}
-				err = s.BindDouble(i+1, r)
+				err = s.BindDouble(i+1, arg.GetReal())
 			case s4qlpb.Value_Text_case:
 				err = s.BindText(i+1, arg.GetText())
 			case s4qlpb.Value_Blob_case:
@@ -1364,7 +1358,8 @@ func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool) error {
 
 // update the row of the table that has the primary key of row, which is there, to row. SQLite checks
 // the constraints of uniqueness that hold a column that is not in the primary key, and never the row
-// against itself. The columns of the key keep their values, so none of them is set.
+// against itself. The columns of the key keep their values, so none of them is set but one that holds a
+// zero: 0.0 and -0.0 are one key, and the row can have either sign before.
 func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 	var sets, conditions []string
 	journaled := c.mayBeTooBig(row)
@@ -1375,6 +1370,9 @@ func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 				term = fmt.Sprint(quote(column.name), " between ?", position+1, " and ?", position+1)
 			}
 			conditions = append(conditions, term)
+			if v := row[position]; v.HasReal() && v.GetReal() == 0 {
+				sets = append(sets, fmt.Sprint(quote(column.name), " = ?", position+1))
+			}
 		} else {
 			sets = append(sets, term)
 		}
@@ -1404,8 +1402,17 @@ func (c *conn) insert(t *table, row []*s4qlpb.Value, on Conflict) (bool, error) 
 	case len(on.Target) > 0:
 		sql += " on conflict (" + t.columnList(on.Target) + ") do nothing"
 	}
-	n, err := c.count(sql+" returning 1", values(row)...)
-	return n > 0, c.uniqueError(t, err)
+	if !c.mayBeTooBig(row) {
+		n, err := c.count(sql+" returning 1", values(row)...)
+		return n > 0, c.uniqueError(t, err)
+	}
+	// With RETURNING, SQLite keeps the row of a SELECT in a record of its own first, which is longer than
+	// that of the table where a real holds an integer, and so refuses some rows that the table takes.
+	if err := c.exec(sql, values(row)...); err != nil {
+		return false, c.uniqueError(t, err)
+	}
+	n, err := c.count("select 1 where changes() > 0")
+	return n > 0, err
 }
 
 // uniqueError is err of a write to the table t as a [*UniqueError] if SQLite refused the write for a

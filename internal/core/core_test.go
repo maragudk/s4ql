@@ -1340,7 +1340,7 @@ func TestDB_stop_cache(t *testing.T) {
 			"t9 (k int primary key, v integer default - 1) strict, without rowid":       `the column "v" of its table "t9" has the default "- 1"`,
 			"t9 (k int primary key, v real default 1.5) strict, without rowid":          `the column "v" of its table "t9" has the default "1.5", which s4ql does not write for a column of type real`,
 			"t9 (k int primary key, v real default 1) strict, without rowid":            `the column "v" of its table "t9" has the default "1"`,
-			"t9 (k int primary key, v real default -0e+00) strict, without rowid":       `the column "v" of its table "t9" has the default "-0e+00"`,
+			"t9 (k int primary key, v real default -0.0) strict, without rowid":         `the column "v" of its table "t9" has the default "-0.0"`,
 			"t9 (k int primary key, v text default \"abc\") strict, without rowid":      `the column "v" of its table "t9" has the default "\"abc\""`,
 			"t9 (k int primary key, v text default abc) strict, without rowid":          `the column "v" of its table "t9" has the default "abc"`,
 			"t9 (k int primary key, v text default x'61') strict, without rowid":        `the column "v" of its table "t9" has the default "x'61'"`,

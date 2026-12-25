@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"iter"
-	"math"
 	"slices"
 
 	"maragu.dev/s4ql/internal/core"
@@ -293,7 +292,7 @@ func (r *returning) computes() bool {
 
 // add the row, which the statement has written into its table or deleted from it, with a value for
 // each column of the table, to the rows that it gives, and compute what the list has of it, in the
-// order of the text. A real that is -0.0 is read as 0.0, which is what the table stores for it. It does
+// order of the text. It does
 // nothing on a nil returning, of a statement without RETURNING.
 func (r *returning) add(ctx context.Context, row []*s4qlpb.Value) error {
 	if r == nil {
@@ -303,20 +302,16 @@ func (r *returning) add(ctx context.Context, row []*s4qlpb.Value) error {
 	if r.list == nil {
 		out = make([]*s4qlpb.Value, len(r.positions))
 		for i, position := range r.positions {
-			out[i] = stored(row[position])
+			out[i] = row[position]
 		}
 	} else {
-		written := make([]*s4qlpb.Value, len(row))
-		for i, v := range row {
-			written[i] = stored(v)
-		}
 		out = make([]*s4qlpb.Value, len(r.list.items))
 		for i, it := range r.list.items {
 			var err error
 			if r.planted != (returningBugs{}) {
-				out[i], err = r.plantItem(i, it, written)
+				out[i], err = r.plantItem(i, it, row)
 			} else {
-				out[i], err = r.list.valueOf(it, written)
+				out[i], err = r.list.valueOf(it, row)
 			}
 			if err == errLeftOut {
 				return nil
@@ -341,14 +336,6 @@ func (r *returning) add(ctx context.Context, row []*s4qlpb.Value) error {
 		r.spool = s
 	}
 	return r.spool.Put(ctx, nil, out)
-}
-
-// stored is what a table stores for the value v: 0.0 for -0.0, and v for any other.
-func stored(v *s4qlpb.Value) *s4qlpb.Value {
-	if f := v.GetReal(); v.HasReal() && f == 0 && math.Signbit(f) {
-		return s4qlpb.Value_builder{Real: new(0.0)}.Build()
-	}
-	return v
 }
 
 // discard closes the spool on failure, including a failed commit or a

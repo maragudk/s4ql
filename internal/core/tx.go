@@ -562,7 +562,6 @@ func (tx *Tx) CreateTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 		return err
 	}
 	defer tx.leave(ctx)
-	ct = withoutNegativeZero(ct)
 	if err := checkCreateTable(ct); err != nil {
 		return err
 	}
@@ -756,8 +755,8 @@ func keyColumns(prefix string, n int) string {
 
 // Upsert a row into the table with the given name: insert it, or replace the row with the same
 // primary key. The row has a value for each column of the table, in their order: a value of the
-// column's type, or NULL for a column that takes NULL. A real that is -0.0 is stored as 0.0, as
-// SQLite stores it. It fails with an error that wraps [ErrNoTable] if
+// column's type, or NULL for a column that takes NULL. A real that is -0.0 keeps its
+// sign, as SQLite stores it, and is the key of 0.0. It fails with an error that wraps [ErrNoTable] if
 // there is no such table, with [ErrInvalid] for a row that the table cannot hold, and with
 // [ErrTooBig] for a text or a blob, or a row, that is larger than SQLite takes, and with a
 // [*UniqueError] for a row that has the values of a row with another key in the columns of a

@@ -236,11 +236,11 @@ func TestVFS(t *testing.T) {
 		c = open(t, v, path)
 		// Another connection reads and changes the file, so its failures are its own.
 		other := open(t, v, path)
-		// The first reads are those of the schema, and the check of the older rows reads the rest. It
-		// looks for a row of its report of another kind than the one that a failed read gives.
+		// The first reads are those of the schema, and the check of the older rows against the CHECK reads the
+		// rest. It looks for a row of its report of another kind than the one that a failed read gives.
 		is.Equal(t, int64(100), count(t, other))
 		v.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB, After: 10, Times: 1})
-		err := c.Exec("alter table t1 add column w int not null default 7")
+		err := c.Exec("alter table t1 add column w int not null default 7 check (w > 0)")
 		is.Equal(t, 1, v.Failures())
 		is.Equal(t, 266, code(t, err))
 		is.True(t, strings.Contains(err.Error(), "which SQLite did not report"), err.Error())
