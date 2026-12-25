@@ -344,7 +344,7 @@ func (x *memTx) dropIndex(_ context.Context, name string) error {
 
 // addColumn writes the default of the column, or NULL, into every row. Its commit puts the tables in
 // place, so it takes every column that SQLite takes on a table whose rows the transaction deleted.
-func (x *memTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, withRows error) error {
+func (x *memTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, keys []*s4qlpb.ForeignKey, withRows error) error {
 	t := x.tables[fold(name)]
 	c = proto.CloneOf(c)
 	d := c.GetDefault().GetLiteral()
@@ -356,6 +356,11 @@ func (x *memTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, with
 	}
 	ct := proto.CloneOf(t.ct)
 	ct.SetColumns(append(ct.GetColumns(), c))
+	for _, k := range keys {
+		k = proto.CloneOf(k)
+		k.SetColumns([]uint32{uint32(len(ct.GetColumns()) - 1)})
+		ct.SetForeignKeys(append(ct.GetForeignKeys(), k))
+	}
 	rows := map[string][]*s4qlpb.Value{}
 	for k, row := range t.rows {
 		v := c.GetDefault().GetLiteral()
@@ -632,7 +637,90 @@ func (m *memory) state(text func(*s4qlpb.Value) string) string {
 			fmt.Fprintf(&b, "%v: %v\n", strconv.Quote(t.ct.GetTable()), strings.Join(indexes, " "))
 		}
 	}
+	for _, t := range tables {
+		b.WriteString(ForeignKeysText(t.ct))
+	}
 	return b.String()
+}
+
+// ForeignKeysText of the table in the text of a state: a line for each of its foreign keys, in the order of
+// the lines, since the storage orders the keys of a table in a way of its own.
+func ForeignKeysText(ct *s4qlpb.CreateTable) string {
+	var lines []string
+	for _, k := range ct.GetForeignKeys() {
+		var columns []string
+		for _, position := range k.GetColumns() {
+			columns = append(columns, ct.GetColumns()[position].GetName())
+		}
+		action := map[s4qlpb.DeleteAction]string{s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION: "NO ACTION", s4qlpb.DeleteAction_DELETE_ACTION_CASCADE: "CASCADE", s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL: "SET NULL"}[k.GetOnDelete()]
+		lines = append(lines, fmt.Sprintf("%v (%v) references %v (%v) %v\n", ct.GetTable(), strings.Join(columns, ", "), k.GetParent(), strings.Join(k.GetParentColumns(), ", "), action))
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "")
+}
+
+// references to the table, in the order of the core.
+func (x *memTx) references(_ context.Context, name string) ([]core.Reference, error) {
+	var references []core.Reference
+	parent := x.tables[fold(name)].ct
+	for _, child := range slices.Sorted(maps.Keys(x.tables)) {
+		ct := x.tables[child].ct
+		for _, k := range slices.Backward(ct.GetForeignKeys()) {
+			if fold(k.GetParent()) != fold(name) {
+				continue
+			}
+			r := core.Reference{Child: ct.GetTable(), OnDelete: k.GetOnDelete()}
+			for i, position := range k.GetColumns() {
+				r.Columns = append(r.Columns, int(position))
+				r.Parent = append(r.Parent, columnPositions(parent)[fold(k.GetParentColumns()[i])])
+			}
+			references = append(references, r)
+		}
+	}
+	return references, nil
+}
+
+// children in the order of the primary key.
+func (x *memTx) children(_ context.Context, r core.Reference, of []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		for {
+			// The table is read anew for each, since it changes in between.
+			rows := x.tables[fold(r.Child)].sorted()
+			i := slices.IndexFunc(rows, func(row []*s4qlpb.Value) bool { return sameKey(valuesAt(row, r.Columns), of) })
+			if i < 0 || !yield(rows[i], nil) {
+				return
+			}
+		}
+	}
+}
+
+// sameKey reports whether a and b are the same values, none of them NULL.
+func sameKey(a, b []*s4qlpb.Value) bool {
+	null := (*s4qlpb.Value).HasNull
+	return !slices.ContainsFunc(a, null) && !slices.ContainsFunc(b, null) && compareKeys(a, b) == 0
+}
+
+// foreignKeysBroken looks at every row of every table that has a foreign key.
+func (x *memTx) foreignKeysBroken(ctx context.Context) (bool, error) {
+	for name := range x.tables {
+		references, _ := x.references(ctx, name)
+		for _, r := range references {
+			for _, row := range x.tables[fold(r.Child)].rows {
+				values := valuesAt(row, r.Columns)
+				if slices.ContainsFunc(values, (*s4qlpb.Value).HasNull) {
+					continue
+				}
+				found := false
+				for _, parent := range x.tables[name].rows {
+					found = found || sameKey(valuesAt(parent, r.Parent), values)
+				}
+				if !found {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
 }
 
 // NewMemory engine with the options, on a database in memory, and a function that gives the state of
