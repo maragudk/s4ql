@@ -711,8 +711,7 @@ type foreignKeyBugs struct {
 	foreignFirstColumn bool
 	// foreignPerRow judges the keys after each row that an insert or an update writes.
 	foreignPerRow bool
-	// foreignNullsNext makes ON DELETE SET NULL set the column after that of the key, in the first child, which
-	// it then finds again.
+	// foreignNullsNext makes ON DELETE SET NULL set the column after that of the key, in the first child alone.
 	foreignNullsNext bool
 	// foreignOneLevel runs the actions for the rows that the statement deletes, and not for those that an action
 	// does.

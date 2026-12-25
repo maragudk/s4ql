@@ -17,8 +17,8 @@ import (
 // action, and keeps its action in the table s4ql_foreign_keys: SQLite then counts the rows that a write
 // leaves without a parent, which [Tx.ForeignKeysBroken] reads, and changes no row of its own, so that
 // every change of a row goes through a call of the transaction and into its commit object. [Tx.Commit]
-// refuses to leave a row without its parent. [Tx.References] and [Tx.NextChild] give what a caller needs to
-// run the actions.
+// refuses to leave a row without its parent. [Tx.References] and [Tx.NextChild] give what the actions are to
+// change.
 
 // foreignKey of a table, the child: a row whose child columns are all other than NULL has those values in
 // the parent columns of a row of the parent.
@@ -184,7 +184,7 @@ type reference struct {
 }
 
 // references to the table t, in the order of the folded names of their children, as bytes, and then in the
-// reverse of [table.foreignKeys], in which SQLite acts on the keys of one child. It reads them once for t, which the connection forgets when the schema changes.
+// reverse of [table.foreignKeys]. It reads them once for t, which the connection forgets when the schema changes.
 func (c *conn) references(t *table) ([]reference, error) {
 	if t.referenced {
 		return t.references, nil
@@ -339,7 +339,7 @@ type Reference struct {
 // References to the table with the given name, in an order that is the same on every instance: that of the
 // names of the children, as bytes, without regard to the case of their ASCII letters, and for one child
 // first the keys of several columns, the last declared first, and then those of one column, from its last
-// column to its first. It fails with an error that wraps [ErrNoTable] if there is no such table.
+// column to its first, wherever they are declared. It fails with an error that wraps [ErrNoTable] if there is no such table.
 func (tx *Tx) References(ctx context.Context, name string) ([]Reference, error) {
 	const operation = "references"
 	if err := tx.check(ctx, operation); err != nil {
@@ -362,14 +362,14 @@ func (tx *Tx) References(ctx context.Context, name string) ([]Reference, error) 
 }
 
 // NextChild is a row of the child of the reference r that has the given values in the child columns, or nil
-// if there is none. The caller changes each row that it gets so that it has the values no more, and gives its
-// primary key as after with the next call, nil with the first. The table can change in other ways between two
-// calls: a call leaves no cursor open. The rows come in the order of an index of the child, or its primary
+// if there is none. With after, the primary key of the row that the last call gave, it gives another, if that
+// row has the values no more by then. The table can change in other ways between two calls: a call leaves no
+// cursor open. The rows come in the order of an index of the child, or its primary
 // key, whose first columns are the child columns, and in the order of the primary key where there is none.
 // The values are one for each column, and one that is NULL has no child. It counts the row as read. It fails
 // with an error that wraps [ErrNoTable] if there is no such table, and with [ErrInvalid] for columns, values,
-// or a key that the table does not have, and for a row after that still has the values. Without such an index,
-// it reads the rows between two children, and stops with the error of ctx once ctx has ended.
+// or a key that the table does not have, and where an index gives the row after once more. Without such an
+// index, it reads the rows between two children, and stops with the error of ctx once ctx has ended.
 func (tx *Tx) NextChild(ctx context.Context, r Reference, of, after []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	const operation = "next child"
 	if err := tx.check(ctx, operation); err != nil {

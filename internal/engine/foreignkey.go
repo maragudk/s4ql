@@ -410,7 +410,7 @@ func referencedByOthers(ctx context.Context, w writer, t *s4qlpb.CreateTable, na
 	if children == nil {
 		return nil
 	}
-	advice := "; drop %[1]v first, and to make this table again and keep the rows, in one transaction read those of both, drop %[1]v and then this table, create this table and then %[1]v, and insert the rows in that order"
+	advice := "; drop %[1]v first, and to make this table again and keep the rows, in one transaction read those of both, drop %[1]v and then this table, create this table with its indexes and then %[1]v, and insert the rows in that order"
 	cycle, err := reaches(ctx, w, t, children)
 	if err != nil {
 		return err

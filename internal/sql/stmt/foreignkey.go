@@ -152,7 +152,7 @@ func (r *recognizer) deferrable(d *ast.Deferrable) {
 		r.unexpected()
 	}
 	if !d.Not.Present() && isWord(d.Mode, "deferred") {
-		r.reject("DEFERRABLE INITIALLY DEFERRED; leave it out, and in a transaction insert a row before those that reference it and delete it after them, and where two rows reference each other, insert both in one INSERT, or if they are of two tables, insert the first with NULL in its key, and set the key once the second is there")
+		r.reject("DEFERRABLE INITIALLY DEFERRED; leave it out, and in a transaction insert a row before those that reference it and delete it after them, and where two rows reference each other, insert both in one INSERT, or if they are of two tables, insert the first with NULL in its key, which must then take NULL, and set the key once the second is there")
 	}
 	if d.Not.Present() {
 		r.reject("NOT DEFERRABLE; leave it out, since it changes nothing")

@@ -730,10 +730,10 @@ type TableKey struct {
 func ForeignKeyWrite(s stmt.Statement, table string, columns []TableColumn, keys []TableKey) string {
 	var child, parent []TableKey
 	for _, k := range keys {
-		if strings.EqualFold(k.Child, table) {
+		if sameName(k.Child, table) {
 			child = append(child, k)
 		}
-		if strings.EqualFold(k.Parent, table) {
+		if sameName(k.Parent, table) {
 			parent = append(parent, k)
 		}
 	}
@@ -820,18 +820,23 @@ func AddKeyColumn(keys []TableKey, child, parent string, id, column, references 
 	return keys
 }
 
+// sameName reports whether a and b are one name to SQLite, which ignores the case of ASCII letters alone.
+func sameName(a, b string) bool { return stmt.Name{Value: a}.Fold() == stmt.Name{Value: b}.Fold() }
+
 // KeyRefusal is s4ql's rule for a statement on the schema, on SQLite's database before it, db: a part of the message
 // that refuses it, or "" for one that s4ql takes, as far as foreign keys decide.
 func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 	// declared are the keys that the statement gives the table of the columns.
 	declared := func(table stmt.Name, columns []TableColumn, sets [][]string, keys []stmt.ForeignKey) string {
+		if slices.ContainsFunc(keys, func(k stmt.ForeignKey) bool {
+			return len(k.Columns) != len(k.ParentColumns) || slices.ContainsFunc(k.Columns, func(n stmt.Name) bool { return ColumnOf(columns, n) < 0 })
+		}) {
+			// SQLite's error for the columns comes before every look at a parent.
+			return ""
+		}
 		for _, k := range keys {
-			if len(k.Columns) != len(k.ParentColumns) || slices.ContainsFunc(k.Columns, func(n stmt.Name) bool { return ColumnOf(columns, n) < 0 }) {
-				// SQLite's error for the columns comes first.
-				return ""
-			}
 			parent, of := db.Columns(k.Parent.Value)
-			own := strings.EqualFold(k.Parent.Value, table.Value)
+			own := sameName(k.Parent.Value, table.Value)
 			var uniques [][]string
 			if own {
 				of, uniques = columns, slices.Clone(sets)
@@ -869,7 +874,7 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 				if own && slices.ContainsFunc(keys, func(other stmt.ForeignKey) bool {
 					return other.OnDelete == stmt.SetNull && slices.ContainsFunc(other.Columns, func(c stmt.Name) bool { return c.Fold() == n.Fold() })
 				}) || slices.ContainsFunc(db.Keys(), func(other TableKey) bool {
-					return strings.EqualFold(other.Child, k.Parent.Value) && other.OnDelete == stmt.SetNull && slices.Contains(other.Columns, ColumnOf(of, n))
+					return sameName(other.Child, k.Parent.Value) && other.OnDelete == stmt.SetNull && slices.Contains(other.Columns, ColumnOf(of, n))
 				}) {
 					return "sets to NULL"
 				}
@@ -910,7 +915,7 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 		return declared(s.Table, columns, nil, s.ForeignKeys)
 	case *stmt.DropTable:
 		for _, k := range db.Keys() {
-			if strings.EqualFold(k.Parent, s.Table.Value) && !strings.EqualFold(k.Child, k.Parent) {
+			if sameName(k.Parent, s.Table.Value) && !sameName(k.Child, k.Parent) {
 				return "DROP TABLE of a table that a FOREIGN KEY references"
 			}
 		}
@@ -926,8 +931,8 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 			holds := func(set UniqueSet) bool {
 				return slices.Equal(slices.Sorted(slices.Values(set.Columns)), slices.Sorted(slices.Values(k.ParentColumns)))
 			}
-			if strings.EqualFold(k.Parent, parent) && slices.ContainsFunc(sets, func(set UniqueSet) bool { return strings.EqualFold(set.Index, s.Index.Value) && holds(set) }) &&
-				!slices.ContainsFunc(sets, func(set UniqueSet) bool { return !strings.EqualFold(set.Index, s.Index.Value) && holds(set) }) {
+			if sameName(k.Parent, parent) && slices.ContainsFunc(sets, func(set UniqueSet) bool { return sameName(set.Index, s.Index.Value) && holds(set) }) &&
+				!slices.ContainsFunc(sets, func(set UniqueSet) bool { return !sameName(set.Index, s.Index.Value) && holds(set) }) {
 				return "DROP INDEX of the unique index of the columns that a FOREIGN KEY"
 			}
 		}
@@ -953,12 +958,12 @@ func CountedRight(s stmt.Statement, src string, db ForeignSchema) string {
 	name, columns := db.Columns(table.Value)
 	var own string
 	for _, k := range db.Keys() {
-		if !strings.EqualFold(k.Child, name) || !strings.EqualFold(k.Parent, name) {
+		if !sameName(k.Child, name) || !sameName(k.Parent, name) {
 			continue
 		}
 		for _, c := range k.Columns {
 			own = columns[c].Name
-			if slices.ContainsFunc(set, func(a stmt.Assignment) bool { return strings.EqualFold(a.Column.Value, own) }) {
+			if slices.ContainsFunc(set, func(a stmt.Assignment) bool { return sameName(a.Column.Value, own) }) {
 				return ""
 			}
 		}
