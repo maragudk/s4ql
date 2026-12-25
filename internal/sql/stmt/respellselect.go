@@ -125,6 +125,13 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 			if ref, ok := peeled(column.Expr).(*ast.ColumnRef); ok && withoutParentheses(column.Expr) != ref {
 				respelled = append(respelled, nameKey(ref.Column))
 			}
+			if column.Alias.Present() || column.Expr == nil {
+				continue
+			}
+			if name := r.textName(column); r.node(column).sql != name {
+				// Its text can become its alias.
+				respelled = append(respelled, asciiLower(name))
+			}
 		}
 		for _, key := range respelled {
 			if _, found := r.arms[key]; !found {
@@ -457,11 +464,11 @@ func (p *paged) text(offset bool) (spelled, bool) {
 	}
 	for _, c := range s.Columns {
 		name := ""
-		ref, column := withoutParentheses(c.Expr).(*ast.ColumnRef)
+		ref, column := r.namedAsColumn(c)
 		switch {
 		case c.Alias.Present():
 			name = r.name(c.Alias)
-		case column && !isTrueOrFalse(ref):
+		case column:
 			name = r.name(ref.Column)
 		default:
 			name = quoteName(r.textName(c))
@@ -599,8 +606,7 @@ func (p *paged) name() {
 			list = join(list, ", ")
 		}
 		text := p.r.node(c)
-		ref, column := withoutParentheses(c.Expr).(*ast.ColumnRef)
-		column = column && !isTrueOrFalse(ref)
+		_, column := p.r.namedAsColumn(c)
 		if p.keys[i] == p.names[i] && strings.HasPrefix(p.names[i], "value") || !column && !c.Alias.Present() {
 			text = join(p.r.value(c.Expr, false, false), " ", p.r.word("as"), " ", p.names[i])
 		}
@@ -720,7 +726,7 @@ func gathers(core *ast.SimpleSelect) bool {
 func (r *respeller) existsIn(e *ast.Exists, want bool) (formula, bool) {
 	core, ok := e.Select.First.(*ast.SimpleSelect)
 	if !ok || len(e.Select.Compounds) > 0 || e.Select.With != nil || core.GroupBy != nil || core.Having != nil || core.Window != nil || limitsToNone(core.Limit) ||
-		gathers(core) || core.From == nil || len(core.From.Items) != 1 || core.Where == nil {
+		gathers(core) || nestedAggregate(core) || core.From == nil || len(core.From.Items) != 1 || core.Where == nil {
 		return formula{}, false
 	}
 	key, _ := itemName(core.From.Items[0])

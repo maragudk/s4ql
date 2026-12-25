@@ -2794,6 +2794,9 @@ func notRefusal(x ast.Expr) string {
 	default:
 		return name
 	}
+	if givesText(x) {
+		return name + "; compare the number at the start of the value with 0, as in CAST(v AS REAL) = 0.0"
+	}
 	return name + "; compare the value with 0, as in v = 0"
 }
 

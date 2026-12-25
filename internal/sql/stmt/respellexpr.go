@@ -486,7 +486,7 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 		return leaf(true, r.copied(e, nil))
 	}
 	text := givesText(e)
-	if ref, ok := withoutParentheses(e).(*ast.ColumnRef); ok && !ref.Table.Present() {
+	if ref, ok := peeled(e).(*ast.ColumnRef); ok && !ref.Table.Present() {
 		if alias := r.aliases[nameKey(ref.Column)]; alias != nil {
 			text = givesText(alias)
 		}
@@ -504,11 +504,11 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 	return leaf(true, r.value(e, false, false), " = 0")
 }
 
-// givesText reports whether the text of e tells that its value is a text or NULL.
+// givesText reports whether the text of e tells that its value is a text or a blob, or NULL.
 func givesText(e ast.Expr) bool {
 	switch e := withoutParentheses(e).(type) {
 	case *ast.Literal:
-		return e.Value.Kind == token.String
+		return e.Value.Kind == token.String || e.Value.Kind == token.Blob
 	case *ast.Unary:
 		return e.Op.Kind == token.Plus && givesText(e.X)
 	case *ast.Collate:
@@ -632,6 +632,16 @@ func collation(e ast.Expr) string {
 // the collation takes as equal. No text of s4ql holds the character NUL, at which lower would end it.
 func (r *respeller) collated(e ast.Expr, collation string) spelled {
 	x := uncollated(e)
+	if x == e {
+		ast.Walk(e, func(n ast.Node) bool {
+			if _, ok := n.(*ast.Collate); ok {
+				// A collation in an operand of e can be the one that SQLite compares with.
+				r.fail()
+			}
+			_, inner := n.(*ast.Select)
+			return !inner
+		})
+	}
 	switch collation {
 	case "", "binary":
 		return r.value(x, false, false)
@@ -765,16 +775,17 @@ func (r *respeller) is(e *ast.Is, want bool) formula {
 		r.fail()
 		return formula{}
 	}
-	if isNull(x) {
+	if isNull(collationless(x)) {
 		x, y = y, x
 	}
-	if isNull(y) {
+	if isNull(collationless(y)) {
 		return leaf(true, r.nullTest(x, same))
 	}
 	if ref, ok := collationless(y).(*ast.ColumnRef); ok && isTrueOrFalse(ref) {
 		return r.truthTest(x, isWord(ref.Column, "true"), same)
 	}
-	if constant(x) {
+	if constant(x) && (collation(x) == "" || collation(y) == "") {
+		// The collation of the left side is that of the comparison.
 		x, y = y, x
 	}
 	op, null := "=", true

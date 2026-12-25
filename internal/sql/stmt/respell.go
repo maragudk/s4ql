@@ -506,12 +506,7 @@ func (r *respeller) resultColumn(c *ast.ResultColumn) spelled {
 	if c.Alias.Present() {
 		return join(value, " ", cmp.Or(c.As.Text, r.word("as")), " ", r.name(c.Alias))
 	}
-	named := withoutParentheses(c.Expr)
-	if r.nested {
-		// A column of a subquery has the name of its column with a COLLATE too.
-		named = collationless(named)
-	}
-	if ref, ok := named.(*ast.ColumnRef); ok && !isTrueOrFalse(ref) || r.inner {
+	if _, ok := r.namedAsColumn(c); ok || r.inner {
 		return value
 	}
 	name := r.textName(c)
@@ -519,6 +514,17 @@ func (r *respeller) resultColumn(c *ast.ResultColumn) spelled {
 		return value
 	}
 	return join(value, " ", r.word("as"), " ", quoteName(name))
+}
+
+// namedAsColumn gives the column whose name the result column c has without an alias, if it is one: in a subquery
+// also with a COLLATE.
+func (r *respeller) namedAsColumn(c *ast.ResultColumn) (*ast.ColumnRef, bool) {
+	e := withoutParentheses(c.Expr)
+	if r.nested {
+		e = collationless(e)
+	}
+	ref, ok := e.(*ast.ColumnRef)
+	return ref, ok && !isTrueOrFalse(ref)
 }
 
 // textName is the name in SQLite of the result column c without an alias, a value: its text up to the token after
