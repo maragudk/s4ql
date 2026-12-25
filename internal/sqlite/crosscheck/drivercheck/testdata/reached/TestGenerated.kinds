@@ -2681,3 +2681,63 @@
 8	reached: foreign keys: upsert of no column of a key
 5	reached: foreign keys: upsert of no column of a key of several rows
 4	reached: foreign keys: upsert of no column of a key of several rows that fails
+3	reached: ordered: delete with OR: one row
+4	reached: ordered: delete: several rows
+13	reached: ordered: groups: no row
+4	reached: ordered: groups: no rows
+9	reached: ordered: groups: no such table
+21	reached: ordered: groups: one row
+18	reached: ordered: groups: ran without its rows
+10	reached: ordered: groups: refused
+22	reached: ordered: groups: s4ql: division by zero
+8	reached: ordered: groups: s4ql: division by zero after a row
+14	reached: ordered: groups: s4ql: integer overflow
+4	reached: ordered: groups: s4ql: integer overflow after a row
+54	reached: ordered: groups: several rows
+4	reached: ordered: insert: attempt to write a readonly database
+12	reached: ordered: insert: several rows
+16	reached: ordered: join: no row
+4	reached: ordered: join: no rows
+9	reached: ordered: join: no such table
+6	reached: ordered: join: ran without its rows
+28	reached: ordered: join: refused
+33	reached: ordered: join: several rows
+10	reached: ordered: select with a subquery: no row
+4	reached: ordered: select with a subquery: no rows
+11	reached: ordered: select with a subquery: no such table
+5	reached: ordered: select with a subquery: one row
+8	reached: ordered: select with a subquery: ran without its rows
+8	reached: ordered: select with a subquery: refused
+3	reached: ordered: select with a subquery: s4ql: division by zero
+28	reached: ordered: select with a subquery: several rows
+11	reached: ordered: select: no row
+5	reached: ordered: select: no rows
+8	reached: ordered: select: no such table
+4	reached: ordered: select: one row
+14	reached: ordered: select: ran without its rows
+4	reached: ordered: select: refused
+19	reached: ordered: select: s4ql: division by zero
+22	reached: ordered: select: s4ql: division by zero after a row
+10	reached: ordered: select: s4ql: integer overflow
+4	reached: ordered: select: s4ql: integer overflow after a row
+29	reached: ordered: select: several rows
+3	reached: ordered: update by a value: several rows
+4	reached: ordered: update with IN of a subquery: no row
+3	reached: ordered: update with IN of a subquery: no such table
+3	reached: ordered: update with IN of a subquery: several rows
+5	reached: ordered: update with LIKE: several rows
+3	reached: ordered: update with OR: attempt to write a readonly database
+5	reached: ordered: update with OR: no row
+3	reached: ordered: update with OR: one row
+3	reached: ordered: update with OR: ran without its rows
+6	reached: ordered: update with OR: several rows
+3	reached: ordered: update with a correlated subquery: attempt to write a readonly database
+4	reached: ordered: update with a correlated subquery: no row
+5	reached: ordered: update with a correlated subquery: no such table
+4	reached: ordered: update with a correlated subquery: one row
+3	reached: ordered: update with a correlated subquery: ran without its rows
+7	reached: ordered: update with a correlated subquery: several rows
+6	reached: ordered: update: several rows
+7	reached: ordered: upsert: ran without its rows
+16	reached: ordered: upsert: several rows
+8487	compared with SQLite

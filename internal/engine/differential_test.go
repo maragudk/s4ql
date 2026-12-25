@@ -1271,7 +1271,7 @@ func (y tally) excused(kind string) {
 }
 
 // comparedWithSQLite is the kind under which a tally counts the calls that ran in SQLite, whose
-// answers [pair.step] compared with the engine's.
+// answers [pair.step] compared with the engine's. Each profile has a floor of its own, as the kind is a required one of testdata/reached.
 const comparedWithSQLite = "compared with SQLite"
 
 // compared counts a call that runs in SQLite, under [comparedWithSQLite].
@@ -5846,8 +5846,6 @@ func TestDifferential(t *testing.T) {
 		checkShare(t, stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv"}, names, counts)
 	case full && atDefault("sequences"):
 		checkReached(t, doc, names, runs, false)
-		// A floor under the calls that run in SQLite: the 12,108 of the run of 2026-11-20.
-		is.True(t, total[comparedWithSQLite] >= 12108, "the calls that run in SQLite")
 		if total["excused: "+excusedLong] == 0 {
 			t.Errorf("no literal is longer than the length limit")
 		}

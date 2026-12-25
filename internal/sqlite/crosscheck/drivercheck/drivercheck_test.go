@@ -712,7 +712,7 @@ func open(tb testing.TB, h host.Host, directions *uint64, o s4ql.Options) *sql.D
 type tally map[string]int
 
 // comparedWithSQLite is the kind under which a tally counts the calls that ran in SQLite, whose
-// outcomes [pair.compare] compared with s4ql's.
+// outcomes [pair.compare] compared with s4ql's. Each profile has a floor of its own, as the kind is a required one of testdata/reached.
 const comparedWithSQLite = "compared with SQLite"
 
 // compared counts a call that runs in SQLite, under [comparedWithSQLite].
@@ -8534,8 +8534,6 @@ func TestGenerated(t *testing.T) {
 		}
 		return
 	}
-	// On the one sequence of all areas, before the profiles, 250 sequences ran 8,487 calls in SQLite.
-	is.True(t, total[comparedWithSQLite] >= 8487, "the calls that run in SQLite are not fewer than before the profiles")
 	// The excuse of a refusal of a LIMIT by s4ql's rule is pinned exactly for each profile, which a
 	// recount can lower, and TestGenerated.kinds takes no exact kind, so its floor is here: a third of
 	// its total of 48 on 2026-11-30, as the floors of TestGenerated.kinds are a third of a total.

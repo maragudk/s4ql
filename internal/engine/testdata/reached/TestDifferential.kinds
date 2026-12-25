@@ -3258,3 +3258,82 @@
 6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
 2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 10	reached: foreign keys: upsert of no column of a key that changes rows
+6	reached: ordered: advice followed: order by an order
+6	reached: ordered: advice followed: order by both primary keys
+4	reached: ordered: advice followed: order by the primary key
+6	reached: ordered: advice followed: pin the first column of a key
+4	reached: ordered: advice followed: write the tables in the other order
+5	reached: ordered: delete by a value: several rows
+3	reached: ordered: delete by a value: several rows forward
+3	reached: ordered: delete with LIKE: several rows
+4	reached: ordered: delete with OR: one row
+7	reached: ordered: delete with OR: several rows
+5	reached: ordered: delete with OR: several rows backward
+3	reached: ordered: delete with a correlated subquery: no row
+5	reached: ordered: delete with a correlated subquery: several rows
+4	reached: ordered: delete with a correlated subquery: several rows backward
+7	reached: ordered: delete: several rows
+4	reached: ordered: delete: several rows backward
+3	reached: ordered: delete: several rows forward
+12	reached: ordered: groups: no row
+25	reached: ordered: groups: one row
+22	reached: ordered: groups: s4ql: division by zero after no row
+9	reached: ordered: groups: s4ql: division by zero after one row
+10	reached: ordered: groups: s4ql: division by zero after several rows
+17	reached: ordered: groups: s4ql: integer overflow after no row
+3	reached: ordered: groups: s4ql: integer overflow after one row
+62	reached: ordered: groups: several rows
+21	reached: ordered: insert: several rows
+13	reached: ordered: insert: several rows backward
+8	reached: ordered: insert: several rows forward
+15	reached: ordered: join: no row
+3	reached: ordered: join: one row
+37	reached: ordered: join: rows with a real
+46	reached: ordered: join: several rows
+7	reached: ordered: refused: order by an order
+6	reached: ordered: refused: order by both primary keys
+5	reached: ordered: refused: order by the primary key
+6	reached: ordered: refused: pin the first column of a key
+5	reached: ordered: refused: write the tables in the other order
+10	reached: ordered: select with a subquery: no row
+6	reached: ordered: select with a subquery: one row
+39	reached: ordered: select with a subquery: rows with a real
+3	reached: ordered: select with a subquery: s4ql: division by zero after no row
+48	reached: ordered: select with a subquery: several rows
+11	reached: ordered: select: no row
+7	reached: ordered: select: one row
+6	reached: ordered: select: rows with a real
+17	reached: ordered: select: s4ql: division by zero after no row
+16	reached: ordered: select: s4ql: division by zero after one row
+18	reached: ordered: select: s4ql: division by zero after several rows
+10	reached: ordered: select: s4ql: integer overflow after no row
+5	reached: ordered: select: s4ql: integer overflow after several rows
+29	reached: ordered: select: several rows
+3	reached: ordered: update by a value: no row
+6	reached: ordered: update by a value: several rows
+4	reached: ordered: update by a value: several rows forward
+4	reached: ordered: update with IN of a subquery: no row
+6	reached: ordered: update with IN of a subquery: several rows
+3	reached: ordered: update with IN of a subquery: several rows backward
+3	reached: ordered: update with IN of a subquery: several rows forward
+7	reached: ordered: update with LIKE: several rows
+4	reached: ordered: update with LIKE: several rows backward
+3	reached: ordered: update with LIKE: several rows forward
+5	reached: ordered: update with OR: no row
+4	reached: ordered: update with OR: one row
+12	reached: ordered: update with OR: several rows
+4	reached: ordered: update with OR: several rows backward
+7	reached: ordered: update with OR: several rows forward
+5	reached: ordered: update with a correlated subquery: no row
+4	reached: ordered: update with a correlated subquery: one row
+19	reached: ordered: update with a correlated subquery: several rows
+9	reached: ordered: update with a correlated subquery: several rows backward
+10	reached: ordered: update with a correlated subquery: several rows forward
+3	reached: ordered: update: one row
+12	reached: ordered: update: several rows
+5	reached: ordered: update: several rows backward
+6	reached: ordered: update: several rows forward
+28	reached: ordered: upsert: several rows
+16	reached: ordered: upsert: several rows backward
+12	reached: ordered: upsert: several rows forward
+70000	compared with SQLite
