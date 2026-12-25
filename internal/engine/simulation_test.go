@@ -3494,15 +3494,15 @@ func (r *run) verify(ctx context.Context) {
 			}
 			continue
 		}
+		if r.q.Profile() == stmttest.InsertErrors && a.event == nil && (a.state == succeeded || a.state == sqliteFailed) {
+			r.violate(ctx, "the statement %v, %q, logs no event", a.id, a.src)
+			continue
+		}
 		// The statements that are compared with SQLite on the state that they saw: those that failed with
 		// SQLite's error, the queries that succeeded and were read to their end, the updates, deletes,
 		// and upserts that succeeded and changed no row by the engine's count, and the statements that
 		// did nothing, which are in no commit object.
 		if a.state != sqliteFailed && (a.state != succeeded || !a.query || a.write || a.partial) && (a.state != succeeded || !a.unchanged && !a.nothing) && !r.listedExec(a) {
-			continue
-		}
-		if r.q.Profile() == stmttest.InsertErrors && a.event == nil {
-			r.violate(ctx, "the statement %v, %q, logs no event", a.id, a.src)
 			continue
 		}
 		if a.position == "" {
@@ -7987,9 +7987,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"insertTableFirst", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: all VALUES must have the same number of terms", "the engine does not give the error of SQLite, 1/1: too many columns in result set", ", and in SQLite 1/1: all VALUES must have the same number of terms", ", and in SQLite 1/1: too many columns in result set"}},
 		{"insertListLast", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: table ", ", and in SQLite 1/1: table "}},
 		{"insertListLate", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: table "}},
-		{"insertFirstRowFirst", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: no such column: ", "the engine does not give the error of SQLite, 1/1: all VALUES must have the same number of terms"}},
-		{"insertCountFirst", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: no such column: ", "the engine does not give the error of SQLite, 1/1: all VALUES must have the same number of terms"}},
-		{"insertReturningFirst", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: no such column: ", "the engine does not give the error of SQLite, 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", ", and in SQLite 1/1: no such column: ", ", and in SQLite 1/1: ON CONFLICT clause does not match "}},
+		{"insertFirstRowFirst", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: no such column: ", "the engine does not give the error of SQLite, 1/1: all VALUES must have the same number of terms", ", and SQLite no such column: "}},
+		{"insertCountFirst", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: no such column: ", "the engine does not give the error of SQLite, 1/1: all VALUES must have the same number of terms", "the engine does not give the error of SQLite, 1/1: too many columns in result set"}},
+		{"insertReturningFirst", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: no such column: ", "the engine does not give the error of SQLite, 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", ", and in SQLite 1/1: no such column: ", ", and in SQLite 1/1: ON CONFLICT clause does not match ", ", and SQLite no such column: "}},
 		{"insertTargetFirst", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: table ", " values for ", ", and in SQLite 1/1: table "}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can

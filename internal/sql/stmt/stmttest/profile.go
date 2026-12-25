@@ -567,7 +567,7 @@ var (
 	// it runs an insert: rows of other numbers of values, a table or a column of the list that is not there, a
 	// name in VALUES, another number of values than columns, a wrong conflict target, and a wrong name in DO
 	// UPDATE and in RETURNING. A value is a CAST one time in three, alone or in an expression, since SQLite
-	// checks the rows after a first one with a CAST that stands alone later than others; and each INSERT OR and
+	// checks the row after one with a CAST that stands alone later, as [stmt.RowsError] says; and each INSERT OR and
 	// REPLACE beside an ON CONFLICT, which s4ql refuses with advice, is followed by the insert that the advice
 	// leads to.
 	InsertErrors = &Profile{Name: "inserterrors", slot: 59, Weights: weights(1, 18, 2, 1, 0, 3, 0, 0), Transactions: 4, Parameters: 1, InsertErrors: true}
