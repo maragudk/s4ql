@@ -283,6 +283,14 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 			r.tableUnique(u, key, s)
 			continue
 		}
+		if f, ok := k.(*ast.TableForeignKey); ok {
+			if comma {
+				r.take(commas[0])
+				commas = commas[1:]
+			}
+			r.tableForeignKey(f, s)
+			continue
+		}
 		if !comma && r.at() != k.Bounds().Start {
 			break
 		}
@@ -292,6 +300,8 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 				r.reject("CONSTRAINT name of a PRIMARY KEY; leave it out, since a name changes nothing")
 			case *ast.TableUnique:
 				r.reject("CONSTRAINT name of a UNIQUE; leave it out, since a name changes nothing")
+			case *ast.TableForeignKey:
+				r.reject(foreignKeyName)
 			}
 		}
 		r.reject("table constraint")
@@ -300,6 +310,7 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 		r.reject("table without PRIMARY KEY")
 	}
 	r.take(c.RParen)
+	r.foreignKeyActions(s)
 	// A key of several columns can have one alone that the table has.
 	if key := s.Key(); len(key) == 1 && len(s.PrimaryKey) < 2 && s.Columns[key[0]].Type == TypeInteger {
 		for i := range s.Unique {
@@ -507,9 +518,10 @@ const otherType = "column type other than INT, INTEGER, REAL, TEXT, or BLOB"
 const uniqueAdded = "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it"
 
 // column: name type and its constraints, where the type is one bare word of [columnTypes], in any
-// case, and the constraints are PRIMARY KEY, UNIQUE, NOT NULL, and DEFAULT, each at most once, in any
-// order, or none. key reports whether an earlier column of the table is its primary key, so that this
-// one must not be. A UNIQUE goes to [CreateTable.Unique] of the table s.
+// case, and the constraints are PRIMARY KEY, UNIQUE, NOT NULL, and DEFAULT, each at most once, and any
+// number of REFERENCES, in any order, or none. key reports whether an earlier column of the table is its primary key, so that this
+// one must not be. A UNIQUE goes to [CreateTable.Unique] of the table s, and a REFERENCES to
+// [CreateTable.ForeignKeys].
 func (r *recognizer) column(d *ast.ColumnDef, key bool, s *CreateTable) Column {
 	r.accept(d)
 	c := Column{Name: r.name(d.Name)}
@@ -535,6 +547,9 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool, s *CreateTable) Column {
 						r.reject(uniqueAdded)
 					}
 					r.reject("CONSTRAINT name of a UNIQUE; leave it out, since a name changes nothing")
+				}
+				if _, ok := d.Constraints[i+1].(*ast.ReferencesConstraint); ok {
+					r.reject(foreignKeyName)
 				}
 			}
 			r.unexpected()
@@ -581,6 +596,10 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool, s *CreateTable) Column {
 			r.accept(k)
 			r.take(k.Default)
 			c.Default = r.defaultValue(k, c.Type)
+		case *ast.ReferencesConstraint:
+			r.columnReferences(k, c.Name, s)
+		case *ast.DeferConstraint:
+			r.deferrable(k.Defer)
 		default:
 			r.unexpected()
 		}
@@ -4989,18 +5008,20 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 	// The rows are read in full before the table is dropped, since the drop deletes them.
 	const rebuild = "; in one transaction, read all rows, drop the table, create it "
+	// A table that another references cannot be dropped.
+	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way"
 	switch a := c.Action.(type) {
 	case *ast.RenameTable:
-		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one")
+		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one" + children)
 	case *ast.RenameColumn:
-		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again")
+		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again" + children)
 	case *ast.DropColumn:
-		r.reject("ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again")
+		r.reject("ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again" + children)
 	case *ast.AlterColumnNotNull:
 		if a.Set.Present() {
-			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again")
+			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again" + children)
 		}
-		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again")
+		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again" + children)
 	case *ast.AddCheck:
 		r.reject("ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write")
 	case *ast.DropConstraint:
@@ -5017,9 +5038,13 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 		r.take(a.Column)
 	}
 	r.inAdd = true
-	// The table is none that a UNIQUE could go to, which is refused.
-	s.Column = r.column(a.Def, false, &CreateTable{})
+	// The table is one for the foreign keys of the column. A UNIQUE, which could go to it too, is refused.
+	table := &CreateTable{}
+	s.Column = r.column(a.Def, false, table)
 	r.inAdd = false
+	table.Columns = []Column{s.Column}
+	r.foreignKeyActions(table)
+	s.ForeignKeys = table.ForeignKeys
 	end := len(r.src)
 	if r.tree.Semi.Present() {
 		end = r.tree.Semi.Offset

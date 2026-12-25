@@ -338,6 +338,9 @@ func (d *db) schema() string {
 			_, cols := d.query("select * from pragma_index_xinfo(?)", strings.TrimPrefix(ix[1], "text:"))
 			fmt.Fprintln(&b, "index", ix[1], cols)
 		}
+		if _, keys := d.query("select * from pragma_foreign_key_list(?)", name); len(keys) > 0 {
+			fmt.Fprintln(&b, "foreign keys", keys)
+		}
 	}
 	return b.String()
 }
@@ -404,17 +407,28 @@ func createTyped(table, column string, typ stmt.Type) string {
 // canonical form: every name in double quotes, NOT NULL after PRIMARY KEY, and DEFAULT after both,
 // with the canonical literal of its value, or with its expression in parentheses, as
 // [canonicalExpression] writes it. A default that is not constant is a column that no table has, and
-// || ? for each of its parameters, which is not constant either and has as many parameters.
-func createColumns(table string, columns []stmt.Column) string {
+// || ? for each of its parameters, which is not constant either and has as many parameters. Those of keys that
+// are of a column stand with it, as [columnText] says.
+func createColumns(table string, columns []stmt.Column, keys ...stmt.ForeignKey) string {
 	var defs []string
 	for _, c := range columns {
-		defs = append(defs, columnText(c))
+		defs = append(defs, columnText(c, keys...))
 	}
 	return fmt.Sprintf("create table %v (%v) strict, without rowid", quote(table), strings.Join(defs, ", "))
 }
 
-// columnText of the column c in the canonical form, as [createColumns] says.
-func columnText(c stmt.Column) string {
+// columnText of the column c in the canonical form, as [createColumns] says, with those of the keys that are
+// of the column, before its default or after it as in the text, since SQLite gives the first error of the two.
+func columnText(c stmt.Column, keys ...stmt.ForeignKey) string {
+	references := func(before bool) string {
+		text := ""
+		for _, k := range keys {
+			if k.OfColumn && k.Columns[0] == c.Name && k.Offset < c.Default.Span.Start == before {
+				text += referencesText(k)
+			}
+		}
+		return text
+	}
 	def := quote(c.Name.Value) + " " + c.Type.String()
 	if c.PrimaryKey {
 		def += " primary key"
@@ -422,6 +436,7 @@ func columnText(c stmt.Column) string {
 	if c.NotNull {
 		def += " not null"
 	}
+	def += references(true)
 	switch {
 	case c.Default.Value != nil:
 		def += " default " + literal(c.Default.Value)
@@ -430,16 +445,32 @@ func columnText(c stmt.Column) string {
 	case c.Default.NotConstant:
 		def += ` default ("s4ql no column"` + strings.Repeat(" || ?", c.Default.Parameters) + ")"
 	}
-	return def
+	return def + references(false)
+}
+
+// referencesText is the part of the canonical form of the key from its REFERENCES on. The name of the parent
+// is as it is written, since SQLite's error for a wrong number of columns prints it so.
+func referencesText(k stmt.ForeignKey) string {
+	return fmt.Sprintf(" references %v (%v) on delete %v", k.Parent.Raw, quoteNames(k.ParentColumns), strings.ToLower(k.OnDelete.String()))
 }
 
 // createKeyed is the canonical text of s, as [createColumns] writes one whose key a column says. The names
 // of a table constraint PRIMARY KEY and of UNIQUE stay as they are written, since SQLite's error for one
 // that the table does not have says whether it has quotes. In a table with a constraint UNIQUE, the key
-// and every UNIQUE are constraints of the table, in the order of their indexes.
+// and every UNIQUE are constraints of the table, in the order of their indexes. A FOREIGN KEY of the table
+// comes before the first of them that is after it in the text, or last.
 func createKeyed(s *stmt.CreateTable) string {
+	keys := slices.DeleteFunc(slices.Clone(s.ForeignKeys), func(k stmt.ForeignKey) bool { return k.OfColumn })
+	foreign := func(before int) string {
+		text := ""
+		for len(keys) > 0 && keys[0].Offset < before {
+			text += ", foreign key (" + quoteNames(keys[0].Columns) + ")" + referencesText(keys[0])
+			keys = keys[1:]
+		}
+		return text
+	}
 	if s.PrimaryKey == nil && s.Unique == nil {
-		return createColumns(s.Table.Value, s.Columns)
+		return strings.TrimSuffix(createColumns(s.Table.Value, s.Columns, s.ForeignKeys...), ") strict, without rowid") + foreign(math.MaxInt) + ") strict, without rowid"
 	}
 	columns := slices.Clone(s.Columns)
 	key := s.PrimaryKey
@@ -455,16 +486,20 @@ func createKeyed(s *stmt.CreateTable) string {
 		for _, n := range columns {
 			names = append(names, n.Raw)
 		}
-		return ", " + what + " (" + strings.Join(names, ", ") + ")"
+		return foreign(columns[0].Offset) + ", " + what + " (" + strings.Join(names, ", ") + ")"
 	}
 	for _, u := range s.Unique {
 		if u.BeforePrimaryKey {
 			before += constraint("unique", u.Columns)
-		} else {
+		}
+	}
+	before += constraint("primary key", key)
+	for _, u := range s.Unique {
+		if !u.BeforePrimaryKey {
 			after += constraint("unique", u.Columns)
 		}
 	}
-	return strings.TrimSuffix(createColumns(s.Table.Value, columns), ") strict, without rowid") + before + constraint("primary key", key) + after + ") strict, without rowid"
+	return strings.TrimSuffix(createColumns(s.Table.Value, columns, s.ForeignKeys...), ") strict, without rowid") + before + after + foreign(math.MaxInt) + ") strict, without rowid"
 }
 
 // quoteColumn of the name n by its value in double quotes, after its qualifier if it has one.
@@ -693,7 +728,7 @@ func canonical(s stmt.Statement) string {
 		}
 		return "drop index " + quote(s.Index.Value)
 	case *stmt.AddColumn:
-		return "alter table " + quote(s.Table.Value) + " add column " + columnText(s.Column)
+		return "alter table " + quote(s.Table.Value) + " add column " + columnText(s.Column, s.ForeignKeys...)
 	}
 	panic(fmt.Sprintf("%T", s))
 }
@@ -1704,26 +1739,27 @@ func checkAddColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 	with := func(row bool, columns ...stmt.Column) *db {
 		d := open(t)
 		d.defaultLimit = func(string) int { return exprStepLimit(c.Default.Expression.Random(), 1, 1, false) }
-		d.must(createColumns(table, columns))
+		d.must(createColumns(table, columns, s.ForeignKeys...))
 		if row {
 			d.must("insert into " + quote(table) + " (" + quote(key.Name.Value) + ") values (1)")
 		}
 		return d
 	}
-	fails := func(src string, err error, want *sqlerr.Error) {
+	fails := func(sql string, err error, want *sqlerr.Error) {
 		t.Helper()
-		is.Equal(t, sqlerr.CodeError, want.Code, src)
-		is.Equal(t, sqlerr.CodeError, want.ExtendedCode, src)
-		sqliteError(t, src, err, 1, want.Message)
-		if se, _ := errors.AsType[*sqlite.Error](err); se.Offset != want.Offset {
-			t.Fatalf("%q: SQLite gives the offset %v, and the statement %v", src, se.Offset, want.Offset)
+		is.Equal(t, sqlerr.CodeError, want.Code, sql)
+		is.Equal(t, sqlerr.CodeError, want.ExtendedCode, sql)
+		sqliteError(t, sql, err, 1, want.Message)
+		// An offset is one in src, and not in the canonical text.
+		if se, _ := errors.AsType[*sqlite.Error](err); se.Offset != want.Offset && (sql == src || want.Offset < 0) {
+			t.Fatalf("%q: SQLite gives the offset %v, and the statement %v", sql, se.Offset, want.Offset)
 		}
 	}
 	names := []string{key.Name.Value, other.Name.Value}
 	for _, sql := range []string{src, canonical(s)} {
 		sqliteError(t, sql, open(t).exec(sql), 1, "no such table: "+s.Table.Value)
 		taken := c
-		taken.Name = stmt.Name{Value: swapCase(c.Name.Value)}
+		taken.Name = stmt.Name{Raw: quote(swapCase(c.Name.Value)), Value: swapCase(c.Name.Value)}
 		taken.PrimaryKey, taken.NotNull, taken.Default = false, false, stmt.Default{}
 		fails(sql, with(true, key, taken).exec(sql), s.ColumnError(table, []string{key.Name.Value, taken.Name.Value}))
 		if e := s.ColumnError(table, names); e != nil {
@@ -1950,6 +1986,10 @@ func checkDefaults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.
 		for _, create := range []string{src, canonical(s)} {
 			d := open(t)
 			d.must(create)
+			if s.ForeignKeys != nil {
+				// No parent has a row, or is there.
+				d.must("pragma foreign_keys = off")
+			}
 			d.stepLimit = limit
 			if tooBig {
 				sqliteError(t, src, d.exec(insert), 18, "string or blob too big")
@@ -5180,7 +5220,7 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 	ct, table := s.(*stmt.CreateTable)
 	insert, rows := s.(*stmt.Insert)
 	add, column := s.(*stmt.AddColumn)
-	if (!table || ct.ColumnsError() == nil) && (!rows || insert.RowsError() == nil) && (!column || !add.Column.Default.NotConstant) {
+	if (!table || ct.ColumnsError() == nil) && (!rows || insert.RowsError() == nil) && (!column || add.TextError() == nil) {
 		tail := oracle.Judge(src).Tail
 		if src[b.End-1] == ';' && tail != b.End || src[b.End-1] != ';' && tail != len(src) {
 			t.Fatalf("%q: span %v, SQLite's tail %v", src, b, tail)
@@ -5206,6 +5246,7 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 			t.Fatalf("%q: %v primary keys", src, keys)
 		}
 		names = append(names, s.PrimaryKey...)
+		names = append(names, checkForeignKeys(t, src, s.ForeignKeys)...)
 		is.Equal(t, parameters, s.Parameters(), src)
 	case *stmt.Insert:
 		names = append([]stmt.Name{s.Table}, s.Columns...)
@@ -5290,6 +5331,7 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 			t.Fatalf("%q: column %q at %v", src, s.Column.Name.Raw, s.Column.Name.Offset)
 		}
 		checkDefault(t, src, b, s.Column)
+		names = append(names, checkForeignKeys(t, src, s.ForeignKeys)...)
 	}
 	for _, n := range names {
 		if n.Offset < b.Start || n.Offset+len(n.Raw) > b.End || src[n.Offset:n.Offset+len(n.Raw)] != n.Raw {
