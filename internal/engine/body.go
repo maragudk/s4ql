@@ -691,13 +691,14 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *group
 	}
 	of := columnPositions(t)
 	w := newWritten()
-	// signed is the first key that can show two zeros, and computed whether one of them is no column of a table.
-	signed := -1
-	var computed, refused bool
+	// signed is the first key that can show two zeros, and computed the first of them that is no column of a table.
+	signed, computed := -1, -1
+	var refused bool
 	var texts []string
+	left := 10_000
 	for i, e := range agg.GroupBy {
 		text := w.text(l, e)
-		refused = refused || text == "" && len(agg.GroupBy) > 1 || slices.Contains(texts, text)
+		refused = refused || text == "" && len(agg.GroupBy) > 1 || slices.Contains(texts, text) || w.hasSubquery(l, e, &left)
 		texts = append(texts, text)
 		if e.Kind == stmt.ExprColumn && t.GetColumns()[of[e.Column.Fold()]].GetType() != s4qlpb.Type_TYPE_REAL ||
 			e.Kind != stmt.ExprColumn && inputs.bound[i].Type() != expr.TypeReal {
@@ -717,8 +718,10 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *group
 			signed = i
 		}
 		if value.Kind != stmt.ExprColumn {
-			computed = true
-			refused = refused || text != "" && w.hasSubquery(l, e)
+			if computed < 0 {
+				computed = i
+			}
+			refused = refused || l.query.Select.HasWindow() && w.computedIn(l, e)
 		}
 	}
 	if signed < 0 {
@@ -726,7 +729,8 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *group
 	}
 	refusal := &stmt.NotSupportedError{Offset: agg.GroupOffsets[signed],
 		What: "real key of GROUP BY beside MIN or MAX over a CTE or a subquery in FROM, of which SQLite can show the zero of another row; write + 0.0 after the key in every place, which makes -0.0 a 0.0"}
-	if computed && (refused || l.query.Select.HasWindow()) {
+	if computed >= 0 && refused {
+		refusal.Offset = agg.GroupOffsets[computed]
 		return refusal
 	}
 	if body := l.in[0]; body.compound() || !plainBody(body.query.Select) {
@@ -755,10 +759,10 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *group
 	var first, taken int
 	texts = make([]string, len(calls))
 	before := map[string]bool{}
-	var unknown bool
 	for i, c := range calls {
-		texts[i] = w.text(l, c)
-		unknown = unknown || texts[i] == ""
+		if texts[i] = w.text(l, c); texts[i] == "" {
+			return refusal
+		}
 		if !before[texts[i]] {
 			first = i
 			before[texts[i]] = true
@@ -767,11 +771,11 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *group
 			taken = i
 		}
 	}
+	left = 10_000
 	for i := first + 1; i < len(calls); i++ {
-		unknown = unknown || texts[i] != texts[first] && (i <= taken || w.hasSubquery(l, calls[i]))
-	}
-	if unknown {
-		return refusal
+		if texts[i] != texts[first] && (i <= taken || w.hasSubquery(l, calls[i], &left)) {
+			return refusal
+		}
 	}
 	return nil
 }
@@ -855,7 +859,14 @@ func (w *written) text(l *level, e stmt.Expression) string {
 			return
 		}
 		l, e = w.value(l, e)
-		if n := len(fmt.Sprint(e.Value)); b.Len()+n > 1<<16 {
+		var literal int
+		switch v := e.Value.(type) {
+		case stmt.Text:
+			literal = len(v)
+		case stmt.Blob:
+			literal = len(v)
+		}
+		if b.Len()+literal > 1<<16 {
 			left = -1
 			return
 		}
@@ -890,11 +901,19 @@ func (w *written) text(l *level, e stmt.Expression) string {
 	return string(sum[:])
 }
 
-// hasSubquery reports whether a value in the expression e of the level l is a subquery or has one, for an e that
-// has a text.
-func (w *written) hasSubquery(l *level, e stmt.Expression) bool {
+// computedIn reports whether a column in the expression e of the level l is a computed value of a body.
+func (w *written) computedIn(l *level, e stmt.Expression) bool {
+	return e.Kind == stmt.ExprColumn && w.computed(l, e) || slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.computedIn(l, o) })
+}
+
+// hasSubquery reports whether a value in the expression e of the level l is a subquery or has one. It reports so,
+// too, once it has looked at the number left of values.
+func (w *written) hasSubquery(l *level, e stmt.Expression, left *int) bool {
+	if *left--; *left < 0 {
+		return true
+	}
 	l, e = w.value(l, e)
-	return e.Subquery > 0 || slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.hasSubquery(l, o) })
+	return e.Subquery > 0 || slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.hasSubquery(l, o, left) })
 }
 
 // columnNames of the table that the level reads.

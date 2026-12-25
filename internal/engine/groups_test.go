@@ -930,6 +930,9 @@ func TestEngine_groupZeros(t *testing.T) {
 		{"select 0.5 as a, 0.5 as b, w from t", "select a, b, min(w) from x group by a, b", false},
 		{"select case k when 10 then 0.0" + strings.Repeat(" when 11 then 1.0", 600) + " else r end as g, w from t", "select g, min(w) from x group by g", false},
 		{"select r, k = 1 as f, case when k = 1 then 0 else 1 end as a, case when k = 1 then 0 else 1 end as b from t where k < 3", "select r, min(a), min(case f when 0 then 1 end), min(b) from x group by r", true},
+		{"select case k when 10 then 0.0" + strings.Repeat(" when 11 then 1.0", 600) + " else q end as r, w from (select k, w, (select t2.r from t as t2 where t2.k = t.k) as q from t)", "select r, min(w) from x group by r order by r", true},
+		{"select r, w from t", "select r * 1.0, min(w), count(*) over () from x group by r * 1.0", false},
+		{"select distinct r, w from t", "select r * 1.0, min(w), count(*) over () from x group by r * 1.0", false},
 		// The keys show nothing of the row.
 		{"select r, s, k, k as a, k as b from t", "select s || s, min(a), max(k), min(b) from x group by s || s", false},
 		{"select s, w, k + 1 as a, k + 1 as b from t", "select s, min(a), max(w), min(b), (select max(u.w) from t as u group by u.r order by u.r limit 1) as z from x group by s", false},
@@ -948,12 +951,14 @@ func TestEngine_groupZeros(t *testing.T) {
 	}
 	for _, test := range [][2]string{
 		{"select a, b, min(w) from x group by 1, 2", "select a + 0.0, b + 0.0, min(w) from x group by 1, 2"},
+		{"select r, a, min(w), count(*) over () from x group by r, a", "select r, a + 0.0, min(w), count(*) over () from x group by r, a + 0.0"},
 		{"select a, min(w), count(*) over () from x group by a", "select a + 0.0, min(w), count(*) over () from x group by a + 0.0"},
 		{"select a, min(w) from x group by a, s, z order by a, s", "select a + 0.0, min(w) from x group by a + 0.0, s, z order by a + 0.0, s"},
+		{"select a, p, min(w) from x group by 1, 2 order by 1, 2", "select a + 0.0, p, min(w) from x group by 1, 2 order by 1, 2"},
 		{"select q, min(w) from x group by q order by q", "select q + 0.0, min(w) from x group by q + 0.0 order by q + 0.0"},
 	} {
 		for _, c := range []string{"", ", 1 as c"} {
-			body := "with x as (select r * 1.0 as a, r * 1.0 as b, w, s, s as z, (select t2.r from t as t2 where t2.k = t.k) as q" + c + " from t) "
+			body := "with x as (select r, r * 1.0 as a, r * 1.0 as b, w, s, s as z, (select t2.r from t as t2 where t2.k = t.k) as q, (select t2.s from t as t2 where t2.k = t.k) as p" + c + " from t) "
 			got := d.i.query(body + test[0])
 			is.True(t, strings.Contains(got.message, "not supported: real key of GROUP BY beside MIN or MAX over a CTE or a subquery in FROM, of which SQLite can show the zero of another row; write + 0.0 after the key in every place, which makes -0.0 a 0.0"), test[0], got.message)
 			got = d.i.query(body + test[1])
@@ -966,12 +971,12 @@ func TestEngine_groupZeros(t *testing.T) {
 	is.Equal(t, "", got.err, got.message)
 	is.EqualSlice(t, d.o.run(t, windowed).rows, got.rows)
 	// The text of a value is bounded too.
-	wide := "select r, k, '" + strings.Repeat("a", 10_000) + "' || k as a from t"
+	wide := "select r, k, '" + strings.Repeat("a", 10_000) + "' || s as a from t"
 	for range 7 {
 		wide = "select r, k, a || a as a from (" + wide + ")"
 	}
 	got = d.i.query("select r, min(a), max(k), min(a || 'b') from (" + wide + ") where k < 0 group by r")
-	is.Equal(t, "not supported", got.err, got.message)
+	is.True(t, strings.Contains(got.message, "real key of GROUP BY beside MIN or MAX over a CTE"), got.message)
 	// The values are longer than any statement when they are written out.
 	long := "select r, k, k as a from t"
 	for range 60 {
