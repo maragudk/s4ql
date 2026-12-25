@@ -45,6 +45,9 @@ type bugs struct {
 	// the transaction and release the savepoint, so that the statement is kept as if it had
 	// succeeded.
 	keepFailed bool
+	// keepTooBig makes a statement that fails with `string or blob too big` in a write transaction keep the
+	// rows that it changed before the one that failed, as SQLite does without a statement journal.
+	keepTooBig bool
 	// readNewest makes each statement of a read-only transaction read the newest state that is
 	// committed, and not the state of the beginning of the transaction.
 	readNewest bool

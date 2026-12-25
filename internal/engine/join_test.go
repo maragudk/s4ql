@@ -1416,6 +1416,11 @@ func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
 	}
 	table, columns := o.columns(t, n.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
+	for i, c := range columns {
+		if o.asIntegers && (c.Type == "REAL" || c.Type == "BLOB") {
+			columns[i].Type = "INTEGER"
+		}
+	}
 	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }}
 }
 
@@ -1445,30 +1450,19 @@ func (p *pair) modelled(c stmttest.Call, s *stmt.Select) bool {
 	return err == nil
 }
 
-// unmodelled judges what a comparison of the rows with SQLite's as a multiset leaves open, for the answer a
-// to the select of c that no model holds: the order of the rows, where ORDER BY is total, and that the
-// text has an operator, a sum, or an abs that can fail as a fails.
+// unmodelled judges the answer a to the select of c, which no model holds, as [judgeText] says, and the order
+// of its rows where ORDER BY is total.
 func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
 	p.t.Helper()
-	fails := true
-	switch {
-	case a.err == "1/1: integer overflow":
-		src := strings.ToLower(c.Src)
-		fails = strings.Contains(src, "sum") || strings.Contains(src, "abs")
-	case a.eval != nil && a.eval.Kind == expr.ErrDivisionByZero:
-		fails = strings.Contains(c.Src, "/")
-	case a.eval != nil && a.eval.Kind == expr.ErrOverflow:
-		fails = strings.ContainsAny(c.Src, "+-*/")
-	case a.eval != nil && a.eval.Kind == expr.ErrTimeRange:
-		// No statement runs at a time outside the range.
-		fails = false
-	case a.err == "" && c.Query && total:
-		if want := p.o.run(p.t, c.Src, oracleArgs(c.Args)...); want.err == "" && !slices.Equal(a.rows, want.rows) {
+	s, err := stmt.Check(c.Src)
+	is.NotError(p.t, err, c.Src)
+	if failure := judgeText(p.t, p.o, c, s, a); failure != "" {
+		return failure
+	}
+	if a.err == "" && c.Query && total {
+		if want := p.o.unlimited(p.t, c.Src, oracleArgs(c.Args)...); want.err == "" && !slices.Equal(a.rows, want.rows) {
 			return fmt.Sprintf("%q with %#v: the engine gives the rows %q in order, and SQLite %q", c.Src, c.Args, a.rows, want.rows)
 		}
-	}
-	if !fails {
-		return fmt.Sprintf("%q with %#v: the engine gives %v, and nothing in the text can fail so", c.Src, c.Args, a)
 	}
 	return ""
 }
@@ -1485,7 +1479,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	// SQLite's own answer to the text has the names and the types of the columns. Its rows are those of
 	// the model as a multiset, where both give rows, so that the model cannot drift from the text.
 	args := oracleArgs(c.Args)
-	text := o.run(t, c.Src, args...)
+	text := textAnswer(t, o, c.Src, args, got)
 	names := "names: "
 	if len(s.Joins) > 1 {
 		names = "chain: names: "
@@ -1521,19 +1515,11 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of joins does not hold the statement: %v", err)
 	}
 	failure, err := m.Judge(joinOutcome(got, event), count)
-	if got.err == "" && text.err == tooBig && s.OrderBy != nil && stmttest.HasSet(s) && !stmttest.HasSetInOr(s) {
-		// The known difference of slice 13: SQLite refuses the record of what it sorts of a row, as
-		// [pair.sortTooBig] says, so its rows are those without the length limit.
-		text = o.unlimited(t, c.Src, args...)
-	}
 	switch {
 	case err != nil:
 		return fail("the model of joins fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && text.err == "18/18: string or blob too big" && stmttest.HasSetInOr(s):
-		// SQLite tests IN of a subquery after its neighbours in an OR, and so computes a text that the order of
-		// the text leaves out.
 	case got.err == "" && text.err == "" && text.String() != got.String(), got.err == "" && text.err != "" && stmttest.HasSet(s):
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
 	case got.err == "" && likeFailed(text.err):
@@ -1683,7 +1669,7 @@ func TestPair_unmodelled(t *testing.T) {
 			for _, kind := range []error{expr.ErrDivisionByZero, expr.ErrOverflow} {
 				is.True(t, p.unmodelled(c, answer{err: evaluationError, eval: &expr.Error{Kind: kind}}, total) != "", c.Src)
 			}
-			is.Equal(t, "", p.unmodelled(c, answer{err: "1/1: integer overflow"}, total), c.Src)
+			is.True(t, p.unmodelled(c, answer{err: "1/1: integer overflow"}, total) != "", c.Src)
 		}
 	})
 }

@@ -386,7 +386,7 @@ func judgeCountDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select
 		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
 	}
 	args := oracleArgs(c.Args)
-	text := o.run(t, c.Src, args...)
+	text := textAnswer(t, o, c.Src, args, got)
 	if strings.Contains(text.err, "no such ") {
 		if got.err != text.err {
 			return fail("the engine gives %v, and SQLite %v", got, text)

@@ -187,6 +187,8 @@ type Sequence struct {
 	keys *keySequence
 	// sets draws every call of [InSubquery], on the tables of joins, or is nil.
 	sets *setSequence
+	// crossed draws every call of [Crossed], on tables of its own, or is nil.
+	crossed *crossedSequence
 	// correlated draws every call of [CorrelatedSubqueries], on the tables of joins, or is nil.
 	correlated *correlatedSequence
 	// uniques draws the calls of [Profile.Uniques], or is nil.
@@ -261,7 +263,7 @@ func (q *Sequence) IndexNames() []string {
 	if q.distinct != nil {
 		names = append(names, q.distinct.indexes...)
 	}
-	if q.conditional != nil {
+	if q.conditional != nil || q.crossed != nil {
 		names = append(names, "goods_g", "parts_g")
 	}
 	if q.keys != nil {
@@ -542,6 +544,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaCorrelated) {
 		q.correlated = newCorrelatedSequence(q.entity(areaCorrelated, "tables"))
 		q.joins = q.correlated.tables
+	}
+	if p.on(areaCrossed) {
+		q.crossed = newCrossedSequence(q.entity(areaCrossed, "tables"))
 	}
 	if p.on(areaUniques) {
 		q.uniques = newUniqueSequence(q.entity(areaUniques, "tables"))
@@ -2692,6 +2697,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.union != nil {
 		return len(q.union.queue)
 	}
+	if q.crossed != nil {
+		return len(q.crossed.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2896,6 +2904,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.correlated != nil {
 		return q.correlated.next(q.stream(areaCorrelated))
+	}
+	if q.crossed != nil {
+		return q.crossed.next(q.stream(areaCrossed))
 	}
 	if q.likes != nil {
 		return q.likes.next(q.stream(areaLikes))

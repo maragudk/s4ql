@@ -824,25 +824,38 @@ func AddKeyColumn(keys []TableKey, child, parent string, id, column, references 
 func sameName(a, b string) bool { return stmt.Name{Value: a}.Fold() == stmt.Name{Value: b}.Fold() }
 
 // KeyRefusal is s4ql's rule for a statement on the schema, on SQLite's database before it, db: a part of the message
-// that refuses it, or "" for one that s4ql takes, as far as foreign keys decide.
-func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
+// that refuses it, which names the rule, and the whole message, or "" for one that s4ql takes, as far as foreign keys
+// decide.
+func KeyRefusal(s stmt.Statement, db ForeignSchema) (rule, message string) {
+	refuse := func(at stmt.Name, rule, what string, args ...any) (string, string) {
+		return rule, (&stmt.NotSupportedError{Offset: at.Offset, What: fmt.Sprintf(what, args...)}).Error()
+	}
 	// declared are the keys that the statement gives the table of the columns.
-	declared := func(table stmt.Name, columns []TableColumn, sets [][]string, keys []stmt.ForeignKey) string {
+	declared := func(table stmt.Name, columns []TableColumn, sets [][]string, keys []stmt.ForeignKey, key []string) (string, string) {
 		if slices.ContainsFunc(keys, func(k stmt.ForeignKey) bool {
 			return len(k.Columns) != len(k.ParentColumns) || slices.ContainsFunc(k.Columns, func(n stmt.Name) bool { return ColumnOf(columns, n) < 0 })
 		}) {
 			// SQLite's error for the columns comes before every look at a parent.
-			return ""
+			return "", ""
 		}
 		for _, k := range keys {
 			parent, of := db.Columns(k.Parent.Value)
 			own := sameName(k.Parent.Value, table.Value)
+			named := parent
+			if own && parent == "" {
+				named = table.Value
+			}
 			var uniques [][]string
 			if own {
 				of, uniques = columns, slices.Clone(sets)
 			}
 			if of == nil {
-				return "which does not exist; create it first"
+				advice := "create both without this key and then add its column with ALTER TABLE ADD COLUMN"
+				if len(k.Columns) > 1 || slices.Contains(key, k.Columns[0].Fold()) {
+					advice = "one of the two keys must have one column that is not in the PRIMARY KEY, since only such a key can be added later, with ALTER TABLE ADD COLUMN"
+				}
+				return refuse(k.Parent, "which does not exist; create it first",
+					"FOREIGN KEY to the table %v, which does not exist; create it first, and where the two reference each other, "+advice, k.Parent.Value)
 			}
 			if parent != "" {
 				for _, set := range db.UniqueSets(parent, of) {
@@ -857,18 +870,21 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 			for i, n := range k.ParentColumns {
 				position := ColumnOf(of, n)
 				if position < 0 {
-					return "which the table " + map[bool]string{true: table.Value, false: parent}[own] + " does not have"
+					rule := "which the table " + named + " does not have"
+					return refuse(n, rule, "FOREIGN KEY to the column %v, %v; name columns of its PRIMARY KEY or of a UNIQUE", n.Value, rule)
 				}
 				child := columns[ColumnOf(columns, k.Columns[i])]
 				typeOf := func(c TableColumn) string { return strings.Replace(strings.ToUpper(c.Type), "INTEGER", "INT", 1) }
 				if typeOf(child) != typeOf(of[position]) {
-					return "give the two the same type"
+					return refuse(n, "give the two the same type", "FOREIGN KEY from the column %v of the type %v to %v of the type %v; give the two the same type",
+						child.Name, strings.ToUpper(child.Type), of[position].Name, strings.ToUpper(of[position].Type))
 				}
 				names = append(names, n.Fold())
 			}
 			slices.Sort(names)
 			if !slices.ContainsFunc(uniques, func(set []string) bool { return slices.Equal(names, slices.Sorted(slices.Values(set))) }) {
-				return "that are not unique together"
+				return refuse(k.Parent, "that are not unique together",
+					"FOREIGN KEY to columns of the table %v that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them", named)
 			}
 			for _, n := range k.ParentColumns {
 				if own && slices.ContainsFunc(keys, func(other stmt.ForeignKey) bool {
@@ -876,16 +892,17 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 				}) || slices.ContainsFunc(db.Keys(), func(other TableKey) bool {
 					return sameName(other.Child, k.Parent.Value) && other.OnDelete == stmt.SetNull && slices.Contains(other.Columns, ColumnOf(of, n))
 				}) {
-					return "sets to NULL"
+					return refuse(k.Parent, "sets to NULL",
+						"FOREIGN KEY to the column %v, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before the DELETE, in the same transaction, set the column to NULL with an UPDATE", of[ColumnOf(of, n)].Name)
 				}
 			}
 		}
-		return ""
+		return "", ""
 	}
 	switch s := s.(type) {
 	case *stmt.CreateTable:
 		if table, _ := db.Columns(s.Table.Value); table != "" {
-			return ""
+			return "", ""
 		}
 		var columns []TableColumn
 		for _, c := range s.Columns {
@@ -905,39 +922,76 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 		for _, u := range s.Unique {
 			sets = append(sets, folded(u.Columns))
 		}
-		return declared(s.Table, columns, sets, s.ForeignKeys)
+		return declared(s.Table, columns, sets, s.ForeignKeys, key)
 	case *stmt.AddColumn:
 		table, columns := db.Columns(s.Table.Value)
 		if table == "" || ColumnOf(columns, s.Column.Name) >= 0 {
-			return ""
+			return "", ""
 		}
 		columns = append(columns, TableColumn{Name: s.Column.Name.Value, Type: s.Column.Type.String()})
-		return declared(s.Table, columns, nil, s.ForeignKeys)
+		return declared(s.Table, columns, nil, s.ForeignKeys, nil)
 	case *stmt.DropTable:
-		for _, k := range db.Keys() {
-			if sameName(k.Parent, s.Table.Value) && !sameName(k.Child, k.Parent) {
-				return "DROP TABLE of a table that a FOREIGN KEY references"
+		const rule = "DROP TABLE of a table that a FOREIGN KEY references"
+		var children []string
+		for _, k := range byChild(db.Keys()) {
+			if sameName(k.Parent, s.Table.Value) && !sameName(k.Child, k.Parent) && !slices.Contains(children, k.Child) {
+				children = append(children, k.Child)
 			}
 		}
+		if children == nil {
+			return "", ""
+		}
+		of := strings.Join(children, " and ")
+		if leads(db.Keys(), s.Table.Value, children) {
+			return refuse(s.Table, rule, rule+", as %v does, while this table references that one too; tables that reference each other cannot be dropped", of)
+		}
+		return refuse(s.Table, rule, rule+"; drop %[1]v first, and to make this table again and keep the rows, in one transaction read those of both, drop %[1]v and then this table, create this table with its indexes and then %[1]v, and insert the rows in that order", of)
 	case *stmt.DropIndex:
 		on := db.IndexTable(s.Index.Value)
 		if on == "" || strings.HasPrefix(s.Index.Fold(), "sqlite_autoindex_") {
 			// SQLite's error for the name comes first.
-			return ""
+			return "", ""
 		}
 		parent, columns := db.Columns(on)
 		sets := db.UniqueSets(parent, columns)
-		for _, k := range db.Keys() {
+		for _, k := range byChild(db.Keys()) {
 			holds := func(set UniqueSet) bool {
 				return slices.Equal(slices.Sorted(slices.Values(set.Columns)), slices.Sorted(slices.Values(k.ParentColumns)))
 			}
 			if sameName(k.Parent, parent) && slices.ContainsFunc(sets, func(set UniqueSet) bool { return sameName(set.Index, s.Index.Value) && holds(set) }) &&
 				!slices.ContainsFunc(sets, func(set UniqueSet) bool { return !sameName(set.Index, s.Index.Value) && holds(set) }) {
-				return "DROP INDEX of the unique index of the columns that a FOREIGN KEY"
+				return refuse(s.Index, "DROP INDEX of the unique index of the columns that a FOREIGN KEY",
+					"DROP INDEX of the unique index of the columns that a FOREIGN KEY of %v references; first write another CREATE UNIQUE INDEX on them, or drop %v", k.Child, k.Child)
 			}
 		}
 	}
-	return ""
+	return "", ""
+}
+
+// byChild gives the keys in the order of the names of their tables, without regard to the case of ASCII letters, in
+// which a refusal names them.
+func byChild(keys []TableKey) []TableKey {
+	return slices.SortedStableFunc(slices.Values(keys), func(a, b TableKey) int {
+		return strings.Compare(stmt.Name{Value: a.Child}.Fold(), stmt.Name{Value: b.Child}.Fold())
+	})
+}
+
+// leads reports whether the keys lead from the table of the name to one of the others, over any number of tables.
+func leads(keys []TableKey, from string, others []string) bool {
+	seen := []string{from}
+	for i := 0; i < len(seen); i++ {
+		for _, k := range keys {
+			same := func(n string) bool { return sameName(n, k.Parent) }
+			if !sameName(k.Child, seen[i]) || slices.ContainsFunc(seen, same) {
+				continue
+			}
+			if slices.ContainsFunc(others, same) {
+				return true
+			}
+			seen = append(seen, k.Parent)
+		}
+	}
+	return false
 }
 
 // CountedRight is the text src of s with an assignment more, of a column of a foreign key of the table to

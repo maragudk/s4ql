@@ -1,13 +1,11 @@
 package engine_test
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"log/slog"
 	"math"
 	"math/rand/v2"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +14,6 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
-	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -680,20 +677,13 @@ func searchValue(t *testing.T, d *duo, n int, c stmttest.Call) string {
 	s, err := stmt.Check(c.Src)
 	is.NotError(t, err, c.Src)
 	before, commits := d.i.state(), len(readLog(d.i.store))
-	var computed []*s4qlpb.Value
-	d.i.e.ObserveSubqueries(func(_ context.Context, vs []*s4qlpb.Value) []*s4qlpb.Value {
-		computed = vs
-		return vs
-	})
-	defer d.i.e.ObserveSubqueries(nil)
 	var got answer
 	if c.Query {
 		got = d.i.queryValues(c.Src, values(c.Args))
 	} else {
 		got = d.i.execValues(c.Src, values(c.Args))
 	}
-	kind, failure := judgeValues(t, d.i, d.o, c, s, got, computed, true)
-	if failure != "" {
+	if failure := settleText(t, d.i, d.o, c, s, got); failure != "" {
 		t.Errorf("statement %v: %v", n, failure)
 	}
 	after := d.i.state()
@@ -703,14 +693,9 @@ func searchValue(t *testing.T, d *duo, n int, c stmttest.Call) string {
 		changed := got.err == "" && got.result.Changes > 0
 		is.Equal(t, changed, len(readLog(d.i.store)) > commits, c.Src)
 		is.True(t, changed || before == after, c.Src)
-		if kind == "" {
-			return fmt.Sprintf("a write, error %v, changes rows: %v", got.err != "", changed)
-		}
+		return fmt.Sprintf("a write, error %q, changes rows: %v", got.err, changed)
 	}
-	if kind == "" {
-		return fmt.Sprintf("a select, error %v, gives rows: %v", got.err != "", len(got.rows) > 0)
-	}
-	return kind
+	return fmt.Sprintf("a select, error %q, gives rows: %v", got.err, len(got.rows) > 0)
 }
 
 // testsValue reports whether the select, the update, the delete, or the upsert s has a condition that
@@ -737,22 +722,17 @@ func joins(s stmt.Statement) bool {
 
 // checkValues runs the call c of the statement s, a join or one which [testsValue] reports, on the instances of the
 // pair and in SQLite, and gives what differs, or "". It compares the two instances, one of which reads
-// every row, and then the answer with SQLite's, as [judgeValues] says.
+// every row, and then the answer with SQLite's, as [settleText] says.
 func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 	t := p.t
 	t.Helper()
-	run := func(i *instance) (got answer, computed []*s4qlpb.Value) {
-		i.e.ObserveSubqueries(func(_ context.Context, vs []*s4qlpb.Value) []*s4qlpb.Value {
-			computed = slices.Clone(vs)
-			return vs
-		})
-		defer i.e.ObserveSubqueries(nil)
+	run := func(i *instance) answer {
 		if c.Query {
-			return i.queryValues(c.Src, values(c.Args)), computed
+			return i.queryValues(c.Src, values(c.Args))
 		}
-		return i.execValues(c.Src, values(c.Args)), computed
+		return i.execValues(c.Src, values(c.Args))
 	}
-	got, computed := run(p.i)
+	got := run(p.i)
 	p.last = got
 	p.y.add(c.Src, got)
 	path := engine.Path{}
@@ -763,9 +743,10 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 	other := got
 	if _, ok := s.(*stmt.Select); ok || !p.walking {
 		// A write of a text of several runs on the other instance only with the text.
-		other, _ = run(p.other)
+		other = run(p.other)
 	}
-	if own := (got.err == evaluationError || got.err == tooBig || other.err == evaluationError || other.err == tooBig); !own && other.String() != got.String() {
+	ofValue := func(a answer) bool { return a.err == evaluationError || a.err == tooBig || likeFailed(a.err) }
+	if other.String() != got.String() && !ofValue(got) && !ofValue(other) {
 		return fmt.Sprintf("%q with %#v: the engine gives %v, and by the path %+v %v", c.Src, c.Args, got, path, other)
 	}
 	if kind, failure := checkArguments(c, got); kind != "" {
@@ -774,12 +755,14 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 		}
 		return failure
 	}
-	kind, failure := judgeValues(t, p.i, p.o, c, s, got, computed, false)
-	if kind != "" {
-		p.y.excused(kind)
-	} else {
-		p.y.compared()
+	if other.String() != got.String() || other.message != got.message {
+		// Another path can reach another row with an error first, or one that the access leaves out.
+		if failure := judgeText(t, p.o, c, s, other); failure != "" {
+			return fmt.Sprintf("by the path %+v: %v", path, failure)
+		}
 	}
+	failure := settleText(t, p.i, p.o, c, s, got)
+	p.y.compared()
 	p.prev, _ = p.o.changes(t)
 	return failure
 }
@@ -794,205 +777,14 @@ func likeFailed(err string) bool {
 // a subquery in an OR, which s4ql gives where a row reaches the subquery.
 func failsAlways(t testing.TB, o *oracle, s stmt.Statement, args []any, later bool) string {
 	t.Helper()
-	texts, bound := stmttest.LikeConstants(s, args, later)
+	texts, bound := stmttest.LikeConstants(s, args, later, func(n stmt.Name) []stmttest.TableColumn {
+		_, columns := o.columns(t, n.Value)
+		return columns
+	})
 	for i, text := range texts {
 		if got := o.run(t, "select "+text, bound[i]...); got.err != "" {
 			return got.err
 		}
 	}
 	return ""
-}
-
-// judgeValues compares the answer got of the instance i to the call c of the statement s, whose
-// scalar subqueries had the values computed, or nil where it computed none, with SQLite's on o,
-// which it leaves in the state of the instance. It gives the kind of the excuse of an answer that
-// SQLite does not give, or "", and what differs, or "". If strict, a statement that SQLite fails must
-// have SQLite's answer with its conditions in the order that s4ql tests them in, as [inTextOrder]
-// writes them, which reads only a text without OR and with every AND between two conditions.
-func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.Statement, got answer, computed []*s4qlpb.Value, strict bool) (kind, failure string) {
-	t.Helper()
-	const (
-		excusedValueClass = "a condition between values that the rule of exact types refuses"
-		excusedValueError = "an error of s4ql's own of a statement with a condition between values"
-	)
-	// The errors of an evaluation in SQLite, which come only where it computes the value.
-	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
-	src, args := c.Src, oracleArgs(c.Args)
-	what := fmt.Sprintf("%v %.60q", src, args)
-	differs := func(format string, a ...any) (string, string) {
-		return "", what + ": " + fmt.Sprintf(format, a...)
-	}
-	// counted leaves the count of changes of the engine, whose statement SQLite did not run to its end.
-	counted := func() { o.setChanges(t, i.changes) }
-	if got.err == "not supported" {
-		counted()
-		for _, part := range []string{" compared with ", "correlated subquery", " in a subquery; write ", " outside a subquery ", " beside a value ", " for the column ", ": alias in WHERE ", ": values of several types in "} {
-			if strings.Contains(got.message, part) {
-				return excusedValueClass, ""
-			}
-		}
-		if joins(s) {
-			return "a refusal of a join, which no rule of the tests predicts", ""
-		}
-		if stmttest.ArithmeticRefusal(got.message) {
-			return excusedValueClass, ""
-		}
-		return differs("the engine does not support it: %v", got.message)
-	}
-	if got.err == evaluationError {
-		counted()
-		return excusedValueError, ""
-	}
-	subqueries := len(subqueriesIn(s)) > 0
-	run := func() answer {
-		is.NotError(t, o.c.Exec("savepoint s4ql_values"))
-		want := o.run(t, src, args...)
-		if got.err != "" || want.err != "" {
-			is.NotError(t, o.c.Exec("rollback to s4ql_values"))
-		}
-		is.NotError(t, o.c.Exec("release s4ql_values"))
-		return want
-	}
-	want := run()
-	sel, isSelect := s.(*stmt.Select)
-	if got.err != "" {
-		counted()
-		switch {
-		case got.err == want.err:
-			return "", ""
-		case want.err == "" && computed == nil && subqueries && evaluated(got.err) && (!strict || subqueryFails(t, o, src, args, s, got.err)):
-			// s4ql computes every subquery, also behind a condition that is not true.
-			return excusedValueError, ""
-		case want.err == "" && computed == nil && subqueries && likeFailed(got.err) && (!isSelect || !limitZero(sel.Limit, c.Args)) && subqueryFails(t, o, src, args, s, got.err):
-			// An error of LIKE is one of a row of the subquery, or of all.
-			return excusedValueError, ""
-		case got.err == tooBig:
-			return excusedValueError, ""
-		case (want.err == "" || evaluated(want.err) || likeFailed(want.err) || strings.Contains(want.err, " constraint failed: ")) && (failsAlways(t, o, s, args, false) == got.err || failsAlways(t, o, s, args, true) == got.err):
-			// s4ql checks a pattern and an escape character without a column before any row.
-			return "an error of a LIKE that no row of SQLite reaches", ""
-		case computed == nil && subqueries && evaluated(got.err) && evaluated(want.err) && (!strict || subqueryFails(t, o, src, args, s, got.err)):
-			// s4ql gives the error of the first subquery in the text that fails. SQLite computes the
-			// constants of a later one before it runs that, and tests the conditions before it first.
-			return "an error of a subquery, where SQLite gives that of another or of a condition", ""
-		}
-		return differs("the engine gives %v (%v), and SQLite %v", got, got.message, want)
-	}
-	if always := failsAlways(t, o, s, args, false); always != "" {
-		return differs("the engine gives %v, without the error %v of a LIKE for every row", got, always)
-	}
-	if want.err != "" && computed == nil && subqueries {
-		counted()
-		if isSelect && evaluated(want.err) && stmttest.HasOr(s) || likeFailed(want.err) && got.result.Changes == 0 && stmttest.LikeInOr(s) {
-			// SQLite tests a side with a subquery after the others. [stmttest.JoinModel] judges the order of
-			// the sides for each select that it holds, before this one.
-			return "SQLite's error of a side of an OR that s4ql does not reach", ""
-		}
-		if !isSelect || !limitZero(sel.Limit, c.Args) || !evaluated(want.err) && want.err != evaluationError {
-			return differs("the engine gives %v without computing its subqueries, and SQLite %v", got, want)
-		}
-		return "SQLite's error in a subquery that s4ql does not compute for LIMIT 0", ""
-	}
-	if want.err != "" && strict {
-		// SQLite's plan tests some conditions before those that come first in the text.
-		src, args = inTextOrder(&subqueryCall{src: src, s: s, args: args}, computed)
-		what += " as " + src
-		want = run()
-	} else if want.err != "" && conditionsOf(s) > 1 && evaluated(want.err) {
-		// A write that changes rows without this error of SQLite is a fault to look at. So is a select
-		// with rows, but where another condition may have left out the row that fails in SQLite.
-		if _, ok := s.(*stmt.Select); !ok && got.result.Changes > 0 {
-			return differs("the engine changes %v rows, and SQLite gives %v", got.result.Changes, want)
-		}
-		counted()
-		return "SQLite's error of a condition that it tests before one that is not true", ""
-	}
-	if want.err != "" {
-		return differs("the engine gives %v, and SQLite %v", got, want)
-	}
-	if !c.Query {
-		want.columns, want.rows = "", nil
-	}
-	if got.String() != want.String() {
-		return differs("the engine gives\n%v\nand SQLite\n%v", got, want)
-	}
-	if sel, ok := s.(*stmt.Select); ok && c.Query && sel.OrderBy != nil && (strict || sel.Limited()) && !slices.Equal(got.rows, want.rows) {
-		return differs("the engine gives the rows %q in order, and SQLite %q", got.rows, want.rows)
-	}
-	if changes, _ := o.changes(t); changes != i.changes {
-		return differs("the engine counts %v changes, and SQLite %v", i.changes, changes)
-	}
-	return "", ""
-}
-
-// subqueryFails reports whether a scalar subquery of the statement s of the text src, which has a ?
-// for each parameter and in no literal, with the arguments args, fails alone in SQLite with err.
-func subqueryFails(t testing.TB, o *oracle, src string, args []any, s stmt.Statement, err string) bool {
-	t.Helper()
-	return slices.ContainsFunc(subqueriesIn(s), func(q stmt.Select) bool {
-		text, before := src[q.Span.Start:q.Span.End], strings.Count(src[:q.Span.Start], "?")
-		return o.run(t, text, args[before:before+strings.Count(text, "?")]...).err == err
-	})
-}
-
-// conditionsOf the statement s, their number, those of its subqueries with them.
-func conditionsOf(s stmt.Statement) int {
-	n := 0
-	if insert, ok := s.(*stmt.Insert); ok {
-		return len(insert.Conflict.Where)
-	}
-	_, where := tableWhere(s)
-	n += len(where)
-	if sel, ok := s.(*stmt.Select); ok {
-		n += len(sel.On())
-	}
-	for _, q := range subqueriesIn(s) {
-		n += len(q.Where)
-	}
-	return n
-}
-
-// inTextOrder gives the statement of sc and its arguments, with each subquery replaced by its value,
-// of computed, and with its WHERE as a CASE that makes SQLite test the constant conditions first, then
-// those that may serve the access, which never fail, and then the others in the order of the text,
-// those with a subquery among them.
-func inTextOrder(sc *subqueryCall, computed []*s4qlpb.Value) (string, []any) {
-	src, args := sc.src, sc.args
-	of := map[string]bool{}
-	if computed != nil {
-		// The places of the values among the arguments, told by a value that no argument has.
-		mark := "the value of a subquery"
-		marks := make([]*s4qlpb.Value, len(computed))
-		for i := range marks {
-			marks[i] = s4qlpb.Value_builder{Text: new(mark)}.Build()
-		}
-		_, marked := sc.flatten(marks)
-		for i, v := range marked {
-			of[fmt.Sprint("?", i+1)] = v == mark
-		}
-		src, args = sc.flatten(computed)
-	}
-	n := 0
-	src = regexp.MustCompile(`\?`).ReplaceAllStringFunc(src, func(string) string {
-		n++
-		return fmt.Sprint("?", n)
-	})
-	src = regexp.MustCompile(` where (.*?)( group by| order by| returning|$)`).ReplaceAllStringFunc(src, func(where string) string {
-		parts := regexp.MustCompile(` where (.*?)( group by| order by| returning|$)`).FindStringSubmatch(where)
-		conditions := strings.Split(parts[1], " and ")
-		perRow := regexp.MustCompile(`\b[karsbn]\b|randomblob`)
-		serves := regexp.MustCompile(`^[karsbn] (is null|is not null|[=<>]+ (null|[0-9.]+|\?[0-9]+))$`)
-		rank := func(c string) int {
-			switch {
-			case !perRow.MatchString(c) && !slices.ContainsFunc(regexp.MustCompile(`\?[0-9]+`).FindAllString(c, -1), func(p string) bool { return of[p] }):
-				return 0
-			case serves.MatchString(c):
-				return 1
-			}
-			return 2
-		}
-		slices.SortStableFunc(conditions, func(a, b string) int { return rank(a) - rank(b) })
-		return " where case when " + strings.Join(conditions, " then case when ") + " then 1 " + strings.Repeat("end ", len(conditions)) + parts[2]
-	})
-	return src, args
 }

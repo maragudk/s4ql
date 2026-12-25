@@ -1,0 +1,35 @@
+# The oracle
+
+What judges an answer of s4ql in the generated checks, since 2026-12-25. The audit behind it is [oracle-drift-2026-12-25.md](../research/oracle-drift-2026-12-25.md): it found 66 places where a check did not demand SQLite's answer or an error, and five excuses that took almost anything where no model held the statement.
+
+## Every statement is judged (2026-12-25)
+
+- **A statement that no model holds is judged by its text.** `stmttest.Raised` writes the statement again from its own text, so that SQLite says where an operator has a value for which s4ql gives an error: each such operator stands in a `case` that raises, and the conditions of a `where` in one that tests them in the written order. It holds every statement that the parser reads, because it changes nothing but the operators. `judgeText`, in `internal/engine/oracle_test.go`, compares an answer with it:
+  - **Rows** must be those of SQLite. Where the length limit or an overflow makes SQLite fail, they are compared with those that SQLite gives without the limit, or with the operators computed in the written order.
+  - **Rows without an error** also fail the check where an operator has an error for a row that s4ql must reach.
+  - **An error of evaluation, `string or blob too big`, or an error of `like`** must be that of an operator of the text, by its message and offset, for a row that some order of reading reaches, or of a value that is computed before the rows.
+  - **Another error** must be SQLite's, with its code, message, and offset.
+  - **A refusal** must be, word for word, one that the rules give for the statement. Where a rule gives several, a statement of one table must have the first.
+- **Rows are compared with SQLite also where a limit made SQLite fail.** This holds for every model too (`textAnswer`). The model of the limit says alone where s4ql has that error.
+- **What s4ql tests first guards the rest.** The text of a statement has three ranks of conditions: one with a value for the whole statement, one on a column of a key or an index, and every other in the written order. The first two around a merged body go before the conditions in it, and the first alone around a streamed one.
+- **The models that came before still judge what they hold:** they know the access, the directions, and the first error, which the text does not. The text says that an error is due for some row, and not that it is due first. For a join and for a `select` with a `limit`, it does not demand an error where s4ql gives rows.
+
+## The registry of known differences (2026-12-25)
+
+`stmttest.Differences`, in `internal/sql/stmt/stmttest/differences.go`, has an entry for each known difference from SQLite: an id, a class, when it holds as a predicate on what both sides gave, the document and the words that record it, the excuses that cite it, and a statement that shows it on the pinned SQLite, with a statement beside it for which both give the same. `TestDifferences` fails on an excuse of a generated check without an entry, on an entry without a demonstration, on one whose demonstration shows no difference any more, on one whose document lost its words, and on one in what a caller reads without an error that names neither who decided it nor what is open.
+
+A new difference is a new entry, and an excuse in a check is a kind that an entry has in its `Excuses`. The spec allows the class "error where SQLite answers" alone. The others are for Markus to decide.
+
+- **A statement that fails keeps no change in its transaction.** SQLite keeps the rows that an `insert`, an `update`, or a `delete` changed before a `string or blob too big`, and s4ql changes none. Markus decided on 2026-12-25 that this stays: "Yes, keep s4ql behaviour". `TestConn_differential` and the simulation draw a lowered length limit, and SQLite runs each statement in a savepoint there that an error rolls back, so the states compare exactly.
+- **The last bit of a sum of reals** can differ on data made to cancel. Decided on 2026-12-25: nothing is refused, and the bits are compared, so the difference stays recorded.
+
+## The profile `crossed`
+
+It has slot 50, and draws two features in one statement: a body, a join, a left join, `distinct`, a window, groups, aggregates, or a write, with a computed, a correlated, or a `like` condition, an `or`, a subquery, a REAL or a BLOB column, and text around the length limit. The other profiles have a model for one feature, and draw what that holds. This one draws what none holds.
+
+## Open
+
+- **An aggregate around a streamed body** (`drawn-body` in the registry) adds reals in the direction drawn for the body, so the last bit of its sum can differ between two runs. Whether the decision on the sum of reals covers it is Markus's to say.
+- **The offset of SQLite's error is compared where the text judges.** The models of the older profiles compare code and message.
+- **`groupTooBig`** takes `string or blob too big` of a grouped `select` by an upper bound on the record of a group, and not by the exact length that SQLite's sorter builds.
+- **The driver's check draws no lowered length limit.** Mattn's driver cannot set it for a statement, so its two sides would not be atomic alike.

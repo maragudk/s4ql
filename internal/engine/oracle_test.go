@@ -1,0 +1,682 @@
+package engine_test
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/sql/ast"
+	"maragu.dev/s4ql/internal/sql/parser"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+)
+
+// invented is a wrong answer that no rule of s4ql and no order of SQLite gives for the statements of
+// [TestPair_invented].
+type invented struct {
+	name   string
+	answer answer
+}
+
+// inventedAnswers are the answers that the five excuses of docs/research/oracle-drift-2026-12-25.md took
+// where no model held a statement: rows beside an error of SQLite, an error of evaluation, a text that is
+// too long, a refusal, and a refusal by a part of its message.
+func inventedAnswers() []invented {
+	refused := func(what string) answer {
+		return answer{err: "not supported", message: (&stmt.NotSupportedError{What: what, Offset: 7}).Error()}
+	}
+	failed := func(kind error, op stmt.ExpressionKind) answer {
+		ee := &expr.Error{Kind: kind, Op: op, Span: stmt.Span{Start: 7, End: 12}}
+		return answer{err: evaluationError, message: ee.Error(), eval: ee}
+	}
+	return []invented{
+		{"rows", answer{columns: "k INT", rows: []string{"999", "999"}}},
+		{"a division by zero", failed(expr.ErrDivisionByZero, stmt.ExprDivide)},
+		{"an overflow", failed(expr.ErrOverflow, stmt.ExprAdd)},
+		{"an overflow of a sum", answer{err: "1/1: integer overflow"}},
+		{"a text that is too long", answer{err: tooBig}},
+		{"a refusal", refused("sheep")},
+		{"a refusal of a comparison of equal types", refused("k INT compared with a value of type INT")},
+	}
+}
+
+func TestPair_invented(t *testing.T) {
+	big := []any{strings.Repeat("a", 600), strings.Repeat("a", 600)}
+	one := []any{int64(1), int64(1)}
+	tests := []struct {
+		name string
+		src  string
+		args []any
+	}{
+		{name: "condition between values", src: "select k from t where ? = ? and k = 99 and s || (? || ?) = 'x'", args: append(one[:2:2], big...)},
+		{name: "division beside a condition between values", src: "select k from t where ? = ? and a / k = 1", args: one},
+		{name: "join with a sum in a subquery", src: "select t.k from t join u on u.k = t.k where t.a / t.k = 1 and t.k < (select sum(k) from u)"},
+		{name: "join with a sum in a subquery and a long text", src: "select t.k from t join u on u.k = t.k where t.k = 99 and t.k < (select sum(k) from u) and t.s || (? || ?) = 'x'", args: big},
+		{name: "body", src: "select k from (select k, a, s from t) where a / k = 1"},
+		{name: "body with a long text", src: "select k from (select k, a, s from t) where k = 99 and s || (? || ?) = 'x'", args: big},
+		{name: "distinct", src: "select distinct a from t where a / k = 1"},
+		{name: "distinct with a long text", src: "select distinct a from t where k = 99 and s || (? || ?) = 'x'", args: big},
+		{name: "window with a long text", src: "select k, row_number() over (order by k) from t where k = 99 and s || (? || ?) = 'x'", args: big},
+		{name: "or with a long text", src: "select k from t where k = 99 and (k = 2 or s || (? || ?) = 'x')", args: big},
+		{name: "groups with a long text", src: "select a, count(*) from t where k = 99 and s || (? || ?) = 'x' group by a", args: big},
+		{name: "window", src: "select k, row_number() over (order by k) from t where a / k = 1"},
+		{name: "or", src: "select k from t where a / k = 1 or k = 2"},
+		{name: "correlated subquery", src: "select k from t where exists (select 1 from u where u.k = t.k) and a / k = 1"},
+		{name: "correlated subquery with a long text", src: "select k from t where k = 99 and exists (select 1 from u where u.k = t.k and t.s || (? || ?) = 'x')", args: big},
+		{name: "groups", src: "select a, count(*) from t where a / k = 1 group by a"},
+		{name: "update", src: "update t set a = 1 where ? = ? and a / k = 1", args: one},
+		{name: "column alone", src: "select k from t where k = 1"},
+		{name: "form that the pass refuses", src: "select k from t natural join u"},
+	}
+	for _, test := range tests {
+		t.Run("should refuse every invented answer for a "+test.name, func(t *testing.T) {
+			c := stmttest.Call{Src: test.src, Args: test.args, Query: strings.HasPrefix(test.src, "select")}
+			// The statement runs once without an overlay, so that what the oracle refuses is the answer and not
+			// the statement.
+			if failure := newInventedPair(t).step(c); failure != "" {
+				t.Fatal(failure)
+			}
+			var taken []string
+			for _, wrong := range inventedAnswers() {
+				p := newInventedPair(t)
+				for _, i := range []*instance{p.i, p.other} {
+					i.overlay = func(string, answer) answer { return wrong.answer }
+				}
+				if p.step(c) == "" {
+					taken = append(taken, wrong.name)
+				}
+			}
+			is.Equal(t, 0, len(taken), fmt.Sprintf("%q takes %q", c.Src, taken))
+		})
+	}
+}
+
+// An error of the right kind at the second of two operators that have it passes neither.
+func TestPair_firstDue(t *testing.T) {
+	// The row of k = 1 fails at the first operator, and that of k = 2 at the second.
+	for _, src := range []string{"select k from t where 6 / (k - 1) <> 99 and 6 / (k - 2) <> 99 order by k limit 5", "select k from t where s <> 'z' and 6 / (k - 1) <> 99 and 6 / (k - 2) <> 99 order by k limit 5"} {
+		t.Run("should refuse the second of two errors of "+src, func(t *testing.T) {
+			c := stmttest.Call{Src: src, Query: true}
+			is.Equal(t, "", newInventedPair(t).step(c))
+			p := newInventedPair(t)
+			for _, i := range []*instance{p.i, p.other} {
+				i.overlay = func(_ string, a answer) answer {
+					ee := *a.eval
+					by := strings.LastIndex(src, "6 / ") - strings.Index(src, "6 / ")
+					ee.Span.Start, ee.Span.End = ee.Span.Start+by, ee.Span.End+by
+					a.eval, a.message = &ee, ee.Error()
+					return a
+				}
+			}
+			is.True(t, p.step(c) != "", "the pair takes the error at the second operator")
+		})
+	}
+}
+
+// newInventedPair gives a pair with a length limit of 1,000 bytes and the tables of [TestPair_invented].
+func newInventedPair(t *testing.T) *pair {
+	t.Helper()
+	p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), nil)
+	for _, src := range []string{
+		"create table t (k int primary key, a int, s text) strict, without rowid", "create table u (k int primary key, a int) strict, without rowid",
+		"insert into t values (1, 1, 'a'), (2, 2, 'b')", "insert into u values (1, 1), (2, 1)",
+	} {
+		is.Equal(t, "", p.step(stmttest.Call{Src: src}))
+	}
+	return p
+}
+
+// judgeText judges the answer got to the call c of the statement s by the text of the statement, for one that no
+// model holds. It gives what is wrong with it, or "":
+//
+//   - The rows are SQLite's without the length limit, and, where SQLite has an error of a value all the same, those
+//     of [stmttest.Raised], which tests the conditions of a WHERE in the order of the text.
+//   - An error that is s4ql's own, or one of a value that SQLite can have at another row or not at all, is one that
+//     an operator of the statement has where SQLite computes it: in the order of the text or in its own, in a select
+//     in parentheses alone, or in an expression without a column alone.
+//   - A refusal is one that the rules of s4ql give, by its whole message, as [ruledRefusals] lists them.
+//   - Every other error is SQLite's.
+//
+// SQLite's database is as it was before.
+func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got answer) string {
+	t.Helper()
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
+	}
+	if kind, failure := checkArguments(c, got); kind != "" {
+		return failure
+	}
+	args := oracleArgs(c.Args)
+	if got.err == "not supported" {
+		if rules := ruledRefusals(t, o, s, args); !slices.Contains(rules, got.message) {
+			model := modelRefuses(t, o, c, s, got)
+			if model != "" {
+				return fail("the engine refuses it with %q, and the rules with %q, and %v", got.message, rules, model)
+			}
+		}
+		o.y.excused(excusedRefusal)
+		return ""
+	}
+	changes, _ := o.changes(t)
+	defer o.setChanges(t, changes)
+	r, err := stmttest.Raise(c.Src, o.limit)
+	if err != nil {
+		return fail("%v", err)
+	}
+	ofValue := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" || likeFailed(err) }
+	form := o.guards(t, s, args)
+	want := o.trial(t, c.Src, args, false)
+	theirs := want
+	if o.limit > 0 {
+		theirs = o.trial(t, c.Src, args, true)
+	}
+	o.disagrees(got, theirs)
+	if got.err == "" {
+		if ofValue(want.err) {
+			want.columns = got.columns
+			soft := form
+			soft.Hard = []int{}
+			if raised := o.trial(t, r.Text(soft), args, false); raised.err == "" {
+				want.err, want.rows = "", raised.rows
+			}
+		}
+		if !c.Query {
+			want.columns, want.rows = "", nil
+		}
+		sel, isSelect := s.(*stmt.Select)
+		if got.String() != want.String() {
+			if !isSelect || !showsOne(sel) || got.columns != want.columns || !sameButZeros(zeroColumns(t, o, sel, args), false, got.rows, want.rows) {
+				return fail("the engine gives %v, and SQLite %v", got, want)
+			}
+			o.y.excused(excusedZero)
+		}
+		if isSelect && sel.OrderBy != nil && sel.Limited() && !slices.Equal(got.rows, want.rows) {
+			return fail("the engine gives the rows %q in order, and SQLite %q", got.rows, want.rows)
+		}
+		if isSelect && (sel.Limited() || joins(s)) {
+			return ""
+		}
+		if raised := o.trial(t, r.Text(form), args, false); raised.err != "" {
+			e := r.Raised(raised.err)
+			if e == "" && likeFailed(raised.err) {
+				e = raised.err
+			}
+			if e != "" {
+				return fail("the engine gives %v, and a value of the text has the error %q", got, e)
+			}
+		}
+		// A body that is streamed does not run where a condition between values around it is not true.
+		between := isSelect && sel.Body != nil && slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue)
+		if always := failsAlways(t, o, s, args, false); always != "" && !between {
+			return fail("the engine gives %v, without the error %q of a LIKE for every row", got, always)
+		}
+		return ""
+	}
+	message := got.err
+	if got.err == evaluationError {
+		message = got.message
+	}
+	if message == "" {
+		return fail("the engine gives an error without a message")
+	}
+	if got.err != evaluationError && !ofValue(got.err) || got.err == theirs.err {
+		if got.err != theirs.err || got.offset != theirs.offset {
+			return fail("the engine gives %v (%v) at the offset %v, and SQLite %v at %v", got, got.message, got.offset, theirs, theirs.offset)
+		}
+		return ""
+	}
+	if computesNone(s, args) {
+		if message == tooBig && o.tooLong(args) || o.dueAlone(t, r, args, message) || likeFailed(message) && failsAlways(t, o, s, args, false) == message {
+			return ""
+		}
+		return fail("the engine gives %v (%v) for a LIMIT of 0, which computes expressions without a column alone", got, got.message)
+	}
+	if o.due(t, r, s, args, message) {
+		return ""
+	}
+	return fail("the engine gives %q, which no operator of the text has for a row that SQLite reaches; SQLite gives %v", message, want)
+}
+
+// trial runs the text src with those of args that it names, without the length limit unless limited, and leaves
+// nothing of it.
+func (o *oracle) trial(t testing.TB, src string, args []any, limited bool) answer {
+	t.Helper()
+	used := 0
+	root, _, err := parser.Parse(src)
+	is.NotError(t, err, src)
+	ast.Walk(root, func(n ast.Node) bool {
+		if v, ok := n.(*ast.Variable); ok {
+			if n, err := strconv.Atoi(v.Name.Text[1:]); err == nil {
+				used = max(used, n)
+			} else {
+				used++
+			}
+		}
+		return true
+	})
+	is.NotError(t, o.c.Exec("savepoint s4ql_trial"))
+	run := o.unlimited
+	if limited {
+		run = o.runAsWritten
+	}
+	a := run(t, src, args[:min(used, len(args))]...)
+	is.NotError(t, o.c.Exec("rollback to s4ql_trial"))
+	is.NotError(t, o.c.Exec("release s4ql_trial"))
+	return a
+}
+
+// guards gives the form of the text of s that tests first what decides which rows s4ql reads: a subquery that runs
+// alone, and a condition on a column of a key or an index.
+func (o *oracle) guards(t testing.TB, s stmt.Statement, args []any) stmttest.RaisedForm {
+	t.Helper()
+	served := map[string]bool{}
+	for _, name := range tablesOf(s) {
+		table, columns := o.columns(t, name)
+		for _, c := range columns {
+			if c.PrimaryKey {
+				served[strings.ToLower(c.Name)] = true
+			}
+		}
+		_, indexes := o.tableIndexes(t, table, columns)
+		for _, ix := range indexes {
+			for _, c := range ix.Columns {
+				if c.Position >= 0 && c.Position < len(columns) {
+					served[strings.ToLower(columns[c.Position].Name)] = true
+				}
+			}
+		}
+	}
+	return stmttest.RaisedForm{
+		Any:    true,
+		Likes:  true,
+		Once:   func(src string) bool { return o.prepare(t, src) == nil },
+		Served: func(column string) bool { return served[strings.ToLower(column)] },
+	}
+}
+
+// tablesOf names every table that s reads, each once or more.
+func tablesOf(s stmt.Statement) []string {
+	table, _ := tableWhere(s)
+	names := []string{table.Value}
+	if sel, ok := s.(*stmt.Select); ok {
+		for _, j := range sel.Joins {
+			names = append(names, j.Table.Value)
+		}
+		if sel.Body != nil {
+			names = append(names, tablesOf(sel.Body.Select)...)
+			for _, a := range sel.Body.Arms {
+				names = append(names, tablesOf(a.Select)...)
+			}
+		}
+	}
+	for _, q := range subqueriesIn(s) {
+		names = append(names, tablesOf(&q)...)
+	}
+	return names
+}
+
+// dueAlone reports whether an expression without a column has the error of message.
+func (o *oracle) dueAlone(t testing.TB, r *stmttest.Raised, args []any, message string) bool {
+	t.Helper()
+	for i := range r.Operators {
+		if alone := r.Alone(i); alone != "" {
+			if a := o.trial(t, alone, args, false); a.err != "" && (a.err == message || r.Raised(a.err) == message) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// due reports whether the statement s of r, with the arguments args, has the error of message, one of a value:
+// that of an evaluation error, or SQLite's own with its codes. An operator has it where SQLite computes it, for a
+// row that its order or that of the text reaches, or s4ql before any row; a record that SQLite builds is longer
+// than the length limit; or an argument or a LIKE has it whatever the rows are.
+func (o *oracle) due(t testing.TB, r *stmttest.Raised, s stmt.Statement, args []any, message string) bool {
+	t.Helper()
+	fails := func(src string) bool { return o.trial(t, src, args, false).err != "" }
+	if a := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}, Late: true}), args, true); a.err == message || message == tooBig && o.tooLong(args) ||
+		likeFailed(message) && (failsAlways(t, o, s, args, false) == message || failsAlways(t, o, s, args, true) == message) {
+		return true
+	}
+	if likeFailed(message) {
+		for _, text := range append(r.Queries(), r.Text(stmttest.RaisedForm{Hard: []int{}, Likes: true})) {
+			if o.trial(t, text, args, false).err == message {
+				return true
+			}
+		}
+	}
+	for i := range r.Operators {
+		texts := []string{r.Text(stmttest.RaisedForm{Hard: []int{i}}), r.Text(stmttest.RaisedForm{Hard: []int{i}, Exhausted: true})}
+		if sel, ok := s.(*stmt.Select); ok && sel.Body != nil && sel.OrderBy != nil {
+			// s4ql sorts what a body gives, also where that is in the order.
+			texts = append(texts, r.Text(stmttest.RaisedForm{Hard: []int{i}, Sorted: true}))
+		}
+		if !r.Operators[i].Constant {
+			texts = append(texts, r.Text(stmttest.RaisedForm{Hard: []int{i}, AsPlanned: true}))
+		}
+		texts = append(texts, r.Subqueries(i)...)
+		texts = append(texts, r.Lookups(i)...)
+		if alone := r.Alone(i); alone != "" {
+			texts = append(texts, alone)
+		}
+		if slices.ContainsFunc(texts, func(text string) bool {
+			a := o.trial(t, text, args, false)
+			if likeFailed(a.err) {
+				// The engine can have read another row before the one with the error of the LIKE.
+				a = o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{i}, Quiet: fails}), args, false)
+			}
+			return a.err != "" && (a.err == message || r.Raised(a.err) == message)
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// dueOf is [oracle.due] for the statement of the text src.
+func (o *oracle) dueOf(t testing.TB, src string, args []any, message string) bool {
+	t.Helper()
+	s, err := stmt.Check(src)
+	is.NotError(t, err, src)
+	r, err := stmttest.Raise(src, o.limit)
+	is.NotError(t, err, src)
+	return o.due(t, r, s, args, message)
+}
+
+// textAnswer is SQLite's answer to the text src with the arguments args, which the answer got of the engine must
+// equal where both have rows. Where the engine has rows and SQLite a value or a record over the length limit, it
+// is the answer without the limit: the model of the statement says where s4ql has that error, and the rows are
+// compared all the same.
+func textAnswer(t testing.TB, o *oracle, src string, args []any, got answer) answer {
+	t.Helper()
+	text := o.run(t, src, args...)
+	o.disagrees(got, text)
+	if got.err == "" && text.err == tooBig {
+		return o.unlimited(t, src, args...)
+	}
+	return text
+}
+
+// disagrees counts the answer got of the engine to a statement that a model or the text judges, where want of SQLite is
+// another one that a known difference allows, by what the engine gives there.
+func (o *oracle) disagrees(got, want answer) {
+	switch {
+	case got.err == want.err:
+	case got.err == "not supported":
+		o.y.excused(excusedRefusal)
+	case got.err != "":
+		o.y.excused(excusedError)
+	default:
+		o.y.excused(excusedRows)
+	}
+}
+
+// ruledRefusals are the messages with which the rules of s4ql refuse the statement s with the arguments args as
+// SQLite binds them.
+func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []string {
+	t.Helper()
+	s = withLeaves(s)
+	rules := listedRefusals(t, o, s, args)
+	if table, _ := tableWhere(s); table.Raw != "" {
+		rules = append(rules, arithmeticRefusals(t, o, s, args, false)...)
+	}
+	return append(rules, stmttest.MergedRefusals(s, args, false, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })...)
+}
+
+// modelRefuses judges the refusal got of the statement s of c by the model of its form, and gives what is wrong
+// with it, or "".
+//
+// The models hold no REAL and no BLOB column. Their refusals of a form follow the names and the keys, so a column of
+// such a type stands for one of integers here.
+func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got answer) string {
+	t.Helper()
+	o.asIntegers = true
+	defer func() { o.asIntegers = false }()
+	sel, ok := s.(*stmt.Select)
+	if !ok {
+		w, err := orWriteOf(t, o, c.Src, oracleArgs(c.Args), s, nil)
+		if err != nil {
+			return err.Error()
+		}
+		return w.Judge("", strings.TrimPrefix(got.message, "s4ql: not supported: "), nil)
+	}
+	switch {
+	case bodies(s):
+		return judgeBody(t, o, c, sel, got, nil, nil, nil)
+	case hasWindow(s):
+		return judgeWindow(t, o, c, sel, got, nil, nil, nil)
+	case countsDistinct(s):
+		return judgeCountDistinct(t, o, c, sel, got, nil, nil, nil)
+	case distincts(s) && !slices.ContainsFunc(sel.Results, func(r stmt.ResultColumn) bool { return r.Value.Subquery > 0 || r.Value.Expression.Present() }) || distincts(s) && !lateral(t, o, s):
+		return judgeDistinct(t, o, c, sel, got, nil, nil, nil)
+	case sel.HasTable():
+		return judgeJoin(t, o, c, sel, got, nil, nil, nil)
+	}
+	return "no model holds it"
+}
+
+// withLeaves is s with the conditions of each OR in its place, whose refusals are those that each has alone.
+func withLeaves(s stmt.Statement) stmt.Statement {
+	switch s := s.(type) {
+	case *stmt.Select:
+		all := *s
+		all.Where, all.Subqueries = stmttest.Leaves(s.Where), slices.Clone(s.Subqueries)
+		for i, q := range all.Subqueries {
+			all.Subqueries[i] = *withLeaves(&q).(*stmt.Select)
+		}
+		return &all
+	case *stmt.Update:
+		all := *s
+		all.Where = stmttest.Leaves(s.Where)
+		return &all
+	case *stmt.Delete:
+		all := *s
+		all.Where = stmttest.Leaves(s.Where)
+		return &all
+	}
+	return s
+}
+
+// showsOne reports whether the select s, or one that it reads, shows one of several rows that are equal, so that
+// the sign of a zero is that of the row that the access reads first.
+func showsOne(s *stmt.Select) bool {
+	return s.Distinct || s.GroupBy != nil || s.HasAggregate() || s.HasWindow() || s.Body != nil || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return showsOne(&q) })
+}
+
+// zeroColumns gives the columns of the rows of s, by their positions, whose zeros can have either sign, or nil for
+// every one: those that [stmttest.ZerosError] names for a select with a window function.
+func zeroColumns(t testing.TB, o *oracle, s *stmt.Select, args []any) []int {
+	t.Helper()
+	var zeros stmttest.ZerosError
+	if !s.HasWindow() {
+		return nil
+	}
+	if _, err := stmttest.PlanWindow(s, args, o.joinTables(t, s), nil, o.joinRows(t)); !errors.As(err, &zeros) {
+		return []int{}
+	}
+	return zeros.Results
+}
+
+// rowValue matches a value of a row, whose texts are quoted.
+var rowValue = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[^,]+`)
+
+// sameButZeros reports whether a and b are the same rows, in any order unless ordered, but for the signs of the zeros of the columns
+// at the positions, or of every column if they are nil.
+func sameButZeros(columns []int, ordered bool, a, b []string) bool {
+	unsigned := func(rows []string) []string {
+		var all []string
+		for _, row := range rows {
+			values := rowValue.FindAllString(row, -1)
+			for i, v := range values {
+				if v == "real -0" && (columns == nil || slices.Contains(columns, i)) {
+					values[i] = "real 0"
+				}
+			}
+			all = append(all, strings.Join(values, ","))
+		}
+		if !ordered {
+			slices.Sort(all)
+		}
+		return all
+	}
+	return slices.Equal(unsigned(a), unsigned(b))
+}
+
+// settleText is [judgeText], and then leaves the database of o and its count of changes as the answer got of the
+// instance i says: a write that the engine made is made there.
+func settleText(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.Statement, got answer) string {
+	t.Helper()
+	if failure := judgeText(t, o, c, s, got); failure != "" {
+		return failure
+	}
+	if _, isSelect := s.(*stmt.Select); isSelect || got.err != "" {
+		o.setChanges(t, i.changes)
+		return ""
+	}
+	args := oracleArgs(c.Args)
+	want := o.unlimited(t, c.Src, args...)
+	if want.err != "" {
+		r, err := stmttest.Raise(c.Src, 0)
+		is.NotError(t, err)
+		want = o.unlimited(t, r.Text(stmttest.RaisedForm{Hard: []int{}}), args...)
+	}
+	is.Equal(t, "", want.err, c.Src)
+	if changes, _ := o.changes(t); changes != i.changes {
+		return fmt.Sprintf("%q with %#v: the engine counts %v changes, and SQLite %v", c.Src, c.Args, i.changes, changes)
+	}
+	return ""
+}
+
+// TestPair_excuses reaches every excuse of the pair with a statement that has its difference, and shows that the pair
+// takes no invented answer for it but SQLite's own.
+func TestPair_excuses(t *testing.T) {
+	long := func(n int) string { return strings.Repeat("x", n) }
+	base := []string{
+		"create table t (k int primary key, s text, u text, v text) strict, without rowid", "create index t_s on t (s)", "insert into t values (1, 'a', 'b', 'c')",
+		"create table e (k int primary key, s text, u text, v text) strict, without rowid", "create index e_s on e (s)",
+		"create table q (id text primary key, v text not null) strict, without rowid", "create index q_v on q (v)", "insert into q values ('m_1', 'x')",
+	}
+	a, b := long(600), long(600)
+	tests := []struct {
+		kind  string
+		setup []string
+		src   string
+		args  []any
+		// inTx is whether the statement runs in a transaction, after the delete of every row of t.
+		inTx bool
+	}{
+		{kind: excusedArguments, setup: base, src: "select k from t where k = ?"},
+		{kind: excusedArgument, setup: base, src: "select k from t where s = ?", args: []any{"a\x00"}},
+		{kind: excusedType, setup: base, src: "select k from t where k = 'x'"},
+		{kind: excusedLong, setup: base, src: "insert into t (k, s) values (2, '" + long(1001) + "')"},
+		{kind: excusedLongChange, setup: base, src: "update t set s = '" + long(1001) + "' where k = 7"},
+		{kind: excusedLongCondition, setup: append(base[:len(base):len(base)], "create table b (k int primary key, c blob) strict, without rowid"), src: "select k from b where c = x'" + strings.Repeat("ab", 1001) + "'"},
+		{kind: excusedRecordSlip, setup: append(base[:0:0], "create table t (k int primary key, a text, b text not null) strict, without rowid", "insert into t values (1, '', '')", "insert into t values (2, '"+long(301)+"', '')"), src: "update t set b = '" + long(700) + "'"},
+		{kind: excusedRowsSlip, setup: base, src: "insert into t (k, s, u) values (2, 'x', '" + long(700) + "'), (3, '" + long(301) + "', '" + long(700) + "')"},
+		{kind: excusedCacheLimit, setup: nil, src: "create table c (k int primary key" + shortColumns(90) + ")strict,without rowid"},
+		{kind: excusedUpsertType, setup: base, src: "insert into t (k, s) values (1, 'x') on conflict (k) do update set s = 1"},
+		{kind: excusedSortTooBig, setup: []string{"create table l (k int primary key, a text, b text, c real, d real) strict, without rowid", "insert into l values (1, '', '" + long(990) + "', 4.0, 5.0)"}, src: "select * from l order by b"},
+		{kind: excusedPlannerOrder, setup: []string{"create table w (k int primary key, a int, b int, x int not null, y int not null, nx int, ny int) strict, without rowid", "create index ia on w (a)", "insert into w values (1, 20, 5, 1, 1, null, 1)", "insert into w values (2, 10, 5, 1, 1, 1, null)"}, src: "update w set x = nx, y = ny"},
+		{kind: excusedGroupTooBig, setup: []string{"create table g (k int primary key, a text, b text, n int) strict, without rowid", "insert into g values (1, '" + long(350) + "', 'y', 3)"}, src: "select a || a, count(*) from g group by a || a"},
+		{kind: excusedUniqueOrder, setup: []string{"create table q (k int primary key, n int unique, v int) strict, without rowid", "create index qv on q (v desc)", "insert into q values (1, 1, 1), (2, 2, 2)"}, src: "update q set n = n - 1"},
+		{kind: excusedZero, setup: []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x desc)", "insert into z values (1, -1.0), (2, 1.0)"}, src: "select x * 0.0, count(*) over () from z group by x * 0.0"},
+		{kind: excusedReturningTooBig, setup: []string{"create table l (k int primary key, s text) strict, without rowid", "insert into l values (1, '" + long(600) + "')"}, src: "delete from l where k = 1 returning s, s"},
+		{kind: excusedArithmeticType, setup: base, src: "select k from t where s + 1 = 1"},
+		{kind: excusedEvaluation, setup: base, src: "select k from t where k + 9223372036854775807 = 1"},
+		{kind: excusedTextSubquery, setup: base, src: "select k from t where k = 99 and u = (select s from t where s || ? = 'x')", args: []any{long(1000)}},
+		{kind: excusedTextAccess, setup: base, src: "select k from t where ? || ? || u = 'x' and k = 99", args: []any{a, b}},
+		{kind: excusedTextOrder, setup: base, src: "select k from t where lower(u || ?) = 'x' and s = 'a' and s = 'b'", args: []any{long(1000)}},
+		{kind: excusedTextNull, setup: base, src: "select k from t where s || ? = 'x' and u = ?", args: []any{long(1000), nil}},
+		{kind: excusedTextPropagated, setup: base, src: "select k from e where u = 'q' and u || ? = 'x'", args: []any{long(1000)}},
+		{kind: excusedTextHoisted, setup: base, src: "select k from t where u = (select u from t where u = ? || ?) order by k limit 0", args: []any{a, b}},
+		{kind: excusedTextConstant, setup: base, src: "select k from t where k = 99 and s <> lower(? || ?)", args: []any{a, b}},
+		{kind: excusedTextPart, setup: base, src: "delete from t where k = 99 and ? || ? || s = 'x'", args: []any{a, b}},
+		{kind: excusedListedRefusal, setup: base, src: "select k, s + 1 from t"},
+		{kind: excusedSubqueryRows, setup: []string{"create table u (k int primary key, a int) strict, without rowid", "insert into u values (1, 1), (2, 1)"}, src: "select k from u where k = (select k from u where a = 1)"},
+		{kind: excusedUpsertPart, setup: base, src: "insert into t (k, s) values (2, 'p') on conflict (k) do update set s = ? || ? || s", args: []any{a, b}},
+		{kind: excusedDefault, setup: []string{"create table d (k int primary key, x int default (9223372036854775807 + 1)) strict, without rowid"}, src: "insert into d (k) values (1)"},
+		{kind: excusedRefusal, setup: base, src: "select t.k from t join e on e.k = t.k limit 1"},
+		{kind: excusedError, setup: base, src: "select t.k from t join e on e.k = t.k where 1 / ? = 1", args: []any{int64(0)}},
+		{kind: excusedRows, setup: base, src: "select t.k from t join q on q.v = t.s where t.k = 99 and t.s || (? || ?) = 'x'", args: []any{a, b}},
+		{kind: excusedEmptied, setup: base, src: "alter table t add c int not null", inTx: true},
+		{kind: acceptedStartedTable, setup: base, src: "create table t (v1 int primary key) x y"},
+		{kind: "error about the database before a syntax error" + knownGapSuffix, setup: base, src: "alter table nosuch add v1 int primary key x y"},
+		{kind: "syntax error where SQLite does not say" + knownGapSuffix, setup: base, src: "create table n (a int, a int) )"},
+	}
+	kinds := map[string]bool{}
+	for _, test := range tests {
+		kinds[test.kind] = true
+		// step runs the statement on a pair of its own, whose instances give the answer of overlay, and gives the
+		// answer that the instance gave without it.
+		sqlite := ""
+		step := func(t *testing.T, overlay func(answer) answer) (y tally, got answer, failure string) {
+			t.Helper()
+			y = tally{}
+			p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), y)
+			p.uniques = test.kind == excusedUniqueOrder
+			for _, src := range test.setup {
+				is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+			}
+			if test.inTx {
+				p.beginTx(false)
+				is.Equal(t, "", p.step(stmttest.Call{Src: "delete from t", Supported: true}))
+			}
+			if p.o.prepare(t, test.src) == nil {
+				is.NotError(t, p.o.c.Exec("savepoint s4ql_trial"))
+				sqlite = p.o.runAsWritten(t, test.src, oracleArgs(test.args)...).err
+				is.NotError(t, p.o.c.Exec("rollback to s4ql_trial"))
+				is.NotError(t, p.o.c.Exec("release s4ql_trial"))
+				p.o.setChanges(t, p.prev)
+			}
+			for _, i := range []*instance{p.i, p.other} {
+				i.overlay = func(src string, a answer) answer {
+					if src == test.src {
+						got = a
+						return overlay(a)
+					}
+					return a
+				}
+			}
+			query := strings.HasPrefix(test.src, "select") || strings.Contains(test.src, " returning ")
+			return y, got, p.step(stmttest.Call{Src: test.src, Args: test.args, Query: query, Supported: true})
+		}
+		t.Run("should excuse the engine's answer, and no other, as "+test.kind, func(t *testing.T) {
+			y, right, failure := step(t, func(a answer) answer { return a })
+			is.Equal(t, "", failure)
+			is.True(t, y["excused: "+test.kind] > 0, fmt.Sprint(y))
+			var taken []string
+			for _, wrong := range inventedAnswers() {
+				if _, _, failure := step(t, func(answer) answer { return wrong.answer }); failure == "" && wrong.answer.err != right.err && wrong.answer.err != sqlite {
+					taken = append(taken, wrong.name)
+				}
+			}
+			is.Equal(t, 0, len(taken), fmt.Sprintf("%q, which gives %v (%v), takes %q", test.src, right, right.message, taken))
+		})
+	}
+
+	t.Run("should have a statement for the excuse of every difference", func(t *testing.T) {
+		for _, d := range stmttest.Differences() {
+			for _, kind := range d.Excuses {
+				is.True(t, kinds[kind], kind)
+			}
+		}
+	})
+}
+
+// shortColumns are n columns behind another, whose names s4ql's cache writes in quotes.
+func shortColumns(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, ",c%v int", i)
+	}
+	return b.String()
+}

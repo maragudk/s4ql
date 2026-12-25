@@ -836,8 +836,8 @@ func (o *oracle) rowCount(t testing.TB) (n int64) {
 // keyedRun is what a statement of the profile of foreign keys does in SQLite.
 type keyedRun struct {
 	want answer
-	// rule is what refuses the statement, as [stmttest.KeyRefusal] says, and then it does not run.
-	rule string
+	// rule and refusal are what refuses the statement, as [stmttest.KeyRefusal] says, and then it does not run.
+	rule, refusal string
 	// kind names what a write does with the foreign keys, and how it ends, or is "".
 	kind string
 	// acts reports whether the statement is a delete from a table that a key with an action references, and
@@ -861,9 +861,9 @@ func (o *oracle) keyed(t testing.TB, s stmt.Statement, src string, args []any, r
 		if readOnly {
 			break
 		}
-		k.rule = stmttest.KeyRefusal(s, keyed{t, o})
+		k.rule, k.refusal = stmttest.KeyRefusal(s, keyed{t, o})
 	default:
-		k.rule = stmttest.KeyRefusal(s, keyed{t, o})
+		k.rule, k.refusal = stmttest.KeyRefusal(s, keyed{t, o})
 	}
 	if k.rule != "" {
 		return k
@@ -981,7 +981,7 @@ func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	if kind, _ := checkArguments(c, answer{}); kind != "" {
 		return "", false
 	}
-	if stmttest.KeyRefusal(s, keyed{t, p.o}) == "" {
+	if rule, _ := stmttest.KeyRefusal(s, keyed{t, p.o}); rule == "" {
 		is.NotError(t, p.i.c.Begin(t.Context()))
 		got := p.i.queryValues(c.Src, values(c.Args))
 		is.NotError(t, p.i.c.Rollback(t.Context()))
@@ -1043,8 +1043,8 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 			continue
 		}
 		if k.rule != "" {
-			if got.err != "not supported" || !strings.Contains(got.message, k.rule) {
-				return fail("the engine gives %v (%q), and s4ql refuses it with %q", got, got.message, k.rule)
+			if got.err != "not supported" || got.message != k.refusal {
+				return fail("the engine gives %v (%q), and s4ql refuses it with %q", got, got.message, k.refusal)
 			}
 			count("refused: " + k.rule)
 			continue

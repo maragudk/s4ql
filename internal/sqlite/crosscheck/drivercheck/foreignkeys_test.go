@@ -61,12 +61,12 @@ func (k keyed) Keys() (keys []stmttest.TableKey) {
 	return keys
 }
 
-// keyRefusal is a part of the message with which s4ql refuses s for a foreign key on the tables of o, or "" for
+// keyRefusal is the rule by which s4ql refuses s for a foreign key on the tables of o, and its message, or "" for
 // a statement that it takes, as every statement in a profile of tables without foreign keys.
-func (p *pair) keyRefusal(s stmt.Statement, o runner) string {
+func (p *pair) keyRefusal(s stmt.Statement, o runner) (rule, message string) {
 	p.tb.Helper()
 	if !p.foreigns || p.tx != nil && p.tx.readOnly && !addsKey(s) {
-		return ""
+		return "", ""
 	}
 	return stmttest.KeyRefusal(s, keyed{p, o})
 }
@@ -85,13 +85,13 @@ func addsKey(s stmt.Statement) bool {
 // what is wrong, and whether it decided.
 func (p *pair) keyRefused(src string, s stmt.Statement, got outcome, o runner) (failure string, decided bool) {
 	p.tb.Helper()
-	rule := p.keyRefusal(s, o)
+	rule, message := p.keyRefusal(s, o)
 	if rule == "" {
 		return "", false
 	}
 	for _, r := range got.runs() {
-		if !r.notSupported() || !strings.Contains(r.err, rule) {
-			return fmt.Sprintf("%q: s4ql gives %v, and refuses it with %q by its rule", src, got, rule), true
+		if !r.notSupported() || !strings.Contains(r.err, message) {
+			return fmt.Sprintf("%q: s4ql gives %v, and refuses it with %q by its rule", src, got, message), true
 		}
 	}
 	p.y.excused(excusedKey)

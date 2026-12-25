@@ -90,7 +90,9 @@ func plainName(t stmt.Term, args []any) string {
 // ArithmeticRefusals of the select, the update, or the delete s with an expression, of the table of
 // the name, as the table stores it, and of the columns, in the order of the table, which SQLite
 // prepares, with the arguments args as SQLite binds them, one for each parameter: every "not
-// supported" that s4ql's rules give for it, whatever their order, which is the engine's own. They are
+// supported" that s4ql's rules give for it, first the one that the engine gives. SET comes before WHERE, column
+// by column of the table, and WHERE in the order of the text, but for a comparison with a subquery, which comes
+// after the subquery itself. They are
 // the refusals of the values of its conditions and of those of its subqueries that are of another
 // class than what they are compared with, by the rule of exact types, of an operand of an expression
 // that is a column or an argument of a type that its place does not take, which s4ql refuses as it
@@ -108,8 +110,33 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 	if len(args) != s.Parameters() {
 		return nil
 	}
+	refusals := append(CorrelatedRefusals(s, columns, columnsOf), typeRefusals(table, columns, s, args, readOnly, columnsOf)...)
+	if rule := OrderRule(s, columnsOf); rule != "" {
+		refusals = append(refusals, rule)
+	}
+	return refusals
+}
+
+// typeRefusals are those of [ArithmeticRefusals] of the values that s compares or sets, and of those of its LIMITs. s
+// can be a part of the statement with the arguments args.
+func typeRefusals(table string, columns []TableColumn, s stmt.Statement, args []any, readOnly bool, columnsOf func(name string) (string, []TableColumn)) []string {
 	where, subs := whereOf(s)
-	refusals := whereRefusals(table, columns, where, subs, args, columnsOf)
+	var refusals, compared []string
+	if u, ok := s.(*stmt.Update); ok && !readOnly {
+		refusals = setRefusals(table, columns, u.Set, subs, args, columnsOf)
+		// The operands of every value have their types before a value has that of its column.
+		slices.SortStableFunc(refusals, func(a, b string) int {
+			late := map[bool]int{true: 1}
+			return late[strings.Contains(a, " for the column ")] - late[strings.Contains(b, " for the column ")]
+		})
+	}
+	for _, r := range whereRefusals(table, columns, where, subs, args, columnsOf) {
+		if strings.HasPrefix(r, "s4ql: not supported: subquery ") {
+			compared = append(compared, r)
+		} else {
+			refusals = append(refusals, r)
+		}
+	}
 	for _, q := range subs {
 		inner, innerColumns := columnsOf(q.Table.Value)
 		refusals = append(refusals, whereRefusals(inner, innerColumns, q.Where, nil, args, columnsOf)...)
@@ -117,19 +144,11 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			refusals = append(refusals, rule)
 		}
 	}
-	refusals = append(refusals, CorrelatedRefusals(s, columns, columnsOf)...)
-	switch s := s.(type) {
-	case *stmt.Select:
+	refusals = append(refusals, compared...)
+	if s, ok := s.(*stmt.Select); ok {
 		if rule := LimitRefusal(s.Limit.Parameter, args); rule != "" {
 			refusals = append(refusals, rule)
 		}
-	case *stmt.Update:
-		if !readOnly {
-			refusals = append(refusals, setRefusals(table, columns, s.Set, args)...)
-		}
-	}
-	if rule := OrderRule(s, columnsOf); rule != "" {
-		refusals = append(refusals, rule)
 	}
 	return refusals
 }
@@ -356,7 +375,11 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 			continue
 		}
 		if !meets(value, tested) || arithmetic && !numeric(value, tested) {
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v%v", valueName, testedName, oneType(value, tested)))
+			advice := oneType(value, tested)
+			if isIn(c) && advice == "" {
+				advice = expr.ConvertSet
+			}
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v%v", valueName, testedName, advice))
 		}
 	}
 	return refusals
@@ -401,8 +424,17 @@ func termSide(v stmt.Term, columns []TableColumn, subs []stmt.Select, args []any
 			return side{class: class, name: fmt.Sprintf("subquery %v, of an expression of type %v,", v.Subquery, class), arithmetic: numNull, unknown: anyNull}
 		}
 		position := 0
-		if q.Columns != nil {
+		switch {
+		case q.Columns != nil:
 			position = ColumnOf(innerColumns, q.Columns[0])
+		case q.Results != nil && q.Results[0].Column.Raw != "":
+			position = ColumnOf(innerColumns, q.Results[0].Column)
+		case q.Results != nil && !q.Results[0].Star:
+			if r := listRefusals(q.Results, innerColumns, args); len(r) > 0 {
+				return side{unknown: true, refusals: r}
+			}
+			class, anyNull, numNull := aggregateSubqueryClass(q.Results[0], innerColumns, args)
+			return side{class: class, name: fmt.Sprintf("subquery %v, of an expression of type %v,", v.Subquery, class), arithmetic: numNull, unknown: anyNull}
 		}
 		if position < 0 {
 			return side{unknown: true}
@@ -412,10 +444,12 @@ func termSide(v stmt.Term, columns []TableColumn, subs []stmt.Select, args []any
 	return side{class: ArgumentClass(BoundValue(v, args)), name: plainName(v, args)}
 }
 
-// setRefusals of the assignments set of an update of the table of the name and of the columns, with
-// the arguments args, as [ArithmeticRefusals] gives them.
-func setRefusals(name string, columns []TableColumn, set []stmt.Assignment, args []any) []string {
+// setRefusals of the assignments set of an update of the table of the name and of the columns, whose
+// subqueries are subs, with the arguments args, as [ArithmeticRefusals] gives them.
+func setRefusals(name string, columns []TableColumn, set []stmt.Assignment, subs []stmt.Select, args []any, columnsOf func(string) (string, []TableColumn)) []string {
 	var refusals []string
+	set = slices.Clone(set)
+	slices.SortStableFunc(set, func(a, b stmt.Assignment) int { return ColumnOf(columns, a.Column) - ColumnOf(columns, b.Column) })
 	for _, a := range set {
 		position := ColumnOf(columns, a.Column)
 		if position < 0 {
@@ -442,6 +476,13 @@ func setRefusals(name string, columns []TableColumn, set []stmt.Assignment, args
 				continue
 			}
 			valueName = "an expression of type " + value
+		case v.Subquery > 0:
+			side := termSide(v, columns, subs, args, columnsOf)
+			refusals = append(refusals, side.refusals...)
+			if side.unknown || len(side.refusals) > 0 {
+				continue
+			}
+			value, valueName = side.class, side.name
 		default:
 			value, valueName = ArgumentClass(BoundValue(v, args)), plainName(v, args)
 		}
@@ -481,8 +522,20 @@ func currentClass(e stmt.Expression) string {
 // argument that is a number or a blob, and hex refuses a column of type INT, INTEGER, or REAL and an
 // argument that is a number. randomblob is "blob", with the refusals of its length, as
 // [lengthRefusals] gives them. Where there are refusals, the expression has no class, and the class
-// is "".
+// is "". The columns of an expression have their types before its arguments do, so their refusals come first.
 func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (string, []string) {
+	class, refusals := operandClass(e, columns, args)
+	slices.SortStableFunc(refusals, func(a, b string) int {
+		late := func(m string) int {
+			return map[bool]int{true: 1}[strings.HasPrefix(m, "s4ql: not supported: argument ")]
+		}
+		return late(a) - late(b)
+	})
+	return class, refusals
+}
+
+// operandClass is [expressionClass] with the refusals in the order of the text.
+func operandClass(e stmt.Expression, columns []TableColumn, args []any) (string, []string) {
 	if class := currentClass(e); class != "" {
 		return class, nil
 	}

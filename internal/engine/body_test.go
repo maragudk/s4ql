@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -990,7 +991,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
 	}
 	args := oracleArgs(c.Args)
-	text := o.run(t, c.Src, args...)
+	text := textAnswer(t, o, c.Src, args, got)
 	if strings.Contains(text.err, "no such ") {
 		if got.err != text.err {
 			return fail("the engine gives %v, and SQLite %v", got, text)
@@ -1023,9 +1024,9 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of bodies fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s):
+	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s) && o.sumsAsReals(t, c.Src, args, got):
 		// SQLite sums groups that the LIMIT leaves out where it sorts them after it has formed them, also
-		// over a table. The model has the rows.
+		// over a table.
 	case got.err == "" && text.err == "1/1: integer overflow" && sumsOtherwise(t, o, c.Src, args, innermost, got):
 		// The running total of a sum overflows in one order of the rows and not in another, and the engine
 		// and SQLite may choose two. The model has the rows of the engine's order.
@@ -1049,6 +1050,52 @@ func limitsSums(s *stmt.Select) bool {
 		}
 	}
 	return false
+}
+
+// sumsAsReals reports whether the rows got are those that SQLite gives for the text src with the arguments args where
+// it adds each sum in reals, which do not overflow, up to what a real holds of an integer.
+func (o *oracle) sumsAsReals(t testing.TB, src string, args []any, got answer) bool {
+	t.Helper()
+	r, err := stmttest.Raise(src, 0)
+	is.NotError(t, err, src)
+	near := func(rows []string) []string {
+		var all []string
+		for _, row := range rows {
+			all = append(all, rowValue.ReplaceAllStringFunc(row, func(v string) string {
+				if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+					return fmt.Sprint(float64(n))
+				}
+				return v
+			}))
+		}
+		return slices.Sorted(slices.Values(all))
+	}
+	want := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}, AsPlanned: true, Totals: true}), args, false)
+	return want.err == "" && slices.Equal(near(want.rows), near(got.rows))
+}
+
+func TestOracle_sumsAsReals(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{"create table t (k int primary key, g int, h int, r real) strict, without rowid",
+		"insert into t values (1, 1, 5, 0.5), (2, 1, 6, 0.25), (3, 2, 9223372036854775807, null), (4, 2, 1, null)"} {
+		is.Equal(t, "", o.run(t, src).err)
+	}
+	// SQLite sorts the groups by g after it has summed them.
+	const src = "select g, sum(h), sum(r), sum(h + ?) from t group by g order by g + 0 limit 1"
+	for _, c := range []struct {
+		name string
+		rows []string
+		want bool
+	}{
+		{"should take the rows before the group that overflows", []string{"1,11,real 0.75,13"}, true},
+		{"should refuse another sum", []string{"1,12,real 0.75,13"}, false},
+		{"should refuse a row more", []string{"1,11,real 0.75,13", "1,11,real 0.75,13"}, false},
+		{"should refuse no row", nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			is.Equal(t, c.want, o.sumsAsReals(t, src, []any{int64(1)}, answer{rows: c.rows}))
+		})
+	}
 }
 
 // sumsOtherwise reports whether SQLite gives the answer got for the text src when it reads the table of the
@@ -1100,9 +1147,6 @@ func (p *pair) checkBodyModel(c stmttest.Call, s *stmt.Select) string {
 func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	t := p.t
 	t.Helper()
-	fail := func(format string, args ...any) string {
-		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
-	}
 	run := p.i.execValues
 	if c.Query {
 		run = p.i.queryValues
@@ -1117,24 +1161,14 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 		return failure
 	}
 	p.y.compared()
-	want := p.o.run(t, c.Src, oracleArgs(c.Args)...)
 	p.prev, _ = p.o.changes(t)
-	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
-	switch {
-	case a.err == "not supported" && p.correlated:
+	if a.err == "not supported" && p.correlated {
 		return judgeLateralAdvice(c, a, func(kind string) { p.count("correlated: " + kind) })
-	case a.err == "not supported":
-		p.y.excused("a refusal of a select over a body outside its profile")
-	case a.err == want.err && a.err != "":
-	case a.err == evaluationError, evaluated(a.err) && (want.err == "" || evaluated(want.err)):
-		return p.unmodelled(c, a, false)
-	case a.err != "" || want.err != "" && !evaluated(want.err):
-		return fail("the engine gives %v (%v), and SQLite %v", a, a.message, want)
-	case want.err != "":
-		p.y.excused("SQLite's error in a select over a body outside its profile")
-	case c.Query && unsigned(a) != unsigned(want):
-		return fail("the engine gives %v, and SQLite %v", a, want)
-	default:
+	}
+	if failure := p.unmodelled(c, a, false); failure != "" {
+		return failure
+	}
+	if a.err == "" {
 		p.count("cte: select over a body outside its profile")
 		if p.correlated && c.Follows != "" {
 			p.count("correlated: advice followed: " + c.Follows)

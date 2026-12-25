@@ -1558,8 +1558,12 @@ func argumentKind(a any) string {
 	return stmttest.ArgumentKind(a)
 }
 
-// excused counts a text of the kind that the comparison excuses.
+// excused counts a text of the kind that the comparison excuses, which is that of a difference of
+// [stmttest.Differences].
 func (y tally) excused(kind string) {
+	if _, err := stmttest.DifferencesOf(kind); err != nil {
+		panic(err)
+	}
 	if y != nil {
 		y["excused: "+kind]++
 	}
@@ -8423,7 +8427,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
 		// Include each advice that is followed.
 		return 150
-	case stmttest.CTE, stmttest.Union:
+	case stmttest.CTE, stmttest.Union, stmttest.Crossed:
 		// Include each error, and each advice that is followed.
 		return 150
 	}
@@ -9015,6 +9019,10 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 // as [pair.arithmeticRefusals] gives them, or of the type of a value, as [pair.typeRefusal] gives it.
 func (p *pair) refusedAlone(src string, args []any, o runner) string {
 	s, err := stmt.Check(src)
+	keyed := ""
+	if err == nil && s != nil {
+		_, keyed = p.keyRefusal(s, o)
+	}
 	switch {
 	case err != nil:
 		return err.Error()
@@ -9022,8 +9030,8 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 		return ""
 	case argumentRefusal(args) != "":
 		return argumentRefusal(args)
-	case p.keyRefusal(s, o) != "":
-		return p.keyRefusal(s, o)
+	case keyed != "":
+		return keyed
 	case addOf(s) != nil:
 		return p.addRefusal(addOf(s), o)
 	case upsertOf(s) != nil:

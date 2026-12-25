@@ -654,7 +654,7 @@ func inComparisons(where []stmt.Condition) []stmt.Condition {
 	}
 	var cs []stmt.Condition
 	for _, c := range where {
-		if !isIn(c) {
+		if !isIn(c) || c.Value.Subquery > 0 {
 			cs = append(cs, c)
 			continue
 		}

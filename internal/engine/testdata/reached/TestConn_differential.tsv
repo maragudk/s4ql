@@ -311,7 +311,7 @@ returning	6	2	reached: update with RETURNING whose rows came in the reverse of t
 returning	129	43	update attempt to write a readonly database
 returning	136	45	update with a parameter attempt to write a readonly database
 subquery	7	2	delete attempt to write a readonly database
-subquery	5	=	excused: a condition between values that the rule of exact types refuses
+subquery	5	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 subquery	119	=	excused: a value of another type than its column, checked against s4ql's rule
 subquery	16	=	excused: subquery that found a second row, which s4ql fails
 subquery	21	7	reached: LIMIT by an argument ok
@@ -646,7 +646,7 @@ upserts	10	3	update with a parameter attempt to write a readonly database
 selectlist	3	1	delete attempt to write a readonly database
 selectlist	54	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 selectlist	32	=	excused: a value of another type than its column, checked against s4ql's rule
-selectlist	1	=	excused: an error of s4ql's own of a statement with a condition between values
+selectlist	2	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 selectlist	7	2	reached: LIMIT by an argument ok
 selectlist	3	1	reached: ORDER BY that gives rows in a write transaction after a change of rows
 selectlist	32	10	reached: WHERE run by every path on a table with an index
@@ -736,10 +736,11 @@ computed	30	10	reached: upsert without a conflict ok
 computed	15	5	update attempt to write a readonly database
 computed	30	10	update with a parameter attempt to write a readonly database
 aggregates	387	129	delete attempt to write a readonly database
-aggregates	31	=	excused: a condition between values that the rule of exact types refuses
+aggregates	31	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 aggregates	783	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 aggregates	234	=	excused: a value of another type than its column, checked against s4ql's rule
 aggregates	241	=	excused: an argument that no column holds, checked against s4ql's rule
+aggregates	2	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 aggregates	81	=	excused: arithmetic refused by the rule of exact types
 aggregates	40	=	excused: evaluation error that SQLite's result of its operator justifies
 aggregates	15	=	excused: subquery that found a second row, which s4ql fails
@@ -1076,6 +1077,8 @@ aggregates	2944	981	reached: upsert on a conflict ok
 aggregates	2331	777	reached: upsert without a conflict ok
 aggregates	289	96	update attempt to write a readonly database
 aggregates	75	25	update with a parameter attempt to write a readonly database
+joins	946	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+joins	158	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 joins	3	1	reached: ORDER BY that gives rows in a write transaction after a change of rows
 joins	273	91	reached: WHERE run by every path on a table with an index
 joins	36	12	reached: arithmetic: table read back after an evaluation error in a write transaction
@@ -1214,6 +1217,8 @@ joins	1493	497	reached: upsert without a conflict ok
 joins	32	10	update attempt to write a readonly database
 joins	86	28	update with a parameter attempt to write a readonly database
 distinct	9	3	delete attempt to write a readonly database
+distinct	262	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+distinct	423	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 distinct	142	47	reached: WHERE run by every path on a table with an index
 distinct	7	2	reached: aggregates: ok in a write transaction after its own writes
 distinct	85	28	reached: arithmetic: table read back after an evaluation error in a write transaction
@@ -1331,7 +1336,7 @@ distinct	1116	372	reached: upsert on a conflict ok
 distinct	1253	417	reached: upsert without a conflict ok
 distinct	21	7	update with a parameter attempt to write a readonly database
 time	32	10	delete attempt to write a readonly database
-time	3	=	excused: an error of s4ql's own of a statement with a condition between values
+time	6	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 time	4	=	excused: evaluation error that SQLite's result of its operator justifies
 time	15	5	reached: LIMIT by an argument ok
 time	15	5	reached: LIMIT that cuts
@@ -1633,6 +1638,8 @@ inserts	4	1	reached: update with RETURNING whose rows came in the reverse of the
 inserts	17	5	update attempt to write a readonly database
 inserts	20	6	update with a parameter attempt to write a readonly database
 or	25	8	delete attempt to write a readonly database
+or	258	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+or	340	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 or	260	86	reached: WHERE run by every path on a table with an index
 or	103	34	reached: arithmetic: table read back after an evaluation error in a write transaction
 or	554	184	reached: changed both ways
@@ -1747,6 +1754,8 @@ or	1364	454	reached: upsert on a conflict ok
 or	1637	545	reached: upsert without a conflict ok
 or	33	11	update attempt to write a readonly database
 or	173	57	update with a parameter attempt to write a readonly database
+joins3	894	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+joins3	116	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 joins3	179	59	reached: WHERE run by every path on a table with an index
 joins3	30	10	reached: arithmetic: table read back after an evaluation error in a write transaction
 joins3	571	190	reached: changed both ways
@@ -1887,8 +1896,9 @@ joins3	2219	739	reached: upsert without a conflict ok
 joins3	57	19	update attempt to write a readonly database
 joins3	32	10	update with a parameter attempt to write a readonly database
 conditional	18	6	delete attempt to write a readonly database
-conditional	2	=	excused: a condition between values that the rule of exact types refuses
+conditional	58	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 conditional	181	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+conditional	22	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 conditional	4	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 conditional	62	=	excused: arithmetic refused by the rule of exact types
 conditional	8	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -2164,6 +2174,8 @@ conditional	1842	614	reached: upsert without a conflict ok
 conditional	57	19	update attempt to write a readonly database
 conditional	15	5	update with a parameter attempt to write a readonly database
 countdistinct	12	4	delete attempt to write a readonly database
+countdistinct	12	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+countdistinct	371	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 countdistinct	87	29	reached: WHERE run by every path on a table with an index
 countdistinct	22	7	reached: aggregates: subquery in DELETE
 countdistinct	24	8	reached: aggregates: subquery in UPDATE
@@ -2267,6 +2279,8 @@ countdistinct	397	132	reached: upsert in a read-only transaction attempt to writ
 countdistinct	1155	385	reached: upsert on a conflict ok
 countdistinct	1503	501	reached: upsert without a conflict ok
 countdistinct	20	6	update with a parameter attempt to write a readonly database
+cte	228	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+cte	314	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 cte	156	52	reached: WHERE run by every path on a table with an index
 cte	26	8	reached: arithmetic: table read back after an evaluation error in a write transaction
 cte	191	63	reached: changed both ways
@@ -2716,6 +2730,9 @@ returningexprs	20	6	reached: upsert without a conflict ok
 returningexprs	63	21	update attempt to write a readonly database
 returningexprs	199	66	update with a parameter attempt to write a readonly database
 like	23	7	delete attempt to write a readonly database
+like	92	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+like	16	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+like	4	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 like	248	82	reached: WHERE run by every path on a table with an index
 like	295	98	reached: changed both ways
 like	75	25	reached: changed both ways in a read-only transaction
@@ -2854,6 +2871,8 @@ like	1517	505	reached: upsert on a conflict ok
 like	2057	685	reached: upsert without a conflict ok
 like	112	37	update with a parameter attempt to write a readonly database
 insubquery	41	13	delete attempt to write a readonly database
+insubquery	46	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+insubquery	204	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 insubquery	209	69	reached: WHERE run by every path on a table with an index
 insubquery	59	19	reached: arithmetic: table read back after an evaluation error in a write transaction
 insubquery	501	167	reached: changed both ways
@@ -3015,6 +3034,8 @@ insubquery	1744	581	reached: upsert without a conflict ok
 insubquery	27	9	update attempt to write a readonly database
 insubquery	142	47	update with a parameter attempt to write a readonly database
 keys	12	4	delete attempt to write a readonly database
+keys	102	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+keys	40	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 keys	153	51	reached: WHERE run by every path on a table with an index
 keys	6	2	reached: arithmetic: table read back after an evaluation error in a write transaction
 keys	14	4	reached: arithmetic: update that computes its key from its row that changed rows
@@ -3272,6 +3293,7 @@ keys	33	11	reached: value on the left on a table that a create table if not exis
 keys	17	5	update attempt to write a readonly database
 keys	60	20	update with a parameter attempt to write a readonly database
 textfns	25	8	delete attempt to write a readonly database
+textfns	26	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 textfns	165	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 textfns	1	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 textfns	38	=	excused: arithmetic refused by the rule of exact types
@@ -3520,6 +3542,8 @@ textfns	178	59	reached: upsert on a conflict ok
 textfns	82	27	reached: upsert without a conflict ok
 textfns	82	27	update attempt to write a readonly database
 textfns	24	8	update with a parameter attempt to write a readonly database
+windows	120	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+windows	180	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 windows	60	20	reached: WHERE run by every path on a table with an index
 windows	33	11	reached: arithmetic: table read back after an evaluation error in a write transaction
 windows	60	20	reached: changed both ways
@@ -3981,6 +4005,7 @@ addcolumn	107	35	reached: upsert without a conflict ok
 addcolumn	13	4	update attempt to write a readonly database
 addcolumn	71	23	update with a parameter attempt to write a readonly database
 unique	96	32	delete attempt to write a readonly database
+unique	36	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 unique	1	=	excused: an update of a unique column that the order of its rows decides, checked row by row in each order
 unique	389	129	reached: WHERE run by every path on a table with an index
 unique	57	19	reached: arithmetic: update that computes its key from its row that changed rows
@@ -4243,8 +4268,9 @@ unique	1040	346	reached: upsert without a conflict ok
 unique	176	58	update attempt to write a readonly database
 unique	119	39	update with a parameter attempt to write a readonly database
 correlated	48	16	delete attempt to write a readonly database
-correlated	22	=	excused: a condition between values that the rule of exact types refuses
+correlated	177	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 correlated	16	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+correlated	84	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 correlated	216	72	reached: WHERE run by every path on a table with an index
 correlated	23	7	reached: arithmetic: table read back after an evaluation error in a write transaction
 correlated	528	176	reached: changed both ways
