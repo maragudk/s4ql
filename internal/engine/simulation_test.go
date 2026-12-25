@@ -8048,15 +8048,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionLimitPerArm", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionOrderFirst", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order"), compoundRows...)},
 		{"unionUncharged", hammerWorkload, "hammer", stmttest.Union, []string{"spools of an arm and around it exceeded "}},
-		// The bugs of parameters and arguments, on their profile.
-		{"paramRepeated", defaultWorkload, "default", stmttest.Params, given},
+		// The bugs of parameters and arguments, on their profile. A write with other values can also change no row
+		// where SQLite changes one, or insert a key that is there. One that must fail for its arguments, and whose
+		// outcome its caller did not learn, shows only in the log.
+		{"paramRepeated", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), "the engine changes no row, and SQLite ")},
 		{"paramAppearance", defaultWorkload, "default", stmttest.Params, given},
-		{"paramFolded", defaultWorkload, "default", stmttest.Params, append([]string{misnamedArgument + "the argument named ", misnamedArgument + "no argument named "}, given...)},
-		{"paramPacked", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), "s4ql: not supported: an integer compared with text ")},
-		{"paramNamesUnread", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), misnamedArgument)},
+		{"paramFolded", defaultWorkload, "default", stmttest.Params, append([]string{misnamedArgument + "the argument named ", misnamedArgument + "no argument named ", "the engine changes no row, and SQLite "}, given...)},
+		{"paramPacked", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), "s4ql: not supported: an integer compared with text ", "s4ql: not supported: values of several types in ")},
+		{"paramNamesUnread", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), misnamedArgument, "gives 19/1555: UNIQUE constraint failed: ")},
 		{"paramMissingNull", defaultWorkload, "default", stmttest.Params, []string{misnamedArgument + "no argument named "}},
-		{"paramUnknownTaken", defaultWorkload, "default", stmttest.Params, []string{misnamedArgument + "the argument named "}},
-		{"paramTwiceLast", defaultWorkload, "default", stmttest.Params, []string{misnamedArgument + "two arguments named "}},
+		{"paramUnknownTaken", defaultWorkload, "default", stmttest.Params, []string{misnamedArgument + "the argument named ", "it deletes the key [", "the replay of the log holds"}},
+		{"paramTwiceLast", defaultWorkload, "default", stmttest.Params, []string{misnamedArgument + "two arguments named ", "it deletes the key [", "the replay of the log holds"}},
 		{"paramMixed", defaultWorkload, "default", stmttest.Params, []string{twoKinds}},
 		{"paramPrefixes", defaultWorkload, "default", stmttest.Params, []string{twoKinds}},
 		{"paramOuterCollides", defaultWorkload, "default", stmttest.Params, given},
