@@ -306,6 +306,9 @@ func foreignKeys(ctx context.Context, w writer, t *s4qlpb.CreateTable, keys []st
 			return &stmt.NotSupportedError{Offset: n.Offset, What: fmt.Sprintf(what, args...)}
 		}
 		data := s4qlpb.ForeignKey_builder{Parent: new(parent.GetTable()), OnDelete: new(storedAction(k.OnDelete))}
+		if !k.OfColumn {
+			data.TableConstraint = new(true)
+		}
 		parentOf := columnPositions(parent)
 		referenced := make([]int, len(k.ParentColumns))
 		for i, n := range k.ParentColumns {

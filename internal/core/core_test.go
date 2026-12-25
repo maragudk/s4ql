@@ -359,12 +359,16 @@ func describe(ct *s4qlpb.CreateTable) string {
 	return fmt.Sprint(ct.GetTable(), "(", strings.Join(columns, ","), ")", unique.String(), describeKeys(ct.GetForeignKeys()))
 }
 
-// describeKeys as " [1]->p(k)", with " cascade" or " set null" for the action, sorted, since their order
+// describeKeys as " [1]->p(k)", with " constraint" for a key of one column that was written after the columns, and
+// " cascade" or " set null" for the action, sorted, since their order
 // says nothing.
 func describeKeys(keys []*s4qlpb.ForeignKey) string {
 	var parts []string
 	for _, k := range keys {
 		part := fmt.Sprint(" ", k.GetColumns(), "->", k.GetParent(), "(", strings.Join(k.GetParentColumns(), ","), ")")
+		if k.GetTableConstraint() != (len(k.GetColumns()) > 1) {
+			part += map[bool]string{true: " constraint", false: " no constraint"}[k.GetTableConstraint()]
+		}
 		switch k.GetOnDelete() {
 		case s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION:
 		case s4qlpb.DeleteAction_DELETE_ACTION_CASCADE:

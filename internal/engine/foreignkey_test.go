@@ -13,6 +13,7 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -529,6 +530,33 @@ func TestEngine_foreignKeyReplay(t *testing.T) {
 				is.Equal(t, "", foreignReplay(t, seed, ""))
 			})
 		}
+	})
+
+	t.Run("should keep whether each key was written on its column or after the columns, in an empty cache too", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		for _, src := range []string{
+			"create table p (k int primary key, l int unique, unique (k, l)) strict, without rowid",
+			"create table c (k int primary key references p (k), a int references p (l), b int, foreign key (b) references p (k), foreign key (a, b) references p (k, l)) strict, without rowid",
+			"alter table c add column d int references p (l)",
+		} {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		constraints := func(d *core.DB) string {
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			ct, err := tx.Table(t.Context(), "c")
+			is.NotError(t, err)
+			is.NotError(t, tx.Rollback(t.Context()))
+			var ks []string
+			for _, k := range ct.GetForeignKeys() {
+				ks = append(ks, fmt.Sprint(k.GetColumns(), " ", k.GetTableConstraint()))
+			}
+			return strings.Join(ks, ", ")
+		}
+		const want = "[0] false, [1] false, [2] true, [3] false, [1 2] true"
+		is.Equal(t, want, constraints(i.d))
+		i.restart(true, engine.Options{})
+		is.Equal(t, want, constraints(i.d))
 	})
 
 	for _, bug := range []struct {

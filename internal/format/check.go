@@ -355,7 +355,8 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 }
 
 // checkForeignKeys of the create table ct, whose columns are checked: each is as [checkForeignKey] says
-// with distinct positions in the columns, at least one, which all take NULL where its action sets them.
+// with distinct positions in the columns, at least one, which all take NULL where its action sets them,
+// and is a constraint of the table where it has more than one.
 func checkForeignKeys(ct *s4qlpb.CreateTable) error {
 	for i, k := range ct.GetForeignKeys() {
 		columns := k.GetColumns()
@@ -373,6 +374,9 @@ func checkForeignKeys(ct *s4qlpb.CreateTable) error {
 				return inElement(inElement(refuse(ErrMalformed, "is column %v, which does not take NULL, and is set to it", position), "columns", j), "foreign_keys", i)
 			}
 			seen[position] = true
+		}
+		if len(columns) > 1 && !k.GetTableConstraint() {
+			return inElement(refuse(ErrMalformed, "has %v columns, and is not a constraint of the table", len(columns)), "foreign_keys", i)
 		}
 		if err := checkForeignKey(k, len(columns)); err != nil {
 			return inElement(err, "foreign_keys", i)
@@ -489,6 +493,9 @@ func checkAddColumn(ac *s4qlpb.AddColumn) error {
 	for i, k := range ac.GetForeignKeys() {
 		if len(k.GetColumns()) > 0 {
 			return inElement(refuse(ErrMalformed, "lists columns, and is of the added column"), "foreign_keys", i)
+		}
+		if k.GetTableConstraint() {
+			return inElement(refuse(ErrMalformed, "is a constraint of the table, and is of the added column"), "foreign_keys", i)
 		}
 		if err := checkForeignKey(k, 1); err != nil {
 			return inElement(err, "foreign_keys", i)

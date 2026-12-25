@@ -32,16 +32,20 @@ type foreignKey struct {
 	parent        string
 	parentColumns []string
 	onDelete      s4qlpb.DeleteAction
+	// tableConstraint is whether the key was written after the columns, and not with its one column.
+	tableConstraint bool
 }
 
 // foreignKeyTableSQL is the statement that makes the table s4ql_foreign_keys, which holds the action of
-// each foreign key of the database: a key is found by the name of its child and its number in
+// each foreign key of the database, and whether it was written as a constraint of the table, which the
+// declaration of a key of one column does not show: a key is found by the name of its child and its number in
 // [table.foreignKeys], from 0. The parent finds the keys that reference it.
 const foreignKeyTableSQL = `create table main.s4ql_foreign_keys (
 			child text not null,
 			id integer not null,
 			parent text not null,
 			on_delete text not null,
+			table_constraint integer not null,
 			primary key (child, id)
 		) strict, without rowid`
 
@@ -61,7 +65,7 @@ func newForeignKeys(keys []*s4qlpb.ForeignKey) []foreignKey {
 		for i, position := range k.GetColumns() {
 			columns[i] = int(position)
 		}
-		made = append(made, foreignKey{columns: columns, parent: k.GetParent(), parentColumns: slices.Clone(k.GetParentColumns()), onDelete: k.GetOnDelete()})
+		made = append(made, foreignKey{columns: columns, parent: k.GetParent(), parentColumns: slices.Clone(k.GetParentColumns()), onDelete: k.GetOnDelete(), tableConstraint: k.GetTableConstraint()})
 	}
 	slices.SortStableFunc(made, func(a, b foreignKey) int {
 		switch single := len(a.columns) == 1; {
@@ -80,6 +84,9 @@ func newForeignKeys(keys []*s4qlpb.ForeignKey) []foreignKey {
 // data of the key, as a commit object holds it: without the child columns for a key of an added column.
 func (k foreignKey) data(added bool) *s4qlpb.ForeignKey {
 	data := s4qlpb.ForeignKey_builder{Parent: new(k.parent), ParentColumns: slices.Clone(k.parentColumns), OnDelete: new(k.onDelete)}
+	if k.tableConstraint {
+		data.TableConstraint = new(true)
+	}
 	if !added {
 		for _, position := range k.columns {
 			data.Columns = append(data.Columns, uint32(position))
@@ -136,11 +143,11 @@ func (c *conn) loadForeignKeys(t *table) error {
 	}, t.name)
 }
 
-// loadActions reads the actions of the foreign keys of the table t, which are read, from the table
-// s4ql_foreign_keys, which must hold one for each.
+// loadActions reads the actions of the foreign keys of the table t, which are read, and how each was written,
+// from the table s4ql_foreign_keys, which must hold one row for each.
 func (c *conn) loadActions(t *table) error {
 	n := 0
-	if err := c.readSchema("select id, parent, on_delete from main.s4ql_foreign_keys where child = ? collate nocase order by id", func(s *sqlite.Stmt) error {
+	if err := c.readSchema("select id, parent, on_delete, table_constraint from main.s4ql_foreign_keys where child = ? collate nocase order by id", func(s *sqlite.Stmt) error {
 		id := s.ColumnInt64(0)
 		if id != int64(n) || n >= len(t.foreignKeys) || s.ColumnText(1) != t.foreignKeys[n].parent {
 			return foreign("its record of foreign key %v of the table %q is not of a key of the table", id, t.name)
@@ -153,6 +160,11 @@ func (c *conn) loadActions(t *table) error {
 		if t.foreignKeys[n].onDelete == s4qlpb.DeleteAction_DELETE_ACTION_UNSPECIFIED {
 			return foreign("foreign key %v of its table %q has the action %q", id, t.name, s.ColumnText(2))
 		}
+		constraint := s.ColumnInt64(3)
+		if constraint != 0 && constraint != 1 || constraint == 0 && len(t.foreignKeys[n].columns) > 1 {
+			return foreign("foreign key %v of its table %q, of %v columns, has the table constraint %v", id, t.name, len(t.foreignKeys[n].columns), constraint)
+		}
+		t.foreignKeys[n].tableConstraint = constraint == 1
 		n++
 		return nil
 	}, t.name); err != nil {
@@ -170,7 +182,11 @@ func (c *conn) recordForeignKeys(t *table) error {
 		return err
 	}
 	for i, k := range t.foreignKeys {
-		if err := c.exec("insert into main.s4ql_foreign_keys (child, id, parent, on_delete) values (?, ?, ?, ?)", t.name, int64(i), k.parent, deleteActions[k.onDelete]); err != nil {
+		constraint := int64(0)
+		if k.tableConstraint {
+			constraint = 1
+		}
+		if err := c.exec("insert into main.s4ql_foreign_keys (child, id, parent, on_delete, table_constraint) values (?, ?, ?, ?, ?)", t.name, int64(i), k.parent, deleteActions[k.onDelete], constraint); err != nil {
 			return err
 		}
 	}

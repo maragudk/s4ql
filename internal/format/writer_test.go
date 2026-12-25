@@ -666,9 +666,13 @@ func FuzzCommitWriter(f *testing.F) {
 					}
 					unique(c, before, []uint32{1})
 				}
-				// The bit below those gives it a foreign key on its first column, and on its last too.
+				// The bit below those gives it a foreign key on its first column, which the bit below that
+				// makes a constraint of the table, and on its last too.
 				if columns := c.GetCreateTable().GetColumns(); nullable&0x20 != 0 {
 					keys := []*s4qlpb.ForeignKey{foreignKey("b", cascade, []uint32{0}, "x")}
+					if nullable&0x10 != 0 {
+						tableConstraint(keys[0])
+					}
 					if last := columns[len(columns)-1]; last.GetNullable() {
 						keys = append(keys, foreignKey(table, setNull, []uint32{uint32(len(columns) - 1)}, "y"))
 					}

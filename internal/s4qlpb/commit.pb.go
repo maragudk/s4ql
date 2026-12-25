@@ -1517,15 +1517,16 @@ func (b0 UniqueConstraint_builder) Build() *UniqueConstraint {
 // made as an UpsertRows or a DeleteRows of its own. Replay checks no key and
 // runs no action, so a reader takes a row without a parent as it is.
 type ForeignKey struct {
-	state                    protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Columns       []uint32               `protobuf:"varint,1,rep,packed,name=columns"`
-	xxx_hidden_Parent        *string                `protobuf:"bytes,2,opt,name=parent"`
-	xxx_hidden_ParentColumns []string               `protobuf:"bytes,3,rep,name=parent_columns,json=parentColumns"`
-	xxx_hidden_OnDelete      DeleteAction           `protobuf:"varint,4,opt,name=on_delete,json=onDelete,enum=s4ql.v1.DeleteAction"`
-	XXX_raceDetectHookData   protoimpl.RaceDetectHookData
-	XXX_presence             [1]uint32
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	state                      protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Columns         []uint32               `protobuf:"varint,1,rep,packed,name=columns"`
+	xxx_hidden_Parent          *string                `protobuf:"bytes,2,opt,name=parent"`
+	xxx_hidden_ParentColumns   []string               `protobuf:"bytes,3,rep,name=parent_columns,json=parentColumns"`
+	xxx_hidden_OnDelete        DeleteAction           `protobuf:"varint,4,opt,name=on_delete,json=onDelete,enum=s4ql.v1.DeleteAction"`
+	xxx_hidden_TableConstraint bool                   `protobuf:"varint,5,opt,name=table_constraint,json=tableConstraint"`
+	XXX_raceDetectHookData     protoimpl.RaceDetectHookData
+	XXX_presence               [1]uint32
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *ForeignKey) Reset() {
@@ -1586,13 +1587,20 @@ func (x *ForeignKey) GetOnDelete() DeleteAction {
 	return DeleteAction_DELETE_ACTION_UNSPECIFIED
 }
 
+func (x *ForeignKey) GetTableConstraint() bool {
+	if x != nil {
+		return x.xxx_hidden_TableConstraint
+	}
+	return false
+}
+
 func (x *ForeignKey) SetColumns(v []uint32) {
 	x.xxx_hidden_Columns = v
 }
 
 func (x *ForeignKey) SetParent(v string) {
 	x.xxx_hidden_Parent = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 4)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 5)
 }
 
 func (x *ForeignKey) SetParentColumns(v []string) {
@@ -1601,7 +1609,12 @@ func (x *ForeignKey) SetParentColumns(v []string) {
 
 func (x *ForeignKey) SetOnDelete(v DeleteAction) {
 	x.xxx_hidden_OnDelete = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 4)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 5)
+}
+
+func (x *ForeignKey) SetTableConstraint(v bool) {
+	x.xxx_hidden_TableConstraint = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 5)
 }
 
 func (x *ForeignKey) HasParent() bool {
@@ -1618,6 +1631,13 @@ func (x *ForeignKey) HasOnDelete() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 3)
 }
 
+func (x *ForeignKey) HasTableConstraint() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 4)
+}
+
 func (x *ForeignKey) ClearParent() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
 	x.xxx_hidden_Parent = nil
@@ -1626,6 +1646,11 @@ func (x *ForeignKey) ClearParent() {
 func (x *ForeignKey) ClearOnDelete() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 3)
 	x.xxx_hidden_OnDelete = DeleteAction_DELETE_ACTION_UNSPECIFIED
+}
+
+func (x *ForeignKey) ClearTableConstraint() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 4)
+	x.xxx_hidden_TableConstraint = false
 }
 
 type ForeignKey_builder struct {
@@ -1647,6 +1672,12 @@ type ForeignKey_builder struct {
 	// What happens to the rows of the child when their row of the parent is
 	// deleted.
 	OnDelete *DeleteAction
+	// Whether the key was written after the columns, as FOREIGN KEY (a) ..., and
+	// not with its one column, as a INT REFERENCES .... The two mean the same for
+	// the rows, but only the second kind goes with its column when the column is
+	// dropped. A reader refuses a key of several columns without it, and a key of
+	// an added column with it.
+	TableConstraint *bool
 }
 
 func (b0 ForeignKey_builder) Build() *ForeignKey {
@@ -1655,13 +1686,17 @@ func (b0 ForeignKey_builder) Build() *ForeignKey {
 	_, _ = b, x
 	x.xxx_hidden_Columns = b.Columns
 	if b.Parent != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 4)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 5)
 		x.xxx_hidden_Parent = b.Parent
 	}
 	x.xxx_hidden_ParentColumns = b.ParentColumns
 	if b.OnDelete != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 4)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 5)
 		x.xxx_hidden_OnDelete = *b.OnDelete
+	}
+	if b.TableConstraint != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 5)
+		x.xxx_hidden_TableConstraint = *b.TableConstraint
 	}
 	return m0
 }
@@ -3880,13 +3915,14 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\x19unique_before_primary_key\x18\x05 \x01(\rR\x16uniqueBeforePrimaryKey\x126\n" +
 	"\fforeign_keys\x18\x06 \x03(\v2\x13.s4ql.v1.ForeignKeyR\vforeignKeys\",\n" +
 	"\x10UniqueConstraint\x12\x18\n" +
-	"\acolumns\x18\x01 \x03(\rR\acolumns\"\x99\x01\n" +
+	"\acolumns\x18\x01 \x03(\rR\acolumns\"\xc4\x01\n" +
 	"\n" +
 	"ForeignKey\x12\x18\n" +
 	"\acolumns\x18\x01 \x03(\rR\acolumns\x12\x16\n" +
 	"\x06parent\x18\x02 \x01(\tR\x06parent\x12%\n" +
 	"\x0eparent_columns\x18\x03 \x03(\tR\rparentColumns\x122\n" +
-	"\ton_delete\x18\x04 \x01(\x0e2\x15.s4ql.v1.DeleteActionR\bonDelete\"\x90\x01\n" +
+	"\ton_delete\x18\x04 \x01(\x0e2\x15.s4ql.v1.DeleteActionR\bonDelete\x12)\n" +
+	"\x10table_constraint\x18\x05 \x01(\bR\x0ftableConstraint\"\x90\x01\n" +
 	"\x06Column\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\x04type\x18\x02 \x01(\x0e2\r.s4ql.v1.TypeR\x04type\x12\x1a\n" +

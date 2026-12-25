@@ -1113,15 +1113,18 @@ func cacheDump(path string) (position format.Name, state map[string][]string, er
 		if references == 0 {
 			actions = "null"
 		}
-		if err := query(`select f."table", f."to", f.seq, `+actions+`,
+		if err := query(`select f."table", f."to", f.seq, `+actions+`, `+strings.Replace(actions, "on_delete", "table_constraint", 1)+`,
 				(select cid from pragma_table_info(`+literal(name)+`) where name = f."from") from pragma_foreign_key_list(`+literal(name)+") as f order by f.id desc, f.seq", func(s *sqlite.Stmt) {
 			if s.ColumnInt64(2) == 0 {
 				actions := map[string]s4qlpb.DeleteAction{"no action": s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION, "cascade": s4qlpb.DeleteAction_DELETE_ACTION_CASCADE, "set null": s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL}
 				ct.ForeignKeys = append(ct.ForeignKeys, s4qlpb.ForeignKey_builder{Parent: new(s.ColumnText(0)), OnDelete: new(actions[s.ColumnText(3)])}.Build())
+				if s.ColumnInt64(4) != 0 {
+					ct.ForeignKeys[len(ct.ForeignKeys)-1].SetTableConstraint(true)
+				}
 			}
 			k := ct.ForeignKeys[len(ct.ForeignKeys)-1]
 			k.SetParentColumns(append(k.GetParentColumns(), s.ColumnText(1)))
-			k.SetColumns(append(k.GetColumns(), uint32(s.ColumnInt64(4))))
+			k.SetColumns(append(k.GetColumns(), uint32(s.ColumnInt64(5))))
 		}); err != nil {
 			return format.Name{}, nil, err
 		}

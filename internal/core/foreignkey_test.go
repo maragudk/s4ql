@@ -29,7 +29,18 @@ const (
 // keyTo is a foreign key of the columns at the positions, none for the key of an added column, to the
 // columns of the parent.
 func keyTo(action s4qlpb.DeleteAction, columns []uint32, parent string, parentColumns ...string) *s4qlpb.ForeignKey {
-	return s4qlpb.ForeignKey_builder{Columns: columns, Parent: new(parent), ParentColumns: parentColumns, OnDelete: new(action)}.Build()
+	k := s4qlpb.ForeignKey_builder{Columns: columns, Parent: new(parent), ParentColumns: parentColumns, OnDelete: new(action)}.Build()
+	if len(columns) > 1 {
+		return asConstraint(k)
+	}
+	return k
+}
+
+// asConstraint makes the foreign key k one that was written after the columns, as one of several columns always
+// is, and returns k.
+func asConstraint(k *s4qlpb.ForeignKey) *s4qlpb.ForeignKey {
+	k.SetTableConstraint(true)
+	return k
 }
 
 // withKeys gives the table the foreign keys, and returns it.
@@ -640,6 +651,35 @@ func TestTx_Upsert_selfReference(t *testing.T) {
 }
 
 func TestReplay_foreignKeys(t *testing.T) {
+	t.Run("should keep for each key whether it was written after the columns, on a kept cache and in an empty one", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, createWith(tableOf("p", 2, "k", "l")), createWith(withUnique(tableOf("q", 1, "k"), 0)),
+			createWith(withKeys(tableOf("c", 1, "k", "a", "b"), keyTo(cascade, []uint32{1}, "q", "k"), asConstraint(keyTo(noAction, []uint32{1}, "q", "k")),
+				asConstraint(keyTo(cascade, []uint32{0}, "q", "k")), keyTo(noAction, []uint32{2}, "q", "k"), keyTo(noAction, []uint32{1, 2}, "p", "k", "l"))),
+			func(t *testing.T, tx *core.Tx) {
+				t.Helper()
+				ac := s4qlpb.AddColumn_builder{Table: new("c"), Column: s4qlpb.Column_builder{Name: new("d"), Type: new(s4qlpb.Type_TYPE_INT), Nullable: new(true)}.Build(), ForeignKeys: []*s4qlpb.ForeignKey{keyTo(setNull, nil, "q", "k")}}
+				is.NotError(t, tx.AddColumn(t.Context(), ac.Build()))
+			})
+		const want = " [0]->q(k) constraint cascade [1 2]->p(k,l) [1]->q(k) cascade [1]->q(k) constraint [2]->q(k) [3]->q(k) set null"
+		keys := func(d *core.DB) string {
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			ct, err := tx.Table(t.Context(), "c")
+			is.NotError(t, err)
+			is.NotError(t, tx.Rollback(t.Context()))
+			return describeKeys(ct.GetForeignKeys())
+		}
+		is.Equal(t, want, keys(d))
+		is.NotError(t, d.Close(t.Context()))
+		for _, cache := range []string{"a", "b"} {
+			d := w.serve(t, cache, core.Options{})
+			is.Equal(t, want, keys(d), cache)
+			is.NotError(t, d.Close(t.Context()))
+		}
+	})
+
 	// log of a parent p with the rows 1 and 2, and its child c with the rows 1,1 and 2,2.
 	log := func(t *testing.T, w *world) *handLog {
 		l := newHandLog(t, w)
@@ -728,6 +768,8 @@ func createChange(ct *s4qlpb.CreateTable) *s4qlpb.Change {
 func randomKeys(t *testing.T, seed uint64, bug string) (fault string, commits int) {
 	t.Helper()
 	r := rand.New(rand.NewPCG(seed, 1))
+	// written says how a key is written, apart from r, since it changes nothing else.
+	written := rand.New(rand.NewPCG(seed, 2))
 	w := newWorld(t)
 	var o core.Options
 	if bug != "" {
@@ -744,7 +786,11 @@ func randomKeys(t *testing.T, seed uint64, bug string) (fault string, commits in
 		for _, column := range []uint32{2, 3} {
 			parent := names[r.IntN(len(names))]
 			if m.now.tables[parent] != nil || parent == name {
-				ct.SetForeignKeys(append(ct.GetForeignKeys(), keyTo(actions[r.IntN(3)], []uint32{column}, parent, []string{"k", "u"}[r.IntN(2)])))
+				k := keyTo(actions[r.IntN(3)], []uint32{column}, parent, []string{"k", "u"}[r.IntN(2)])
+				if written.IntN(2) == 0 {
+					asConstraint(k)
+				}
+				ct.SetForeignKeys(append(ct.GetForeignKeys(), k))
 			}
 		}
 		if parent := names[r.IntN(len(names))]; r.IntN(4) == 0 && (m.now.tables[parent] != nil || parent == name) {
@@ -932,11 +978,12 @@ func TestOpen_foreignKeys(t *testing.T) {
 	for _, test := range []struct{ name, statement string }{
 		{"has no table of the actions", "drop table s4ql_foreign_keys"},
 		{"lacks the action of a key", "delete from s4ql_foreign_keys where id = 1"},
-		{"has an action too many", "insert into s4ql_foreign_keys values ('c', 3, 'p', 'cascade')"},
+		{"has an action too many", "insert into s4ql_foreign_keys values ('c', 3, 'p', 'cascade', 0)"},
 		{"has an action that is none", "update s4ql_foreign_keys set on_delete = 'restrict' where id = 0"},
+		{"has a key that is written in no way that there is", "update s4ql_foreign_keys set table_constraint = 2 where id = 0"},
 		{"has a key to another parent", "update s4ql_foreign_keys set parent = 'q' where id = 0"},
-		{"has an action before the first", "insert into s4ql_foreign_keys values ('q', -1, 'p', 'cascade')"},
-		{"has a key of a table that is not there", "insert into s4ql_foreign_keys values ('zz', 0, 'p', 'cascade')"},
+		{"has an action before the first", "insert into s4ql_foreign_keys values ('q', -1, 'p', 'cascade', 0)"},
+		{"has a key of a table that is not there", "insert into s4ql_foreign_keys values ('zz', 0, 'p', 'cascade', 0)"},
 		{"declares a key with an action", "update sqlite_schema set sql = replace(sql, '(\"k\") def', '(\"k\") on delete cascade def') where name = 'c'"},
 	} {
 		t.Run("should refuse a cache that "+test.name+", when it opens or when it uses the table", func(t *testing.T) {

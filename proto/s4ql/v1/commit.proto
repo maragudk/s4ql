@@ -141,6 +141,12 @@ message ForeignKey {
   // What happens to the rows of the child when their row of the parent is
   // deleted.
   DeleteAction on_delete = 4;
+  // Whether the key was written after the columns, as FOREIGN KEY (a) ..., and
+  // not with its one column, as a INT REFERENCES .... The two mean the same for
+  // the rows, but only the second kind goes with its column when the column is
+  // dropped. A reader refuses a key of several columns without it, and a key of
+  // an added column with it.
+  bool table_constraint = 5;
 }
 
 // What the delete of a row of the parent does to the rows of the child that
