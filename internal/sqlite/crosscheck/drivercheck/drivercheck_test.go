@@ -1693,6 +1693,12 @@ const (
 	// real, NULL, or an infinity: it is checked by [pair.checkEvaluation] against SQLite's own result
 	// of the operator that failed, as [stmttest.Justify] says, and not run in SQLite.
 	excusedEvaluation = "an evaluation error of arithmetic, which SQLite's result of its operator justifies"
+	// excusedJSON is a join, or a select with a subquery or a body, of the profile of JSON that fails for a text that is no JSON, in a row that the plan of
+	// SQLite leaves out, by [pair.timeJoinOutcome].
+	excusedJSON = "a select that fails for a text that is no JSON, in a row that SQLite's plan leaves out"
+	// excusedMalformed is a write of the profile of JSON that fails for an argument that is no JSON, which s4ql reads
+	// before any row, where SQLite finds no row, by [pair.malformedArgument].
+	excusedMalformed = "a write that fails for an argument that is no JSON, where SQLite finds no row"
 	// excusedSubqueryRows is a statement whose scalar subquery finds a second row, which fails with
 	// [s4ql.ErrSubqueryRows] where SQLite gives the value of the first row: it is checked by
 	// [pair.subqueryRowsWrong] against the rows that SQLite finds for each subquery alone, and not run
@@ -1761,6 +1767,11 @@ type pair struct {
 	union bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
+	// json is set for a sequence of [stmttest.JSON].
+	json bool
+	// unsound is set once a write has run with other arguments than the drawn ones, which can be any text, so that no
+	// later call is [stmttest.Call.Sound].
+	unsound bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
 	// windows is set for a sequence of [stmttest.Windows].
@@ -2253,7 +2264,9 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
-		if returnsMore(st) {
+		if p.beyondRules(st) {
+			// SQLite's rows alone judge it.
+		} else if returnsMore(st) {
 			failure = p.returningOpenWrite(src, st, runs[0], got, o)
 		} else if filterChange(st) || p.lateral(st, o) {
 			var raw []any
@@ -2649,6 +2662,9 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 			return failure
 		}
 	}
+	if s, err := stmt.Check(src); err == nil && p.beyondRules(s) {
+		return p.compareBeyond(src, c, s, runs, got, o)
+	}
 	// A select list, a select without FROM, EXISTS, and a select of the profile of the schema are judged by
 	// the rules, also for another number of arguments than parameters.
 	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o) || p.schemas && p.modelled(s)) {
@@ -2764,6 +2780,9 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	switch {
 	case atPrepare(c, got, want):
 		p.y.excused(excusedPrepare)
+		return ""
+	case p.malformedArgument(src, runs, got, want, o):
+		p.y.excused(excusedMalformed)
 		return ""
 	case p.startedTable(src, c, mattnRuns, got, want):
 		p.y.excused(excusedStartedTable)
@@ -3910,7 +3929,7 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 	}
 	want := outs[0]
 	want.call, want.next = c, outs[1:]
-	if want, got := p.poolAffected(s, want), p.poolAffected(s, got); want.full() != got.full() {
+	if want, got := p.poolAffected(s, want), p.poolAffected(s, got); want.full() != got.full() && !p.malformedArgument(src, runs, got, want, o) {
 		return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite, but for the runs that failed with an evaluation error,\n%v", src, runs, got.full(), want.full())
 	}
 	if arithmetic {
@@ -4252,7 +4271,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	}
 	for _, site := range sites {
 		for _, n := range stmttest.Operators(site.Root) {
-			kinds := stmttest.EvaluationKinds
+			kinds := stmttest.KindsOf(n)
 			if e != nil {
 				if n.Span.Start != e.Span.Start || n.Kind.String() != e.Op.String() {
 					continue
@@ -8143,7 +8162,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// the seed among the seeds of its profile, so that each profile runs with every variant.
 	k := seed / stmttest.Slots
 	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
-	p.timed = q.Profile() == stmttest.Time
+	p.timed, p.json = q.Profile() == stmttest.Time, q.Profile() == stmttest.JSON
 	switch q.Profile() {
 	case stmttest.Or, stmttest.Like:
 		p.filters = q.Profile().Name
@@ -8200,6 +8219,8 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		if src == next.Src {
 			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
 		}
+		p.join.Sound = p.join.Sound && !p.unsound
+		p.unsound = p.unsound || len(runs) > 1 && len(next.Args) > 0 && !next.Query
 		_, failure := p.stepRuns(src, c, supported, runs)
 		p.supports, p.join, p.distinct, p.body, p.union = nil, stmttest.Call{}, false, false, false
 		if failure == "" && (c == callCommit || c == callRollback || stmttest.ChangesSchema(src)) {
@@ -8470,7 +8491,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.CorrelatedSubqueries:
 		// Include each advice that is followed, and a write that fails.
 		return 200
-	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
+	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns, stmttest.JSON:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
 	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema:

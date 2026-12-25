@@ -142,6 +142,8 @@ The cold open (#414) then moved the schedule of the simulation. Its recount fail
 
 After the fixes of the fourth round codex first ended with `ERROR: You’ve hit your usage limit.` and ran again later. It found that `FuzzSQL` did not compare `sqlite_master` after a statement on foreign keys. Opus found that the advice to keep the condition of an ON did not say to put it in brackets, so one with an `or` gave other rows, and that a condition on `origin` cannot be kept. The message now says both.
 
+The JSON reads (#408) came to `main` next, with the profile `json` in slot 49. A script joined the rows of both sides in three count files, and `TestSimulation` was recounted in 12 minutes. Against `main`, only rows of `schema` and the sums `default`, `hammer`, and `turns` differ. `->` on a column of `sqlite_master` gives SQLite's answer, or its `malformed JSON` for a name that is no document.
+
 ### What I learned
 
 The four recounts took 56 minutes, with one process beside them for most of that time.
