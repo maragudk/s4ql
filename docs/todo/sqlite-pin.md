@@ -66,7 +66,7 @@ Of the other differences in that study, these changed:
 
 - Rows 48, 49, and 50, on which zero of two equal ones a `union`, a `distinct`, a `group by`, `min`, and `max` show, now hold for plain `real` columns too. A column held no -0.0 before. The rule is unchanged: the first row that the access reads.
 - Row 9, a default of `cast('12' as int)` on a table with rows, also covers `cast(null as int)` with `references`, as the table above says.
-- The rest was measured again and is the same.
+- No other row changed. 63 statements after the examples of the study, at two length limits each, give the same rows, errors, and states on both versions.
 
 ## The next move
 
