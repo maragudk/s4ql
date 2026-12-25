@@ -426,7 +426,7 @@ func TestEngine_addColumn(t *testing.T) {
 			{"alter table T add c int; -- end", "add_column T ok"},
 			{"alter table t add c int", "add_column t sqlite_error"},
 			{"alter table t add d int not null", "add_column t sqlite_error"},
-			{"alter table t drop column c", "  not_supported"},
+			{"alter table t rename column c to d", "  not_supported"},
 		} {
 			_ = i.exec(c.src)
 			e, _ := h.last(t)
@@ -457,10 +457,6 @@ func TestEngine_alterRewrites(t *testing.T) {
 			"ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again" + children,
 			"select * from t",
 			[]string{"drop table t", "create table t (k int primary key, c int not null default 5, b text) strict, without rowid", "insert into t values (%v)", "create index i on t (c desc, b)"}},
-		{"drop a column", "alter table t drop column b",
-			"ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again" + children,
-			"select k, a from t",
-			[]string{"drop table t", "create table t (k int primary key, a int not null default 5) strict, without rowid", "insert into t values (%v)", "create index i on t (a desc)"}},
 		{"set not null", "alter table t alter column b set not null",
 			"ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again" + children,
 			"select * from t",
@@ -471,12 +467,7 @@ func TestEngine_alterRewrites(t *testing.T) {
 			[]string{"drop table t", "create table t (k int primary key, a int default 5, b text) strict, without rowid", "insert into t values (%v)", "create index i on t (a desc, b)"}},
 	} {
 		t.Run("should "+c.name+" by the statements that the refusal says", func(t *testing.T) {
-			index := "create index i on t (a desc, b)"
-			if c.name == "drop a column" {
-				// SQLite refuses to drop a column of an index.
-				index = "create index i on t (a desc)"
-			}
-			p := newIndexPair(t, 0, "create table t (k int primary key, a int not null default 5, b text) strict, without rowid", index,
+			p := newIndexPair(t, 0, "create table t (k int primary key, a int not null default 5, b text) strict, without rowid", "create index i on t (a desc, b)",
 				"insert into t values (1, 10, 'x'), (2, 20, 'it''s'), (3, 10, '')")
 			_, err := p.i.c.Exec(t.Context(), c.src)
 			ns, ok := errors.AsType[*stmt.NotSupportedError](err)

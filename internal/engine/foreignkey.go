@@ -418,41 +418,84 @@ func referencedByOthers(ctx context.Context, w writer, t *s4qlpb.CreateTable, na
 		return nil
 	}
 	advice := "; drop %[1]v first, and to make this table again and keep the rows, in one transaction read those of both, drop %[1]v and then this table, create this table with its indexes and then %[1]v, and insert the rows in that order"
-	cycle, err := reaches(ctx, w, t, children)
+	cycle, err := cycleOf(ctx, w, t)
 	if err != nil {
 		return err
 	}
-	if cycle {
-		advice = ", as %v does, while this table references that one too; tables that reference each other cannot be dropped"
+	if cycle != nil {
+		first, err := breaking(ctx, w, cycle)
+		if err != nil {
+			return err
+		}
+		advice = ", as %v does, while this table references that one too; first " + strings.ReplaceAll(first, "%", "%%")
 	}
 	return &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("DROP TABLE of a table that a FOREIGN KEY references"+advice, strings.Join(children, " and "))}
 }
 
-// reaches reports whether the foreign keys of the table t lead to one of the tables with the names, over any
-// number of tables.
-func reaches(ctx context.Context, w writer, t *s4qlpb.CreateTable, names []string) (bool, error) {
-	seen := map[string]bool{fold(t.GetTable()): true}
-	for next := []*s4qlpb.CreateTable{t}; len(next) > 0; next = next[1:] {
-		for _, k := range next[0].GetForeignKeys() {
+// tableKey is a foreign key of a table.
+type tableKey struct {
+	table *s4qlpb.CreateTable
+	key   *s4qlpb.ForeignKey
+}
+
+// cycleOf gives the foreign keys that lead from the table t over other tables, one or more, back to t, or nil
+// if none do.
+func cycleOf(ctx context.Context, w writer, t *s4qlpb.CreateTable) ([]tableKey, error) {
+	type step struct {
+		table *s4qlpb.CreateTable
+		path  []tableKey
+	}
+	seen := map[string]bool{}
+	for next := []step{{table: t}}; len(next) > 0; next = next[1:] {
+		at := next[0]
+		for _, k := range at.table.GetForeignKeys() {
 			name := fold(k.GetParent())
-			if seen[name] {
-				continue
+			path := append(slices.Clip(at.path), tableKey{at.table, k})
+			if name == fold(t.GetTable()) && len(at.path) > 0 {
+				return path, nil
 			}
-			if slices.ContainsFunc(names, func(n string) bool { return fold(n) == name }) {
-				return true, nil
+			if name == fold(t.GetTable()) || seen[name] {
+				continue
 			}
 			seen[name] = true
 			parent, err := w.table(ctx, k.GetParent())
 			if err != nil {
-				return false, err
+				return nil, err
 			}
 			if parent == nil {
-				return false, internalError("the table %v that %v references is gone", k.GetParent(), next[0].GetTable())
+				return nil, internalError("the table %v that %v references is gone", k.GetParent(), at.table.GetTable())
 			}
-			next = append(next, parent)
+			next = append(next, step{parent, path})
 		}
 	}
-	return false, nil
+	return nil, nil
+}
+
+// breaking says how to break a cycle of foreign keys: by the drop of the column of one of them. There is one,
+// since a CREATE TABLE references only tables that exist, so the last key of a cycle was written in an ALTER
+// TABLE ADD COLUMN, and neither the primary key nor a constraint of the table holds its column.
+func breaking(ctx context.Context, w writer, cycle []tableKey) (string, error) {
+	advice := ""
+	for _, k := range cycle {
+		held, err := columnHolders(ctx, w, k.table, int(k.key.GetColumns()[0]))
+		if err != nil {
+			return "", err
+		}
+		if held.constraint != "" {
+			continue
+		}
+		drop := fmt.Sprint("ALTER TABLE ", identifier(k.table.GetTable()), " DROP COLUMN ", identifier(k.table.GetColumns()[k.key.GetColumns()[0]].GetName()))
+		if len(held.indexes) == 0 {
+			return "break the cycle with " + drop, nil
+		}
+		if advice == "" {
+			advice = "break the cycle with " + dropIndexes(held.indexes) + " and then " + drop
+		}
+	}
+	if advice == "" {
+		return "", internalError("a cycle of foreign keys of which none is of a column that can be dropped")
+	}
+	return advice, nil
 }
 
 // indexReferenced is s4ql's "not supported" for a DROP INDEX of the unique index ix whose columns a foreign

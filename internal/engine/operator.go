@@ -4083,8 +4083,8 @@ func null() *s4qlpb.Value {
 // than limit bytes gets SQLite's `string or blob too big`. It checks a literal so too, which SQLite
 // meets in its text only with a limit below the length of the text: see the README. For UPDATE and
 // DELETE, see [build.change]; their scan reads the rows as [build.access] says, by the reading how.
-// For CREATE INDEX, DROP INDEX, and ALTER TABLE ADD COLUMN, see [buildCreateIndex],
-// [buildDropIndex], and [buildAddColumn].
+// For CREATE INDEX, DROP INDEX, ALTER TABLE ADD COLUMN, and ALTER TABLE DROP COLUMN, see
+// [buildCreateIndex], [buildDropIndex], [buildAddColumn], and [buildDropColumn].
 func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, env expr.Env, how reading) (sink, error) {
 	_, updates := p.(*Update)
 	w = b.plantKeys(b.plantUnique(w, updates))
@@ -4107,6 +4107,8 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		return buildDropIndex(ctx, w, p)
 	case *AddColumn:
 		return buildAddColumn(ctx, w, p, b, limit, env)
+	case *DropColumn:
+		return buildDropColumn(ctx, w, p)
 	case *CreateTable:
 		existing, err := w.table(ctx, p.Table.Value)
 		if err != nil {

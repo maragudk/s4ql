@@ -414,6 +414,8 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.index, r.clause = "drop_index", s.Index.Value, s.IfExists
 	case *stmt.AddColumn:
 		r.kind, r.table = "add_column", s.Table.Value
+	case *stmt.DropColumn:
+		r.kind, r.table = "drop_column", s.Table.Value
 	case *stmt.Insert:
 		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
 		for i, name := range s.Conflict.Target {

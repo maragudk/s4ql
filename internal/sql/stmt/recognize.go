@@ -5624,13 +5624,13 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 	return nil
 }
 
-// alterTable: ALTER TABLE name ADD, an optional COLUMN, and a column, as CREATE TABLE declares one.
-// Every other action is not supported, by its own name and with what to write in its place, at the
-// first token of the statement.
+// alterTable: ALTER TABLE name ADD, an optional COLUMN, and a column, as CREATE TABLE declares one, or
+// ALTER TABLE name DROP, an optional COLUMN, and the name of a column. Every other action is not
+// supported, by its own name and with what to write in its place, at the first token of the statement.
 //
 // PRIMARY KEY and a default that is not constant are part of the form, since SQLite gives them an
 // error of its own once it has found the table: see [AddColumn.ColumnError].
-func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
+func (r *recognizer) alterTable(c *ast.AlterTable) Statement {
 	// The rows are read in full before the table is dropped, since the drop deletes them.
 	const rebuild = "; in one transaction, read all rows, drop the table, create it "
 	// A table that another references cannot be dropped.
@@ -5640,8 +5640,6 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one" + children)
 	case *ast.RenameColumn:
 		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again" + children)
-	case *ast.DropColumn:
-		r.reject("ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again" + children)
 	case *ast.AlterColumnNotNull:
 		if a.Set.Present() {
 			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again" + children)
@@ -5655,8 +5653,21 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 	r.accept(c)
 	r.take(c.Alter)
 	r.take(c.Table)
-	s := &AddColumn{Table: r.tableName(c.Name)}
-	a := c.Action.(*ast.AddColumn)
+	table := r.tableName(c.Name)
+	if d, ok := c.Action.(*ast.DropColumn); ok {
+		r.accept(d)
+		r.take(d.Drop)
+		if d.Column.Present() {
+			r.take(d.Column)
+		}
+		return &DropColumn{Table: table, Column: r.name(d.Name)}
+	}
+	return r.addColumn(c.Action.(*ast.AddColumn), table)
+}
+
+// addColumn a to the table with the name, as [recognizer.alterTable] says.
+func (r *recognizer) addColumn(a *ast.AddColumn, name Name) *AddColumn {
+	s := &AddColumn{Table: name}
 	r.accept(a)
 	r.take(a.Add)
 	if a.Column.Present() {

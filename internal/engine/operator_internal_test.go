@@ -335,6 +335,12 @@ func (x fakeTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, _ []
 	return nil
 }
 
+// dropColumn records its call, as "drop column", the table, and the position of the column.
+func (x fakeTx) dropColumn(_ context.Context, name string, position int) error {
+	x.f.calls = append(x.f.calls, fmt.Sprint("drop column ", name, " ", position))
+	return nil
+}
+
 // references gives none, since no table of a fake has a foreign key.
 func (x fakeTx) references(context.Context, string) ([]core.Reference, error) { return nil, nil }
 

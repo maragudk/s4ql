@@ -342,6 +342,43 @@ func (x *memTx) dropIndex(_ context.Context, name string) error {
 	return nil
 }
 
+// dropColumn takes the column out of the table, its rows, and the positions of its key and its indexes.
+func (x *memTx) dropColumn(_ context.Context, name string, position int) error {
+	t := x.tables[fold(name)]
+	moved := func(positions []uint32) []uint32 {
+		var to []uint32
+		for _, p := range positions {
+			if int(p) != position {
+				to = append(to, p-uint32(min(1, max(0, int(p)-position))))
+			}
+		}
+		return to
+	}
+	ct := proto.CloneOf(t.ct)
+	ct.SetColumns(slices.Delete(ct.GetColumns(), position, position+1))
+	ct.SetPrimaryKey(moved(ct.GetPrimaryKey()))
+	for _, u := range ct.GetUnique() {
+		u.SetColumns(moved(u.GetColumns()))
+	}
+	ct.SetForeignKeys(slices.DeleteFunc(ct.GetForeignKeys(), func(k *s4qlpb.ForeignKey) bool { return slices.Contains(k.GetColumns(), uint32(position)) }))
+	for _, k := range ct.GetForeignKeys() {
+		k.SetColumns(moved(k.GetColumns()))
+	}
+	dropped := &memTable{ct: ct, rows: map[string][]*s4qlpb.Value{}}
+	for _, ix := range t.indexes {
+		ix = proto.CloneOf(ix)
+		for _, c := range ix.GetColumns() {
+			c.SetColumn(moved([]uint32{c.GetColumn()})[0])
+		}
+		dropped.indexes = append(dropped.indexes, ix)
+	}
+	for k, row := range t.rows {
+		dropped.rows[k] = slices.Delete(slices.Clone(row), position, position+1)
+	}
+	x.tables[fold(name)] = dropped
+	return nil
+}
+
 // addColumn writes the default of the column, or NULL, into every row. Its commit puts the tables in
 // place, so it takes every column that SQLite takes on a table whose rows the transaction deleted.
 func (x *memTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, keys []*s4qlpb.ForeignKey, withRows error) error {

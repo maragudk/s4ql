@@ -729,6 +729,8 @@ func canonical(s stmt.Statement) string {
 		return "drop index " + quote(s.Index.Value)
 	case *stmt.AddColumn:
 		return "alter table " + quote(s.Table.Value) + " add column " + columnText(s.Column, s.ForeignKeys...)
+	case *stmt.DropColumn:
+		return "alter table " + quote(s.Table.Value) + " drop column " + quote(s.Column.Value)
 	}
 	panic(fmt.Sprintf("%T", s))
 }
@@ -1386,6 +1388,8 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		checkDropIndex(t, open, src, s)
 	case *stmt.AddColumn:
 		checkAddColumn(t, open, src, s)
+	case *stmt.DropColumn:
+		checkDropColumn(t, open, src, s)
 	}
 }
 
@@ -1829,6 +1833,57 @@ func checkAddColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 		is.Equal(t, show(withoutNegativeZero(want)), show(d.value("select "+quote(c.Name.Value)+" from "+quote(table))), sql)
 	}
 	is.Equal(t, c.Default.Parameters, s.Parameters(), src)
+}
+
+// checkDropColumn is [checkMeaning] of an ALTER TABLE DROP COLUMN, for src and for the canonical text:
+// without the table, SQLite gives `no such table: <Value>`; on a table with the name, also in another case,
+// `no such column: "<Raw>"` without the column, and `cannot drop PRIMARY KEY column: "<Value>"` for the
+// column of the primary key; and otherwise it makes the schema of a table that was created without the
+// column, first, in the middle, or last, whose row holds its other values.
+func checkDropColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt.DropColumn) {
+	t.Helper()
+	table, value := swapCase(s.Table.Value), s.Column.Value
+	key := stmt.Column{Name: stmt.Name{Value: value + " s4ql k"}, Type: stmt.TypeInt, PrimaryKey: true}
+	other := stmt.Column{Name: stmt.Name{Value: swapCase(value) + " x"}, Type: stmt.TypeText, Default: stmt.Default{Value: stmt.Text("a, b")}}
+	dropped := stmt.Column{Name: stmt.Name{Value: swapCase(value)}, Type: stmt.TypeReal, NotNull: true, Default: stmt.Default{Value: stmt.Real(1.5)}}
+	with := func(columns ...stmt.Column) *db {
+		d := open(t)
+		d.must(createColumns(table, columns))
+		d.must("insert into " + quote(table) + " (" + quote(columns[0].Name.Value) + ") values (1)")
+		return d
+	}
+	for _, sql := range []string{src, canonical(s)} {
+		raw := s.Column.Raw
+		if sql != src {
+			raw = quote(value)
+		}
+		sqliteError(t, sql, open(t).exec(sql), 1, "no such table: "+s.Table.Value)
+		sqliteError(t, sql, with(key, other).exec(sql), 1, `no such column: "`+raw+`"`)
+		first := dropped
+		first.PrimaryKey, first.NotNull, first.Type, first.Default = true, false, stmt.TypeInt, stmt.Default{}
+		sqliteError(t, sql, with(first, other).exec(sql), 1, `cannot drop PRIMARY KEY column: "`+value+`"`)
+		for at := range 3 {
+			left := []stmt.Column{key, other}
+			d := with(slices.Insert(slices.Clone(left), max(at, 1), dropped)...)
+			if at == 0 {
+				// The key is last, so that the column is the first.
+				d = open(t)
+				d.must(createColumns(table, []stmt.Column{dropped, key, other}))
+				d.must("insert into " + quote(table) + " (" + quote(key.Name.Value) + ") values (1)")
+			}
+			is.Equal(t, 0, d.parameters(sql), sql)
+			d.must(sql)
+			want := with(left...)
+			if got, want := d.schema(), want.schema(); got != want {
+				t.Fatalf("%q: SQLite records\n%v\nbut for a table that was created without the column\n%v", sql, got, want)
+			}
+			all := "select * from " + quote(table)
+			_, got := d.query(all)
+			_, rows := want.query(all)
+			is.Equal(t, fmt.Sprint(rows), fmt.Sprint(got), sql)
+		}
+	}
+	is.Equal(t, 0, s.Parameters(), src)
 }
 
 // withoutNegativeZero is v, or 0.0 for a -0.0, which SQLite stores as 0.0.
@@ -5374,6 +5429,11 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		}
 		checkDefault(t, src, b, s.Column)
 		names = append(names, checkForeignKeys(t, src, s.ForeignKeys)...)
+	case *stmt.DropColumn:
+		names = []stmt.Name{s.Table, s.Column}
+		if s.Column.Offset < s.Table.Offset+len(s.Table.Raw) {
+			t.Fatalf("%q: column %q at %v", src, s.Column.Raw, s.Column.Offset)
+		}
 	}
 	for _, n := range names {
 		if n.Offset < b.Start || n.Offset+len(n.Raw) > b.End || src[n.Offset:n.Offset+len(n.Raw)] != n.Raw {
