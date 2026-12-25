@@ -139,9 +139,9 @@ func (p *pair) selectedOutcome(src string, c call, s *stmt.Insert, args, raw []a
 	return same(first, raw)
 }
 
-// selectedOpen judges the first row that s4ql gave of src, the insert s of the rows of a select with RETURNING, with the
-// arguments args, whose rows stay open, on o, and that logged the event: no row fails. It gives the text and the arguments of the
-// insert that SQLite runs, and what is wrong, or "".
+// selectedOpen judges src, the insert s of the rows of a select with RETURNING, with the arguments args, which gave s4ql a row
+// on o and logged the event, while its rows stay open: by the rules it does not fail and writes rows. It gives the text and the
+// arguments of the insert that SQLite runs, and what is wrong, or "".
 func (p *pair) selectedOpen(src string, s *stmt.Insert, args []any, event map[string]string, o runner) (string, []any, string) {
 	p.tb.Helper()
 	fail := func(why any) (string, []any, string) {

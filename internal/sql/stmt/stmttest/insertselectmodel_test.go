@@ -145,10 +145,11 @@ func TestSelectedPlan_Judge(t *testing.T) {
 
 	t.Run("should ask for the refusal of WHERE TRUE beside a result column named true, also in an arm", func(t *testing.T) {
 		for src, want := range map[string]int{
-			"insert into b (k, h) select k + 10, h as true from a where true":                                       1,
-			"insert into b (k, h) select k + 10, h from a union all select k + 20, h as \"TRUE\" from a where true": 1,
-			"insert into b (k, h) select k + 10, h as true from a where k > 0":                                      0,
-			"insert into b (k, h) select k + 10, h as true from a union all select k + 20, h from a where true":     0,
+			"insert into b (k, h) select k + 10, h as true from a where true":                                                                 1,
+			"insert into b (k, h) select k + 10, h from a union all select k + 20, h as \"TRUE\" from a where true":                           1,
+			"insert into b (k, h) select k + 10, h as true from a where true union select k + 20, h from a union all select k + 30, h from a": 1,
+			"insert into b (k, h) select k + 10, h as true from a where k > 0":                                                                0,
+			"insert into b (k, h) select k + 10, h as true from a union all select k + 20, h from a where true":                               0,
 		} {
 			plan, err := planSelected(t, forward, src)
 			is.NotError(t, err, src)
@@ -160,7 +161,8 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		for src, want := range map[string]error{
 			"insert into b (k, h) select k + 10, h from a returning 1 / (1 - 1) as n":                    stmttest.ErrSelectNotHeld,
 			"insert into b (k, h) select k + 10, h from a returning k + (1 + 2) as n":                    stmttest.ErrSelectNotHeld,
-			"insert into b (k, h) select k + 10, h from a returning case when k = 1 then 1 + 2 end as n": nil,
+			"insert into b (k, h) select k + 10, h from a returning case when k = 1 then 1 + 2 end as n": stmttest.ErrSelectNotHeld,
+			"insert into b (k, h) select k + 10, h from a returning case when k = 1 then h end as n":     nil,
 		} {
 			_, err := planSelected(t, forward, src)
 			is.Error(t, want, err, src)

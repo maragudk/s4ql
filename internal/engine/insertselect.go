@@ -213,7 +213,7 @@ func (c columnTypes) lossIn(typ s4qlpb.Type) string {
 	if columnClass(typ) == classBlob {
 		parts = append(parts, "stores the bytes of its text")
 	}
-	if columnClass(typ) == classText && c&blobs != 0 {
+	if columnClass(typ) == classText && c&blobs != 0 && c != integers|reals|texts|blobs {
 		parts = append(parts, "reads the bytes of a blob as text")
 	}
 	if c&(texts|blobs) != 0 {

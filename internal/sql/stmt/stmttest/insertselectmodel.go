@@ -94,14 +94,7 @@ func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name
 		return nil, err
 	}
 	p.Refusals = UpsertRefusals(name, p.columns, first.flat, first.Args, false)
-	cores := []*stmt.Select{s.Select}
-	if s.Select.Compound {
-		cores = []*stmt.Select{s.Select.Body.Select}
-		for _, a := range s.Select.Body.Arms {
-			cores = append(cores, a.Select)
-		}
-	}
-	for _, core := range cores {
+	for _, core := range coresOf(s.Select) {
 		if core.Always && slices.ContainsFunc(core.Results, func(r stmt.ResultColumn) bool { return r.Alias.Fold() == "true" }) {
 			// SQLite tests the result column there.
 			p.Refusals = append(p.Refusals, "s4ql: not supported: WHERE TRUE beside a result column named true")
@@ -146,13 +139,22 @@ func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name
 	return p, nil
 }
 
-// computesOnce reports whether a part of the expression e of RETURNING is computed before the select, also where that gives
-// no row, which the model does not do.
+// computesOnce reports whether the expression e of RETURNING has a part without a column, which can be computed before the select,
+// also where that gives no row, and can fail. The model does neither.
 func computesOnce(e stmt.Expression) bool {
-	if !e.PerRow() && e.Kind != stmt.ExprAnd {
-		return len(e.Operands) > 0 && !e.Calls()
+	return len(e.Operands) > 0 && !e.PerRow() || slices.ContainsFunc(e.Operands, computesOnce)
+}
+
+// coresOf the select s of an insert: the arms of a compound, and of the compounds in it, or s itself.
+func coresOf(s *stmt.Select) []*stmt.Select {
+	if !s.Compound {
+		return []*stmt.Select{s}
 	}
-	return slices.ContainsFunc(e.Operands[:e.Always()], computesOnce)
+	cores := coresOf(s.Body.Select)
+	for _, a := range s.Body.Arms {
+		cores = append(cores, coresOf(a.Select)...)
+	}
+	return cores
 }
 
 // positions of the columns that the insert gives, in the order of the select list.

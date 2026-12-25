@@ -189,7 +189,7 @@ func TestEngine_insertSelect(t *testing.T) {
 				"insert into e select cast(a as blob) from s where k = 1"},
 			{"insert into t (k, x) select k, b from s", "result column 2 of the SELECT, of blobs, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x, which reads the bytes of a blob as text (at offset 21)",
 				"insert into t (k, x) select k + 27, cast(b as text) from s where k = 1"},
-			{"insert into t (k, x) select k, coalesce(x, k) from s", "result column 2 of the SELECT, of several types, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x, which reads the bytes of a blob as text (at offset 21)",
+			{"insert into t (k, x) select k, coalesce(x, k) from s", "result column 2 of the SELECT, of several types, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 21)",
 				"insert into t (k, x) select k + 30, cast(coalesce(x, k) as text) from s"},
 			{"insert into g select count(*), 1 from s", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 14)",
 				"insert into g select cast(count(*) as text), 1 from s"},
@@ -669,7 +669,7 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 		// Nothing was written.
 		end(true)
 		for n, got := range answers {
-			if got.err == "not supported" && prepared == nil || got.err == wrongArguments {
+			if got.err == "not supported" && prepared == nil && !p.readOnly || got.err == wrongArguments {
 				continue
 			}
 			if got.err != want.err || prepared != nil && got.offset != want.offset {
