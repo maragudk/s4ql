@@ -1597,7 +1597,7 @@ var plantedBugs = []plantedBug{
 		name:     "a full disk that is not taken for a local failure",
 		workload: plant(disking("full-disk write"), "fullNotLocal"),
 		control:  new(plant(disking("write"), "fullNotLocal")),
-		symptoms: []string{"the instance went on serving after a failed full-disk write", "full-disk writes, and the instance did not stop for it"},
+		symptoms: []string{"the instance went on serving after a failed full-disk write", "full-disk writes, and the instance did not stop for it", "sqlite: database or disk is full (code 13), and the model: "},
 	},
 	{
 		// A scan of a write transaction reads the cache when its pages are not in SQLite's page cache,

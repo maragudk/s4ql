@@ -259,14 +259,15 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	}
 	changes, _ := o.changes(t)
 	defer o.setChanges(t, changes)
-	if o.prepare(t, c.Src) == nil {
-		if rules := ruledRefusals(t, o, s, args, strings.HasPrefix(got.err, "8/")); len(rules) > 0 {
-			return fail("the engine gives %v, and the rules refuse it with %q", got, rules)
-		}
-	}
 	r, err := stmttest.Raise(c.Src, o.limit)
 	if err != nil {
 		return fail("%v", err)
+	}
+	// A literal or an argument over the length limit has its error before a refusal of a type.
+	if o.prepare(t, c.Src) == nil && (got.err != tooBig || !o.tooLong(args) && !r.LongLiteral()) {
+		if rules := ruledRefusals(t, o, s, args, strings.HasPrefix(got.err, "8/")); len(rules) > 0 {
+			return fail("the engine gives %v, and the rules refuse it with %q", got, rules)
+		}
 	}
 	ofValue := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" || likeFailed(err) }
 	form := o.guards(t, s, args)
@@ -284,7 +285,8 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 				want.columns = columnsOf(t, o, c.Src)
 			}
 			soft := form
-			soft.Hard = []int{}
+			soft.Hard, soft.Escapes = []int{}, true
+			soft.Quiet = func(src string) bool { return o.trial(t, src, args, false).err != "" }
 			if raised := o.trial(t, r.Text(soft), args, false); raised.err == "" {
 				want.err, want.rows = "", raised.rows
 			}
@@ -308,7 +310,10 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			return fail("%v", failure)
 		}
 		if isSelect && sel.Limited() {
-			// A LIMIT that cuts no row has s4ql read them all.
+			// A LIMIT that is above the number of the rows has s4ql read them all.
+			if n, ok := stmttest.BoundValue(sel.Limit, args).(int64); ok && n >= 0 && int64(len(got.rows)) >= n {
+				return ""
+			}
 			all := form
 			all.Hard, all.Sorted = []int{}, true
 			if rows := o.trial(t, r.Text(all), args, false); rows.err != "" || len(rows.rows) > len(got.rows) || computesNone(s, args) {
@@ -364,7 +369,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		return given()
 	}
 	if computesNone(s, args) {
-		if message == tooBig && o.tooLong(args) || o.dueAlone(t, r, args, message) || likeFailed(message) && failsAlways(t, o, s, args, false) == message {
+		if message == tooBig && (o.tooLong(args) || r.LongLiteral()) || o.dueAlone(t, r, args, message) || likeFailed(message) && failsAlways(t, o, s, args, false) == message {
 			return given()
 		}
 		return fail("the engine gives %v (%v) for a LIMIT of 0, which computes expressions without a column alone", got, got.message)
@@ -524,7 +529,7 @@ func (o *oracle) dueAlone(t testing.TB, r *stmttest.Raised, args []any, message 
 func (o *oracle) due(t testing.TB, r *stmttest.Raised, s stmt.Statement, args []any, message string) bool {
 	t.Helper()
 	fails := func(src string) bool { return o.trial(t, src, args, false).err != "" }
-	if a := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}, Late: true}), args, true); a.err == message || message == tooBig && o.tooLong(args) ||
+	if a := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}, Late: true}), args, true); a.err == message || message == tooBig && (o.tooLong(args) || r.LongLiteral()) ||
 		likeFailed(message) && (failsAlways(t, o, s, args, false) == message || failsAlways(t, o, s, args, true) == message) {
 		return true
 	}

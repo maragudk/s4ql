@@ -4903,6 +4903,13 @@ func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 		got, event = a.answer, a.event
 		r.mu.Unlock()
 	}
+	if strings.HasPrefix(got.err, "19/") {
+		// The model of a write knows no constraint, whose error is SQLite's.
+		if want := o.run(r.t, src, args...); want.err != got.err {
+			return fmt.Sprintf("the engine gives %v, and SQLite %v", got, want)
+		}
+		return ""
+	}
 	if failure := judgeOrWrite(w, got, event); failure != "" {
 		return failure
 	}
@@ -5012,10 +5019,12 @@ func (r *run) forcedIndex(o *oracle, a *attempt, s stmt.Statement) *stmttest.Acc
 	if forced == nil || forced.Index == "" {
 		return forced
 	}
-	if !slices.ContainsFunc(o.joinTable(r.t, stmttest.OrTable(s)).Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
+	indexes := o.joinTable(r.t, stmttest.OrTable(s)).Indexes
+	i := slices.IndexFunc(indexes, func(ix stmttest.TableIndex) bool { return strings.EqualFold(ix.Name, forced.Index) })
+	if i < 0 {
 		return nil
 	}
-	return forced
+	return &stmttest.Access{Index: indexes[i].Name}
 }
 
 // stray reports whether the statement s, of the attempt a or of the log, is one that [lateral] reports on the
@@ -6769,7 +6778,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	chosen := append(joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"),
 		"the event of the join has statement.join.", "the event of the join has statement.access",
 		", and in SQLite ", ", and SQLite gives columns", "after the statements of the commit", "rows in SQLite, and its caller was told", "by the rules of order", "gives the rows of RETURNING",
-		"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column",
+		"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column", ", and SQLite columns ",
 		"before its failure, and the rules", "changes no row, is in no commit, and changes")
 	chosen = append([]string{"and the rules, in their order"}, chosen...)
 	// countFinds are the differences of a count(distinct x) from its model, as [stmttest.CountDistinctModel]
@@ -7354,7 +7363,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"existsComputesList", hammerWorkload, "hammer", stmttest.SelectList, existsFinds},
 		// EXISTS that reads past the first row that passes: 121 seeds, 60 of them by its own violation, as
 		// existsComputesList.
-		{"existsReadsOn", hammerWorkload, "hammer", stmttest.SelectList, existsFinds},
+		{"existsReadsOn", hammerWorkload, "hammer", stmttest.SelectList, append(slices.Clone(existsFinds), "by the rules of order a key of the sort fails first")},
 		// A select of LIMIT 0 that computes its subqueries: 174 seeds, 164 of them by its own violation.
 		{"limitZeroComputes", hammerWorkload, "hammer", stmttest.SelectList, []string{"a select of LIMIT 0 computes nothing", "which is of a select of LIMIT 0, which computes no subquery"}},
 		// Subqueries computed in the reverse of the order of the text: 55 seeds, 40 of them by its own
@@ -7543,7 +7552,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// One seed gives 9 instead of 10 when counts tie.
 		{"groupRankSecond", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ascending second rank term", "scalar ascending second rank term"}},
 		{"groupRankAlias", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows first result for aggregate alias"}},
-		{"groupRankTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows forward rank ties"}},
+		{"groupRankTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows forward rank ties", "no matching group order: [backward true: "}},
 		{"groupRankDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed explicit rank"}},
 		{"groupRankLimitFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows limited before ranking"}},
 		{"groupRankShort", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows short ranked limit"}},

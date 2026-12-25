@@ -785,7 +785,7 @@ func countKept(s stmt.Statement, got answer, before, changes int64) string {
 	_, isSelect := s.(*stmt.Select)
 	// A constraint and a read-only transaction have the count set, and an error of a value can.
 	sets := strings.HasPrefix(got.err, "19/") || strings.HasPrefix(got.err, "8/")
-	can := sets || got.err == evaluationError || got.err == tooBig || got.err == "1/1: integer overflow"
+	can := sets || got.err == evaluationError || got.err == tooBig || got.err == "1/1: integer overflow" || likeFailed(got.err)
 	if changes == before && (isSelect || !sets) || !isSelect && (got.err == "" || can && changes == 0) {
 		return ""
 	}

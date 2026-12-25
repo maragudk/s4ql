@@ -1055,6 +1055,11 @@ func (p *pair) checkInsertValues(c stmttest.Call, s *stmt.Insert) string {
 		want = o.unlimited(t, c.Src, args...)
 		changes, _ = o.changes(t)
 	}
+	if want.err == "1/1: SQL logic error" {
+		// SQLite gives this in the place of a message that is longer than the limit, such as one with a long name.
+		want = o.unlimited(t, c.Src, args...)
+		changes, _ = o.changes(t)
+	}
 	if !c.Query {
 		want.columns, want.rows = "", nil
 	}

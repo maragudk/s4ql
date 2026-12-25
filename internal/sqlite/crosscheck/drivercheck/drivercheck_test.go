@@ -8765,6 +8765,7 @@ func FuzzSequence(f *testing.F) {
 	w := newWorld(f)
 	f.Fuzz(func(t *testing.T, texts string, cs []byte, pinned bool) {
 		p := newPair(t, w, pinned, nil)
+		p.foreigns = true
 		for i, src := range strings.SplitN(texts, fuzzSeparator, 17)[:min(16, strings.Count(texts, fuzzSeparator)+1)] {
 			c := callExec
 			if len(cs) > 0 {

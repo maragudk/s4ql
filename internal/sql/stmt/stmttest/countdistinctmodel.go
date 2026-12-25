@@ -271,6 +271,14 @@ func (d *CountDistinctModel) choose(forced *Access) error {
 		// A condition with NULL leaves a forced index nothing to read either, as [JoinModel.access] says.
 		forced = nil
 	}
+	if forced != nil && !forced.Full {
+		// Its conditions bound a forced index too.
+		a, ok := forcedAccess(t.Columns, t.Indexes, &stmt.Select{Table: d.q.Table, Where: conditions}, *forced)
+		if !ok {
+			return errors.New("no index of the name that is forced")
+		}
+		forced = &a
+	}
 	if d.plan, err = PlanGroups(scan, nil, t.Columns, t.Indexes, forced, false); err != nil || d.plan.Computed {
 		return err
 	}

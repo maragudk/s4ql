@@ -35,12 +35,14 @@ func TestRaised_Text(t *testing.T) {
 		{"should raise a second row of a subquery that names a column outside it", "select (select u.k from t u where u.k + t.k < 2) from t", "s4ql: subquery used as a value gave more than one row (at offset 7)"},
 		{"should raise nothing of a part without a column where no row computes it", "select k from t where k = 99 and s || ('aaaaaa' || 'aaaaaa') = 'x'", ""},
 		{"should raise nothing of a part without a column in a select list without a row", "select s || ('aaaaaa' || 'aaaaaa') from t where k = 99", ""},
+		{"should raise an error over a column whose name starts a CTE", "select with / 0, w.with from w", "s4ql: division by zero in / (at offset 7)"},
 		{"should leave a statement without an operator alone", "select k from t order by k limit 1", ""},
 	}
 	c, err := sqlite.Open(":memory:")
 	is.NotError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
-	for _, src := range []string{"create table t (k int primary key, a int, s text) strict, without rowid", "insert into t values (0, 1, 'aaaaaa'), (1, 1, 'a')"} {
+	for _, src := range []string{"create table t (k int primary key, a int, s text) strict, without rowid", "insert into t values (0, 1, 'aaaaaa'), (1, 1, 'a')",
+		`create table w ("with" int primary key) strict, without rowid`, "insert into w values (1)"} {
 		is.NotError(t, c.Exec(src))
 	}
 	for _, test := range tests {
@@ -210,6 +212,7 @@ func TestRaised_Keyed(t *testing.T) {
 		{"should not mark a sum that is the smallest integer", "select sum(-9223372036854775807 - k) from t where k = 1", "-9223372036854775808,0;", 1},
 		{"should give the terms of the ORDER BY, one of them an alias", "select k, a + 1 as n from t order by s desc, n", "2,3,b,3,0;3,,a,,0;1,1,a,1,0;", 3},
 		{"should mark no row for an operator that a CASE can leave out", "select k, case when a > 0 then 6 / a end as n from t where k < 3", "1,,0;2,3,0;", 1},
+		{"should mark the rows of a star with no space behind it", "select 6 / a, *from t where k < 3", ",1,0,a,1;3,2,2,b,0;", 1},
 		{"should mark the error of an aggregate", "select sum(k * 1e308), count(*) from t", "Inf,3,1;", 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -255,12 +258,32 @@ func TestRaised_Alone(t *testing.T) {
 		{"should give an expression without a column", "select k from t where 1 / 2 = k", true},
 		{"should give nothing for one in an OR, which waits for a row", "select k from t where k > 1 or 1 / 2 = k", false},
 		{"should give an OR without a column", "select k from t where 1 = 2 or 1 / 2 = 3", true},
+		{"should give an OR whose columns are those of a subquery", "select k from t where exists (select 1 from t where k = 1) or 1 / 2 = 3", true},
 		{"should give a concatenation in an OR, which does not wait", "select k from t where k > 1 or s = 'a' || 'b'", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r, err := stmttest.Raise(test.src, 1)
 			is.NotError(t, err)
 			is.Equal(t, test.want, r.Alone(0) != "", r.Alone(0))
+		})
+	}
+}
+
+func TestRaised_LongLiteral(t *testing.T) {
+	for _, test := range []struct {
+		name, src string
+		want      bool
+	}{
+		{"should not report a text of the limit", "select 'abc' from t", false},
+		{"should report a text over the limit", "select k from t where s = 'abcd'", true},
+		{"should count two quotes as one", "select 'ab''' from t", false},
+		{"should not report a blob of the limit", "select x'616263' from t", false},
+		{"should report a blob over the limit", "select x'61626364' from t", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, err := stmttest.Raise(test.src, 3)
+			is.NotError(t, err)
+			is.Equal(t, test.want, r.LongLiteral())
 		})
 	}
 }

@@ -2271,7 +2271,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 			missing = append(missing, key[len(key)-1])
 		}
 	}
-	if total {
+	if total || numbered(q, columns) {
 		return ""
 	}
 	named := strings.Join(key, ", ")
@@ -2282,6 +2282,25 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v (at offset %v)", strings.Join(missing, ", "), named, name, q.Limit.Span.Start)
 	}
 	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+}
+
+// numbered reports whether the ORDER BY of the select q, of a table of the columns, has the alias of a row_number
+// and each term of its PARTITION BY, so that no two rows tie.
+func numbered(q *stmt.Select, columns []TableColumn) bool {
+	return slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool {
+		if o.Result == 0 {
+			return false
+		}
+		n := q.Results[o.Result-1].Value.Expression
+		return n.Kind == stmt.ExprWindow && n.Window.Function == stmt.WindowRowNumber && !slices.ContainsFunc(n.PartitionBy(), func(p stmt.Expression) bool {
+			return !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool {
+				if p.Kind == stmt.ExprColumn {
+					return ColumnOf(columns, p.Column) >= 0 && ColumnOf(columns, OrderedName(q, o)) == ColumnOf(columns, p.Column)
+				}
+				return o.Result > 0 && q.Results[o.Result-1].Value.Expression.Equal(p)
+			})
+		})
+	})
 }
 
 // nameInAdvice is the name as advice writes it: in double quotes if a statement needs them, and for true
