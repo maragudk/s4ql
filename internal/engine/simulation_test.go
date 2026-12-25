@@ -7972,18 +7972,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
 		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
 		// The bugs of ON UPDATE CASCADE. The first four leave children as they were, whose key then breaks, unless
-		// another row has the old value by then. The next is the same after a replay alone.
+		// another row has the old value by then. The next is the same after a replay alone. Its cache also runs the
+		// actions of a delete, which can take a row that the delete has yet to come to.
 		{"updateSkipped", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{childRefused}, leftBehind...)},
 		{"updateColumns", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{childRefused, "the storage core refused a call that the engine had checked: invalid: a value of kind "}, leftBehind...)},
 		{"updateOneLevel", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{childRefused}, leftBehind...)},
 		{"updateFirstChild", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{childRefused}, leftBehind...)},
-		{"updateLost", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{"the replay of the log holds", "the log is broken: "}, leftBehind...)},
+		{"updateLost", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{"the replay of the log holds", "the log is broken: ", "the row of a key that a delete found is gone"}, leftBehind...)},
 		// The next two write children that SQLite does not, or a second time.
 		{"updateTwice", defaultWorkload, "default", stmttest.KeyUpdates, leftBehind},
 		{"updateCollides", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{childRefused, " fails in SQLite: 19/"}, leftBehind...)},
 		{"updateKept", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{"a commit with a row whose foreign key has no parent"}, leftBehind...)},
 		{"updateLoops", defaultWorkload, "default", stmttest.KeyUpdates, []string{"gives 1/1: triggers nested too deep"}},
-		{"updateDeletes", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{childRefused}, leftBehind...)},
+		// An action of a delete can also take a row that the update has yet to come to.
+		{"updateDeletes", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{childRefused, "the row of a key that an update found is gone"}, leftBehind...)},
 		{"updateCounted", defaultWorkload, "default", stmttest.KeyUpdates, []string{toldOther}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can

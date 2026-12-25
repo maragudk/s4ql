@@ -526,7 +526,7 @@ func (c *cascades) after(ctx context.Context, name string, sets []int, old, row 
 		return err
 	}
 	for _, r := range t.references {
-		// The planted bug updateLoops goes on where the statement sets no column that is referenced.
+		// The planted bug updateLoops goes on where no referenced column gets another value.
 		loops := c.bugs.updateLoops && fold(r.Child) == fold(name) && depth > 0
 		if !loops && !meet(r.Parent, sets) {
 			continue
@@ -537,12 +537,13 @@ func (c *cascades) after(ctx context.Context, name string, sets []int, old, row 
 				Advice: fmt.Sprint("the change goes on through ", maxActionDepth, " rows that each reference the one before; in one transaction, set a column of the FOREIGN KEY in the middle of the chain to NULL, UPDATE the value, and change the rest of the chain in the same way")}
 		}
 		was, now := valuesAt(old, r.Parent), valuesAt(row, r.Parent)
-		if loops {
-			was = now
-		} else if changes, err := changesChildren(was, now); err != nil {
+		if changes, err := changesChildren(was, now); err != nil {
 			return err
 		} else if !changes {
-			continue
+			if !loops {
+				continue
+			}
+			was = now
 		}
 		if err := c.cascade(ctx, r, was, now, depth); err != nil {
 			return err
