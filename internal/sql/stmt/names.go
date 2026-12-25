@@ -74,17 +74,10 @@ func (s *Select) ResolveGroups(columns func(Name) int) (resolved *Select, err er
 	var keys []Expression
 	for i, e := range c.GroupBy {
 		if k, ok := a.aliases[i]; ok {
-			switch name := e.Column; columns(name) {
+			switch columns(e.Column) {
 			case 0:
 				e = resultExpression(c.Results[k-1])
 			case 1:
-				// The list can name the column with its table, and is then checked against that name.
-				for _, rc := range c.Results {
-					if rc.Column.Value != "" && asciiLower(rc.Column.Value) == name.Fold() {
-						e = resultExpression(rc)
-						break
-					}
-				}
 			default:
 				ambiguous = true
 			}
@@ -297,7 +290,8 @@ func (r *recognizer) checkGroupTerm(e Expression, keys []Expression, results []R
 		refuse("randomblob in GROUP BY; group the rows in the application")
 	case !e.HasColumn():
 		refuse(r.groupValueRefusal(results, terms, having))
-	case r.matchGroup(keys, e) > 0:
+	case slices.ContainsFunc(keys, func(key Expression) bool { return r.sameKey(e, key) }):
+		// A column in another spelling is taken here: only the tables tell whether its name is ambiguous.
 		refuse("column named twice in GROUP BY; leave out the later one")
 	}
 }
@@ -350,7 +344,7 @@ func (r *recognizer) checkGroups(s *Select, c groupsCheck) {
 
 // matchOrder gives each term of the ORDER BY of s that is a grouping term the number of that term.
 func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
-	seen := map[int]bool{}
+	seen := map[int]Expression{}
 	for i, c := range s.OrderBy {
 		if c.Position != 0 {
 			continue
@@ -394,10 +388,11 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 		if group == 0 {
 			panic(stop{&NotSupportedError{What: "ORDER BY other than a GROUP BY column", Offset: at}})
 		}
-		if seen[group] {
+		if earlier, ok := seen[group]; ok && r.sameKey(key, earlier) {
+			// A term in another spelling is taken here, as [recognizer.checkGroupTerm] says.
 			panic(stop{&NotSupportedError{What: namedTwice, Offset: at}})
 		}
-		seen[group] = true
+		seen[group] = key
 		s.OrderBy[i].Group = group
 	}
 }

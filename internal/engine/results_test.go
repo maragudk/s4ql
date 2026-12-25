@@ -529,10 +529,10 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("function that s4ql does not have; compute the value in the application and pass it as a ?", "quote", "select 1, quote(-1) where 1")
 		w.refused("alias without AS", "n", "select 1 n")
 		w.same(true, "select distinct 1, 1")
-		w.refused("parentheses", "(1 = 1)", "select (1 = 1) + 1")
+		w.refused("value of a condition in parentheses; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place", "(1 = 1)", "select (1 = 1) + 1")
 		w.refused("comparison as an operand", "1 = 1 =", "select 1 = 1 = 1")
 		w.refused("NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites", "not", "select not null is null")
-		w.refused("parentheses", "(1)", "select (1)")
+		w.refused("parentheses; leave them out, which gives the same value", "(1)", "select (1)")
 		w.refused("SELECT without FROM", ")", "select exists (select 1)")
 		w.refused("GROUP BY clause", "group", "select 1 group by 1")
 		// The refusal names the first refused clause in the text.
@@ -540,7 +540,7 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("WINDOW clause", "window", "select 1 window w as () order by 1 limit 1")
 		w.refused("ORDER BY without FROM", "order", "select 1 order by 1 limit 1")
 		w.refused("SELECT without FROM", ")", "select * from t where k = (select k)")
-		w.refused("result column other than a column or *", "1)", "select * from t where k = (select 1)")
+		w.refused("result column other than a column or *; write the value in place of the subquery", "1)", "select * from t where k = (select 1)")
 		w.refused("TRUE or FALSE", "true", "select true")
 		w.refused("string in arithmetic", "'a'", "select 'a' + 1")
 		// SQLite's syntax error comes before any refusal.

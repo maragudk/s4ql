@@ -236,33 +236,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 		k := groupKey{group: c.Group, descending: c.Descending, result: c.Result}
 		switch {
 		case c.Expression.Present():
-			names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
-				if _, ok := of[n.Fold()]; ok {
-					return nil
-				}
-				if ambiguousColumn(of, n) {
-					return missingColumn(of, n)
-				}
-				if alias, ok := r.aliases[n.Fold()]; ok {
-					if !allowAgg && alias.window {
-						return misuseAliasedWindow(alias.name)
-					}
-					if !allowAgg && alias.agg {
-						return misuseAliasedAggregate(alias.name)
-					}
-					if alias.window {
-						r.refuse(&stmt.NotSupportedError{What: stmt.WindowAliasInOrder, Offset: n.Offset})
-						return nil
-					}
-					r.refuseAlias(n, "ORDER BY")
-					return nil
-				}
-				if _, ok := subs.lookupOuter(outer, n); ok {
-					return nil
-				}
-				return missingScopedColumn(of, outer, n)
-			}}
-			if err := names.all(c.Expression); err != nil {
+			if err := r.orderNames(of, outer, subs, c.Expression); err != nil {
 				return nil, err
 			}
 			if outer != nil {
@@ -310,6 +284,38 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 		return nil, tooManyOrderTerms()
 	}
 	return columns, o.beyond()
+}
+
+// orderNames gives SQLite's error for the first name of the expression e of ORDER BY that is neither a
+// column of the table whose columns are of, nor an alias, nor a column of outer.
+func (r *resultList) orderNames(of map[string]int, outer *s4qlpb.CreateTable, subs *subqueries, e stmt.Expression) error {
+	names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
+		if _, ok := of[n.Fold()]; ok {
+			return nil
+		}
+		if ambiguousColumn(of, n) {
+			return missingColumn(of, n)
+		}
+		if alias, ok := r.aliases[n.Fold()]; ok {
+			if !allowAgg && alias.window {
+				return misuseAliasedWindow(alias.name)
+			}
+			if !allowAgg && alias.agg {
+				return misuseAliasedAggregate(alias.name)
+			}
+			if alias.window {
+				r.refuse(&stmt.NotSupportedError{What: stmt.WindowAliasInOrder, Offset: n.Offset})
+				return nil
+			}
+			r.refuseAlias(n, "ORDER BY")
+			return nil
+		}
+		if _, ok := subs.lookupOuter(outer, n); ok {
+			return nil
+		}
+		return missingScopedColumn(of, outer, n)
+	}}
+	return names.all(e)
 }
 
 // spoolGroups reads each group forward. Only the final tie-breakers turn

@@ -190,7 +190,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select 0 - row_number() over (order by k) as n from t order by n limit 1", operand, 11},
 		{"select a, count(*) from t group by a order by row_number() over (order by a)", grouped, 46},
 		{"select a, count(*) from t group by a order by row_number() over (order by a) limit 2", grouped, 46},
-		{"select (count(*) over ()) from t", "parentheses", 7},
+		{"select (count(*) over ()) from t", "parentheses; leave them out, which gives the same value", 7},
 		{"select a, row_number() over (order by a) + 1 from t group by a", numbered, 10},
 		{"select a, count(*) over () + 1 from t group by a", operand, 10},
 		{"select a from t group by a having row_number() over (order by a) = 1", numbered, 34},

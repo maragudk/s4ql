@@ -102,6 +102,11 @@ func (s *joinSequence) next(r Rand) Call {
 		return s.again()
 	case 1, 2, 3, 4:
 		return s.write(r)
+	case 5, 6:
+		if s.chained {
+			return newChainDraw(r, s).spelled()
+		}
+		return newJoinDraw(r, s).spelled()
 	}
 	if s.chained {
 		return newChainDraw(r, s).statement()

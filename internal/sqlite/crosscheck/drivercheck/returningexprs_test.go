@@ -98,7 +98,19 @@ func (p *pair) returningOutcome(src string, c call, s stmt.Statement, args, raw 
 	before, _ := stages(c)
 	first := firstStatement(src)
 	if r.notSupported() {
-		if refusals := p.returningRefusals(src, s, args, o); r.failed != before || p.returnings || !slices.Contains(refusals, r.err) {
+		var refusals []string
+		if !p.returnings {
+			refusals = p.returningRefusals(src, s, args, o)
+		} else {
+			// The profile writes no value of a type that its place does not take.
+			table, _ := tableWhere(s)
+			if insert, ok := s.(*stmt.Insert); ok {
+				table = insert.Table
+			}
+			_, columns := p.columnsIn(o, table.Value)
+			refusals = []string{stmttest.WholeRealRule(columns, s)}
+		}
+		if r.failed != before || !slices.Contains(refusals, r.err) {
 			return fmt.Sprintf("the rules refuse it with one of %q", refusals)
 		}
 		p.returningReached("refused for its types")

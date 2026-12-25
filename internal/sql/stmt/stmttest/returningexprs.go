@@ -34,6 +34,10 @@ type returningDraw struct {
 	// fails is set once an expression of the statement can fail for some of its rows, so that at most one
 	// does but for those of the RETURNING.
 	fails bool
+	// deletes is set for a delete, whose RETURNING gives a REAL column through a CASE and a function.
+	deletes bool
+	// nothing is set for an insert with DO NOTHING, whose rows often do nothing and then fail with nothing.
+	nothing bool
 }
 
 // newReturningSequence draws the first time, the defaults, and the indexes of the tables.
@@ -209,7 +213,10 @@ func (d *returningDraw) columns(names ...string) []string {
 // then for none.
 func (d *returningDraw) failing() string {
 	n := d.pick(d.columns("n", "n", "m")...)
-	switch d.r.IntN(15) {
+	switch d.r.IntN(17) {
+	case 13, 15:
+		// SQLite computes LIKE with the first row, also one without a column.
+		return d.pick("'a' like 'a' escape 'ab'", "'a' not like "+d.param("a%")+" escape ''", "'a' like 'a' escape 'ab'", d.pick(d.columns("s", "u")...)+" like 'x' escape "+d.param("ab"), "'x' like lower('A') escape lower('AB')")
 	case 0, 1, 2:
 		return "100 / (" + n + " - " + d.param(int64(d.r.IntN(8)-1)) + ")"
 	case 3:
@@ -227,7 +234,7 @@ func (d *returningDraw) failing() string {
 		return "n * 1e308"
 	case 8:
 		return d.pick("1 / (1 - 1)", "-(-9223372036854775807 - 1)", "9223372036854775807 + 1")
-	case 9:
+	case 9, 16:
 		return d.pick(d.columns("u")...) + " || " + d.param(strings.Repeat("x", LengthLimit-d.r.IntN(3)))
 	case 10:
 		return "hex(randomblob(500 + " + n + "))"
@@ -245,17 +252,35 @@ func (d *returningDraw) failing() string {
 	return "7 / " + n
 }
 
+// still gives what draw does, without random bytes.
+func still(draw func() string) string {
+	for {
+		if text := draw(); !strings.Contains(text, "randomblob") {
+			return text
+		}
+	}
+}
+
+// like gives a LIKE or a NOT LIKE of texts, with and without a column.
+func (d *returningDraw) like() string {
+	text := func() string { return still(func() string { return d.text(d.r.IntN(2)) }) }
+	return text() + d.pick(" like ", " like ", " not like ") + d.pick("'%a%'", "'a_'", "'%x'", "'%!%'", d.param("_%"), d.param(nil), "lower("+d.param("%É")+")", text()+" || '%'", text()) +
+		d.pick("", "", "", " escape '!'", " escape "+d.param("é"), " escape null")
+}
+
+// wholeReal gives a CASE or a function that chooses the value of the column r, or of tags one of an integer
+// that became a real, written as real.
+func (d *returningDraw) wholeReal(real string) string {
+	n, condition := d.pick(d.columns("n", "m")...), still(d.truth)
+	return d.pick("coalesce("+real+", 0.5)", "coalesce(null, "+real+")", "ifnull("+real+", "+d.param(d.pickReal())+")", "nullif("+real+", 0.5)", "case when "+condition+" then "+real+" else 0.25 end",
+		"iif("+condition+", 1.5, "+real+")", "case "+n+" when 1 then null else "+real+" end", "coalesce(nullif("+real+", 2.0), 0.5)",
+		"max("+real+", 1.5)", "min(4.5, "+real+")")
+}
+
 // choice gives a CASE or a function that gives one of its arguments, sometimes with an operand that would
 // fail in a row that does not take it. It draws no random bytes, since those of an operand that is not
 // taken are not drawn.
 func (d *returningDraw) choice() string {
-	still := func(draw func() string) string {
-		for {
-			if text := draw(); !strings.Contains(text, "randomblob") {
-				return text
-			}
-		}
-	}
 	condition := func() string {
 		text := still(d.truth)
 		if d.r.IntN(4) == 0 {
@@ -265,7 +290,13 @@ func (d *returningDraw) choice() string {
 	}
 	n, s := d.pick(d.columns("n", "n", "m")...), d.pick(d.columns("s", "s", "u")...)
 	text := func() string { return still(func() string { return d.text(d.r.IntN(2)) }) }
-	switch d.r.IntN(10) {
+	switch d.r.IntN(11) {
+	case 10:
+		real := d.columns("r")[0]
+		if !d.deletes || d.table != "notes" || d.r.IntN(3) == 0 {
+			real += " + 0.0"
+		}
+		return d.wholeReal(real)
 	case 0:
 		return "coalesce(" + n + ", " + d.pick("0", "null, 7", d.param(int64(5))) + ")"
 	case 1:
@@ -291,7 +322,7 @@ func (d *returningDraw) choice() string {
 func (d *returningDraw) returning() string {
 	count := 1 + d.r.IntN(4)
 	computes, fails := d.r.IntN(count), -1
-	if d.r.IntN(5) == 0 {
+	if d.r.IntN(5) == 0 || d.nothing && d.r.IntN(4) == 0 {
 		fails = d.r.IntN(count)
 	}
 	var list []string
@@ -320,9 +351,11 @@ func (d *returningDraw) returning() string {
 }
 
 func (d *returningDraw) value() string {
-	switch d.r.IntN(11) {
+	switch d.r.IntN(12) {
 	case 8, 9, 10:
 		return d.choice()
+	case 11:
+		return d.like()
 	case 0, 1, 2:
 		return d.integer(1 + d.r.IntN(2))
 	case 3:
@@ -337,7 +370,7 @@ func (d *returningDraw) value() string {
 
 // row gives the values of k, n, r, s, u, and b of a row of notes with the key.
 func (d *returningDraw) row(key int64) string {
-	r := d.pick("null", "0.5", "-0.0", "1e200", "1e308", "-3.25")
+	r := d.pick("null", "0.5", "-0.0", "3.0", "-2.0", "1e200", "1e308", "-3.25")
 	return "(" + strings.Join([]string{d.param(key), d.pick("null", "0", "1", "2", "-3", "9", "9223372036854775807", d.param(int64(d.r.IntN(12)-2))), r,
 		d.pick("null", "'a'", "'Ab'", "'É'", "''"), d.pick("'x'", "'Z'", "'y'", d.pick("'x'", "'Z'", "'y'", "null")), d.pick("null", "x'00'", "x'c3a9'", "x''")}, ", ") + ")"
 }
@@ -384,7 +417,7 @@ func (d *returningDraw) set() string {
 		"n = " + d.pick("n + 1", "m", "null", d.param(int64(d.r.IntN(9)-3))),
 		"m = " + d.pick("m + 1", "k", "2 * m - 1"),
 		"s = " + d.pick("u", "lower(s)", "s || 'x'", "null", d.param("new")),
-		"r = " + d.pick("r / 2", "null", "0.125", d.param(d.pickReal())),
+		"r = " + d.pick("r / 2", "null", "0.125", "2.0", d.param(d.pickReal())),
 		"at = strftime('%Y-%m-%dT%H:%M:%fZ')",
 		"b = " + d.pick("randomblob(2)", "null"),
 		"u = " + d.pick("'x'", "u || u", "hex(b)"),
@@ -426,6 +459,7 @@ func (s *returningSequence) insert(d *returningDraw) string {
 	if d.r.IntN(5) > 1 {
 		// In one draw in four every row has a key that the table mostly has, so that no row can come back.
 		conflict, conflicts = d.conflict(), d.r.IntN(4) == 0
+		d.nothing = strings.Contains(conflict, "do nothing")
 		if conflicts && strings.Contains(conflict, " update ") && !strings.Contains(conflict, " where ") {
 			conflict += d.pick(" where excluded.n > 100", " where u = 'none'")
 		}
@@ -472,6 +506,7 @@ func (s *returningSequence) draw(d *returningDraw) Call {
 		// Without RETURNING, so that the table fills and changes.
 		return d.call(s.insert(d))
 	case 6, 7, 8, 9, 10:
+		d.deletes = true
 		return d.call("delete from " + d.table + d.where() + d.returning())
 	case 11, 12, 13, 14, 15, 16, 17, 18:
 		return d.call("update " + d.table + " set " + d.set() + d.where() + d.returning())
@@ -493,7 +528,27 @@ func (s *returningSequence) refused(d *returningDraw) Call {
 		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
 	}
 	const after = "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction"
-	switch d.r.IntN(6) {
+	switch d.r.IntN(8) {
+	case 6, 7:
+		// A whole real, which SQLite gives as an integer here.
+		write, real := write, d.columns("r")[0]
+		if strings.HasPrefix(write, "delete") {
+			write = "insert into notes (k, n, r) values (" + key + ", 4, " + d.pick("3.0", "0.5", "-2.0") + ") on conflict (k) do " + d.pick("nothing", "update set r = 7.0", "update set n = excluded.n")
+		}
+		at := d.r.IntN(1 << 30)
+		expression := func(real string) Call {
+			again := &returningDraw{timeDraw: timeDraw{r: newStream(uint64(at), areaReturningExprs, "whole")}, table: "notes"}
+			c := again.call(write + " returning k, " + again.wholeReal(real))
+			c.Query = true
+			return c
+		}
+		const why = "write r + 0.0 for a REAL column in a CASE or a function of RETURNING"
+		c, then := expression(real), expression(real+" + 0.0")
+		then.Follows = why
+		s.queue = append(s.queue, then)
+		// [stmt.Check] takes it, since the type of a column is that of the table.
+		c.Refusal, c.Advice = why, "; write r + 0.0 for a column r, which gives a real"
+		return c
 	case 0, 1:
 		q := d.pick("select max(n) from notes", "select count(*) from notes", "select n from tags where name = 'a'")
 		return refuse(write+" returning "+d.pick("k, ", "")+"("+q+")", "run a subquery of RETURNING after the statement", after, write+" returning k, m + 0", q)

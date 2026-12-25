@@ -52,7 +52,8 @@ var ErrNotSupported = errors.New("s4ql: not supported")
 // It carries no result code of SQLite.
 type NotSupportedError struct {
 	// What is not supported: a short description from the vocabulary in the README, such as
-	// "WHERE clause".
+	// "WHERE clause". For a CTE or a subquery in FROM beside another table, it can go on with the text of a
+	// statement to write instead, on lines of its own and with the literals of the refused one.
 	What string
 
 	// Offset in bytes from the start of the text: of the first token that is not part of a supported
@@ -1214,6 +1215,18 @@ func (e Expression) Always() int {
 	return len(e.Operands)
 }
 
+// HasSpelledLiteral reports whether e holds a real, a blob, an integer beyond 32 bits, or 0, which GROUP BY and
+// ORDER BY match by its text, so that 1.0 and 1.00 are two, and 0 and -0.
+func (e Expression) HasSpelledLiteral() bool {
+	switch v := e.Value.(type) {
+	case Real, Blob:
+		return true
+	case Integer:
+		return v == 0 || v < -math.MaxInt32 || v > math.MaxInt32
+	}
+	return slices.ContainsFunc(e.Operands, Expression.HasSpelledLiteral)
+}
+
 // Present reports whether e is an expression, and not the zero Expression.
 func (e Expression) Present() bool {
 	return e.Kind != 0
@@ -1255,10 +1268,10 @@ func (e Expression) PerRow() bool {
 	return e.Kind == ExprWindow || e.HasColumn() || e.Random()
 }
 
-// Calls reports whether a node of e calls a function, or is a date or a time by its name. A CAST is no
-// call.
+// Calls reports whether a node of e calls a function, or is a date or a time by its name, or LIKE or NOT
+// LIKE, which SQLite reads as a call of its function like. A CAST is no call.
 func (e Expression) Calls() bool {
-	return e.Kind == ExprCall && e.Function.Cast() == 0 || slices.ContainsFunc(e.Operands, Expression.Calls)
+	return e.Kind == ExprCall && e.Function.Cast() == 0 || e.Kind == ExprLike || slices.ContainsFunc(e.Operands, Expression.Calls)
 }
 
 // HasAggregate reports whether a node of e is an aggregate, [ExprAggregate].

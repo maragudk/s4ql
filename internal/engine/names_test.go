@@ -387,6 +387,10 @@ func TestNameRefusals(t *testing.T) {
 			follows, answers string
 		}{
 			{"select k, g from a order by (2), 1", fmt.Sprintf(disguised, "ORDER"), "(2)", "select k, g from a order by 2, 1", ""},
+			{"select g, count(*) from a group by g, a.g order by g", fmt.Sprintf(twice, "GROUP"), "a.g order", "select g, count(*) from a group by g order by g", ""},
+			{"select g, count(*) from a group by g + 1, g, a.g + 1 order by g", fmt.Sprintf(twice, "GROUP"), "a.g + 1", "select g, count(*) from a group by g + 1, g order by g", ""},
+			{"select g as h, count(*) from a group by g order by a.g desc, h", fmt.Sprintf(twice, "ORDER"), "h", "select g as h, count(*) from a group by g order by a.g desc", ""},
+			{"select a.g as h, count(*) from a group by h order by a.g, h", fmt.Sprintf(twice, "ORDER"), "h", "select a.g as h, count(*) from a group by h order by a.g", ""},
 			{"select k, g from a order by +2, k", fmt.Sprintf(disguised, "ORDER"), "+2", "select k, g from a order by 2, k", ""},
 			{"select k, g from a order by 0_2, k", fmt.Sprintf(disguised, "ORDER"), "0_2", "select k, g from a order by 2, k", ""},
 			{"select g, count(*) from a group by 0_1 order by g", fmt.Sprintf(disguised, "GROUP"), "0_1", "select g, count(*) from a group by 1 order by g", ""},
@@ -422,7 +426,7 @@ func TestNameRefusals(t *testing.T) {
 			{"select *, g as n from a order by 2, n, k", fmt.Sprintf(twice, "ORDER"), "n, k", "select *, g as n from a order by 2, k", ""},
 			{"select k, g from a order by g, 2, k", fmt.Sprintf(twice, "ORDER"), "2, k", "select k, g from a order by g, k", ""},
 			{"select g as n, count(*) from a group by g, n order by g", fmt.Sprintf(twice, "GROUP"), "n order", "select g as n, count(*) from a group by g order by g", ""},
-			{"select a.g, count(*) from a join b on b.k = a.k group by g, 1 order by g", "column named twice in GROUP BY; write it once, in one spelling throughout the statement", "1 order", "select a.g, count(*) from a join b on b.k = a.k group by a.g order by a.g", ""},
+			{"select a.g, count(*) from a join b on b.k = a.k group by g, 1 order by g", fmt.Sprintf(twice, "GROUP"), "1 order", "select a.g, count(*) from a join b on b.k = a.k group by g order by g", ""},
 			{"select g + 1 as n, count(*) from a group by g + 1, n * 2 order by n", fmt.Sprintf(nested, "GROUP"), "n * 2",
 				"select g + 1 as n, count(*) from a group by g + 1, (g + 1) * 2 order by n", ""},
 			{"select g + 1 as n, count(*) from a group by g + 1 order by max(n), n", fmt.Sprintf(nested, "ORDER"), "n), n",
@@ -432,8 +436,6 @@ func TestNameRefusals(t *testing.T) {
 			{"select k from a order by (k) desc", "parentheses in ORDER BY; leave them out", "(k)", "select k from a order by k desc", ""},
 			{"select g as n, count(*) from a group by (n) order by g", "parentheses in GROUP BY; leave them out", "(n)", "select g as n, count(*) from a group by n order by g", ""},
 			{"select g, count(*) from a group by g order by ((g))", "parentheses in ORDER BY; leave them out", "((g))", "select g, count(*) from a group by g order by g", ""},
-			{"select (g * 2) * 3 as n, (a.g * 2) * 3, max(k) from a group by n, a.g * 2 order by n", "expression of GROUP BY with a column in another spelling; write the column as GROUP BY does", "(a.g",
-				"select (g * 2) * 3 as n, (g * 2) * 3, max(k) from a group by n, g * 2 order by n", ""},
 			{"select k from a where exists (select h from b order by h + 1) order by k", "expression in ORDER BY; leave out the term, which decides nothing in EXISTS", "h + 1",
 				"select k from a where exists (select h from b) order by k", ""},
 			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement", "(select", "select k from a order by k", ""},
@@ -449,6 +451,95 @@ func TestNameRefusals(t *testing.T) {
 			is.Equal(t, "", want.err, answers)
 			is.EqualSlice(t, want.rows, d.i.query(test.follows).rows, test.src)
 		}
+	})
+}
+
+// TestGroupByName_spellings writes one column with its table, and with an alias of it, and without, in the
+// clauses of one statement. SQLite compares what the names stand for.
+func TestGroupByName_spellings(t *testing.T) {
+	t.Run("should take the two spellings of a column for one grouping term in every clause", func(t *testing.T) {
+		checkNamed(t, named(t), false,
+			"select a.g, count(*) from a group by g order by a.g",
+			"select g, count(*) from a group by a.g order by g desc",
+			`select "A"."G", g, a.G, count(*) from a group by G order by a.g`,
+			"select a.g from a group by g having a.g > 1 order by a.g",
+			"select g from a group by a.g having g is null or max(a.k) > 2 order by a.g",
+			"select x.g, count(*) from a x group by g order by x.g",
+			"select a.g as h, count(*) from a group by g order by h",
+			"select a.g as h, count(*) from a group by h order by a.g",
+			"select a.g as h, count(*) from a group by h order by g",
+			"select a.g as g, count(*) from a group by g order by a.g",
+			"select a.g, count(*) from a group by 1 order by g",
+			"select g, count(*) from a group by 1 having a.g > 0 order by 1",
+			"select a.g, v, count(*) from a group by a.v, g order by v, a.g",
+			"select a.g + 1, count(*) from a group by g + 1 order by a.g + 1",
+			"select g + 1, count(*) from a group by a.g + 1 having a.g + 1 > 2 order by g + 1",
+			"select (g + 1) * 2, count(*) from a group by a.g + 1 order by a.g + 1",
+			"select (g * 2) * 3 as n, (a.g * 2) * 3, max(k) from a group by n, a.g * 2 order by n",
+			"select -a.r, count(*) from a group by -r order by -a.r",
+			"select a.v || 'x', lower(v), count(*) from a group by v || 'x', lower(a.v) order by lower(v), a.v || 'x'",
+			"select case when a.g > 1 then v end, count(*) from a group by case when g > 1 then a.v end order by case when a.g > 1 then a.v end",
+			"select a.g in (1, 2), v like 'A', count(*) from a group by g in (1, 2), a.v like 'A' order by a.g in (1, 2), v like 'A'",
+			"select coalesce(a.g, 0) + count(*) from a group by coalesce(g, 0) order by coalesce(a.g, 0)",
+			"select a.g, max(a.k) from a group by g having a.g <> 1 order by max(k)",
+			"select sum(k), sum(a.k), count(distinct v), count(distinct a.v) from a group by a.g order by sum(a.k), g",
+			"select min(a.k), v from a group by g, v having min(k) > 0 order by min(a.k)",
+			"select distinct a.g from a order by g",
+			"select distinct g + 1 from a order by a.g + 1",
+		)
+	})
+
+	t.Run("should take them for one in joins", func(t *testing.T) {
+		checkNamed(t, named(t), false,
+			"select a.g, count(*) from a join b on b.k = a.k group by g order by a.g",
+			"select g, h, count(*) from a left join b on b.k = a.k group by a.g, b.h order by h, a.g",
+			"select y.h, count(*) from a x left join b y on y.k = x.k group by h having y.h is null or h > 0 order by y.h",
+			"select x.g + y.h, count(*) from a x join b y on y.k = x.k group by g + h order by x.g + h",
+			"select x.g as n, y.x as o, count(*) from a x left join b y on y.k = x.k left join one z on z.m = x.k group by g, o order by n, y.x",
+			"select g, z.m, max(x.k) from a x left join b y on y.k = x.k left join one z on z.m = y.k group by x.g, m having m is null or z.m = 1 order by x.g, m",
+			"select x.k, y.k, count(*) from b y join a x on x.g = y.h group by x.k, y.k order by y.k, x.k",
+		)
+	})
+
+	t.Run("should keep the columns of two tables apart, also of one table that is joined with itself", func(t *testing.T) {
+		d := named(t)
+		for _, src := range []string{
+			"select y.g, count(*) from a x join a y on y.k = x.g group by x.g",
+			"select x.g, count(*) from a x join a y on y.k = x.g group by y.g",
+			"select a.k, count(*) from a join b on b.k = a.k group by b.k",
+			"select b.h, count(*) from a join b on b.k = a.k group by g",
+			"select count(*) from a x join a y on y.k = x.g group by x.g having y.g > 1",
+			"select y.g + 1, count(*) from a x join a y on y.k = x.g group by x.g + 1",
+		} {
+			got := d.i.queryValues(src, nil)
+			is.Equal(t, "not supported", got.err, src)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: column outside GROUP BY"), src+": "+got.message)
+		}
+		checkNamed(t, d, false,
+			"select x.g, y.g, count(*) from a x join a y on y.k = x.g group by x.g, y.g order by y.g, x.g",
+			"select x.g, count(*) from a x join a y on y.k = x.g group by x.g order by x.g",
+		)
+	})
+
+	t.Run("should give SQLite's error for a name that two tables have, or that the named one does not", func(t *testing.T) {
+		checkNamed(t, named(t), true,
+			"select x.g, count(*) from a x join a y on y.k = x.g group by g",
+			"select g, count(*) from a x join a y on y.k = x.g group by x.g",
+			"select x.g, count(*) from a x join a y on y.k = x.g group by x.g order by g",
+			"select x.g, count(*) from a x join a y on y.k = x.g group by x.g having g > 1",
+			"select distinct a.k + 1 from a join b on b.k = a.k order by k + 1",
+			"select distinct lower(x.v) from a x join a y on y.k = x.k order by lower(v)",
+			"select distinct x.v is null from a x join a y on y.k = x.k order by v is null",
+			"select distinct g + 1 from a join b on b.k = a.k order by b.g + 1",
+			"select distinct g + 1 from a order by b.g + 1",
+			"select distinct g + 1 from a x order by a.g + 1 limit 1",
+			"select distinct g, k + 1 from a order by b.g, x.k + 1",
+			"select x.g, count(*) from a x join a y on y.k = x.g group by x.g, g",
+			"select a.k + 1, count(*) from a join b on b.k = a.k group by k + 1",
+			"select a.h, count(*) from a join b on b.k = a.k group by h",
+			"select h, count(*) from a join b on b.k = a.k group by a.h",
+			"select b.g, count(*) from a group by g",
+		)
 	})
 }
 
@@ -483,6 +574,20 @@ func TestGroupByName_misused(t *testing.T) {
 		} {
 			is.True(t, strings.HasPrefix(d.o.runAsWritten(t, src).err, "1/1: misuse of aggregate: "), src)
 			is.Equal(t, "not supported", d.i.query(src).err, src)
+		}
+	})
+}
+
+func TestGroupByName_twiceWithLiteral(t *testing.T) {
+	t.Run("should say to write a literal of a repeated term in one way, since GROUP BY tells two ways apart", func(t *testing.T) {
+		const advice = "column named twice in GROUP BY; leave out the later one, and write its literals everywhere as the first one does"
+		d := named(t)
+		for _, step := range []huntStep{
+			{refused: advice, src: "select a.r * 1.0, r * 1.00 from a group by r * 1.0, a.r * 1.00", rewrite: "select a.r * 1.0, r * 1.0 from a group by r * 1.0"},
+			{refused: advice, src: "select r * 1.0, r * 1.00 from a join b on b.k = a.k group by r * 1.0, r * 1.00", rewrite: "select r * 1.0, r * 1.0 from a join b on b.k = a.k group by r * 1.0"},
+			{refused: advice, src: "select k + 0, a.k + -0 from a group by k + 0, a.k + -0", rewrite: "select k + 0, a.k + 0 from a group by k + 0"},
+		} {
+			is.Equal(t, "", d.hunt(step, false), step.src)
 		}
 	})
 }

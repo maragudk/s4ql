@@ -662,17 +662,14 @@ func (m *JoinModel) repeats() error {
 	for i, e := range m.q.GroupBy {
 		term := located(m.q, e, ColumnsOf(m.tables)...)
 		if slices.ContainsFunc(terms, term.Equal) {
-			advice := "write it once, in one spelling throughout the statement"
-			if slices.ContainsFunc(m.q.GroupBy[:i], e.Equal) {
-				advice = "leave out the later one"
-			}
-			m.twice = fmt.Sprintf("column named twice in GROUP BY; %v (at offset %v)", advice, m.q.GroupOffsets[i])
+			m.twice = fmt.Sprintf("column named twice in GROUP BY; leave out the later one%v (at offset %v)", oneSpelling(term), m.q.GroupOffsets[i])
 			return nil
 		}
 		terms = append(terms, term)
 	}
 	if m.aggregated() {
-		// The statement pass says which terms repeat another there, unless GROUP BY names an alias.
+		// The statement pass says which terms repeat another there, unless GROUP BY names an alias or two
+		// terms write a column in two ways.
 		groups := map[int]bool{}
 		for _, o := range m.q.OrderBy {
 			if o.Group > 0 && groups[o.Group] {
