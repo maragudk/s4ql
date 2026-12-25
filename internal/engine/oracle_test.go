@@ -217,6 +217,30 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		}
 		return ""
 	}
+	// given checks the rows before the error: SQLite gives each for the text with NULL for what fails.
+	given := func() string {
+		if len(got.before) == 0 {
+			return ""
+		}
+		soft := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}}), args, false)
+		// The rows of a DISTINCT or a group decide the sign of a zero.
+		plain := func(rows []string) []string {
+			rows = slices.Clone(rows)
+			for i, row := range rows {
+				rows[i] = strings.ReplaceAll(row+",", "real -0,", "real 0,")
+			}
+			return rows
+		}
+		rows := plain(soft.rows)
+		for _, row := range plain(got.before) {
+			at := slices.Index(rows, row)
+			if at < 0 {
+				return fail("the engine gives the rows %q before its error, and SQLite no row %q in %v", got.before, row, soft)
+			}
+			rows = slices.Delete(rows, at, at+1)
+		}
+		return ""
+	}
 	message := got.err
 	if got.err == evaluationError {
 		message = got.message
@@ -228,7 +252,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		if got.err != theirs.err || got.offset != theirs.offset {
 			return fail("the engine gives %v (%v) at the offset %v, and SQLite %v at %v", got, got.message, got.offset, theirs, theirs.offset)
 		}
-		return ""
+		return given()
 	}
 	if computesNone(s, args) {
 		if message == tooBig && o.tooLong(args) || o.dueAlone(t, r, args, message) || likeFailed(message) && failsAlways(t, o, s, args, false) == message {
@@ -237,7 +261,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		return fail("the engine gives %v (%v) for a LIMIT of 0, which computes expressions without a column alone", got, got.message)
 	}
 	if o.due(t, r, s, args, message) {
-		return ""
+		return given()
 	}
 	return fail("the engine gives %q, which no operator of the text has for a row that SQLite reaches; SQLite gives %v", message, want)
 }

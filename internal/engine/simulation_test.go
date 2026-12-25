@@ -6933,6 +6933,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
 	// the generator of the profile changes.
+	const invented = ", which no operator of the text has for a row that SQLite reaches; "
+	const lost = ", and a value of the text has the error "
 	bugs := []struct {
 		name string
 		w    *workload
@@ -7974,6 +7976,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"foreignActionsCounted", defaultWorkload, "default", stmttest.ForeignKeys, []string{toldOther}},
 		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
 		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
+		// The bugs of what fails, and of what SQLite cannot show, in statements that cross the forms.
+		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost}},
+		{"conditionsAll", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
+		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost}},
+		{"failedRowGiven", defaultWorkload, "default", stmttest.Crossed, []string{" before its error, and SQLite no row "}},
+		{"longDropsLast", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite "}},
+		{"divisionOverflows", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
+		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost}},
+		{"refusalShifted", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
+		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds"}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
 	// affect: its form in the statement, or a table that the profile writes with one.

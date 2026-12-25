@@ -728,6 +728,8 @@ type filter struct {
 	again func(ctx context.Context) error
 	// bugs planted in the rows that it gives, or nil: see [bugs.repeated].
 	bugs *bugs
+	// crossed are the bugs planted in the conditions of a row.
+	crossed crossedBugs
 }
 
 // condition of a [filter] on a row: the value at position compared with value by op, or tested for
@@ -844,7 +846,9 @@ func (f *filter) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 			}
 			ok, err := f.holds(row)
 			if err != nil {
-				yield(nil, err)
+				if !f.crossed.failedRowGiven || yield(row, nil) {
+					yield(nil, err)
+				}
 				return
 			}
 			if ok && !yield(row, nil) {
@@ -856,6 +860,9 @@ func (f *filter) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 
 // holds reports whether every condition is true of the row.
 func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
+	if f.crossed != (crossedBugs{}) {
+		return f.crossed.holds(f, row)
+	}
 	return all(f.conditions, row, f.limit)
 }
 
@@ -2379,10 +2386,13 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	}
 	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries).plant(how.bugs), unread: q.Unread}
 	b.env.Set = b.boundSet
+	var src source
 	if q.Body != nil {
-		return b.buildBodies(ctx, q)
+		src, err = b.buildBodies(ctx, q)
+	} else {
+		src, err = b.node(ctx, q.Root)
 	}
-	return b.node(ctx, q.Root)
+	return how.bugs.crossedBugs.query(src, err, args, limit)
 }
 
 // build of the operators of a query, in the transaction of r, as [buildQuery] says.
@@ -2857,7 +2867,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if f != nil && s.join == nil && !s.streams {
-		src = &filter{src: s, conditions: b.how.bugs.eagerly(b.how.bugs.unserved(s, conditions)), limit: b.limit, bugs: b.how.bugs.ofRepeated()}
+		src = &filter{src: s, conditions: b.how.bugs.eagerly(b.how.bugs.unserved(s, conditions)), limit: b.limit, bugs: b.how.bugs.ofRepeated(), crossed: b.how.bugs.crossedBugs}
 	}
 	if d != nil {
 		var err error
@@ -3487,7 +3497,7 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 	if err := b.reach(ctx, s, conditions); err != nil {
 		return nil, err
 	}
-	filtered := &filter{src: s, conditions: b.how.bugs.eagerly(conditions), limit: b.limit}
+	filtered := &filter{src: s, conditions: b.how.bugs.eagerly(conditions), limit: b.limit, crossed: b.how.bugs.crossedBugs}
 	if b.how.bugs.ownChanges && b.subs != nil || b.how.bugs.inOwnChanges && b.subs.ofSets() || b.how.bugs.existsAgain && b.subs.ofExists() || b.how.bugs.aggSubqueryOwnChanges && b.subs.ofAggregate() {
 		// The planted bug: the subqueries are computed again, on the rows as the statement left them.
 		filtered.again = func(ctx context.Context) error {
