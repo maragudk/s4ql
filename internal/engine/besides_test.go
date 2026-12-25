@@ -60,29 +60,10 @@ func followRewrite(t testing.TB, o *oracle, query func(src string, args []any) a
 		return true, ""
 	}
 	want.columns = columns
-	both := func(src string) {
-		for _, a := range []answer{query(src, nil), o.run(t, src)} {
-			if a.err != "" {
-				t.Fatalf("%q: %v (%v)", src, a.err, a.message)
-			}
-		}
-	}
-	// The message says that a join can need an index, as [stmttest.DrawBesides] says too.
-	var indexes []string
 	got := query(rewrite, arguments)
-	for strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by = outside OR") {
-		_, table, ok := strings.Cut(got.message, " without a lookup on ")
-		table, _, _ = strings.Cut(table, ";")
-		index := "besides_" + table
-		if !ok || slices.Contains(indexes, index) {
-			break
-		}
-		both(fmt.Sprintf("create index %v on %v (h)", index, table))
-		indexes = append(indexes, index)
-		got = query(rewrite, arguments)
-	}
-	for _, index := range indexes {
-		both("drop index " + index)
+	if strings.Contains(got.message, " without a lookup on ") && strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table") {
+		// The message says that the join can need an index.
+		return true, ""
 	}
 	if got.err == "not supported" {
 		return fail("the engine", "the refusal "+got.message)
@@ -173,8 +154,16 @@ func TestEngine_besides(t *testing.T) {
 		for i := 0; i < n; {
 			r := rand.New(rand.NewPCG(uint64(i), 1))
 			setup, _ := stmttest.CTESetup(r)
+			// With these, the tables have an index for every join of a rewrite that DrawBesides draws.
+			setup = append(setup, "create index items_by_h on items (h)", "create index owners_by_h on owners (h)")
 			d := newDuo(t, 0, setup...)
-			query := func(src string, args []any) answer { return d.i.queryValues(src, values(args)) }
+			query := func(src string, args []any) answer {
+				a := d.i.queryValues(src, values(args))
+				if strings.Contains(a.message, " without a lookup on ") {
+					t.Errorf("%q: %v", src, a.message)
+				}
+				return a
+			}
 			for range 100 {
 				b := stmttest.DrawBesides(r, i%2 == 0)
 				i++
@@ -336,7 +325,7 @@ func TestEngine_besidesForms(t *testing.T) {
 		d := distinctDuo(t, 0)
 		const refused = "with x as (select k, p, v from c) select p.k, x.v from p join x on x.k = p.a order by x.v limit 3"
 		message := d.i.query(refused).message
-		is.True(t, strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by = outside OR; LIMIT needs the primary key of each table in ORDER BY:\n"), message)
+		is.True(t, strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table; LIMIT needs the primary key of each table in ORDER BY:\n"), message)
 		rewrite, _, _ := stmttest.FollowRewrite(message, nil)
 		full := func(src string) string { return strings.Replace(src, " limit ", ", p.k, x.k limit ", 1) }
 		got := d.run(full(rewrite))

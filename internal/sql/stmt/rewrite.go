@@ -82,7 +82,7 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	if !inOrder {
 		what += ", with the arguments in the order " + strings.Trim(strings.ReplaceAll(fmt.Sprint(arguments), " ", ", "), "[]")
 	}
-	what += "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by = outside OR"
+	what += "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table"
 	if w.core.Limit != nil {
 		what += "; LIMIT needs the primary key of each table in ORDER BY"
 	}
@@ -164,7 +164,7 @@ type edit struct {
 //     a row of NULLs in place of one of its rows, and a row that the body does not have is in no row of the
 //     join, or in none that WHERE keeps. No ON fails for any row.
 //   - WHERE is a [plainCondition] too. Any other could compute a value of a row that no body has, and fail for
-//     it: SQLite can test WHERE before an ON, and s4ql tests the conditions of a table before it joins the next.
+//     it, since nothing says whether a WHERE is tested before or after an ON.
 //   - Each name around the bodies means the same column with the table in place, as [rewriter.owner] says. No
 //     name alone is in ORDER BY beside a *, since it is the first column that the * shows under it, and a body
 //     can show it under another name than its table. None stands in place of an alias where each body has a *

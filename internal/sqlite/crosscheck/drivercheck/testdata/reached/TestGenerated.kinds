@@ -1833,7 +1833,9 @@
 7	reached: keys: select with rows
 3	reached: keys: select with rows before its error
 5	reached: keys: select without a row
-# Common table expressions and subqueries in FROM, of the profile cte: a third of what it reaches.
+# Common table expressions and subqueries in FROM, of the profile cte: a third of what it reaches. An
+# integer overflow over a merged body comes in fewer than three runs here, and is left to
+# TestDifferential of the engine.
 86	reached: cte: CTE that shadows a table for a later one
 4	reached: cte: a merged body under DISTINCT
 5	reached: cte: a merged body under DISTINCT and LIMIT
@@ -1886,7 +1888,6 @@
 18	reached: cte: error of a streamed body: s4ql: division by zero
 4	reached: cte: error of a streamed body: s4ql: integer overflow
 3	reached: cte: error over a merged body: s4ql: division by zero
-1	reached: cte: error over a merged body: s4ql: integer overflow
 7	reached: cte: error over a streamed body: s4ql: division by zero
 178	reached: cte: first row over a body
 110	reached: cte: list of names that gives a column the name of another

@@ -1719,6 +1719,9 @@ func (p *pair) besides(c stmttest.Call, got answer) string {
 	if c.Besides == nil || got.err != "not supported" {
 		return ""
 	}
+	// The statements of the advice compute subqueries of their own.
+	computed := p.computed
+	defer func() { p.computed = computed }()
 	query := func(src string, args []any) answer { return p.i.queryValues(src, values(args)) }
 	named, failure := followRewrite(p.t, p.o, query, got.message, c.Src, c.Args, c.Besides.Ordered)
 	if !named {

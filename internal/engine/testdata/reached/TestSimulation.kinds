@@ -1572,20 +1572,7 @@
 5	cte: error over a merged body: s4ql: division by zero
 1	cte: error over a merged body: s4ql: integer overflow
 11	cte: error over a streamed body: s4ql: division by zero
-16	cte: inner join
-8	cte: inner join with GROUP BY
-11	cte: inner join: a NULL that supplies the lookup
-16	cte: inner join: lookup by the primary key
-5	cte: left join
-3	cte: left join: a NULL that supplies the lookup
-5	cte: left join: lookup by the primary key
-2	cte: left row with a match
-4	cte: left row without a match
 129	cte: list of names that gives a column the name of another
-2	cte: loops backward and backward
-3	cte: loops backward and forward
-1	cte: loops forward and backward
-2	cte: loops forward and forward
 31	cte: refused by the rules: LIMIT over a body whose rows can tie
 8	cte: refused by the rules: join without a lookup in a body
 12	cte: refused: leave out RECURSIVE
