@@ -272,3 +272,45 @@ The seed of `FuzzSQL` failed only in some directions of the scan, so it needs se
 ### Future work
 
 `asan-engine` took up to 1,081 s of its 1,200 on #407, so it needs a shard more soon.
+
+## Step 7: The cold open from `main`, and the last recount
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same as in step 1, and the lead's later word to merge `main` with #414 and to recount `TestSimulation` once, as the last step.
+**Interpretation:** Merge, recount, and show by script what moved.
+**Inferred intent:** The files of counts must be right on `main` after the merge.
+
+### What I did
+
+I merged `main` with #414 and ran `S4QL_RECOUNT=1 go test -run '^TestSimulation$' ./internal/engine/`, in 843 seconds. A script compared the counts with those of `main`.
+
+### Why
+
+The merge moved the schedule of the simulation, and CI checks the counts but cannot write them.
+
+### What worked
+
+No row of another profile moved, but for the renamed refusal in `inserts`. The totals moved by the counts of `insertselect`.
+
+### What didn't work
+
+Only `TestSimulation.kinds` and `TestSimulation.tsv` conflicted, and nothing failed.
+
+### What I learned
+
+A profile has no row of its own for a kind that it reaches less than three times, so five totals moved by one or two without a row that says why.
+
+### What was tricky
+
+Nothing.
+
+### What warrants review
+
+The counts of `insertselect` in `TestSimulation.tsv`.
+
+### Future work
+
+None.

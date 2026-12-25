@@ -216,3 +216,13 @@ Formats still break freely, but no step needs it: every step reads the log and t
 ## For the product owner
 
 Nothing. One reading of the spec he may want to hear: a snapshot is trusted as a commit is, but a damaged one does not stop the instance as a damaged commit does, since the log can take its place.
+
+## From the review of the formats, 2026-12-25
+
+A review of `internal/format` as an adversary of its reader found three things for the load of a snapshot, each to be built in with its step:
+
+- Resolve the foreign keys at the end of a load (replay of a commit does not: `internal/core/replay.go`, where `resolveForeignKeys` is never called; a key that does not resolve makes every write to its table fail with a raw SQLite error).
+- Read a part record by record, never whole.
+- Refuse a batch whose columns are permuted against the table's.
+
+Not built on purpose: a guard in replay against commit objects that no writer of s4ql produces. Markus on 2026-12-24: "How would it get into the log in the first place? Let's not build features around handling that while we're still building heavily. Maybe once everything is more stable." The same holds for the allocation of about 25 times a record's size before a check refuses it (`internal/format/check.go`, `make(map, len(columns))`).

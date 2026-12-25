@@ -96,10 +96,20 @@ const (
 	attrBytes       = "commit.bytes"
 
 	// attrCatchUpFrom and attrCatchUpTo are the positions of the cache before and after a catch-up,
-	// and attrCatchUpCommits the number of commit objects that it applied.
-	attrCatchUpFrom    = "catch_up.from"
-	attrCatchUpTo      = "catch_up.to"
-	attrCatchUpCommits = "catch_up.commits"
+	// and attrCatchUpCommits the number of commit objects that it applied. attrCatchUpDownloads is
+	// the number of downloads of a commit object that it began, also those that failed, and
+	// attrCatchUpSpooled the most bytes that its [walkSpool] held. There are as many downloads as commit
+	// objects unless a download failed, the cache was busy, the log did not fit
+	// [Options.CatchUpSpoolLimit], or one of these: attrCatchUpDamaged is the number of commit objects
+	// that the disk gave back with other bytes than were written, and attrCatchUpDiskFull whether the
+	// disk was full for the spool, which then holds nothing.
+	attrCatchUpFrom      = "catch_up.from"
+	attrCatchUpTo        = "catch_up.to"
+	attrCatchUpCommits   = "catch_up.commits"
+	attrCatchUpDownloads = "catch_up.downloads"
+	attrCatchUpSpooled   = "catch_up.spooled_bytes"
+	attrCatchUpDamaged   = "catch_up.damaged"
+	attrCatchUpDiskFull  = "catch_up.disk_full"
 
 	// attrUnknownKind is what the swap with the unknown outcome was for: commit or renewal.
 	attrUnknownKind = "unknown.kind"
@@ -125,6 +135,7 @@ const (
 	attrDurationUpload = "duration.upload"
 	attrDurationSwap   = "duration.swap"
 	attrDurationCache  = "duration.cache"
+	attrDurationWalk   = "duration.walk"
 )
 
 // event logs one unit of work, with the context of the call that did it.

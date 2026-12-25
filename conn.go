@@ -99,6 +99,7 @@ func newConnector(ctx context.Context, h host.Host, s store.Store, o Options, co
 	co.Tracer = o.tracer()
 	co.Identity = o.identity()
 	co.SpoolLimit = o.SpoolLimit
+	co.CatchUpSpoolLimit = o.CatchUpSpoolLimit
 	db, err := core.Open(ctx, h, s, path, o.Prefix, co)
 	if err != nil {
 		return nil, fmt.Errorf("s4ql: %w", err)
@@ -743,13 +744,14 @@ type result struct {
 	changes int64
 }
 
-// LastInsertId is always 0: every table is WITHOUT ROWID, and SQLite records no insert into such a
-// table.
+// LastInsertId is not supported for any statement: every table is WITHOUT ROWID, and SQLite records
+// no insert into such a table, so its 0 would pass for a key.
 func (r result) LastInsertId() (int64, error) {
-	return 0, nil
+	return 0, notSupported("LastInsertId, since no table has a rowid; the statement has run; to get a key, write insert ... returning <key> and read it with QueryRow")
 }
 
-// RowsAffected is SQLite's count of changes on the connection after the statement.
+// RowsAffected is SQLite's count of changes on the connection after the statement, which a statement
+// that sets none leaves as the one before it did.
 func (r result) RowsAffected() (int64, error) {
 	return r.changes, nil
 }
