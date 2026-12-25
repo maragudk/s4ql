@@ -921,6 +921,16 @@ func (t *table) keyCondition(alias string) string {
 	return strings.Join(terms, " and ")
 }
 
+// keyRange is [table.keyCondition] as a range of one key, for an update of a row that may be too big:
+// see [conn.mayBeTooBig].
+func (t *table) keyRange(alias string) string {
+	terms := make([]string, len(t.key))
+	for i, position := range t.key {
+		terms[i] = fmt.Sprint(alias, ".", quote(t.columns[position].name), " between ?", i+1, " and ?", i+1)
+	}
+	return strings.Join(terms, " and ")
+}
+
 // all positions of the columns of the table.
 func (t *table) all() []int {
 	positions := make([]int, len(t.columns))
@@ -938,6 +948,37 @@ func placeholders(n int) string {
 	}
 	return strings.Join(marks, ", ")
 }
+
+// mayBeTooBig reports whether SQLite may refuse a record of the values as longer than the length
+// limit of the connection. It never misses one: a value takes its bytes in a record, or at most 8 for
+// a number, and at most 9 in the header, whose own length takes at most 9.
+//
+// SQLite undoes a write that it refuses as too big by the journal of the statement, and where the
+// statement has none, it rolls back the whole transaction, its savepoints included. A statement has a
+// journal only if SQLite takes it for one that may write several rows. So a write of one row that may
+// be too big takes such a form: [conn.rowSQL] for an insert, and for an update or a delete a range of
+// one key, since a key that equals a value finds one row at most.
+func (c *conn) mayBeTooBig(vs []*s4qlpb.Value) bool {
+	size := 9
+	for _, v := range vs {
+		size += 9 + max(8, len(v.GetText()), len(v.GetBlob()))
+	}
+	return size > c.limit
+}
+
+// rowSQL is the source of an insert of one row, whose parameters are the values of row: VALUES, or a
+// SELECT where the row may be too big, for the reason that [conn.mayBeTooBig] gives. The condition
+// keeps an ON CONFLICT after it from being read as one of a join.
+func (c *conn) rowSQL(row []*s4qlpb.Value) string {
+	if c.mayBeTooBig(row) {
+		return selectSQL(len(row))
+	}
+	return valuesSQL(len(row))
+}
+
+// valuesSQL and selectSQL are the two sources of an insert of one row of n values, for [conn.rowSQL].
+func valuesSQL(n int) string { return "values (" + placeholders(n) + ")" }
+func selectSQL(n int) string { return "select " + placeholders(n) + " where true" }
 
 // checkValue v for the column at position of the table: its storage class is the one of the
 // column's type, or it is NULL in a column that takes NULL, which no primary-key column does; a
@@ -1317,7 +1358,7 @@ func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool) error {
 		_, err := c.insert(t, row, Conflict{})
 		return err
 	}
-	sql := fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(t.all()), ") values (", placeholders(len(t.columns)), ")")
+	sql := fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(t.all()), ") ", c.rowSQL(row))
 	return c.exec(sql, values(row)...)
 }
 
@@ -1326,9 +1367,13 @@ func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool) error {
 // against itself. The columns of the key keep their values, so none of them is set.
 func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 	var sets, conditions []string
+	journaled := c.mayBeTooBig(row)
 	for position, column := range t.columns {
 		term := fmt.Sprint(quote(column.name), " = ?", position+1)
 		if t.inKey[position] {
+			if journaled {
+				term = fmt.Sprint(quote(column.name), " between ?", position+1, " and ?", position+1)
+			}
 			conditions = append(conditions, term)
 		} else {
 			sets = append(sets, term)
@@ -1350,7 +1395,7 @@ func (c *conn) insert(t *table, row []*s4qlpb.Value, on Conflict) (bool, error) 
 	if err := t.checkIndexed(); err != nil {
 		return false, err
 	}
-	sql := fmt.Sprint("insert into main.", quote(t.name), " (", t.columnList(t.all()), ") values (", placeholders(len(t.columns)), ")")
+	sql := fmt.Sprint("insert into main.", quote(t.name), " (", t.columnList(t.all()), ") ", c.rowSQL(row))
 	// "on conflict do nothing" skips the row only for a constraint of uniqueness, and a NULL in a column
 	// that is declared "not null" still fails, where "insert or ignore" would skip that row too.
 	switch {

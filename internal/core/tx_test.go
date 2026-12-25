@@ -3873,6 +3873,91 @@ func TestTx_tooBig(t *testing.T) {
 		is.Equal(t, strings.Join(m.effect(), "\n"), strings.Join(log[len(log)-1], "\n"))
 	})
 
+	t.Run("should keep the earlier changes of the transaction and its savepoint after a write of one row that is too big", func(t *testing.T) {
+		// Each value is within the limit, and SQLite refuses only the record that holds all. It has
+		// no journal for a statement that writes one row, and then rolls back the transaction and its
+		// savepoints for a row that is too big.
+		big := func(key, unique int) []*s4qlpb.Value {
+			return row(key, unique, strings.Repeat("x", limit-100), bytes.Repeat([]byte{1}, limit-100))
+		}
+		shape := typedTable("t", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB)
+		add := func(ctx context.Context, tx *core.Tx, by []core.KeyColumn) error {
+			f := func(k *core.KeySet) error {
+				if by == nil {
+					return k.Add(ctx, row(1, strings.Repeat("x", limit-100), strings.Repeat("y", limit-100)))
+				}
+				return k.Add(ctx, row(strings.Repeat("x", limit-100), 1, strings.Repeat("y", limit-100)))
+			}
+			if by == nil {
+				return tx.Keys(ctx, "wide", f)
+			}
+			return tx.KeysBy(ctx, "wide", by, f)
+		}
+		for _, unique := range []bool{false, true} {
+			for _, c := range []struct {
+				name  string
+				write func(ctx context.Context, tx *core.Tx) error
+			}{
+				{"an upsert of a new row", func(ctx context.Context, tx *core.Tx) error { return tx.Upsert(ctx, "t", big(9, 9)) }},
+				{"an upsert of a row that exists", func(ctx context.Context, tx *core.Tx) error { return tx.Upsert(ctx, "t", big(1, 1)) }},
+				{"an insert", func(ctx context.Context, tx *core.Tx) error {
+					_, err := tx.Insert(ctx, "t", big(9, 9), core.Conflict{})
+					return err
+				}},
+				{"an insert that does nothing for a conflict", func(ctx context.Context, tx *core.Tx) error {
+					_, err := tx.Insert(ctx, "t", big(9, 9), core.Conflict{Any: true})
+					return err
+				}},
+				{"a key in a set", func(ctx context.Context, tx *core.Tx) error { return add(ctx, tx, nil) }},
+				{"a key in a set with an order", func(ctx context.Context, tx *core.Tx) error {
+					return add(ctx, tx, []core.KeyColumn{{Position: 1}, {Position: 0}, {Position: 2}})
+				}},
+			} {
+				what := fmt.Sprint(c.name, ", unique ", unique)
+				ctx := t.Context()
+				w := newWorld(t)
+				d := w.serve(t, "a", options)
+				transact(t, d, func(t *testing.T, tx *core.Tx) {
+					is.NotError(t, tx.CreateTable(ctx, shape))
+					wide := typedTable("wide", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT)
+					wide.SetPrimaryKey([]uint32{0, 1, 2})
+					is.NotError(t, tx.CreateTable(ctx, wide))
+					if unique {
+						is.NotError(t, tx.CreateIndex(ctx, uniqueOf("u", "t", 1)))
+					}
+					is.NotError(t, tx.Upsert(ctx, "t", row(1, 1, "a", []byte{1})))
+				})
+				tx, err := d.Begin(ctx)
+				is.NotError(t, err)
+				is.NotError(t, tx.Upsert(ctx, "t", row(2, 2, "b", []byte{2})))
+				is.NotError(t, tx.Savepoint(ctx))
+				is.NotError(t, tx.Upsert(ctx, "t", row(3, 3, "c", []byte{3})))
+				is.Error(t, core.ErrTooBig, c.write(ctx, tx), what)
+				is.NotError(t, tx.Upsert(ctx, "t", row(4, 4, "d", []byte{4})), what)
+				before, err := dump(ctx, tx)
+				is.NotError(t, err, what)
+				for _, value := range []string{"a", "b", "c", "d"} {
+					is.True(t, strings.Contains(show(before), value), what+": "+show(before))
+				}
+				is.NotError(t, tx.RollbackTo(ctx), what)
+				is.Error(t, core.ErrTooBig, c.write(ctx, tx), what)
+				is.NotError(t, tx.Commit(ctx), what)
+
+				r, err := startRead(t, d)
+				is.NotError(t, err)
+				for key, there := range map[int]bool{1: true, 2: true, 3: false, 4: false, 9: false} {
+					got, err := r.Get(ctx, "t", row(key))
+					is.NotError(t, err)
+					is.Equal(t, there, got != nil, fmt.Sprint(what, ", key ", key))
+				}
+				is.NotError(t, r.Close(ctx))
+				live := read(t, d)
+				is.NotError(t, d.Close(ctx))
+				is.Equal(t, live, read(t, w.serve(t, "b", options)), what)
+			}
+		}
+	})
+
 	t.Run("should refuse a key longer than the limit in a read", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", options)

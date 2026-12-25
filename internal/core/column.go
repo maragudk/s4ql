@@ -175,7 +175,7 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 	if err == nil {
 		err = tx.widen(e, added)
 	}
-	refused := refusedRow(err)
+	refused := tx.c.refusedRow(err)
 	if errors.Is(err, ErrTooLongForCache) {
 		refused = err
 	}
@@ -215,6 +215,7 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 //
 // Each row is written by an execution of its own, as a replay writes it, since an update of several rows
 // can take one that is some bytes larger than the limit, which SQLite refuses when it is written alone.
+// It names the row by a range of one key, for the reason that [conn.mayBeTooBig] gives.
 func (tx *Tx) widen(e *txTable, t *table) error {
 	where := ""
 	switch {
@@ -234,7 +235,7 @@ func (tx *Tx) widen(e *txTable, t *table) error {
 	}
 	name := quote(t.columns[len(t.columns)-1].name)
 	for _, key := range keys {
-		if err := tx.c.exec(fmt.Sprint("update main.", quote(t.name), " as t set ", name, " = ", name, " where ", t.keyCondition("t")), values(key)...); err != nil {
+		if err := tx.c.exec(fmt.Sprint("update main.", quote(t.name), " as t set ", name, " = ", name, " where ", t.keyRange("t")), values(key)...); err != nil {
 			return err
 		}
 	}
