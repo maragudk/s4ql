@@ -4282,8 +4282,11 @@ func (r *run) arithmetic(o *oracle, a *attempt, readOnly bool) string {
 		if a.answer.err == "not supported" {
 			return fmt.Sprintf("is refused with %q", a.answer.message)
 		}
+		if _, isSelect := s.(*stmt.Select); readOnly && !isSelect {
+			return fmt.Sprintf("gives %q in a read-only transaction, which computes nothing for a write", a.answer.message)
+		}
 		p := &pair{t: r.t, o: o}
-		if why := stmttest.RowFailure(s, args, a.answer.eval, p.rows); why != "" {
+		if why := stmttest.RowFailure(s, args, a.answer.eval, p.finds); why != "" {
 			return fmt.Sprintf("gives %q, which is %v", a.answer.message, why)
 		}
 		return ""
@@ -4371,7 +4374,7 @@ func (r *run) subqueryRows(o *oracle, a *attempt, readOnly bool) string {
 // which the rules of the types and of arithmetic do not hold. Its generator draws none that s4ql refuses.
 // [stmttest.RowFailure] judges an evaluation error of one, but for an upsert, for which only [judgeJSON] does.
 func (r *run) beyondRules(s stmt.Statement) bool {
-	return r.q.Profile() == stmttest.JSON && s != nil && (testsValue(s) || stmttest.FormOf(s) != "")
+	return r.q != nil && r.q.Profile() == stmttest.JSON && s != nil && (testsValue(s) || stmttest.FormOf(s) != "")
 }
 
 // dueRefusal checks the attempt a, which succeeded or failed with SQLite's error, on the database

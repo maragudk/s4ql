@@ -1466,11 +1466,12 @@ func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
 		fails = strings.Contains(c.Src, "->")
 		if s, _ := stmt.Check(c.Src); fails && s != nil {
 			sel := s.(*stmt.Select)
+			// The rules hold the statements of [stmttest.JSON] alone.
 			why := ""
-			if joins(sel) {
+			if sel.Table.Value == "docs" && joins(sel) {
 				why = p.joinFailure(c, sel, a)
-			} else if sel.Body == nil {
-				why = stmttest.RowFailure(sel, oracleArgs(c.Args), a.eval, p.rows)
+			} else if sel.Table.Value == "docs" {
+				why = stmttest.RowFailure(sel, oracleArgs(c.Args), a.eval, p.finds)
 			}
 			if why != "" {
 				return fmt.Sprintf("%q with %#v: the engine gives %v (%v), which is %v", c.Src, c.Args, a, a.message, why)

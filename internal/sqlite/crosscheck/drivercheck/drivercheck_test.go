@@ -1760,6 +1760,9 @@ type pair struct {
 	timed bool
 	// json is set for a sequence of [stmttest.JSON].
 	json bool
+	// unsound is set once a write has run with other arguments than the drawn ones, which can be any text, so that no
+	// later call is [stmttest.Call.Sound].
+	unsound bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
 	// windows is set for a sequence of [stmttest.Windows].
@@ -8129,6 +8132,8 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		if src == next.Src {
 			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
 		}
+		p.join.Sound = p.join.Sound && !p.unsound
+		p.unsound = p.unsound || len(runs) > 1 && !next.Query
 		_, failure := p.stepRuns(src, c, supported, runs)
 		p.supports, p.join, p.distinct, p.body, p.union = nil, stmttest.Call{}, false, false, false
 		if failure != "" {

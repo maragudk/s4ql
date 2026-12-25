@@ -175,7 +175,7 @@ func mattnError(tb testing.TB, o runner, src string) string {
 }
 
 // beyondRules reports whether s is an update or a delete of the profile of JSON with a condition between values,
-// an OR, or a LIKE, or with a RETURNING that computes, which no rule of the tests holds with a -> or ->>.
+// an OR, or a LIKE, which no rule of the tests holds with a -> or ->>.
 func (p *pair) beyondRules(s stmt.Statement) bool {
 	if !p.json {
 		return false
@@ -189,7 +189,7 @@ func (p *pair) beyondRules(s stmt.Statement) bool {
 	default:
 		return false
 	}
-	return filterChange(s) || slices.ContainsFunc(where, stmt.Condition.TestsValue) || returnsMore(s) && !stmttest.HoldsReturning(s)
+	return filterChange(s) || slices.ContainsFunc(where, stmt.Condition.TestsValue)
 }
 
 // compareBeyond is [pair.compare] for a change s of [pair.beyondRules]: SQLite gives the same outcome of each run, but
@@ -210,6 +210,9 @@ func (p *pair) compareBeyond(src string, c call, s stmt.Statement, runs [][]any,
 		if r.call, r.next = "", nil; evaluated(r) {
 			if p.join.Sound && i == 0 {
 				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and no value of the sequence fails it", src, runs[i], r)
+			}
+			if p.tx != nil && p.tx.readOnly {
+				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v in a read-only transaction, which computes nothing for a write", src, runs[i], r)
 			}
 			e, ok := stmttest.EvaluationOf(r.err)
 			is.True(p.tb, ok, r.err)

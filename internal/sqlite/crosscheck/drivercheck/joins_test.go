@@ -156,7 +156,7 @@ func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []a
 		if p.json && p.join.Sound && fmt.Sprint(raw) == fmt.Sprint(p.join.Args) {
 			return "no value of the sequence fails it"
 		}
-		if p.json && !p.jsonQuirk(firstStatement(src), s, args, e, o) || p.timed && !p.timeQuirk(firstStatement(src), s, args, e, o) {
+		if p.json && !p.jsonQuirk(s, args, e, o) || p.timed && !p.timeQuirk(firstStatement(src), s, args, e, o) {
 			return "SQLite's result of the operator of the error justifies it for no row"
 		}
 		p.y.excused(excusedEvaluation)
@@ -170,9 +170,19 @@ func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []a
 	if err != nil {
 		if p.json && c == callQueryRow && r.failed == "" {
 			// The row that fails in SQLite comes after the one that s4ql gives, in one of the orders of the key.
-			if s.OrderBy == nil && s.Joins == nil && !s.Limited() {
-				back, _ := p.joinQuery(o)(firstStatement(src)+" order by k desc", args)
-				want = append(want, back...)
+			for _, order := range []string{" order by k", " order by k desc"} {
+				if s.OrderBy == nil && s.Joins == nil && !s.Limited() {
+					rows, _ := p.joinQuery(o)(firstStatement(src)+order, args)
+					want = append(want, rows...)
+				}
+			}
+			if s.OrderBy != nil {
+				want = want[:min(1, len(want))]
+			}
+			if s.Joins != nil || s.OrderBy != nil && len(want) == 0 {
+				// SQLite reads the tables in the order of its plan, and computes the select list of every row that it
+				// sorts, where s4ql computes that of the first alone.
+				return ""
 			}
 			if slices.Contains(want, joinTexts(tb, r.rows)[0]) {
 				return ""
@@ -222,28 +232,30 @@ func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []a
 	return p.listedColumns(src, c, args, raw, r, o)
 }
 
-// jsonQuirk reports whether the select s of the text src, of the profile of JSON, can have the evaluation error e,
-// by [stmttest.JoinFailure] for a join, and as [pair.timeQuirk] says for a select of a table. The generator draws every select over a body on documents that none fails for.
-func (p *pair) jsonQuirk(src string, s *stmt.Select, args []any, e *expr.Error, o runner) bool {
+// jsonQuirk reports whether the select s, of the profile of JSON, can have the evaluation error e, by
+// [stmttest.JoinFailure] for a join, and by [stmttest.RowFailure] for a select of a table or of none.
+func (p *pair) jsonQuirk(s *stmt.Select, args []any, e *expr.Error, o runner) bool {
 	p.tb.Helper()
-	if s.Joins == nil {
-		return s.HasTable() && p.timeQuirk(src, s, args, e, o)
-	}
-	if s.HasAggregate() {
+	switch {
+	case s.HasAggregate() || len(s.GroupBy) > 0 || len(s.Subqueries) > 0 || s.Body != nil:
 		// The generator draws it on sound documents, so that only other arguments fail it.
 		return true
+	case s.Joins == nil:
+		return stmttest.RowFailure(s, args, e, p.finds(o)) == ""
 	}
 	tables := []stmttest.JoinTable{p.sideOf(s.Table, o), p.sideOf(s.Joins[0].Table, o)}
 	return stmttest.JoinFailure(s, tables, args, e, p.finds(o)) == ""
 }
 
-// finds reports whether o gives a row for a query with its arguments.
-func (p *pair) finds(o runner) func(src string, args []any) bool {
-	return func(src string, args []any) bool {
+// finds gives the [stmttest.Finds] of o.
+func (p *pair) finds(o runner) stmttest.Finds {
+	return func(src string, args []any) (found, malformed bool) {
 		p.tb.Helper()
 		rows, err := p.joinQuery(o)(src, args)
-		is.NotError(p.tb, err, src)
-		return len(rows) > 0
+		if malformed = err != nil && err.Error() == "1/1: malformed JSON"; !malformed {
+			is.NotError(p.tb, err, src)
+		}
+		return len(rows) > 0, malformed
 	}
 }
 

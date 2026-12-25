@@ -58,9 +58,10 @@ func TestJSON(t *testing.T) {
 			number    = "-> as a number, which gives the text of JSON; write CAST(x ->> '$.a' AS INTEGER), or AS REAL"
 			chain     = "-> or ->> after another, which reads JSON within the same document; write one with "
 			inString  = "-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document, and one path, as in x -> '$.a.b', where it is an object or an array"
+			valueIn   = "-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) ->> '$.b' where the field is a string that holds a document, and one path, as in x ->> '$.a.b', where it is an object or an array"
 			value     = "-> compared with another value than a text of JSON in the statement; write CAST(x ->> '$.a' AS TEXT) = 'x', AS INTEGER, or AS REAL, or, for an object, an array, a boolean, or null, its text, as in x -> '$.a' = '[]' or x -> '$.a' = 'true'"
-			condition = "->> as a condition; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, or x ->> '$.a' IS NOT NULL for whether there is a value"
-			ofText    = "-> as a condition, whose text SQLite reads as a number, 0 also for 'true'; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, or x ->> '$.a' IS NOT NULL for whether there is a value"
+			condition = "->> as a condition; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value"
+			ofText    = "-> as a condition, whose text SQLite reads as a number, 0 also for 'true'; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value"
 			order     = "-> compared by its order, which is that of the text of JSON, where '10' is below '9'; write CAST(x ->> '$.a' AS INTEGER), AS REAL, or AS TEXT"
 			noString  = "JSON path that is no string in the statement; write the path in its text, such as '$.a', and where the application chooses the name, a statement for each name"
 			paths     = `; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element`
@@ -102,8 +103,8 @@ func TestJSON(t *testing.T) {
 			{`select (d -> '$."a''b"') -> '$.b' from t`, chain + `this path: '$."a''b".b'`, "(d"},
 			{"select d ->> 'a' ->> 'b' from t", bare, "d ->>"},
 			{"select d ->> '$.a' -> '$.b' from t", inString, "d ->>"},
-			{"select cast((d ->> '$.a') ->> '$.b' as text) from t", inString, "(d"},
-			{"select k from t where d ->> '$.a' ->> '$.b' is null", inString, "d ->>"},
+			{"select cast((d ->> '$.a') ->> '$.b' as text) from t", valueIn, "(d"},
+			{"select k from t where d ->> '$.a' ->> '$.b' is null", valueIn, "d ->>"},
 			{"select d ->> '$.a' -> '$.b' -> '$.c' from t", inString, "d ->>"},
 			{"select d -> '$.a' ->> '$.b' -> '$.c' from t", inString, "d ->"},
 			{"select k from t where d ->> '$.a'", condition, "d ->>"},
@@ -176,6 +177,7 @@ func TestJSON(t *testing.T) {
 			{"select value from t, json_each(t.d, '$.l')", each, ","},
 			{"select * from t join json_tree(t.d) as j on j.key = t.k", each, "json_"},
 			{"select k from t where k in (select value from json_each(?))", each, "json_"},
+			{"create table t (k int primary key, v int default (case when '{}' ->> '$.a' then 1 end)) strict, without rowid", inDef, "'{}'"},
 			{"create table t (k int primary key, v text default ('{}' -> '$.a')) strict, without rowid", inDef, "'{}'"},
 			{"create table t (k int primary key, v text default (cast('{}' ->> '$.a' as text))) strict, without rowid", inDef, "'{}'"},
 			{"create table t (k int primary key, v text default (json_object())) strict, without rowid", "function of JSON in a DEFAULT; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT", "json_"},

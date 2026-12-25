@@ -54,29 +54,37 @@ func jsonQuirks(n stmt.Expression, args []any) []quirk {
 		stmt.TypeReal:    typ + " not in ('integer', 'real', 'null')",
 		stmt.TypeText:    typ + " not in ('text', 'null')",
 	}[n.Function.Cast()]
-	bound := slices.Concat(docArgs, docArgs, pathArgs)
+	bound := slices.Concat(docArgs, pathArgs)
 	if n.Function == stmt.FuncCastInteger {
 		bound = slices.Concat(bound, valueArgs)
 	}
-	// SQLite fails for a text that is no JSON, which another row than the one of the error can have.
-	of := func(condition string) string {
-		return "case when json_valid(" + doc + ", 2) then " + condition + " end"
+	var quirks []quirk
+	add := func(condition string, bound []any, kind error) {
+		// The error of a document comes before that of a value in it.
+		condition = "case when " + jsondoctest.Reason(doc) + " is null then " + condition + " end"
+		quirks = append(quirks, quirk{condition, slices.Concat(docArgs, bound), kind})
 	}
-	quirks := []quirk{{of(other), bound, expr.ErrJSONType}}
-	switch bound := slices.Concat(docArgs, valueArgs); n.Function {
+	add(other, bound, expr.ErrJSONType)
+	switch n.Function {
 	case stmt.FuncCastReal:
-		quirks = append(quirks, quirk{of(value + " in (9e999, -9e999)"), bound, expr.ErrNotFinite})
+		add(value+" in (9e999, -9e999)", valueArgs, expr.ErrNotFinite)
 	case stmt.FuncCastText:
-		quirks = append(quirks, quirk{of("instr(cast(" + value + " as blob), x'00') > 0"), bound, expr.ErrInvalidText})
+		add("instr(cast("+value+" as blob), x'00') > 0", valueArgs, expr.ErrInvalidText)
 	}
 	return quirks
 }
 
+// Finds reports whether SQLite gives a row for a query with its arguments, and whether it fails for a text that is no
+// JSON, before or after that row.
+type Finds func(src string, args []any) (found, malformed bool)
+
 // RowFailure judges the evaluation error got of the select, the update, or the delete s of one table, with the
-// arguments args, by its operator, as [JoinFailure] does: SQLite's result of it must show the error for some row
-// of the table, whatever the other conditions say of that row, or, without a column, for its one value. It
-// gives what is wrong, or "". An operator of RETURNING or of a subquery is none that it takes.
-func RowFailure(s stmt.Statement, args []any, got *expr.Error, rows func(src string, args []any) bool) string {
+// arguments args, by its operator, as [JoinFailure] does: SQLite's result of it must show the error for a row
+// that WHERE holds for in the select list and in SET, and in WHERE for some row of the table, whatever the other
+// conditions say of that row, or, without a column, for its one value. Where another row has a text that is no JSON,
+// which fails WHERE in SQLite, any row of the table will do. It gives what is wrong, or "". An operator of
+// RETURNING or of a subquery is none that it takes.
+func RowFailure(s stmt.Statement, args []any, got *expr.Error, finds Finds) string {
 	var roots []stmt.Expression
 	switch s := s.(type) {
 	case *stmt.Select:
@@ -97,10 +105,16 @@ func RowFailure(s stmt.Statement, args []any, got *expr.Error, rows func(src str
 			}
 		}
 	}
-	where, _ := whereOf(s)
+	where, subs := whereOf(s)
+	// The first roots are those that WHERE decides the rows of.
+	decided := len(roots)
 	walk(where)
+	held, heldArgs := whereText(where, subs, args)
+	// The select list of a table is computed for a row alone, also a constant.
+	sel, listed := s.(*stmt.Select)
+	listed = listed && sel.HasTable()
 	at := false
-	for _, root := range roots {
+	for i, root := range roots {
 		for _, n := range Operators(root) {
 			if n.Span.Start != got.Span.Start || n.Kind != got.Op || n.Function != got.Function {
 				continue
@@ -108,11 +122,21 @@ func RowFailure(s stmt.Statement, args []any, got *expr.Error, rows func(src str
 			at = true
 			condition, bound := Quirk(n, got.Kind, args)
 			reached, reachedArgs := ComputedWhere(root, n, args)
+			condition, bound = condition+reached, slices.Concat(bound, reachedArgs)
 			from := ""
-			if root.PerRow() {
+			if root.PerRow() || listed && i < decided {
 				from = " from " + Quote(tableOf(s).Value)
 			}
-			if rows("select 1"+from+" where "+condition+reached+" limit 1", slices.Concat(bound, reachedArgs)) {
+			if i < decided && from != "" && held != "" {
+				found, malformed := finds("select 1"+from+held+" and "+condition+" limit 1", slices.Concat(heldArgs, bound))
+				if found {
+					return ""
+				}
+				if !malformed {
+					continue
+				}
+			}
+			if found, _ := finds("select 1"+from+" where "+condition+" limit 1", bound); found {
 				return ""
 			}
 		}
@@ -128,8 +152,9 @@ func RowFailure(s stmt.Statement, args []any, got *expr.Error, rows func(src str
 // wrong, or "". SQLite's result of the operator of an error must show it for a row of the join in the select
 // list, and in a condition for some pair of rows, or a row alone. Without an error, unless a LIMIT ends the rows, no such operator may show one of the select list for a
 // row of the join, of the first condition of WHERE for a pair that ON takes, or of the second of ON
-// for a pair that the first takes and WHERE keeps. rows reports whether SQLite gives a row for a query.
-func JoinFailure(s *stmt.Select, tables []JoinTable, args []any, got *expr.Error, rows func(src string, args []any) bool) string {
+// for a pair that the first takes and WHERE keeps. Where a text that is no JSON fails the conditions in SQLite, any
+// pair of rows will do for an error.
+func JoinFailure(s *stmt.Select, tables []JoinTable, args []any, got *expr.Error, finds Finds) string {
 	names := []string{s.Alias.Value, s.Joins[0].Alias.Value}
 	of := func(i int, name stmt.Name) (read, none string) {
 		var columns, nulls []string
@@ -191,21 +216,28 @@ func JoinFailure(s *stmt.Select, tables []JoinTable, args []any, got *expr.Error
 				}
 				reached, reachedArgs := ComputedWhere(root, n, args)
 				if got != nil {
-					from := ""
-					siteArgs := []any(nil)
-					switch {
-					case !root.PerRow():
-						// An expression without a column is computed before any row.
-						from = " where "
-					case site.result:
-						from, siteArgs = site.from+site.where+" and ", site.args
-						if site.where == "" {
-							from = site.from + " where "
+					condition, bound := condition+reached+" limit 1", slices.Concat(bound, reachedArgs)
+					if !root.PerRow() && !site.result {
+						// A condition without a column is computed before any row.
+						if found, _ := finds("select 1 where "+condition, bound); found {
+							return ""
 						}
-					default:
-						from = " from (" + left + ") join (" + orNone + ") where "
+						continue
 					}
-					if rows("select 1"+from+condition+reached+" limit 1", slices.Concat(siteArgs, bound, reachedArgs)) {
+					if site.result {
+						from := site.from + " where "
+						if site.where != "" {
+							from = site.from + site.where + " and "
+						}
+						found, malformed := finds("select 1"+from+condition, slices.Concat(site.args, bound))
+						if found {
+							return ""
+						}
+						if !malformed {
+							continue
+						}
+					}
+					if found, _ := finds("select 1 from ("+left+") join ("+orNone+") where "+condition, bound); found {
 						return ""
 					}
 					continue
@@ -216,7 +248,7 @@ func JoinFailure(s *stmt.Select, tables []JoinTable, args []any, got *expr.Error
 				} else {
 					src += site.where + " and "
 				}
-				if rows(src+condition+reached+" limit 1", slices.Concat(site.args, bound, reachedArgs)) {
+				if found, _ := finds(src+condition+reached+" limit 1", slices.Concat(site.args, bound, reachedArgs)); found {
 					return fmt.Sprintf("an answer without an error, where SQLite shows %q of the %v at the offset %v for a row that computes it", kind, n.Kind, n.Span.Start)
 				}
 			}

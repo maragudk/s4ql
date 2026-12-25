@@ -342,6 +342,16 @@ func (p *pair) rows(src string, args []any) bool {
 	return len(a.rows) > 0
 }
 
+// finds is the [stmttest.Finds] of SQLite.
+func (p *pair) finds(src string, args []any) (found, malformed bool) {
+	p.t.Helper()
+	a := p.o.run(p.t, src, args...)
+	if malformed = a.err == "1/1: malformed JSON"; a.err != "" && !malformed {
+		p.t.Fatalf("%q: SQLite gives %v", src, a.err)
+	}
+	return len(a.rows) > 0, malformed
+}
+
 // quirkRows of the operator n of the site of the statement s, with the arguments args, of the kind:
 // whether SQLite shows the quirk of n, as [stmttest.QuirkQuery] says, for a row that the conditions
 // of [stmttest.SiteGuard] hold for, and, if access.must and the site is of a WHERE, that the access

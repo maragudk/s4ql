@@ -47,7 +47,7 @@ func (r *recognizer) json(b *ast.Binary, deep string) (Expression, int) {
 		f = FuncJSONValue
 	}
 	if r.inDefault {
-		r.reject("-> or ->> in a DEFAULT; leave the DEFAULT out, read the document in the application, and pass the value as a ? in each INSERT")
+		r.reject(jsonInDefault)
 	}
 	if readsJSON(withoutParentheses(b.X)) != nil {
 		r.reject(chain(b))
@@ -73,7 +73,7 @@ func (r *recognizer) json(b *ast.Binary, deep string) (Expression, int) {
 func chain(b *ast.Binary) string {
 	for inner := readsJSON(withoutParentheses(b.X)); inner != nil; inner = readsJSON(withoutParentheses(inner.X)) {
 		if inner.Op.Text == "->>" {
-			return "-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document, and one path, as in x -> '$.a.b', where it is an object or an array"
+			return "-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) " + b.Op.Text + " '$.b' where the field is a string that holds a document, and one path, as in x " + b.Op.Text + " '$.a.b', where it is an object or an array"
 		}
 	}
 	const what = "-> or ->> after another, which reads JSON within the same document; write one with "
@@ -169,6 +169,9 @@ func pathError(s string) *jsondoc.PathError {
 	return nil
 }
 
+// jsonInDefault is the refusal of an operator in a DEFAULT.
+const jsonInDefault = "-> or ->> in a DEFAULT; leave the DEFAULT out, read the document in the application, and pass the value as a ? in each INSERT"
+
 // castJSON is what a refusal says to write for the value of a field.
 const castJSON = "write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field"
 
@@ -218,11 +221,14 @@ func (r *recognizer) jsonCondition(e ast.Expr) {
 	if b == nil {
 		return
 	}
+	if r.inDefault {
+		r.reject(jsonInDefault)
+	}
 	what := "->> as a condition"
 	if b.Op.Text == "->" {
 		what = "-> as a condition, whose text SQLite reads as a number, 0 also for 'true'"
 	}
-	r.reject(what + "; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, or x ->> '$.a' IS NOT NULL for whether there is a value")
+	r.reject(what + "; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value")
 }
 
 // jsonCompared refuses a comparison by op, or by equality where op is 0, of the operands, the next of which is

@@ -251,11 +251,11 @@ func TestEngine_jsonAdvice(t *testing.T) {
 		value = "-> compared with another value than a text of JSON in the statement; write CAST(x ->> '$.a' AS TEXT) = 'x', AS INTEGER, or AS REAL, or, for an object, an array, a boolean, or null, its text, as in x -> '$.a' = '[]' or x -> '$.a' = 'true'"
 		typ   = `json_type; write x -> '$.a' = 'null', x -> '$.a' IN ('true', 'false'), or substr(x -> '$.a', 1, 1) = '[' for an array, '{' for an object, and '"' for a string`
 	)
-	// outside gives the rows whose text after the first comma, the string value of each, f makes another of.
 	const (
 		inString = "-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document, and one path, as in x -> '$.a.b', where it is an object or an array"
-		nonzero  = "write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, or x ->> '$.a' IS NOT NULL for whether there is a value"
+		nonzero  = "write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value"
 	)
+	// outside gives the rows whose text after the first comma, the string value of each, f makes another of.
 	outside := func(f func(k, v string) string) func(rows []string) []string {
 		return func(rows []string) []string {
 			var got []string
@@ -296,6 +296,9 @@ func TestEngine_jsonAdvice(t *testing.T) {
 
 		{refused: "select k, '{\"a\":\"{\\\"b\\\":[1]}\"}' ->> '$.a' -> '$.b' from t", want: inString, rewrite: "select k, cast('{\"a\":\"{\\\"b\\\":[1]}\"}' ->> '$.a' as text) -> '$.b' from t"},
 		{refused: "select k, d ->> '$.o' -> '$.p' from t", want: inString, rewrite: "select k, d -> '$.o.p' from t"},
+		{refused: "select k from t where d ->> '$.o' ->> '$.p' is null", want: "-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) ->> '$.b' where the field is a string that holds a document, and one path, as in x ->> '$.a.b', ", rewrite: "select k from t where d ->> '$.o.p' is null"},
+		{refused: "select k from t where '{\"a\":\"{\\\"b\\\":null}\"}' ->> '$.a' ->> '$.b' is null", want: "-> or ->> after ->>, ", rewrite: "select k from t where cast('{\"a\":\"{\\\"b\\\":null}\"}' ->> '$.a' as text) ->> '$.b' is null"},
+		{refused: "select k from t where d ->> '$.r'", want: "->> as a condition; " + nonzero, rewrite: "select k from t where cast(d ->> '$.r' as real) <> 0.0"},
 		{refused: "select k from t where d ->> '$.b'", want: "->> as a condition; " + nonzero, rewrite: "select k from t where cast(d ->> '$.b' as integer) <> 0"},
 		{refused: "select k, case when d ->> '$.n' then 1 else 2 end from t", want: "->> as a condition; " + nonzero, rewrite: "select k, case when cast(d ->> '$.n' as integer) <> 0 then 1 else 2 end from t"},
 		{refused: "select k from t where d ->> '$.a'", want: "->> as a condition; " + nonzero, rewrite: "select k from t where d ->> '$.a' is not null", means: "select k from t where json_extract(d, '$.a') is not null"},
@@ -495,7 +498,7 @@ func (p *pair) joinFailure(c stmttest.Call, s *stmt.Select, a answer) string {
 	if a.err != "" && a.eval == nil || s.HasAggregate() || p.o.prepare(p.t, c.Src) != nil {
 		return ""
 	}
-	if why := stmttest.JoinFailure(s, p.o.joinTables(p.t, s), oracleArgs(c.Args), a.eval, p.rows); why != "" {
+	if why := stmttest.JoinFailure(s, p.o.joinTables(p.t, s), oracleArgs(c.Args), a.eval, p.finds); why != "" {
 		return fmt.Sprintf("%q with %#v: the engine gives %v (%v), which is %v", c.Src, c.Args, a, a.message, why)
 	}
 	return ""
