@@ -18,7 +18,8 @@ func (o *Options) Plant(name string) {
 	set(&o.bugs)
 }
 
-// ChildPlan appends SQLite's plan of [Tx.NextChild] after a first child of the reference r to plan.
+// ChildPlan appends SQLite's plan of the read of a child of the reference r by its primary key, as
+// [Tx.Children] reads one, to plan.
 func (tx *Tx) ChildPlan(r Reference, plan *[]string) error {
 	t, err := tx.table(context.Background(), "plan", r.Child)
 	if err != nil {

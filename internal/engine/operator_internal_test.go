@@ -338,7 +338,7 @@ func (x fakeTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, _ []
 // references gives none, since no table of a fake has a foreign key.
 func (x fakeTx) references(context.Context, string) ([]core.Reference, error) { return nil, nil }
 
-func (x fakeTx) nextChild(context.Context, core.Reference, []*s4qlpb.Value, []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+func (x fakeTx) children(context.Context, core.Reference, []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
 	panic("a child of a table without a foreign key")
 }
 

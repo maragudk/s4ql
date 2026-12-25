@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -17,7 +18,7 @@ import (
 // action, and keeps its action in the table s4ql_foreign_keys: SQLite then counts the rows that a write
 // leaves without a parent, which [Tx.ForeignKeysBroken] reads, and changes no row of its own, so that
 // every change of a row goes through a call of the transaction and into its commit object. [Tx.Commit]
-// refuses to leave a row without its parent. [Tx.References] and [Tx.NextChild] give what the actions are to
+// refuses to leave a row without its parent. [Tx.References] and [Tx.Children] give what the actions are to
 // change.
 
 // foreignKey of a table, the child: a row whose child columns are all other than NULL has those values in
@@ -339,7 +340,8 @@ type Reference struct {
 // References to the table with the given name, in an order that is the same on every instance: that of the
 // names of the children, as bytes, without regard to the case of their ASCII letters, and for one child
 // first the keys of several columns, the last declared first, and then those of one column, from its last
-// column to its first, wherever they are declared. It fails with an error that wraps [ErrNoTable] if there is no such table.
+// column to its first, wherever they are declared. It fails with an error that wraps [ErrNoTable] if
+// there is no such table.
 func (tx *Tx) References(ctx context.Context, name string) ([]Reference, error) {
 	const operation = "references"
 	if err := tx.check(ctx, operation); err != nil {
@@ -361,69 +363,123 @@ func (tx *Tx) References(ctx context.Context, name string) ([]Reference, error) 
 	return references, nil
 }
 
-// NextChild is a row of the child of the reference r that has the given values in the child columns, or nil
-// if there is none. With after, the primary key of the row that the last call gave, it gives another, if that
-// row has the values no more by then. The table can change in other ways between two calls: a call leaves no
-// cursor open. The rows come in the order of an index of the child, or its primary
-// key, whose first columns are the child columns, and in the order of the primary key where there is none.
-// The values are one for each column, and one that is NULL has no child. It counts the row as read. It fails
-// with an error that wraps [ErrNoTable] if there is no such table, and with [ErrInvalid] for columns, values,
-// or a key that the table does not have, and where an index gives the row after once more. Without such an
-// index, it reads the rows between two children, and stops with the error of ctx once ctx has ended.
-func (tx *Tx) NextChild(ctx context.Context, r Reference, of, after []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	const operation = "next child"
+// Children of the reference r that have the given values in the child columns, one row after another. The
+// table can change between two rows, since no cursor is open then. Each row must be gone, or have the values
+// no more, before the next is asked for, and a row that lost the values earlier is left out. The rows come in
+// the order of an index of the child, or its primary key, whose first columns are the child columns, and in
+// the order of the primary key where there is none. The values are one for each column, and one that is NULL
+// has no child. Each row counts as read. The sequence ends with an error that wraps [ErrNoTable] if there is
+// no such table, with one that wraps [ErrInvalid] for columns or values that the table does not have, and
+// where an index gives a row twice, and with the error of ctx once ctx has ended.
+//
+// Without such an index, a search for each row could read all the rows before it again. So the primary keys
+// of the children are read once, into a [KeySet], and then each row by its key.
+func (tx *Tx) Children(ctx context.Context, r Reference, of []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		t, row, err := tx.child(ctx, r, of, nil)
+		more := true
+		switch {
+		case err != nil || row == nil:
+		case t.leadsWith(r.Columns):
+			for err == nil && row != nil {
+				tx.read++
+				if more = yield(row, nil); !more {
+					return
+				}
+				last := row
+				_, row, err = tx.child(ctx, r, of, nil)
+				if row != nil && slices.EqualFunc(t.keyOf(row), t.keyOf(last), func(a, b *s4qlpb.Value) bool { return proto.Equal(a, b) }) {
+					err = invalidf("a child in the table %q that is left as it was", t.name)
+				}
+			}
+		default:
+			err = tx.Keys(ctx, r.Child, func(k *KeySet) error {
+				if err := k.addChildren(ctx, r.Columns, of); err != nil {
+					return err
+				}
+				for key, err := range k.All(ctx) {
+					if err != nil {
+						return err
+					}
+					_, row, err := tx.child(ctx, r, of, key)
+					if err != nil {
+						return err
+					}
+					if row == nil {
+						continue
+					}
+					tx.read++
+					if more = yield(row, nil); !more {
+						return nil
+					}
+				}
+				return nil
+			})
+		}
+		// After an error of the drop of the set, the transaction can only be rolled back, and its next call
+		// says so where the sequence cannot.
+		if err != nil && more {
+			yield(nil, err)
+		}
+	}
+}
+
+// child of [Tx.Children]: the table of the children, and a row that has the values, or the one with the
+// primary key at if it has them, or nil if there is none.
+func (tx *Tx) child(ctx context.Context, r Reference, of, at []*s4qlpb.Value) (*table, []*s4qlpb.Value, error) {
+	const operation = "child"
 	if err := tx.check(ctx, operation); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer tx.leave(ctx)
 	t, err := tx.table(ctx, operation, r.Child)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(r.Columns) == 0 || len(of) != len(r.Columns) || slices.ContainsFunc(r.Columns, func(p int) bool { return p < 0 || p >= len(t.columns) }) {
-		return nil, invalidf("the children in the table %q of %v values of the columns %v", t.name, len(of), r.Columns)
-	}
-	if after != nil {
-		if err := t.checkKey(after, tx.c.limit); err != nil {
-			return nil, err
-		}
+		return nil, nil, invalidf("the children in the table %q of %v values of the columns %v", t.name, len(of), r.Columns)
 	}
 	for i, v := range of {
 		if v.HasNull() {
-			return nil, nil
+			return t, nil, nil
 		}
 		if err := t.checkValue(r.Columns[i], v, tx.c.limit); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	args := values(of)
-	if after != nil && !t.leadsWith(r.Columns) {
-		args = append(args, values(after)...)
-	}
-	// SQLite sorts the rows where no index on the child columns has them in the order of a key of more
-	// than maxOrderedTerms columns, as conn.unlimited says.
 	var row []*s4qlpb.Value
-	if err := tx.c.unlimited(func() error {
-		return tx.c.queryContext(ctx, t.childSQL(r.Columns, after != nil), func(s *sqlite.Stmt) error {
-			var err error
-			row, err = readRow(s, 0, len(t.columns))
-			return err
-		}, args...)
-	}); err != nil {
+	if err := tx.c.queryContext(ctx, t.childSQL(r.Columns, at != nil), func(s *sqlite.Stmt) error {
+		var err error
+		row, err = readRow(s, 0, len(t.columns))
+		return err
+	}, values(slices.Concat(of, at))...); err != nil {
 		ok, err := tx.c.harmless(ctx, tx.open(), err)
 		if ok {
-			return nil, err
+			return nil, nil, err
 		}
-		return nil, tx.fail(ctx, operation, err)
+		return nil, nil, tx.fail(ctx, operation, err)
 	}
-	if row == nil {
-		return nil, nil
+	return t, row, nil
+}
+
+// addChildren adds the primary keys of the rows of the table that have the values of, none of them NULL, in
+// the columns at positions.
+func (k *KeySet) addChildren(ctx context.Context, positions []int, of []*s4qlpb.Value) error {
+	const operation = "add children"
+	tx := k.tx
+	if err := tx.check(ctx, operation); err != nil {
+		return err
 	}
-	if after != nil && slices.EqualFunc(t.keyOf(row), after, func(a, b *s4qlpb.Value) bool { return proto.Equal(a, b) }) {
-		return nil, invalidf("a child in the table %q that its caller left as it was", t.name)
+	defer tx.leave(ctx)
+	key := make([]string, len(k.t.key))
+	for i, position := range k.t.key {
+		key[i] = "t." + quote(k.t.columns[position].name)
 	}
-	tx.read++
-	return row, nil
+	k.children = fmt.Sprint("insert into temp.", quote(k.temp), " select ", strings.Join(key, ", "), " from main.", quote(k.t.name), " as t where ", k.t.equals(positions))
+	if err := tx.c.exec(k.children, values(of)...); err != nil {
+		return tx.fail(ctx, operation, err)
+	}
+	return nil
 }
 
 // leadsWith reports whether the first columns of the primary key of the table or of one of its indexes are
@@ -439,27 +495,23 @@ func (t *table) leadsWith(positions []int) bool {
 	return leads(key) || slices.ContainsFunc(t.indexes, func(ix *index) bool { return leads(ix.columns) })
 }
 
-// childSQL is the statement of [Tx.NextChild] for the child columns at positions, whose values are its first
-// parameters, for a row after another if after. Where an index finds the rows, the first is the next, since
-// the last has the values no more, and an order would make SQLite sort all of them for each. Otherwise it
-// goes on behind the primary key of the last, which the parameters after the values hold.
-func (t *table) childSQL(positions []int, after bool) string {
+// childSQL is the statement of [Tx.child] for the child columns at positions, whose values are its first
+// parameters, and if at for the row with the primary key that the parameters after them hold.
+func (t *table) childSQL(positions []int, at bool) string {
+	if at {
+		positions = slices.Concat(positions, t.key)
+	}
+	return fmt.Sprint("select * from main.", quote(t.name), " as t where ", t.equals(positions), " limit 1")
+}
+
+// equals is the condition on the table as t that its columns at positions have the values of the parameters,
+// in their order.
+func (t *table) equals(positions []int) string {
 	conditions := make([]string, len(positions))
 	for i, position := range positions {
 		conditions[i] = fmt.Sprint("t.", quote(t.columns[position].name), " = ?", i+1)
 	}
-	order := ""
-	if !t.leadsWith(positions) {
-		key, marks := make([]string, len(t.key)), make([]string, len(t.key))
-		for i, position := range t.key {
-			key[i], marks[i] = "t."+quote(t.columns[position].name), fmt.Sprint("?", len(positions)+i+1)
-		}
-		if after {
-			conditions = append(conditions, fmt.Sprint("(", strings.Join(key, ", "), ") > (", strings.Join(marks, ", "), ")"))
-		}
-		order = " order by " + strings.Join(key, ", ")
-	}
-	return fmt.Sprint("select * from main.", quote(t.name), " as t where ", strings.Join(conditions, " and "), order, " limit 1")
+	return strings.Join(conditions, " and ")
 }
 
 // ForeignKeysBroken reports whether the changes of the transaction have left a row of a table without the

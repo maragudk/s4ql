@@ -680,14 +680,18 @@ func (x *memTx) references(_ context.Context, name string) ([]core.Reference, er
 	return references, nil
 }
 
-func (x *memTx) nextChild(_ context.Context, r core.Reference, of, after []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	t := x.tables[fold(r.Child)]
-	for _, row := range t.sorted() {
-		if (after == nil || compareKeys(valuesAt(row, primaryKey(t.ct)), after) > 0) && sameKey(valuesAt(row, r.Columns), of) {
-			return row, nil
+// children in the order of the primary key.
+func (x *memTx) children(_ context.Context, r core.Reference, of []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		for {
+			// The table is read anew for each, since it changes in between.
+			rows := x.tables[fold(r.Child)].sorted()
+			i := slices.IndexFunc(rows, func(row []*s4qlpb.Value) bool { return sameKey(valuesAt(row, r.Columns), of) })
+			if i < 0 || !yield(rows[i], nil) {
+				return
+			}
 		}
 	}
-	return nil, nil
 }
 
 // sameKey reports whether a and b are the same values, none of them NULL.

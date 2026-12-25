@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -146,7 +147,7 @@ func setsForeignKey(ctx context.Context, w writer, t *s4qlpb.CreateTable, positi
 
 // actions runs the actions ON DELETE of the foreign keys that reference the rows that a delete deletes: it
 // deletes each of their children, whose own children follow at once, or sets its columns of the key to NULL.
-// The keys come in the order of [core.Tx.References], and the children of one in that of [core.Tx.NextChild].
+// The keys come in the order of [core.Tx.References], and the children of one in that of [core.Tx.Children].
 // The rows that are left do not depend on the order of the keys, since the pass refuses two keys that
 // set a column to NULL that another action reads or writes, and [foreignKeys] one that sets a column
 // to NULL that a key references.
@@ -226,20 +227,16 @@ func (a *actions) act(ctx context.Context, r core.Reference, values []*s4qlpb.Va
 	if err != nil {
 		return err
 	}
-	var last []*s4qlpb.Value
-	for {
-		if err := ctx.Err(); err != nil {
+	first := true
+	for row, err := range a.w.children(ctx, r, values) {
+		if err := cmp.Or(err, ctx.Err()); err != nil {
 			return err
 		}
-		if (a.bugs.foreignFirstChild || a.bugs.foreignNullsNext && r.OnDelete == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL) && last != nil {
+		if (a.bugs.foreignFirstChild || a.bugs.foreignNullsNext && r.OnDelete == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL) && !first {
 			// The planted bugs.
 			return nil
 		}
-		row, err := a.w.nextChild(ctx, r, values, last)
-		if err != nil || row == nil {
-			return err
-		}
-		last = valuesAt(row, child.key)
+		first = false
 		// With the planted bug foreignNullDeletes, the row is deleted below.
 		if r.OnDelete == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL && !a.bugs.foreignNullDeletes {
 			row = slices.Clone(row)
@@ -256,7 +253,7 @@ func (a *actions) act(ctx context.Context, r core.Reference, values []*s4qlpb.Va
 			a.nulled++
 			continue
 		}
-		found, err := a.w.delete(ctx, r.Child, last)
+		found, err := a.w.delete(ctx, r.Child, valuesAt(row, child.key))
 		if err != nil {
 			return err
 		}
@@ -272,6 +269,7 @@ func (a *actions) act(ctx context.Context, r core.Reference, values []*s4qlpb.Va
 			return err
 		}
 	}
+	return nil
 }
 
 // foreignKeys of the table t, which does not have them yet: the keys as the storage holds them. It fails with

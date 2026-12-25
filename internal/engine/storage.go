@@ -67,9 +67,9 @@ type writer interface {
 	// references to the table with the name, which exists, by the foreign keys of tables, in an order that
 	// is the same on every instance: see [core.Tx.References].
 	references(ctx context.Context, name string) ([]core.Reference, error)
-	// nextChild is the row of the child of the reference r that has the values of in its columns, with the
-	// least primary key above after, or above none for nil, or nil if there is none: see [core.Tx.NextChild].
-	nextChild(ctx context.Context, r core.Reference, of, after []*s4qlpb.Value) ([]*s4qlpb.Value, error)
+	// children of the reference r that have the values of in its columns, one row after another, each of
+	// which must be gone, or have the values no more, before the next: see [core.Tx.Children].
+	children(ctx context.Context, r core.Reference, of []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error]
 	// foreignKeysBroken reports whether the changes so far leave a row without the row that its foreign key
 	// references.
 	foreignKeysBroken(ctx context.Context) (bool, error)
@@ -393,9 +393,8 @@ func (c coreTx) references(ctx context.Context, name string) ([]core.Reference, 
 	return references, fromCore(err)
 }
 
-func (c coreTx) nextChild(ctx context.Context, r core.Reference, of, after []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	row, err := c.tx.NextChild(ctx, r, of, after)
-	return row, fromCore(err)
+func (c coreTx) children(ctx context.Context, r core.Reference, of []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
+	return fromCoreSeq(c.tx.Children(ctx, r, of))
 }
 
 func (c coreTx) foreignKeysBroken(ctx context.Context) (bool, error) {

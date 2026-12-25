@@ -957,8 +957,8 @@ func (readOnly) insertNew(context.Context, string, []*s4qlpb.Value, core.Conflic
 func (readOnly) delete(context.Context, string, []*s4qlpb.Value) (bool, error)            { return false, nil }
 func (readOnly) keys(context.Context, string, []core.KeyColumn, func(keySet) error) error { return nil }
 func (readOnly) references(context.Context, string) ([]core.Reference, error)             { return nil, nil }
-func (readOnly) nextChild(context.Context, core.Reference, []*s4qlpb.Value, []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	return nil, nil
+func (readOnly) children(context.Context, core.Reference, []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
+	return nil
 }
 func (readOnly) foreignKeysBroken(context.Context) (bool, error) { return false, nil }
 

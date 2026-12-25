@@ -270,71 +270,110 @@ func deleteText(a s4qlpb.DeleteAction) string {
 	return strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(a.String(), "DELETE_ACTION_"), "_", " "))
 }
 
-func TestTx_NextChild(t *testing.T) {
-	t.Run("should give the children of the values one by one, each read as a row, as the transaction deletes them, with and without an index", func(t *testing.T) {
+func TestTx_Children(t *testing.T) {
+	t.Run("should give the children of the values one by one, each read as a row, as the transaction changes them, with and without an index", func(t *testing.T) {
 		for _, test := range []struct {
+			name  string
 			index []any
 			want  []string
-			plan  []string
+			again bool
 		}{
-			{nil, []string{"1,2,1,1", "2,0,1,1", "2,1,1,1"}, []string{"SEARCH t USING PRIMARY KEY ((a,b)>(?,?))"}},
-			{[]any{2, 3}, []string{"1,2,1,1", "2,0,1,1", "2,1,1,1"}, []string{"SEARCH t USING COVERING INDEX i (x=? AND y=?)"}},
+			{"no index", nil, []string{"1,2,1,1", "2,0,1,1", "2,1,1,1"}, false},
+			{"an index of the key", []any{2, 3}, []string{"1,2,1,1", "2,0,1,1", "2,1,1,1"}, true},
+			{"an index of a part of the key and more", []any{2, 1}, []string{"1,2,1,1", "2,0,1,1", "2,1,1,1"}, false},
 			// The children come in the order of the index, so that each is found without a look at the others.
-			{[]any{3, 2, 1}, []string{"2,0,1,1", "2,1,1,1", "1,2,1,1"}, []string{"SEARCH t USING COVERING INDEX i (y=? AND x=?)"}},
+			{"an index of the key and more", []any{3, 2, 1}, []string{"2,0,1,1", "2,1,1,1", "1,2,1,1"}, true},
 		} {
-			w := newWorld(t)
-			d := w.serve(t, "a", core.Options{})
-			transact(t, d, createWith(tableOf("p", 2, "k", "l")), upsert("p", 1, 1), upsert("p", 1, 2),
-				createWith(withKeys(nullableTable(tableOf("c", 2, "a", "b", "x", "y"), 2, 3), keyTo(cascade, []uint32{3, 2}, "p", "k", "l"))),
-				upsert("c", 2, 1, 1, 1), upsert("c", 1, 2, 1, 1), upsert("c", 1, 1, 2, 1), upsert("c", 1, 3, nil, 1), upsert("c", 2, 0, 1, 1))
-			if test.index != nil {
-				transact(t, d, createIndex("i", "c", test.index...))
-			}
-			write(t, d, func(tx *core.Tx) {
-				all, err := tx.References(t.Context(), "p")
-				is.NotError(t, err)
-				is.Equal(t, 1, len(all))
-				var plan []string
-				is.NotError(t, tx.ChildPlan(all[0], &plan))
-				is.EqualSlice(t, test.plan, plan)
-				children := func(of []*s4qlpb.Value) []string {
-					var got []string
-					var after []*s4qlpb.Value
-					for {
-						next, err := tx.NextChild(t.Context(), all[0], of, after)
-						is.NotError(t, err)
-						if next == nil {
-							return got
+			t.Run(test.name, func(t *testing.T) {
+				w := newWorld(t)
+				d := w.serve(t, "a", core.Options{})
+				transact(t, d, createWith(tableOf("p", 2, "k", "l")), upsert("p", 1, 1), upsert("p", 1, 2), upsert("p", 5, 5),
+					createWith(withKeys(nullableTable(tableOf("c", 2, "a", "b", "x", "y"), 2, 3), keyTo(cascade, []uint32{3, 2}, "p", "k", "l"))),
+					upsert("c", 2, 1, 1, 1), upsert("c", 1, 2, 1, 1), upsert("c", 1, 1, 2, 1), upsert("c", 1, 3, nil, 1), upsert("c", 2, 0, 1, 1), upsert("c", 9, 9, 5, 5))
+				if test.index != nil {
+					transact(t, d, createIndex("i", "c", test.index...))
+				}
+				write(t, d, func(tx *core.Tx) {
+					all, err := tx.References(t.Context(), "p")
+					is.NotError(t, err)
+					is.Equal(t, 1, len(all))
+					children := func(r core.Reference, of []*s4qlpb.Value, change func(row []*s4qlpb.Value)) ([]string, error) {
+						var got []string
+						for next, err := range tx.Children(t.Context(), r, of) {
+							if err != nil {
+								return got, err
+							}
+							got = append(got, text(next))
+							change(next)
 						}
-						got, after = append(got, text(next)), next[:2]
-						_, err = tx.Delete(t.Context(), "c", after)
+						return got, nil
+					}
+					remove := func(next []*s4qlpb.Value) {
+						_, err := tx.Delete(t.Context(), "c", next[:2])
 						is.NotError(t, err)
 					}
-				}
-				before := tx.RowsRead()
-				is.EqualSlice(t, test.want, children(row(1, 1)))
-				is.Equal(t, int64(3), tx.RowsRead()-before)
-				is.EqualSlice(t, []string{"1,1,2,1"}, children(row(1, 2)))
-				is.Equal(t, 0, len(children(row(1, nil))))
-				_, err = tx.NextChild(t.Context(), all[0], row(1), nil)
-				is.Error(t, core.ErrInvalid, err)
-				_, err = tx.NextChild(t.Context(), all[0], row(1, 1), row(1))
-				is.Error(t, core.ErrInvalid, err)
-				_, err = tx.NextChild(t.Context(), all[0], row("1", 1), nil)
-				is.Error(t, core.ErrInvalid, err)
-				// A child that stays as it is would come again and again by an index.
-				is.NotError(t, tx.Upsert(t.Context(), "p", row(5, 5)))
-				is.NotError(t, tx.Upsert(t.Context(), "c", row(9, 9, 5, 5)))
-				_, err = tx.NextChild(t.Context(), all[0], row(5, 5), row(9, 9))
-				is.Equal(t, test.index != nil, errors.Is(err, core.ErrInvalid))
-				_, err = tx.NextChild(t.Context(), core.Reference{Child: "zz"}, nil, nil)
-				is.Error(t, core.ErrNoTable, err)
+					keep := func([]*s4qlpb.Value) {}
+
+					is.NotError(t, tx.Savepoint(t.Context()))
+					before := tx.RowsRead()
+					got, err := children(all[0], row(1, 1), remove)
+					is.NotError(t, err)
+					is.EqualSlice(t, test.want, got)
+					is.Equal(t, int64(3), tx.RowsRead()-before)
+					got, err = children(all[0], row(1, 2), func(next []*s4qlpb.Value) {
+						is.NotError(t, tx.Upsert(t.Context(), "c", row(1, 1, nil, 1)))
+					})
+					is.NotError(t, err)
+					is.EqualSlice(t, []string{"1,1,2,1"}, got)
+					got, err = children(all[0], row(1, nil), remove)
+					is.NotError(t, err)
+					is.Equal(t, 0, len(got))
+
+					// A change of one child can take others, as an action below it does.
+					is.NotError(t, tx.RollbackTo(t.Context()))
+					got, err = children(all[0], row(1, 1), func([]*s4qlpb.Value) {
+						for _, key := range [][]*s4qlpb.Value{row(2, 0), row(1, 2), row(2, 1)} {
+							_, err := tx.Delete(t.Context(), "c", key)
+							is.NotError(t, err)
+						}
+					})
+					is.NotError(t, err)
+					is.EqualSlice(t, test.want[:1], got)
+
+					for next, err := range tx.Children(t.Context(), all[0], row(5, 5)) {
+						is.NotError(t, err)
+						is.Equal(t, "9,9,5,5", text(next))
+						break
+					}
+					// A child that stays as it is would come again and again by an index.
+					_, err = children(all[0], row(5, 5), keep)
+					is.Equal(t, test.again, errors.Is(err, core.ErrInvalid))
+					_, err = children(all[0], row(1), keep)
+					is.Error(t, core.ErrInvalid, err)
+					_, err = children(all[0], row("1", 1), keep)
+					is.Error(t, core.ErrInvalid, err)
+					_, err = children(core.Reference{Child: "zz"}, nil, keep)
+					is.Error(t, core.ErrNoTable, err)
+				})
 			})
 		}
 	})
-}
 
-func TestTx_NextChild_context(t *testing.T) {
+	t.Run("should find each child by its key once the keys are read, and not by a part of the foreign key", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		// Both the primary key and the index begin with a column of the key, which many other rows can share.
+		transact(t, d, createWith(tableOf("p", 2, "k", "l")),
+			createWith(withKeys(tableOf("c", 2, "k", "id", "l", "v"), keyTo(cascade, []uint32{0, 2}, "p", "k", "l"))), createIndex("i", "c", 2, 3))
+		write(t, d, func(tx *core.Tx) {
+			all, err := tx.References(t.Context(), "p")
+			is.NotError(t, err)
+			var plan []string
+			is.NotError(t, tx.ChildPlan(all[0], &plan))
+			is.EqualSlice(t, []string{"SEARCH t USING PRIMARY KEY (k=? AND id=?)"}, plan)
+		})
+	})
+
 	t.Run("should stop with the error of a context that has ended, and leave the transaction as it was", func(t *testing.T) {
 		w := newWorld(t)
 		var o core.Options
@@ -348,14 +387,37 @@ func TestTx_NextChild_context(t *testing.T) {
 		write(t, d, func(tx *core.Tx) {
 			all, err := tx.References(t.Context(), "p")
 			is.NotError(t, err)
+			r := all[len(all)-1]
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
-			_, err = tx.NextChild(ctx, all[len(all)-1], row(1), nil)
-			is.Error(t, context.Canceled, err)
+			var got []error
+			for next, err := range tx.Children(ctx, r, row(1)) {
+				is.Equal(t, 0, len(next))
+				got = append(got, err)
+			}
+			is.Equal(t, 1, len(got))
+			is.Error(t, context.Canceled, got[0])
+
+			// The context ends between two children.
 			upsert("c", 5000, 1, nil, nil)(t, tx)
-			next, err := tx.NextChild(t.Context(), all[len(all)-1], row(1), nil)
-			is.NotError(t, err)
-			is.Equal(t, "5000,1,null,null", text(next))
+			upsert("c", 5001, 1, nil, nil)(t, tx)
+			ctx, cancel = context.WithCancel(t.Context())
+			defer cancel()
+			var rows []string
+			got = nil
+			for next, err := range tx.Children(ctx, r, row(1)) {
+				if err != nil {
+					got = append(got, err)
+					continue
+				}
+				rows = append(rows, text(next))
+				remove("c", true, 5000)(t, tx)
+				cancel()
+			}
+			is.EqualSlice(t, []string{"5000,1,null,null"}, rows)
+			is.Equal(t, 1, len(got))
+			is.Error(t, context.Canceled, got[0])
+			remove("c", true, 5001)(t, tx)
 		})
 	})
 }
