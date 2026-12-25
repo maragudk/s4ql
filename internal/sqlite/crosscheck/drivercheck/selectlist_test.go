@@ -913,8 +913,12 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 	}
 	want := run(p.tb, o, callQuery, first, [][]any{raw}, mattnText)
 	if want.failed != "" && p.crosses {
-		// SQLite fails in an order of its own, and gives no columns.
-		return ""
+		// SQLite fails for a row, in an order of its own, and has the columns before it.
+		rows, err := o.QueryContext(p.tb.Context(), first, raw...)
+		is.NotError(p.tb, err, src)
+		want = outcome{}
+		want.columns, want.types = columnsOf(p.tb, rows)
+		is.NotError(p.tb, rows.Close())
 	}
 	if want.failed != "" {
 		p.tb.Fatalf("%q with %#v: SQLite gives %v", src, args, want)

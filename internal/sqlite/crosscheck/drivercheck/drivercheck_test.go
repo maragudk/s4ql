@@ -421,21 +421,27 @@ func result(tb testing.TB, o outcome, res sql.Result) outcome {
 	return o
 }
 
+// columnsOf gives the names of the columns of rows and those of their database types.
+func columnsOf(tb testing.TB, rows *sql.Rows) (columns, types string) {
+	tb.Helper()
+	names, err := rows.Columns()
+	is.NotError(tb, err)
+	columnTypes, err := rows.ColumnTypes()
+	is.NotError(tb, err)
+	var typeNames []string
+	for _, ct := range columnTypes {
+		typeNames = append(typeNames, ct.DatabaseTypeName())
+	}
+	return strings.Join(names, ","), strings.Join(typeNames, ",")
+}
+
 // read the rows of a query into o, and close them.
 func read(tb testing.TB, o outcome, rows *sql.Rows, errText func(testing.TB, error) string) outcome {
 	tb.Helper()
 	defer func() { is.NotError(tb, rows.Close()) }()
-	columns, err := rows.Columns()
-	is.NotError(tb, err)
-	types, err := rows.ColumnTypes()
-	is.NotError(tb, err)
-	var names []string
-	for _, ct := range types {
-		names = append(names, ct.DatabaseTypeName())
-	}
-	o.columns, o.types = strings.Join(columns, ","), strings.Join(names, ",")
+	o.columns, o.types = columnsOf(tb, rows)
 	for rows.Next() {
-		row, scan, null := readRow(tb, rows, names)
+		row, scan, null := readRow(tb, rows, strings.Split(o.types, ","))
 		o.rows, o.scans, o.null = append(o.rows, row), append(o.scans, scan), o.null || null
 	}
 	if err := rows.Err(); err != nil {
@@ -1704,6 +1710,12 @@ const (
 	// real, NULL, or an infinity: it is checked by [pair.checkEvaluation] against SQLite's own result
 	// of the operator that failed, as [stmttest.Justify] says, and not run in SQLite.
 	excusedEvaluation = "an evaluation error of arithmetic, which SQLite's result of its operator justifies"
+	// excusedLike is an error of a LIKE that a statement of two features has in s4ql, and SQLite, which computes the
+	// LIKE for no row, does not: it is checked by [pair.textFails].
+	excusedLike = "an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer"
+	// excusedRows are the rows, or the write, of a statement of two features that SQLite fails, in an order of its
+	// own: they are checked against SQLite with NULL for what fails.
+	excusedRows = "rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails"
 	// excusedSubqueryRows is a statement whose scalar subquery finds a second row, which fails with
 	// [s4ql.ErrSubqueryRows] where SQLite gives the value of the first row: it is checked by
 	// [pair.subqueryRowsWrong] against the rows that SQLite finds for each subquery alone, and not run

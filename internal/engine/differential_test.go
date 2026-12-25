@@ -270,6 +270,8 @@ type oracle struct {
 	asIntegers bool
 	// y counts the excuses of [judgeText], and is nil where nothing counts them.
 	y tally
+	// unknown says which answer has an excuse of [oracle.disagrees] and is no known difference, or is "".
+	unknown string
 	// atomic is set in a write transaction under a lowered length limit: see [oracle.leaveNothing].
 	atomic bool
 }
@@ -1900,7 +1902,11 @@ func (p *pair) step(c stmttest.Call) string {
 		return p.checkInsertValues(c, s.(*stmt.Insert))
 	}
 	walk := p.walkInsert(c)
+	p.o.unknown = ""
 	failure := p.stepAlone(c)
+	if failure == "" {
+		failure = p.o.unknown
+	}
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
 	}
@@ -1990,7 +1996,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return failure
 		}
 		if sel := s.(*stmt.Select); !p.modelled(c, sel) {
-			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel)))
+			return ""
 		}
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	} else if err == nil && p.namedTwice(c, s) {

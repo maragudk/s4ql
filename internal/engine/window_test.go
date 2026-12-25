@@ -1317,10 +1317,7 @@ func (p *pair) checkWindowModel(c stmttest.Call, s *stmt.Select) string {
 }
 
 // checkWindow runs the call c of the select s with a window function, which no profile wrote for the
-// model. The model judges it if it holds it. Otherwise its rows are compared with SQLite's, as a multiset
-// where neither a LIMIT nor ORDER BY makes their order total, and an error that s4ql has alone with what
-// the text can fail by. The sign of a zero that GROUP BY computes is excused where it follows the access, as
-// [stmttest.ZerosError] says.
+// model. The model judges it if it holds it, and otherwise its text, as [judgeText] says.
 func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 	t := p.t
 	t.Helper()
@@ -1362,7 +1359,7 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 		}
 		return slices.Sorted(slices.Values(a.rows))
 	}
-	if failure := p.unmodelled(c, got, false); failure != "" {
+	if failure := p.unmodelled(c, got); failure != "" {
 		return failure
 	}
 	if want = p.o.unlimited(t, c.Src, args...); got.err != "" || want.err != "" || !c.Query {

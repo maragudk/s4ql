@@ -68,19 +68,18 @@ type Difference struct {
 	When string
 	// Record is the document that records it, in docs, and Words are words of it that say so.
 	Record, Words string
-	// Excuses are the kinds that the generated checks of the engine count for an answer that differs so, and Driver
-	// those of the check of the driver against mattn's.
+	// Excuses are the kinds under which a check of an engine counts an answer that differs so, and Driver those of a
+	// check of a driver.
 	Excuses, Driver []string
-	// Holds is the predicate of the difference: whether what was observed is what When says. Nil for one that Test
-	// shows.
+	// Holds is the predicate of the difference: whether what was observed is what When says of the answers, without what
+	// it says of the statement. Nil for one that Test shows.
 	Holds func(o Observed) bool
 	// Shown is a statement with the difference.
 	Shown Shown
 	// Test is the test that shows the difference where one statement cannot, as package.Test.
 	Test string
-	// Planted are bugs of the engine, each planted in the area of the difference, which the generated checks find beside
-	// it, by their names with spaces between them. For every excuse, a test of the oracle shows that no other answer
-	// passes for it.
+	// Planted are the names of bugs in the area of the difference, with spaces between them: a wrong answer that is not
+	// the difference.
 	Planted string
 	// Decided says who decided it, and when. A difference in what a caller reads without an error, which is one of
 	// [AnswerForError], [OtherRows], or [OtherState], has it, or Open.
@@ -704,6 +703,9 @@ func Differences() []Difference {
 			Excuses: []string{
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
+			Driver: []string{
+				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
+			},
 			Holds: func(o Observed) bool {
 				return strings.HasPrefix(o.Ours.Err, "1/1: ") && o.Theirs.Err == "" && !strings.Contains(o.Ours.Err, "overflow")
 			},
@@ -1052,6 +1054,9 @@ func Differences() []Difference {
 			When:   "a WHERE sets a column equal to a constant that a LIKE has as its escape, and no row has it",
 			Record: "todo/text-functions.md", Words: "An equality that gives every column of a `like` its value",
 			Excuses: []string{
+				"rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails",
+			},
+			Driver: []string{
 				"rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails",
 			},
 			Holds: func(o Observed) bool { return o.Ours.Err == "" && strings.HasPrefix(o.Theirs.Err, "1/1: ESCAPE ") },

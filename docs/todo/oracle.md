@@ -34,3 +34,5 @@ It has slot 50, and draws two features in one statement: a body, a join, a left 
 - **The offset of SQLite's error is compared where the text judges.** The models of the older profiles compare code and message.
 - **`groupTooBig`** takes `string or blob too big` of a grouped `select` by an upper bound on the record of a group, and not by the exact length that SQLite's sorter builds.
 - **The driver's check draws no lowered length limit.** Mattn's driver cannot set it for a statement, so its two sides would not be atomic alike.
+- **Three things are still unchecked,** which the audit found in the documents: an error in a row before its second match ([ci.md](ci.md)), the access that it reads by ([generated-workload.md](generated-workload.md)), and a misread default that only changes which error comes first ([default-expressions.md](default-expressions.md)).
+- **Two differences have no decision:** an added default that makes a row too long, and comments that make a table too long, each in SQLite alone (`added-default` and `table-comments` in the registry). No generated check draws them, and the registry shows both.

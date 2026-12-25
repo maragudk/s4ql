@@ -815,7 +815,7 @@ func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 	}
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)
-	return p.unmodelled(c, a, false)
+	return p.unmodelled(c, a)
 }
 
 func TestPair_checkDistinct(t *testing.T) {

@@ -5079,7 +5079,7 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	}
 	changes, _ := o.changes(r.t)
 	p := &pair{t: r.t, i: &instance{changes: changes}, o: o}
-	return p.unmodelled(call, got, !sel.Distinct && sel.Body == nil && stmttest.TotalJoinOrder(sel, o.joinTables(r.t, sel)))
+	return p.unmodelled(call, got)
 }
 
 // modelNames are what the run calls a statement that [run.model] judges, and what it counts the kinds of
@@ -5154,9 +5154,8 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 			if a.answer.err == "" && a.call.Follows != "" {
 				r.event("correlated: advice followed: " + a.call.Follows)
 			}
-			return p.unmodelled(a.call, a.answer, o.prepare(r.t, a.src) == nil && !s.Distinct && s.Body == nil && stmttest.TotalJoinOrder(s, o.joinTables(r.t, s)))
 		}
-		return p.unmodelled(a.call, a.answer, s.OrderBy != nil)
+		return p.unmodelled(a.call, a.answer)
 	}
 	r.mu.Lock()
 	call, event := a.call, a.event
@@ -7982,7 +7981,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost}},
 		{"conditionsAll", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
 		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost}},
-		{"failedRowGiven", defaultWorkload, "default", stmttest.Crossed, []string{" before its error, and SQLite no row "}},
+		{"failedRowGiven", defaultWorkload, "default", stmttest.Crossed, []string{" before its error, and SQLite no row like that"}},
 		{"longDropsLast", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite "}},
 		{"divisionOverflows", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
 		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost}},
