@@ -252,7 +252,10 @@ func (c Condition) with(other func(Expression) Expression) Condition {
 		sides := make([][]Condition, len(c.Sides))
 		for i, side := range c.Sides {
 			for _, o := range side {
-				sides[i] = append(sides[i], o.with(other))
+				grouped := o.Grouped
+				o = o.with(other)
+				o.Grouped = grouped
+				sides[i] = append(sides[i], o)
 			}
 		}
 		c.Sides = sides

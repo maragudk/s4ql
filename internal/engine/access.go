@@ -104,6 +104,9 @@ type orderBy struct {
 	explicit int
 	// limited is whether the query has a LIMIT.
 	limited bool
+	// scalar is whether the query is a subquery used as a value, which gives one row, also where the statement
+	// around it has no table.
+	scalar bool
 	// distinct is the DISTINCT of the query, which holds its ORDER BY in place of columns, or nil.
 	distinct *distinct
 	// turnMixed, ascendLast, and skipGap are the planted bugs of the names, as [bugs] says.

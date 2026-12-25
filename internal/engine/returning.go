@@ -254,7 +254,7 @@ func (r *returning) eachEarly(e stmt.Expression, bind func(stmt.Expression) erro
 		case table && o.Kind == stmt.ExprCall:
 			continue
 		case table:
-			inside = o.Operands
+			inside = o.Operands[:o.Always()]
 		}
 		for _, o := range inside {
 			if err := r.eachEarly(o, bind); err != nil {

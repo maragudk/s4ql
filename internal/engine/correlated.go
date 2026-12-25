@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -207,20 +209,36 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 			l.refuse("column outside a subquery that has the name of an alias in it, which it stands for; write the expression of the alias in its place, with the table before each column outside the subquery", n.Offset)
 		}
 	})
+	// outside reports whether a term of the ORDER BY or of the GROUP BY is a name that only the statement has.
+	outside := func(n stmt.Name) bool {
+		_, local := of[n.Fold()]
+		_, found := outer[n.Fold()]
+		_, aliased := s.aliases[n.Fold()]
+		return !local && !ambiguousColumn(of, n) && !own[n.Fold()] && (found || aliased && !ambiguousColumn(outer, n))
+	}
 	if in.order != nil {
 		for _, c := range in.order.Columns {
-			if _, local := of[c.Column.Fold()]; c.Result == 0 && c.Position == 0 && c.Column != (stmt.Name{}) && !local && !own[c.Column.Fold()] {
+			if c.Result == 0 && c.Position == 0 && outside(c.Column) {
 				l.refuse("column outside a subquery in its ORDER BY; leave it out, as it orders nothing", c.Column.Offset)
 			}
 		}
 	}
+	aggregated := false
 	if in.agg != nil {
+		// A name that neither the subquery nor the statement has makes no aggregate one of the statement.
+		found := maps.Clone(of)
+		namesOf(in.query, func(n stmt.Name, _ clause) {
+			if _, local := of[n.Fold()]; !local && !own[n.Fold()] && !outside(n) {
+				found[n.Fold()] = -1
+			}
+		})
+		aggregated = in.outerAggregate(found)
 		for _, e := range in.agg.GroupBy {
-			if _, local := of[e.Column.Fold()]; e.Kind == stmt.ExprColumn && !local && !own[e.Column.Fold()] {
+			if e.Kind == stmt.ExprColumn && outside(e.Column) {
 				l.refuse("column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", e.Column.Offset)
 			}
 		}
-		if in.outerAggregate(of) {
+		if aggregated {
 			refused := outerAggregate(names)
 			l.refuse(refused.What, refused.Offset)
 		}
@@ -241,12 +259,25 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 			selected.Columns = []stmt.Name{{Raw: identifier(key), Value: key}}
 		}
 	}
-	if l.refused != nil {
+	refused := l.refused
+	switch {
+	case refused == nil:
+		l.refused = alias
+	case in.set == nil || aggregated:
+		// With parameters in it, an aggregate of the statement would be taken for one of the subquery.
 		return nil
+	default:
+		// SQLite's errors of the other names come before a refusal, and those of a subquery of IN are not looked
+		// up yet.
+		selected = localTerms(selected, in.s.table, outside)
 	}
-	l.refused = alias
 	selected = selected.WithArguments(func(n stmt.Name) int {
 		if _, local := of[n.Fold()]; local && !s.bugs.outward(in, n, outer) || own[n.Fold()] && !listed[n.Fold()] {
+			return 0
+		}
+		if ambiguousColumn(of, n) {
+			// SQLite looks no further out for a name that several tables of the subquery have, also where the
+			// subquery names the column of the statement with its table as well.
 			return 0
 		}
 		position, ok := outer[n.Fold()]
@@ -283,7 +314,15 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	}
 	l.checked = l.build(b, values)
 	in = l.checked.subs.list[0]
-	if err := l.checked.subs.names(ctx, l.checked, in); err != nil {
+	err := l.checked.subs.names(ctx, l.checked, in)
+	if refused != nil {
+		l.refused = refused
+		if _, ok := errors.AsType[*sqlerr.Error](err); ok {
+			return err
+		}
+		return nil
+	}
+	if err != nil {
 		return l.keep(err)
 	}
 	if err := l.checked.refusedNames(); err != nil {
@@ -296,6 +335,40 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 		set.misuse, set.long, set.refused = in.set.misuse, in.set.long, l.named(b, s.outer, in.set.refused)
 	}
 	return nil
+}
+
+// localTerms gives the select s of a refused subquery, whose table is t, with a column of the table in place of
+// each term of its ORDER BY and its GROUP BY that is a name outside the subquery, so that the other names can
+// be looked up. It leaves the terms out of the ORDER BY where no name is of one column.
+func localTerms(s *stmt.Select, t *s4qlpb.CreateTable, outside func(stmt.Name) bool) *stmt.Select {
+	of, own := columnPositions(t), stmt.Name{}
+	for _, c := range t.GetColumns() {
+		n := stmt.Name{Value: displayName(c.GetName()), Raw: identifier(displayName(c.GetName()))}
+		if table, _, scoped := strings.Cut(c.GetName(), "\x00"); scoped {
+			n.Qualifier = table
+		}
+		if !ambiguousColumn(of, n) {
+			own = n
+			break
+		}
+	}
+	out := *s
+	out.OrderBy, out.GroupBy = nil, slices.Clone(s.GroupBy)
+	for _, c := range s.OrderBy {
+		if c.Result == 0 && c.Position == 0 && outside(c.Name) {
+			if own == (stmt.Name{}) {
+				continue
+			}
+			c.Name = own
+		}
+		out.OrderBy = append(out.OrderBy, c)
+	}
+	for i, e := range out.GroupBy {
+		if e.Kind == stmt.ExprColumn && outside(e.Column) && own != (stmt.Name{}) {
+			out.GroupBy[i].Column = own
+		}
+	}
+	return &out
 }
 
 // nameOf the column of the statement, whose table is outer, that the parameter at i stands for, in a message.
@@ -422,7 +495,7 @@ func (l *lateral) build(b build, row []*s4qlpb.Value) build {
 	if b.how.bugs.lateralNullMatches {
 		query = nullMatched(query, args)
 	}
-	r := build{r: l.tables, args: args, limit: b.limit, env: b.env, how: b.how, subs: newSubqueries([]*Query{query})}
+	r := build{r: l.tables, args: args, limit: b.limit, env: b.env, how: b.how, subs: newSubqueries([]*Query{query}), columns: len(b.args) + 1}
 	r.env.Set = nil
 	// The set of a run is closed after it.
 	r.how.sets = nil

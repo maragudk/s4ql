@@ -419,6 +419,10 @@ func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name s
 	if ok {
 		return position, ok
 	}
+	if ambiguousColumn(of, name) {
+		// SQLite looks no further out for a name that several tables of the subquery have.
+		return 0, false
+	}
 	if _, found := s.lookupOuter(outer, name); found {
 		return -1, true
 	}
@@ -552,6 +556,7 @@ func (s *subqueries) itsNames(ctx context.Context, b build, in *inner) error {
 				}
 			}
 		}
+		in.by.scalar = true
 		if err := in.by.group(t, in.agg, in.list, s.outer, outerBuild); err != nil {
 			return err
 		}

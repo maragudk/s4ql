@@ -35,12 +35,18 @@ type distinct struct {
 	offset int
 	// table that the positions of the keys are in, with both tables of a join.
 	table *s4qlpb.CreateTable
+	// joined are the positions of the first column of each table of a join after the first, in their order.
+	// Two tables can have one alias, so the names do not tell them apart.
+	joined []int
 	// keys are the columns to compare: the first explicit ones are the terms of the ORDER BY, and the
 	// rest the other columns of the select list, each once.
 	keys     []distinctKey
 	explicit int
 	// items of the select list, whose values make up a row, or nil for the one column of a subquery.
 	items []resultItem
+	// resolved holds the expression of each item that has one, with the positions of its columns in place of
+	// their names, so that `a + 1` and `p.a + 1` are one key.
+	resolved map[int]stmt.Expression
 	// starts are the indexes in items of the first item of each result column.
 	starts []int
 	// labels name the items of the select list that are expressions in an ORDER BY, and texts are what
@@ -77,12 +83,16 @@ type distinctKey struct {
 	descending     bool
 }
 
-// newDistinct of the select list for the DISTINCT at offset, of the scan of from, before its ORDER BY is
+// newDistinct of the select list for the DISTINCT at offset, of the scan s of from, before its ORDER BY is
 // known. A value without a column is the same in every row, so it is no key.
-func newDistinct(offset int, from *Scan, t *s4qlpb.CreateTable, list *resultList) *distinct {
-	d := &distinct{offset: offset, table: t, items: list.items, starts: list.starts, labels: map[int]string{}, texts: map[int]string{}, aliases: map[string]int{}, starred: len(list.items), from: from.Table.Value}
+func newDistinct(offset int, from *Scan, s *scan, list *resultList) *distinct {
+	t := s.table
+	d := &distinct{offset: offset, table: t, items: list.items, starts: list.starts, resolved: map[int]stmt.Expression{}, labels: map[int]string{}, texts: map[int]string{}, aliases: map[string]int{}, starred: len(list.items), from: from.Table.Value}
 	if from.Alias != (stmt.Name{}) {
 		d.from = from.Alias.Value
+	}
+	for _, j := range s.join.loops() {
+		d.joined = append(d.joined, j.width())
 	}
 	of := columnPositions(t)
 	for i, it := range list.items {
@@ -90,7 +100,8 @@ func newDistinct(offset int, from *Scan, t *s4qlpb.CreateTable, list *resultList
 		case it.position >= 0:
 			d.add(distinctKey{position: it.position, item: i})
 		case it.arithmetic != nil && it.arithmetic.Expression.PerRow():
-			if d.computed(it.arithmetic.Expression) < 0 {
+			d.resolved[i] = resolvedExpression(it.arithmetic.Expression, of)
+			if d.computed(d.resolved[i]) < 0 {
 				d.keys = append(d.keys, distinctKey{position: -1, item: i})
 			}
 			for _, position := range expressionPositions(it.arithmetic.Expression, of) {
@@ -190,11 +201,25 @@ func (d *distinct) find(position int) int {
 	return slices.IndexFunc(d.keys, func(k distinctKey) bool { return k.position == position })
 }
 
-// computed finds the key of the expression e, which the select list may hold several times, or -1.
+// computed finds the key of the expression e, a resolved one, which the select list may hold several times,
+// or -1.
 func (d *distinct) computed(e stmt.Expression) int {
-	return slices.IndexFunc(d.keys, func(k distinctKey) bool {
-		return k.position < 0 && d.items[k.item].arithmetic.Expression.Equal(e)
-	})
+	return slices.IndexFunc(d.keys, func(k distinctKey) bool { return k.position < 0 && d.resolved[k.item].Equal(e) })
+}
+
+// outsideList refuses the first term on a column of the ORDER BY o that the select list does not hold, where the
+// terms are those of [distinct.order]. The rows of a subquery of IN without a LIMIT have no order, so that
+// drops them.
+func (d *distinct) outsideList(o *Order, columns []core.KeyColumn, keys []sortKey) error {
+	for _, c := range columns {
+		keys = append(keys, sortKey{position: c.Position})
+	}
+	for _, k := range keys {
+		if k.item == nil && d.find(k.position) < 0 {
+			return d.outside(o, k.position)
+		}
+	}
+	return nil
 }
 
 // order the keys by the ORDER BY o, whose terms, but for those of one value in every row, are the
@@ -204,6 +229,7 @@ func (d *distinct) order(o *Order, columns []core.KeyColumn, keys []sortKey) err
 	for _, c := range columns {
 		keys = append(keys, sortKey{position: c.Position, descending: c.Descending})
 	}
+	of := columnPositions(d.table)
 	for _, k := range keys {
 		if k.item != nil && k.item.arithmetic == nil {
 			// A correlated subquery, which the statement is refused for.
@@ -211,7 +237,7 @@ func (d *distinct) order(o *Order, columns []core.KeyColumn, keys []sortKey) err
 		}
 		var at int
 		if k.item != nil {
-			at = d.computed(k.item.arithmetic.Expression)
+			at = d.computed(resolvedExpression(k.item.arithmetic.Expression, of))
 		} else {
 			at = d.find(k.position)
 		}
@@ -350,7 +376,7 @@ func (d *distinct) names(c OrderColumn, k distinctKey, of map[string]int) bool {
 	if k.position >= 0 {
 		return position == k.position
 	}
-	return e.Present() && d.items[k.item].arithmetic.Expression.Equal(e)
+	return e.Present() && d.resolved[k.item].Equal(resolvedExpression(e, of))
 }
 
 // name of the column at the position of the table as an ORDER BY can write it: with its table in a join,
@@ -407,7 +433,7 @@ func (d *distinct) place() {
 		case it.position >= 0:
 			it.key = d.find(it.position)
 		case it.arithmetic != nil:
-			it.key = d.computed(it.arithmetic.Expression)
+			it.key = d.computed(d.resolved[i])
 		}
 	}
 }
@@ -491,14 +517,13 @@ func (d *distinct) total(l *Limit) error {
 
 // primaryOf gives the positions of the primary key of the table that has the column at position.
 func (d *distinct) primaryOf(position int) []int {
-	table := func(i int) string {
-		name, _, _ := strings.Cut(d.table.GetColumns()[i].GetName(), "\x00")
-		return name
+	table := func(i int) int {
+		n, _ := slices.BinarySearch(d.joined, i+1)
+		return n
 	}
-	joined := strings.ContainsRune(d.table.GetColumns()[0].GetName(), 0)
 	var key []int
 	for _, k := range primaryKey(d.table) {
-		if !joined || table(k) == table(position) {
+		if table(k) == table(position) {
 			key = append(key, k)
 		}
 	}

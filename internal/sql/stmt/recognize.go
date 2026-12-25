@@ -2022,6 +2022,9 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 		if _, ok := e.(*ast.Exists); ok {
 			r.reject("EXISTS in HAVING; " + groupsInFrom + "EXISTS (...)")
 		}
+		if is, ok := e.(*ast.Is); ok && testsLiteral(is) {
+			r.reject("literal before IS in HAVING; write 1 = 1 if it is true, or 1 = 0 if it is false")
+		}
 		if b, ok := e.(*ast.Binary); ok && comparisons[b.Op.Kind] != 0 && (isSubquery(b.X) || isSubquery(b.Y)) {
 			r.reject("subquery in HAVING; " + groupsInFrom + "x.v = (SELECT ...)")
 		}
@@ -4671,11 +4674,7 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 		}
 		r.reject("BETWEEN in a condition of CASE or iif; write >= and <= with AND")
 	case *ast.Is:
-		tested := x.X
-		if u, ok := tested.(*ast.Unary); ok && u.Op.Kind == token.Minus {
-			tested = u.X
-		}
-		if _, ok := tested.(*ast.Literal); ok && isNull(x.Y) && !x.Distinct.Present() {
+		if testsLiteral(x) {
 			r.reject("literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1 = 0 if it is false")
 		}
 	}
@@ -4690,6 +4689,17 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 		r.reject("condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real")
 	}
 	return c, height
+}
+
+// testsLiteral reports whether e tests a literal for NULL. SQLite's parser reads one that is false as 0, and
+// drops the conditions that AND joins with it, so that no name in them is looked up.
+func testsLiteral(e *ast.Is) bool {
+	tested := e.X
+	if u, ok := tested.(*ast.Unary); ok && u.Op.Kind == token.Minus {
+		tested = u.X
+	}
+	_, ok := tested.(*ast.Literal)
+	return ok && isNull(e.Y) && !e.Distinct.Present()
 }
 
 // isAggregateName reports whether name, in ASCII lower case, is an aggregate function of SQLite,

@@ -316,7 +316,7 @@ func (s *expressionScope) include(child expressionScope) {
 // and it has at least one.
 func aliasScope(e stmt.Expression, of map[string]int, aliases map[string]resultAlias) expressionScope {
 	if e.Kind == stmt.ExprColumn {
-		if _, local := of[e.Column.Fold()]; local {
+		if _, local := of[e.Column.Fold()]; local || ambiguousColumn(of, e.Column) {
 			return expressionScope{local: true}
 		}
 		if alias, ok := aliases[e.Column.Fold()]; ok {
@@ -434,7 +434,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				if b.agg == nil && !b.returning && v.Expression.HasAggregate() {
 					return nil, internalError("an aggregate result column without an aggregate node")
 				}
-				n := &resolver{lookup: lookupColumn, allowAgg: b.agg != nil || b.returning}
+				n := &resolver{lookup: lookupColumn, allowAgg: b.agg != nil || b.returning, columns: b.columns}
 				if err := n.all(v.Expression); err != nil {
 					return nil, err
 				}
@@ -517,7 +517,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			return lookupColumn(name, allowAgg)
 		}
-		names := &resolver{lookup: lookup, allowAgg: true, set: func(e stmt.Expression, pending error) error {
+		names := &resolver{lookup: lookup, allowAgg: true, columns: b.columns, set: func(e stmt.Expression, pending error) error {
 			in, err := b.subs.setAt(e.Subquery, e.Operator)
 			if err != nil {
 				return err

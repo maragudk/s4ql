@@ -107,6 +107,10 @@ func (l *level) orderCompound() error {
 	if !l.compound() || l.query.Select.OrderBy == nil {
 		return nil
 	}
+	if len(l.query.Select.OrderBy) > maxResultColumns {
+		// SQLite counts the terms before it looks one up.
+		return tooManyOrderTerms()
+	}
 	s := *l.query.Select
 	s.OrderBy = slices.Clone(s.OrderBy)
 	columns := l.from.GetColumns()

@@ -716,3 +716,131 @@ func ordersStar(s stmt.Statement) bool {
 	q, ok := s.(*stmt.Select)
 	return ok && !joins(s) && q.OrderBy != nil && q.Columns == nil && (q.Results == nil || slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star }))
 }
+
+// nestedNames is a database whose tables share the names k, a, n, and b, so that a bare name in a subquery over
+// a join is most often one of both its tables and of the statement.
+func nestedNames(t *testing.T) *duo {
+	t.Helper()
+	return newDuo(t, 0,
+		"create table t (k int primary key, a int, n int) strict, without rowid",
+		"create table u (k int primary key, a int, b int) strict, without rowid",
+		"create table v (k int primary key, b int, n int) strict, without rowid",
+		"create index ta on t (a)", "create index vb on v (b)",
+		"insert into t values (1, null, 1), (2, 3, 1), (3, 3, null)",
+		"insert into u values (1, 7, 1), (2, 8, 2)",
+		"insert into v values (1, 1, 1), (2, 2, null), (5, 1, 3)")
+}
+
+// checkWriteFails requires SQLite's error of each write, which fails, with its offset, and the tables as before.
+func checkWriteFails(t *testing.T, d *duo, writes ...string) {
+	t.Helper()
+	before := d.same()
+	for _, src := range writes {
+		want := d.o.runAsWritten(t, src)
+		is.True(t, want.err != "", src)
+		got := d.i.exec(src)
+		is.Equal(t, fmt.Sprint(want.err, " at ", want.offset), fmt.Sprint(got.err, " at ", got.offset), src+": "+got.message)
+		is.Equal(t, before, d.same(), src)
+	}
+}
+
+func TestNames_ambiguousInside(t *testing.T) {
+	t.Run("should give SQLite's error for a bare name that two tables of a subquery of IN have, also where the subquery names the column of the statement with its table", func(t *testing.T) {
+		const both = "select x.k from u x join u y on y.k = x.k where a is null and t.a is null"
+		d := nestedNames(t)
+		checkNamed(t, d, true,
+			"select k from t where k in ("+both+")",
+			"select k from t where k not in ("+both+")",
+			"select k from t where k = 1 or k in ("+both+")",
+			"select k from t where k in (select x.k from u x join u y on y.k = x.k and a = t.a)",
+			"select k from t where k in (select a from u x join u y on y.k = x.k where x.a = t.a)",
+			"select k from t where k in (select x.k from u x join u y on y.k = x.k where x.a = t.a order by a limit 1)",
+			"select k from t where k in (select x.k from u x join u y on y.k = x.k where x.a = t.a group by x.k having max(a) > 1)",
+			"select t.k from t join v on v.k = t.k and t.k in ("+both+")",
+			"select t.k from t left join v on v.k in ("+both+")",
+			"select a, count(*) from t group by a having a in (select x.k from u x join u y on y.k = x.k where a = 1)",
+		)
+		checkWriteFails(t, d,
+			"delete from t where k in ("+both+")",
+			"delete from t where k not in ("+both+") returning k",
+			"update t set a = 5 where k in ("+both+")",
+			"update t set a = 5 where n = 1 or k in ("+both+")",
+		)
+	})
+
+	t.Run("should take the column of the statement where the subquery has the name in no table, and give its rows", func(t *testing.T) {
+		d := nestedNames(t)
+		for _, src := range []string{
+			"select k from t where k in (select x.k from v x join v y on y.k = x.k where a is null and t.a is null)",
+			"select k from t where k in (select x.k from v x join v y on y.k = x.k where a = 3 and t.a = 3)",
+		} {
+			d.draws(false, src)
+		}
+		d.run("update t set a = 5 where k in (select x.k from v x join v y on y.k = x.k where a = 3 and t.a = 3)").ok()
+		d.run("delete from t where k in (select x.k from v x join v y on y.k = x.k where a = 5 and t.a = 5)").ok()
+		d.same()
+	})
+
+	t.Run("should give SQLite's error for such a name in the subquery after a name that is missing in a test for NULL", func(t *testing.T) {
+		checkNamed(t, nestedNames(t), true,
+			"select k from v where no1 is null and v.k in (select n from v join t as y on y.k = v.k)",
+			"select k from v where excluded.a is null and v.k in (select abs(n) from v join t as y on y.k = v.k)",
+			"select v.b from v join u as x on x.k = v.k where b is null and v.n in (select n from v join t as y on v.b >= 1 group by n having max(x.a) > 1)",
+			"select k from v where no1 is null and v.k in (select y.k from v join t as y on y.k = v.k where n = 1)",
+		)
+	})
+}
+
+func TestNames_columnOfStatementAfterMissing(t *testing.T) {
+	t.Run("should go on after a column of the statement in a subquery of IN, as after one of its own, and stop at a value, after a missing name in a test for NULL", func(t *testing.T) {
+		d := nestedNames(t)
+		checkNamed(t, d, true,
+			"select k from v where b not in (select case when no1 is null then v.b else no2 end from t)",
+			"select k from v where b not in (select case when no1 is null then 1 else no2 end from t)",
+			"select k from v where b in (select t.k from t where abs(no1) = v.b and no2 is null)",
+			"select k from v where b in (select t.k from t where abs(no1) = 1 and no2 is null)",
+			"select k from v where b in (select t.k from t where abs(no1) in (v.b, no2))",
+			"select k from v where b in (select t.k from t where abs(no1) in (1, no2))",
+		)
+		checkWriteFails(t, d, "delete from v where b not in (select case when no1 is null then v.b else no2 end from t)")
+	})
+}
+
+func TestNames_refusedSubquery(t *testing.T) {
+	t.Run("should give SQLite's error of a name in a subquery of IN before the refusal of a term outside it, and before a name after it", func(t *testing.T) {
+		d := nestedNames(t)
+		checkNamed(t, d, true,
+			"select k from v where v.k in (select t.k from t join u on u.k = t.k where no2 = 1 order by v.k limit 1)",
+			"select k from v where v.k in (select t.k from t join u on u.k = t.k order by v.k, a limit 1)",
+			"select k from v where v.k in (select t.k from t join u on u.k = t.k order by a, v.k limit 1)",
+			"select k from v where v.k in (select t.k from t join u on u.k = t.k where 2 > a order by v.k, a limit 1) and no1 = 1",
+			"select k from v where v.k in (select count(*) from t join u on u.k = t.k where 2 > a group by v.b)",
+			"select k from v where v.k in (select count(*) from t join u on u.k = t.k where v.b = 1 group by a)",
+			"select k from v where v.k in (select count(*) from t join u on u.k = t.k group by v.b, no2)",
+			"select k from v where v.k in (select t.k from t where v.b = 1 order by no2)",
+			"select k from v where v.k in (select t.k from t where v.b = 1 group by t.k having max(no2) > 1)",
+			"select k from v where v.k in (select count(no2) from t where v.b = 1)",
+		)
+		checkWriteFails(t, d, "delete from v where k in (select t.k from t join u on u.k = t.k where 2 > a order by v.k limit 1)")
+		for src, what := range map[string]string{
+			"select k from v where v.k in (select t.k from t join u on u.k = t.k order by v.k, t.k limit 1)": "column outside a subquery in its ORDER BY; leave it out, as it orders nothing",
+			"select k from v where v.k in (select count(*) from t join u on u.k = t.k group by v.b)":         "column outside a subquery in its GROUP BY; ",
+		} {
+			is.True(t, strings.Contains(d.i.query(src).message, "s4ql: not supported: "+what), src)
+		}
+	})
+}
+
+func TestNames_notExistsAfterMissing(t *testing.T) {
+	t.Run("should stop at NOT before EXISTS after a missing name in a test for NULL, and go on into EXISTS", func(t *testing.T) {
+		d := nestedNames(t)
+		checkNamed(t, d, true,
+			"select k from t where no1 is null and not exists (select no2 from u)",
+			"select k from t where no1 is null and exists (select no2 from u)",
+			"select k from t where no1 is null and not exists (select 1 from u where no2 = 1)",
+			"select k from t where (no1 is null or not exists (select no2 from u))",
+			"select t.k from t join u on no1 is null and not exists (select no2 from v) and u.k = t.k",
+		)
+		checkWriteFails(t, d, "delete from t where no1 is null and not exists (select no2 from u)", "update t set a = 1 where no1 is null and not exists (select no2 from u)")
+	})
+}

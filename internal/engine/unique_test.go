@@ -267,6 +267,53 @@ func TestEngine_updateUnique(t *testing.T) {
 	})
 }
 
+func TestEngine_updateUniqueForeignKey(t *testing.T) {
+	const (
+		tail  = ") strict, without rowid"
+		start = "UNIQUE constraint failed: p.n; the UPDATE changes the row that has these values after this one, and a foreign key holds for them at the end of each statement; "
+		write = "write INSERT with every column of each row and its new values, ON CONFLICT (k) DO UPDATE SET n = excluded.n, and put a row that gives values up before the one that takes them; where rows exchange values, no rewrite as one statement is known"
+		key   = "no rewrite as one statement is known for an UPDATE of the primary key"
+	)
+	for _, c := range []struct {
+		name         string
+		setup        []string
+		src, message string
+		rewrite      string
+	}{
+		{"a unique column that a key references", []string{"create table p (k int primary key, n int unique, v int" + tail, "create table c (k int primary key, n int references p (n)" + tail, "insert into p values (1, 1, 5), (2, 2, 6)", "insert into c values (1, 2)"},
+			"update p set n = n + 1", start + write, "insert into p values (2, 3, 6), (1, 2, 5) on conflict (k) do update set n = excluded.n"},
+		{"a unique column with a key of its own", []string{"create table q (n int primary key" + tail, "create table p (k int primary key, n int unique references q (n), v int" + tail, "insert into q values (1), (2), (3)", "insert into p values (1, 1, 5), (2, 2, 6)"},
+			"update p set n = n + 1", start + write, "insert into p values (2, 3, 6), (1, 2, 5) on conflict (k) do update set n = excluded.n"},
+		{"the primary key that a key references", []string{"create table p (n int primary key, v int" + tail, "create table c (k int primary key, n int references p (n)" + tail, "insert into p values (1, 5), (2, 6)", "insert into c values (1, 2)"},
+			"update p set n = n + 1", start + key, ""},
+	} {
+		t.Run("should give advice that keeps the foreign key of "+c.name, func(t *testing.T) {
+			d := newDuo(t, 0, c.setup...)
+			before := d.i.state()
+			is.Equal(t, c.message, d.i.exec(c.src).message)
+			is.Equal(t, before, d.i.state())
+			// What the advice without a foreign key would say breaks the key, in both.
+			d.run(strings.Replace(c.src, "n + 1", "-1 - (n + 1)", 1)).is("19/787: FOREIGN KEY constraint failed")
+			if c.rewrite == "" {
+				return
+			}
+			d.run(c.rewrite).ok()
+			d.same()
+			is.EqualSlice(t, []string{"1,2,5", "2,3,6"}, d.i.query("select * from p order by k").rows)
+		})
+	}
+
+	t.Run("should give the other advice where the foreign key has other columns", func(t *testing.T) {
+		d := newDuo(t, 0, "create table p (k int primary key, n int unique, v int unique"+tail, "create table c (k int primary key, v int references p (v)"+tail, "insert into p values (1, 1, 5), (2, 2, 6)", "insert into c values (1, 6)")
+		got := d.i.exec("update p set n = n + 1").message
+		is.True(t, strings.HasPrefix(got, "UNIQUE constraint failed: p.n; the UPDATE changes the row that has these values after this one; write two in one transaction: "), got)
+		d.run("update p set n = -1 - (n + 1)").ok()
+		d.run("update p set n = -1 - n where n < 0").ok()
+		is.EqualSlice(t, []string{"1,2,5", "2,3,6"}, d.i.query("select * from p order by k").rows)
+		d.same()
+	})
+}
+
 func TestEngine_upsertUnique(t *testing.T) {
 	const update = " do update set v = v + excluded.v"
 	for _, c := range []struct{ src, want string }{
