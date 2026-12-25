@@ -875,8 +875,8 @@ type orderedRows struct {
 	groups, joins, nested bool
 }
 
-// query gives what [buildQuery] gives for q, src or err, with the planted bugs of the rows and of the refusals.
-func (b orderedBugs) query(src source, err error, q *Query) (source, error) {
+// orderedQuery gives what [buildQuery] gives for q, src or err, with the planted bugs of the rows and of the refusals.
+func (b orderedBugs) orderedQuery(src source, err error, q *Query) (source, error) {
 	if refused, ok := errors.AsType[*stmt.NotSupportedError](err); ok && b.refusalMore && q.Joins > 0 {
 		return nil, &stmt.NotSupportedError{What: refused.What + ", or leave the condition out", Offset: refused.Offset}
 	}

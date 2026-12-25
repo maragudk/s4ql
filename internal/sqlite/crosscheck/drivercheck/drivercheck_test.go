@@ -8483,7 +8483,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
 		// Include each advice that is followed.
 		return 150
-	case stmttest.CTE, stmttest.Union, stmttest.Crossed:
+	case stmttest.CTE, stmttest.Union, stmttest.Crossed, stmttest.Ordered:
 		// Include each error, and each advice that is followed.
 		return 150
 	}

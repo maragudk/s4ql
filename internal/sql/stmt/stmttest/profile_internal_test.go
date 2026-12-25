@@ -43,6 +43,7 @@ func TestProfileOf(t *testing.T) {
 		is.Equal(t, 1<<62+37-Slots, Unique.Seed(0))
 		is.Equal(t, 1<<62+40-Slots, Union.Seed(0))
 		is.Equal(t, 1<<62+50-Slots, Crossed.Seed(0))
+		is.Equal(t, 1<<62+58-Slots, Ordered.Seed(0))
 		is.Equal(t, 1<<62+35-Slots, Windows.Seed(0))
 		is.Equal(t, 1<<62+41-Slots, ForeignKeys.Seed(0))
 		for slot := range uint64(Slots) {
@@ -181,7 +182,7 @@ func TestNewSequence(t *testing.T) {
 	// recounted, with S4QL_RECOUNT=1.
 	t.Run("should give each profile the sequences that its digest pins, which change only with the areas that the profile has on", func(t *testing.T) {
 		want := map[string]string{
-			"crossed": "d72f0a505355ea2e", "mixed": "36da6e547746e6e9", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
+			"crossed": "2f1280a0fdb59892", "ordered": "cb4aff7d041f3eb8", "mixed": "36da6e547746e6e9", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "1cd2f71d26f2d5ea", "order": "d4a45ffb8c202385",
 			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "6b4021677b71f6d5", "several": "ed3099e42c765aee", "textfunctions": "929e1581941f0270",
