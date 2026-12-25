@@ -412,10 +412,13 @@ func TestEngine_joinedBodyTransaction(t *testing.T) {
 
 func TestEngine_joinedBodyRefusals(t *testing.T) {
 	const (
-		held  = "; a CTE or a subquery in FROM of more than one row needs an equality of one of its columns with a column of the outer table or a constant, and where none holds for every pair, a result column one of the value 1, and x.one = 1 in the ON"
-		ties  = "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY; add "
-		limit = "LIMIT on a join without ORDER BY on both primary keys; include "
+		held   = "; a CTE or a subquery in FROM of more than one row needs an equality of one of its columns with a column of the outer table or a constant, and where none holds for every pair, a result column one of the value 1, and x.one = 1 in the ON"
+		ties   = "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY; add "
+		limit  = "LIMIT on a join without ORDER BY on both primary keys; include "
+		byName = ", with the columns by name in place of the *"
 	)
+	one1 := strings.ReplaceAll(strings.ReplaceAll(held, "column one of", "column one1 of"), "x.one", "x.one1")
+	starred := strings.ReplaceAll(strings.ReplaceAll(held, "equality of", "equality in ON of"), "outer", "left") + byName
 	whole := func(rows []string) []string { return rows }
 	first := func(rows []string) []string {
 		var cut []string
@@ -462,13 +465,13 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			what: ties + "a to the list of x, under a name of its own, and order by it and x.rn too", at: "limit", after: 6,
 			rewrite: "with u as (select 1 as a union all select 1), x as (select a as b, row_number() over (order by a) as rn from u) select g.k, x.rn from g join x on x.rn = g.k order by x.b, g.k, x.rn limit 1", apply: whole},
 		// A star would show the column that the advice adds, by which a row with a match differs from one without.
-		{src: "select distinct x.* from g left join (select distinct s from l) as x on x.s is null and g.k = 1", what: "left join without a lookup on x" + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(held, "equality of", "equality in ON of"), "outer", "left"), "in the ON", "in the ON, with the columns by name in place of the *"), at: "select distinct s",
+		{src: "select distinct x.* from g left join (select distinct s from l) as x on x.s is null and g.k = 1", what: "left join without a lookup on x" + starred, at: "select distinct s",
 			rewrite: "select distinct x.s from g left join (select distinct s, 1 as one from l) as x on x.one = 1 and x.s is null and g.k = 1", apply: whole},
 		// A column one of another table would not be one of a kind.
-		{src: "select one, x.n from (select distinct k as one from g) as g join (select distinct n from l) as x on x.n > one", what: "join without a lookup on x" + strings.ReplaceAll(strings.ReplaceAll(held, "column one of", "column one1 of"), "x.one", "x.one1"), at: "select dist",
+		{src: "select one, x.n from (select distinct k as one from g) as g join (select distinct n from l) as x on x.n > one", what: "join without a lookup on x" + one1, at: "select dist",
 			rewrite: "select one, x.n from (select distinct k as one from g) as g join (select distinct n, 1 as one1 from l) as x on x.one1 = 1 and x.n > one", apply: whole},
 		// A column one of the body is none of the value 1.
-		{src: "select g.k, x.one from g join (select distinct n as one from l) as x on x.one > g.k", what: "join without a lookup on x" + strings.ReplaceAll(strings.ReplaceAll(held, "column one of", "column one1 of"), "x.one", "x.one1"), at: "select dist",
+		{src: "select g.k, x.one from g join (select distinct n as one from l) as x on x.one > g.k", what: "join without a lookup on x" + one1, at: "select dist",
 			rewrite: "select g.k, x.one from g join (select distinct n as one, 1 as one1 from l) as x on x.one1 = 1 and x.one > g.k", apply: whole},
 		// The alias of a CTE is the name of its columns.
 		{src: "with y as (select g, count(*) as c from l group by g) select g.k, x.c from g join y as x on x.c > g.k", what: "join without a lookup on y" + held, at: "y as x",
@@ -494,9 +497,29 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			rewrite: "select g.k, b from (select k, n as b from l) join g on b = g.k", apply: whole},
 		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from x right join g on g.k = x.g", what: "RIGHT join; swap the tables and write LEFT JOIN", at: "right",
 			rewrite: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g left join x on g.k = x.g", apply: whole},
+		// A merged body has the names of its table then, and no star.
+		{src: "select distinct x.* from (select k from g) as y left join (select distinct s from l) as x on x.s is null and y.k = 1", what: "left join without a lookup on x" + starred, at: "select distinct s",
+			rewrite: "select distinct x.s from (select k from g) as y left join (select distinct s, 1 as one from l) as x on x.one = 1 and x.s is null and y.k = 1", apply: whole},
+		{src: "select one, x.n from (select k as one from g) as y join (select distinct n from l) as x on x.n > one", what: "join without a lookup on x" + one1, at: "select dist",
+			rewrite: "select one, x.n from (select k as one from g) as y join (select distinct n, 1 as one1 from l) as x on x.one1 = 1 and x.n > one", apply: whole},
+		// GROUP BY takes a column before an alias of the select list.
+		{src: "select x.n > 6 as one, count(*) from g join (select distinct n from l) as x on x.n > g.k group by one", what: "join without a lookup on x" + one1, at: "select dist",
+			rewrite: "select x.n > 6 as one, count(*) from g join (select distinct n, 1 as one1 from l) as x on x.one1 = 1 and x.n > g.k group by one", apply: whole},
+		// ORDER BY takes an alias before a column of a table.
+		{src: "select x.k from g join (select k from w order by one, k limit 2) as x on x.k > g.k", what: "join without a lookup on x" + one1, at: "select k from w",
+			rewrite: "select x.k from g join (select k, 1 as one1 from w order by one, k limit 2) as x on x.one1 = 1 and x.k > g.k", apply: whole},
+		// The other name of a common table expression shows the column too.
+		{src: "with x as (select distinct k from g) select a.* from x as a join x as b on b.k > a.k", what: "join without a lookup on x" + strings.ReplaceAll(held, "x.one", "b.one") + byName, at: "x as b",
+			rewrite: "with x as (select distinct k, 1 as one from g) select a.k from x as a join x as b on b.one = 1 and b.k > a.k", apply: whole},
+		// A star is several columns before the number.
+		{src: "with u as (select 1 as a, 2 as b union all select 1, 2), x as (select *, row_number() over (order by a, b) as rn from u) select distinct g.k, x.a, x.b, x.rn from g join x on x.a = g.k order by g.k, x.a, x.b limit 1",
+			what: "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add x.rn to the ORDER BY", at: "limit", after: 6,
+			rewrite: "with u as (select 1 as a, 2 as b union all select 1, 2), x as (select *, row_number() over (order by a, b) as rn from u) select distinct g.k, x.a, x.b, x.rn from g join x on x.a = g.k order by g.k, x.a, x.b, x.rn limit 1", apply: whole},
 	} {
 		t.Run(tc.src, func(t *testing.T) {
 			d := joinedLines(t)
+			d.run("create table w (k int primary key, one int) strict, without rowid").ok()
+			d.run("insert into w values (1, 30), (2, 20), (3, 10)").ok()
 			got, at := d.i.query(tc.src), strings.LastIndex(tc.src, tc.at)+tc.after
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", tc.what, at), got.message)
 			if tc.rewrite == "" {
@@ -604,9 +627,9 @@ func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		case got.err == "not supported", got.eval != nil:
 		case got.err != text.err, got.err == "" && c.Query && unsigned(got) != unsigned(text):
 			return fail("the engine gives %v, and SQLite %v", got, text)
-		case s.Distinct && s.Limited() && got.err == "":
+		case c.Query && s.Distinct && s.Limited() && len(got.rows) > 1:
 			// The order is total, so it is SQLite's.
-			count("DISTINCT over a join of a body under a LIMIT that runs")
+			count("DISTINCT over a join of a body under a LIMIT, with several rows")
 			if !slices.Equal(got.rows, text.rows) {
 				return fail("the engine gives the rows in the order %q, and SQLite %q", got.rows, text.rows)
 			}

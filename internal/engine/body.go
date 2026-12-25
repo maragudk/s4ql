@@ -507,6 +507,11 @@ func (b build) buildLevels(ctx context.Context, root *level) (source, error) {
 		}
 	}
 	bodies := root.bodies()
+	// The names of the text and whether a * shows a column more, before the merge.
+	b.spare, b.starred = "one", slices.ContainsFunc(levels, (*level).starsBody)
+	for i := 1; slices.ContainsFunc(levels, func(l *level) bool { return l.names(b.spare) }); i++ {
+		b.spare = fmt.Sprint("one", i)
+	}
 	for _, l := range levels {
 		l.inside = len(slices.DeleteFunc(l.bodies(), func(how string) bool { return how == "merged" }))
 	}
@@ -1010,7 +1015,7 @@ func (q *Query) order() *Order {
 //
 //   - none for one row, of an aggregate without GROUP BY or a select without FROM,
 //   - each grouping term,
-//   - the primary key of each table of l, and
+//   - the primary key of each table of l, with each row_number() where two rows that l reads can be equal, and
 //   - every column of a DISTINCT that does not show the primary key.
 func (l *level) describe() {
 	around := l.around.reading(l.item)
@@ -1080,10 +1085,10 @@ func (l *level) describe() {
 				key = append(key, uint32(i))
 			}
 		} else if l.alike {
-			// Equal rows get other numbers and other random bytes.
+			// Equal rows get other numbers.
 			for i, c := range r.results {
-				if v, ok := c.Value.(*Arithmetic); ok && (v.Expression.Window.Function == stmt.WindowRowNumber || v.Expression.Random()) {
-					key = append(key, uint32(i))
+				if v, ok := c.Value.(*Arithmetic); ok && v.Expression.Window.Function == stmt.WindowRowNumber {
+					key = append(key, uint32(r.starts[i]))
 				}
 			}
 		}

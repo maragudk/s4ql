@@ -326,6 +326,25 @@ func (l *level) withAliases(err error) error {
 	return &stmt.NotSupportedError{What: what, Offset: refused.Offset}
 }
 
+// starsBody reports whether a * of the select list of the level shows the columns of a body.
+func (l *level) starsBody() bool {
+	s := l.query.Select
+	return !l.compound() && slices.ContainsFunc(listOf(s), func(r stmt.ResultColumn) bool {
+		for i, b := range s.Bodies() {
+			if r.Star && b != nil && (r.StarTable.Raw == "" || r.StarTable.Fold() == itemName(s, i)) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// names reports whether the level reads a column of the name, which is in lower case, or gives a result column that name.
+func (l *level) names(name string) bool {
+	return slices.ContainsFunc(l.table.GetColumns(), func(c *s4qlpb.Column) bool { return fold(displayName(c.GetName())) == name }) ||
+		slices.ContainsFunc(l.query.Select.Results, func(r stmt.ResultColumn) bool { return r.Alias.Fold() == name })
+}
+
 // itemNames of the items of the table t of a join, with a NUL between them.
 func itemNames(t *s4qlpb.CreateTable, items []bodyRead) string {
 	var names []string

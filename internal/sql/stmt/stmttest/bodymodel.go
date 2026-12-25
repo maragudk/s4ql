@@ -401,8 +401,8 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 			shown = append(shown, i)
 		}
 	} else if slices.ContainsFunc(s.Bodies(), alikeRows) {
-		for i, r := range s.Results {
-			if e := r.Value.Expression; e.Window.Function == stmt.WindowRowNumber || e.Random() {
+		for i, c := range out {
+			if c.at < 0 && c.value.Window.Function == stmt.WindowRowNumber {
 				shown = append(shown, i)
 			}
 		}

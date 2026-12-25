@@ -2286,11 +2286,14 @@ type build struct {
 	unread []int
 	// item is the number of the item of FROM that is built, from 0, of a level that joins bodies, and held are the bodies
 	// of the statement that it reads in more than one place.
-	item  int
-	held  map[*stmt.Body]*heldBody
-	r     reader
-	args  []*s4qlpb.Value
-	limit int
+	item int
+	held map[*stmt.Body]*heldBody
+	// spare is a name that no column of the statement has, and starred whether a * in it shows the columns of a body.
+	spare   string
+	starred bool
+	r       reader
+	args    []*s4qlpb.Value
+	limit   int
 	// env of the statement: its time, which every call of strftime of it reads, and the host's
 	// random bytes, which every call of randomblob reads.
 	env expr.Env

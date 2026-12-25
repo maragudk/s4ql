@@ -49,10 +49,7 @@ func (b build) scope(ctx context.Context, n *Scan, s *scan) error {
 		s.join = &nestedLoop{before: s.join, number: s.join.count() + 1, outer: scan{r: b.r, table: outer, streams: first.streams, body: first.body, held: first.held}, inner: *inner, offset: in.Table.Offset, leftJoin: in.Left, bugs: b.how.bugs}
 		if b.level != nil && b.level.items != nil {
 			s.join.one, s.join.alike = b.level.items[b.item].one, b.level.items[b.item].alike
-			q := b.level.query.Select
-			s.join.starred = slices.ContainsFunc(listOf(q), func(r stmt.ResultColumn) bool {
-				return r.Star && (r.StarTable.Raw == "" || r.StarTable.Fold() == itemName(q, b.item))
-			})
+			s.join.spare, s.join.starred = b.spare, b.starred
 			if in.Table.Raw == "" && s.join.inner.streams {
 				s.join.offset = b.level.query.Items[b.item].Offset
 			}
@@ -215,7 +212,8 @@ type nestedLoop struct {
 	one bool
 	// alike is whether two rows of that body can be equal in every column.
 	alike bool
-	// starred is whether a * of the select list gives the columns of that body.
+	// spare is a name for a new column of that body, and starred whether a * of the statement would show the column.
+	spare   string
 	starred bool
 	// match holds the conditions of ON of a left join. left holds those of the outer row alone, which only
 	// the first loop has, and right the others.
@@ -708,16 +706,12 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 		return refuse("an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once")
 	}
 	if j.inner.streams {
-		one := "one"
-		for i := 1; slices.ContainsFunc(together.GetColumns(), func(c *s4qlpb.Column) bool { return fold(displayName(c.GetName())) == one }); i++ {
-			one = fmt.Sprint("one", i)
-		}
 		named := ""
 		if j.starred {
 			named = ", with the columns by name in place of the *"
 		}
 		item, _, _ := strings.Cut(together.GetColumns()[width].GetName(), "\x00")
-		return refuse(fmt.Sprintf("a CTE or a subquery in FROM of more than one row needs an equality%[1]s of one of its columns with a column of %[2]s table or a constant, and where none holds for every pair, a result column %[3]s of the value 1, and %[4]s.%[3]s = 1 in the ON%[5]s", in, outerName, one, identifier(item), named))
+		return refuse(fmt.Sprintf("a CTE or a subquery in FROM of more than one row needs an equality%[1]s of one of its columns with a column of %[2]s table or a constant, and where none holds for every pair, a result column %[3]s of the value 1, and %[4]s.%[3]s = 1 in the ON%[5]s", in, outerName, j.spare, identifier(item), named))
 	}
 	return refuse(fmt.Sprintf("pin the first column of a key or index by equality%s with a column of %s table or a constant", in, outerName))
 }
