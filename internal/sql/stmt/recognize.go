@@ -294,6 +294,14 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 			r.tableUnique(u, key, s)
 			continue
 		}
+		if f, ok := k.(*ast.TableForeignKey); ok {
+			if comma {
+				r.take(commas[0])
+				commas = commas[1:]
+			}
+			r.tableForeignKey(f, s)
+			continue
+		}
 		if !comma && r.at() != k.Bounds().Start {
 			break
 		}
@@ -303,6 +311,8 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 				r.reject("CONSTRAINT name of a PRIMARY KEY; leave it out, since a name changes nothing")
 			case *ast.TableUnique:
 				r.reject("CONSTRAINT name of a UNIQUE; leave it out, since a name changes nothing")
+			case *ast.TableForeignKey:
+				r.reject(foreignKeyName)
 			}
 		}
 		r.reject("table constraint")
@@ -311,6 +321,7 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 		r.reject("table without PRIMARY KEY")
 	}
 	r.take(c.RParen)
+	r.foreignKeyActions(s)
 	// A key of several columns can have one alone that the table has.
 	if key := s.Key(); len(key) == 1 && len(s.PrimaryKey) < 2 && s.Columns[key[0]].Type == TypeInteger {
 		for i := range s.Unique {
@@ -352,7 +363,7 @@ func (r *recognizer) tablePrimaryKey(k *ast.TablePrimaryKey, key bool) []Name {
 		case "ignore":
 			r.reject("ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT")
 		case "replace":
-			r.reject("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column")
+			r.reject("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL")
 		case "fail":
 			r.reject("ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
 		}
@@ -518,9 +529,10 @@ const otherType = "column type other than INT, INTEGER, REAL, TEXT, or BLOB"
 const uniqueAdded = "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it"
 
 // column: name type and its constraints, where the type is one bare word of [columnTypes], in any
-// case, and the constraints are PRIMARY KEY, UNIQUE, NOT NULL, and DEFAULT, each at most once, in any
-// order, or none. key reports whether an earlier column of the table is its primary key, so that this
-// one must not be. A UNIQUE goes to [CreateTable.Unique] of the table s.
+// case, and the constraints are PRIMARY KEY, UNIQUE, NOT NULL, and DEFAULT, each at most once, and any
+// number of REFERENCES, in any order, or none. key reports whether an earlier column of the table is its primary key, so that this
+// one must not be. A UNIQUE goes to [CreateTable.Unique] of the table s, and a REFERENCES to
+// [CreateTable.ForeignKeys].
 func (r *recognizer) column(d *ast.ColumnDef, key bool, s *CreateTable) Column {
 	r.accept(d)
 	c := Column{Name: r.name(d.Name)}
@@ -546,6 +558,9 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool, s *CreateTable) Column {
 						r.reject(uniqueAdded)
 					}
 					r.reject("CONSTRAINT name of a UNIQUE; leave it out, since a name changes nothing")
+				}
+				if _, ok := d.Constraints[i+1].(*ast.ReferencesConstraint); ok {
+					r.reject(foreignKeyName)
 				}
 			}
 			r.unexpected()
@@ -592,6 +607,10 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool, s *CreateTable) Column {
 			r.accept(k)
 			r.take(k.Default)
 			c.Default = r.defaultValue(k, c.Type)
+		case *ast.ReferencesConstraint:
+			r.columnReferences(k, c.Name, s)
+		case *ast.DeferConstraint:
+			r.deferrable(k.Defer)
 		default:
 			r.unexpected()
 		}
@@ -858,7 +877,7 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 	r.accept(c)
 	// The row that an ON CONFLICT clause proposes has the default of each column that the statement
 	// leaves out, so setting every column from excluded gives the row that REPLACE gives.
-	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
+	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	if r.isNext(c.Insert) && c.Insert.Kind == token.Replace {
 		if c.Upserts != nil {
 			r.reject("REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT decides for a key that the table has, while REPLACE also gives a NOT NULL column its default in place of NULL")
@@ -5614,18 +5633,20 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 	// The rows are read in full before the table is dropped, since the drop deletes them.
 	const rebuild = "; in one transaction, read all rows, drop the table, create it "
+	// A table that another references cannot be dropped.
+	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT"
 	switch a := c.Action.(type) {
 	case *ast.RenameTable:
-		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one")
+		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one" + children)
 	case *ast.RenameColumn:
-		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again")
+		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again" + children)
 	case *ast.DropColumn:
-		r.reject("ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again")
+		r.reject("ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again" + children)
 	case *ast.AlterColumnNotNull:
 		if a.Set.Present() {
-			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again")
+			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again" + children)
 		}
-		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again")
+		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again" + children)
 	case *ast.AddCheck:
 		r.reject("ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write")
 	case *ast.DropConstraint:
@@ -5642,9 +5663,13 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 		r.take(a.Column)
 	}
 	r.inAdd = true
-	// The table is none that a UNIQUE could go to, which is refused.
-	s.Column = r.column(a.Def, false, &CreateTable{})
+	// The table is one for the foreign keys of the column. A UNIQUE, which could go to it too, is refused.
+	table := &CreateTable{}
+	s.Column = r.column(a.Def, false, table)
 	r.inAdd = false
+	table.Columns = []Column{s.Column}
+	r.foreignKeyActions(table)
+	s.ForeignKeys = table.ForeignKeys
 	end := len(r.src)
 	if r.tree.Semi.Present() {
 		end = r.tree.Semi.Offset

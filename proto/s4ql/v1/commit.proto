@@ -103,6 +103,8 @@ message CreateTable {
   // the type INTEGER, whose index comes last. Where a row breaks several
   // constraints, the last made gives the error, so this decides which one.
   uint32 unique_before_primary_key = 5;
+  // The foreign keys of the table. Their order means nothing.
+  repeated ForeignKey foreign_keys = 6;
 }
 
 // One constraint of uniqueness of a table: no two rows have the same values
@@ -112,6 +114,53 @@ message UniqueConstraint {
   // The columns, in the order of the constraint, as positions in the columns
   // of the table, starting at 0: at least one, and none twice.
   repeated uint32 columns = 1;
+}
+
+// One foreign key of a table, the child: a row whose child columns are all
+// other than NULL has those values in the parent columns of a row of the
+// parent table.
+//
+// The key holds between two commit objects, and not between two changes of
+// one: the writer has checked it, and has written every change that an action
+// made as an UpsertRows or a DeleteRows of its own. Replay checks no key and
+// runs no action, so a reader takes a row without a parent as it is.
+message ForeignKey {
+  // The child columns, in the order of the key, as positions in the columns of
+  // the child, starting at 0: at least one, and none twice.
+  repeated uint32 columns = 1;
+  // The name of the parent table, as the parent was created. It is the child
+  // itself, or a table that is there as long as the child is: where one commit
+  // object creates both, either can come first.
+  string parent = 2;
+  // The parent columns, by the names that the parent has for them, one for each
+  // child column, in the order of those, and none twice. Together they are the
+  // columns of the primary key of the parent, or of a constraint of uniqueness
+  // or a unique index of it, in any order, and each has the type of its child
+  // column, where INT and INTEGER are one type.
+  repeated string parent_columns = 3;
+  // What happens to the rows of the child when their row of the parent is
+  // deleted.
+  DeleteAction on_delete = 4;
+  // Whether the key was written after the columns, as FOREIGN KEY (a) ..., and
+  // not with its one column, as a INT REFERENCES .... The two mean the same for
+  // the rows, but only the second kind goes with its column when the column is
+  // dropped. A reader refuses a key of several columns without it, and a key of
+  // an added column with it.
+  bool table_constraint = 5;
+}
+
+// What the delete of a row of the parent does to the rows of the child that
+// reference it.
+enum DeleteAction {
+  // Not set, which a reader refuses.
+  DELETE_ACTION_UNSPECIFIED = 0;
+  // Nothing: the statement fails if a row of the child is left without its
+  // parent at its end.
+  DELETE_ACTION_NO_ACTION = 1;
+  // Deletes them.
+  DELETE_ACTION_CASCADE = 2;
+  // Sets their child columns to NULL, each of which takes NULL.
+  DELETE_ACTION_SET_NULL = 3;
 }
 
 // One column of a table.
@@ -514,6 +563,10 @@ message AddColumn {
   // The column. The table has no column of its name, and it is no column of
   // the primary key.
   Column column = 2;
+  // The foreign keys that the column adds to the table, each of that column
+  // alone, so that none lists columns of the child. A reader refuses one that
+  // does.
+  repeated ForeignKey foreign_keys = 3;
 }
 
 // Creates an index on a table that is there. The commit object holds the

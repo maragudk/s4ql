@@ -374,9 +374,15 @@ func TestCommitReader(t *testing.T) {
 		}())},
 		{name: "should refuse a field it does not know in create table as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := createTable("t", []string{"a"}, []uint32{0})
-			withUnknown(c.GetCreateTable(), 6, protowire.VarintType)
+			withUnknown(c.GetCreateTable(), 7, protowire.VarintType)
 			return c
 		}())},
+		{name: "should refuse a field it does not know in a foreign key as newer", b: changeRecord(func() *s4qlpb.Change {
+			c := foreignKeys(createTable("t", []string{"a", "b"}, []uint32{0}), foreignKey("p", noAction, []uint32{1}, "x"))
+			withUnknown(c.GetCreateTable().GetForeignKeys()[0], 6, protowire.VarintType)
+			return c
+		}())},
+		{name: "should refuse an action of a foreign key that it does not know as newer", b: changeRecord(foreignKeys(createTable("t", []string{"a", "b"}, []uint32{0}), foreignKey("p", 4, []uint32{1}, "x")))},
 		{name: "should refuse a field it does not know in a constraint of uniqueness as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := unique(createTable("t", []string{"a", "b"}, []uint32{0}), 0, []uint32{1})
 			withUnknown(c.GetCreateTable().GetUnique()[0], 2, protowire.VarintType)
@@ -427,7 +433,7 @@ func TestCommitReader(t *testing.T) {
 		}())},
 		{name: "should refuse a field it does not know in add column as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := addColumn("t", "b", s4qlpb.Type_TYPE_INT, nil)
-			withUnknown(c.GetAddColumn(), 3, protowire.VarintType)
+			withUnknown(c.GetAddColumn(), 4, protowire.VarintType)
 			return c
 		}())},
 		{name: "should refuse a field it does not know in the column of add column as newer", b: changeRecord(func() *s4qlpb.Change {
@@ -568,6 +574,20 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse a constraint of uniqueness that is there twice", b: changeRecord(unique(createTable("t", []string{"a", "b"}, []uint32{0}), 0, []uint32{1, 0}, []uint32{1}, []uint32{1, 0})), why: "unique[2] has the columns of constraint 0"},
 		{name: "should refuse more constraints before the primary key than there are", b: changeRecord(unique(createTable("t", []string{"a", "b"}, []uint32{0}), 2, []uint32{1})), why: "unique_before_primary_key is 2 of 1"},
 		{name: "should refuse a constraint after a primary key of one INTEGER column", b: changeRecord(unique(createTypedTable("t", []string{"a", "b"}, []s4qlpb.Type{s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_INT}, []uint32{0}), 0, []uint32{1})), why: "unique_before_primary_key is 0 of 1 for a primary key of one INTEGER column"},
+		{name: "should refuse a foreign key without columns", b: changeRecord(foreignKeys(twoColumns(), foreignKey("p", noAction, []uint32{1}, "x"), foreignKey("p", noAction, nil))), why: "foreign_keys[1] has no columns"},
+		{name: "should refuse a foreign key that points outside the columns", b: changeRecord(foreignKeys(twoColumns(), foreignKey("p", noAction, []uint32{1, 2}, "x", "y"))), why: "foreign_keys[0].columns[1] is column 2 of 2"},
+		{name: "should refuse a foreign key that lists a column twice", b: changeRecord(foreignKeys(twoColumns(), foreignKey("p", noAction, []uint32{1, 1}, "x", "y"))), why: "foreign_keys[0].columns[1] lists column 1 twice"},
+		{name: "should refuse a foreign key of two columns that is not a constraint of the table", b: changeRecord(func() *s4qlpb.Change {
+			c := foreignKeys(twoColumns(), foreignKey("p", noAction, []uint32{1, 0}, "x", "y"))
+			c.GetCreateTable().GetForeignKeys()[0].ClearTableConstraint()
+			return c
+		}()), why: "foreign_keys[0] has 2 columns, and is not a constraint of the table"},
+		{name: "should refuse a foreign key without a parent", b: changeRecord(foreignKeys(twoColumns(), foreignKey("", noAction, []uint32{1}, "x"))), why: "foreign_keys[0].parent is empty"},
+		{name: "should refuse a foreign key with fewer parent columns than columns", b: changeRecord(foreignKeys(twoColumns(), foreignKey("p", noAction, []uint32{1, 0}, "x"))), why: "foreign_keys[0] has 1 parent columns for 2 columns"},
+		{name: "should refuse a foreign key with a parent column without a name", b: changeRecord(foreignKeys(twoColumns(), foreignKey("p", noAction, []uint32{1, 0}, "x", ""))), why: "foreign_keys[0].parent_columns[1] is empty"},
+		{name: "should refuse a foreign key with a parent column twice, in any case of its letters", b: changeRecord(foreignKeys(twoColumns(), foreignKey("p", noAction, []uint32{1, 0}, "x", "X"))), why: `foreign_keys[0].parent_columns[1] lists the column "X" twice`},
+		{name: "should refuse a foreign key without an action", b: changeRecord(foreignKeys(twoColumns(), foreignKey("p", 0, []uint32{1}, "x"))), why: "foreign_keys[0] has no action for a delete"},
+		{name: "should refuse a foreign key that sets a column to NULL that does not take it", b: changeRecord(foreignKeys(twoColumns(), foreignKey("p", setNull, []uint32{0}, "x"))), why: "foreign_keys[0].columns[0] is column 0, which does not take NULL, and is set to it"},
 		{name: "should refuse a default without a kind", b: changeRecord(withDefault(createTable("t", []string{"a", "b"}, []uint32{0}), 1, &s4qlpb.Value{})), why: "columns[1].default.literal has no kind"},
 		{name: "should refuse a default that is a real for a column of type INT", b: changeRecord(withDefault(createTable("t", []string{"a", "b"}, []uint32{0}), 1, realValue(1))), why: "columns[1].default.literal is a value of kind real, which a column of type TYPE_INT does not hold"},
 		{name: "should refuse a default that is text for a column of type INTEGER", b: changeRecord(withDefault(createTypedTable("t", []string{"a"}, []s4qlpb.Type{s4qlpb.Type_TYPE_INTEGER}, []uint32{0}), 0, text("1"))), why: "columns[0].default.literal is a value of kind text, which a column of type TYPE_INTEGER does not hold"},
@@ -803,6 +823,14 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse an add column without a column", b: changeRecord(s4qlpb.Change_builder{AddColumn: s4qlpb.AddColumn_builder{Table: new("t")}.Build()}.Build()), why: "add_column has no column"},
 		{name: "should refuse an add column whose column has no name", b: changeRecord(addColumn("t", "", s4qlpb.Type_TYPE_INT, nil)), why: "add_column.column.name is empty"},
 		{name: "should refuse an add column whose column has no type", b: changeRecord(addColumn("t", "b", s4qlpb.Type_TYPE_UNSPECIFIED, nil)), why: "add_column.column has no type"},
+		{name: "should refuse an add column whose foreign key lists columns", b: changeRecord(addedKey(foreignKey("p", noAction, []uint32{1}, "x"))), why: "add_column.foreign_keys[0] lists columns, and is of the added column"},
+		{name: "should refuse an add column whose foreign key is a constraint of the table", b: changeRecord(addedKey(tableConstraint(foreignKey("p", noAction, nil, "x")))), why: "add_column.foreign_keys[0] is a constraint of the table, and is of the added column"},
+		{name: "should refuse an add column whose foreign key has two parent columns", b: changeRecord(addedKey(foreignKey("p", noAction, nil, "x"), foreignKey("p", noAction, nil, "x", "y"))), why: "add_column.foreign_keys[1] has 2 parent columns for 1 columns"},
+		{name: "should refuse an add column whose foreign key sets it to NULL, which it does not take", b: changeRecord(func() *s4qlpb.Change {
+			c := addedKey(foreignKey("p", setNull, nil, "x"))
+			c.GetAddColumn().GetColumn().ClearNullable()
+			return c
+		}()), why: "add_column.foreign_keys[0] sets the column to NULL, which it does not take"},
 		{name: "should refuse an add column whose default is of another type", b: changeRecord(addColumn("t", "b", s4qlpb.Type_TYPE_INT, literal(text("x")))), why: "add_column.column.default"},
 		{name: "should refuse an add column whose default is -0.0", b: changeRecord(addColumn("t", "b", s4qlpb.Type_TYPE_REAL, literal(realValue(math.Copysign(0, -1))))), why: "add_column.column.default"},
 		{name: "should refuse an upsert rows without a table name", b: changeRecord(upsertRows("", []uint32{0}, []*s4qlpb.Value{integer(1)})), why: "upsert_rows.table is empty"},
@@ -1056,6 +1084,52 @@ func unique(c *s4qlpb.Change, before int, sets ...[]uint32) *s4qlpb.Change {
 		c.GetCreateTable().SetUniqueBeforePrimaryKey(uint32(before))
 	}
 	return c
+}
+
+// The actions of a foreign key.
+const (
+	noAction = s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION
+	cascade  = s4qlpb.DeleteAction_DELETE_ACTION_CASCADE
+	setNull  = s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL
+)
+
+// foreignKey of the columns at the given positions, which references the parent columns of the table
+// parent.
+func foreignKey(parent string, action s4qlpb.DeleteAction, columns []uint32, parentColumns ...string) *s4qlpb.ForeignKey {
+	k := s4qlpb.ForeignKey_builder{Columns: columns, Parent: &parent, ParentColumns: parentColumns, OnDelete: &action}.Build()
+	if len(columns) > 1 {
+		return tableConstraint(k)
+	}
+	return k
+}
+
+// tableConstraint makes the foreign key k one that was written after the columns, and returns k.
+func tableConstraint(k *s4qlpb.ForeignKey) *s4qlpb.ForeignKey {
+	k.SetTableConstraint(true)
+	return k
+}
+
+// foreignKeys gives the create table c the foreign keys, and returns c.
+func foreignKeys(c *s4qlpb.Change, keys ...*s4qlpb.ForeignKey) *s4qlpb.Change {
+	c.GetCreateTable().SetForeignKeys(keys)
+	return c
+}
+
+// addedKey is an add column with the foreign keys.
+func addedKey(keys ...*s4qlpb.ForeignKey) *s4qlpb.Change {
+	c := addColumn("t", "b", s4qlpb.Type_TYPE_INT, nil)
+	c.GetAddColumn().SetForeignKeys(keys)
+	return c
+}
+
+// twoColumns is the create table of a table t of the columns a, its key, and b.
+func twoColumns() *s4qlpb.Change { return createTable("t", []string{"a", "b"}, []uint32{0}) }
+
+// children is the create table of a table with a foreign key of each action, one of them of two columns
+// and to the table itself.
+func children() *s4qlpb.Change {
+	return foreignKeys(nullable(createTable("child", []string{"org", "id", "up", "user"}, []uint32{0, 1}), 2, 3),
+		foreignKey("users", setNull, []uint32{3}, "email"), foreignKey("child", noAction, []uint32{2, 0}, "id", "org"), tableConstraint(foreignKey("n", cascade, []uint32{0}, "id")))
 }
 
 // uniqueIndex makes the create index c one of a unique index, and returns c.
@@ -1434,6 +1508,24 @@ func commitSamples() []commitSample {
 				{change: upsertRows("kv", []uint32{0, 1, 2}, []*s4qlpb.Value{integer(8), text("ü"), realValue(2.5)})},
 				{change: uniqueIndex(createIndex("kv_c", "kv", descending(2)))},
 				{annotation: statement("create unique index kv_c on kv (c desc)")},
+			},
+		},
+		{
+			file:       "commit-v0-foreign-keys.bin",
+			parent:     format.Name(sha256.Sum256([]byte("commit-v0-unique.bin"))),
+			commitTime: time.Date(2026, 12, 25, 10, 5, 0, 0, time.UTC),
+			random:     format.Random{0x90, 0x3a, 0x51, 0xee, 0x07, 0xb8, 0x6c, 0xd2, 0x44, 0x1f, 0xa9, 0x65, 0x3b, 0xc0, 0x88, 0x1d},
+			write: func(w *format.CommitWriter) error {
+				return errors.Join(
+					w.CreateTable(children().GetCreateTable()),
+					w.AddColumn(addedKey(foreignKey("users", cascade, nil, "email"), foreignKey("t", setNull, nil, "id")).GetAddColumn()),
+					w.Annotate(statement("alter table t add column b int references users (email) on delete cascade references t (id) on delete set null")),
+				)
+			},
+			want: []item{
+				{change: children()},
+				{change: addedKey(foreignKey("users", cascade, nil, "email"), foreignKey("t", setNull, nil, "id"))},
+				{annotation: statement("alter table t add column b int references users (email) on delete cascade references t (id) on delete set null")},
 			},
 		},
 	}
