@@ -1595,7 +1595,9 @@ On an engine with a tracer, each of these events has a span of OpenTelemetry, `s
 | `statement.rows` | The number of rows that the statement returned or changed. For a statement with RETURNING it is the rows that it changed, which are as many as it returns. | Always. |
 | `outcome` | How the statement ended, in a word; see below. | Always. |
 | `sqlite.code`, `sqlite.extended_code` | The result codes. | For SQLite's error. |
-| `error` | The text of the error. | When the statement failed. |
+| `error` | The text of the error. For a statement that is not supported it names the form and its offset, without the statement that the message says to write, which holds the literals of the refused one. | When the statement failed. |
+| `statement.refused` | The name of the form for which the statement is not supported, as `stmt.Refusals` has it, such as `BETWEEN`. It holds nothing of the statement, so that a query can count the forms that an application writes. | For a statement that is not supported. |
+| `statement.refused.rewrite` | Whether the message says which statement to write instead. | With `statement.refused`. |
 | `duration.total` | The duration from the call to the end, on the monotonic clock of the host. | Always. |
 
 The level follows the conventions of the core, so a healthy instance logs nothing at the default level, Info:

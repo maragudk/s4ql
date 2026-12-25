@@ -3,6 +3,7 @@ package engine_test
 import (
 	"flag"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math/rand/v2"
 	"regexp"
@@ -10,8 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/refusaltest"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
@@ -72,7 +76,10 @@ func followStatement(t testing.TB, o *oracle, query func(src string, args []any)
 	if want.err != "" {
 		// Without an index, which INDEXED BY alone needs, or without a table, whose error names the first one
 		// of the text, a rollback took away what the refused statement reads.
-		if written.err != want.err && !strings.Contains(want.err, ": no such index: ") && !(strings.Contains(want.err, ": no such table: ") && strings.Contains(written.err, ": no such table: ")) {
+		gone := func(what string, answers ...answer) bool {
+			return !slices.ContainsFunc(answers, func(a answer) bool { return !strings.Contains(a.err, ": no such "+what+": ") })
+		}
+		if written.err != want.err && !gone("index", want) && !gone("table", want, written) {
 			return fail("SQLite", written.String()+", and for the refused one "+want.String())
 		}
 		return true, false, ""
@@ -447,4 +454,36 @@ func TestEngine_respelled(t *testing.T) {
 			is.True(t, !again, got.says)
 		})
 	}
+}
+
+func TestEngine_refusedEvent(t *testing.T) {
+	t.Run("should log the form that is not supported, and no literal of the statement but in its text", func(t *testing.T) {
+		h := &events{}
+		sr := tracetest.NewSpanRecorder()
+		i := newInstance(t, engine.Options{Logger: slog.New(h), Tracer: sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr)).Tracer("test")})
+		is.Equal(t, "", i.exec("create table jobs (k int primary key, s text) strict, without rowid").err)
+		for _, c := range []struct{ src, form, rewrite, message string }{
+			{"select k from jobs where s between 'secret' and 'secrets'", "BETWEEN", "true", "s4ql: not supported: BETWEEN (at offset 25)"},
+			{"select k from jobs where randomblob(0) = x'5ec4e7'", "length of randomblob below 1", "false", "s4ql: not supported: length of randomblob below 1 (at offset 36)"},
+			{"update jobs set k = 'secret'", "… for …", "false", "s4ql: not supported: a string literal for the column jobs.k of type INT"},
+			{"select k from jobs", "", "", ""},
+		} {
+			got := i.query(c.src)
+			is.Equal(t, c.message != "", got.err == "not supported", c.src)
+			is.Equal(t, c.rewrite == "true", strings.Contains(got.says, "\n"), c.src)
+			e, _ := h.last(t)
+			is.Equal(t, c.form, e[engine.AttrRefused], c.src)
+			is.Equal(t, c.rewrite, e[engine.AttrRefusedRewrite], c.src)
+			is.Equal(t, c.message, e[engine.AttrError], c.src)
+			ended := sr.Ended()
+			attrs := map[string]string{}
+			for _, a := range ended[len(ended)-1].Attributes() {
+				attrs[string(a.Key)] = a.Value.String()
+			}
+			is.Equal(t, c.form, attrs[engine.AttrRefused], c.src)
+			is.Equal(t, c.rewrite, attrs[engine.AttrRefusedRewrite], c.src)
+			is.Equal(t, 0, len(ended[len(ended)-1].Events()), c.src)
+			is.True(t, !strings.Contains(fmt.Sprint(attrs), "secret"), c.src)
+		}
+	})
 }

@@ -230,8 +230,13 @@ const (
 	attrParent = "commit.parent"
 	// attrOutcome is how the statement ended, in a word: see [outcomeOf].
 	attrOutcome = "outcome"
-	// attrError is the error of a statement that failed.
+	// attrError is the error of a statement that failed: for one that is not supported as [stmt.Plain] gives it,
+	// without the statement that the message says to write, which holds the literals of the refused one.
 	attrError = "error"
+	// attrRefused is the name of the form for which a statement is not supported, one of [stmt.Refusals].
+	attrRefused = "statement.refused"
+	// attrRefusedRewrite is whether the message of a statement that is not supported holds one to write instead.
+	attrRefusedRewrite = "statement.refused.rewrite"
 	// attrCode and attrExtendedCode are the result codes of SQLite's error.
 	attrCode         = "sqlite.code"
 	attrExtendedCode = "sqlite.extended_code"
@@ -921,7 +926,10 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if errors.As(err, &se) {
 		attrs = append(attrs, slog.Int(attrCode, se.Code), slog.Int(attrExtendedCode, se.ExtendedCode))
 	}
-	if err != nil {
+	if errors.Is(err, stmt.ErrNotSupported) {
+		form, rewrite := stmt.KindOf(err.Error())
+		attrs = append(attrs, slog.String(attrError, stmt.Plain(err.Error())), slog.String(attrRefused, form), slog.Bool(attrRefusedRewrite, rewrite))
+	} else if err != nil {
 		attrs = append(attrs, slog.String(attrError, err.Error()))
 	}
 	return append(attrs, slog.Duration(attrDuration, now-r.start))

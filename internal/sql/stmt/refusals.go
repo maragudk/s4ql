@@ -510,20 +510,42 @@ func NotSupported(format string, args ...any) error {
 // of its [Rewrite], which holds the literals of the refused one: what is not supported, with the advice that is
 // part of that, and the offset. It gives any other text as it is.
 func Plain(message string) string {
-	const start, at = "s4ql: not supported: ", " (at offset "
-	i := strings.Index(message, start)
-	if i < 0 {
+	before, what, offset, ok := cutMessage(message)
+	if !ok {
 		return message
-	}
-	what, offset := message[i+len(start):], ""
-	if j := strings.LastIndex(what, at); j >= 0 {
-		what, offset = what[:j], what[j:]
 	}
 	what, _, _ = strings.Cut(what, "; "+rewriteStart)
 	if r := RefusalOf(what); r != nil && r.Advice != "" {
 		what = strings.TrimSuffix(what, "; "+r.Advice)
 	}
-	return message[:i+len(start)] + what + offset
+	return before + what + offset
+}
+
+// KindOf the refusal with the message: the name of its entry in [Refusals], which holds nothing of the statement,
+// or "" for any other text, and whether the message holds a statement to write.
+func KindOf(message string) (name string, rewrite bool) {
+	_, what, _, ok := cutMessage(message)
+	if !ok {
+		return "", false
+	}
+	if r := RefusalOf(what); r != nil {
+		name = r.Name
+	}
+	return name, strings.Contains(what, "; "+rewriteStart)
+}
+
+// cutMessage of a refusal into what is before its reason, the reason, and the offset, if it is one.
+func cutMessage(message string) (before, what, offset string, ok bool) {
+	const start, at = "s4ql: not supported: ", " (at offset "
+	i := strings.Index(message, start)
+	if i < 0 {
+		return "", "", "", false
+	}
+	before, what = message[:i+len(start)], message[i+len(start):]
+	if j := strings.LastIndex(what, at); j >= 0 {
+		what, offset = what[:j], what[j:]
+	}
+	return before, what, offset, true
 }
 
 // RefusalOf the name of what, which can go on with advice after "; ", or nil if [Refusals] has none.

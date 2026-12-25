@@ -3594,6 +3594,27 @@ func typeRefused(t *testing.T, err error) string {
 	return strings.TrimPrefix(stmt.Plain(err.Error()), "s4ql: not supported: ")
 }
 
+func TestConn_refusal(t *testing.T) {
+	t.Run("should say in the message what to write instead, which runs", func(t *testing.T) {
+		db := newWorld(t).serve(t, "a")
+		exec(t, db, "create table jobs (k int primary key, s text) strict, without rowid")
+		exec(t, db, "insert into jobs (k, s) values (1, 'a'), (2, 'b'), (3, null)")
+
+		_, err := db.QueryContext(t.Context(), "select k from jobs where not (k between ? and 2) or k < ?1", 2)
+		is.Error(t, s4ql.ErrNotSupported, err)
+		is.Equal(t, "s4ql: not supported: NOT operator; write the opposite of the condition: <> for =, >= for <, NOT IN for IN, and for an AND the opposite of each side with OR; "+
+			"write this statement, which gives the same rows, with the arguments in the order 1, 1:\n"+
+			"select k from jobs where (k < ? or k > 2) or k < ?\n (at offset 25)", err.Error())
+		var n int
+		is.NotError(t, db.QueryRowContext(t.Context(), "select count(*) from jobs where (k < ? or k > 2) or k < ?", 2, 2).Scan(&n))
+		is.Equal(t, 2, n)
+
+		_, err = db.QueryContext(t.Context(), "select k from jobs where s glob 'a*'")
+		is.Error(t, s4ql.ErrNotSupported, err)
+		is.True(t, strings.HasPrefix(err.Error(), "s4ql: not supported: GLOB; write LIKE with % for *"), err.Error())
+	})
+}
+
 func TestConn_Raw(t *testing.T) {
 	t.Run("should run the calls of the driver's interfaces that database/sql makes no more, as it runs those with a context", func(t *testing.T) {
 		w := newWorld(t)

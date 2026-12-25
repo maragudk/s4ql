@@ -721,6 +721,15 @@ func TestSplit_differential(t *testing.T) {
 	}
 }
 
+func TestSplit_rewrite(t *testing.T) {
+	t.Run("should say what to write in place of the statement that is refused, and of no other", func(t *testing.T) {
+		_, err := stmt.Split("insert into t values (1); select k from t where k between ? and 2; select 1")
+		refused, ok := errors.AsType[*stmt.NotSupportedError](err)
+		is.True(t, ok)
+		is.Equal(t, stmt.Rewrite{SQL: "select k from t where k >= ? and k <= 2"}, refused.Rewrite)
+	})
+}
+
 // FuzzSplit checks [stmt.Split] against SQLite with [checkSplit] on any text.
 func FuzzSplit(f *testing.F) {
 	for _, src := range splitHandTexts() {
