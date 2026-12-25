@@ -246,6 +246,9 @@ type Profile struct {
 	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
 	// tables. The area of the columns that are added is off without it.
 	AddColumns bool
+	// Renames makes every call one of [renameSequence]: an ALTER TABLE RENAME COLUMN or RENAME TO, or a
+	// statement on its tables. The area of the renames is off without it.
+	Renames bool
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
@@ -560,14 +563,25 @@ var (
 	// which s4ql refuses; joins of a child and its parent; and the forms of a key that s4ql refuses with
 	// advice, each followed by the statement that the advice leads to.
 	ForeignKeys = &Profile{Name: "foreignkeys", slot: 41, Weights: weights(2, 10, 8, 1, 7, 8, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, ForeignKeys: true}
+	// AlterRename writes ALTER TABLE RENAME COLUMN and RENAME TO on three tables whose foreign keys reference
+	// each other and themselves: of columns in every role, in the key, in a unique constraint and a unique
+	// index, in an index, with a default, and in a foreign key of the table and of another; to names of their
+	// own, to another case, to the name that they have, to one that is taken, and back; exchanges of the names
+	// of two columns and of two tables; and a new table under the name that another had. Beside them stands every kind of
+	// statement, which reads and writes by the new names and by the old, and other changes of the schema. Its test begins transactions more often.
+	AlterRename = &Profile{Name: "alterrename", slot: 56, Weights: weights(2, 8, 13, 1, 5, 4, 1, 1), Indexes: 1, Transactions: 2, Parameters: 1, Renames: true}
 )
+
+// DrawsForeignKeys reports whether the tables of the profile have foreign keys, which decide what every
+// statement on them does: of [ForeignKeys] and [AlterRename].
+func (p *Profile) DrawsForeignKeys() bool { return p.ForeignKeys || p.Renames }
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
 func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
 func (p *Profile) DrawsJoins() bool {
-	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.ForeignKeys || p.TextFns
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.DrawsForeignKeys() || p.TextFns
 }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
@@ -584,6 +598,8 @@ func (p *Profile) AdviceKind() string {
 		return "unique: "
 	case p.ForeignKeys:
 		return "foreign keys: "
+	case p.Renames:
+		return "renames: "
 	}
 	return "joins: "
 }
@@ -604,11 +620,12 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slot 38 is reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 38 and 42 to
+// 55 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, AlterRename}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -751,6 +768,8 @@ const (
 	areaTextFns = "textfns"
 	// areaAddColumns draws the tables and the calls of [addSequence].
 	areaAddColumns = "addcolumn"
+	// areaRenames draws the tables and the calls of [renameSequence].
+	areaRenames = "alterrename"
 	// areaWindows draws the tables and the calls of [windowSequence].
 	areaWindows = "windows"
 	// areaOthers draws the texts of [Others].
@@ -841,6 +860,8 @@ func (p *Profile) on(area string) bool {
 		return p.TextFns
 	case areaAddColumns:
 		return p.AddColumns
+	case areaRenames:
+		return p.Renames
 	case areaWindows:
 		return p.Windows
 	}

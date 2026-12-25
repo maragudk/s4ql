@@ -4,13 +4,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 func TestConn_Exec_rename(t *testing.T) {
@@ -210,4 +214,281 @@ func TestEngine_renameRewrites(t *testing.T) {
 			is.Equal(t, b.What, a.What, name)
 		}
 	})
+}
+
+// renames reports whether s is an ALTER TABLE RENAME COLUMN or RENAME TO, and gives the table that it names, the
+// new name, and the kind of its event.
+func renames(s stmt.Statement) (table, name stmt.Name, kind string, ok bool) {
+	switch s := s.(type) {
+	case *stmt.RenameColumn:
+		return s.Table, s.New, "rename_column", true
+	case *stmt.RenameTable:
+		return s.Table, s.New, "rename_table", true
+	}
+	return stmt.Name{}, stmt.Name{}, "", false
+}
+
+// renamesToSame reports whether src is an ALTER TABLE RENAME COLUMN to the same name in some case, which
+// changes nothing if the column has that name.
+func renamesToSame(src string) bool {
+	s, _ := stmtOf(src).(*stmt.RenameColumn)
+	return s != nil && s.Column.Fold() == s.New.Fold()
+}
+
+// renameState of the table of the name in o, for [stmttest.RuleOfRename], in a read-only transaction if readOnly.
+func (o *oracle) renameState(t testing.TB, table stmt.Name, readOnly bool) stmttest.RenameState {
+	t.Helper()
+	st := stmttest.RenameState{ReadOnly: readOnly}
+	for _, name := range o.runAsWritten(t, "select name from sqlite_schema").rows {
+		st.Taken = append(st.Taken, unquoted(t, name))
+	}
+	name, columns := o.columns(t, table.Value)
+	if columns == nil {
+		return st
+	}
+	st.Table = name
+	roles := make([][]string, len(columns))
+	add := func(role string, positions ...int) {
+		for _, p := range positions {
+			if !slices.Contains(roles[p], role) {
+				roles[p] = append(roles[p], role)
+			}
+		}
+	}
+	add("of the key", stmttest.KeyOf(columns)...)
+	indexes, _ := o.tableIndexes(t, name, columns)
+	for _, ix := range indexes {
+		for _, c := range ix.GetColumns() {
+			add(map[bool]string{true: "of a unique set", false: "of an index"}[ix.GetUnique()], int(c.GetColumn()))
+		}
+	}
+	for i, c := range columns {
+		if c.Default != "" {
+			add("with a default", i)
+		}
+	}
+	for _, k := range (keyed{t, o}).Keys() {
+		if strings.EqualFold(k.Child, name) {
+			st.References = true
+			add("that references", k.Columns...)
+		}
+		if strings.EqualFold(k.Parent, name) {
+			st.Referenced = true
+			add("that is referenced", k.ParentColumns...)
+		}
+	}
+	for i, c := range columns {
+		st.Columns = append(st.Columns, stmttest.RenamedColumn{Name: c.Name, Roles: roles[i]})
+	}
+	return st
+}
+
+// judgeRename runs s, an ALTER TABLE RENAME of the text src, on the database of o, in a read-only transaction
+// if readOnly, and compares the engine's answer got, with the offset of its error, and the event of the statement with
+// [stmttest.RuleOfRename] and with SQLite, whose table must then have the names of the rule and the rows
+// that it had. An answer that is not known is of a statement of the log, which succeeded. It counts with count
+// what the statement renamed, and gives what is wrong, or "".
+func judgeRename(t testing.TB, o *oracle, src string, s stmt.Statement, known bool, got answer, event map[string]string, readOnly bool, count func(string)) string {
+	t.Helper()
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("%q: %v", src, fmt.Sprintf(format, args...))
+	}
+	table, name, kind, _ := renames(s)
+	st := o.renameState(t, table, readOnly)
+	rule := stmttest.RuleOfRename(s, st)
+	ruled, outcome := "", "ok"
+	if rule.Err != "" {
+		// The extended code of each of the errors is its code.
+		code, _, _ := strings.Cut(rule.Err, ": ")
+		ruled, outcome = code+"/"+rule.Err, "sqlite_error"
+	}
+	rowsOf := func(name string) []string {
+		a := o.unlimited(t, "select * from "+stmttest.Quote(name))
+		is.Equal(t, "", a.err, name)
+		return slices.Sorted(slices.Values(a.rows))
+	}
+	var before []string
+	if st.Table != "" {
+		before = rowsOf(st.Table)
+	}
+	want := o.run(t, src)
+	switch {
+	case want.err != ruled:
+		return fail("the rules give %q, and SQLite %v", ruled, want)
+	case !known && ruled != "":
+		return fail("the name is in the log, and the rules give %v", ruled)
+	case !known:
+	case got.err != ruled || got.offset != want.offset:
+		return fail("the engine gives %v (%q at %v), and the rules %q at %v", got, got.message, got.offset, ruled, want.offset)
+	case got.result.SetsChanges || got.columns != "" || len(got.rows) > 0:
+		return fail("the engine gives the columns %q, the rows %v, and the result %+v", got.columns, got.rows, got.result)
+	case event == nil:
+		return fail("the statement logs no event")
+	case event[engine.AttrKind] != kind || event[engine.AttrTable] != table.Value || event[engine.AttrRenamedTo] != name.Value || event[engine.AttrOutcome] != outcome:
+		return fail("the event of the statement is %v, and its outcome %v", event, outcome)
+	}
+	count(rule.Kind)
+	if rule.Table == "" {
+		return ""
+	}
+	after := rule
+	if rule.Err != "" {
+		after = stmttest.RenameRule{Table: st.Table}
+		for _, c := range st.Columns {
+			after.Columns = append(after.Columns, c.Name)
+		}
+	}
+	held, columns := o.columns(t, after.Table)
+	var names []string
+	for _, c := range columns {
+		names = append(names, c.Name)
+	}
+	if held != after.Table || !slices.Equal(names, after.Columns) {
+		return fail("SQLite holds the table %v with the columns %q, and by the rules %v with %q", held, names, after.Table, after.Columns)
+	}
+	if rows := rowsOf(held); !slices.Equal(rows, before) {
+		return fail("SQLite holds the rows %v after it, and %v before it", rows, before)
+	}
+	return ""
+}
+
+// checkRename runs the call c of s, an ALTER TABLE RENAME, on both instances of the pair and in SQLite, as
+// [judgeRename] says, and compares the table in each instance after it with SQLite's, also by the name that it had.
+func (p *pair) checkRename(c stmttest.Call, s stmt.Statement) string {
+	t := p.t
+	t.Helper()
+	table, name, kind, _ := renames(s)
+	instances := []*instance{p.i, p.other}
+	if p.walking || p.other == nil {
+		// The other instance runs the whole text, after the instance has run its statements.
+		instances = instances[:1]
+	}
+	var got answer
+	var event map[string]string
+	for n, i := range instances {
+		if i.events != nil {
+			i.events.keep(true)
+		}
+		run := i.execValues
+		if c.Query {
+			run = i.queryValues
+		}
+		a := run(c.Src, values(c.Args))
+		if n == 0 {
+			got = a
+			// An instance on a database in memory has no events.
+			event = map[string]string{engine.AttrKind: kind, engine.AttrTable: table.Value, engine.AttrRenamedTo: name.Value, engine.AttrOutcome: map[bool]string{true: "ok", false: "sqlite_error"}[a.err == ""]}
+			if i.events != nil {
+				event = i.events.keep(false)
+			}
+			continue
+		}
+		if i.events != nil {
+			i.events.keep(false)
+		}
+		if a.String() != got.String() || a.message != got.message || a.offset != got.offset {
+			return fmt.Sprintf("%q: an engine gives %v (%q at %v), and the other %v (%q at %v)", c.Src, got, got.message, got.offset, a, a.message, a.offset)
+		}
+	}
+	p.last = got
+	p.y.add(c.Src, got)
+	if kind, failure := checkArguments(c, got); kind != "" {
+		if failure == "" {
+			p.y.excused(kind)
+		}
+		return failure
+	}
+	count := func(string) {}
+	if p.renames {
+		count = func(kind string) { p.count("renames: " + kind) }
+	}
+	if failure := judgeRename(t, p.o, c.Src, s, true, got, event, p.readOnly, count); failure != "" {
+		return failure
+	}
+	p.y.compared()
+	for _, table := range []string{table.Value, name.Value} {
+		read := "select * from " + stmttest.Quote(table)
+		want := p.o.unlimited(t, read)
+		slices.Sort(want.rows)
+		for _, i := range instances {
+			held := i.queryValues(read, nil)
+			slices.Sort(held.rows)
+			if held.String() != want.String() {
+				return fmt.Sprintf("%q: after it, %v gives\n%v\nand in SQLite\n%v", c.Src, read, held, want)
+			}
+		}
+	}
+	if changes, _ := p.o.changes(t); changes != p.prev || changes != p.i.changes {
+		return fmt.Sprintf("%q: SQLite counts %v changes, and %v before it, and the engine's results %v", c.Src, changes, p.prev, p.i.changes)
+	}
+	return ""
+}
+
+// renameReached counts with count what the call c of the profile of the renames reached, whose answer has the
+// error err: the kind of its statement and its outcome, where it names a table or a column by a name that a
+// rename gave.
+func renameReached(c stmttest.Call, err string, count func(kind string)) {
+	s := stmtOf(c.Src)
+	if _, _, _, ok := renames(s); s == nil || ok || !stmttest.NamesRenamed(c.Src) {
+		return
+	}
+	switch {
+	case err == "":
+		err = "ok"
+	case strings.Contains(err, " values were supplied"):
+		err = "values were supplied"
+	case strings.Contains(err, " has no column named "):
+		err = "has no column named"
+	case strings.Contains(err, ": "):
+		_, err, _ = strings.Cut(err, ": ")
+		err, _, _ = strings.Cut(err, ": ")
+	}
+	count(strings.ToLower(strings.TrimPrefix(fmt.Sprintf("%T", s), "*stmt.")) + " that names what a rename named: " + err)
+}
+
+// rename runs s, an ALTER TABLE RENAME of the text src, on the database of o, as [judgeRename] says, and checks
+// the answer of the attempt a, which may be nil for a statement of the log whose answer is not to be checked.
+// where says what ran the statement, for the counts.
+func (r *run) rename(o *oracle, a *attempt, s stmt.Statement, src string, readOnly bool, where string) string {
+	r.t.Helper()
+	if a == nil || a.state != succeeded && a.state != sqliteFailed {
+		return judgeRename(r.t, o, src, s, false, answer{}, nil, readOnly, func(string) {})
+	}
+	r.mu.Lock()
+	event := a.event
+	r.mu.Unlock()
+	failure := judgeRename(r.t, o, src, s, true, a.answer, event, readOnly, func(kind string) { r.event("renames: " + kind) })
+	if failure == "" {
+		r.event("renames " + where + ", judged by the rules")
+	}
+	return failure
+}
+
+// renameIn makes the rename of ch in the tables, by their folded names, and reports whether they hold what it renames,
+// and no other table of the new name.
+func renameIn(tables map[string]*s4qlpb.CreateTable, ch *s4qlpb.Change) bool {
+	from := fold(ch.GetRenameTable().GetTable())
+	if ch.HasRenameColumn() {
+		from = fold(ch.GetRenameColumn().GetTable())
+	}
+	t := proto.CloneOf(tables[from])
+	if t == nil {
+		return false
+	}
+	if rt := ch.GetRenameTable(); ch.HasRenameTable() {
+		if tables[fold(rt.GetName())] != nil {
+			return false
+		}
+		delete(tables, from)
+		t.SetTable(rt.GetName())
+		tables[fold(rt.GetName())] = t
+		return true
+	}
+	rc := ch.GetRenameColumn()
+	if int(rc.GetColumn()) >= len(t.GetColumns()) {
+		return false
+	}
+	t.GetColumns()[rc.GetColumn()].SetName(rc.GetName())
+	tables[from] = t
+	return true
 }

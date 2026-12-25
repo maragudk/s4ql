@@ -379,9 +379,9 @@ func (s *addSequence) refused(d addDraw, t *addedTable) Call {
 	const rebuild = "; in one transaction, read all rows, drop the table, create it "
 	switch d.r.IntN(9) {
 	case 0:
-		return refuse(table+" rename to other", "make the table under the new name", "ALTER TABLE RENAME TO; in one transaction, create the table under the new name")
+		return refuse(table+" rename to s4ql_other", "choose a name that is not reserved", "reserved table name")
 	case 1:
-		return refuse(table+" rename "+d.pick("", "column ")+c+" to other", "make the table with the new name of the column", "ALTER TABLE RENAME COLUMN"+rebuild+"with the new name of the column")
+		return refuse(table+" rename "+d.pick("", "column ")+c+" to 'other'", "write the name without single quotes", "single-quoted name")
 	case 2:
 		return refuse(table+" drop "+d.pick("", "column ")+c, "make the table without the column", "ALTER TABLE DROP COLUMN"+rebuild+"without the column")
 	case 3:

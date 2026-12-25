@@ -1547,7 +1547,7 @@ type pair struct {
 	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], each select of which a model
 	// judges, and uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite.
 	keys, uniques bool
-	// foreigns is set for a sequence of [stmttest.ForeignKeys], whose statements other than selects
+	// foreigns is set for a sequence of [stmttest.ForeignKeys] or [stmttest.AlterRename], whose statements other than selects
 	// [pair.checkKeyed] judges.
 	foreigns bool
 	// fuzzed is set for the texts of [FuzzSQL], which meet tables with foreign keys in no profile.
@@ -1560,6 +1560,8 @@ type pair struct {
 	// adds is set for a sequence of [stmttest.AddColumns], whose statements SQLite runs on a twin too, as
 	// [pair.addsColumns] sets it.
 	adds bool
+	// renames is set for a sequence of [stmttest.AlterRename].
+	renames bool
 	// windows is set for a sequence of [stmttest.Windows], for [pair.checkWindowModel].
 	windows bool
 }
@@ -1659,6 +1661,9 @@ func (p *pair) stepAt(c stmttest.Call) string {
 		if failure == "" && p.adds {
 			addReached(c, p.last.err, func(kind string) { p.count("addcolumn: " + kind) })
 		}
+		if failure == "" && p.renames {
+			renameReached(c, p.last.err, func(kind string) { p.count("renames: " + kind) })
+		}
 		return failure
 	}
 	for _, i := range []*instance{p.i, p.other} {
@@ -1715,7 +1720,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
-	p.foreigns = profile == stmttest.ForeignKeys
+	p.foreigns, p.renames = profile.DrawsForeignKeys(), profile == stmttest.AlterRename
 	p.keys = profile == stmttest.Keys || p.uniques || p.foreigns
 	p.unions = profile == stmttest.Union
 }
@@ -1747,6 +1752,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return p.filters + ": "
 	case p.uniques:
 		return "unique: "
+	case p.renames:
+		return "renames: "
 	case p.foreigns:
 		return "foreign keys: "
 	case p.keys:
@@ -1767,6 +1774,11 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
+	if s, _ := stmt.Check(c.Src); s != nil {
+		if _, _, _, ok := renames(s); ok {
+			return p.checkRename(c, s)
+		}
+	}
 	if p.foreigns && (c.Query || c.Statements == 0) {
 		s, _ := stmt.Check(c.Src)
 		if _, ok := s.(*stmt.Select); !ok {
@@ -5317,7 +5329,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.AlterRename:
 		// Include each advice that is followed.
 		n *= 3
 	}

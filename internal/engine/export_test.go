@@ -855,6 +855,7 @@ var plantable = map[string]func(b *bugs){
 const (
 	EventStatement   = eventStatement
 	AttrKind         = attrKind
+	AttrRenamedTo    = attrRenamedTo
 	AttrTable        = attrTable
 	AttrSQL          = attrSQL
 	AttrRows         = attrRows

@@ -1964,10 +1964,12 @@ type RenameColumn struct {
 
 // ColumnError of the statement on a table with the columns of the given names: the error that SQLite gives,
 // when it prepares the statement and has found the table, for a column that the table does not have, or nil.
-// It holds the name as the text writes it, in one more pair of double quotes, and has the offset -1.
+// It holds the name as the text writes it, in one more pair of double quotes, and its offset.
 func (s *RenameColumn) ColumnError(columns []string) *sqlerr.Error {
 	if s.position(columns) < 0 {
-		return addError(`no such column: "` + s.Column.Raw + `"`)
+		e := addError(`no such column: "` + s.Column.Raw + `"`)
+		e.Offset = s.Column.Offset
+		return e
 	}
 	return nil
 }

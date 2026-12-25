@@ -1024,7 +1024,11 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		}
 		count := func(string) {}
 		if n == 0 {
-			count = func(kind string) { p.count("foreign keys: " + kind) }
+			prefix := "foreign keys: "
+			if p.renames {
+				prefix = "renames: "
+			}
+			count = func(kind string) { p.count(prefix + kind) }
 			p.last = got
 			p.y.add(c.Src, got)
 			if c.Refusal == "" {

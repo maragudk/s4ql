@@ -1859,7 +1859,7 @@ func checkRenameColumn(t testing.TB, open func(testing.TB) *db, src string, s *s
 		if sql != src {
 			s.Column.Raw = quote(s.Column.Value)
 		}
-		fails := func(columns []stmt.Column, of func(names []string) *sqlerr.Error) {
+		fails := func(offset int, columns []stmt.Column, of func(names []string) *sqlerr.Error) {
 			t.Helper()
 			var names []string
 			for _, c := range columns {
@@ -1871,15 +1871,20 @@ func checkRenameColumn(t testing.TB, open func(testing.TB) *db, src string, s *s
 			}
 			d := open(t)
 			d.must(createColumns(table, columns))
-			is.Equal(t, -1, want.Offset, sql)
-			sqliteError(t, sql, d.exec(sql), 1, want.Message)
+			is.Equal(t, offset, want.Offset, sql)
+			err := d.exec(sql)
+			sqliteError(t, sql, err, 1, want.Message)
+			// An offset is one in src, and not in the canonical text.
+			if se, _ := errors.AsType[*sqlite.Error](err); se.Offset != offset && (sql == src || offset < 0) {
+				t.Fatalf("%q: SQLite gives the offset %v, and the statement %v", sql, se.Offset, offset)
+			}
 		}
 		sqliteError(t, sql, open(t).exec(sql), 1, "no such table: "+s.Table.Value)
-		fails([]stmt.Column{key}, s.ColumnError)
+		fails(s.Column.Offset, []stmt.Column{key}, s.ColumnError)
 		if !same {
 			duplicate := func(names []string) *sqlerr.Error { return s.NameError(table, names) }
-			fails([]stmt.Column{key, old, other}, duplicate)
-			fails([]stmt.Column{other, key, old}, duplicate)
+			fails(-1, []stmt.Column{key, old, other}, duplicate)
+			fails(-1, []stmt.Column{other, key, old}, duplicate)
 		}
 		d, want := open(t), open(t)
 		columns := []stmt.Column{key, old, column(key.Name.Value + "x")}

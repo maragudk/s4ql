@@ -199,6 +199,8 @@ type Sequence struct {
 	values *valuesSequence
 	// adds draws every call of a sequence of [Profile.AddColumns], or is nil.
 	adds *addSequence
+	// renames draws every call of a sequence of [Profile.Renames], or is nil.
+	renames *renameSequence
 	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
 	likes *likeSequence
 	// textFns draws the calls of [Profile.TextFns], or is nil.
@@ -554,6 +556,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaAddColumns) {
 		q.adds = newAddSequence(q.entity(areaAddColumns, "tables"))
+	}
+	if p.on(areaRenames) {
+		q.renames = newRenameSequence(q.entity(areaRenames, "tables"))
 	}
 	if p.on(areaLikes) {
 		q.likes = newLikeSequence(q.entity(areaLikes, "tables"))
@@ -2905,6 +2910,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.adds != nil {
 		return q.adds.next(q.stream(areaAddColumns))
+	}
+	if q.renames != nil {
+		return q.renames.next(q.stream(areaRenames))
 	}
 	if q.windows != nil {
 		return q.windows.next(q.stream(areaWindows))
