@@ -748,6 +748,8 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			"select a from (select distinct a, s from p) as x order by a, s limit 4"},
 		{"should name the number of a row, which tells the equal rows of a UNION ALL apart", "with u as (select a from p union all select a from p), x as (select a, row_number() over (order by a) as rn from u) select a, rn from x order by a limit 1", ties + "order by rn too",
 			"with u as (select a from p union all select a from p), x as (select a, row_number() over (order by a) as rn from u) select a, rn from x order by a, rn limit 1"},
+		{"should name the hidden column and the number of a row over a UNION ALL", "with u as (select a from p union all select a from p), x as (select row_number() over (order by a) as rn from u) select rn from x limit 1", ties + "add a to its list, and order by it and rn too",
+			"with u as (select a from p union all select a from p), x as (select row_number() over (order by a) as rn, a from u) select rn from x order by a, rn limit 1"},
 		{"should say to give a sixth column of one name an alias", "select k from (select k, a, a, a, a, a, a from p) as x where k = 1", "more than five columns of one name in a CTE or a subquery in FROM; give each an alias of its own",
 			"select k from (select k, a, a, a, a, a, a as g from p) as x where k = 1"},
 		{"should say to move an ORDER BY without LIMIT", "select k, a from (select k, a from p order by a desc, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",

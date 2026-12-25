@@ -149,13 +149,15 @@ func (b *Body) computed(of *stmt.Body) (names map[string]bool, random, sure bool
 	return names, random, !star || of.Columns == nil || len(names) == 0
 }
 
-// computes reports whether the select s, or a body in it, computes a value in its list or in a condition, which can fail, or can
-// be another each time that it is computed.
+// computes reports whether the select s, or a body in it, computes a value, which can fail, or can be another each time that it is
+// computed.
 func computes(s *stmt.Select) bool {
 	within := func(b *stmt.Body) bool {
 		return b != nil && (computes(b.Select) || slices.ContainsFunc(b.Arms, func(a stmt.Arm) bool { return computes(a.Select) }))
 	}
-	if len(s.Subqueries) > 0 || slices.ContainsFunc(s.Bodies(), within) || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column == (stmt.Name{}) }) {
+	if len(s.Subqueries) > 0 || slices.ContainsFunc(s.Bodies(), within) || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column == (stmt.Name{}) }) ||
+		s.Having != nil || slices.ContainsFunc(s.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) ||
+		slices.ContainsFunc(s.OrderBy, func(c stmt.OrderColumn) bool { return c.Expression.Present() }) {
 		return true
 	}
 	computed := func(t stmt.Term) bool { return t.Expression.Present() && t.Expression.Kind != stmt.ExprColumn }

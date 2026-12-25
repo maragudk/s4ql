@@ -1074,15 +1074,17 @@ func (l *level) describe() {
 		for _, k := range primary {
 			show(keyNameOf(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == int(k) })
 		}
-		// A window function and randomblob give equal rows other values.
-		apart := l.alike && slices.ContainsFunc(r.results, func(c ResultColumn) bool {
-			v, ok := c.Value.(*Arithmetic)
-			return ok && (v.Expression.Kind == stmt.ExprWindow || v.Expression.Random())
-		})
-		if hidden != nil && l.query.Root.(*Project).Distinct || hidden == nil && apart {
+		if hidden != nil && l.query.Root.(*Project).Distinct {
 			key, hidden = nil, nil
 			for i := range r.items {
 				key = append(key, uint32(i))
+			}
+		} else if l.alike {
+			// Equal rows get other numbers and other random bytes.
+			for i, c := range r.results {
+				if v, ok := c.Value.(*Arithmetic); ok && (v.Expression.Window.Function == stmt.WindowRowNumber || v.Expression.Random()) {
+					key = append(key, uint32(i))
+				}
 			}
 		}
 	}

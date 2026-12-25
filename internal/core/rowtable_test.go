@@ -76,10 +76,20 @@ func TestRowTable_Reader(t *testing.T) {
 			is.NotError(t, err)
 			defer func() { is.NotError(t, s.Close(t.Context())) }()
 			is.NotError(t, s.Put(t.Context(), row(1)))
+			is.NotError(t, s.Put(t.Context(), row(2)))
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
-			_, err = s.Reader(ctx, []int{0})
-			is.Error(t, context.Canceled, err)
+			read, err := s.Reader(t.Context(), nil)
+			is.NotError(t, err)
+			var ended error
+			for _, err := range read.Rows(t.Context(), nil) {
+				if ended = err; err != nil {
+					break
+				}
+				_, err = s.Reader(ctx, []int{0})
+				is.Error(t, context.Canceled, err)
+			}
+			is.Error(t, core.ErrInvalid, ended)
 			_, err = s.Reader(t.Context(), []int{0})
 			is.Error(t, core.ErrInvalid, err)
 			is.NotError(t, d.Err())

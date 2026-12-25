@@ -223,7 +223,7 @@ func (t *RowTable) lookup(ctx context.Context, columns []int) (_ int, err error)
 	}
 	defer func() {
 		if err != nil {
-			// What finds some of the rows stays behind.
+			// A lookup of some of the rows would miss the others.
 			_ = t.Close(ctx)
 		}
 	}()
@@ -377,18 +377,28 @@ func (r *RowReader) Rows(ctx context.Context, values []*s4qlpb.Value) iter.Seq2[
 		}
 		if r.lookup < 0 {
 			for _, row := range t.rows {
-				if !yield(row, nil) {
+				if !r.give(row, yield) {
 					return
 				}
 			}
 			return
 		}
+		rows := t.rows
 		for _, at := range t.lookups[r.lookup].found[key] {
-			if !yield(t.rows[at], nil) {
+			if !r.give(rows[at], yield) {
 				return
 			}
 		}
 	}
+}
+
+// give the row to yield, or an error if the table was closed after the row before it.
+func (r *RowReader) give(row []*s4qlpb.Value, yield func([]*s4qlpb.Value, error) bool) bool {
+	if r.t.closed {
+		yield(nil, invalidf("a read of a closed row table"))
+		return false
+	}
+	return yield(row, nil)
 }
 
 // stored rows of the key in the database.

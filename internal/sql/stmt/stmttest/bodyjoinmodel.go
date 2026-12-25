@@ -469,14 +469,15 @@ func (b *BodyJoinModel) unnamed(of *stmt.Body) bool {
 	return err != nil || slices.ContainsFunc(m.out, bodyColumn.computed)
 }
 
-// calculates reports whether the select s, or a body in it, has a value in its list or in a condition that is no column, no
-// literal, and no parameter, or a subquery.
+// calculates reports whether the select s, or a body in it, has a value that is no column, or a subquery.
 func calculates(s *stmt.Select) bool {
 	value := func(t stmt.Term) bool { return t.Expression.Present() && t.Expression.Kind != stmt.ExprColumn }
 	return s.Subqueries != nil || slices.ContainsFunc(s.Bodies(), func(b *stmt.Body) bool {
 		return b != nil && (calculates(b.Select) || slices.ContainsFunc(armsOf(b), calculates))
 	}) ||
 		slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column.Raw == "" }) ||
+		len(s.Having) > 0 || slices.ContainsFunc(s.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) ||
+		slices.ContainsFunc(s.OrderBy, func(c stmt.OrderColumn) bool { return c.Expression.Present() }) ||
 		slices.ContainsFunc(Leaves(slices.Concat(s.Where, s.On())), func(c stmt.Condition) bool {
 			return c.Expression.Present() || isLike(c.Operator) || value(c.Tested) || value(c.Value) || slices.ContainsFunc(c.List, value)
 		})

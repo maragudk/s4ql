@@ -458,6 +458,15 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		{src: "with u as (select 1 as a union all select 1), x as (select a, row_number() over (order by a) as rn from u) select g.k, x.rn from g join x on x.a = g.k order by g.k, x.a limit 1",
 			what: limit + "g.k, x.a, x.rn", at: "limit", after: 6,
 			rewrite: "with u as (select 1 as a union all select 1), x as (select a, row_number() over (order by a) as rn from u) select g.k, x.rn from g join x on x.a = g.k order by g.k, x.a, x.rn limit 1", apply: whole},
+		{src: "with u as (select 1 as a union all select 1), x as (select row_number() over (order by a) as rn from u) select g.k, x.rn from g join x on x.rn = g.k order by g.k limit 1",
+			what: ties + "a to the list of x, under a name of its own, and order by it and x.rn too", at: "limit", after: 6,
+			rewrite: "with u as (select 1 as a union all select 1), x as (select a as b, row_number() over (order by a) as rn from u) select g.k, x.rn from g join x on x.rn = g.k order by x.b, g.k, x.rn limit 1", apply: whole},
+		// A star would show the column that the advice adds, by which a row with a match differs from one without.
+		{src: "select distinct x.* from g left join (select distinct s from l) as x on x.s is null and g.k = 1", what: "left join without a lookup on x" + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(held, "equality of", "equality in ON of"), "outer", "left"), "in the ON", "in the ON, with the columns by name in place of the *"), at: "select distinct s",
+			rewrite: "select distinct x.s from g left join (select distinct s, 1 as one from l) as x on x.one = 1 and x.s is null and g.k = 1", apply: whole},
+		// A column one of another table would not be one of a kind.
+		{src: "select one, x.n from (select distinct k as one from g) as g join (select distinct n from l) as x on x.n > one", what: "join without a lookup on x" + strings.ReplaceAll(strings.ReplaceAll(held, "column one of", "column one1 of"), "x.one", "x.one1"), at: "select dist",
+			rewrite: "select one, x.n from (select distinct k as one from g) as g join (select distinct n, 1 as one1 from l) as x on x.one1 = 1 and x.n > one", apply: whole},
 		// A column one of the body is none of the value 1.
 		{src: "select g.k, x.one from g join (select distinct n as one from l) as x on x.one > g.k", what: "join without a lookup on x" + strings.ReplaceAll(strings.ReplaceAll(held, "column one of", "column one1 of"), "x.one", "x.one1"), at: "select dist",
 			rewrite: "select g.k, x.one from g join (select distinct n as one, 1 as one1 from l) as x on x.one1 = 1 and x.one > g.k", apply: whole},
@@ -513,11 +522,18 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		}
 	})
 
-	t.Run("should compute a common table expression once that several places read, for a value in the ON of its join", func(t *testing.T) {
-		d := joinedLines(t)
-		for _, on := range []string{" on x.g = g.k and ", " on x.g = g.k where "} {
-			got := d.i.query("with y as (select g.k from g join l as x" + on + "abs(-9223372036854775799 - x.n) > 0) select a.k from y as a join y as b on b.k = a.k where a.k = 1")
-			is.Equal(t, "integer overflow", got.message)
+	t.Run("should compute a common table expression once that several places read, for a value in the ON of its join or in a body of it", func(t *testing.T) {
+		for _, y := range []string{
+			"select g.k from g join l as x on x.g = g.k and abs(-9223372036854775799 - x.n) > 0",
+			"select g.k from g join l as x on x.g = g.k where abs(-9223372036854775799 - x.n) > 0",
+		} {
+			got := joinedLines(t).i.query("with y as (" + y + ") select a.k from (select k from y where k = 1) as a join (select k from y where k = 1) as b on b.k = a.k")
+			is.Equal(t, "integer overflow", got.message, y)
+		}
+		for _, y := range []string{"group by g having sum(n) > 0", "group by g, n + 1", "group by g order by sum(n), g limit 9"} {
+			_, run := joinedEvents(t)
+			event := run("with y as (select k from (select g as k from l " + y + ") where k > 0) select a.k from (select k from y where k = 1) as a join (select k from y where k = 1) as b on b.k = a.k")
+			is.Equal(t, "5", event["statement.rows_read"], y)
 		}
 	})
 
@@ -588,6 +604,12 @@ func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		case got.err == "not supported", got.eval != nil:
 		case got.err != text.err, got.err == "" && c.Query && unsigned(got) != unsigned(text):
 			return fail("the engine gives %v, and SQLite %v", got, text)
+		case s.Distinct && s.Limited() && got.err == "":
+			// The order is total, so it is SQLite's.
+			count("DISTINCT over a join of a body under a LIMIT that runs")
+			if !slices.Equal(got.rows, text.rows) {
+				return fail("the engine gives the rows in the order %q, and SQLite %q", got.rows, text.rows)
+			}
 		}
 	case got.err == "" && c.Query && (text.err != "" || unsigned(text) != unsigned(got)):
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
