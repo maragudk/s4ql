@@ -473,9 +473,11 @@ func (b *BodyJoinModel) unnamed(of *stmt.Body) bool {
 // literal, and no parameter, or a subquery.
 func calculates(s *stmt.Select) bool {
 	value := func(t stmt.Term) bool { return t.Expression.Present() && t.Expression.Kind != stmt.ExprColumn }
-	return s.Subqueries != nil || s.Body != nil && calculates(s.Body.Select) ||
+	return s.Subqueries != nil || slices.ContainsFunc(s.Bodies(), func(b *stmt.Body) bool {
+		return b != nil && (calculates(b.Select) || slices.ContainsFunc(armsOf(b), calculates))
+	}) ||
 		slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column.Raw == "" }) ||
-		slices.ContainsFunc(Leaves(s.Where), func(c stmt.Condition) bool {
+		slices.ContainsFunc(Leaves(slices.Concat(s.Where, s.On())), func(c stmt.Condition) bool {
 			return c.Expression.Present() || isLike(c.Operator) || value(c.Tested) || value(c.Value) || slices.ContainsFunc(c.List, value)
 		})
 }
@@ -1042,20 +1044,29 @@ func (b *BodyJoinModel) Early() bool {
 // gives another value: s, or a body in it, has the operator of e at the offset. Where that select reads one table and no body,
 // and the operator reads its rows, SQLite must show the [Quirk] of e for a row of the table.
 func CanFail(s *stmt.Select, e *expr.Error, args []any, query JoinQuery) (bool, error) {
+	var roots []stmt.Expression
 	for _, site := range expressionSites(s, func(stmt.Expression) bool { return true }) {
-		for _, n := range Operators(site.root) {
+		roots = append(roots, site.root)
+	}
+	for _, c := range Leaves(slices.Concat(s.On(), s.Where)) {
+		roots = append(append(roots, c.Tested.Expression), sidesOf(c)...)
+	}
+	for _, root := range roots {
+		for _, n := range Operators(root) {
 			if n.Span.Start != e.Span.Start || n.Kind != e.Op && (n.Kind != stmt.ExprNegate || e.Op != stmt.ExprSubtract) {
 				continue
 			}
-			ofGroup := func(o stmt.Expression) bool { return o.Kind == stmt.ExprAggregate }
-			if len(s.Joins) > 0 || s.Body != nil || !s.HasTable() || hasPart(n, ofGroup) {
+			quirk, bound := Quirk(n, e.Kind, args)
+			if quirk == "0" {
+				continue
+			}
+			if len(s.Joins) > 0 || s.Body != nil || !s.HasTable() || n.HasAggregate() {
 				return true, nil
 			}
 			from := Quote(s.Table.Value)
 			if s.Alias.Raw != "" {
 				from += " as " + Quote(s.Alias.Value)
 			}
-			quirk, bound := Quirk(n, e.Kind, args)
 			rows, err := query("select 1 from "+from+" where "+quirk+" limit 1", bound)
 			if err != nil || len(rows) > 0 {
 				return err == nil, err

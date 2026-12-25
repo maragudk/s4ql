@@ -143,16 +143,15 @@ func (t *RowTable) Put(ctx context.Context, row []*s4qlpb.Value) error {
 	return nil
 }
 
-// owned gives a copy of the row whose texts and blobs share no bytes with it, as a value can be a small part of a long one.
+// owned gives a copy of the row that shares nothing with it: a value can be a small part of a long text or blob.
 func owned(row []*s4qlpb.Value) []*s4qlpb.Value {
-	out := slices.Clone(row)
-	for i, v := range out {
-		switch {
-		case v.HasText():
+	out := make([]*s4qlpb.Value, len(row))
+	for i, v := range row {
+		if v.HasText() {
 			out[i] = s4qlpb.Value_builder{Text: new(strings.Clone(v.GetText()))}.Build()
-		case v.HasBlob():
-			out[i] = s4qlpb.Value_builder{Blob: append([]byte{}, v.GetBlob()...)}.Build()
+			continue
 		}
+		out[i] = proto.CloneOf(v)
 	}
 	return out
 }
@@ -218,10 +217,16 @@ func (t *RowTable) insert(ctx context.Context, at int64, body *s4qlpb.Row) error
 }
 
 // lookup gives the number of that by the columns, which it makes if there is none.
-func (t *RowTable) lookup(ctx context.Context, columns []int) (int, error) {
+func (t *RowTable) lookup(ctx context.Context, columns []int) (_ int, err error) {
 	if i := slices.IndexFunc(t.lookups, func(l *rowLookup) bool { return slices.Equal(l.columns, columns) }); i >= 0 {
 		return i, nil
 	}
+	defer func() {
+		if err != nil {
+			// What finds some of the rows stays behind.
+			_ = t.Close(ctx)
+		}
+	}()
 	l := &rowLookup{columns: slices.Clone(columns)}
 	if !t.spilled {
 		l.found = map[string][]int{}

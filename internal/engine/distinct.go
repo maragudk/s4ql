@@ -61,9 +61,9 @@ type distinct struct {
 	union bool
 	// unkeyed is whether the rows come from a body that does not show what tells them apart.
 	unkeyed bool
-	// lone are the columns that no key decides, those of a body of one row on the right of a left join, which are NULL in a
-	// row without a match.
-	lone map[int]bool
+	// extended are the columns of each body that is read as the right of a left join, with the number of the columns before those of
+	// the body.
+	extended map[int]int
 	// terms of the ORDER BY as written, also those that order nothing, for the length of a record.
 	terms []distinctKey
 	// sources are the columns that the expressions of the list read, or none where the ORDER BY is not the
@@ -423,7 +423,8 @@ func (d *distinct) tooMany() error {
 }
 
 // total refuses the LIMIT l unless the ORDER BY leaves no two distinct rows tied. It does not if it
-// holds every key, or if it holds the primary key of each table that the keys it leaves out read.
+// holds every key, or if it holds the primary key of each table that the keys it leaves out read, and for a body on the right of a left join also those of the
+// tables before it.
 func (d *distinct) total(l *Limit) error {
 	if l == nil {
 		return nil
@@ -454,7 +455,11 @@ func (d *distinct) total(l *Limit) error {
 		var primary []int
 		listed := !d.unkeyed
 		for _, position := range read {
-			listed = listed && !d.lone[position]
+			if before, ok := d.extended[position]; ok {
+				// A row without a match has the NULLs that the key of the body can have, or the body has no key. The rows before it
+				// tell the two apart.
+				listed = listed && !slices.ContainsFunc(primaryKey(d.table), func(k int) bool { return k < before && !ordered(k) })
+			}
 			for _, key := range d.primaryOf(position) {
 				if !ordered(key) {
 					primary, listed = append(primary, key), listed && d.find(key) >= 0

@@ -80,6 +80,9 @@ func TestRowTable_Reader(t *testing.T) {
 			cancel()
 			_, err = s.Reader(ctx, []int{0})
 			is.Error(t, context.Canceled, err)
+			_, err = s.Reader(t.Context(), []int{0})
+			is.Error(t, core.ErrInvalid, err)
+			is.NotError(t, d.Err())
 		})
 		t.Run(fmt.Sprintf("should read in loops inside each other and end one early, with %d bytes in Go", limit), func(t *testing.T) {
 			d := newWorld(t).serve(t, "a", core.Options{})
@@ -157,17 +160,23 @@ func TestRowTable_Put(t *testing.T) {
 		is.NotError(t, err)
 		defer func() { is.NotError(t, s.Close(t.Context())) }()
 		text, blob := strings.Repeat("x", 1000), []byte("yy")
-		is.NotError(t, s.Put(t.Context(), row(text[:1], blob[:1], blob[:0])))
+		values := row(text[:1], blob[:1], blob[:0], 7)
+		is.NotError(t, s.Put(t.Context(), values))
 		blob[0] = 'z'
+		values[3].SetInteger(8)
 		r, err := s.Reader(t.Context(), nil)
 		is.NotError(t, err)
+		count := 0
 		for got, err := range r.Rows(t.Context(), nil) {
+			count++
 			is.NotError(t, err)
+			is.Equal(t, int64(7), got[3].GetInteger())
 			is.Equal(t, "x", got[0].GetText())
 			is.True(t, unsafe.StringData(got[0].GetText()) != unsafe.StringData(text))
 			is.Equal(t, "y", string(got[1].GetBlob()))
 			is.True(t, got[2].HasBlob())
 		}
+		is.Equal(t, 1, count)
 	})
 	t.Run("should refuse a row over the limit, and leave the instance serving", func(t *testing.T) {
 		d := newWorld(t).serve(t, "a", core.Options{SpoolLimit: 40})

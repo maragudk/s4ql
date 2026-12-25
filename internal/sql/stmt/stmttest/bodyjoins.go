@@ -676,7 +676,7 @@ func (d *bodyJoinDraw) grouped(from *joinTerm) string {
 
 // rows draws the list and the order of a select of the rows of the join.
 func (d *bodyJoinDraw) rows(from *joinTerm, kind int) string {
-	var list []string
+	var list, named []string
 	switch {
 	case d.one(6):
 		list = []string{"*"}
@@ -688,14 +688,22 @@ func (d *bodyJoinDraw) rows(from *joinTerm, kind int) string {
 		n := d.ref(it, c)
 		if d.one(7) {
 			n = d.value(c, n)
+		} else if !slices.Contains(named, n) {
+			named = append(named, n)
 		}
 		list = append(list, n)
 	}
 	head := strings.Join(list, ", ")
 	keys, total := d.keys()
 	switch {
-	case kind == 5 && d.one(2):
-		// What the model of joins does not hold.
+	case kind == 5:
+		// What the model of joins does not hold. The keys of some items, or all that is listed, make a total order.
+		if named != nil && !d.one(4) {
+			from.text += " order by " + strings.Join(named[:1+d.r.IntN(len(named))], ", ")
+			if !d.one(3) {
+				from.text += " limit " + d.pick("1", "2", "3")
+			}
+		}
 		return "distinct " + head
 	case kind == 6 && total && keys != nil && d.one(2):
 		return head + ", row_number() over (order by " + strings.Join(keys, ", ") + ")"
@@ -741,7 +749,7 @@ func (s *bodyJoinSequence) refused(r Rand) Call {
 		return Call{Src: src, Query: true, Refusal: why, Advice: advice, Supported: supported}
 	}
 	grouped := "select " + g + ", count(*) as n%v from lines" + where + " group by " + g
-	const constant = ", and where none holds for every pair, 1 as one in its list and x.one = 1 in the ON"
+	const constant = ", and where none holds for every pair, a result column one of the value 1, and x.one = 1 in the ON"
 	left, needs := pick("", "left "), "needs an equality of one of its columns with a column of the outer table or a constant"+constant
 	if left != "" {
 		needs = "needs an equality in ON of one of its columns with a column of the left table or a constant" + constant

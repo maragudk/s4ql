@@ -81,7 +81,7 @@ func bodyOf(s *stmt.Select) *Body {
 	b.weigh(s.Body)
 	// A select streams its body where an expression would have more than 1,000 columns, literals, and
 	// operators, SQLite's limit on the depth of one.
-	b.Merged = b.merges(s, s.Body) && b.fits(s)
+	b.Merged = b.merges(s, 0) && b.fits(s)
 	return b
 }
 
@@ -92,9 +92,14 @@ func planBody(of *stmt.Body) *Body {
 	return b
 }
 
-// merged gives the bodies that the select of the body holds.
-func (b *Body) merged() []*Body {
-	return slices.DeleteFunc(append(slices.Clone(b.Query.Items), b.Query.Body), func(in *Body) bool { return in == nil || !in.Merged })
+// merged gives the bodies that the select of the body holds, by the numbers of their items.
+func (b *Body) merged() map[int]*Body {
+	all := map[int]*Body{0: b.Query.Body}
+	for i, in := range b.Query.Items {
+		all[i] = in
+	}
+	maps.DeleteFunc(all, func(_ int, in *Body) bool { return in == nil || !in.Merged })
+	return all
 }
 
 // weigh the expressions of the body of, and find its constants and tests.
@@ -160,22 +165,31 @@ func expressionSize(e stmt.Expression) int {
 // special finds the constants and the tests of the body, whose select is in s.
 func (b *Body) special(s *stmt.Body) {
 	b.constants, b.tests = map[string]bool{}, map[string]bool{}
-	within := &Body{constants: map[string]bool{}, tests: map[string]bool{}}
-	for _, in := range b.merged() {
-		maps.Copy(within.constants, in.constants)
-		maps.Copy(within.tests, in.tests)
+	// of reports whether the column is one of the names of a body that the select holds.
+	of := func(n stmt.Name, names func(in *Body) map[string]bool) bool {
+		for i, in := range b.merged() {
+			if oneOf(n, itemName(s.Select, i), names(in)) {
+				return true
+			}
+		}
+		return false
 	}
+	constants, tests := func(in *Body) map[string]bool { return in.constants }, func(in *Body) map[string]bool { return in.tests }
 	star := false
 	for i, r := range listOf(s.Select) {
 		if r.Star {
 			star = true
-			maps.Copy(b.constants, within.constants)
-			maps.Copy(b.tests, within.tests)
+			for i, in := range b.merged() {
+				if r.StarTable.Raw == "" || r.StarTable.Fold() == itemName(s.Select, i) {
+					maps.Copy(b.constants, in.constants)
+					maps.Copy(b.tests, in.tests)
+				}
+			}
 			continue
 		}
 		e, column := r.Value.Expression, r.Column != (stmt.Name{})
-		constant := !column && !e.HasColumn() || oneOf(r.Column, within.constants)
-		test := slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprLike}, e.Kind) || oneOf(r.Column, within.tests)
+		constant := !column && !e.HasColumn() || of(r.Column, constants)
+		test := slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprLike}, e.Kind) || of(r.Column, tests)
 		if !constant && !test {
 			continue
 		}
@@ -218,7 +232,7 @@ func listOf(s *stmt.Select) []stmt.ResultColumn {
 	return results
 }
 
-// merges reports whether the select s can hold its body: the body has a FROM, and no aggregate, GROUP
+// merges reports whether the select s can hold the body, which is the item of the number of its FROM: the body has a FROM, and no aggregate, GROUP
 // BY, DISTINCT, or LIMIT, and no window function, which sees the rows before the conditions of s. Such a
 // body is streamed all the same where the merged select would be one that s4ql does not run or that means
 // something else:
@@ -228,7 +242,8 @@ func listOf(s *stmt.Select) []stmt.ResultColumn {
 //   - s has a comparison, a test for NULL, IN, or LIKE of the body in a condition or as an operand, or
 //   - s calls an aggregate of randomblob, of which two could become the same call, or
 //   - another place of the statement reads the body too, and it computes a value, which it computes once then.
-func (b *Body) merges(s *stmt.Select, of *stmt.Body) bool {
+func (b *Body) merges(s *stmt.Select, item int) bool {
+	of, as := s.Bodies()[item], itemName(s, item)
 	body := of.Select
 	if of.Shared && computes(body) {
 		return false
@@ -254,14 +269,14 @@ func (b *Body) merges(s *stmt.Select, of *stmt.Body) bool {
 	var in func(stmt.Expression) bool
 	in = func(e stmt.Expression) bool {
 		return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool {
-			return oneOf(o.Column, constants) || e.Kind != stmt.ExprAggregate && oneOf(o.Column, tests) || in(o)
+			return oneOf(o.Column, as, constants) || e.Kind != stmt.ExprAggregate && oneOf(o.Column, as, tests) || in(o)
 		})
 	}
 	compared := func(t stmt.Term) bool {
-		return oneOf(t.Expression.Column, constants) || oneOf(t.Expression.Column, tests) || in(t.Expression)
+		return oneOf(t.Expression.Column, as, constants) || oneOf(t.Expression.Column, as, tests) || in(t.Expression)
 	}
 	for _, c := range leavesOf(s.Where) {
-		if oneOf(c.Column, constants) || oneOf(c.Column, tests) || in(c.Expression) || compared(c.Tested) || compared(c.Value) || slices.ContainsFunc(c.List, compared) {
+		if oneOf(c.Column, as, constants) || oneOf(c.Column, as, tests) || in(c.Expression) || compared(c.Tested) || compared(c.Value) || slices.ContainsFunc(c.List, compared) {
 			return false
 		}
 	}
@@ -280,17 +295,17 @@ func (b *Body) merges(s *stmt.Select, of *stmt.Body) bool {
 		if c.Result > 0 {
 			n = s.Results[c.Result-1].Column
 		}
-		if oneOf(n, constants) || in(c.Expression) {
+		if oneOf(n, as, constants) || in(c.Expression) {
 			return false
 		}
 	}
 	return !slices.ContainsFunc(slices.Concat(s.GroupBy, s.Having), in)
 }
 
-// oneOf reports whether the column n of a body can be one of the names. Every name with a colon can,
+// oneOf reports whether the column n can be one of the names of the item of a FROM whose name is as. Every name with a colon can,
 // since a name that the body has twice gets a number after one.
-func oneOf(n stmt.Name, names map[string]bool) bool {
-	return n != (stmt.Name{}) && len(names) > 0 && (names[fold(n.Value)] || strings.Contains(n.Value, ":"))
+func oneOf(n stmt.Name, as string, names map[string]bool) bool {
+	return n != (stmt.Name{}) && len(names) > 0 && (n.Qualifier == "" || fold(n.Qualifier) == as) && (names[fold(n.Value)] || strings.Contains(n.Value, ":"))
 }
 
 // stage of the build of a level, at which [build.node] stops with [errStage].
@@ -1059,7 +1074,12 @@ func (l *level) describe() {
 		for _, k := range primary {
 			show(keyNameOf(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == int(k) })
 		}
-		if hidden != nil && l.query.Root.(*Project).Distinct {
+		// A window function and randomblob give equal rows other values.
+		apart := l.alike && slices.ContainsFunc(r.results, func(c ResultColumn) bool {
+			v, ok := c.Value.(*Arithmetic)
+			return ok && (v.Expression.Kind == stmt.ExprWindow || v.Expression.Random())
+		})
+		if hidden != nil && l.query.Root.(*Project).Distinct || hidden == nil && apart {
 			key, hidden = nil, nil
 			for i := range r.items {
 				key = append(key, uint32(i))

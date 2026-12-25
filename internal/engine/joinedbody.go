@@ -85,7 +85,7 @@ func (b *Body) mergesInto(s *stmt.Select, item int) bool {
 		}
 		names[name] = true
 	}
-	if !b.merges(s, of) || !b.fits(s) {
+	if !b.merges(s, item) || !b.fits(s) {
 		return false
 	}
 	computed, random, sure := b.computed(of)
@@ -97,10 +97,10 @@ func (b *Body) mergesInto(s *stmt.Select, item int) bool {
 	}
 	var named func(e stmt.Expression) bool
 	named = func(e stmt.Expression) bool {
-		return oneOf(e.Column, computed) || slices.ContainsFunc(e.Operands, named)
+		return oneOf(e.Column, itemName(s, item), computed) || slices.ContainsFunc(e.Operands, named)
 	}
 	return !slices.ContainsFunc(leavesOf(s.On()), func(c stmt.Condition) bool {
-		return oneOf(c.Column, computed) || named(c.Expression) || named(c.Tested.Expression) || named(c.Value.Expression) ||
+		return oneOf(c.Column, itemName(s, item), computed) || named(c.Expression) || named(c.Tested.Expression) || named(c.Value.Expression) ||
 			slices.ContainsFunc(c.List, func(t stmt.Term) bool { return named(t.Expression) })
 	})
 }
@@ -130,7 +130,7 @@ func (b *Body) computed(of *stmt.Body) (names map[string]bool, random, sure bool
 			continue
 		}
 		random = random || r.Value.Expression.Random()
-		if r.Column != (stmt.Name{}) && !oneOf(r.Column, within) {
+		if r.Column != (stmt.Name{}) && !oneOf(r.Column, itemName(of.Select, 0), within) {
 			continue
 		}
 		name := r.Alias.Value
@@ -152,11 +152,14 @@ func (b *Body) computed(of *stmt.Body) (names map[string]bool, random, sure bool
 // computes reports whether the select s, or a body in it, computes a value in its list or in a condition, which can fail, or can
 // be another each time that it is computed.
 func computes(s *stmt.Select) bool {
-	if len(s.Subqueries) > 0 || slices.ContainsFunc(s.Bodies(), func(b *stmt.Body) bool { return b != nil && computes(b.Select) }) || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column == (stmt.Name{}) }) {
+	within := func(b *stmt.Body) bool {
+		return b != nil && (computes(b.Select) || slices.ContainsFunc(b.Arms, func(a stmt.Arm) bool { return computes(a.Select) }))
+	}
+	if len(s.Subqueries) > 0 || slices.ContainsFunc(s.Bodies(), within) || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column == (stmt.Name{}) }) {
 		return true
 	}
 	computed := func(t stmt.Term) bool { return t.Expression.Present() && t.Expression.Kind != stmt.ExprColumn }
-	return slices.ContainsFunc(leavesOf(s.Where), func(c stmt.Condition) bool {
+	return slices.ContainsFunc(leavesOf(slices.Concat(s.Where, s.On())), func(c stmt.Condition) bool {
 		return c.Expression.Present() || computed(c.Tested) || computed(c.Value) || slices.ContainsFunc(c.List, computed) ||
 			c.Operator == stmt.OpLike || c.Operator == stmt.OpNotLike
 	})

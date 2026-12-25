@@ -395,7 +395,9 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 	for _, k := range key {
 		show(func(c bodyColumn) bool { return c.at == k })
 	}
-	if hidden && s.Distinct {
+	if hidden && s.Distinct || !hidden && !s.Distinct && alikeRows(s.Body) && slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
+		return r.Value.Expression.Kind == stmt.ExprWindow || r.Value.Expression.Random()
+	}) {
 		shown, hidden = nil, false
 		for i := range out {
 			shown = append(shown, i)

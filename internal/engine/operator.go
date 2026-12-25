@@ -2469,7 +2469,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 				b.order.distinct.limited = l != nil
 				b.order.distinct.unkeyed = b.level != nil && b.level.unkeyed != nil
 				b.order.distinct.union = b.level.compound()
-				b.order.distinct.lone = src.(*scan).join.lone()
+				b.order.distinct.extended = src.(*scan).join.extended()
 				b.order.distinct.scalar, b.order.distinct.set = b.first != nil, b.first != nil
 			}
 			b.subs.outerAliases(list.aliases)

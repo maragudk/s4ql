@@ -244,18 +244,19 @@ func (j *nestedLoop) loops() []*nestedLoop {
 	return all
 }
 
-// lone gives the columns of the joined row that are those of a body without a key on the right of a left join, or nil.
-func (j *nestedLoop) lone() map[int]bool {
-	var all map[int]bool
+// extended gives the columns of each body that the loops read as the right of a left join, with the number of the columns before those
+// of the body, or nil. A row without a match has NULL in all of them, as a row of the body can have in its key.
+func (j *nestedLoop) extended() map[int]int {
+	var all map[int]int
 	for _, l := range j.loops() {
-		if !l.leftJoin || !l.inner.streams || len(l.inner.table.GetPrimaryKey()) > 0 {
+		if !l.leftJoin || !l.inner.streams {
 			continue
 		}
 		if all == nil {
-			all = map[int]bool{}
+			all = map[int]int{}
 		}
 		for i := range l.inner.table.GetColumns() {
-			all[l.width()+i] = true
+			all[l.width()+i] = l.width()
 		}
 	}
 	return all
@@ -701,7 +702,12 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 		return refuse("an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once")
 	}
 	if j.inner.streams {
-		return refuse(fmt.Sprintf("a CTE or a subquery in FROM of more than one row needs an equality%s of one of its columns with a column of %s table or a constant, and where none holds for every pair, 1 as one in its list and %s.one = 1 in the ON", in, outerName, identifier(t.GetTable())))
+		one := "one"
+		for i := 1; slices.ContainsFunc(t.GetColumns(), func(c *s4qlpb.Column) bool { return fold(c.GetName()) == one }); i++ {
+			one = fmt.Sprint("one", i)
+		}
+		item, _, _ := strings.Cut(together.GetColumns()[width].GetName(), "\x00")
+		return refuse(fmt.Sprintf("a CTE or a subquery in FROM of more than one row needs an equality%[1]s of one of its columns with a column of %[2]s table or a constant, and where none holds for every pair, a result column %[3]s of the value 1, and %[4]s.%[3]s = 1 in the ON", in, outerName, one, identifier(item)))
 	}
 	return refuse(fmt.Sprintf("pin the first column of a key or index by equality%s with a column of %s table or a constant", in, outerName))
 }
