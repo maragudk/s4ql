@@ -62,11 +62,10 @@ type typedParameter struct {
 // a name right before or after it.
 //
 // Of the n arguments, same reports whether two are the same value. Two parameters with the same value can
-// become one that the text repeats, if they stand after the same name, or are the values of one column of an
-// insert, so that a refusal of the argument for its type says the same of both, which it does not for a value of
-// SET and one of WHERE, an operand of an operator, or an argument of a function; and not if both are in terms
-// that SQLite compares as expressions, as those of GROUP BY and of the select list are, since no plain ? is
-// the same expression as another, and not in a text with a common table expression or a subquery in FROM,
+// become one that the text repeats, if one query compares both with the same column, or they are the values of
+// one column of an insert, so that a refusal of the argument for its type says the same of both; and not if
+// both are in terms that SQLite compares as expressions, as those of GROUP BY and of the select list are, since
+// no plain ? is the same expression as another, and not in a text with a common table expression or a subquery in FROM,
 // whose refusal can say in which order another statement takes the arguments. A number below the
 // largest can have no parameter. With strict, as for arguments that s4ql refuses, or too many or too few of
 // them, each parameter is one of its own, in the order of the text, and by position.
@@ -81,21 +80,12 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 	statement := 0
 	// clauses is the clause of the statement and of each open parenthesis.
 	clauses := []typedClause{{}}
-	// name is the last name, and after the last keyword since that makes the refusal of an argument another one.
-	name, after := "", ""
-	// called is that the token before is a name, which makes a parenthesis that of a function.
-	called := false
 	bodies := false
 	// compared are the clauses whose terms SQLite compares as expressions.
 	compared := []token.Kind{token.Select, token.Group, token.Having, token.Order, token.Over, token.Returning}
-	tokens := token.Tokens(src)
+	tokens := slices.DeleteFunc(token.Tokens(src), func(t token.Token) bool { return t.Kind == token.Space || t.Kind == token.Comment })
 	for i, t := range tokens {
 		c := &clauses[len(clauses)-1]
-		if t.Kind == token.Space || t.Kind == token.Comment {
-			continue
-		}
-		before := called
-		called = false
 		switch t.Kind {
 		case token.Variable:
 			if t.Len != 1 {
@@ -109,22 +99,15 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 				// The $ of a name would be a part of what is before it.
 				return Typed{}, false
 			}
-			p := plainParameter{at: t.Offset, statement: statement, compared: slices.Contains(compared, c.kind), beside: name}
-			switch {
-			case c.row > 0:
+			p := plainParameter{at: t.Offset, statement: statement, compared: slices.Contains(compared, c.kind)}
+			if name := comparedColumn(src, tokens, i); name != "" && c.row == 0 {
+				p.beside = fmt.Sprint(c.query, " ", name)
+			} else if c.row == 1 && (tokens[i-1].Kind == token.LP || tokens[i-1].Kind == token.Comma) && i+1 < len(tokens) && (tokens[i+1].Kind == token.RP || tokens[i+1].Kind == token.Comma) {
 				p.beside = fmt.Sprint("value ", c.commas)
-			case c.kind == token.Set:
-				p.beside = "set " + name
-			}
-			p.beside += " " + after
-			if c.function || operand(tokens, i) {
-				// Each operator and each argument of a function takes other types.
-				p.beside = fmt.Sprint("computed ", t.Offset)
 			}
 			plain = append(plain, p)
 		case token.LP:
 			inner := *c
-			inner.function = c.function || before
 			if c.row > 0 || c.kind == token.Values {
 				inner.row++
 			}
@@ -145,15 +128,9 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 			bodies = true
 		case token.Select, token.From, token.Join, token.Where, token.On, token.Group, token.Having, token.Order, token.Limit, token.Offset, token.Over, token.Set, token.Values, token.Returning:
 			bodies = bodies || t.Kind == token.Select && (c.kind == token.From || c.kind == token.Join)
-			*c = typedClause{kind: t.Kind}
-			name, after = strings.ToLower(src[t.Offset:t.Offset+t.Len]), ""
-		case token.And, token.Or, token.Not, token.In, token.Between, token.Is, token.Null:
-		case token.LikeKw, token.Escape, token.Then, token.Else, token.When, token.Case:
-			after = strings.ToLower(src[t.Offset : t.Offset+t.Len])
-		default:
-			if text := src[t.Offset : t.Offset+t.Len]; text != "" && (isLetter(text[0]) || text[0] == '"') && t.Kind != token.Blob {
-				name, after = stmt.Name{Value: strings.Trim(text, "\"")}.Fold(), ""
-				called = true
+			*c = typedClause{kind: t.Kind, query: c.query}
+			if t.Kind == token.Select {
+				c.query = t.Offset
 			}
 		}
 	}
@@ -232,31 +209,64 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 }
 
 // plainParameter is a ? of a text: where it is, in which statement, whether SQLite can compare the term
-// that it is in with another, as an expression, and the name that it stands after, or the place of its column
-// in an insert.
+// that it is in with another, as an expression, and what it stands beside, the column that its query compares
+// it with or the column of an insert that it is the value of, or "" for any other.
 type plainParameter struct {
 	at, statement int
 	compared      bool
 	beside        string
 }
 
-// operand reports whether the token of the number i is one of an operator that computes a value.
-func operand(tokens []token.Token, i int) bool {
-	operators := []token.Kind{token.Plus, token.Minus, token.Star, token.Slash, token.Rem, token.Concat, token.Ptr, token.BitAnd, token.BitOr, token.BitNot, token.LShift, token.RShift}
-	for _, side := range []struct {
-		step  int
-		paren token.Kind
-	}{{-1, token.LP}, {1, token.RP}} {
-		for j := i + side.step; j >= 0 && j < len(tokens); j += side.step {
-			if kind := tokens[j].Kind; kind != token.Space && kind != token.Comment && kind != side.paren {
-				if slices.Contains(operators, kind) {
-					return true
-				}
-				break
-			}
+// comparedColumn gives the name of the column that the token of the number i, a parameter, is compared with,
+// and nothing else: by a comparison operator before it, or in the list of an IN or as a limit of a BETWEEN of
+// the column. It gives "" for any other parameter, such as one in an expression.
+func comparedColumn(src string, tokens []token.Token, i int) string {
+	comparisons := []token.Kind{token.EQ, token.NE, token.LT, token.LE, token.GT, token.GE}
+	values := []token.Kind{token.Variable, token.Integer, token.Float, token.String, token.Blob}
+	kind := func(j int) token.Kind {
+		if j < 0 || j >= len(tokens) {
+			return token.Semi
+		}
+		return tokens[j].Kind
+	}
+	if !slices.Contains([]token.Kind{token.Semi, token.RP, token.Comma, token.And, token.Or, token.Order, token.Group, token.Limit, token.Returning}, kind(i+1)) {
+		return ""
+	}
+	j := i - 1
+	switch {
+	case slices.Contains(comparisons, kind(j)):
+	case kind(j) == token.Between:
+	case kind(j) == token.And && slices.Contains(values, kind(j-1)) && kind(j-2) == token.Between:
+		j -= 2
+	case kind(j) == token.LP || kind(j) == token.Comma:
+		for kind(j) == token.Comma || slices.Contains(values, kind(j)) {
+			j--
+		}
+		if kind(j) != token.LP || kind(j-1) != token.In {
+			return ""
+		}
+		j--
+	default:
+		return ""
+	}
+	j--
+	if kind(j) == token.Not {
+		j--
+	}
+	name := ""
+	for ; ; j -= 2 {
+		if kind(j) != token.ID {
+			return ""
+		}
+		name = stmt.Name{Value: strings.Trim(tokens[j].Text(src), "\"")}.Fold() + "." + name
+		if kind(j-1) != token.Dot {
+			break
 		}
 	}
-	return false
+	if !slices.Contains([]token.Kind{token.Where, token.On, token.And, token.Or, token.LP, token.Having}, kind(j-1)) {
+		return ""
+	}
+	return name
 }
 
 // typedClause is a clause of a text as [Retype] reads it: how many parentheses deep it is in the values of an
@@ -264,8 +274,8 @@ func operand(tokens []token.Token, i int) bool {
 type typedClause struct {
 	kind        token.Kind
 	row, commas int
-	// function is that the clause is inside the arguments of a function.
-	function bool
+	// query is where the select of the clause starts, or 0.
+	query int
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
@@ -290,7 +300,7 @@ func retyped(r Rand, src string, ps []plainParameter, first int, how retyping, s
 	for i := range ps {
 		group[i] = -1
 		for j := range i {
-			if how.anywhere && same(first+j, first+i) || !how.strict && ps[i].beside == ps[j].beside && same(first+j, first+i) && r.IntN(4) != 0 && !comparedWith(ps, group, i, j) {
+			if how.anywhere && same(first+j, first+i) || !how.strict && ps[i].beside != "" && ps[i].beside == ps[j].beside && same(first+j, first+i) && r.IntN(4) != 0 && !comparedWith(ps, group, i, j) {
 				group[i] = group[j]
 				break
 			}

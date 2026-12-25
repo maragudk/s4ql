@@ -101,6 +101,12 @@ func TestRetype(t *testing.T) {
 			"select k from t where n = ? and n = round (n, ?)",
 			"insert into t values (1, ?, 1), (2, lower(?), 1)",
 			"select k from t where n = case n when ? then ? end",
+			"select k from t where n = (select n from t where k > 1 limit ?) limit ?",
+			"select k from t where n > ? and 0.5 >= ?",
+			"select k from t where n > ? and 1 + n >= ?",
+			"select k from t where n > ? and ? < 2.5",
+			"select k from t where n > ? and exists (select 1 from u where n > ?)",
+			"select k from t where a.n > ? and b.n > ?",
 		} {
 			for seed := range uint64(300) {
 				y, ok := stmttest.Retype(rand.New(rand.NewPCG(seed, 0)), src, 2, equal(1, 1), false)
@@ -108,6 +114,26 @@ func TestRetype(t *testing.T) {
 				vs := variables(y.Src)
 				is.True(t, vs[0].text != vs[1].text, y.Src)
 			}
+		}
+	})
+
+	t.Run("should make one parameter of two that are compared with one column, or of one column of an insert", func(t *testing.T) {
+		for _, src := range []string{
+			"select k from t where n >= ? and (n <> /* c */ ? or k = 1)",
+			"select k from t where a.n = ? and a . \"N\" = ?",
+			"select k from t where n in (1, ?, 'a', ?)",
+			"select k from t where n not between ? and ? limit 1",
+			"insert into t values (1, ?), (2, ?) returning k",
+		} {
+			one := 0
+			for seed := range uint64(100) {
+				y, ok := stmttest.Retype(rand.New(rand.NewPCG(seed, 0)), src, 2, equal(1, 1), false)
+				is.True(t, ok)
+				if vs := variables(y.Src); vs[0].text == vs[1].text {
+					one++
+				}
+			}
+			is.True(t, one > 20, src)
 		}
 	})
 
