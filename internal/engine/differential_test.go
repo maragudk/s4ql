@@ -1489,6 +1489,9 @@ type pair struct {
 	advice string
 	// inserting is set for one of [stmttest.InsertSelect], for the names of what it counts.
 	inserting bool
+	// repaired is whether [pair.checkInsertSelect] gave the other instance the rows of the instance, in statements of its
+	// own, after an insert whose drawn order decided on the rows. The two logs then differ, as they may.
+	repaired bool
 	// correlated is set for one of [stmttest.CorrelatedSubqueries], whose statements [pair.checkLateral] judges.
 	correlated bool
 	// filters is what [filtersOf] gives for the profile of the sequence, whose statements with an OR, a LIKE,

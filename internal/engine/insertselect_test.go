@@ -579,7 +579,9 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 		if n == 0 {
 			p.last = got
 			p.y.add(c.Src, got)
-			if failure := judgeAdvice(c, got, func(what string) { p.count(c.AdviceKind(p.adviceOf(c), what)) }); failure != "" {
+			// An error of the names, and that of a write in a read-only transaction, come before a refusal.
+			judged := prepared == nil && !p.readOnly || got.err == "not supported"
+			if failure := judgeAdvice(c, got, func(what string) { p.count(c.AdviceKind(p.adviceOf(c), what)) }); judged && failure != "" {
 				return fail("%v", failure)
 			}
 			if c.Follows != "" && got.err == "" {
@@ -713,6 +715,7 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 	}
 	if !slices.Equal(tables[0], tables[1]) {
 		p.other.setRows(name, tables[0])
+		p.repaired = true
 	}
 	p.other.changes = p.i.changes
 	o.setChanges(t, p.i.changes)
