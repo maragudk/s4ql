@@ -745,7 +745,6 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 		// A write of a text of several runs on the other instance only with the text.
 		other = run(p.other)
 	}
-	p.otherLast = other
 	ofValue := func(a answer) bool { return a.err == evaluationError || a.err == tooBig || likeFailed(a.err) }
 	if other.String() != got.String() && !ofValue(got) && !ofValue(other) {
 		return fmt.Sprintf("%q with %#v: the engine gives %v, and by the path %+v %v", c.Src, c.Args, got, path, other)
@@ -756,7 +755,7 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 		}
 		return failure
 	}
-	if other.String() != got.String() || other.message != got.message || stmttest.ReturningOf(s).Present() {
+	if other.String() != got.String() || other.message != got.message || stmttest.ReturningOf(s).Present() || !slices.Equal(other.rows, got.rows) || !slices.Equal(other.before, got.before) {
 		// Another path can reach another row with an error first, or one that the access leaves out, and each
 		// instance draws a direction for the rows of RETURNING.
 		if failure := judgeText(t, p.o, c, s, other); failure != "" {

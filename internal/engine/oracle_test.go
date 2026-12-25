@@ -102,8 +102,8 @@ func TestPair_rowsBeforeError(t *testing.T) {
 		src  string
 		args []any
 	}{
-		{src: "select k from t where k = 1 or 6 / (k - 2) > 0"},
-		{src: "select k from t where k = 1 or s like ? escape ?", args: []any{"%", "ab"}},
+		{src: "select k from t where k = 1 or 6 / (k - 2) > 0 order by k"},
+		{src: "select k from t where k = 1 or s like ? escape ? order by k", args: []any{"%", "ab"}},
 	} {
 		t.Run("should refuse a row before the error that SQLite does not have for "+test.src, func(t *testing.T) {
 			c := stmttest.Call{Src: test.src, Args: test.args, Query: true}
@@ -126,6 +126,54 @@ func TestPair_rowsBeforeError(t *testing.T) {
 				}
 				is.True(t, strings.Contains(p.step(c), "before its error"), fmt.Sprint(before))
 			}
+		})
+	}
+}
+
+// SQLite's own answer does not pass where s4ql must refuse the statement or fail, and neither do its rows in another
+// order or before an error that comes before every row.
+func TestPair_sqliteAnswer(t *testing.T) {
+	big := []any{strings.Repeat("a", 600), strings.Repeat("b", 600)}
+	turned := func(a answer) answer {
+		slices.Reverse(a.rows)
+		return a
+	}
+	for _, test := range []struct {
+		name, src string
+		args      []any
+		// other changes SQLite's answer, or is nil.
+		other func(answer) answer
+	}{
+		{name: "a refusal by the types of a join", src: "select t.k from t join u on u.k = t.k where t.s = 1"},
+		{name: "a refusal by the types of a REAL column", src: "select r.k from (select k, r from r) as r where r.r = 'a'"},
+		{name: "a division by zero of a result column of a join", src: "select 1 / (t.k - 1) from t join u on u.k = t.k where t.s || u.k <> 'z'"},
+		{name: "a division by zero of a condition of a join", src: "select t.k from t join u on u.k = t.k where 1 / (t.k - 1) > 0 and t.s || u.k <> 'z'"},
+		{name: "an integer overflow of a REAL table", src: "select r.k, r.r, 9223372036854775807 + r.k from r"},
+		{name: "the order of a body", src: "select x.k, x.r from (select k, r from r) as x order by x.r desc, x.k", other: turned},
+		{name: "the order of a REAL column", src: "select k from r where r + 1.0 > 0.0 order by r", other: turned},
+		{name: "a row before the error of a LIMIT of 0", src: "select x.k from (select k, r from r) as x where 'a' = lower(? || ?) order by x.k limit 0", args: big,
+			other: func(answer) answer {
+				return answer{err: tooBig, message: "string or blob too big", before: []string{"1"}}
+			}},
+	} {
+		t.Run("should not pass for "+test.name, func(t *testing.T) {
+			c := stmttest.Call{Src: test.src, Args: test.args, Query: true}
+			step := func(overlay func(p *pair) func(string, answer) answer) string {
+				p := newInventedPair(t)
+				for _, src := range []string{"create table r (k int primary key, r real) strict, without rowid", "insert into r values (1, 1.5), (2, 2.5)"} {
+					is.Equal(t, "", p.step(stmttest.Call{Src: src}))
+				}
+				p.i.overlay, p.other.overlay = overlay(p), overlay(p)
+				return p.step(c)
+			}
+			is.Equal(t, "", step(func(*pair) func(string, answer) answer { return nil }))
+			is.True(t, step(func(p *pair) func(string, answer) answer {
+				theirs := p.o.unlimited(t, test.src, oracleArgs(test.args)...)
+				if test.other != nil {
+					theirs = test.other(theirs)
+				}
+				return func(string, answer) answer { return theirs }
+			}) != "", "the pair takes it")
 		})
 	}
 }
@@ -198,6 +246,11 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	}
 	changes, _ := o.changes(t)
 	defer o.setChanges(t, changes)
+	if o.prepare(t, c.Src) == nil && !strings.HasPrefix(got.err, "8/") {
+		if rules := ruledRefusals(t, o, s, args); len(rules) > 0 {
+			return fail("the engine gives %v, and the rules refuse it with %q", got, rules)
+		}
+	}
 	r, err := stmttest.Raise(c.Src, o.limit)
 	if err != nil {
 		return fail("%v", err)
@@ -209,10 +262,12 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	if o.limit > 0 {
 		theirs = o.trial(t, c.Src, args, true)
 	}
-	o.disagrees(got, theirs)
+	o.disagrees(t, c.Src, args, got, theirs)
 	if got.err == "" {
 		if ofValue(want.err) {
-			want.columns = got.columns
+			if c.Query {
+				want.columns = columnsOf(t, o, c.Src)
+			}
 			soft := form
 			soft.Hard = []int{}
 			if raised := o.trial(t, r.Text(soft), args, false); raised.err == "" {
@@ -229,18 +284,27 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			}
 			o.y.excused(excusedZero)
 		}
-		if isSelect && sel.OrderBy != nil && sel.Limited() && !slices.Equal(got.rows, want.rows) {
-			return fail("the engine gives the rows %q in order, and SQLite %q", got.rows, want.rows)
+		if isSelect && len(got.rows) > 0 {
+			if failure := o.strays(t, r, args, got.rows, showsOne(sel)); failure != "" {
+				return fail("the engine gives the rows %q in order, and SQLite %q: %v", got.rows, want.rows, failure)
+			}
 		}
 		if failure := returnedAs(got, want); stmttest.ReturningOf(s).Present() && failure != "" {
 			return fail("%v", failure)
 		}
-		if isSelect && (sel.Limited() || joins(s)) {
+		if isSelect && sel.Limited() {
 			return ""
 		}
-		if raised := o.trial(t, r.Text(form), args, false); raised.err != "" {
+		// The order in which a join reads its rows is not that of the text.
+		texts := r.Demands(form)
+		if !isSelect || !joins(s) {
+			texts = []string{r.Text(form)}
+		}
+		for _, text := range texts {
+			raised := o.trial(t, text, args, false)
 			e := r.Raised(raised.err)
-			if e == "" && likeFailed(raised.err) {
+			if e == "" && (!joins(s) || !ofValue(raised.err)) {
+				// SQLite computes what names no table of a join before it reads a row, unless it is an operator of r.
 				e = raised.err
 			}
 			if e != "" {
@@ -254,28 +318,14 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		}
 		return ""
 	}
-	// given checks the rows before the error: SQLite gives each for the text with NULL for what fails.
+	// given checks the rows before the error.
 	given := func() string {
 		if len(got.before) == 0 {
 			return ""
 		}
-		fails := func(src string) bool { return o.trial(t, src, args, false).err != "" }
-		soft := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}, Quiet: fails}), args, false)
-		// The rows of a DISTINCT or a group decide the sign of a zero.
-		plain := func(rows []string) []string {
-			rows = slices.Clone(rows)
-			for i, row := range rows {
-				rows[i] = strings.ReplaceAll(row+",", "real -0,", "real 0,")
-			}
-			return rows
-		}
-		rows := plain(soft.rows)
-		for _, row := range plain(got.before) {
-			at := slices.Index(rows, row)
-			if at < 0 {
-				return fail("the engine gives the rows %q before its error, and SQLite no row %q in %v", got.before, row, soft)
-			}
-			rows = slices.Delete(rows, at, at+1)
+		sel, _ := s.(*stmt.Select)
+		if failure := o.strays(t, r, args, got.before, sel != nil && showsOne(sel)); failure != "" {
+			return fail("the engine gives the rows %q before its error, and SQLite no row like that: %v", got.before, failure)
 		}
 		return ""
 	}
@@ -294,7 +344,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	}
 	if computesNone(s, args) {
 		if message == tooBig && o.tooLong(args) || o.dueAlone(t, r, args, message) || likeFailed(message) && failsAlways(t, o, s, args, false) == message {
-			return ""
+			return given()
 		}
 		return fail("the engine gives %v (%v) for a LIMIT of 0, which computes expressions without a column alone", got, got.message)
 	}
@@ -302,6 +352,37 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		return given()
 	}
 	return fail("the engine gives %q, which no operator of the text has for a row that SQLite reaches; SQLite gives %v", message, want)
+}
+
+// strays is [stmttest.Strays] of the rows that the engine gave for the select of r, or before its error, against those of
+// SQLite with NULL for what fails. If unsigned, the sign of a zero can differ: the rows of a DISTINCT or a group decide
+// it.
+func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []string, unsigned bool) string {
+	t.Helper()
+	fails := func(src string) bool { return o.trial(t, src, args, false).err != "" }
+	form := stmttest.RaisedForm{Hard: []int{}, Quiet: fails}
+	text, keys := r.Keyed(form)
+	if text == "" {
+		text = r.Text(form)
+	}
+	all := o.trial(t, text, args, false)
+	if all.err != "" {
+		return fmt.Sprintf("SQLite gives %v for %q", all, text)
+	}
+	valuesOf := func(rows []string) [][]string {
+		var all [][]string
+		for _, row := range rows {
+			values := rowValue.FindAllString(row, -1)
+			for i, v := range values {
+				if v == "real -0" && unsigned {
+					values[i] = "real 0"
+				}
+			}
+			all = append(all, values)
+		}
+		return all
+	}
+	return stmttest.Strays(valuesOf(rows), valuesOf(all.rows), keys)
 }
 
 // trial runs the text src with those of args that it names, without the length limit unless limited, and leaves
@@ -432,7 +513,7 @@ func (o *oracle) dueOf(t testing.TB, src string, args []any, message string) boo
 func textAnswer(t testing.TB, o *oracle, src string, args []any, got answer) answer {
 	t.Helper()
 	text := o.run(t, src, args...)
-	o.disagrees(got, text)
+	o.disagrees(t, src, args, got, text)
 	if got.err == "" && text.err == tooBig {
 		return o.unlimited(t, src, args...)
 	}
@@ -440,16 +521,28 @@ func textAnswer(t testing.TB, o *oracle, src string, args []any, got answer) ans
 }
 
 // disagrees counts the answer got of the engine to a statement that a model or the text judges, where want of SQLite is
-// another one that a known difference allows, by what the engine gives there.
-func (o *oracle) disagrees(got, want answer) {
+// another one that a known difference allows, by what the engine gives there. It keeps an answer that is none of the
+// differences of its excuse in o.unknown.
+func (o *oracle) disagrees(t testing.TB, src string, args []any, got, want answer) {
+	t.Helper()
+	kind := excusedRows
 	switch {
 	case got.err == want.err:
+		return
 	case got.err == "not supported":
-		o.y.excused(excusedRefusal)
+		kind = excusedRefusal
 	case got.err != "":
-		o.y.excused(excusedError)
-	default:
-		o.y.excused(excusedRows)
+		kind = excusedError
+	}
+	o.y.excused(kind)
+	differences, err := stmttest.DifferencesOf(kind)
+	is.NotError(t, err)
+	// The rows are compared with those without the limit by the judge of the statement.
+	seen := stmttest.Observed{Src: src, Args: args, Limit: o.limit, Unlimited: stmttest.Given{Err: "not run"},
+		Ours:   stmttest.Given{Err: got.err, Message: got.message, Rows: got.rows},
+		Theirs: stmttest.Given{Err: want.err, Message: want.message, Rows: want.rows}}
+	if !slices.ContainsFunc(differences, func(d stmttest.Difference) bool { return d.Holds != nil && d.Holds(seen) }) {
+		o.unknown = fmt.Sprintf("%q with %#v: the engine gives %v (%v) and SQLite %v, which is no known difference of %q", src, args, got, got.message, want, kind)
 	}
 }
 
@@ -476,8 +569,10 @@ func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []stri
 // such a type stands for one of integers here.
 func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got answer) string {
 	t.Helper()
-	o.asIntegers = true
-	defer func() { o.asIntegers = false }()
+	// The caller counts the refusal.
+	y := o.y
+	o.asIntegers, o.y = true, nil
+	defer func() { o.asIntegers, o.y = false, y }()
 	sel, ok := s.(*stmt.Select)
 	if !ok {
 		w, err := orWriteOf(t, o, c.Src, oracleArgs(c.Args), s, nil)
@@ -504,7 +599,7 @@ func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, go
 // showsOne reports whether the select s, or one that it reads, shows one of several rows that are equal, so that
 // the sign of a zero is that of the row that the access reads first.
 func showsOne(s *stmt.Select) bool {
-	return s.Distinct || s.GroupBy != nil || s.HasAggregate() || s.HasWindow() || s.Body != nil || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return showsOne(&q) })
+	return s.Distinct || s.GroupBy != nil || s.HasAggregate() || s.HasWindow() || s.Body != nil && (stmttest.Compounds(s) || showsOne(s.Body.Select)) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return showsOne(&q) })
 }
 
 // zeroColumns gives the columns of the rows of s, by their positions, whose zeros can have either sign, or nil for
@@ -636,7 +731,7 @@ func TestPair_excuses(t *testing.T) {
 		kinds[test.kind] = true
 		// step runs the statement on a pair of its own, whose instances give the answer of overlay, and gives the
 		// answer that the instance gave without it.
-		sqlite := ""
+		var sqlite answer
 		step := func(t *testing.T, overlay func(answer) answer) (y tally, got answer, failure string) {
 			t.Helper()
 			y = tally{}
@@ -651,7 +746,7 @@ func TestPair_excuses(t *testing.T) {
 			}
 			if p.o.prepare(t, test.src) == nil {
 				is.NotError(t, p.o.c.Exec("savepoint s4ql_trial"))
-				sqlite = p.o.runAsWritten(t, test.src, oracleArgs(test.args)...).err
+				sqlite = p.o.runAsWritten(t, test.src, oracleArgs(test.args)...)
 				is.NotError(t, p.o.c.Exec("rollback to s4ql_trial"))
 				is.NotError(t, p.o.c.Exec("release s4ql_trial"))
 				p.o.setChanges(t, p.prev)
@@ -674,7 +769,13 @@ func TestPair_excuses(t *testing.T) {
 			is.True(t, y["excused: "+test.kind] > 0, fmt.Sprint(y))
 			var taken []string
 			for _, wrong := range inventedAnswers() {
-				if _, _, failure := step(t, func(answer) answer { return wrong.answer }); failure == "" && wrong.answer.err != right.err && wrong.answer.err != sqlite {
+				same := func(a answer) bool {
+					return a.err != "" && wrong.answer.String() == a.String() && (wrong.answer.message == a.message || a.err != "not supported" && a.err != evaluationError)
+				}
+				if same(right) || same(sqlite) {
+					continue
+				}
+				if _, _, failure := step(t, func(answer) answer { return wrong.answer }); failure == "" {
 					taken = append(taken, wrong.name)
 				}
 			}

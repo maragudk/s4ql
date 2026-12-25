@@ -114,12 +114,7 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 		if c.Query && a.err == "" && a.access == nil {
 			return "grouped query reported no access"
 		}
-		ordered := map[int]bool{}
-		for _, o := range p.o.named(t, q).OrderBy {
-			ordered[o.Group] = o.Group > 0
-		}
-		delete(ordered, 0)
-		return p.unmodelled(c, a, len(ordered) == len(q.GroupBy))
+		return p.unmodelled(c, a)
 	}
 	path := p.i.e.ForcedPath()
 	q = p.o.named(t, q)

@@ -1142,8 +1142,8 @@ func (p *pair) checkBodyModel(c stmttest.Call, s *stmt.Select) string {
 	})
 }
 
-// checkBody runs the call c of the select s over a body, which no profile wrote for the model: its rows
-// are compared with SQLite's as a multiset, and an error that s4ql has alone with what the text can fail by.
+// checkBody runs the call c of the select s over a body, which no profile wrote for the model: its
+// text judges it, as [judgeText] says.
 func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	t := p.t
 	t.Helper()
@@ -1165,7 +1165,7 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	if a.err == "not supported" && p.correlated {
 		return judgeLateralAdvice(c, a, func(kind string) { p.count("correlated: " + kind) })
 	}
-	if failure := p.unmodelled(c, a, false); failure != "" {
+	if failure := p.unmodelled(c, a); failure != "" {
 		return failure
 	}
 	if a.err == "" {

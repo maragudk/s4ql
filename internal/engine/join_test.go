@@ -1451,36 +1451,21 @@ func (p *pair) modelled(c stmttest.Call, s *stmt.Select) bool {
 	return err == nil
 }
 
-// unmodelled judges the answer a to the select of c, which no model holds, as [judgeText] says, and the order
-// of its rows where ORDER BY is total.
-func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
+// unmodelled judges the answer a to the select of c, which no model holds, as [judgeText] says.
+func (p *pair) unmodelled(c stmttest.Call, a answer) string {
 	p.t.Helper()
 	s, err := stmt.Check(c.Src)
 	is.NotError(p.t, err, c.Src)
-	if failure := judgeText(p.t, p.o, c, s, a); failure != "" {
-		return failure
-	}
-	if a.err == "" && c.Query && total {
-		if want := p.o.unlimited(p.t, c.Src, oracleArgs(c.Args)...); want.err == "" && !slices.Equal(a.rows, want.rows) {
-			return fmt.Sprintf("%q with %#v: the engine gives the rows %q in order, and SQLite %q", c.Src, c.Args, a.rows, want.rows)
-		}
-	}
-	return ""
+	return judgeText(p.t, p.o, c, s, a)
 }
 
-// unmodelledBoth is [pair.unmodelled] for the answers of both instances that [pair.checkValues] has. The selects of
-// [stmttest.Ordered] have columns of REAL and BLOB and the forms that the model holds, so one that SQLite prepares fails
-// here.
-func (p *pair) unmodelledBoth(c stmttest.Call, total bool) string {
+// beyondModel gives a failure for the select of c, which [pair.checkValues] has judged by its text and no model
+// holds, if it is one of [stmttest.Ordered] that SQLite prepares: the model of joins must hold each of them, on columns
+// of REAL and BLOB too.
+func (p *pair) beyondModel(c stmttest.Call) string {
 	p.t.Helper()
 	if p.orders && p.o.prepare(p.t, c.Src) == nil {
 		return fmt.Sprintf("%q with %#v: the model of joins holds every select of [stmttest.Ordered], and not this one", c.Src, c.Args)
-	}
-	if failure := p.unmodelled(c, p.last, total); failure != "" {
-		return failure
-	}
-	if failure := p.unmodelled(c, p.otherLast, total); failure != "" {
-		return "by the other instance: " + failure
 	}
 	return ""
 }
@@ -1665,14 +1650,17 @@ func TestPair_unmodelled(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
 		}
 		for _, tc := range []struct {
-			tail  string
+			tail string
+			// total is set where the ORDER BY gives the rows one order.
 			total bool
 		}{
 			{"order by a.k, b.k", true},
 			{"order by b.k desc, a.k desc", true},
 			{"group by b.g, a.k order by a.k, b.g", true},
-			{"order by b.g, a.k", false},
-			{"group by b.g, a.k order by a.k", false},
+			{"order by b.g, a.k", true},
+			{"group by b.g, a.k order by a.k", true},
+			{"order by b.g", false},
+			{"", false},
 		} {
 			c := stmttest.Call{Src: "select a.k from a join b on b.k = a.k where a.k < (select sum(k) from b) " + tc.tail, Query: true}
 			is.Equal(t, "", p.step(c), c.Src)
@@ -1681,15 +1669,13 @@ func TestPair_unmodelled(t *testing.T) {
 			is.NotError(t, err)
 			sel := s.(*stmt.Select)
 			is.True(t, !p.modelled(c, sel), c.Src)
-			total := stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel))
-			is.Equal(t, tc.total, total, c.Src)
 			wrong := p.last
 			wrong.rows = []string{wrong.rows[1], wrong.rows[0]}
-			is.Equal(t, tc.total, p.unmodelled(c, wrong, total) != "", c.Src)
+			is.Equal(t, tc.total, p.unmodelled(c, wrong) != "", c.Src)
 			for _, kind := range []error{expr.ErrDivisionByZero, expr.ErrOverflow} {
-				is.True(t, p.unmodelled(c, answer{err: evaluationError, eval: &expr.Error{Kind: kind}}, total) != "", c.Src)
+				is.True(t, p.unmodelled(c, answer{err: evaluationError, eval: &expr.Error{Kind: kind}}) != "", c.Src)
 			}
-			is.True(t, p.unmodelled(c, answer{err: "1/1: integer overflow"}, total) != "", c.Src)
+			is.True(t, p.unmodelled(c, answer{err: "1/1: integer overflow"}) != "", c.Src)
 		}
 	})
 }

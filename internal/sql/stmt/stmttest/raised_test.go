@@ -1,6 +1,7 @@
 package stmttest_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -190,4 +191,130 @@ func TestRaised_LikeLookups(t *testing.T) {
 			is.True(t, err != nil && strings.Contains(err.Error(), "ESCAPE expression must be a single character"), text)
 		}
 	})
+}
+
+func TestRaised_Keyed(t *testing.T) {
+	c, err := sqlite.Open(":memory:")
+	is.NotError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+	for _, src := range []string{"create table t (k int primary key, a int, s text) strict, without rowid", "insert into t values (1, 0, 'a'), (2, 2, 'b'), (3, null, 'a')"} {
+		is.NotError(t, c.Exec(src))
+	}
+	for _, test := range []struct {
+		name, src, want string
+		columns         int
+	}{
+		{"should mark the rows that have an error in a result column", "select k, 6 / a from t", "1,,1;2,3,0;3,,0;", 1},
+		{"should give the terms of the ORDER BY, one of them an alias", "select k, a + 1 as n from t order by s desc, n", "2,3,b,3,0;3,,a,,0;1,1,a,1,0;", 3},
+		{"should mark no row for an operator that a CASE can leave out", "select k, case when a > 0 then 6 / a end as n from t where k < 3", "1,,0;2,3,0;", 1},
+		{"should mark the error of an aggregate", "select sum(k * 1e308), count(*) from t", "Inf,3,1;", 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, err := stmttest.Raise(test.src, 0)
+			is.NotError(t, err)
+			text, columns := r.Keyed(stmttest.RaisedForm{Hard: []int{}})
+			is.Equal(t, test.columns, columns)
+			s, err := c.Prepare(text)
+			is.NotError(t, err, text)
+			defer func() { _ = s.Finalize() }()
+			got := ""
+			for {
+				ok, err := s.Step()
+				is.NotError(t, err, text)
+				if !ok {
+					break
+				}
+				var row []string
+				for i := range s.ColumnCount() {
+					row = append(row, s.ColumnText(i))
+				}
+				got += strings.Join(row, ",") + ";"
+			}
+			is.Equal(t, test.want, got, text)
+		})
+	}
+
+	t.Run("should give nothing for a compound and for a write", func(t *testing.T) {
+		for _, src := range []string{"select 1 union select 2", "delete from t"} {
+			r, err := stmttest.Raise(src, 0)
+			is.NotError(t, err)
+			text, _ := r.Keyed(stmttest.RaisedForm{Hard: []int{}})
+			is.Equal(t, "", text)
+		}
+	})
+}
+
+func TestRaised_Demands(t *testing.T) {
+	c, err := sqlite.Open(":memory:")
+	is.NotError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+	for _, src := range []string{"create table t (k int primary key, a int) strict, without rowid", "insert into t values (1, 0), (2, 2)"} {
+		is.NotError(t, c.Exec(src))
+	}
+	for _, test := range []struct {
+		name, src string
+		n         int
+		fails     bool
+	}{
+		{"should fail for a row for which the other conditions are true", "select k from t where 6 / a > 1 and k = 1", 1, true},
+		{"should not fail for a row that another condition leaves out, before it or behind it", "select k from t where 6 / a > 1 and k = 2", 1, false},
+		{"should not fail for a row that another condition fails for", "select k from t where 6 / a > 1 and 1 / (k - 1) > 0", 2, false},
+		{"should fail for a result column of a row", "select 6 / a from t where k < 3", 1, true},
+		{"should fail for a value of SET", "update t set a = 6 / a", 1, true},
+		{"should fail for a condition of a row of a join", "select x.k from t x join t y on y.k = x.k where 6 / x.a > 1", 1, true},
+		{"should fail for a condition of a row of a join in groups", "select x.k, count(*) from t x join t y on y.k = x.k where 6 / x.a > 1 group by x.k", 1, true},
+		{"should not fail for a row that a join leaves out", "select x.k from t x join t y on y.k = x.k + 1 and y.k = 3 where 6 / x.a > 1", 1, false},
+		{"should not fail for a condition without a column, which stands before every row", "select x.k from t x join t y on y.k = 9 where 6 / 0 > 1", 0, false},
+		{"should give nothing for a select with a LIMIT", "select 6 / a from t order by k limit 1", 0, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, err := stmttest.Raise(test.src, 0)
+			is.NotError(t, err)
+			texts := r.Demands(stmttest.RaisedForm{})
+			is.Equal(t, test.n, len(texts))
+			fails := slices.ContainsFunc(texts, func(text string) bool {
+				err := c.Exec(text)
+				is.True(t, err == nil || r.Raised(err.Error()) != "", fmt.Sprint(err)+" for "+text)
+				return err != nil
+			})
+			is.Equal(t, test.fails, fails, fmt.Sprint(texts))
+		})
+	}
+}
+
+func TestRaisedForm_chain(t *testing.T) {
+	t.Run("should write a long chain of operators and one of OR as a text that is not much longer", func(t *testing.T) {
+		for _, src := range []string{
+			"select k from t where k" + strings.Repeat(" + 1", 60) + " > 0",
+			"select k from t where s" + strings.Repeat(" || 'a'", 60) + " > 'a'",
+			"select k from t where k = 0" + strings.Repeat(" or 6 / k = 1", 60),
+		} {
+			r, err := stmttest.Raise(src, 1000)
+			is.NotError(t, err)
+			for _, f := range []stmttest.RaisedForm{{}, {Hard: []int{}}, {Hard: []int{5}}} {
+				is.True(t, len(r.Text(f)) < 1<<20, src)
+			}
+		}
+	})
+}
+
+func TestStrays(t *testing.T) {
+	all := [][]string{{"1", "5", "0"}, {"2", "5", "0"}, {"3", "null", "1"}, {"4", "6", "0"}, {"4", "7", "0"}}
+	for _, test := range []struct {
+		name string
+		rows [][]string
+		want bool
+	}{
+		{"should take every row in the order of the keys", [][]string{{"1"}, {"2"}, {"4"}, {"4"}}, false},
+		{"should take rows that tie in another order", [][]string{{"2"}, {"1"}, {"4"}}, false},
+		{"should take some of the rows", [][]string{{"2"}, {"4"}}, false},
+		{"should name a row behind one that sorts after it", [][]string{{"4"}, {"1"}}, true},
+		{"should name a row that comes too often", [][]string{{"4"}, {"4"}, {"4"}}, true},
+		{"should name a row that fails", [][]string{{"3"}}, true},
+		{"should name a row that is not there", [][]string{{"9"}}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			is.Equal(t, test.want, stmttest.Strays(test.rows, all, 2) != "")
+		})
+	}
 }

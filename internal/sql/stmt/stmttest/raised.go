@@ -60,9 +60,6 @@ type RaisedOperator struct {
 // raisedCode finds the error that the text of a [Raised] gives: the operator, and the code of [walk.quirkCode].
 var raisedCode = regexp.MustCompile(`s4ql code (\d+) (\d+) here`)
 
-// aggregateCode is the code of a sum or an average that is not finite.
-const aggregateCode = 3
-
 // rowsCode is the code of a scalar subquery that gives a second row.
 const rowsCode = 6
 
@@ -342,6 +339,12 @@ type RaisedForm struct {
 	columns map[string]string
 	// nulls has an operator that does not raise its error give NULL instead.
 	nulls bool
+	// behind is what comes after the last result column of the statement.
+	behind string
+	// last is a condition of a WHERE that is tested after every other of it, which raise nothing, or nil.
+	last ast.Expr
+	// memo has the text of each node that one text has written, by the node and the form.
+	memo map[string]string
 }
 
 // soft is f with no operator that raises its error.
@@ -571,6 +574,21 @@ func (r *Raised) Raised(message string) string {
 
 // text of the node n: its own, with that of each child in its place.
 func (r *Raised) text(n ast.Node, f RaisedForm) string {
+	if f.memo == nil {
+		f.memo = map[string]string{}
+	}
+	// The functions of a form are the same within one text, but where one is taken out.
+	key := fmt.Sprintf("%p %v %v %v %v %v %v %v %v %v %v %v %v %v %p %p", n, f.Hard == nil, f.Hard, f.AsPlanned, f.Exhausted, f.Late, f.Any, f.Likes, f.Sorted, f.Totals, f.nulls, f.Once != nil, f.Quiet != nil, f.behind != "", f.columns, f.last)
+	text, ok := f.memo[key]
+	if !ok {
+		text = r.write(n, f)
+		f.memo[key] = text
+	}
+	return text
+}
+
+// write gives the [Raised.text] of n.
+func (r *Raised) write(n ast.Node, f RaisedForm) string {
 	if f.Late && r.operands[n] {
 		f.Late = false
 		return "iif(random() is null, null, " + r.text(n, f) + ")"
@@ -583,6 +601,12 @@ func (r *Raised) text(n ast.Node, f RaisedForm) string {
 	case *ast.ColumnRef:
 		if text, ok := f.columns[unquoted(n.Column.Text)]; ok {
 			return text
+		}
+	case *ast.ResultColumn:
+		if f.behind != "" && n == r.lastColumn() {
+			behind := f.behind
+			f.behind = ""
+			return r.splice(n, f) + behind
 		}
 	case *ast.Limit:
 		if f.Sorted && n == r.last() {
@@ -604,7 +628,11 @@ func (r *Raised) text(n ast.Node, f RaisedForm) string {
 		}
 		if !f.AsPlanned && n.Op.Kind == token.Or {
 			late := f.soft()
-			return "(case when " + r.text(n.X, f) + " then 1 when " + r.text(n.Y, f) + " then 1 else (" + r.text(n.X, late) + ") or (" + r.text(n.Y, late) + ") end)"
+			var whens, softs []string
+			for _, x := range either(n) {
+				whens, softs = append(whens, "when "+r.text(x, f)+" then 1"), append(softs, "("+r.text(x, late)+")")
+			}
+			return "(case " + strings.Join(whens, " ") + " else " + strings.Join(softs, " or ") + " end)"
 		}
 	case *ast.InList:
 		// s4ql computes every element, also after one that is equal.
@@ -655,40 +683,11 @@ func (r *Raised) text(n ast.Node, f RaisedForm) string {
 	if !ok {
 		return hard
 	}
-	// The tests of the operator repeat its operands, so they have those that raise nothing, and the
-	// operands that do come once, before it.
-	soft := f.soft()
-	op, _ := operatorOf(n)
-	var operands []string
-	switch n := n.(type) {
-	case *ast.Unary:
-		operands = []string{r.text(n.X, soft)}
-	case *ast.Binary:
-		operands = []string{r.text(n.X, soft), r.text(n.Y, soft)}
-	case *ast.Cast:
-		operands = []string{r.text(n.X, soft)}
-	case *ast.FuncCall:
-		for _, a := range n.Args {
-			operands = append(operands, r.text(a, soft))
-		}
-	}
-	plain := r.splice(n, soft)
-	code := ""
-	switch op.Kind {
-	case stmt.ExprSubquery:
-		code = fmt.Sprintf("case when (select count(*) from %v) > 1 then %v end", plain, rowsCode)
-	case stmt.ExprAggregate:
-		code = fmt.Sprintf("case when abs(%v) = 9e999 then %v end", plain, aggregateCode)
-	default:
-		w := walk{limit: r.limit}
-		code, _ = w.quirkCode(op, nil)
-		for i, o := range operands {
-			code = strings.ReplaceAll(code, place(i), "("+o+")")
-		}
-	}
+	code, plain, operands := r.quirk(n, f)
 	if code == "" {
 		return hard
 	}
+	op := r.Operators[i]
 	if f.Hard != nil && !slices.Contains(f.Hard, i) {
 		if op.Function == stmt.FuncAbs || f.nulls {
 			// SQLite fails for the smallest integer too.
@@ -715,6 +714,49 @@ func (r *Raised) text(n ast.Node, f RaisedForm) string {
 		text += fmt.Sprintf(" when %v then json_extract('{}', 's4ql code %v %v here' || %v)", c, i, c, depends)
 	}
 	return text + " end end)"
+}
+
+// either gives the conditions that OR joins in x, one within another too.
+func either(x ast.Expr) []ast.Expr {
+	if b, ok := inside(x).(*ast.Binary); ok && b.Op.Kind == token.Or {
+		return append(either(b.X), either(b.Y)...)
+	}
+	return []ast.Expr{x}
+}
+
+// quirk gives the text that is a code where the operator n has an error of s4ql and else NULL, "" for one that never
+// has, and with it the text of n and those of its operands. The code repeats the operands, so all have the form of f
+// that raises nothing: the operands that do raise come once, before it.
+func (r *Raised) quirk(n ast.Node, f RaisedForm) (code, plain string, operands []string) {
+	soft := f.soft()
+	op, _ := operatorOf(n)
+	switch n := n.(type) {
+	case *ast.Unary:
+		operands = []string{r.text(n.X, soft)}
+	case *ast.Binary:
+		operands = []string{r.text(n.X, soft), r.text(n.Y, soft)}
+	case *ast.Cast:
+		operands = []string{r.text(n.X, soft)}
+	case *ast.FuncCall:
+		for _, a := range n.Args {
+			operands = append(operands, r.text(a, soft))
+		}
+	}
+	plain = r.splice(n, soft)
+	switch op.Kind {
+	case stmt.ExprSubquery:
+		code = fmt.Sprintf("case when (select count(*) from %v) > 1 then %v end", plain, rowsCode)
+	case stmt.ExprAggregate:
+		// A sum or an average that is not finite has the code of a real result that is not.
+		code = fmt.Sprintf("case when abs(%v) = 9e999 then 3 end", plain)
+	default:
+		w := walk{limit: r.limit}
+		code, _ = w.quirkCode(op, nil)
+		for i, o := range operands {
+			code = strings.ReplaceAll(code, place(i), "("+o+")")
+		}
+	}
+	return code, plain, operands
 }
 
 // constant reports whether the pattern and the escape character of n have no column.
@@ -832,14 +874,185 @@ func (f RaisedForm) serves(c *ast.ColumnRef) bool {
 	return text != "" && f.Served(unquoted(text[strings.LastIndex(text, ".")+1:]))
 }
 
-// last gives the LIMIT of the statement itself, or nil.
-func (r *Raised) last() *ast.Limit {
+// outer gives the select that is the statement itself, or nil for another statement and for a compound.
+func (r *Raised) outer() *ast.SimpleSelect {
 	if c, ok := r.root.Cmd.(*ast.SelectCmd); ok && c.Select.Compounds == nil {
 		if s, ok := c.Select.First.(*ast.SimpleSelect); ok {
-			return s.Limit
+			return s
 		}
 	}
 	return nil
+}
+
+// last gives the LIMIT of the statement itself, or nil.
+func (r *Raised) last() *ast.Limit {
+	if s := r.outer(); s != nil {
+		return s.Limit
+	}
+	return nil
+}
+
+// lastColumn gives the last result column of the statement itself, or nil.
+func (r *Raised) lastColumn() *ast.ResultColumn {
+	if s := r.outer(); s != nil && len(s.Columns) > 0 {
+		return s.Columns[len(s.Columns)-1]
+	}
+	return nil
+}
+
+// Demands gives texts of the statement that each fail only where s4ql must fail, whatever the order in which it reads
+// the rows and tests their conditions: one for each condition of its WHERE that can fail, for the rows for which every
+// other condition is true, and one for the result columns of the rows that it gives or the values of its SET, unless the select is limited: it
+// then does not read every row. f is the form of the rest.
+func (r *Raised) Demands(f RaisedForm) []string {
+	f.last, f.behind = nil, ""
+	within := func(x ast.Node) []int {
+		found := []int{}
+		ast.Walk(x, func(n ast.Node) bool {
+			if i, ok := r.number[n]; ok {
+				found = append(found, i)
+			}
+			return true
+		})
+		return found
+	}
+	var where *ast.Where
+	var computed []ast.Node
+	joined, grouped := false, false
+	switch c := r.root.Cmd.(type) {
+	case *ast.SelectCmd:
+		s := r.outer()
+		if s == nil || s.Limit != nil {
+			return nil
+		}
+		where, joined, grouped = s.Where, s.From != nil && len(s.From.Items) > 1, s.GroupBy != nil
+		for _, column := range s.Columns {
+			computed = append(computed, column)
+			ast.Walk(column, func(n ast.Node) bool {
+				if call, ok := n.(*ast.FuncCall); ok && call.Over == nil {
+					_, aggregate := aggregateOf(call)
+					grouped = grouped || aggregate
+				}
+				_, inner := n.(*ast.Subquery)
+				return !inner
+			})
+		}
+	case *ast.Update:
+		where = c.Where
+		for _, a := range c.Assignments {
+			computed = append(computed, a)
+		}
+	case *ast.Delete:
+		where = c.Where
+	}
+	var texts []string
+	if where != nil {
+		for _, x := range split(where.X) {
+			// SQLite tests a condition without a column before it reads a row, also one of a join.
+			if f.Hard = within(x); len(f.Hard) > 0 && varies(x) {
+				f.last, f.behind = x, ""
+				if joined {
+					// SQLite tests a condition of a join before it reads the tables that it does not name. The value
+					// behind the result columns is computed for each row of the join.
+					f.behind = ", typeof(" + r.text(x, f) + ")"
+					if grouped {
+						f.behind = ", count(typeof(" + r.text(x, f) + "))"
+					}
+				}
+				texts = append(texts, r.Text(f))
+			}
+		}
+		f.last, f.behind = nil, ""
+	}
+	f.Hard = nil
+	for _, c := range computed {
+		f.Hard = append(f.Hard, within(c)...)
+	}
+	if len(f.Hard) > 0 {
+		texts = append(texts, r.Text(f))
+	}
+	return texts
+}
+
+// Keyed gives the text of a select in the form f with more result columns behind its own, and how many: each term of
+// its ORDER BY, and one that is 1 for a row that s4ql fails to compute, and 0 for every other. A result column fails
+// where one of its operators does that SQLite computes for every row, and not in a CASE, an AND, or a function that
+// chooses. The text is "" for a compound and for a statement that is no select.
+func (r *Raised) Keyed(f RaisedForm) (text string, columns int) {
+	s := r.outer()
+	if r.lastColumn() == nil {
+		return "", 0
+	}
+	f.behind = ""
+	var behind []string
+	if s.OrderBy != nil {
+		for _, term := range s.OrderBy.Terms {
+			x := term.X
+			if c, ok := x.(*ast.ColumnRef); ok && !strings.Contains(r.src[c.Bounds().Start:c.Bounds().End], ".") {
+				// A name alone is that of a result column first.
+				for _, result := range s.Columns {
+					if result.Alias.Present() && unquoted(result.Alias.Text) == unquoted(c.Column.Text) {
+						x = result.Expr
+						break
+					}
+				}
+			}
+			behind = append(behind, r.text(x, f))
+		}
+	}
+	failed := "0"
+	for _, c := range s.Columns {
+		if c.Expr != nil {
+			for _, code := range r.failures(c.Expr, f) {
+				failed += " or (" + code + ") is not null"
+			}
+		}
+	}
+	behind = append(behind, failed)
+	f.behind = ", " + strings.Join(behind, ", ")
+	return r.Text(f), len(behind)
+}
+
+// failures gives the [Raised.quirk] of each operator of x that SQLite computes whatever the others give.
+func (r *Raised) failures(x ast.Node, f RaisedForm) []string {
+	var codes []string
+	switch x := x.(type) {
+	case *ast.Paren, *ast.Unary, *ast.Cast:
+	case *ast.Binary:
+		if x.Op.Kind == token.And || x.Op.Kind == token.Or {
+			return nil
+		}
+	case *ast.FuncCall:
+		_, aggregate := aggregateOf(x)
+		if aggregate {
+			// What stands within it has a value for each row of a group.
+			if _, ok := r.number[x]; ok {
+				if code, _, _ := r.quirk(x, f); code != "" {
+					codes = append(codes, code)
+				}
+			}
+			return codes
+		}
+		if x.Over != nil || slices.Contains([]string{"coalesce", "ifnull", "nullif", "if", "iif"}, strings.ToLower(x.Name.Text)) {
+			return nil
+		}
+	case *ast.Subquery:
+		if code, _, _ := r.quirk(x, f); code != "" {
+			codes = append(codes, code)
+		}
+		return codes
+	default:
+		return nil
+	}
+	if _, ok := r.number[x]; ok {
+		if code, _, _ := r.quirk(x, f); code != "" {
+			codes = append(codes, code)
+		}
+	}
+	for _, c := range ast.Children(x) {
+		codes = append(codes, r.failures(c, f)...)
+	}
+	return codes
 }
 
 // guards gives the conditions around the body of the WHERE w that are tested before those of w, as f says: those that
@@ -904,6 +1117,12 @@ func (r *Raised) splice(n ast.Node, f RaisedForm) string {
 func (r *Raised) conditions(x ast.Expr, on bool, f RaisedForm, guards []string) string {
 	all := split(x)
 	slices.SortStableFunc(all, func(a, b ast.Expr) int { return r.rank(a, on, f) - r.rank(b, on, f) })
+	if at := slices.Index(all, f.last); at >= 0 && f.last != nil {
+		all = slices.Delete(all, at, at+1)
+		if f.behind == "" {
+			all = append(all, f.last)
+		}
+	}
 	texts := guards
 	for _, x := range all {
 		// A comparison of a column with a value of the statement that is NULL has s4ql read no row.
@@ -916,7 +1135,14 @@ func (r *Raised) conditions(x ast.Expr, on bool, f RaisedForm, guards []string) 
 		}
 	}
 	for _, x := range all {
-		texts = append(texts, "("+r.text(x, f)+")")
+		form := f
+		if f.last != nil && x != f.last {
+			form = f.soft()
+		}
+		texts = append(texts, "("+r.text(x, form)+")")
+	}
+	if texts == nil {
+		return "1"
 	}
 	return "(case when " + strings.Join(texts, " then case when ") + " then 1" + strings.Repeat(" end", len(texts)) + ")"
 }
@@ -975,4 +1201,44 @@ func WithLeaves(s stmt.Statement) stmt.Statement {
 		return &all
 	}
 	return s
+}
+
+// Strays says which of the rows that s4ql gave for a select is none of all, those that SQLite gives for the text of
+// [Raised.Keyed] with so many keys, or stands before one that sorts before it, or gives "". A row that s4ql fails to
+// compute is none, and rows that tie under the ORDER BY can come in any order. A row is its values, and both zeros sort
+// alike.
+func Strays(rows, all [][]string, keys int) string {
+	type sorted struct{ row, key string }
+	var left []sorted
+	for _, values := range all {
+		if keys == 0 {
+			left = append(left, sorted{row: strings.Join(values, ",")})
+		} else if at := len(values) - keys; values[len(values)-1] == "0" {
+			var key []string
+			for _, v := range values[at:] {
+				if v == "real -0" {
+					v = "real 0"
+				}
+				key = append(key, v)
+			}
+			left = append(left, sorted{strings.Join(values[:at], ","), strings.Join(key, ",")})
+		}
+	}
+	for _, values := range rows {
+		row := strings.Join(values, ",")
+		at := slices.IndexFunc(left, func(s sorted) bool { return s.row == row })
+		if at < 0 {
+			return fmt.Sprintf("SQLite has no row %q there, of %q", row, all)
+		}
+		// What sorts before this row can come no more.
+		key := left[at].key
+		left = slices.Delete(left, at, at+1)
+		if keys > 1 {
+			if first := slices.IndexFunc(left, func(s sorted) bool { return s.key == key }); first >= 0 {
+				at = first
+			}
+			left = left[at:]
+		}
+	}
+	return ""
 }

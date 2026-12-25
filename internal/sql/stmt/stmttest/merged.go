@@ -36,10 +36,6 @@ func (t scoped) column(c TableColumn) string {
 // scopedAlias matches what [scoped.column] puts before the name that is shown.
 var scopedAlias = regexp.MustCompile(scopedColumn + "[^" + scopedColumn + "]*" + scopedColumn)
 
-// mergedTable stands for the table of a statement whose columns are those of all its tables, each with the name
-// of its own before it. No name of a statement holds a NUL.
-const mergedTable = "\x00merged"
-
 // MergedRefusals of the select, the update, or the delete s, with the arguments args as SQLite binds them: the
 // refusals of the types of its values, as [ArithmeticRefusals] and [SelectListRefusals] give them, where it has
 // joins, or subqueries that name its columns. Every name stands for the column that SQLite takes it for, first of
@@ -54,6 +50,9 @@ func MergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 // mergedRefusals is [MergedRefusals] of a statement that can be the body of one with the arguments args.
 func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(name string) (string, []TableColumn)) []string {
 	var tables [][]TableColumn
+	// mergedTable stands for the table of a statement whose columns are those of all its tables, each with the name
+	// of its own before it. No name of a statement holds a NUL.
+	const mergedTable = "\x00merged"
 	subquery := func(name string) (string, []TableColumn) {
 		var i int
 		if _, err := fmt.Sscanf(name, mergedTable+"%d", &i); err != nil {

@@ -728,8 +728,8 @@ type uniqueBugs struct {
 	uniqueOrderTotal bool
 }
 
-// crossedBugs are the planted bugs of what a statement gives where one of its values fails, or where SQLite fails
-// before it reads a row: the errors and the rows that a check can take for a known difference from SQLite.
+// crossedBugs are the planted bugs of what a statement gives where one of its values fails, or has a text that is too
+// long.
 type crossedBugs struct {
 	// conditionsTurned tests the conditions of a row from the last to the first.
 	conditionsTurned bool

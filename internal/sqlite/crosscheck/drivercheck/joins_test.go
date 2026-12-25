@@ -1,6 +1,7 @@
 package drivercheck_test
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -579,7 +580,8 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 // textOutcome judges the run r of the call c of src, the statement s of [stmttest.Crossed], with the arguments args as
 // SQLite binds them, and raw as the call gave them, on o, by its text alone: a refusal by the rules, an error by
 // [pair.textFails], and rows and writes by SQLite's, or, where SQLite fails in an order of its own, by those of the text
-// with NULL for what fails. It gives what is wrong, or "".
+// with NULL for what fails. Where s4ql succeeds, no text of [stmttest.Raised.Demands] fails. It gives what is wrong, or
+// "".
 func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -612,11 +614,25 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 			p.y.excused(excusedEvaluation)
 			return count(e.Kind.Error())
 		}
+		if p.trial(o, firstStatement(src), args) != r.err {
+			p.y.excused(excusedLike)
+		}
 		return count(r.err)
 	}
 	raised, err := stmttest.Raise(firstStatement(src), 0)
 	is.NotError(tb, err, src)
 	soft := raised.Text(stmttest.RaisedForm{Hard: []int{}})
+	if c != callQueryRow {
+		form := stmttest.RaisedForm{Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
+		for _, text := range raised.Demands(form) {
+			if failure := p.trial(o, text, args); failure != "" {
+				return fmt.Sprintf("a value of the text has the error %q", cmp.Or(raised.Raised(failure), failure))
+			}
+		}
+	}
+	if p.trial(o, firstStatement(src), args) != "" {
+		p.y.excused(excusedRows)
+	}
 	if !isSelect {
 		if failure := p.writeOutcome(src, c, s, raw, r, o, &stmttest.OrWrite{Keyed: soft, Args: args}); failure != "" {
 			return failure
