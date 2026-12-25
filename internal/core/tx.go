@@ -2133,9 +2133,9 @@ func (tx *Tx) inLog(ctx context.Context, head, name format.Name) (publishing, er
 			return unpublished, errLeaseLost
 		}
 		var parent format.Name
-		err := d.download(ctx, at, func(body io.Reader) error {
+		err := d.download(ctx, at, new(int), func(body io.Reader) error {
 			var err error
-			parent, err = parentOf(at, body)
+			parent, err = parentOf(at, body, false)
 			return err
 		})
 		if err == nil {

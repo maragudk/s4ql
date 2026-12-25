@@ -8007,7 +8007,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// nameFromZero is found by its own violation in 64 of 1,000, and in one of the first 100.
 	// adviceComputes is found by its own violation in 6 to 11 of each 200 of the first 1,000, chainOrderCrossed
 	// in 10 to 22, groupScalarDraw in 5 to 16, and subqueriesReversed in 5 to 15.
-	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200, "groupScalarDraw": 200, "subqueriesReversed": 200}
+	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200, "groupScalarDraw": 200, "likeNumber": 200, "subqueriesReversed": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
