@@ -124,6 +124,7 @@ func TestBound_Eval_function(t *testing.T) {
 		{src: "cast(' -1.0e-228951821647873x' as real)", sqlite: r(-0.1), err: expr.ErrNotFinite},
 		{src: "cast('0e228951821647873' as real)", sqlite: r(0)},
 		{src: "cast('1e-9999999999999' as real)", sqlite: r(0)},
+		{src: "cast('1e0000000001' as real)", sqlite: r(10)},
 		{src: "cast('infinity' as real)", sqlite: r(0)},
 		{src: "cast('- inf' as real)", sqlite: r(0)},
 		{src: "cast('nan' as real)", sqlite: r(0)},
@@ -551,7 +552,7 @@ func wrapsExponent(v expr.Value) bool {
 	if b, blob := v.Blob(); blob {
 		text, ok = string(b), true
 	}
-	number := regexp.MustCompile(`^[ \t\n\v\f\r]*[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)[eE][+-]?0*([0-9]{10,})`).FindStringSubmatch(text)
+	number := regexp.MustCompile(`^[ \t\n\v\f\r]*[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)[eE][+-]?0*([1-9][0-9]{9,})`).FindStringSubmatch(text)
 	if !ok || number == nil || strings.Trim(number[1], "0.") == "" {
 		return false
 	}

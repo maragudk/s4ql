@@ -892,7 +892,7 @@ func TestEngine_groupZeros(t *testing.T) {
 	// It takes two names for one value for one call, and two copies of a subquery for two.
 	d = newDuo(t, 0, "create table t (k int primary key, r real, s text, w int) strict, without rowid",
 		"insert into t values (1, 0.0, 'a', 5), (2, -0.0, 'a', 4), (3, 0.0, 'a', 9)")
-	rewrite := strings.NewReplacer("select r,", "select r + 0.0,", "group by r", "group by r + 0.0")
+	rewrite := strings.NewReplacer("select r,", "select r + 0.0,", "by r", "by r + 0.0", "and r >", "and r + 0.0 >")
 	for _, test := range []struct {
 		body, query string
 		refused     bool
@@ -908,12 +908,18 @@ func TestEngine_groupZeros(t *testing.T) {
 		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, min(a), max(w) from x group by r order by min(a)", true},
 		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, min(a) as m, max(w) from x group by r order by m", true},
 		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, min(a), max(w) from x group by r having min(a) > 0", true},
+		{"select r, k, k + 1 as a, k + 1 as b from t", "select r, min(a), max(k), min(b) from x group by r having min(a) > 0 and r > -1.0 order by r", true},
 		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, max(w), min(a), min(a) from x group by r", false},
 		{"select r, w, 0 - w as a, 0 - w as b from t", "select r, min(a), min(w), min(x.a) from x group by r order by min(a)", false},
 		{"select r, w, 0 - w as a, 0 - w as b from t", "select r, max(w), min(a), min(b) from x group by r", false},
 		{"select r, k, w, 0 - w as a, 1 - w as b from t", "select r, min(a), max(k), min(b) from x group by r", false},
 		{"select distinct r, k, k + 1 as a, k + 1 as b from t", "select r, min(a), max(k), min(b) from x group by r", false},
 		{"select r, a, a as b, k from (select distinct r, k, k + 1 as a from t)", "select r, min(a), max(k), min(b) from x group by r", true},
+		// SQLite shows a computed key of the first row in its last place.
+		{"select r * 1.0 as g, w, 1 as c from t", "select g, min(w) from x group by 1", false},
+		{"select r * 1.0 as g, w, 1 as c from t", "select g, min(w), g from x group by g having min(w) > 0 order by g", false},
+		{"select r * 1.0 as g, w from t", "select g, min(w), g from x group by g", false},
+		{"select r as g, w, 1 as c from t", "select g, min(w) from x group by 1", false},
 		// The keys show nothing of the row.
 		{"select r, s, k, k as a, k as b from t", "select s || s, min(a), max(k), min(b) from x group by s || s", false},
 		{"select s, w, k + 1 as a, k + 1 as b from t", "select s, min(a), max(w), min(b), (select max(u.w) from t as u group by u.r order by u.r limit 1) as z from x group by s", false},
@@ -923,13 +929,15 @@ func TestEngine_groupZeros(t *testing.T) {
 		src := "with x as (" + test.body + ") " + test.query
 		got := d.i.query(src)
 		if test.refused {
-			is.True(t, strings.Contains(got.message, "not supported: real key of GROUP BY beside MIN or MAX of columns of a subquery that can be one value; write + 0.0 after the key in GROUP BY and in the select list"), src, got.message)
+			is.True(t, strings.Contains(got.message, "not supported: real key of GROUP BY beside MIN or MAX of columns of a subquery that can be one value; write + 0.0 after the key in every place, which makes -0.0 a 0.0"), src, got.message)
 			src = "with x as (" + test.body + ") " + rewrite.Replace(test.query)
 			got = d.i.query(src)
 		}
 		is.Equal(t, "", got.err, src, got.message)
 		is.EqualSlice(t, slices.Sorted(slices.Values(d.o.run(t, src).rows)), slices.Sorted(slices.Values(got.rows)), src)
 	}
+	got = d.i.query("with x as (select r * 1.0 as a, r * 1.0 as b, w from t) select a, b, min(w) from x group by 1, 2")
+	is.True(t, strings.Contains(got.message, "not supported: MIN or MAX beside two real keys of GROUP BY with one value of a subquery; group by one of them"), got.message)
 	// The values are longer than any statement when they are written out.
 	long := "select r, k, k as a from t"
 	for range 60 {

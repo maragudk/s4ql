@@ -208,7 +208,7 @@ func listOf(s *stmt.Select) []stmt.ResultColumn {
 //   - s calls an aggregate of randomblob, of which two could become the same call.
 func (b *Body) merges(s *stmt.Select) bool {
 	body := s.Body.Select
-	if !flattens(body) {
+	if !plainBody(body) {
 		return false
 	}
 	aggregated := s.GroupBy != nil || s.HasAggregate()
@@ -672,34 +672,49 @@ func (l *level) expanded(bugs nameBugs) *stmt.Select {
 	return &s
 }
 
-// flattens reports whether SQLite can write the select s, a body, into the query around it, which aggregates.
-func flattens(s *stmt.Select) bool {
-	return !s.Compound && s.HasTable() && !s.HasAggregate() && s.GroupBy == nil && s.Having == nil && !s.Distinct && !s.Limited() && !s.HasWindow()
+// plainBody reports whether the select s, of a body, gives a row for each row that it reads, or is a compound,
+// so that the clauses of a select around it can stand in it.
+func plainBody(s *stmt.Select) bool {
+	return s.HasTable() && !s.HasAggregate() && s.GroupBy == nil && s.Having == nil && !s.Distinct && !s.Limited() && !s.HasWindow()
 }
 
 // oneExtremum gives a refusal where SQLite can take the zeros of a group from another row than s4ql. The group
 // shows them by its keys, those of the aggregate agg, of the row of the last call of min or max that is no
 // earlier one. Where SQLite writes a body into the query, it compares the calls by the texts of the values of
 // the body, of which two can be one, and takes no two copies of a subquery for one. s4ql compares them by the
-// names of the columns.
+// names of the columns. It also gives one where two computed values of the body are one, of which SQLite shows
+// each key by another rule.
 func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *groupInputs) error {
-	if l == nil || l.query.Body == nil || l.compound() || agg.Extremum == 0 || !flattens(l.in[0].query.Select) {
+	if l == nil || l.query.Body == nil || l.compound() || agg.Extremum == 0 {
 		return nil
 	}
 	of := columnPositions(t)
-	signed := slices.IndexFunc(agg.GroupBy, func(e stmt.Expression) bool {
-		if e.Kind == stmt.ExprColumn {
-			return t.GetColumns()[of[e.Column.Fold()]].GetType() == s4qlpb.Type_TYPE_REAL
+	w := newWritten()
+	signed := -1
+	seen := map[string]bool{}
+	for i, e := range agg.GroupBy {
+		if e.Kind == stmt.ExprColumn && t.GetColumns()[of[e.Column.Fold()]].GetType() != s4qlpb.Type_TYPE_REAL ||
+			e.Kind != stmt.ExprColumn && inputs.bound[i].Type() != expr.TypeReal {
+			continue
 		}
 		if e.Kind == stmt.ExprAdd {
 			// The sum of 0.0 and either zero is 0.0.
 			if f, ok := e.Operands[1].Value.(stmt.Real); ok && f == 0 && !math.Signbit(float64(f)) {
-				return false
+				continue
 			}
 		}
-		i := slices.IndexFunc(agg.GroupBy, e.Equal)
-		return inputs.bound[i].Type() == expr.TypeReal
-	})
+		if signed < 0 {
+			signed = i
+		}
+		if w.computed(l, e) {
+			text := w.text(l, e)
+			if seen[text] || text == "" {
+				return &stmt.NotSupportedError{Offset: agg.GroupOffsets[i],
+					What: "MIN or MAX beside two real keys of GROUP BY with one value of a subquery; group by one of them"}
+			}
+			seen[text] = true
+		}
+	}
 	if signed < 0 {
 		return nil
 	}
@@ -721,38 +736,75 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *group
 		// The rows of two calls for one value are the same.
 		return nil
 	}
-	w := written{selects: map[*level]*stmt.Select{}, left: 100_000}
 	// first is the last call whose value no earlier one has, and taken the one that s4ql takes for the last.
 	var first, taken int
+	texts := make([]string, len(calls))
+	before := map[string]bool{}
+	var unknown bool
 	for i, c := range calls {
-		if !slices.ContainsFunc(calls[:i], func(o stmt.Expression) bool { return w.same(l, o, l, c) }) {
+		texts[i] = w.text(l, c)
+		unknown = unknown || texts[i] == ""
+		if !before[texts[i]] {
 			first = i
+			before[texts[i]] = true
 		}
 		if c.Span == s.GroupExtremum.Span && calls[taken].Span != c.Span {
 			taken = i
 		}
 	}
-	for i := first; i < len(calls); i++ {
-		if (i <= taken || w.hasSubquery(l, calls[i])) && !w.same(l, calls[first], l, calls[i]) || w.left <= 0 {
-			return &stmt.NotSupportedError{Offset: agg.GroupOffsets[signed],
-				What: "real key of GROUP BY beside MIN or MAX of columns of a subquery that can be one value; write + 0.0 after the key in GROUP BY and in the select list"}
-		}
+	for i := first + 1; i < len(calls); i++ {
+		unknown = unknown || texts[i] != texts[first] && (i <= taken || w.hasSubquery(l, calls[i]))
+	}
+	if unknown {
+		return &stmt.NotSupportedError{Offset: agg.GroupOffsets[signed],
+			What: "real key of GROUP BY beside MIN or MAX of columns of a subquery that can be one value; write + 0.0 after the key in every place, which makes -0.0 a 0.0"}
 	}
 	return nil
 }
 
-// written compares expressions with the values of the bodies in place of the columns.
+// computedKeys are the terms of GROUP BY that are a column of a body with a computed value, by their number from
+// 0, for the aggregate agg of the level.
+func (l *level) computedKeys(agg *Aggregate) map[int]bool {
+	keys := map[int]bool{}
+	if l == nil || agg.Extremum == 0 {
+		return keys
+	}
+	w := newWritten()
+	for i, e := range agg.GroupBy {
+		if e.Kind == stmt.ExprColumn && w.computed(l, e) {
+			keys[i] = true
+		}
+	}
+	return keys
+}
+
+// written looks at expressions with the values of the bodies in place of the columns, where SQLite can write the
+// body into a query that aggregates.
 type written struct {
-	// selects are the expanded selects of the levels.
-	selects map[*level]*stmt.Select
-	// left is the number of nodes that it still looks at. Then it takes every two expressions for different ones.
-	left int
+	// selects are the expanded selects of the levels, positions those of their columns, and numbers tell the
+	// levels apart.
+	selects   map[*level]*stmt.Select
+	positions map[*level]map[string]int
+	numbers   map[*level]int
+}
+
+func newWritten() *written {
+	return &written{selects: map[*level]*stmt.Select{}, positions: map[*level]map[string]int{}, numbers: map[*level]int{}}
+}
+
+// position of the column n of the level l.
+func (w *written) position(l *level, n stmt.Name) int {
+	if w.positions[l] == nil {
+		w.positions[l] = columnPositions(l.table)
+		w.numbers[l] = len(w.numbers)
+	}
+	return w.positions[l][n.Fold()]
 }
 
 // value of the expression e of the level l: that of a body where e is a column of it, with the level of the body.
 func (w *written) value(l *level, e stmt.Expression) (*level, stmt.Expression) {
-	for e.Kind == stmt.ExprColumn && l.query.Body != nil && !l.compound() && flattens(l.in[0].query.Select) {
-		at := columnPositions(l.table)[e.Column.Fold()]
+	for e.Kind == stmt.ExprColumn && l.in != nil && !l.compound() && !l.in[0].compound() && plainBody(l.in[0].query.Select) {
+		at := w.position(l, e.Column)
 		l = l.in[0]
 		if w.selects[l] == nil {
 			w.selects[l] = l.expanded(nameBugs{})
@@ -771,35 +823,56 @@ func (w *written) value(l *level, e stmt.Expression) (*level, stmt.Expression) {
 	return l, e
 }
 
-// same reports whether the expression a of the level l and b of the level m are one, but for the text of a
-// literal. It reports so for two copies of a subquery.
-func (w *written) same(l *level, a stmt.Expression, m *level, b stmt.Expression) bool {
-	if w.left--; w.left < 0 {
-		return false
-	}
-	l, a = w.value(l, a)
-	m, b = w.value(m, b)
-	if a.Kind == stmt.ExprColumn && b.Kind == stmt.ExprColumn {
-		return l == m && columnPositions(l.table)[a.Column.Fold()] == columnPositions(l.table)[b.Column.Fold()]
-	}
-	operands, others := a.Operands, b.Operands
-	a.Operands, b.Operands = nil, nil
-	if len(operands) != len(others) || !a.Equal(b) || a.Subquery > 0 && l != m {
-		return false
-	}
-	for i := range operands {
-		if !w.same(l, operands[i], m, others[i]) {
-			return false
-		}
-	}
-	return true
+// computed reports whether the value of the expression e of the level l is no column of a table.
+func (w *written) computed(l *level, e stmt.Expression) bool {
+	_, e = w.value(l, e)
+	return e.Kind != stmt.ExprColumn
 }
 
-// hasSubquery reports whether a value in the expression e of the level l is a subquery or has one.
-func (w *written) hasSubquery(l *level, e stmt.Expression) bool {
-	if w.left--; w.left < 0 {
-		return true
+// text is one for two expressions, e of the level l and another, that are the same but for the text of a literal,
+// and for two copies of a subquery. It is empty for an expression of more than 1,000 parts.
+func (w *written) text(l *level, e stmt.Expression) string {
+	var b strings.Builder
+	left := 1000
+	var write func(l *level, e stmt.Expression)
+	write = func(l *level, e stmt.Expression) {
+		if left--; left < 0 {
+			return
+		}
+		l, e = w.value(l, e)
+		if e.Kind == stmt.ExprColumn {
+			at := w.position(l, e.Column)
+			fmt.Fprintf(&b, "column %v.%v", w.numbers[l], at)
+			return
+		}
+		var of int
+		if e.Subquery > 0 {
+			w.position(l, stmt.Name{})
+			of = w.numbers[l]
+		}
+		fmt.Fprintf(&b, "%v %v %v %v %v %v.%v ", e.Kind, int(e.Function), e.Aggregate, e.Operator, e.Parameter, of, e.Subquery)
+		if f, ok := e.Value.(stmt.Real); ok {
+			fmt.Fprintf(&b, "real %x", math.Float64bits(float64(f)))
+		} else {
+			fmt.Fprintf(&b, "%T %q", e.Value, fmt.Sprint(e.Value))
+		}
+		b.WriteString("(")
+		for _, o := range e.Operands {
+			write(l, o)
+			b.WriteString(",")
+		}
+		b.WriteString(")")
 	}
+	write(l, e)
+	if left < 0 {
+		return ""
+	}
+	return b.String()
+}
+
+// hasSubquery reports whether a value in the expression e of the level l is a subquery or has one, for an e that
+// has a text.
+func (w *written) hasSubquery(l *level, e stmt.Expression) bool {
 	l, e = w.value(l, e)
 	return e.Subquery > 0 || slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.hasSubquery(l, o) })
 }

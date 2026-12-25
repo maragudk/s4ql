@@ -1266,6 +1266,7 @@ func FuzzExpr(f *testing.F) {
 		c := g.currentCase()
 		f.Add(c.src, encode(c.row), encode(c.args), uint16(max(0, 1+c.limit-30)), c.at)
 	}
+	f.Add("cast('1e0000000001' as real)", encode([]*s4qlpb.Value{null(), null(), null(), null(), null(), null()}), []byte(nil), uint16(0), int64(0))
 	f.Add("cast('1e-228951821647873' as real)", encode([]*s4qlpb.Value{null(), null(), null(), null(), null(), null()}), []byte(nil), uint16(0), int64(0))
 	f.Add("'m_' || lower(hex(x))", encode([]*s4qlpb.Value{null(), null(), null(), null(), null(), blob([]byte("\x00\x01\xfeZ"))}), []byte(nil), uint16(0), int64(0))
 	f.Add("hex(? || s)", []byte(nil), encode([]*s4qlpb.Value{text("aÀ")}), uint16(0), int64(0))

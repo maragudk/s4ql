@@ -840,9 +840,9 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregate) error {
 	of := columnPositions(t)
 	var columns map[string]expr.Column
+	// The grouping terms that are columns, by the position of the column in the table.
+	terms := make(map[int]int, len(r.group))
 	if len(r.group) > 0 {
-		// The grouping terms that are columns, by the position of the column in the table.
-		terms := make(map[int]int, len(r.group))
 		for i, e := range agg.GroupBy {
 			if e.Kind == stmt.ExprColumn {
 				terms[of[e.Column.Fold()]] = i
@@ -870,6 +870,11 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			if it.arithmetic != nil {
 				last[it.arithmetic.Expression.Group] = i
 			}
+			if it.position >= 0 {
+				if key, ok := terms[of[r.results[i].Column.Fold()]]; ok && r.inputs.written[key] {
+					last[key+1] = i
+				}
+			}
 		}
 		for i, n := range agg.GroupResults {
 			if n > 0 {
@@ -880,7 +885,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			return err
 		}
 	}
-	terms := make([]aggInput, len(agg.Aggregates))
+	inputs := make([]aggInput, len(agg.Aggregates))
 	slots := make([]expr.Slot, len(agg.Aggregates))
 	done := make([]bool, len(agg.Aggregates))
 	ensure := func(idx int) (expr.Slot, error) {
@@ -889,7 +894,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			if err != nil {
 				return expr.Slot{}, err
 			}
-			terms[idx] = in
+			inputs[idx] = in
 			slots[idx] = s
 			done[idx] = true
 		}
@@ -930,6 +935,9 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 				return internalError("a result column outside the group")
 			}
 			it.position = col.Position
+			if key, ok := terms[of[r.results[i].Column.Fold()]]; ok && r.inputs != nil && r.inputs.written[key] && last[key+1] == i && !r.inputs.sortedResults[i+1] && !r.windowed() {
+				it.position = len(agg.Aggregates) + key
+			}
 			it.resultClass = columnClass(col.Type)
 			continue
 		}
@@ -1014,7 +1022,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			return err
 		}
 	}
-	r.aggTerms = terms
+	r.aggTerms = inputs
 	return nil
 }
 

@@ -614,14 +614,17 @@ type groupInputs struct {
 	// bytes of their values in a row, which a window function can have beside each group.
 	computed []int
 	longest  int64
-	extra    []int
-	restore  map[int]int
-	order    []core.KeyColumn
-	dirs     []bool
-	engine   *Engine
-	usage    *core.SpoolUsage
-	limit    int
-	having   []*expr.Bound
+	// written are the grouping terms that are a column here and a computed value where SQLite writes a body
+	// into the query, as [level.computedKeys] gives them.
+	written map[int]bool
+	extra   []int
+	restore map[int]int
+	order   []core.KeyColumn
+	dirs    []bool
+	engine  *Engine
+	usage   *core.SpoolUsage
+	limit   int
+	having  []*expr.Bound
 }
 
 func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[string]int, r *resultList) error {

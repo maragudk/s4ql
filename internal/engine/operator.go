@@ -2775,6 +2775,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 	if b.list != nil {
 		if b.agg != nil {
+			if b.list.inputs != nil {
+				b.list.inputs.written = b.level.computedKeys(b.agg)
+			}
 			if err := b.list.bindAggregate(b, s.table, b.agg); err != nil {
 				return nil, err
 			}
