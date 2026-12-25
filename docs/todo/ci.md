@@ -1,5 +1,10 @@
 # CI
 
+## The nightly's planted bugs of the engine in parallel, 2026-12-25
+
+- **Fixed: eight of the fifteen shards of `simulation-engine` timed out after 150 minutes** in [run 51709191274](https://github.com/maragudk/s4ql/actions/runs/51709191274), and 21 of the 370 planted bugs did not finish. The subtests ran one after another, and a simulation runs on one core of the runner's four. With `S4QL_ENGINE_SIM_SEEDS` set, the bugs of a shard now run in parallel. The number of shards is unchanged. [Run 51729886273](https://github.com/maragudk/s4ql/actions/runs/51729886273) ran 42 bugs at 1,000 seeds that way on four runners: those 21, the 16 of window functions, which no nightly had run, and five whose symptoms had been widened. Each runner took 25 to 27 minutes for 10 or 11 bugs, and every bug was found by its own symptoms alone. In proportion a shard of 26 bugs, of the 386 there are now, takes about 65 minutes; that is an estimate until the next nightly.
+- **On the Mac Mini the same change gains nearly nothing.** 60 seeds of seven bugs took 142 s one after another and 125 s in parallel, with the same detections.
+
 ## The engine's tests out of the job `sql`, 2026-12-24
 
 - **Fixed: the job `sql` timed out after 30 minutes on pull request #395.** No test failed: `internal/engine` no longer fit. On `main` it took 1,051 s on the evening of 2026-12-23, and 1,112 and 1,462 s on the last two runs, and 1,717 s on a pull request whose merge took 1,112. A runner can be 1.7 times slower than another, and #395 had such a runner. `TestDifferential`, `TestSimulation`, `TestDifferential_plantedBugs`, and `TestConn_differential` are nearly all of the time, each a loop over all profiles on one of the runner's four cores.
