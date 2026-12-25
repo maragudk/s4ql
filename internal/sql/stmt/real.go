@@ -476,7 +476,7 @@ func pwr10to2(p int) int { return (p * 108853) >> 15 }
 // pwr2to10 of p is floor(log10(2^p)), as SQLite approximates it.
 func pwr2to10(p int) int { return (p * 78913) >> 18 }
 
-// fp10Convert2 of d and p: the float64 that SQLite gives for d * 10^power.
+// fp10Convert2 of d and power: the float64 that SQLite gives for d * 10^power.
 func fp10Convert2(d uint64, power int64) float64 {
 	if power < powersOf10First {
 		return 0

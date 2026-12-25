@@ -240,9 +240,6 @@ func TestEngine_distinct(t *testing.T) {
 	})
 }
 
-// TestEngine_distinctAdvice follows the message of each refusal of a DISTINCT: the statement that it
-// tells to write runs, and gives the rows that SQLite gives for the refused one, or for the one that
-// the reader means.
 func TestEngine_distinctZeros(t *testing.T) {
 	t.Run("should give the zero of the first row in the order of the key, whatever direction the engine draws, as SQLite does by the same index", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, r real, s text) strict, without rowid", "create index tr on t (r)", "create index trs on t (s, r)",
@@ -260,6 +257,9 @@ func TestEngine_distinctZeros(t *testing.T) {
 	})
 }
 
+// TestEngine_distinctAdvice follows the message of each refusal of a DISTINCT: the statement that it
+// tells to write runs, and gives the rows that SQLite gives for the refused one, or for the one that
+// the reader means.
 func TestEngine_distinctAdvice(t *testing.T) {
 	d := distinctDuo(t, 0)
 	for _, tc := range []struct {

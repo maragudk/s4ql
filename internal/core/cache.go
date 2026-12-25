@@ -952,13 +952,15 @@ func (t *table) keyCondition(alias string) string {
 	return strings.Join(terms, " and ")
 }
 
-// keyRange is [table.keyCondition] as a range of one key, for an update of a row that may be too big:
-// see [conn.mayBeTooBig].
+// keyRange is [table.keyCondition] with a range of one value for the last column of the key, for an update
+// of a row that may be too big: see [conn.mayBeTooBig].
 func (t *table) keyRange(alias string) string {
 	terms := make([]string, len(t.key))
 	for i, position := range t.key {
-		terms[i] = fmt.Sprint(alias, ".", quote(t.columns[position].name), " between ?", i+1, " and ?", i+1)
+		terms[i] = fmt.Sprint(alias, ".", quote(t.columns[position].name), " = ?", i+1)
 	}
+	last := len(t.key) - 1
+	terms[last] = fmt.Sprint(alias, ".", quote(t.columns[t.key[last]].name), " between ?", last+1, " and ?", last+1)
 	return strings.Join(terms, " and ")
 }
 
@@ -987,8 +989,9 @@ func placeholders(n int) string {
 // SQLite undoes a write that it refuses as too big by the journal of the statement, and where the
 // statement has none, it rolls back the whole transaction, its savepoints included. A statement has a
 // journal only if SQLite takes it for one that may write several rows. So a write of one row that may
-// be too big takes such a form: [conn.rowSQL] for an insert, and for an update or a delete a range of
-// one key, since a key that equals a value finds one row at most.
+// be too big takes such a form: the SELECT of [conn.rowSQL] for an insert, and for an update a range of one
+// value for the last column of the key, as in [table.keyRange], since a key whose every column equals a
+// value finds one row at most.
 func (c *conn) mayBeTooBig(vs []*s4qlpb.Value) bool {
 	size := 9
 	for _, v := range vs {
@@ -1447,7 +1450,7 @@ func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 			sets = append(sets, term)
 		}
 		if t.inKey[position] {
-			if journaled {
+			if journaled && position == t.key[len(t.key)-1] {
 				term = fmt.Sprint(quote(column.name), " between ?", len(args), " and ?", len(args))
 			}
 			conditions = append(conditions, term)

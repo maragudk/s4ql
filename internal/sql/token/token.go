@@ -37,7 +37,7 @@
 //     (191884-191889), and with SQLITE_INTERRUPT on an interrupt (191902-191906).
 //
 // Also left out: the value of a token. Unquoting strings and names (sqlite3Dequote, sqlite3.c
-// 37140), converting numbers and their range (for example "hex literal too big"), reading a blob's
+// 38336), converting numbers and their range (for example "hex literal too big"), reading a blob's
 // bytes, the number of a variable, and whether a keyword is read as a name (the parser's %fallback).
 // The text of every token is kept, so that a later layer can do these from it.
 package token

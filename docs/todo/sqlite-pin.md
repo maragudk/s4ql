@@ -64,7 +64,7 @@ The file format is the same: https://sqlite.org/fileformat2.html names no change
 
 Of the other differences in that study, these changed:
 
-- Rows 48, 49, and 50, on which zero of two equal ones a `union`, a `distinct`, a `group by`, `min`, and `max` show, now hold for plain `real` columns too. A column held no -0.0 before. The rule is unchanged: the first row that the access reads.
+- Rows 48, 49, and 50, on which zero of two equal ones a `union`, a `distinct`, a `group by`, `min`, and `max` show, now hold for plain `real` columns too. A column held no -0.0 before. The rule is unchanged: the first row that the access reads. Around a body or the arms of a compound, that row follows the direction that the engine draws for them, so the sign can differ between two runs, as [cte.md](cte.md) says.
 - Row 9, a default of `cast('12' as int)` on a table with rows, also covers `cast(null as int)` with `references`, as the table above says.
 - No other row changed. 63 statements after the examples of the study, at two length limits each, give the same rows, errors, and states on both versions.
 
@@ -85,5 +85,6 @@ Of the other differences in that study, these changed:
 
 ## Open
 
+- **The sign of a zero over a drawn body.** `select r from t union select r from t` over a column with both zeros gives SQLite's zero in about half of the runs. If a body or an arm read forward wherever an aggregate, a `group by`, a `distinct`, or a `union` takes its rows, the draw would decide no sign, and not the last bits of a real `sum` either. No row or order that a caller sees would lose its variation.
 - [The parser's README](../../internal/sql/parser/README.md) lists the errors of SQLite's grammar actions by file and line of 3.54.1. The lines have moved. The checks against the corpus found no message that is missing.
 - s4ql refuses `add column c int default (cast(null as int)) references p (id)` on a table with rows, where SQLite 3.55.0 now takes it. The advice, to write the value as a literal, runs as `default null`.

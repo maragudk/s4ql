@@ -3928,6 +3928,9 @@ func TestTx_tooBig(t *testing.T) {
 			}{
 				{"an upsert of a new row", func(ctx context.Context, tx *core.Tx) error { return tx.Upsert(ctx, "t", big(9, 9)) }},
 				{"an upsert of a row that exists", func(ctx context.Context, tx *core.Tx) error { return tx.Upsert(ctx, "t", big(1, 1)) }},
+				{"an upsert of a row that exists by a key of three columns", func(ctx context.Context, tx *core.Tx) error {
+					return tx.Upsert(ctx, "three", row(1, math.Copysign(0, -1), 1, 1, strings.Repeat("x", limit-100), strings.Repeat("y", limit-100)))
+				}},
 				{"an insert", func(ctx context.Context, tx *core.Tx) error {
 					_, err := tx.Insert(ctx, "t", big(9, 9), core.Conflict{})
 					return err
@@ -3950,9 +3953,14 @@ func TestTx_tooBig(t *testing.T) {
 					wide := typedTable("wide", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT)
 					wide.SetPrimaryKey([]uint32{0, 1, 2})
 					is.NotError(t, tx.CreateTable(ctx, wide))
+					three := typedTable("three", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT)
+					three.SetPrimaryKey([]uint32{2, 0, 1})
+					is.NotError(t, tx.CreateTable(ctx, three))
 					if unique {
 						is.NotError(t, tx.CreateIndex(ctx, uniqueOf("u", "t", 1)))
+						is.NotError(t, tx.CreateIndex(ctx, uniqueOf("v", "three", 3)))
 					}
+					is.NotError(t, tx.Upsert(ctx, "three", row(1, 0.0, 1, 1, "", "")))
 					is.NotError(t, tx.Upsert(ctx, "t", row(1, 1, "a", []byte{1})))
 				})
 				tx, err := d.Begin(ctx)

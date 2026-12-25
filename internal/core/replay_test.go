@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -230,6 +231,27 @@ func TestReplay(t *testing.T) {
 		l.publish()
 		d := w.serve(t, "a", core.Options{})
 		is.Equal(t, "t1(k*0,v): 1,10 | 2,20\nt2(a*0,b*1,c): 1,1,7", read(t, d))
+	})
+
+	t.Run("should take the sign of a zero in the key of a row that lists only some columns", func(t *testing.T) {
+		negative := math.Copysign(0, -1)
+		for _, columns := range [][]uint32{{0, 1}, {0}} {
+			w := newWorld(t)
+			l := newHandLog(t, w)
+			l.commit(func(cw *format.CommitWriter) {
+				is.NotError(t, cw.CreateTable(typedTable("r", s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT)))
+				is.NotError(t, cw.UpsertRow("r", []uint32{0, 1, 2}, row(0.0, 1, 1)))
+				is.NotError(t, cw.UpsertRow("r", columns, row(negative, 1)[:len(columns)]))
+			})
+			l.publish()
+			d := w.serve(t, "a", core.Options{})
+			r, err := startRead(t, d)
+			is.NotError(t, err)
+			got, err := r.Get(t.Context(), "r", row(0.0))
+			is.NotError(t, err)
+			is.True(t, math.Signbit(got[0].GetReal()), fmt.Sprint(columns))
+			is.NotError(t, r.Close(t.Context()))
+		}
 	})
 
 	t.Run("should give the test that plants a change of the rows each change of a commit object with its annotations, and apply what the test leaves", func(t *testing.T) {

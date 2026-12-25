@@ -394,7 +394,7 @@ enum Function {
   // that SQLite 3.55.0 does not have, or with a % at its end that is not
   // part of a %%, gives NULL also where the text before it is too long. A
   // specifier that a later SQLite adds, or another text of one, would change
-  // what a stored format gives, and is a new value.
+  // what a stored format gives, and so falls under the rule of Expression.
   FUNCTION_STRFTIME = 3;
   // `randomblob(n)` of one argument, the length n, an integer: a blob of n
   // bytes from the host's source of randomness, drawn anew at each

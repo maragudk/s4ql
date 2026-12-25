@@ -115,7 +115,7 @@ Decided by the lead: a transaction that empties a table and then adds a `not nul
 
 ### A failed read of the check that SQLite makes
 
-SQLite checks a strict table with `pragma quick_check` after it adds a column, and does not report a read of the cache that fails there. The instance stops for it, in the transaction and at replay, since the binding records failures of the disk below SQLite: see [storage-core-tests.md](storage-core-tests.md#a-failure-of-the-disk-that-sqlite-does-not-report-2026-12-24).
+SQLite 3.54.1 checked a strict table with `pragma quick_check` after it added a column, and did not report a read of the cache that fails there. The instance stops for it, in the transaction and at replay, since the binding records failures of the disk below SQLite: see [storage-core-tests.md](storage-core-tests.md#a-failure-of-the-disk-that-sqlite-does-not-report-2026-12-24).
 
 ### Open for add column
 

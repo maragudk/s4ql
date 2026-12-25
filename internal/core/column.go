@@ -47,9 +47,8 @@ func (t *table) position(name string) int {
 // It fails with an error that wraps [ErrInvalid] and [ErrTooLongForCache] for a table whose statement
 // with the column is so long that SQLite refuses it under the length limit.
 //
-// Since the table is strict, SQLite then checks every row of it with `pragma quick_check`, so each
-// addition reads the whole table once, also at replay. SQLite gives no error for a read that fails
-// there. The step fails for it all the same, as [sqlite.Stmt.Step] says, so the instance stops.
+// SQLite reads no row of the table for it, also at replay: it checks the rows only for a column with a
+// CHECK constraint or a generated one, which no table of the cache has.
 func (c *conn) addColumn(t *table, col column, keys []foreignKey) (*table, error) {
 	with := &table{name: t.name, columns: append(slices.Clone(t.columns), col), key: t.key, inKey: append(slices.Clone(t.inKey), false), unique: t.unique, uniqueBefore: t.uniqueBefore}
 	// The keys of the column come after those of every other column, and before those of several.
@@ -255,7 +254,7 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 //
 // Each row is written by an execution of its own, as a replay writes it, since an update of several rows
 // can take one that is some bytes larger than the limit, which SQLite refuses when it is written alone.
-// It names the row by a range of one key, for the reason that [conn.mayBeTooBig] gives.
+// It names the row by [table.keyRange], for the reason that [conn.mayBeTooBig] gives.
 func (tx *Tx) widen(e *txTable, t *table) error {
 	where := ""
 	switch {

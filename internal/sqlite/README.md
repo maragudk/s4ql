@@ -63,7 +63,7 @@ The VFS counts only files SQLite can discard on a statement error. Transient tab
 
 `tempfile.h` reserves only the growth before a write or truncate. Shrinking or closing a file releases bytes. `TempBudget.Peak` records the most bytes the files held at once. The browser VFS in `browser/vfs.js` applies the same checks to anonymous files in memory. It installs the budget around each SQLite step and restores the previous one when the step returns.
 
-The binding returns `ErrTempLimit` only when the VFS marks a refusal and SQLite returns the private extended code `S4QL_TEMP_LIMIT`. The code extends `SQLITE_TOOBIG` because `SQLITE_FULL` and `SQLITE_IOERR` can roll back the whole transaction, also at a read. `SQLITE_TOOBIG` does so only at a write without a statement journal, and `create index`, the one write of the core that sorts, has one. A real disk failure still reaches the core as a local I/O error.
+The binding returns `ErrTempLimit` only when the VFS marks a refusal and SQLite returns the private extended code `S4QL_TEMP_LIMIT`. The code extends `SQLITE_TOOBIG` because `SQLITE_FULL` and `SQLITE_IOERR` can roll back the whole transaction, also at a read. `SQLITE_TOOBIG` does so only at a write without a statement journal, so a write that can sort must have one, as `create index` and an insert from a `select` do. A real disk failure still reaches the core as a local I/O error.
 
 ## Failures of the disk that SQLite does not report
 
