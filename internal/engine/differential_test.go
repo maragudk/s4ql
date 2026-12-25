@@ -3647,6 +3647,10 @@ func reachOrder(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 			count("ORDER BY of mixed directions " + outcome)
 		}
 	}
+	if s.OrderBy != nil {
+		// An alias after a * can have the name of a column of the *, which is the term then.
+		s = o.named(t, s)
+	}
 	if s.OrderBy != nil && got.err != tooBig {
 		checkChoice(t, o, s, args, c, table, columns, count)
 	}
