@@ -11,6 +11,7 @@ Every statement ran in s4ql's engine and in SQLite 3.54.1, the version that s4ql
 | 1 | A whole real of a column through `coalesce` and its kind in `returning` is an integer in SQLite and a real in s4ql | another value, SQLite's quirk | open |
 | 2 | A grouping column written with its table in one place and without it in another is refused as a column outside `group by` | a refusal that says something false | open |
 | 3 | The advice for a common table expression or a subquery in `from` beside another table gives other rows after a `left join`, and cannot be followed where the join compares an aggregate | a refusal whose rewrite is wrong | open |
+| 4 | The advice for `nulls last` and `nulls first` in a window cannot be followed where the term is a condition | a refusal whose rewrite does not run | open |
 
 ### 1. A whole real through a function in `returning`
 
@@ -61,9 +62,22 @@ The advice for a body with `group by` has a gap of its own. In `select x.a, u.p 
 
 No check follows this advice with a body that computes a value, or with an aggregate in the `on`. `bodyInJoin` in `internal/sql/stmt/body.go` chooses the advice without a look at either.
 
+### 4. `nulls last` after a condition in a window
+
+```sql
+create table p (id int primary key, title text) strict, without rowid;
+select id, row_number() over (order by title like 'a%' nulls last, id) as rn from p;
+```
+
+SQLite numbers the rows. s4ql refuses the statement: `NULLS FIRST or NULLS LAST in a window; put a term before this one, IS NULL of it for NULLS LAST and IS NOT NULL for NULLS FIRST`. Written so, the window is `order by title like 'a%' is null, title like 'a%', id`, which s4ql refuses as `LIKE as an operand`, with advice for the `order by` of a statement. For `n > 1` it is `comparison as an operand`, which names no rewrite, and parentheses are refused too.
+
+The condition as a column of a subquery runs and gives SQLite's rows: `select id, row_number() over (order by l is null, l, id) as rn from (select id, title like 'a%' as l from p) as x`. For columns, functions, `case`, and arithmetic the advice runs as it is.
+
+The generated check of the advice did not show it.
+
 ## What was searched
 
-About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery), about 166,000 over [added columns](#added-columns), about 285,000 over [unique columns and the text functions](#unique-columns-and-the-text-functions), and about 95,000 over [compounds](#compounds). Of the statements through the public package in the sections before that of the unique columns, a large part, about 40% by an estimate from the last run, met a table that did not exist, and failed alike on both sides. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
+About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery), about 166,000 over [added columns](#added-columns), about 285,000 over [unique columns and the text functions](#unique-columns-and-the-text-functions), about 95,000 over [compounds](#compounds), and about 154,000 over [window functions](#window-functions). Of the statements through the public package in the sections before that of the unique columns, a large part, about 40% by an estimate from the last run, met a table that did not exist, and failed alike on both sides. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
@@ -203,6 +217,19 @@ Two messages could say more:
 
 - `values` with several rows in a body says to write a `select` with the values of one row. Several with `union all` between them run there now.
 - A refused `union` of rows over the length limit speaks of `SELECT DISTINCT`.
+
+### Window functions
+
+At `7030994a`, which brought `count(*) over ()` and `row_number()`, about 154,000 statements ran. Finding 4 came of them. No row that s4ql gave differed from SQLite's, apart from the recorded sign of a zero and the order of rows that tie.
+
+| Theme | Statements |
+| --- | --- |
+| By hand: windows over joins, in arms, over groups, around bodies and in them, the latest rows of a group under groups, `in`, `limit`, and further windows, NULL and zeros in partitions, functions and conditions as terms, aliases that are names of columns, orders that a number makes total, unique and added columns, errors in terms and lists, small spools, long rows, 20,000 rows, and transactions with a replay | about 500 |
+| Generated: windows nested among joins, groups, `distinct`, bodies, compounds, and functions, also between writes and added columns, 7,019 of them under a length limit of 1,000 bytes and a spool of 1,500 | about 122,000 |
+| The advice of the refusals, followed: `distinct`, groups, expressions, `nulls last`, and expressions of a number in `order by`, 15,000, and the columns that a window that can tie lacks, about 7,600 | about 22,600 |
+| Through the public package beside mattn's driver: answers compared, beside about 10,900 refusals | about 8,400 |
+
+Of the 15,000, about 1,600 were refused again. Those are finding 4, and forms that s4ql has nowhere and that the search had put into its statements, such as `%` and an integer in a concatenation.
 
 ## Blind spots of the generated checks
 
