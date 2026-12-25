@@ -526,8 +526,8 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			rewrite: "select distinct a, x.n from (select k, a from g) as x1 join (select g, count(*) as n from l group by g) as x on x.g = k order by x1.a, x.n limit 3", apply: whole},
 		{src: "with x as (select max(k) as m from l) select g.k, x.m from x join g", what: "join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1", at: "join g", after: 6,
 			rewrite: "with x as (select max(k) as m from l) select g.k, x.m from g join x on 1 = 1", apply: whole},
-		{src: "select * from (select max(k) as m from l) as x join g order by 1 desc, 2 limit 1", what: "join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1, and write the columns in the order that they have now in place of *", at: "join g", after: 7,
-			rewrite: "select x.m, g.k, g.a, g.s from g join (select max(k) as m from l) as x on 1 = 1 order by 1 desc, 2 limit 1", apply: whole},
+		{src: "select * from (select max(k) as m from l) as x join g order by 1 desc, 2 limit 1", what: "join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1, and write the columns in the order that they have now, each under its name, such as x.k AS k, in place of *", at: "join g", after: 7,
+			rewrite: "select x.m as m, g.k as k, g.a as a, g.s as s from g join (select max(k) as m from l) as x on 1 = 1 order by 1 desc, 2 limit 1", apply: whole},
 		// An expression of the row before finds no rows, and its column alone would give others.
 		{src: "select g.k, x.g from g join (select distinct g from l) as x on x.g = g.k + 1", what: "join without a lookup on x" + held, at: "select distinct g",
 			rewrite: "select g.k, x.g from g join (select distinct g, 1 as one from l) as x on x.one = 1 and x.g = g.k + 1", apply: whole},

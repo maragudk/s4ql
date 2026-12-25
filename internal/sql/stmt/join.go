@@ -181,7 +181,7 @@ func (r *recognizer) join(core *ast.SimpleSelect, i int) (Join, int) {
 		if items := core.From.Items; j.Body != nil || slices.ContainsFunc(items[:i], r.readsBody) {
 			starred := ""
 			if slices.ContainsFunc(items[:len(items)-1], r.readsBody) && slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() && !c.Table.Present() }) {
-				starred = ", and write the columns in the order that they have now in place of *"
+				starred = ", and write the columns in the order that they have now, each under its name, such as x.k AS k, in place of *"
 			}
 			r.reject("join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1" + starred)
 		}
