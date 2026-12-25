@@ -64,3 +64,206 @@ A message from the lead while I was reading:
 
 > Lead here: the machine is loaded (about 50 on twelve cores). Locally run only the tests your change touches, one process at a time. For everything whole (the -short suites, full-size differential and simulation, race, asan, nightly sizes) push your branch, open a DRAFT pull request (title starting with "Draft:"), and read its checks with gh pr checks. Do not merge it; name it in your report.
 
+
+**Interpretation:** Reproduce and fix three findings of a review, check them as thoroughly as a feature, and say whether the interim lead of a blocked run is real.
+**Inferred intent:** The findings are about trust: an instance that stops writing for ever, an error that is not SQLite's, and advice that quietly changes an application's rows.
+
+### What I did
+
+Read the findings, `/docs/spec.md`, the roadmap, and the code of the lease, of the rows of an insert, and of the refusals.
+
+### Why
+
+Finding 1 was a race between two critical sections, so the question was which other places have its shape, not only how to repair one.
+
+### What worked
+
+Reading every place that lowers a count of users before writing anything. Only `Tx.leave` against the end for the lease was reachable, but two more places had the shape.
+
+### What didn't work
+
+Nothing in this step.
+
+### What I learned
+
+The brief's profile name `mixed` is taken by the existing profile. The new one is `inserterrors`, in the reserved slot 59.
+
+### What was tricky
+
+Nothing in this step.
+
+### What warrants review
+
+Whether the list of places in `/docs/todo/review-fixes-2.md` is complete.
+
+### Future work
+
+None.
+
+## Step 2: The writer lock that nobody gave back
+
+**Author:** review-fixes-2 builder
+
+### Prompt Context
+
+**Verbatim prompt:** See step 1.
+**Interpretation:** Fix the race, and test it without depending on timing.
+**Inferred intent:** The shape should not come back.
+
+### What I did
+
+`Tx.leave` in `/internal/core/tx.go` looks for an end that was left to it and lowers the count of calls in one critical section. `ReadTx.leave` does the same, and `DB.unuse` is split into `unuse` and `unuseLocked`. The planted bug `leaveInTwoLooks` puts the two sections back with a yield between them.
+
+### Why
+
+The end for the lease could come between the two sections. It still saw the call and left the lock to it, and the call had looked already.
+
+### What worked
+
+The workload `idling` finds the planted bug in 65 of 200 seeds, and in none of 200 seeds of its control.
+
+### What didn't work
+
+A test on real goroutines that looped over the race did not find the split section when I planted it, so it was removed. A yield site of the simulation is deterministic and finds it.
+
+### What I learned
+
+A race between two critical sections of one mutex is no data race, so `-race` says nothing about it.
+
+### What was tricky
+
+Which side gives the lock back. The rule is that a call looks for work that was left to it in the critical section in which it lowers the count.
+
+### What warrants review
+
+`/internal/core/tx.go` and `/internal/core/read.go`, and `TestLease_openTx`.
+
+### Future work
+
+None.
+
+## Step 3: The errors of an insert with a CAST
+
+**Author:** review-fixes-2 builder
+
+### Prompt Context
+
+**Verbatim prompt:** See step 1.
+**Interpretation:** Find SQLite's rule, and not only repair the statement of the finding.
+**Inferred intent:** SQLite's answer or an error, also where the answer is an error.
+
+### What I did
+
+`stmt.RowShape` has `Cast`, and `stmt.partsOf` does not join a row to a part whose first row has one. A search of 26,000 generated inserts against SQLite, not committed, found no other difference in an error.
+
+### Why
+
+SQLite computes the rows of VALUES in a coroutine, but not after a first row whose value has an affinity, and a CAST has one.
+
+### What worked
+
+Reading `sqlite3MultiValues` and then letting the search judge.
+
+### What didn't work
+
+I first wrote a case with the CAST in the second row and expected `no such table`. SQLite gives the error of the numbers of values there, because only the first row of a part counts.
+
+### What I learned
+
+The count of changes that SQLite reports after an error of a text is that of the statement before, so a list of steps in a test begins with a statement that sets it.
+
+### What was tricky
+
+A CAST inside another expression does not count.
+
+### What warrants review
+
+`partsOf` in `/internal/sql/stmt/stmt.go`.
+
+### Future work
+
+None.
+
+## Step 4: Advice that says where it differs
+
+**Author:** review-fixes-2 builder
+
+### Prompt Context
+
+**Verbatim prompt:** See step 1.
+**Interpretation:** Keep the refusals, and make each message name the condition under which its rewrite gives the same rows.
+**Inferred intent:** An agent follows the message without a person, so a silent difference in it is a wrong answer.
+
+### What I did
+
+Changed the messages for `replace` and `insert or replace`, `or ignore`, and `or fail` beside `on conflict`, `on conflict fail` of a constraint, and `on update restrict`, `set default`, and `set null`. `TestInsertAdvice`, `TestEngine_foreignKeyRewrites`, and `TestEngine_updateRestrict` follow each and compare with the refused statement in SQLite.
+
+### Why
+
+`replace` deletes the row that another unique value meets, and `or fail` keeps rows but for an error of a foreign key. The old messages said nothing of either.
+
+### What worked
+
+A search of 40,000 draws that ran the refused form and the advised one, and sorted the differences by the condition in the message.
+
+### What didn't work
+
+`TestCheck_corpus` failed at first, because the README of the statement pass pins the text of every message.
+
+### What I learned
+
+`or fail` rolls the statement back for an immediate foreign key, as `abort` does.
+
+### What was tricky
+
+Keeping the messages short enough to read while each condition is exact.
+
+### What warrants review
+
+The wording in `/internal/sql/stmt/recognize.go` and `/internal/sql/stmt/foreignkey.go`.
+
+### Future work
+
+None.
+
+## Step 5: The profile, the planted bugs, and the lead of the blocked run
+
+**Author:** review-fixes-2 builder
+
+### Prompt Context
+
+**Verbatim prompt:** See step 1, and two messages of the lead: "do NOT merge main or recount now unless you are about to report. Merge origin/main and recount exactly once, as your last step before the final report, one process, nothing else running beside it." and "If your codex reviewer failed or returned nothing in a review round, run it again before you report; say in your report which commits both families reviewed."
+**Interpretation:** Generate texts with several errors at once, and leave everything whole to CI.
+**Inferred intent:** The order of errors is a rule with many pairs, which no list of cases by hand covers.
+
+### What I did
+
+Added the profile `inserterrors` in slot 59 to the four generated checks, with its kinds and counts, eleven planted bugs, and seeds for `FuzzSQL`. A subtest of `TestTx_Commit_unknownOutcome` refutes the lead of the blocked run.
+
+### Why
+
+Each planted bug moves one lookup to another place in the order, which is how a refactoring would break it.
+
+### What worked
+
+Three overlays, none in the tree: the old order of errors, a SQLite that fails every insert with a CAST, and advice that does not run. `TestDifferential` reported each.
+
+### What didn't work
+
+The first form of the lead's test lost the answers to the uploads too, and the commit ended as "not committed", which is right, since no swap was sent. I then started the merge of `main` and a recount while the machine was at a load above 100, and stopped both when the lead said to wait.
+
+### What I learned
+
+A lost answer to an upload is harmless, because nothing names the object before the swap.
+
+### What was tricky
+
+`insertWidthsFirst` first broke the lookup of names too, and gave an internal error in place of a wrong order.
+
+### What warrants review
+
+The accepted violations of the eleven planted bugs in `/internal/engine/simulation_test.go`.
+
+### Future work
+
+None.

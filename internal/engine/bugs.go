@@ -681,6 +681,7 @@ type bugs struct {
 	valueBugs
 	uniqueBugs
 	foreignKeyBugs
+	insertBugs
 }
 
 // uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing
@@ -754,8 +755,12 @@ type foreignKeyBugs struct {
 	foreignActionsCounted bool
 	// foreignTakenFails fails a delete of a row that an action of the statement deleted first.
 	foreignTakenFails bool
-	// insertCastJoins takes a row after one with a CAST for one that SQLite computes with it, so that its
-	// number of values is checked before the table and the columns of the list.
+}
+
+// insertBugs are the planted bugs of the order in which an insert gives the errors of its text.
+type insertBugs struct {
+	// insertCastJoins ignores a CAST in the first row, so that the numbers of values of the rows after it are
+	// checked before the table and the columns of the list.
 	insertCastJoins bool
 	// insertCastInside takes a value with a CAST in it, as cast(1 as int) + 1, for a CAST.
 	insertCastInside bool

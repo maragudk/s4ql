@@ -2027,7 +2027,7 @@ type RowShape struct {
 	// which SQLite does not take for a constant.
 	PerRow bool
 	// Cast reports whether a value of the row is a CAST, and not an expression with a CAST in it. SQLite
-	// computes no row after it in the coroutine of such a row, because the value has an affinity.
+	// joins no row to a part that begins with such a row.
 	Cast bool
 }
 
@@ -2075,12 +2075,10 @@ func rowsError(message string) *sqlerr.Error {
 }
 
 // RowsError of an insert of the rows: the error that SQLite gives for them while it parses, before it
-// looks for the table, or nil. SQLite checks the rows without a value for each row there, which it
-// computes in one coroutine, but for a row after one with a CAST, each such part of two rows or more on
-// its own: it refuses a first row of
-// more than 2,000 values with `too many columns in result set`, and then a row of another number of
-// values than the first with `all VALUES must have the same number of terms`. For an insert of one row
-// it gives neither. The other rows come later, in [NamesError].
+// looks for the table, or nil. SQLite checks each part of two rows or more there, as [partsOf] splits
+// them: it refuses a first row of more than 2,000 values with `too many columns in result set`, and
+// then a row of another number of values than the first with `all VALUES must have the same number of
+// terms`. For an insert of one row it gives neither. The other rows come later, in [NamesError].
 func RowsError(rows []RowShape) *sqlerr.Error {
 	for _, p := range partsOf(rows) {
 		if p.end-p.first < 2 {

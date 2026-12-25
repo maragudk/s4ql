@@ -1651,18 +1651,42 @@ func atTime(c stmttest.Call) string {
 	return " at " + c.At.Format(time.RFC3339Nano)
 }
 
+// stepInsertError is [pair.step] for the call c of a sequence of [stmttest.InsertErrors]. It also requires an
+// event of the call, and that an error of the text has the offset of SQLite's: two names in one text can give
+// one message.
+func (p *pair) stepInsertError(c stmttest.Call) string {
+	p.t.Helper()
+	if p.i.events != nil {
+		p.i.events.start()
+	}
+	failure := p.step(c)
+	if p.i.events != nil {
+		if events := p.i.events.stop(); failure == "" && len(events) == 0 {
+			return fmt.Sprintf("%q: the statement logs no event", c.Src)
+		}
+	}
+	if failure != "" {
+		return failure
+	}
+	if se := p.o.prepare(p.t, c.Src); se != nil && p.last.err != "not supported" && p.last.offset != se.Offset {
+		return fmt.Sprintf("%q: the engine gives %v at the offset %v, and SQLite %v at %v", c.Src, p.last, p.last.offset, se.Message, se.Offset)
+	}
+	stmttest.InsertErrorKinds(c, p.last.err, func(kind string) { p.count("insert errors: " + kind) })
+	return ""
+}
+
 // stepAt is [pair.step] at the time of the call c, if it has one: SQLite's clock stands at it, and that of
 // each instance gives it at its first read by a statement and a later time at every other read, as
 // [clock] says. It counts what the call reached of the time.
 func (p *pair) stepAt(c stmttest.Call) string {
 	p.t.Helper()
 	if c.At.IsZero() {
+		if p.insertErrors {
+			return p.stepInsertError(c)
+		}
 		failure := p.step(c)
 		if failure == "" && p.adds {
 			addReached(c, p.last.err, func(kind string) { p.count("addcolumn: " + kind) })
-		}
-		if failure == "" && p.insertErrors {
-			stmttest.InsertErrorKinds(c, p.last.err, func(kind string) { p.count("insert errors: " + kind) })
 		}
 		return failure
 	}

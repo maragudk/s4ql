@@ -313,7 +313,7 @@ func TestInsertAdvice(t *testing.T) {
 	const replaces = " then deletes the other row, or gives the column its default"
 	const ignoreNothing = "INSERT OR IGNORE with ON CONFLICT; write ON CONFLICT DO NOTHING without columns and without OR IGNORE, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column"
 	const ignoreUpdate = "INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out" + besides + "OR IGNORE then skips the row"
-	const fail = "INSERT OR FAIL; if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, and stop at the first error, and then commit for a NOT NULL or a UNIQUE constraint, which keeps the rows before it, and roll back for any other error, such as that of a FOREIGN KEY, for which INSERT OR FAIL keeps no row either"
+	const fail = "INSERT OR FAIL; if no row references a later one of the INSERT, and none reads the current time, insert each row in a statement of its own, in one transaction, and stop at the first error, and then commit for a NOT NULL or a UNIQUE constraint, which keeps the rows before it, and roll back for any other error, such as that of a FOREIGN KEY, for which INSERT OR FAIL keeps no row either"
 	const failUpdate = "INSERT OR FAIL with ON CONFLICT DO UPDATE; leave OR FAIL out, which gives the same rows but where a row breaks a NOT NULL or a UNIQUE constraint that ON CONFLICT does not decide for, since OR FAIL then keeps the rows before it"
 	message := func(a answer) string {
 		text, _, _ := strings.Cut(a.message, " (at offset ")

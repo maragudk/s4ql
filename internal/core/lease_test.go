@@ -1411,13 +1411,13 @@ func TestLease_openTx(t *testing.T) {
 		})
 	})
 
-	// Found by the review of 2026-12-25: a call looked for the end by the lease task in one critical
-	// section and gave back the connection in another, and an end between the two left the roll back
-	// and the writer lock to a call that had looked already.
+	// Found by the review of 2026-12-25: an instance that lost its lease while a call of a write
+	// transaction returned never served again. Only the planted bug has a place at which the call can
+	// stand still as the lease goes, so it alone shows the fault, and the other subtest is its control.
 	for _, planted := range []bool{false, true} {
-		name := "should serve again after a call of an open write transaction left as the instance lost the lease"
+		name := "should serve again after it lost the lease with a write transaction open whose call has returned, as the control of the planted bug"
 		if planted {
-			name = "should never serve again after such a call under the planted bug, by which it leaves in two critical sections"
+			name = "should never serve again after a call that returns as the lease goes, under the planted bug"
 		}
 		t.Run(name, func(t *testing.T) {
 			bubble(t, func(t *testing.T, w *world) {

@@ -134,11 +134,11 @@ type workload struct {
 	// while the instance is cut off from the store, for up to idle, and leave the last one open after
 	// the end of the workload: see [run.idler].
 	idlers int
+	idle   time.Duration
 	// busy makes the write transaction that an idler leaves open run a read about every second while
 	// its instance is cut off, instead of sitting idle, so that a call of it often runs when the
 	// instance finds that it has lost the lease.
 	busy bool
-	idle time.Duration
 	// diskIdlers is the number of callers of each instance, with diskFaults, whose write
 	// transactions sit idle while the instance stops, for up to idle: see [run.diskIdler].
 	diskIdlers int
@@ -1892,7 +1892,8 @@ func (w workload) run(ctx context.Context, c cluster, o *outcome) {
 // sits idle, while n is cut off from the store, often for long enough that another instance takes
 // the lease. The first runs one more statement after its idle time, and is rolled back. The second is
 // cut off always, and stays open after the end of the workload: see [run.verifyIdle]. An instance
-// that has lost its lease ends such a transaction, so that it can take the lease back.
+// that has lost its lease ends such a transaction, so that it can take the lease back. With
+// workload.busy the second reads about every second meanwhile.
 func (r *run) idler(ctx context.Context, n *node) {
 	o, world := r.o, r.c.world
 	for i := range 2 {

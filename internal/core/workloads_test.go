@@ -1504,7 +1504,7 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"is open and idle, does not serve"},
 	},
 	{
-		// Found by the review of 2026-12-25, in [core.Tx.leave].
+		// Found by the review of 2026-12-25.
 		bug:  "leaveInTwoLooks",
 		name: "a call of a write transaction that looks for the end by the lease task and gives back its connection in two critical sections",
 		workload: plant(idling(func(w *workload) {

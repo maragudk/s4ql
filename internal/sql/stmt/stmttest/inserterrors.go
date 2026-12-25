@@ -6,23 +6,8 @@ import (
 	"strings"
 )
 
-// The errors that the text of an insert can have, as [Call.Errors] names them, in the order in which SQLite
-// mostly gives them: the numbers of values of the rows that it computes together come before the table, and
-// those of the others among the names of the rows, as [stmt.RowsError] and [stmt.NamesError] say.
-const (
-	errorTooMany   = "a first row of more than 2000 values"
-	errorWidths    = "rows of other numbers of values"
-	errorTable     = "a table that is not there"
-	errorColumn    = "a wrong column in the list"
-	errorValue     = "a name in VALUES"
-	errorCount     = "another number of values than columns"
-	errorTarget    = "a wrong conflict target"
-	errorSet       = "a wrong name in DO UPDATE"
-	errorReturning = "a wrong name in RETURNING"
-)
-
 // insertErrorSequence draws the calls of [Profile.InsertErrors]: inserts of one row and of several with
-// values with a CAST, whose rows SQLite checks later than others, and with up to several errors in one text,
+// values with a CAST, which in a first row makes SQLite check the others later, and with up to several errors in one text,
 // of which SQLite gives one, beside updates, deletes, and selects of what the others stored.
 type insertErrorSequence struct {
 	setup []string
@@ -130,9 +115,15 @@ func (d *insertErrorDraw) value(column string, named bool) string {
 
 // insert with a list of columns three times in four, of one row to four, and up to one of each error.
 func (d *insertErrorDraw) insert() Call {
+	const (
+		otherWidths = "rows of other numbers of values"
+		wrongColumn = "a wrong column in the list"
+		wrongValue  = "a name in VALUES"
+		otherCount  = "another number of values than columns"
+	)
 	table, columns := "e", []string{"k", "n", "s", "u"}
 	switch {
-	case d.wrong(9, errorTable):
+	case d.wrong(9, "a table that is not there"):
 		table = "nope"
 	case d.r.IntN(6) == 0:
 		table, columns = "f", []string{"s", "n"}
@@ -144,27 +135,27 @@ func (d *insertErrorDraw) insert() Call {
 			columns[i], columns[j] = columns[j], columns[i]
 		}
 		columns = columns[:min(len(columns), 2+d.r.IntN(3))]
-		if d.wrong(7, errorColumn) {
+		if d.wrong(7, wrongColumn) {
 			columns[d.r.IntN(len(columns))] = d.pick("zz", "yy")
 		}
-		if d.r.IntN(8) == 0 && !slices.Contains(d.errors, errorColumn) && d.wrong(1, errorColumn) {
+		if d.r.IntN(8) == 0 && !slices.Contains(d.errors, wrongColumn) && d.wrong(1, wrongColumn) {
 			columns[0], columns[1] = "zz", "yy"
 		}
 		src += " (" + strings.Join(columns, ", ") + ")"
 	}
 	width := len(columns)
-	if d.wrong(9, errorCount) {
+	if d.wrong(9, otherCount) {
 		width += []int{-1, 1}[d.r.IntN(2)]
 	}
 	count := []int{1, 2, 2, 3, 3, 4}[d.r.IntN(6)]
 	rows := make([]string, count)
 	other := 0
-	if count > 1 && d.wrong(5, errorWidths) {
+	if count > 1 && d.wrong(5, otherWidths) {
 		other = 1 + d.r.IntN(count-1)
 	}
 	// Two rows of one text have a wrong name as often as one, since SQLite finds that of the later first.
 	named := map[int]bool{}
-	if d.wrong(6, errorValue) {
+	if d.wrong(6, wrongValue) {
 		named[d.r.IntN(count)] = true
 		named[d.r.IntN(count)] = true
 	}
@@ -190,21 +181,21 @@ func (d *insertErrorDraw) insert() Call {
 		}
 		rows[n] = "(" + strings.Join(row, ", ") + ")"
 	}
-	if count > 1 && d.wrong(50, errorTooMany) {
+	if count > 1 && d.wrong(50, "a first row of more than 2000 values") {
 		// The arguments that the row had stay out.
 		d.args = nil
 		many := "(" + strings.Repeat("1, ", 2000) + d.pick("1", "cast(1 as int)") + ")"
 		rows = []string{many, d.pick(many, "(1, 2)")}
-		d.errors = slices.DeleteFunc(d.errors, func(e string) bool { return e == errorCount || e == errorWidths || e == errorValue })
+		d.errors = slices.DeleteFunc(d.errors, func(e string) bool { return e == otherCount || e == otherWidths || e == wrongValue })
 		if rows[1] != many {
-			d.errors = append(d.errors, errorWidths)
+			d.errors = append(d.errors, otherWidths)
 		}
-		d.errors = append(d.errors, errorCount)
+		d.errors = append(d.errors, otherCount)
 	}
 	src += " values " + strings.Join(rows, ", ")
 	if d.r.IntN(5) < 2 {
 		target := map[string]string{"e": d.pick("k", "k", "k", "u"), "f": "s", "nope": "k"}[table]
-		if d.wrong(3, errorTarget) {
+		if d.wrong(3, "a wrong conflict target") {
 			// A column that no DO UPDATE here sets, which s4ql refuses before it looks for the target.
 			target = d.pick("zz", target+", zz", map[string]string{"e": "s", "f": "zz, s", "nope": "s"}[table])
 		}
@@ -212,11 +203,11 @@ func (d *insertErrorDraw) insert() Call {
 		if d.r.IntN(2) == 0 {
 			src += "nothing"
 		} else {
-			src += "update set " + map[bool]string{false: d.pick("n = excluded.n", "n = 5", "n = n + 1"), true: d.pick("yy = 1", "n = zz", "n = excluded.zz")}[d.wrong(4, errorSet)]
+			src += "update set " + map[bool]string{false: d.pick("n = excluded.n", "n = 5", "n = n + 1"), true: d.pick("yy = 1", "n = zz", "n = excluded.zz")}[d.wrong(4, "a wrong name in DO UPDATE")]
 		}
 	}
 	if d.r.IntN(3) == 0 {
-		src += " returning " + map[bool]string{false: d.pick("*", "n", "s, n"), true: d.pick("zz", "n, zz", "nope.n")}[d.wrong(3, errorReturning)]
+		src += " returning " + map[bool]string{false: d.pick("*", "n", "s, n"), true: d.pick("zz", "n, zz", "nope.n")}[d.wrong(3, "a wrong name in RETURNING")]
 	}
 	return d.call(src)
 }
@@ -263,16 +254,15 @@ func (s *insertErrorSequence) refused(d *insertErrorDraw) Call {
 	return c
 }
 
-// insertMessages are parts of SQLite's messages for the errors that [Call.Errors] names, in their order there,
-// and of those that an insert has when it runs.
-var insertMessages = []string{"too many columns in result set", "all VALUES must have the same number of terms", "no such table", "has no column named", "no such column",
-	"values were supplied", " values for ", "ON CONFLICT clause does not match", "UNIQUE constraint failed", "NOT NULL constraint failed", "attempt to write a readonly database"}
-
 // InsertErrorKinds counts with count what a call of [Profile.InsertErrors] reached, whose answer is SQLite's
 // error err, or "" for none: that error with each of the errors that its text has.
 func InsertErrorKinds(c Call, err string, count func(kind string)) {
 	first := ""
-	for _, m := range insertMessages {
+	// Parts of SQLite's messages for the errors that [Call.Errors] names, and for those of an insert that runs.
+	for _, m := range []string{
+		"too many columns in result set", "all VALUES must have the same number of terms", "no such table", "has no column named", "no such column",
+		"values were supplied", " values for ", "ON CONFLICT clause does not match", "UNIQUE constraint failed", "NOT NULL constraint failed", "attempt to write a readonly database",
+	} {
 		if first == "" && strings.Contains(err, m) {
 			first = strings.TrimSpace(m)
 		}

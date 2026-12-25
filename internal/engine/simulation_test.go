@@ -3501,6 +3501,10 @@ func (r *run) verify(ctx context.Context) {
 		if a.state != sqliteFailed && (a.state != succeeded || !a.query || a.write || a.partial) && (a.state != succeeded || !a.unchanged && !a.nothing) && !r.listedExec(a) {
 			continue
 		}
+		if r.q.Profile() == stmttest.InsertErrors && a.event == nil {
+			r.violate(ctx, "the statement %v, %q, logs no event", a.id, a.src)
+			continue
+		}
 		if a.position == "" {
 			// A statement that saw no state is a syntax error, which is the one that SQLite gives on an
 			// empty database, whatever the database holds.
@@ -3532,6 +3536,9 @@ func (r *run) verify(ctx context.Context) {
 		for _, a := range seen[k] {
 			o.at(a)
 			s, _ := stmt.Check(a.src)
+			if failure := r.errorPlace(o, a); failure != "" {
+				r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+			}
 			if r.modelled(s) {
 				names := r.modelNames(s)
 				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
@@ -4097,6 +4104,9 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 		for _, a := range tx.stmts {
 			o.at(a)
 			s, _ := stmt.Check(a.src)
+			if failure := r.errorPlace(o, a); failure != "" {
+				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+			}
 			if a.answer.err == "not supported" && r.keyed(s) {
 				if failure := r.keyRefusal(o, a, s); failure != "" {
 					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v, %v", a.id, a.src, tx.id, kind, at, failure)
@@ -4761,6 +4771,20 @@ func (r *run) judgedWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 		return r.addColumn(o, a, add, src, readOnly, where)
 	}
 	return r.filterWrite(o, a, s, src, args, readOnly, where)
+}
+
+// errorPlace checks the offset of the error of the attempt a, of a sequence of [stmttest.InsertErrors], against
+// that of SQLite on the database of o, the state that the attempt saw: two names in one text can give one
+// message. It gives what is wrong, or "".
+func (r *run) errorPlace(o *oracle, a *attempt) string {
+	r.t.Helper()
+	if r.q.Profile() != stmttest.InsertErrors || a.state != sqliteFailed || a.position == "" {
+		return ""
+	}
+	if se := o.prepare(r.t, a.src); se != nil && a.answer.offset != se.Offset {
+		return fmt.Sprintf("the engine gives %v at the offset %v, and SQLite %v at %v", a.answer, a.answer.offset, se.Message, se.Offset)
+	}
+	return ""
 }
 
 // insertValues is [run.filterWrite] for the insert s with expressions in VALUES, as [pair.checkInsertValues]
@@ -7956,7 +7980,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
 		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
 		// The bugs of the order of the errors of an insert, each with the errors of SQLite before which it puts another.
-		{"insertCastJoins", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: no such table: ", "the engine does not give the error of SQLite, 1/1: table "}},
+		{"insertCastJoins", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: no such table: ", "the engine does not give the error of SQLite, 1/1: table ", "the engine does not give the error of SQLite, 1/1: no such column: "}},
 		{"insertCastInside", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: all VALUES must have the same number of terms"}},
 		{"insertWidthsFirst", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: no such table: ", "the engine does not give the error of SQLite, 1/1: table ", "the engine does not give the error of SQLite, 1/1: no such column: "}},
 		{"insertWidthsLate", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: all VALUES must have the same number of terms", "the engine does not give the error of SQLite, 1/1: too many columns in result set", ", and in SQLite 1/1: all VALUES must have the same number of terms", ", and in SQLite 1/1: too many columns in result set"}},
