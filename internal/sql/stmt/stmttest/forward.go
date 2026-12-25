@@ -250,7 +250,7 @@ func (d *forwardDraw) arm(depth int) string {
 		return "select distinct " + forwardList("") + " from " + d.table() + d.where("")
 	case n == 2:
 		return "select a.k, b.g, b.r, a.i, b.h from " + d.join() + d.where("a.")
-	case n == 3 && depth > 0:
+	case n < 6 && depth > 0:
 		return "select " + forwardList("") + " from (select distinct " + forwardList("") + " from " + d.table() + d.where("") + ") as " + d.name()
 	}
 	return "select " + forwardList("") + " from " + d.table() + d.where("")
@@ -283,28 +283,39 @@ func (d *forwardDraw) grouped() string {
 // zeroGroups draws groups by a column of a body with zeros of both signs, of which the row of the last min or max
 // shows its own.
 func (d *forwardDraw) zeroGroups() string {
-	const list = "k, g, h, h * -0.0 as z from "
-	body := "select " + list + d.table() + d.where("")
-	switch d.r.IntN(5) {
+	const columns = "k, g, h, h * -0.0 as z from "
+	body := "select " + columns + d.table() + d.where("")
+	switch d.r.IntN(6) {
 	case 0:
-		body = "select distinct " + list + d.table() + d.where("")
+		body = "select distinct " + columns + d.table() + d.where("")
 	case 1:
 		body += " order by k" + d.pick("", " desc") + " limit " + d.pick("4", "50")
 	case 2:
-		body += " union " + d.pick("", "all ") + "select " + list + d.table() + d.where("")
+		body += " union " + d.pick("", "all ") + "select " + columns + d.table() + d.where("")
 	case 3:
 		body = "select k, g, h, z from (" + body + " order by k limit 50) as " + d.name()
+	case 4:
+		// The constant keeps s4ql from merging the body, and not SQLite.
+		body = "select 1 as one, " + columns + d.table() + d.where("")
 	}
 	call := func() string { return d.pick("max(k)", "min(k)", "max(k)", "min(k)", "max(h)", "min(h)", "count(*)") }
 	calls := []string{call()}
 	if other := call(); other != calls[0] && d.one(2) {
 		calls = append(calls, other)
 	}
-	text := "select " + d.pick("z, "+strings.Join(calls, ", "), strings.Join(calls, ", ")+", z") + " from (" + body + ") as " + d.name()
+	list, arm := "z, "+strings.Join(calls, ", "), "5.0"+strings.Repeat(", 1", len(calls))
+	if d.one(2) {
+		list, arm = strings.Join(calls, ", ")+", z", strings.Repeat("1, ", len(calls))+"5.0"
+	}
+	text := "select " + list + " from (" + body + ") as " + d.name()
 	if key := d.pick("z", "g, z", "z, g"); key == "z" {
 		text += " group by z" + d.pick("", " having min(h) > -5", " having max(k) > 2") + d.pick("", " order by max(h), z", " order by z desc")
 	} else {
 		text += " group by " + key + d.pick("", " having max(h) > 0", " having min(k) < 5") + d.pick("", " order by min(k), g, z", " order by g desc, z")
+	}
+	if !strings.Contains(text, " order by") && d.one(4) {
+		// An arm with such a group.
+		text += " union all select " + arm
 	}
 	return text
 }

@@ -8044,6 +8044,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"zeroSignLost of aggregates", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order"}},
 		// A group of a body by a column with both zeros, beside a min or max.
 		{"groupColumnFirst", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
+		{"groupZerosTaken", defaultWorkload, "default", stmttest.Forward, []string{"a select over a body that is not refused, whose groups have zeros of both signs: "}},
 		{"sumPlain of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
 		{"sumReverse of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
 	}

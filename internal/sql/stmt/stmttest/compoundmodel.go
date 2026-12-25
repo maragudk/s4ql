@@ -32,6 +32,8 @@ type CompoundModel struct {
 	drawn bool
 	// reals is whether a table is one of [JoinTable.Reals].
 	reals bool
+	// signs is that of [BodyModel], of any select that ran.
+	signs bool
 	// made holds the answers of the selects that are run already: several arms can read one.
 	made map[settledSelect]compoundAnswer
 }
@@ -217,6 +219,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 		if err != nil {
 			return a, err
 		}
+		m.signs = m.signs || b.signs
 		o := compoundRows{rows: out.Rows, err: out.Err, given: []int{len(out.Rows)}}
 		if names != nil {
 			o.given = slices.Clone(given.given)
@@ -554,6 +557,13 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 	a, err := m.of(m.sel, false)
 	if err != nil {
 		return "", err
+	}
+	if m.refusals == nil && strings.HasPrefix(got.Refused, MixedZeros) {
+		if !m.signs || !slices.ContainsFunc(a.outcomes, func(o compoundRows) bool { return startsWith(o.rows, got.Rows) }) {
+			return fmt.Sprintf("the engine refuses the compound select with %q after the rows %v, and the model has such a group: %v", got.Refused, got.Rows, m.signs), nil
+		}
+		count("refused: " + MixedZeros)
+		return "", nil
 	}
 	if m.refusals != nil || got.Refused != "" {
 		at := slices.IndexFunc(m.refusals, func(start string) bool { return strings.HasPrefix(got.Refused, start) })

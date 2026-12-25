@@ -501,7 +501,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				out = append(out, firstOut...)
 			}
 
-			if mixed != nil {
+			if mixed != nil && !a.bugs.groupZerosTaken {
 				yield(nil, &stmt.NotSupportedError{What: "a group with both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the term in GROUP BY, and wherever the SELECT repeats it, and each is 0.0", Offset: mixed.offset})
 				return false
 			}

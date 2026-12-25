@@ -48,6 +48,8 @@ type BodyModel struct {
 	reals bool
 	// signs is whether a group beside a min or max has a term of both 0.0 and -0.0.
 	signs bool
+	// refuses is whether such a group is over a body that SQLite merges and s4ql does not, so that s4ql refuses it.
+	refuses bool
 }
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
@@ -1106,7 +1108,10 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 			at = len(groups)
 			groups = append(groups, group{key: key, signed: signed})
 		}
-		b.signs = b.signs || signed != groups[at].signed && extremum
+		if signed != groups[at].signed && extremum {
+			b.signs = true
+			b.refuses = b.refuses || m.limit < 0 && b.merges(g)
+		}
 		groups[at].rows = append(groups[at].rows, row)
 	}
 	if g.staged >= 0 {
@@ -1634,11 +1639,40 @@ func (b *BodyModel) Result(event map[string]string) (JoinOutcome, bool, error) {
 	return want, last.none && last.err != "", nil
 }
 
+// MixedZeros starts the refusal of a group of which s4ql does not know which zero SQLite shows.
+const MixedZeros = "a group with both 0.0 and -0.0 beside MIN or MAX"
+
+// merges reports whether SQLite merges the segment before g into g, where s4ql streams its rows.
+func (b *BodyModel) merges(g *bodySegment) bool {
+	i := slices.Index(b.segments, g) - 1
+	if i < 0 {
+		return false
+	}
+	in := b.segments[i]
+	return (in.staged >= 0 || in.sel.HasTable()) && !in.grouped() && !in.sel.Distinct && !in.sel.Limited() && !in.windowed()
+}
+
+// startsWith reports whether the first of the rows are those of start.
+func startsWith(rows, start []string) bool {
+	return len(rows) >= len(start) && slices.Equal(rows[:len(start)], start)
+}
+
 // Judge compares the outcome got and its event with the model, as [JoinModel.Judge]
 // does, and counts what the statement reached.
 func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, error) {
 	if count == nil {
 		count = func(string) {}
+	}
+	if b.refusal == "" && strings.HasPrefix(got.Refused, MixedZeros) {
+		want, _, err := b.Outcome(got.Event)
+		if err != nil {
+			return "", err
+		}
+		if !b.signs || !startsWith(want.Rows, got.Rows) {
+			return fmt.Sprintf("the engine refuses the select with %q after the rows %v, and the model has the rows %v and such a group: %v", got.Refused, got.Rows, want.Rows, b.signs), nil
+		}
+		count("refused: " + MixedZeros)
+		return "", nil
 	}
 	if b.refusal != "" || got.Refused != "" {
 		switch {
@@ -1664,6 +1698,9 @@ func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	}
 	if got.Err != want.Err || !slices.Equal(got.Rows, want.Rows) {
 		return fmt.Sprintf("%v: the engine gives the error %q and the rows %v, and the model the error %q and the rows %v", b.difference(got, want, ran), got.Err, got.Rows, want.Err, want.Rows), nil
+	}
+	if b.refuses && got.Err == "" && !got.First {
+		return fmt.Sprintf("a select over a body that is not refused, whose groups have zeros of both signs: the engine gives the rows %v", got.Rows), nil
 	}
 	if failure := b.judgeEvent(got, ran); failure != "" {
 		return failure, nil

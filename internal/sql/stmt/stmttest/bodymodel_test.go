@@ -182,6 +182,19 @@ func TestBodyModel_Judge(t *testing.T) {
 		})
 	}
 
+	t.Run("should take the refusal of a group with zeros of both signs beside a max, and of no other group", func(t *testing.T) {
+		refused := stmttest.JoinOutcome{Refused: stmttest.MixedZeros + ", of which SQLite shows one"}
+		for src, want := range map[string]string{
+			"select z, max(k) from (select k, (h - 1) * 0.0 as z, 1 as one from a where k < 3) as x group by z":   "",
+			"select z, max(k) from (select k, (h - 1) * 0.0 as z, 1 as one from a where k < 2) as x group by z":   "the engine refuses the select with ",
+			"select z, count(k) from (select k, (h - 1) * 0.0 as z, 1 as one from a where k < 3) as x group by z": "the engine refuses the select with ",
+		} {
+			got, err := planBody(t, src).Judge(refused, nil)
+			is.NotError(t, err)
+			is.True(t, strings.HasPrefix(got, want) && (got == "") == (want == ""), src, got)
+		}
+	})
+
 	t.Run("should not know the rows of a body under a DISTINCT of values alone whose first row alone is read", func(t *testing.T) {
 		const src = "select distinct 1 from (select k from a order by k limit 2) as x where k > 0"
 		e := map[string]string{"statement.access": "full_scan", "statement.order": "delivered", "statement.bodies": "streamed", "statement.bodies.rows": "1"}

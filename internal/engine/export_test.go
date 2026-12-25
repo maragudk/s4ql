@@ -636,6 +636,7 @@ var plantable = map[string]func(b *bugs){
 	"groupSignedZero":       func(b *bugs) { b.groupSignedZero = true },
 	"groupLastKey":          func(b *bugs) { b.groupLastKey = true },
 	"groupColumnFirst":      func(b *bugs) { b.groupColumnFirst = true },
+	"groupZerosTaken":       func(b *bugs) { b.groupZerosTaken = true },
 	"groupNoWinner":         func(b *bugs) { b.groupNoWinner = true },
 	"groupUnstable":         func(b *bugs) { b.groupUnstable = true },
 	"groupHavingIgnored":    func(b *bugs) { b.groupHavingIgnored = true },
