@@ -140,7 +140,7 @@ func (p *pair) selectedOutcome(src string, c call, s *stmt.Insert, args, raw []a
 }
 
 // selectedOpen judges the first row that s4ql gave of src, the insert s of the rows of a select with RETURNING, with the
-// arguments args, whose rows [pair.openWrite] leaves open, on o, and that logged the event: no row fails. It gives the text and the arguments of the
+// arguments args, whose rows stay open, on o, and that logged the event: no row fails. It gives the text and the arguments of the
 // insert that SQLite runs, and what is wrong, or "".
 func (p *pair) selectedOpen(src string, s *stmt.Insert, args []any, event map[string]string, o runner) (string, []any, string) {
 	p.tb.Helper()

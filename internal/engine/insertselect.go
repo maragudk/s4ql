@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -128,7 +127,12 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 	}
 	i.plantPositions(root.columns)
 	from.unread = nil
-	i.query.source = &lazy{how: reads, build: func(ctx context.Context) (source, error) { return from.streamLevels(ctx, root) }}
+	bodies := root.bodies()
+	segments, err := from.planLevels(ctx, root, true)
+	if err != nil {
+		return nil, err
+	}
+	i.query.source = &lazy{how: reads, build: func(ctx context.Context) (source, error) { return from.streamPlanned(ctx, root, segments, bodies) }}
 	i.query.template = make([]*s4qlpb.Value, width)
 	i.defaults = make([]*s4qlpb.Expression, width)
 	for position, c := range t.GetColumns() {
@@ -199,12 +203,18 @@ func (i *insert) checkSelected(root *level) error {
 }
 
 // lossIn says what a CAST of values of the types c to typ makes of those that SQLite refuses to store in a column of
-// that type, or is "" where it converts every value whole.
+// that type, or is "" where SQLite stores the same.
 func (c columnTypes) lossIn(typ s4qlpb.Type) string {
 	var parts []string
 	integer := columnClass(typ) == classInteger
 	if integer && c&reals != 0 {
 		parts = append(parts, "cuts 1.5 to 1")
+	}
+	if columnClass(typ) == classBlob {
+		parts = append(parts, "stores the bytes of its text")
+	}
+	if columnClass(typ) == classText && c&blobs != 0 {
+		parts = append(parts, "reads the bytes of a blob as text")
 	}
 	if c&(texts|blobs) != 0 {
 		switch {
@@ -248,17 +258,11 @@ func (i *insert) selectRows(ctx context.Context) (err error) {
 			i.discardHeld(ctx)
 		}
 	}()
-	first := i.computeFirst()
-	if first == nil {
-		first = i.ret.before()
+	if err := i.computeFirst(); err != nil {
+		return err
 	}
-	if first != nil {
-		// The refusals that the plan of the select gives come before every error of a value.
-		var refused *stmt.NotSupportedError
-		if _, err := q.source.build(ctx); errors.As(err, &refused) {
-			return err
-		}
-		return first
+	if err := i.ret.before(); err != nil {
+		return err
 	}
 	q.before = q.reader.rowsRead()
 	if q.bugs.selectedReadsOwn {

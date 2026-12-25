@@ -2248,7 +2248,11 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
-		if returnsMore(st) {
+		if insertsSelect(st) {
+			var raw []any
+			firstSQL, raw, failure = p.selectedOpen(src, st.(*stmt.Insert), runs[0], got.event, o)
+			replay = [][]any{raw}
+		} else if returnsMore(st) {
 			failure = p.returningOpenWrite(src, st, runs[0], got, o)
 		} else if filterChange(st) || p.lateral(st, o) {
 			var raw []any
@@ -2256,10 +2260,6 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 			replay = [][]any{raw}
 		} else if stmttest.HasValueExpressions(st) {
 			failure = p.valuesOpen(src, st.(*stmt.Insert), runs[0], o)
-		} else if insertsSelect(st) {
-			var raw []any
-			firstSQL, raw, failure = p.selectedOpen(src, st.(*stmt.Insert), runs[0], got.event, o)
-			replay = [][]any{raw}
 		} else if listedStatement(st) || p.valued(st) {
 			var terms []stmt.Term
 			terms, failure = p.listedOpenWrite(src, st, runs[0], got, o)

@@ -83,6 +83,12 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		{name: "should take the rows of a compound, and of a body with arguments", src: "with x as (select k from a where k > ?) insert into b (k, h) select k + ?, 0 from x union all select k + 20, 1 from x order by 1 on conflict (k) do nothing returning k", args: []any{int64(3), int64(0)},
 			right: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"24"}, Changes: new(int64(1))}},
 			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"4", "24"}}}},
+		{name: "should take the text around the insert as it is, and the arguments of RETURNING", src: "insert /* insert */ into b select k + 10, g, h from a order by k limit 1 returning k, k + ? as n", args: []any{int64(2)},
+			right: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"11,13"}, Changes: new(int64(1))}},
+			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"11,12"}}}},
+		{name: "should count the rows that the select gave before its error", src: "insert into b select k + 10, g, 6 / (k - 3) from a order by k",
+			right: []stmttest.ValuesAnswer{{Err: "s4ql: division by zero in / (at offset 32)", Event: map[string]string{"statement.insert.rows": "2"}}},
+			wrong: []stmttest.ValuesAnswer{{Err: "s4ql: division by zero in / (at offset 32)", Event: map[string]string{"statement.insert.rows": "0"}}}},
 		{name: "should do nothing for a select without rows", src: "insert into b select * from a where 1 = 0 returning k",
 			right: []stmttest.ValuesAnswer{{Read: true, Changes: new(int64(0)), Event: map[string]string{"statement.insert.rows": "0"}}},
 			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"1"}}, {Changes: new(int64(1))}, {Err: "sqlite: UNIQUE constraint failed: b.k (code 1555)"}, {Event: map[string]string{"statement.insert.rows": "1"}}}},
@@ -135,6 +141,30 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		is.True(t, strings.Contains(failure, "the rules refuse it with"), failure)
 		_, failure = plan.Judge(stmttest.SelectedAnswer{ValuesAnswer: stmttest.ValuesAnswer{Err: plan.Refusals[0] + "; and more"}})
 		is.Equal(t, "", failure)
+	})
+
+	t.Run("should ask for the refusal of WHERE TRUE beside a result column named true, also in an arm", func(t *testing.T) {
+		for src, want := range map[string]int{
+			"insert into b (k, h) select k + 10, h as true from a where true":                                       1,
+			"insert into b (k, h) select k + 10, h from a union all select k + 20, h as \"TRUE\" from a where true": 1,
+			"insert into b (k, h) select k + 10, h as true from a where k > 0":                                      0,
+			"insert into b (k, h) select k + 10, h as true from a union all select k + 20, h from a where true":     0,
+		} {
+			plan, err := planSelected(t, forward, src)
+			is.NotError(t, err, src)
+			is.Equal(t, want, len(plan.Refusals), src)
+		}
+	})
+
+	t.Run("should not hold a part of RETURNING that is computed before the select", func(t *testing.T) {
+		for src, want := range map[string]error{
+			"insert into b (k, h) select k + 10, h from a returning 1 / (1 - 1) as n":                    stmttest.ErrSelectNotHeld,
+			"insert into b (k, h) select k + 10, h from a returning k + (1 + 2) as n":                    stmttest.ErrSelectNotHeld,
+			"insert into b (k, h) select k + 10, h from a returning case when k = 1 then 1 + 2 end as n": nil,
+		} {
+			_, err := planSelected(t, forward, src)
+			is.Error(t, want, err, src)
+		}
 	})
 }
 

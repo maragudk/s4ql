@@ -461,6 +461,16 @@ func (b build) checkLevels(ctx context.Context, root *level) error {
 // streamLevels merges the levels in root and builds the source of the rows, once every level is checked.
 func (b build) streamLevels(ctx context.Context, root *level) (source, error) {
 	bodies := root.bodies()
+	segments, err := b.planLevels(ctx, root, false)
+	if err != nil {
+		return nil, err
+	}
+	return b.streamPlanned(ctx, root, segments, bodies)
+}
+
+// planLevels merges the levels in root into the segments that it gives, and checks what [stagePlanned] says of each, but of the
+// one that is the select itself only for whole, since its source gives the same. No row is read, and no subquery runs.
+func (b build) planLevels(ctx context.Context, root *level, whole bool) (*level, error) {
 	segments := mergeLevels(root, b.how.bugs)
 	plantBodies(segments, b.how.bugs)
 	plantCompounds(segments, b.how.bugs)
@@ -472,13 +482,19 @@ func (b build) streamLevels(ctx context.Context, root *level) (source, error) {
 		}
 	}
 	for _, l := range segments.each() {
-		if l.last {
+		if l.last && !whole {
 			break
 		}
 		if err := b.check(ctx, l, stagePlanned); err != nil {
 			return nil, err
 		}
 	}
+	return segments, nil
+}
+
+// streamPlanned builds the source of the rows of the segments that [build.planLevels] gave for root, whose bodies run as
+// [level.bodies] said before.
+func (b build) streamPlanned(ctx context.Context, root, segments *level, bodies []string) (source, error) {
 	src, err := b.stream(ctx, segments)
 	if err != nil {
 		return nil, err

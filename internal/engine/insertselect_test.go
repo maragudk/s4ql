@@ -175,6 +175,7 @@ func TestEngine_insertSelect(t *testing.T) {
 
 	t.Run("should refuse a result column of another type than its column, naming the CAST that the insert then runs with", func(t *testing.T) {
 		d := selectDuo(t, 0)
+		d.run("create table e (b blob primary key) strict, without rowid").ok()
 		for _, c := range []struct{ src, err, cast string }{
 			{"insert into t (k, x) select k, a from s", "result column 2 of the SELECT, of integers, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 21)",
 				"insert into t (k, x) select k, cast(a as text) from s"},
@@ -184,7 +185,11 @@ func TestEngine_insertSelect(t *testing.T) {
 				"insert into t (k) select cast(r as int) + 20 from s where k = 1"},
 			{"insert into t (k) select x from s", "result column 1 of the SELECT, of texts, for the column t.k of type INT; write CAST(x AS INT) for its expression x, which reads '1x' as 1 and 'x' as 0 (at offset 18)",
 				"insert into t (k) select cast(x as int) + 25 from s where k = 1"},
-			{"insert into t (k, x) select k, coalesce(x, k) from s", "result column 2 of the SELECT, of several types, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 21)",
+			{"insert into e select a from s", "result column 1 of the SELECT, of integers, for the column e.b of type BLOB; write CAST(x AS BLOB) for its expression x, which stores the bytes of its text (at offset 14)",
+				"insert into e select cast(a as blob) from s where k = 1"},
+			{"insert into t (k, x) select k, b from s", "result column 2 of the SELECT, of blobs, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x, which reads the bytes of a blob as text (at offset 21)",
+				"insert into t (k, x) select k + 27, cast(b as text) from s where k = 1"},
+			{"insert into t (k, x) select k, coalesce(x, k) from s", "result column 2 of the SELECT, of several types, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x, which reads the bytes of a blob as text (at offset 21)",
 				"insert into t (k, x) select k + 30, cast(coalesce(x, k) as text) from s"},
 			{"insert into g select count(*), 1 from s", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 14)",
 				"insert into g select cast(count(*) as text), 1 from s"},
@@ -217,7 +222,11 @@ func TestEngine_insertSelect(t *testing.T) {
 		d.run("create table f (k int primary key, n int default (abs(-9223372036854775807 - 1))) strict, without rowid").ok()
 		for _, src := range []string{
 			"insert into f (k) select s.k from s join t on t.a = s.a",
+			"insert into f (k) select s.k from s join t on t.a = s.a on conflict (k) do update set n = 1",
 			"insert into t (k) select s.k from s join t on t.a = s.a returning 9223372036854775807 + 1",
+			"insert into t (k) select s.k from s join t on t.a = s.a on conflict (k) do update set a = 9223372036854775807 + 1",
+			"insert into t (k) select s.k from s join t on t.a = s.a on conflict (k) do update set a = 1 where 9223372036854775807 + 1 > 0",
+			"insert into t (k) select k from s union all select s.k from s join t on t.a = s.a returning 9223372036854775807 + 1",
 		} {
 			got := d.i.execValues(src, nil)
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: join without a lookup on t"), src+": "+got.message)

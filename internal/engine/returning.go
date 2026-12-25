@@ -55,7 +55,7 @@ type returning struct {
 
 // defaultReturningMemory is the number of bytes that the rows of [Engine.newReturning] take in Go before they
 // move to a temporary database, as [core.ReadSpool.Bytes] counts them. It is smaller than
-// [defaultSortBuffer] because the rows stay until they are read or closed, however long that takes.
+// [defaultSortBuffer] because the rows of a RETURNING stay until they are read or closed, however long that takes.
 const defaultReturningMemory = 64 << 10
 
 // buildReturning is the [returning] of a statement with the RETURNING r on the table t, which SQLite
