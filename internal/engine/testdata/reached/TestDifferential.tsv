@@ -227,7 +227,7 @@ mixed	9	3	reached: chosen the primary key with 0 pinned and a range, delivered b
 mixed	12	4	reached: chosen the primary key with 0 pinned and a range, delivered forward
 mixed	16	5	reached: comparison with argument []uint8 ok
 mixed	3	1	reached: comparison with argument empty []byte ok
-mixed	12	4	reached: comparison with argument float64 ok
+mixed	11	3	reached: comparison with argument float64 ok
 mixed	35	11	reached: comparison with argument int64 ok
 mixed	18	6	reached: comparison with argument nil ok
 mixed	13	4	reached: comparison with argument string ok
@@ -624,7 +624,7 @@ mixed	15	5	reached: upsert do update with WHERE without a conflict ok
 mixed	21	7	reached: upsert do update without a conflict ok
 mixed	11	3	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
 mixed	19	6	reached: upsert whose row SQLite refuses NOT NULL constraint failed
-mixed	10	3	reached: upsert whose row SQLite refuses refused for the proposed row
+mixed	11	3	reached: upsert whose row SQLite refuses refused for the proposed row
 mixed	3	1	reached: upsert whose row SQLite refuses string or blob too big
 mixed	3	1	reached: upsert with DO NOTHING that computes a default expression: ok
 mixed	4	1	reached: upsert with RETURNING on a conflict ok
@@ -1164,7 +1164,7 @@ indexes	26	8	insert NOT NULL constraint failed
 indexes	7	2	insert values were supplied
 indexes	104	34	insert with a parameter UNIQUE constraint failed
 indexes	63	21	insert with a parameter not supported
-indexes	337	112	insert with a parameter ok
+indexes	336	112	insert with a parameter ok
 indexes	18	6	reached: != on another column ok
 indexes	4	1	reached: != on the key a value of another type
 indexes	51	17	reached: != on the key ok
@@ -1209,7 +1209,7 @@ indexes	27	9	reached: SET of the key UNIQUE constraint failed
 indexes	22	7	reached: SET of the key ok, rows changed
 indexes	20	6	reached: SET with a value of another type a value of another type
 indexes	10	3	reached: SET with argument []uint8 ok, no row found
-indexes	3	1	reached: SET with argument float64 ok, rows changed
+indexes	4	1	reached: SET with argument float64 ok, rows changed
 indexes	18	6	reached: SET with argument int64 ok, rows changed
 indexes	6	2	reached: SET with argument string ok, rows changed
 indexes	8	2	reached: SET with literal blob ok, rows changed
@@ -1262,7 +1262,7 @@ indexes	6	2	reached: chosen an index with 2 pinned and a range
 indexes	94	31	reached: chosen every row
 indexes	6	2	reached: chosen every row of a table of several indexes
 indexes	69	23	reached: chosen no row
-indexes	224	74	reached: chosen the primary key with 0 pinned and a range
+indexes	225	75	reached: chosen the primary key with 0 pinned and a range
 indexes	55	18	reached: comparison with argument []uint8 ok
 indexes	13	4	reached: comparison with argument empty []byte ok
 indexes	13	4	reached: comparison with argument empty string ok
@@ -1338,8 +1338,8 @@ indexes	38	12	reached: insert into REAL UNIQUE constraint failed
 indexes	28	9	reached: insert into REAL a value of another type
 indexes	100	33	reached: insert into REAL ok
 indexes	33	11	reached: insert into TEXT UNIQUE constraint failed
-indexes	127	42	reached: insert into TEXT ok
-indexes	9	3	reached: insert into TEXT string or blob too big
+indexes	126	42	reached: insert into TEXT ok
+indexes	10	3	reached: insert into TEXT string or blob too big
 indexes	6	2	reached: insert of NULL beside a value of another type a value of another type
 indexes	5	1	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
 indexes	23	7	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
@@ -1359,7 +1359,7 @@ indexes	63	21	reached: insert with a value of another type in the key: a value o
 indexes	14	4	reached: insert with the wrong number of values:  values for 
 indexes	11	3	reached: insert with the wrong number of values: values were supplied
 indexes	3	1	reached: insert with two faults: a value of another type
-indexes	192	64	reached: insert without a list ok
+indexes	191	63	reached: insert without a list ok
 indexes	239	79	reached: literal blob
 indexes	75	25	reached: literal empty blob
 indexes	43	14	reached: literal empty text
@@ -1402,22 +1402,21 @@ indexes	18	6	reached: select of names with NULL ok
 indexes	639	213	reached: select read by the access that the model chooses
 indexes	67	22	reached: select without ORDER BY whose rows came in the order of the key of its access
 indexes	56	18	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-indexes	40	13	reached: update WHERE that reads a get of one key ok, rows changed
+indexes	39	13	reached: update WHERE that reads a get of one key ok, rows changed
 indexes	3	1	reached: update WHERE that reads a scan between two bounds ok, rows changed
 indexes	3	1	reached: update WHERE that reads a scan from a lower bound ok, rows changed
 indexes	6	2	reached: update WHERE that reads a scan of every row ok, rows changed
-indexes	6	2	reached: update WHERE that reads a scan to an upper bound ok, rows changed
+indexes	7	2	reached: update WHERE that reads a scan to an upper bound ok, rows changed
 indexes	19	6	reached: update WHERE that reads no row ok, no row found
 indexes	3	1	reached: update WHERE that tests a column more than once ok, rows changed
 indexes	15	5	reached: update WHERE with a value of another type a value of another type
-indexes	3	1	reached: update of a row whose record is too long
 indexes	59	19	reached: update that changes every row of a table with rows
-indexes	93	31	reached: update that changes no row of a table with rows
+indexes	94	31	reached: update that changes no row of a table with rows
 indexes	38	12	reached: update that changes some rows of a table
 indexes	5	1	reached: update with WHERE NOT NULL constraint failed
 indexes	11	3	reached: update with WHERE UNIQUE constraint failed
 indexes	14	4	reached: update with WHERE no such column
-indexes	134	44	reached: update with WHERE ok, no row found
+indexes	135	45	reached: update with WHERE ok, no row found
 indexes	58	19	reached: update with WHERE ok, rows changed
 indexes	5	1	reached: update with a literal longer than the length limit in SET
 indexes	7	2	reached: update without WHERE NOT NULL constraint failed
@@ -3378,7 +3377,8 @@ subquery	10	3	reached: chosen the primary key with 0 pinned and a range, deliver
 subquery	7	2	reached: chosen the primary key with 0 pinned and a range, delivered forward
 subquery	64	21	reached: comparison with argument []uint8 ok
 subquery	4	1	reached: comparison with argument empty string ok
-subquery	50	16	reached: comparison with argument float64 ok
+subquery	3	1	reached: comparison with argument float64 -0.0 ok
+subquery	48	16	reached: comparison with argument float64 ok
 subquery	109	36	reached: comparison with argument int64 ok
 subquery	261	87	reached: comparison with argument nil ok
 subquery	58	19	reached: comparison with argument string ok
@@ -5468,7 +5468,7 @@ upserts	11	3	reached: upsert on a conflict evaluation error: integer overflow
 upserts	15	5	reached: upsert on a conflict refused for DO UPDATE
 upserts	26	8	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
 upserts	47	15	reached: upsert whose row SQLite refuses NOT NULL constraint failed
-upserts	29	9	reached: upsert whose row SQLite refuses refused for the proposed row
+upserts	30	10	reached: upsert whose row SQLite refuses refused for the proposed row
 upserts	14	4	reached: upsert whose row SQLite refuses string or blob too big
 upserts	69	23	reached: upsert with RETURNING on a conflict ok
 upserts	133	44	reached: upsert with RETURNING that gives a row
@@ -6283,7 +6283,7 @@ computed	3	1	reached: upsert on a conflict evaluation error: integer overflow
 computed	4	1	reached: upsert on a conflict refused for DO UPDATE
 computed	4	1	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
 computed	10	3	reached: upsert whose row SQLite refuses NOT NULL constraint failed
-computed	19	6	reached: upsert whose row SQLite refuses refused for the proposed row
+computed	20	6	reached: upsert whose row SQLite refuses refused for the proposed row
 computed	9	3	reached: upsert whose row SQLite refuses string or blob too big
 computed	3	1	reached: upsert with DO NOTHING that computes a default expression: evaluation error: real result that is not finite
 computed	20	6	reached: upsert with DO NOTHING that computes a default expression: ok
@@ -9234,8 +9234,8 @@ returningexprs	257	85	reached: returning: insert or update that returns a row
 returningexprs	42	14	reached: returning: insert or update that returns no row
 returningexprs	21	7	reached: returning: insert that fails
 returningexprs	182	60	reached: returning: insert that returns a row
-returningexprs	273	91	reached: returning: operator *
-returningexprs	366	122	reached: returning: operator +
+returningexprs	300	100	reached: returning: operator *
+returningexprs	336	112	reached: returning: operator +
 returningexprs	451	150	reached: returning: operator -
 returningexprs	280	93	reached: returning: operator /
 returningexprs	39	13	reached: returning: operator AND
@@ -9977,9 +9977,9 @@ textfns	201	67	reached: ORDER BY run by every path
 textfns	337	112	reached: ORDER BY without WHERE ok
 textfns	23	7	reached: aggregates: avg by full table scan
 textfns	4	1	reached: aggregates: avg by primary key range
-textfns	17	5	reached: aggregates: avg integer
-textfns	11	3	reached: aggregates: avg no rows
-textfns	13	4	reached: aggregates: avg with NULL left out
+textfns	18	6	reached: aggregates: avg integer
+textfns	10	3	reached: aggregates: avg no rows
+textfns	14	4	reached: aggregates: avg with NULL left out
 textfns	4	1	reached: aggregates: count(x) blob
 textfns	11	3	reached: aggregates: count(x) integer
 textfns	5	1	reached: aggregates: count(x) no rows
@@ -9989,12 +9989,12 @@ textfns	9	3	reached: aggregates: count(x) with NULL left out
 textfns	145	48	reached: aggregates: expression over results
 textfns	30	10	reached: aggregates: expression over sum
 textfns	20	6	reached: aggregates: max(x) integer
-textfns	17	5	reached: aggregates: max(x) no rows
-textfns	45	15	reached: aggregates: max(x) text
+textfns	16	5	reached: aggregates: max(x) no rows
+textfns	46	15	reached: aggregates: max(x) text
 textfns	21	7	reached: aggregates: max(x) with NULL left out
-textfns	35	11	reached: aggregates: min(x) integer
-textfns	14	4	reached: aggregates: min(x) no rows
-textfns	21	7	reached: aggregates: min(x) text
+textfns	36	12	reached: aggregates: min(x) integer
+textfns	13	4	reached: aggregates: min(x) no rows
+textfns	22	7	reached: aggregates: min(x) text
 textfns	15	5	reached: aggregates: min(x) with NULL left out
 textfns	41	13	reached: aggregates: min/max tie at winner
 textfns	11	3	reached: aggregates: min/max winner first
@@ -10010,13 +10010,13 @@ textfns	47	15	reached: aggregates: sum with NULL left out
 textfns	176	58	reached: arithmetic of a select whose due errors the model's access decides
 textfns	12	4	reached: arithmetic with a column in WHERE of a select, ok
 textfns	4	1	reached: arithmetic with a column in WHERE of a update, ok
-textfns	424	141	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-textfns	277	92	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+textfns	438	146	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+textfns	266	88	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 textfns	554	184	reached: arithmetic: expression compared with a plain value, ok
 textfns	9	3	reached: arithmetic: s4ql: integer overflow in WHERE
 textfns	9	3	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
 textfns	28	9	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
-textfns	55	18	reached: arithmetic: update that sets a column from itself that changed rows
+textfns	56	18	reached: arithmetic: update that sets a column from itself that changed rows
 textfns	359	119	reached: changed both ways
 textfns	3	1	reached: chosen an index with 0 pinned, delivered backward
 textfns	4	1	reached: chosen an index with 0 pinned, delivered forward
@@ -10029,9 +10029,9 @@ textfns	11	3	reached: count(*): by primary key range
 textfns	177	59	reached: count(*): ok with alias
 textfns	177	59	reached: count(*): ok with multiple count(*) columns
 textfns	177	59	reached: count(*): ok without alias
-textfns	10	3	reached: count(*): ok, 0 rows with WHERE filtering all rows
+textfns	9	3	reached: count(*): ok, 0 rows with WHERE filtering all rows
 textfns	34	11	reached: count(*): ok, all rows without WHERE
-textfns	14	4	reached: count(*): ok, some rows
+textfns	15	5	reached: count(*): ok, some rows
 textfns	177	59	reached: create index if not exists did its work
 textfns	163	54	reached: create index if not exists did nothing: an index of the name exists
 textfns	165	55	reached: create index of 1 columns ok
@@ -10128,22 +10128,22 @@ textfns	300	100	reached: functions: unicode
 textfns	962	320	reached: functions: upper
 textfns	9	3	reached: groups: HAVING keeps some
 textfns	8	2	reached: groups: NULL aggregate HAVING rejects a group
-textfns	39	13	reached: groups: NULL expression key
+textfns	38	12	reached: groups: NULL expression key
 textfns	30	10	reached: groups: NULL key
 textfns	22	7	reached: groups: aggregate HAVING on expression groups
 textfns	7	2	reached: groups: aggregate HAVING on ranked column groups
 textfns	29	9	reached: groups: aggregate HAVING rejects a group
 textfns	15	5	reached: groups: aggregate and key order
-textfns	33	11	reached: groups: aggregate ascending
+textfns	32	10	reached: groups: aggregate ascending
 textfns	13	4	reached: groups: aggregate descending
-textfns	46	15	reached: groups: aggregate order without LIMIT
+textfns	45	15	reached: groups: aggregate order without LIMIT
 textfns	3	1	reached: groups: descending index backward
-textfns	25	8	reached: groups: expression ordered by aggregate
-textfns	58	19	reached: groups: expression total order
+textfns	24	8	reached: groups: expression ordered by aggregate
+textfns	57	19	reached: groups: expression total order
 textfns	26	8	reached: groups: expression unordered
 textfns	3	1	reached: groups: key arithmetic
 textfns	99	33	reached: groups: one expression
-textfns	46	15	reached: groups: order by aggregate alias
+textfns	45	15	reached: groups: order by aggregate alias
 textfns	36	12	reached: groups: order by expression key
 textfns	51	17	reached: groups: result alias
 textfns	49	16	reached: groups: several results
@@ -10189,8 +10189,8 @@ textfns	12	4	reached: listed: a key of the sort failed
 textfns	10	3	reached: listed: a literal or an argument too long
 textfns	260	86	reached: listed: a select sorted by an alias of an expression
 textfns	480	160	reached: listed: a select without FROM
-textfns	346	115	reached: listed: no row
-textfns	2172	724	reached: listed: rows
+textfns	330	110	reached: listed: no row
+textfns	2188	729	reached: listed: rows
 textfns	422	140	reached: literal integer
 textfns	208	69	reached: literal null
 textfns	201	67	reached: path backward
@@ -10204,7 +10204,7 @@ textfns	143	47	reached: replay of indexes into an empty cache
 textfns	124	41	reached: restart with indexes in the cache
 textfns	13	4	reached: rows: do nothing that writes some of its rows
 textfns	699	233	reached: rows: do nothing: ok
-textfns	525	175	reached: select * with NULL ok
+textfns	505	168	reached: select * with NULL ok
 textfns	1871	623	reached: select read by the access that the model chooses
 textfns	1230	410	reached: select with arithmetic read by the access that the model chooses
 textfns	23	7	reached: select without ORDER BY whose rows came in the order of the key of its access
@@ -10232,7 +10232,7 @@ textfns	18	6	reached: text: the key compared with a text, ok
 textfns	137	45	reached: upsert do nothing on a conflict ok
 textfns	20	6	reached: upsert do nothing without a conflict ok
 textfns	90	30	reached: upsert do update on a conflict ok
-textfns	23	7	reached: upsert do update on a conflict whose WHERE is false
+textfns	22	7	reached: upsert do update on a conflict whose WHERE is false
 textfns	46	15	reached: upsert do update with WHERE on a conflict ok
 textfns	6	2	reached: upsert do update with WHERE without a conflict ok
 textfns	19	6	reached: upsert do update without a conflict ok

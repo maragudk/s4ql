@@ -2643,8 +2643,8 @@ returningexprs	217	72	reached: returning: insert or update that returns a row
 returningexprs	23	7	reached: returning: insert or update that returns no row
 returningexprs	13	4	reached: returning: insert that fails
 returningexprs	138	46	reached: returning: insert that returns a row
-returningexprs	218	72	reached: returning: operator *
-returningexprs	292	97	reached: returning: operator +
+returningexprs	251	83	reached: returning: operator *
+returningexprs	261	87	reached: returning: operator +
 returningexprs	319	106	reached: returning: operator -
 returningexprs	206	68	reached: returning: operator /
 returningexprs	35	11	reached: returning: operator AND
@@ -3290,18 +3290,18 @@ textfns	8	2	reached: aggregates: count(x) blob
 textfns	12	4	reached: aggregates: count(x) no rows
 textfns	3	1	reached: aggregates: count(x) real
 textfns	11	3	reached: aggregates: count(x) text
-textfns	8	2	reached: aggregates: count(x) with NULL left out
+textfns	6	2	reached: aggregates: count(x) with NULL left out
 textfns	186	62	reached: aggregates: expression over results
 textfns	31	10	reached: aggregates: expression over sum
-textfns	42	14	reached: aggregates: max(x) integer
-textfns	38	12	reached: aggregates: max(x) no rows
+textfns	43	14	reached: aggregates: max(x) integer
+textfns	37	12	reached: aggregates: max(x) no rows
 textfns	36	12	reached: aggregates: max(x) text
-textfns	26	8	reached: aggregates: max(x) with NULL left out
+textfns	27	9	reached: aggregates: max(x) with NULL left out
 textfns	32	10	reached: aggregates: min(x) integer
-textfns	29	9	reached: aggregates: min(x) no rows
-textfns	35	11	reached: aggregates: min(x) text
-textfns	14	4	reached: aggregates: min(x) with NULL left out
-textfns	46	15	reached: aggregates: min/max tie at winner
+textfns	28	9	reached: aggregates: min(x) no rows
+textfns	36	12	reached: aggregates: min(x) text
+textfns	15	5	reached: aggregates: min(x) with NULL left out
+textfns	45	15	reached: aggregates: min/max tie at winner
 textfns	10	3	reached: aggregates: min/max winner first
 textfns	59	19	reached: aggregates: min/max winner in the middle
 textfns	10	3	reached: aggregates: min/max winner last
@@ -3314,15 +3314,15 @@ textfns	5	1	reached: aggregates: sum by primary key range
 textfns	69	23	reached: aggregates: sum integer
 textfns	29	9	reached: aggregates: sum no rows
 textfns	31	10	reached: aggregates: sum with NULL left out
-textfns	471	157	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-textfns	299	99	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+textfns	475	158	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+textfns	294	98	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 textfns	11	3	reached: arithmetic: evaluation error in a write transaction
-textfns	683	227	reached: arithmetic: expression compared with a plain value, ok
+textfns	682	227	reached: arithmetic: expression compared with a plain value, ok
 textfns	5	1	reached: arithmetic: refused a plain value compared with an expression
 textfns	9	3	reached: arithmetic: s4ql: integer overflow in WHERE
 textfns	9	3	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
 textfns	3	1	reached: arithmetic: select with LIMIT that failed on a row
-textfns	44	14	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+textfns	43	14	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
 textfns	22	7	reached: arithmetic: table read back after an evaluation error in a write transaction
 textfns	51	17	reached: arithmetic: update that sets a column from itself that changed rows
 textfns	479	159	reached: changed both ways
@@ -3362,9 +3362,9 @@ textfns	171	57	reached: functions: a function in HAVING
 textfns	452	150	reached: functions: a function in ON
 textfns	1002	334	reached: functions: a function in ORDER BY
 textfns	455	151	reached: functions: a function in SET
-textfns	2846	948	reached: functions: a function in WHERE
+textfns	2844	948	reached: functions: a function in WHERE
 textfns	964	321	reached: functions: a function in an aggregate
-textfns	7212	2404	reached: functions: a function in the select list
+textfns	7207	2402	reached: functions: a function in the select list
 textfns	755	251	reached: functions: a function of an aggregate
 textfns	579	193	reached: functions: abs
 textfns	20	6	reached: functions: advice followed: CAST to numeric
@@ -3386,17 +3386,17 @@ textfns	13	4	reached: functions: advice followed: char without an argument
 textfns	17	5	reached: functions: advice followed: several types in max
 textfns	744	248	reached: functions: cast as BLOB
 textfns	706	235	reached: functions: cast as INTEGER
-textfns	468	156	reached: functions: cast as REAL
-textfns	558	186	reached: functions: cast as TEXT
-textfns	314	104	reached: functions: char
+textfns	467	155	reached: functions: cast as REAL
+textfns	557	185	reached: functions: cast as TEXT
+textfns	313	104	reached: functions: char
 textfns	24	8	reached: functions: error of cast as REAL
 textfns	16	5	reached: functions: error of cast as TEXT
-textfns	16	5	reached: functions: error of char
+textfns	17	5	reached: functions: error of char
 textfns	713	237	reached: functions: instr
 textfns	1535	511	reached: functions: length
 textfns	407	135	reached: functions: ltrim
 textfns	639	213	reached: functions: max
-textfns	535	178	reached: functions: min
+textfns	534	178	reached: functions: min
 textfns	368	122	reached: functions: octet_length
 textfns	21	7	reached: functions: refused: CAST to numeric
 textfns	19	6	reached: functions: refused: NULL as the replacement
@@ -3416,9 +3416,9 @@ textfns	18	6	reached: functions: refused: arithmetic of reals for an integer
 textfns	14	4	reached: functions: refused: char without an argument
 textfns	17	5	reached: functions: refused: several types in max
 textfns	1058	352	reached: functions: replace
-textfns	889	296	reached: functions: round
+textfns	888	296	reached: functions: round
 textfns	390	130	reached: functions: rtrim
-textfns	1806	602	reached: functions: substr
+textfns	1804	601	reached: functions: substr
 textfns	704	234	reached: functions: substring
 textfns	544	181	reached: functions: trim
 textfns	506	168	reached: functions: typeof
@@ -3501,7 +3501,7 @@ textfns	12	4	reached: rows: insert in a write transaction: no such table
 textfns	300	100	reached: rows: insert in a write transaction: ok
 textfns	2203	734	reached: select read by the access that the model chooses
 textfns	1543	514	reached: select with arithmetic read by the access that the model chooses
-textfns	26	8	reached: select without ORDER BY whose rows came in the order of the key of its access
+textfns	27	9	reached: select without ORDER BY whose rows came in the order of the key of its access
 textfns	23	7	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 textfns	14	4	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 textfns	303	101	reached: several statements: a statement that ran on a table that an earlier statement of the text created
