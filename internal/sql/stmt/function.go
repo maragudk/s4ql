@@ -1,5 +1,7 @@
 package stmt
 
+import "strings"
+
 // Argument is what a function takes as one of its arguments, by the rule of exact types: SQLite
 // converts an argument of another type silently, and s4ql refuses it, with the CAST that converts it.
 type Argument uint8
@@ -50,12 +52,14 @@ var signatures = map[Function]signature{
 	FuncCastReal:    {1, 1, []Argument{ArgAny}, TypeReal},
 	FuncCastText:    {1, 1, []Argument{ArgAny}, TypeText},
 	FuncCastBlob:    {1, 1, []Argument{ArgAny}, TypeBlob},
+	FuncJSON:        {2, 2, []Argument{ArgText}, TypeText},
+	FuncJSONValue:   {2, 2, []Argument{ArgText}, TypeText},
 }
 
 // Computes reports whether f is a function that computes its value from all of its arguments and has an
 // [Function.Argument] for each: every function from [FuncLength] on that does not choose.
 func (f Function) Computes() bool {
-	return f >= FuncLength && f <= FuncCastBlob
+	return f >= FuncLength && f <= FuncJSONValue
 }
 
 // Arguments gives the least and the most arguments of a function that [Function.Computes]. A most of 0
@@ -93,11 +97,19 @@ func (f Function) Cast() Type {
 	return 0
 }
 
-// Call of the function with the text of its arguments, separated by commas, as SQL writes it:
-// length(x), or cast(x as INTEGER) for a [Function.Cast].
-func (f Function) Call(arguments string) string {
+// ReadsJSON reports whether f is one of the operators that read a document, [FuncJSON] and [FuncJSONValue].
+func (f Function) ReadsJSON() bool {
+	return f == FuncJSON || f == FuncJSONValue
+}
+
+// Call of the function with the texts of its arguments, as SQL writes it: length(x), cast(x as INTEGER) for a
+// [Function.Cast], or (x -> path), in parentheses, for a function that [Function.ReadsJSON].
+func (f Function) Call(arguments ...string) string {
 	if t := f.Cast(); t != 0 {
-		return "cast(" + arguments + " as " + t.String() + ")"
+		return "cast(" + strings.Join(arguments, ", ") + " as " + t.String() + ")"
 	}
-	return f.String() + "(" + arguments + ")"
+	if f.ReadsJSON() {
+		return "(" + strings.Join(arguments, " "+f.String()+" ") + ")"
+	}
+	return f.String() + "(" + strings.Join(arguments, ", ") + ")"
 }

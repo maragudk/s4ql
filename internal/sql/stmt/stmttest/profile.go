@@ -243,6 +243,9 @@ type Profile struct {
 	// TextFns makes every call one of [textFnsSequence]: a statement with a function of
 	// [stmt.Function.Computes], or a write to its tables. The area of these is off without it.
 	TextFns bool
+	// JSON makes every call one of [jsonSequence]: a statement with -> or ->>, or a write to its tables. The area
+	// of these is off without it.
+	JSON bool
 	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
 	// tables. The area of the columns that are added is off without it.
 	AddColumns bool
@@ -563,6 +566,14 @@ var (
 	// which s4ql refuses; joins of a child and its parent; and the forms of a key that s4ql refuses with
 	// advice, each followed by the statement that the advice leads to.
 	ForeignKeys = &Profile{Name: "foreignkeys", slot: 41, Weights: weights(2, 10, 8, 1, 7, 8, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, ForeignKeys: true}
+	// JSON writes -> and ->> with a CAST or a test for NULL on two tables of documents: in the select list, WHERE,
+	// ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates and functions, SET, VALUES, an upsert, RETURNING,
+	// subqueries, CTEs, compounds, and windows, over documents of a column, a literal, a parameter, and a string
+	// within another. The documents of two sequences in five are strict, with fields of one type each; those of the
+	// others have now and then what SQLite takes and s4ql refuses, and a value of another type. It also reads texts
+	// that are no JSON, and writes the forms that s4ql refuses with advice, each followed by the statement that the
+	// advice leads to.
+	JSON = &Profile{Name: "json", slot: 49, Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, JSON: true}
 	// DropColumns writes ALTER TABLE DROP COLUMN on two tables of its own, of a column at every position, also
 	// the last one besides the key, of one that the key, a constraint, or an index holds, and of one with a
 	// foreign key to a third table; ALTER TABLE ADD COLUMN after it, mostly with the name of a column that was
@@ -590,6 +601,8 @@ func (p *Profile) AdviceKind() string {
 		return "keys: "
 	case p.TextFns:
 		return "functions: "
+	case p.JSON:
+		return "json: "
 	case p.Uniques:
 		return "unique: "
 	case p.ForeignKeys:
@@ -599,13 +612,15 @@ func (p *Profile) AdviceKind() string {
 }
 
 // FormsOf gives what counts the forms of expressions that the profile whose [Profile.AdviceKind] is advice
-// weighs, each in the place that it stands in, [CountChoices] or [CountFunctions], or nil for another profile.
+// weighs, each in the place that it stands in, [CountChoices], [CountFunctions], or [CountJSON], or nil for another profile.
 func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind string)) {
 	switch advice {
 	case Conditional.AdviceKind():
 		return CountChoices
 	case TextFns.AdviceKind():
 		return CountFunctions
+	case JSON.AdviceKind():
+		return CountJSON
 	}
 	return nil
 }
@@ -618,7 +633,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, DropColumns}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, JSON, DropColumns}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -759,6 +774,8 @@ const (
 	areaLikes = "likes"
 	// areaTextFns draws the calls of [textFnsSequence].
 	areaTextFns = "textfns"
+	// areaJSON draws the calls of [jsonSequence].
+	areaJSON = "json"
 	// areaAddColumns draws the tables and the calls of [addSequence].
 	areaAddColumns = "addcolumn"
 	// areaDropColumns draws the tables and the calls of [dropSequence].
@@ -851,6 +868,8 @@ func (p *Profile) on(area string) bool {
 		return p.Likes
 	case areaTextFns:
 		return p.TextFns
+	case areaJSON:
+		return p.JSON
 	case areaAddColumns:
 		return p.AddColumns
 	case areaDropColumns:

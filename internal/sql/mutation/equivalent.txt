@@ -506,7 +506,7 @@ internal/core/cache.go readRow remove statement: return nil, fmt.Errorf("%w: the
 	sqlite3_column_type gives one of SQLite's five fundamental types, which each have a case.
 internal/core/cache.go readRow swap arguments: fmt.Errorf("%w: the cache holds a value of type %v", ErrCacheVersion, typ) => fmt.Errorf("%w: the cache holds a value of type %v", typ, ErrCacheVersion)
 	sqlite3_column_type gives one of SQLite's five fundamental types, which each have a case.
-internal/core/tx.go Tx.touch condition: e.created != nil => false
+internal/core/tx.go Tx.touch condition: e.created => false
 	The keys that it records for a table that the transaction created are never read: the commit object holds such a table whole, from the cache, and a drop of the table drops their temporary tables.
 internal/core/tx.go Tx.touch remove statement: return nil =>
 	The keys that it records for a table that the transaction created are never read: the commit object holds such a table whole, from the cache, and a drop of the table drops their temporary tables.
