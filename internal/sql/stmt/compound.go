@@ -188,7 +188,7 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 	// SQLite fails for these two, and [recognizer.failedCompound] and
 	// [recognizer.failedInsert] do not give its error for every statement.
 	if len(sel.Compounds) >= maxArms {
-		r.reject("compound SELECT of more than 500 SELECTs; write parts of it in subqueries in FROM with the same operator between all, as in SELECT * FROM (SELECT ... UNION SELECT ...) UNION SELECT * FROM (SELECT ... UNION SELECT ...), or run a UNION ALL that inserts nothing as several statements")
+		r.reject("compound SELECT of more than 500 SELECTs; write parts of it in subqueries in FROM with the same operator between all, as in SELECT * FROM (SELECT ... UNION SELECT ...) UNION SELECT * FROM (SELECT ... UNION SELECT ...)")
 	}
 	for i := range sel.Compounds {
 		if core, ok := coreAt(sel, i).(*ast.SimpleSelect); ok && (core.OrderBy != nil || core.Limit != nil) {
