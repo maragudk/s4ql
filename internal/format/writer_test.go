@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strings"
 	"testing"
@@ -597,6 +598,13 @@ func TestCommitWriter(t *testing.T) {
 			is.Equal(t, written, b.Len())
 		})
 	}
+
+	t.Run("should refuse a drop column after deleted rows that are a change of their own", func(t *testing.T) {
+		w, err := format.NewCommitWriter(io.Discard, format.Name{}, time.Unix(0, 0), format.Random{1})
+		is.NotError(t, err)
+		is.NotError(t, w.Change(deleteRows("u", []*s4qlpb.Value{integer(1)})))
+		is.Error(t, format.ErrMalformed, w.DropColumn("t", 1))
+	})
 }
 
 // FuzzCommitWriter writes a commit object of changes and annotations that the input chooses, and

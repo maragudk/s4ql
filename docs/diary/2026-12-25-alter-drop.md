@@ -205,6 +205,10 @@ The Opus reviewer read the branch and found one advice that went in a circle. Fo
 
 Then I extended my search with foreign keys to columns with unique indexes and ran it on the fixed engine: 3,000 sequences and 75,951 drops, without a difference.
 
+The second codex run read the commit with that fix and found the same kind of fault in two more places. The advice for a cycle could name `DROP TABLE c` while `d` referenced `c`, and it could name an index twice that held two of the columns. So `/internal/engine/foreignkey.go` now collects the statements one by one, each once, and drops what references a table before the table. It also found that a read-only transaction gave the advice with the needed index. There the drop now gives `attempt to write a readonly database`, as SQLite does, unless a `unique` holds the column. The message said to create "its indexes again", of which some hold the column that is gone, and now says "its other indexes". `format.CommitWriter.Change` did not note that a change held rows. A comment in `/internal/engine/dropcolumn_test.go` promised a cache behind the log that the test did not have. It has one now, and the test passed at once.
+
+I left three findings. A replay fails for a row of about a gigabyte that the same transaction deleted before the drop, which was already recorded as open. The model writes names of indexes without quotes, which the profile never needs. And a few constants of the checks have one use, as their neighbours do.
+
 ### Why
 
 A caller that follows a message word for word must arrive.

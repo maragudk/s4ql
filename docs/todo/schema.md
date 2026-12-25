@@ -134,7 +134,7 @@ Built on 2026-12-25. 8 of 24, by [gaps-2026-12-25.md](../research/gaps-2026-12-2
 - **A foreign key that is written on the column goes with it,** as in SQLite, whose documentation says that such a column is not dropped. The other keys keep their actions: the core numbers the rows of `s4ql_foreign_keys` again.
 - **What holds a column is refused by s4ql, with a rewrite that runs.** For an index it is `drop index`, and then the drop of the column. For a `unique`, and for a `foreign key (...)` after the columns, the table is made again without the column. So it is for an index through which a foreign key references the column, since `drop index` is refused there too. For a column that several hold, the message names the constraint before the index, since making the table again takes its indexes with it. `TestEngine_dropColumnRewrites` follows each message and compares the table with SQLite's.
 - **A column that a foreign key references is always held,** by the primary key, a `unique`, or a unique index, so no drop leaves a key without its parent.
-- **SQLite's order of errors is kept:** the table, the column, the primary key, what holds the column, and a read-only transaction. `string or blob too big` comes when the statement runs, for a row that is longer than a lowered length limit once it holds the defaults of the columns added after it. The transaction goes on.
+- **SQLite's order of errors is kept:** the table, the column, the primary key, a `unique` that holds the column, a read-only transaction, and then what else holds it. `string or blob too big` comes when the statement runs, for a row that is longer than a lowered length limit once it holds the defaults of the columns added after it. The transaction goes on.
 - **`drop table` in a circle names the way out.** Where two tables reference each other, or more do in a circle, the message names the column of a key to drop: `first break the cycle with ALTER TABLE a DROP COLUMN b`. Where an index holds that column, the message first names what goes before it: the columns or the tables whose keys reference it, and then the index. Of several columns it takes the one with the fewest statements. There always is such a column, since the last key of a circle comes from `alter table ... add column`.
 - **Telemetry:** the event and the span have `drop_column` as the kind of the statement, and its table. The text names the column, and the duration shows the rows that SQLite writes again. A count of them would cost a scan.
 - **The checks have a model.** `stmttest.RuleOfDrop` says in Go what a statement gives, and the checks compare the values that each row holds before and after. A search of 75,951 drops against SQLite 3.54.1, which is not committed, found no difference. Of these, 17,553 ran and 11,923 were refused, each of which SQLite refuses too. The advice to drop the indexes first was followed 1,684 times, and the drop then ran.
@@ -146,13 +146,12 @@ Built on 2026-12-25. 8 of 24, by [gaps-2026-12-25.md](../research/gaps-2026-12-2
   - The same with `unique (a)` after the columns: `error in table t after drop column: no such column: a`.
   - With `foreign key (a) references p (id)` after the columns: `error in table t after drop column: unknown column "a" in foreign key definition`.
   - With `create index i on t (a)`: `error in index i after drop column: no such column: a`.
-- **In a read-only transaction,** a drop of a column that something holds gives s4ql's refusal, where SQLite gives `attempt to write a readonly database`. For a `unique` on the column SQLite too gives its own error first.
+- **In a read-only transaction,** a drop of a column that a `unique (a)` after the columns holds gives s4ql's refusal, where SQLite gives `attempt to write a readonly database`. For a `unique` on the column SQLite too gives its own error first, and s4ql does not know which it was. For an index and a `foreign key (...)` s4ql gives SQLite's error.
 
 ### Open for drop column
 
 - A replay fails for a row of about 1,000,000,000 bytes, with the defaults of its added columns, that the same transaction deleted before the drop ([internal/core/README.md](../../internal/core/README.md)).
 - The profile `alterdrop` draws no foreign key that references a column with a unique index, so the refusal for it is checked by `TestEngine_dropColumnRewrites` and by the search only.
-- In a read-only transaction that refusal names the `drop index`, since a read-only transaction does not look for the keys that reference a table.
 - Mutation testing of the new code, in the workflow in CI.
 
 ## Foreign keys

@@ -89,8 +89,7 @@ type holders struct {
 
 // columnHolders gives what holds the column at the position of the table t. A foreign key that is written
 // with its column holds nothing, since it goes with the column. A column that a foreign key references is in
-// the primary key, in a UNIQUE, or in a unique index, which cannot be dropped while the key is there. In a
-// read-only transaction, which drops neither, w gives no references.
+// the primary key, in a UNIQUE, or in a unique index, which cannot be dropped while the key is there.
 func columnHolders(ctx context.Context, w writer, t *s4qlpb.CreateTable, position int) (holders, error) {
 	var held holders
 	at := uint32(position)
@@ -133,7 +132,9 @@ func keysOn(ctx context.Context, w writer, t *s4qlpb.CreateTable, position int) 
 // that is written with its one column it is `cannot drop UNIQUE column: "a"`, and for the others `error in
 // table t after drop column: no such column: A`, `error in table t after drop column: unknown column "A" in
 // foreign key definition`, or `error in index i after drop column: no such column: A`, with the column as the
-// CREATE statement writes it. The storage holds neither where a UNIQUE was written nor that spelling.
+// CREATE statement writes it. Neither the table nor its indexes say how that was, nor where a UNIQUE was
+// written. SQLite finds what holds the column when it steps the statement, but for a UNIQUE that is written
+// with its column, so in a read-only transaction the others give its error for that.
 func heldColumn(t *s4qlpb.CreateTable, position int, held holders, name stmt.Name) error {
 	column := t.GetColumns()[position].GetName()
 	by := ""
@@ -143,12 +144,16 @@ func heldColumn(t *s4qlpb.CreateTable, position int, held holders, name stmt.Nam
 	case held.child != "":
 		by = fmt.Sprintf("a FOREIGN KEY of %v references", held.child)
 	case held.indexes != nil:
-		return &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("ALTER TABLE DROP COLUMN of the column %v, which an index holds; first write %v", column, dropIndexes(held.indexes))}
+		return &stepError{err: &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("ALTER TABLE DROP COLUMN of the column %v, which an index holds; first write %v", column, dropIndexes(held.indexes))}}
 	default:
 		return nil
 	}
-	return &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("ALTER TABLE DROP COLUMN of the column %v, which %v; in one transaction, read all rows, drop the table, create it without the column and the constraints that hold or reference it, insert the rows without its value, and create its indexes again"+
+	err := &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("ALTER TABLE DROP COLUMN of the column %v, which %v; in one transaction, read all rows, drop the table, create it without the column and the constraints that hold or reference it, insert the rows without its value, and create its other indexes again"+
 		", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and without the FOREIGN KEY if it references the column, and if one references the table itself, insert all rows in one INSERT", column, by)}
+	if held.constraint == "UNIQUE" {
+		return err
+	}
+	return &stepError{err: err}
 }
 
 // dropIndexes gives the statements that drop the indexes with the names, for an advice.

@@ -146,6 +146,6 @@ func TestRuleOfDrop(t *testing.T) {
 		is.Equal(t, "ALTER TABLE DROP COLUMN of the column a, which a FOREIGN KEY of D references; in one transaction, read all rows, drop the table, create it without the column", r.Refusal)
 		is.Equal(t, "1: error in index u after drop column: no such column: a", r.Held)
 		st.ReadOnly = true
-		is.Equal(t, "ALTER TABLE DROP COLUMN of the column a, which an index holds; first write DROP INDEX u", stmttest.RuleOfDrop(drop, st).Refusal)
+		is.Equal(t, "8: attempt to write a readonly database", stmttest.RuleOfDrop(drop, st).Err)
 	})
 }

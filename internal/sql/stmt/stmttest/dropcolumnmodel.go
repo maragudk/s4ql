@@ -39,7 +39,7 @@ type DropRule struct {
 
 // RuleOfDrop gives what s does on the state st: the first error in SQLite's order, for the name of the table,
 // that of the column, and the primary key; then s4ql's refusal of a column that a constraint holds, that a
-// foreign key references, or that an index holds; then the error of a read-only transaction; and otherwise the drop, with the foreign keys that are
+// foreign key references, or that an index holds, in a read-only transaction only for a UNIQUE; then the error of a read-only transaction; and otherwise the drop, with the foreign keys that are
 // written on the column.
 func RuleOfDrop(s *stmt.DropColumn, st DropState) DropRule {
 	if st.Create == nil {
@@ -110,15 +110,14 @@ func RuleOfDrop(s *stmt.DropColumn, st DropState) DropRule {
 	if constraint == "" && len(indexes) > 0 {
 		r.Refusal = "ALTER TABLE DROP COLUMN of the column " + column.Value + ", which an index holds; first write DROP INDEX " + strings.Join(indexes, " and DROP INDEX ")
 		r.kind = "column that " + map[bool]string{true: "one index holds", false: "several indexes hold"}[len(indexes) == 1]
-		// A read-only transaction drops no index, and is not told that a foreign key needs it.
-		if child := childOn(st.Children, create, is); child != "" && !st.ReadOnly {
+		if child := childOn(st.Children, create, is); child != "" {
 			r.Refusal = "ALTER TABLE DROP COLUMN of the column " + column.Value + ", which a FOREIGN KEY of " + child + " references; in one transaction, read all rows, drop the table, create it without the column"
 			r.kind = "column with an index that a FOREIGN KEY references"
 		}
 	}
-	if r.Refusal != "" {
+	if r.Refusal != "" && (!st.ReadOnly || constraint == "UNIQUE") {
 		if st.ReadOnly && !inline {
-			// SQLite reads the table again only when it writes.
+			// SQLite reads the table again only when it writes, and s4ql does not know where the UNIQUE was written.
 			r.Held = "8: attempt to write a readonly database"
 		}
 		return r

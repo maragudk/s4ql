@@ -17,13 +17,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-const (
-	strictTail = ") strict, without rowid"
-	// The advice of the refusal of a column that a constraint holds, after the constraint.
-	dropRebuild = " of the table holds" + dropAgain
-	dropAgain   = "; in one transaction, read all rows, drop the table, create it without the column and the constraints that hold or reference it, insert the rows without its value, and create its indexes again" +
-		", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and without the FOREIGN KEY if it references the column, and if one references the table itself, insert all rows in one INSERT"
-)
+const strictTail = ") strict, without rowid"
 
 // everywhere requires that p holds the same as SQLite, also after a restart on its cache and after a replay of
 // the log into an empty one.
@@ -94,8 +88,9 @@ func TestEngine_dropColumn(t *testing.T) {
 					t.Run(fmt.Sprintf("%v, in one transaction: %v, with rows of the transaction: %v", c.name, together, written), func(t *testing.T) {
 						p := newIndexPair(t, 0, "create table t (k int primary key, a int, "+c.create+", z int default 5"+strictTail,
 							"insert into t (k, a, b) values (1, 10, "+c.insert+"), (2, 20, "+c.insert+")")
-						// The cache is behind the log by all of it.
-						late := p.i
+						// The cache of the setup stays behind the log by all that follows.
+						behind := p.i.path
+						p.i.restart(true, engine.Options{})
 						if together {
 							p.begin(false)
 						}
@@ -118,8 +113,9 @@ func TestEngine_dropColumn(t *testing.T) {
 						if together {
 							p.end(false, true)
 						}
-						is.True(t, late == p.i)
 						p.everywhere("the drop and the add")
+						p.i.path = behind
+						p.everywhere("the drop and the add, on a cache from before them")
 						is.Equal(t, "", p.run("create index i on t (b, k)").err)
 						p.run("select k from t where b is not null order by k")
 						p.everywhere("an index on the new column")
@@ -298,6 +294,13 @@ func TestEngine_dropColumn(t *testing.T) {
 // TestEngine_dropColumnRewrites follows what each refusal of a drop says to write, and compares the rows with
 // those that SQLite gives for the same statements, which refuses the drop too.
 func TestEngine_dropColumnRewrites(t *testing.T) {
+	const (
+		// The advice of the refusals that make the table again, and of the one of a column that a constraint
+		// holds, after the constraint.
+		dropAgain = "; in one transaction, read all rows, drop the table, create it without the column and the constraints that hold or reference it, insert the rows without its value, and create its other indexes again" +
+			", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and without the FOREIGN KEY if it references the column, and if one references the table itself, insert all rows in one INSERT"
+		dropRebuild = " of the table holds" + dropAgain
+	)
 	const create = "create table t (k int primary key, a int, b int, c text"
 	const rows = "insert into t values (1, 10, 100, 'x'), (2, 20, 200, 'y'), (3, null, null, null)"
 	const rebuilt = "insert into t values (1, 100, 'x'), (2, 200, 'y'), (3, null, null)"
@@ -367,6 +370,20 @@ func TestEngine_dropColumnRewrites(t *testing.T) {
 		})
 	}
 
+	t.Run("should give SQLite's error in a read-only transaction for a column that an index or a foreign key holds, and refuse one that a UNIQUE holds", func(t *testing.T) {
+		p := newIndexPair(t, 0, parent, "create table t (k int primary key, a int, b int, c int, d int unique, foreign key (b) references p (x)"+strictTail,
+			"create unique index u on t (a)", "create index i on t (c)", "create table d (k int primary key references t (a)"+strictTail)
+		p.begin(true)
+		for _, column := range []string{"a", "b", "c"} {
+			is.Equal(t, "8/8: attempt to write a readonly database", p.run("alter table t drop "+column).err, column)
+		}
+		_, err := p.i.c.Exec(t.Context(), "alter table t drop d")
+		ns, ok := errors.AsType[*stmt.NotSupportedError](err)
+		is.True(t, ok, fmt.Sprint(err))
+		is.Equal(t, "ALTER TABLE DROP COLUMN of the column d, which a UNIQUE"+dropRebuild, ns.What)
+		p.end(true, true)
+	})
+
 	t.Run("should drop tables that reference each other by the statements that the refusal of DROP TABLE says", func(t *testing.T) {
 		const what = "DROP TABLE of a table that a FOREIGN KEY references, as %v does, while this table references that one too; first break the cycle with %v"
 		for _, c := range []struct {
@@ -380,7 +397,7 @@ func TestEngine_dropColumnRewrites(t *testing.T) {
 			{"two tables, from the other one", "drop table a", fmt.Sprintf(what, "b", "ALTER TABLE a DROP COLUMN b"),
 				[]string{"create table a (k int primary key" + strictTail, "create table b (k int primary key, a int, foreign key (a) references a (k)" + strictTail, "alter table a add b int references b (k)"},
 				[]string{"alter table a drop column b", "drop table b", "drop table a"}},
-			{"three tables, a column with an index, and names that need quotes", `drop table "a a"`, fmt.Sprintf(what, "b", `DROP INDEX i and DROP INDEX "to" and then ALTER TABLE "a a" DROP COLUMN "table"`),
+			{"three tables, a column with an index, and names that need quotes", `drop table "a a"`, fmt.Sprintf(what, "b", `DROP INDEX i and then DROP INDEX "to" and then ALTER TABLE "a a" DROP COLUMN "table"`),
 				[]string{`create table "a a" (k int primary key` + strictTail, `create table b (k int primary key references "a a" (k)` + strictTail, "create table c (k int, b int, primary key (k, b), foreign key (b) references b (k)" + strictTail, "create unique index cc on c (k)",
 					`alter table "a a" add "table" int references c (k)`, `create index i on "a a" ("table")`, `create index "to" on "a a" ("table", k)`},
 				[]string{"drop index i", `drop index "to"`, `alter table "a a" drop column "table"`, "drop table c", "drop table b", `drop table "a a"`}},
@@ -390,10 +407,22 @@ func TestEngine_dropColumnRewrites(t *testing.T) {
 			{"a column with a unique index that a key of another table references", "drop table a", strings.Replace(fmt.Sprintf(what, "b and c", "ALTER TABLE c DROP COLUMN z and then DROP INDEX u and then ALTER TABLE a DROP COLUMN y"), " does", " do", 1),
 				[]string{"create table a (id int primary key" + strictTail, "create table b (x int primary key references a (id)" + strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)", "create table c (k int primary key, z int references a (y)" + strictTail},
 				[]string{"alter table c drop column z", "drop index u", "alter table a drop column y", "drop table c", "drop table b", "drop table a"}},
-			{"a column with a unique index that a key of two columns and a key of the table itself reference", "drop table a", strings.Replace(fmt.Sprintf(what, "b and c", "ALTER TABLE a DROP COLUMN up and then DROP TABLE c and then DROP INDEX u and DROP INDEX v and then ALTER TABLE a DROP COLUMN y"), " does", " do", 1),
+			{"a column with a unique index that a key of two columns and a key of the table itself reference", "drop table a", strings.Replace(fmt.Sprintf(what, "b and c", "ALTER TABLE a DROP COLUMN up and then DROP TABLE c and then DROP INDEX u and then DROP INDEX v and then ALTER TABLE a DROP COLUMN y"), " does", " do", 1),
 				[]string{"create table a (id int primary key" + strictTail, "create table b (x int primary key references a (id)" + strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)", "create unique index v on a (y, id)",
 					"create table c (k int primary key, z int, w int, foreign key (z, w) references a (y, id)" + strictTail, "alter table a add up int references a (y)"},
 				[]string{"alter table a drop column up", "drop table c", "drop index u", "drop index v", "alter table a drop column y", "drop table b", "drop table a"}},
+			{"a column that the key of a table references, which another table references", "drop table a", strings.Replace(fmt.Sprintf(what, "b and c", "DROP TABLE d and then DROP TABLE c and then DROP INDEX u and then ALTER TABLE a DROP COLUMN y"), " does", " do", 1),
+				[]string{"create table a (id int primary key" + strictTail, "create table b (x int primary key references a (id)" + strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)",
+					"create table c (k int primary key references a (y)" + strictTail, "create table d (k int primary key references c (k)" + strictTail},
+				[]string{"drop table d", "drop table c", "drop index u", "alter table a drop column y", "drop table b", "drop table a"}},
+			{"an index that holds two of the columns", "drop table a", fmt.Sprintf(what, "b", "DROP INDEX iz and then ALTER TABLE a DROP COLUMN z and then DROP INDEX u and then ALTER TABLE a DROP COLUMN y"),
+				[]string{"create table a (id int primary key" + strictTail, "create table b (x int primary key references a (id)" + strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)",
+					"alter table a add z int references a (y)", "create index iz on a (z, y)"},
+				[]string{"drop index iz", "alter table a drop column z", "drop index u", "alter table a drop column y", "drop table b", "drop table a"}},
+			{"a table with two keys on the column, one of them in its primary key", "drop table a", strings.Replace(fmt.Sprintf(what, "b and c", "ALTER TABLE c DROP COLUMN w and then DROP TABLE c and then DROP INDEX u and then ALTER TABLE a DROP COLUMN y"), " does", " do", 1),
+				[]string{"create table a (id int primary key" + strictTail, "create table b (x int primary key references a (id)" + strictTail, "alter table a add y int references b (x)", "create unique index u on a (y)",
+					"create table c (k int primary key references a (y), w int references a (y)" + strictTail},
+				[]string{"alter table c drop column w", "drop table c", "drop index u", "alter table a drop column y", "drop table b", "drop table a"}},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				p := newIndexPair(t, 0, c.setup...)

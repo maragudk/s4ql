@@ -165,9 +165,11 @@ func (w *CommitWriter) change(c *s4qlpb.Change) error {
 	if err := checkValidChange(c, w.maxRecordSize); err != nil {
 		return w.fail(err)
 	}
-	if _, err := checkOrder(c, w.rows); err != nil {
+	rows, err := checkOrder(c, w.rows)
+	if err != nil {
 		return w.fail(in(err, "change"))
 	}
+	w.rows = rows
 	if err := w.flush(); err != nil {
 		return err
 	}

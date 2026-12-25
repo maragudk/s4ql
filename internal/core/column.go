@@ -154,7 +154,7 @@ func (t *table) without(position int) *table {
 }
 
 // dropColumn at position from the table t in the cache, with its values and the foreign keys that were
-// written with it. The caller has checked that nothing holds it, as [table.holder] says.
+// written with it. Nothing may hold it, as [table.holder] says.
 //
 // SQLite takes the column out of the statement that it keeps for the table, and writes every row again
 // without its value, and with a value for every other column: a row that ended before an added column
