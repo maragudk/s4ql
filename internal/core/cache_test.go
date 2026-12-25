@@ -768,7 +768,7 @@ func TestOpen_cache_foreign(t *testing.T) {
 			{statement: "create index s on s4ql_cache (head)", why: `it holds the index "s" on the table "s4ql_cache"`},
 			{statement: `create table saved as select * from s4ql_cache;
 drop table s4ql_cache;
-create table s4ql_cache (id integer primary key, version integer not null, head text not null, database text not null) strict;
+create table s4ql_cache (id integer primary key, version integer not null, head text not null, database text not null, commits integer not null, log_bytes integer not null) strict;
 insert into s4ql_cache select * from saved;
 drop table saved`, why: `its table "s4ql_cache" is not declared as s4ql declares it`},
 			// The adversarial review of 2026-11-26 found that a cache at the empty log was taken with its
