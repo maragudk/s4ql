@@ -2400,6 +2400,9 @@ func (p *pair) closeRows() string {
 	if write {
 		// The rows of a statement with RETURNING, which is no select, and then its table, which s4ql
 		// refused to read while the rows were open.
+		if failure := rowsReturnedAs(t.openedEvent, got, want); len(got) == len(want) && failure != "" {
+			return fmt.Sprintf("%q: of the rows that were left open, %v", t.opened, failure)
+		}
 		slices.Sort(got)
 		slices.Sort(want)
 		if !slices.Equal(got, want) {
@@ -2754,6 +2757,9 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 		want.failed = "rows"
 	}
 	if got.full() == want.full() {
+		if failure := returnedAs(s, got, want); failure != "" {
+			return fmt.Sprintf("%q with the arguments %#v: %v", src, runs, failure)
+		}
 		if ct, ok := s.(*stmt.CreateTable); ok && got.failed == "" {
 			p.created[ct.Table.Value] = true
 		}
@@ -2886,6 +2892,43 @@ func (p *pair) poolAffected(s stmt.Statement, o outcome) outcome {
 		o.next[i].affected = ""
 	}
 	return o
+}
+
+// returnedAs gives what differs in the order of the rows that s4ql gives for each run of the write s with
+// RETURNING from that of SQLite, or "": SQLite gives them in the order of the keys, or of the text of an insert,
+// and s4ql in that or its reverse, by the direction in its event.
+func returnedAs(s stmt.Statement, got, want outcome) string {
+	if s == nil || !returningOf(s).Present() {
+		return ""
+	}
+	wants := want.runs()
+	for i, r := range got.runs() {
+		if i < len(wants) {
+			if failure := rowsReturnedAs(r.event, r.rows, wants[i].rows); r.failed == "" && failure != "" {
+				return failure
+			}
+		}
+	}
+	return ""
+}
+
+// rowsReturnedAs is [returnedAs] for the rows got and want of one run with the event.
+func rowsReturnedAs(event map[string]string, got, want []string) string {
+	if event == nil || len(got) < 2 {
+		return ""
+	}
+	direction := event["statement.direction"]
+	switch want = slices.Clone(want); direction {
+	case "forward":
+	case "backward":
+		slices.Reverse(want)
+	default:
+		return fmt.Sprintf("the event has the direction %q for the rows of RETURNING", direction)
+	}
+	if !slices.Equal(got, want) {
+		return fmt.Sprintf("s4ql gives the rows of RETURNING\n%v\nin the direction %v, and SQLite, in the order of its writes, turned to that direction\n%v", strings.Join(got, " "), direction, strings.Join(want, " "))
+	}
+	return ""
 }
 
 // returningOf the insert, the update, or the delete s: its RETURNING, or the zero Returning for

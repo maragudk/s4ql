@@ -98,6 +98,9 @@ func (p *pair) valuesOutcome(src string, c call, s *stmt.Insert, args, raw []any
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, want); got.full() != want.full() {
 		return fmt.Sprintf("SQLite gives %v", want.full())
 	}
+	if failure := returnedAs(s, r, want); failure != "" {
+		return failure
+	}
 	return ""
 }
 

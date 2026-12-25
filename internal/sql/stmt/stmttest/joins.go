@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -410,12 +411,31 @@ func (c Call) JudgeAdvice(refused string, count func(kind string)) string {
 		return fmt.Sprintf("the engine refuses the statement that follows its advice %q with %q", c.Follows, refused)
 	case c.Refusal == "":
 		return ""
-	case refused == "" || !strings.Contains(refused, c.Advice):
+	case refused == "" || !advised(refused, c.Advice):
 		return fmt.Sprintf("the engine refuses the statement with %q, and the advice is %q", refused, c.Advice)
 	case count != nil:
 		count("refused: " + c.Refusal)
 	}
 	return ""
+}
+
+// refusedAt matches the end of the message of every refusal.
+var refusedAt = regexp.MustCompile(` \(at offset \d+\)$`)
+
+// advised reports whether the message refused ends with the advice and its offset. The advice to create an index
+// for a join can go on with that to write the tables in another order.
+func advised(refused, advice string) bool {
+	at := refusedAt.FindStringIndex(refused)
+	if at == nil {
+		return false
+	}
+	text := refused[:at[0]]
+	for _, more := range []string{"", " or write the tables in the other order", " or write the first two tables in the other order"} {
+		if strings.HasSuffix(text, advice+more) {
+			return true
+		}
+	}
+	return false
 }
 
 // refused turns the join into one that s4ql refuses with advice, and puts the calls that follow the

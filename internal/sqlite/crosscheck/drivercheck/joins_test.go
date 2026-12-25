@@ -465,7 +465,42 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	case r.failed == "" && p.join.Follows != "":
 		reached("advice followed: " + p.join.Follows)
 	}
+	if r.failed == "" {
+		if why := p.textRows(src, c, args, r, o); why != "" {
+			return why
+		}
+	}
 	return p.listedColumns(src, c, args, raw, r, o)
+}
+
+// textRows compares the rows of the run r of the call c of the select src, with the arguments args, which a model
+// has taken, with those that SQLite gives for the text on o, so that the model cannot drift from the text. Where
+// SQLite fails, by its own order of evaluation, the model decides alone. It gives what differs, or "".
+func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	want, err := p.joinQuery(o)(firstStatement(src), args)
+	if err != nil {
+		p.joinReached(src)("text that SQLite fails in its own order")
+		return ""
+	}
+	got := unsignedRows(joinTexts(tb, r.rows))
+	want = unsignedRows(want)
+	if c == callQueryRow && len(got) == 1 && slices.Contains(want, got[0]) || slices.Equal(got, want) {
+		return ""
+	}
+	return fmt.Sprintf("SQLite gives the rows %q for the text", want)
+}
+
+// unsignedRows gives the rows in the order of their texts, with every zero positive: the rows of a group decide
+// the sign of its zero.
+func unsignedRows(rows []string) []string {
+	var texts []string
+	for _, row := range rows {
+		texts = append(texts, strings.ReplaceAll(row, "float64:-0", "float64:0"))
+	}
+	slices.Sort(texts)
+	return texts
 }
 
 // lateral reports whether s, on the tables of o, is a statement that [pair.lateralOutcome] judges, as
@@ -553,17 +588,8 @@ func (p *pair) unorderedOutcome(src string, c call, args, raw []any, r outcome, 
 	tb.Helper()
 	want, err := p.joinQuery(o)(firstStatement(src), args)
 	is.NotError(tb, err, src)
-	unsigned := func(rows []string) []string {
-		var texts []string
-		for _, row := range rows {
-			// The rows of a group decide the sign of its zero.
-			texts = append(texts, strings.ReplaceAll(row, "float64:-0", "float64:0"))
-		}
-		slices.Sort(texts)
-		return texts
-	}
-	want = unsigned(want)
-	switch got := unsigned(joinTexts(tb, r.rows)); {
+	want = unsignedRows(want)
+	switch got := unsignedRows(joinTexts(tb, r.rows)); {
 	case r.failed == "scan" && r.err == "no rows" && c == callQueryRow && len(want) == 0:
 	case r.failed != "":
 		return fmt.Sprintf("SQLite gives the rows %q", want)

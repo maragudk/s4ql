@@ -1464,6 +1464,9 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, w); got.full() != want.full() {
 		return fmt.Sprintf("SQLite gives %v", want.full())
 	}
+	if failure := returnedAs(s, r, w); failure != "" {
+		return failure
+	}
 	p.y.reached(kind)
 	if r.failed == "" && w.failed == "" && hasAggregateSubquery(s) && (c == callExec || returns(s)) {
 		table, flatWhere := tableWhere(flat)

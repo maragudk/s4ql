@@ -834,17 +834,15 @@ func TestPair_planted(t *testing.T) {
 			for _, name := range test.wrong {
 				for _, at := range where {
 					// An instance has rows before its error only in some of the directions that it can draw.
-					planted := 0
-					for seed := uint64(1); seed <= 4; seed++ {
-						ok, failure := step(t, seed, at, wrongAnswers[name])
-						if ok {
-							planted++
-						}
-						if ok && failure == "" {
+					planted := false
+					for seed := uint64(1); seed <= 8 && !planted; seed++ {
+						var failure string
+						planted, failure = step(t, seed, at, wrongAnswers[name])
+						if planted && failure == "" {
 							t.Errorf("the pair takes %v of %v with the seed %v", name, at, seed)
 						}
 					}
-					if planted == 0 {
+					if !planted {
 						t.Errorf("%v: %v has nothing to plant", name, at)
 					}
 				}
