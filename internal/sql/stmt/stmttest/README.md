@@ -15,7 +15,7 @@ A sequence is a function of its seed alone. `NewSequence(seed)` takes nothing el
 
 The seed names the profile of the sequence. A `Profile` gives a weight to each kind of statement, and odds to each area of the generator. An area whose odds are 0 is off.
 
-- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slot 38 is reserved.
+- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slot 38 and slots 42 to 49 are reserved.
 - **`ProfileOf(seed)` gives the profile at the slot `seed % Slots`.** `Slots` is 32. A slot that no profile has gives `Mixed`.
 - **`Profile.Seed(k)` gives seed number `k` of a profile, from 0.** It is `k*Slots` plus the slot of the profile. A slot from 32 to 63 has no such seed. Its seeds are the same numbers from 2^62 on, less 32: `k*Slots + slot - Slots + 1<<62`. So the seeds of the slots below 32 stay what they are, and none of their counts moves.
 
@@ -69,8 +69,9 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 39 | `correlated` | [Correlated subqueries](#correlated-subqueries), scalar, of EXISTS, and of IN, in WHERE, ON, the select list, and SET, alone and inside an OR, on the tables of `joins`: selects of one table, of a join, and of a body in FROM, updates, and deletes. Its subqueries find no row, one, and several, meet NULL on either side, and some fail. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `correlated` |
 | 40 | `union` | [UNION ALL and UNION](#compounds) between two to four selects of two tables of its own, with NULL and with rows that repeat within an arm and across arms. An arm is plain or has DISTINCT, GROUP BY, or an aggregate, and reads a table, a join, a body, or nothing. The compound is the statement, a CTE, or a subquery in FROM under a select of any form, with and without ORDER BY and LIMIT. Also errors of an arm behind the rows of another, the errors that SQLite gives for the columns and the ORDER BY, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `union` |
 | 41 | `foreignkeys` | [Foreign keys](#foreign-keys) of three tables that reference each other, themselves, and now and then in a circle, by one column and by several, to the primary key and to other unique columns, with each action of ON DELETE. Inserts, upserts, updates, and deletes that break a key and that do not, chains of rows, and joins of a child and its parent. Also the parents that s4ql refuses, and ten refusals with advice, each followed by the statement that the advice leads to. | `foreignkeys` |
+| 50 | `crossed` | [Two features in one statement](#two-features-in-one-statement), on two tables of its own with columns of every type: a body, a join, DISTINCT, a window, groups, an aggregate, or a write, with an operator that fails, a LIKE, a subquery that may be correlated, an OR, and texts around a lowered length limit. | `selects`, `changes`, `arguments`, `crossed` |
 
-No profile has the slot 38, which is kept for a branch to come.
+No profile has the slot 38 or one from 42 to 49, which are kept for branches to come.
 
 ### The fields of a profile
 
@@ -124,6 +125,7 @@ No profile has the slot 38, which is kept for a branch to come.
 | `CTE` | With `true`, every call of the sequence comes from `cteSequence`, as [A CTE or a subquery in FROM](#a-cte-or-a-subquery-in-from) says, and the sequence draws from the area `cte` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Union` | With `true`, every call of the sequence comes from `unionSequence`, as [Compounds](#compounds) says, and the sequence draws from the area `union` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `ForeignKeys` | With `true`, every call of the sequence comes from `foreignSequence`, as [Foreign keys](#foreign-keys) says, and the sequence draws from the area `foreignkeys` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
+| `Crosses` | With `true`, every call of the sequence comes from `crossedSequence`, as [Two features in one statement](#two-features-in-one-statement) says, and the sequence draws from the area `crossed` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Rows` | One insert in `Rows` has several rows, as [Inserts of several rows](#inserts-of-several-rows) says, and one call in `16*Rows` is a text of `InsertRefused`, which the statement pass refuses. The area `rows` is off with 0, as it is in every profile but `inserts`, `mixed` among them. |
 | `Ors` | With `true`, every call of the sequence comes from `orSequence`, as [OR](#or) says, and the sequence draws from the area `ors` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 | `ReturningExprs` | With `true`, every call of the sequence comes from `returningSequence`, as [Expressions in RETURNING](#expressions-in-returning) says, and the sequence draws from the area `returningexprs` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
@@ -764,6 +766,23 @@ A sequence of `foreignkeys` does not go through the `Generator` either. `foreign
 
 `KeyRefusal` is the rule for the statements on the schema. It reads the tables through `ForeignSchema`, which each check implements on SQLite. SQLite judges the writes, but for one fault. It miscounts the broken keys of some updates of a table that references itself, and so refuses a statement that breaks no key or accepts one that does. `CountedRight` writes such an update so that SQLite counts right.
 
+### Two features in one statement
+
+The other profiles draw what their model holds, so where two features meet, few of them drew anything. `crossed` draws what no model holds. `crossedSequence` in `crossed.go` writes each call as text, on `goods`, with a column of each type, and `parts`.
+
+- **The form is drawn first** (`crossedDraw.query`, `crossedDraw.write`): a select, a join, a left join, a body in FROM, `distinct`, a window, groups, an aggregate, or a subquery, or an update or a delete. `CrossedForm` names it, and each check requires each form with rows, an error of evaluation, `string or blob too big`, and a refusal.
+- **Its WHERE has one to three conditions,** each an AND or an OR of others, to a depth of two (`crossedDraw.condition`). One in several fails for some row (`crossedDraw.failing`): a division, a sum, a product, a long text, `like` with a wrong ESCAPE, an IN of a list, `abs`, `case`, or `coalesce`. Others never fail, so what stands before and behind an error differs from one statement to the next. One WHERE in fourteen has a comparison that the types refuse.
+- **The columns hold what makes them fail:** many zeros and NULLs, 1e308, and now and then a text of which two are longer than `LengthLimit`.
+- **A write fails after its first rows** where one row in several has a long text and the SET adds another, and the WHERE is absent or true for most.
+
+### The judge of a text
+
+`Raise` in `raised.go` reads any statement that the parser takes, and lists the operators in it that can have an error in s4ql where SQLite gives a value, NULL, or another error. `Raised.Text` writes the statement again with each of them, or some, in a `case` that raises: SQLite then runs the statement and says whether a row reaches the operator with such a value. The conditions of a WHERE stand in a `case` as well, so that SQLite tests them in the order that s4ql has. The rest of the text stays as it is, so it needs no model of the features in it.
+
+- **`RaisedForm`** says which operators raise, and what else SQLite must do as s4ql does: test the conditions with one value for the statement first, read each row of an EXISTS, or run a subquery before the rows. An operator that does not raise gives NULL where it fails, which gives the rows that a query may show before its error.
+- **`Raised.Dues`** gives the texts that each fail where one operator does for a row that s4ql can come to, in any order of reading, and `Raised.Alone` that of an operator without a column, which s4ql computes before any row.
+- **It says that an error is due, and not that it is due first.** The models of the other profiles know the access and its direction, and say that too.
+
 ### CASE and its functions
 
 A sequence of `conditional` does not go through the `Generator` either. `conditionalSequence` in `conditional.go` writes each call as text. `goods` has columns of three types whose values are often 0 and NULL, `parts` and `owners` are the tables of a join and have no REAL, and the setup comes again now and then.
@@ -1034,7 +1053,7 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `insubquery` has slot 32, the first of the later seeds, and `union` has slot 40. `keys` has slot 33, `textfns` slot 34, `windows` slot 35, `addcolumn` slot 36, `unique` slot 37, and `correlated` slot 39. Slot 38 is reserved. No seed of another profile changes.
+   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `insubquery` has slot 32, the first of the later seeds, and `union` has slot 40. `keys` has slot 33, `textfns` slot 34, `windows` slot 35, `addcolumn` slot 36, `unique` slot 37, `correlated` slot 39, `foreignkeys` slot 41, and `crossed` slot 50. Slot 38 and slots 42 to 49 are reserved. No seed of another profile changes.
    6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `cte`, `valuesexprs`, `returningexprs`, `insubquery`, `like`, `keys`, `textfns`, `addcolumn`, `unique`, `windows`, `union`, and `correlated` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
