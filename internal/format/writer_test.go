@@ -609,6 +609,8 @@ func FuzzCommitWriter(f *testing.F) {
 	f.Add(bytes.Repeat([]byte{2, 0, 0, 6, 1, 2, 3}, 40))
 	// Two columns added, between a row and another.
 	f.Add(join(make([]byte, 16), []byte{0, 2, 1}, make([]byte, 9), make([]byte, 9), []byte{0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0}, []byte{0, 8}, make([]byte, 9), []byte{1, 0}, []byte{0, 2, 1}, make([]byte, 18)))
+	// Two columns dropped before a row, and one after it.
+	f.Add(join(make([]byte, 16), []byte{0, 9, 1, 1, 9, 0}, []byte{0, 7}, []byte{0, 9, 2}, []byte{0, 2, 0}, make([]byte, 9), []byte{0, 9, 1}))
 	// A create table of three columns, each with a default that is a tree: a sum of a negation of
 	// an integer, a quotient of a real and a real, and a concatenation of the hex of a blob and the
 	// lower of the hex of text.
@@ -635,12 +637,12 @@ func FuzzCommitWriter(f *testing.F) {
 		// want is every change and annotation as the caller handed it: a row or key is an
 		// UpsertRows or DeleteRows of one.
 		var want []item
-		annotating := false
+		annotating, rows := false, false
 		for i := 0; in.more() && i < 200; i++ {
 			table := []string{"a", "b", "c"}[in.byte()%3]
 			var err error
 			var c *s4qlpb.Change
-			switch op := in.byte() % 9; op {
+			switch op := in.byte() % 10; op {
 			case 0:
 				c = createTable(table, []string{"x", "y", "z"}[:1+in.byte()%3], []uint32{0})
 				// The columns outside the primary key take NULL by the bits of a byte, and each column
@@ -752,6 +754,16 @@ func FuzzCommitWriter(f *testing.F) {
 					c.GetAddColumn().SetForeignKeys([]*s4qlpb.ForeignKey{foreignKey("c", setNull, nil, "x")})
 				}
 				err = w.AddColumn(c.GetAddColumn())
+			case 9:
+				position := []uint32{0, 1, 2, 4_000_000_000}[in.byte()%4]
+				c = dropColumn(table, position)
+				err = w.DropColumn(table, position)
+				if rows && !annotating {
+					if !errors.Is(err, format.ErrMalformed) {
+						t.Fatalf("a drop of a column after a row gives %v", err)
+					}
+					return
+				}
 			case 5:
 				a := statement(strings.ToValidUTF8(in.string(), "?"))
 				if err := w.Annotate(a); err != nil {
@@ -771,6 +783,7 @@ func FuzzCommitWriter(f *testing.F) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			rows = rows || c.HasUpsertRows() || c.HasDeleteRows()
 			want = append(want, item{change: c})
 		}
 		name, err := w.Close()
