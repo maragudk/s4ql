@@ -2681,6 +2681,51 @@
 8	reached: foreign keys: upsert of no column of a key
 5	reached: foreign keys: upsert of no column of a key of several rows
 4	reached: foreign keys: upsert of no column of a key of several rows that fails
+# Statements of two features, of the profile crossed: a third of what it reaches.
+4	reached: crossed: aggregate: 1/1: integer overflow
+40	reached: crossed: aggregate: ran
+4	reached: crossed: aggregate: refused
+7	reached: crossed: aggregate: s4ql: division by zero
+4	reached: crossed: aggregate: s4ql: integer overflow
+39	reached: crossed: body: ran
+7	reached: crossed: body: refused
+6	reached: crossed: body: s4ql: division by zero
+4	reached: crossed: body: s4ql: integer overflow
+48	reached: crossed: delete: ran
+5	reached: crossed: delete: refused in a read-only transaction
+33	reached: crossed: distinct: ran
+5	reached: crossed: distinct: refused
+7	reached: crossed: distinct: s4ql: division by zero
+2	reached: crossed: distinct: s4ql: integer overflow
+3	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
+43	reached: crossed: groups: ran
+2	reached: crossed: groups: refused
+12	reached: crossed: groups: s4ql: division by zero
+3	reached: crossed: groups: s4ql: integer overflow
+16	reached: crossed: join: ran
+2	reached: crossed: join: refused
+3	reached: crossed: join: s4ql: division by zero
+21	reached: crossed: left join: ran
+3	reached: crossed: left join: s4ql: division by zero
+4	reached: crossed: select: 1/1: ESCAPE expression must be a single character
+58	reached: crossed: select: ran
+8	reached: crossed: select: refused
+12	reached: crossed: select: s4ql: division by zero
+4	reached: crossed: select: s4ql: integer overflow
+4	reached: crossed: select: s4ql: real result that is not finite
+4	reached: crossed: subquery: 1/1: ESCAPE expression must be a single character
+76	reached: crossed: subquery: ran
+4	reached: crossed: subquery: refused
+12	reached: crossed: subquery: s4ql: division by zero
+3	reached: crossed: subquery: s4ql: integer overflow
+120	reached: crossed: update: ran
+14	reached: crossed: update: refused in a read-only transaction
+4	reached: crossed: window: 1/1: ESCAPE expression must be a single character
+44	reached: crossed: window: ran
+4	reached: crossed: window: refused
+8	reached: crossed: window: s4ql: division by zero
+2	reached: crossed: window: s4ql: integer overflow
+2	reached: crossed: window: s4ql: real result that is not finite
 3	reached: ordered: delete with OR: one row
 4	reached: ordered: delete: several rows
 13	reached: ordered: groups: no row

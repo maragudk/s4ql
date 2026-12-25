@@ -1217,21 +1217,25 @@ func (r *Raised) rank(x ast.Expr, on bool, f RaisedForm) int {
 
 // WithLeaves is s with the conditions of each OR in its place, whose refusals are those that each has alone.
 func WithLeaves(s stmt.Statement) stmt.Statement {
+	within := func(subqueries []stmt.Select) []stmt.Select {
+		all := slices.Clone(subqueries)
+		for i, q := range all {
+			all[i] = *WithLeaves(&q).(*stmt.Select)
+		}
+		return all
+	}
 	switch s := s.(type) {
 	case *stmt.Select:
 		all := *s
-		all.Where, all.Subqueries = Leaves(s.Where), slices.Clone(s.Subqueries)
-		for i, q := range all.Subqueries {
-			all.Subqueries[i] = *WithLeaves(&q).(*stmt.Select)
-		}
+		all.Where, all.Subqueries = Leaves(s.Where), within(s.Subqueries)
 		return &all
 	case *stmt.Update:
 		all := *s
-		all.Where = Leaves(s.Where)
+		all.Where, all.Subqueries = Leaves(s.Where), within(s.Subqueries)
 		return &all
 	case *stmt.Delete:
 		all := *s
-		all.Where = Leaves(s.Where)
+		all.Where, all.Subqueries = Leaves(s.Where), within(s.Subqueries)
 		return &all
 	}
 	return s

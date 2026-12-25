@@ -797,6 +797,8 @@ A call that s4ql must refuse has the start of the message in `Call.Refusal`, or 
 
 - **`RaisedForm`** says which operators raise, and what else SQLite must do as s4ql does: test the conditions with one value for the statement first, read each row of an EXISTS, or run a subquery before the rows. An operator that does not raise gives NULL where it fails, which gives the rows that a query may show before its error.
 - **`Raised.Dues`** gives the texts that each fail where one operator does for a row that s4ql can come to, in any order of reading, and `Raised.Alone` that of an operator without a column, which s4ql computes before any row.
+- **`Raised.Demands`** gives the texts that each fail only where s4ql must fail, in whatever order it reads: each condition that can fail for the rows for which the others are true, and the result columns for the rows that the statement gives.
+- **`Raised.Keyed`** puts the terms of the ORDER BY behind the result columns, and a mark on each row that s4ql fails to compute. `Strays` compares the rows of s4ql with that, in order, where ties can come in any.
 - **It says that an error is due, and not that it is due first.** The models of the other profiles know the access and its direction, and say that too.
 
 ### CASE and its functions
