@@ -99,6 +99,9 @@ func (p *pair) followStatement(src string, args []any, got outcome, o runner) st
 		return ""
 	}
 	newRows, newTable, newFailed := run(rewrite, arguments)
+	if failed == "" && stmttest.NamesMissingTable(src, newFailed) {
+		return ""
+	}
 	if failed != newFailed || !slices.Equal(rows, newRows) || !slices.Equal(table, newTable) {
 		return fmt.Sprintf("the refusal of %q with %#v says to write %q with %#v, for which SQLite gives %v, %v, %v, and for the refused one %v, %v, %v",
 			src, args, rewrite, arguments, newRows, newTable, newFailed, rows, table, failed)

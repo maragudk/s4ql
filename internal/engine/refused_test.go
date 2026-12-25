@@ -87,6 +87,9 @@ func followStatement(t testing.TB, o *oracle, query func(src string, args []any)
 		}
 		return true, false, ""
 	}
+	if stmttest.NamesMissingTable(c.Src, written.err) {
+		return true, false, ""
+	}
 	if failure := sameRows(written, want, c.Ordered); failure != "" {
 		return fail("SQLite", failure)
 	}

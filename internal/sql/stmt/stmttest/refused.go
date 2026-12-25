@@ -56,6 +56,14 @@ func FollowStatement(message, src string, args []any) (string, []any, bool) {
 	return rest, ordered, true
 }
 
+// NamesMissingTable reports whether failed, the error of SQLite for a statement that the refusal of src says to write,
+// is that of a missing table that src names too. SQLite leaves out a side of an AND that is false whatever the other is
+// before it looks for the tables of that, so src can have rows where the table is missing.
+func NamesMissingTable(src, failed string) bool {
+	_, name, ok := strings.Cut(failed, ": no such table: ")
+	return ok && slices.ContainsFunc(token.Tokens(src), func(t token.Token) bool { return strings.EqualFold(strings.Trim(t.Text(src), "\"`[]"), name) })
+}
+
 // numberOf the parameter of the name in src, or 0: SQLite gives a ? and a new name the number after the highest one
 // before it, and ?5 its own.
 func numberOf(src, name string) int {

@@ -58,3 +58,18 @@ func TestDrawRefused(t *testing.T) {
 		is.Equal(t, 40, len(forms))
 	})
 }
+
+func TestNamesMissingTable(t *testing.T) {
+	for _, test := range []struct {
+		name, src, failed string
+		want              bool
+	}{
+		{"should tell the missing table that the refused statement names", "select not (0 and exists (select 1 from [People])) from t", "1/1: no such table: people", true},
+		{"should not tell a missing table that only the other statement names", "select k from t", "1/1: no such table: people", false},
+		{"should not tell another error", "select k from people", "1/1: no such column: people", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			is.Equal(t, test.want, stmttest.NamesMissingTable(test.src, test.failed))
+		})
+	}
+}
