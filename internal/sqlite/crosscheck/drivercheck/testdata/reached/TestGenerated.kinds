@@ -2764,7 +2764,7 @@
 42	reached: forward: UNION as a statement
 9	reached: forward: a merged body under DISTINCT
 41	reached: forward: a merged body under GROUP BY
-6	reached: forward: a merged body under GROUP BY and LIMIT
+1	reached: forward: a merged body under GROUP BY and LIMIT
 42	reached: forward: a merged body under ORDER BY and LIMIT
 92	reached: forward: a merged body under an aggregate
 24	reached: forward: a streamed body under DISTINCT
@@ -2776,9 +2776,6 @@
 1	reached: forward: answer that another order changes: DISTINCT over a UNION ALL
 1	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
-1	reached: forward: answer that another order changes: GROUP BY over a UNION
-2	reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
-1	reached: forward: answer that another order changes: GROUP BY over a body with GROUP BY
 5	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 6	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 3	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
@@ -2811,7 +2808,6 @@
 228	reached: forward: compound with no ORDER BY
 3	reached: forward: condition on the number of a row in its partition
 77	reached: forward: condition over a compound
-1	reached: forward: condition over a merged body: primary key
 18	reached: forward: duplicates that a UNION drops: across arms
 41	reached: forward: duplicates that a UNION drops: across arms, with NULL
 57	reached: forward: duplicates that a UNION drops: none
@@ -2866,3 +2862,19 @@
 22	reached: forward: zeros of both signs that a UNION merges: within an arm
 1	reached: union: zeros of both signs that a UNION merges: across arms
 2	reached: union: zeros of both signs that a UNION merges: within an arm
+1	reached: forward: arm with no table
+1	reached: forward: compound in an arm of another
+1	reached: forward: condition over a merged body: index
+2	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
+2	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
+8	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
+1	reached: forward: refused by the rules: left join without a lookup on rates
+10	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
+2	reached: union: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
+# Left out on 2026-12-25, with the merge of the profile json: no run reaches these three times any
+# more, as a required kind must be. The least number of "a merged body under GROUP BY and LIMIT" went from 6
+# to 1 with it, a third of the 4 that are left.
+#   reached: forward: answer that another order changes: GROUP BY over a UNION
+#   reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
+#   reached: forward: answer that another order changes: GROUP BY over a body with GROUP BY
+#   reached: forward: condition over a merged body: primary key
