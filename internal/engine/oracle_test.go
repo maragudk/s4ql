@@ -392,6 +392,11 @@ func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []str
 		text = r.Text(form)
 	}
 	all := o.trial(t, text, args, false)
+	if strings.Contains(all.err, "ambiguous column name: ") {
+		form.Starred = true
+		text, keys = r.Keyed(form)
+		all = o.trial(t, text, args, false)
+	}
 	if all.err != "" {
 		return fmt.Sprintf("SQLite gives %v for %q", all, text)
 	}

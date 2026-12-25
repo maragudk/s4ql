@@ -240,6 +240,14 @@ func TestRaised_Keyed(t *testing.T) {
 		})
 	}
 
+	t.Run("should take a name alone in the ORDER BY for a column of the star of one table", func(t *testing.T) {
+		r, err := stmttest.Raise("select k + 1, y.* from t join t as y on y.k = t.k order by s, t.k", 0)
+		is.NotError(t, err)
+		text, columns := r.Keyed(stmttest.RaisedForm{Hard: []int{}, Starred: true})
+		is.Equal(t, 3, columns)
+		is.True(t, strings.Contains(text, "y.*, y.s, t.k, 0"), text)
+	})
+
 	t.Run("should give nothing for a compound and for a write", func(t *testing.T) {
 		for _, src := range []string{"select 1 union select 2", "delete from t"} {
 			r, err := stmttest.Raise(src, 0)

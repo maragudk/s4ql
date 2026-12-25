@@ -717,6 +717,11 @@ func (p *pair) strayRows(raised *stmttest.Raised, c call, args []any, r outcome,
 		return all
 	}
 	want := run(tb, o, callQuery, text, [][]any{stmttest.Used(text, args)}, mattnText)
+	if strings.Contains(want.err, "ambiguous column name: ") {
+		form.Starred = true
+		text, keys = raised.Keyed(form)
+		want = run(tb, o, callQuery, text, [][]any{stmttest.Used(text, args)}, mattnText)
+	}
 	if want.failed != "" {
 		return fmt.Sprintf("SQLite gives %v for %q", want, text)
 	}

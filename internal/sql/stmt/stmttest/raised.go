@@ -381,6 +381,9 @@ type RaisedForm struct {
 	// Totals has SQLite add the values of each sum as reals, so that none overflows: a sum of integers is an integer
 	// near its value.
 	Totals bool
+	// Starred has a name alone in the ORDER BY of [Raised.Keyed], which no alias has, be that of a column of the first
+	// star of one table, as SQLite takes a name that would be ambiguous outside the list.
+	Starred bool
 
 	// columns are the texts that stand for the columns of a body, by their name in lower case.
 	columns map[string]string
@@ -1074,6 +1077,11 @@ func (r *Raised) Keyed(f RaisedForm) (text string, columns int) {
 						x = result.Expr
 						break
 					}
+				}
+				at := slices.IndexFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Table.Present() })
+				if x == term.X && f.Starred && at >= 0 {
+					behind = append(behind, s.Columns[at].Table.Text+"."+c.Column.Text)
+					continue
 				}
 			}
 			behind = append(behind, r.text(x, f))
