@@ -424,6 +424,10 @@ func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []stri
 	if table, _ := tableWhere(s); table.Raw != "" {
 		rules = append(rules, arithmeticRefusals(t, o, s, args, false)...)
 	}
+	if insert, ok := s.(*stmt.Insert); ok {
+		name, columns := o.columns(t, insert.Table.Value)
+		rules = append(rules, stmttest.UpsertRefusals(name, columns, insert, args, false)...)
+	}
 	return append(rules, stmttest.MergedRefusals(s, args, false, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })...)
 }
 
@@ -544,6 +548,8 @@ func TestPair_excuses(t *testing.T) {
 		args  []any
 		// inTx is whether the statement runs in a transaction, after the delete of every row of t.
 		inTx bool
+		// keyed is whether the statement is one of the profile of foreign keys.
+		keyed bool
 	}{
 		{kind: excusedArguments, setup: base, src: "select k from t where k = ?"},
 		{kind: excusedArgument, setup: base, src: "select k from t where s = ?", args: []any{"a\x00"}},
@@ -578,6 +584,10 @@ func TestPair_excuses(t *testing.T) {
 		{kind: excusedRefusal, setup: base, src: "select t.k from t join e on e.k = t.k limit 1"},
 		{kind: excusedError, setup: base, src: "select t.k from t join e on e.k = t.k where 1 / ? = 1", args: []any{int64(0)}},
 		{kind: excusedRows, setup: base, src: "select t.k from t join q on q.v = t.s where t.k = 99 and t.s || (? || ?) = 'x'", args: []any{a, b}},
+		{kind: "a statement that s4ql refuses for a foreign key, checked against its rule", setup: base, src: "create table c (k int primary key, x text references t (s)) strict, without rowid", keyed: true},
+		{kind: missedKey, setup: []string{"create table f (k int primary key, u int, a int, unique (k, u), foreign key (a, k) references f (u, k)) strict, without rowid", "insert into f values (3, 1, 1), (4, 0, 0)"}, src: "update f set u = 0", keyed: true},
+		{kind: mendedKey, setup: []string{"create table f (k int primary key, a int, b int unique, d int references f (b)) strict, without rowid", "insert into f values (1, 1, 1, 1), (2, 2, 2, 1)"}, src: "update f set b = a", keyed: true},
+		{kind: recounting, setup: []string{"create table f (k int primary key, up int references f (k)) strict, without rowid", "insert into f values (1, null), (2, 1)", "insert into f values (3, 1)"}, src: "drop table f", keyed: true},
 		{kind: excusedEmptied, setup: base, src: "alter table t add c int not null", inTx: true},
 		{kind: acceptedStartedTable, setup: base, src: "create table t (v1 int primary key) x y"},
 		{kind: "error about the database before a syntax error" + knownGapSuffix, setup: base, src: "alter table nosuch add v1 int primary key x y"},
@@ -593,7 +603,7 @@ func TestPair_excuses(t *testing.T) {
 			t.Helper()
 			y = tally{}
 			p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), y)
-			p.uniques = test.kind == excusedUniqueOrder
+			p.uniques, p.foreigns = test.kind == excusedUniqueOrder, test.keyed
 			for _, src := range test.setup {
 				is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 			}

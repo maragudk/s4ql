@@ -1225,7 +1225,6 @@ func Differences() []Difference {
 			ID: "clock", Class: OtherRows,
 			When:   "a statement reads the clock more than once",
 			Record: "todo/date-functions.md", Words: "SQLite reads its clock at each step",
-			Excuses: []string{"foreign keys: a statement of the fuzzer that reads the clock or draws random bytes"},
 			Test:    "engine.TestDifference_clock",
 			Decided: "the spec",
 		},

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -769,7 +768,7 @@ func (o *oracle) runKeyed(t testing.TB, s stmt.Statement, src string, args ...an
 	after, _ := o.changes(t)
 	if want.err == "" && orphans() {
 		is.Equal(t, "", o.run(t, "rollback to s4ql_keys").err)
-		want, after, miscount = answer{err: keyFailed}, 0, missedKey
+		want, after, miscount = answer{err: keyFailed, offset: -1}, 0, missedKey
 	} else if counted := stmttest.CountedRight(s, src, keyed{t, o}); want.err == keyFailed && counted != "" {
 		if right := o.run(t, counted, args...); right.err == "" {
 			is.True(t, !orphans(), "a row lacks its parent after "+counted)
@@ -939,14 +938,29 @@ func (o *oracle) totalChanges(t testing.TB) int64 {
 	return n
 }
 
-// readsHost matches a text that reads the clock or draws random bytes.
-var readsHost = regexp.MustCompile(`(?i)\b(randomblob|strftime|date|time|datetime|julianday|unixepoch|current_\w+)\b`)
+func TestPair_fuzzKeyed(t *testing.T) {
+	t.Run("should compare a write of a table with a foreign key that reads the clock or draws random bytes", func(t *testing.T) {
+		p := newPair(t, newInstance(t, generatedOptions()), tally{})
+		p.fuzzed = true
+		for _, src := range []string{
+			"create table p (k int primary key, at text, b blob) strict, without rowid",
+			"create table c (k int primary key, a int references p (k), at text, b blob) strict, without rowid",
+			"insert into p values (1, strftime('%s'), randomblob(4))",
+			"insert into c values (1, 1, strftime('%Y-%m-%dT%H:%M:%fZ'), randomblob(4)), (2, null, null, randomblob(2))",
+			"insert into c values (3, 9, strftime('%s'), randomblob(4))",
+			"update c set at = strftime('%H:%M'), b = randomblob(8)",
+			"update p set b = randomblob(3) returning b",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: strings.Contains(src, "returning"), Supported: true}), src)
+		}
+		is.Equal(t, p.o.state(t), p.i.state())
+	})
+}
 
 // fuzzKeyed is [pair.checkKeyed] for a call c of [FuzzSQL], and reports whether it held it: a statement that
 // declares a foreign key, that changes the rows or the schema of a table with one, or that drops an index. It
 // leaves to the other checks a statement that the engine refuses for its types or that fails with an error of
-// evaluation, which the keys do not decide, and does not run one that reads the clock or draws random bytes,
-// whose values would differ between the two.
+// evaluation, which the keys do not decide.
 func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	t := p.t
 	t.Helper()
@@ -973,10 +987,6 @@ func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 		return strings.EqualFold(k.Child, table.Value) || strings.EqualFold(k.Parent, table.Value)
 	}) {
 		return "", false
-	}
-	if readsHost.MatchString(c.Src) {
-		p.y.excused("foreign keys: a statement of the fuzzer that reads the clock or draws random bytes")
-		return "", true
 	}
 	if kind, _ := checkArguments(c, answer{}); kind != "" {
 		return "", false

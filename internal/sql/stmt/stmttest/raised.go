@@ -196,6 +196,18 @@ func tests(x ast.Expr) bool {
 	return false
 }
 
+// draws reports whether n has a call that gives another value for each row.
+func draws(n ast.Node) bool {
+	found := false
+	ast.Walk(n, func(n ast.Node) bool {
+		if c, ok := n.(*ast.FuncCall); ok && strings.HasPrefix(strings.ToLower(c.Name.Text), "random") {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
 // varies reports whether n has a column or a subquery, or is an aggregate.
 func varies(n ast.Node) bool {
 	found := false
@@ -371,6 +383,10 @@ func (r *Raised) Dues(i int, s stmt.Statement) []string {
 		texts = append(texts, r.Text(RaisedForm{Hard: hard, AsPlanned: true}))
 	}
 	texts = append(append(texts, r.Subqueries(i)...), r.Lookups(i)...)
+	if r.Operators[i].Kind == stmt.ExprSubquery {
+		// One that names nothing around it runs before a row is read, whatever stands beside it.
+		texts = append(texts, "select "+r.text(r.Operators[i].node, RaisedForm{Hard: hard}))
+	}
 	if alone := r.Alone(i); alone != "" {
 		texts = append(texts, alone)
 	}
@@ -763,7 +779,7 @@ func (r *Raised) perRow(x ast.Node, f RaisedForm) bool {
 		case *ast.InSelect:
 		default:
 			if len(ast.Children(n)) == 0 || !varies(n) {
-				found = found || varies(n)
+				found = found || varies(n) || draws(n)
 				return false
 			}
 			if c, ok := n.(*ast.FuncCall); ok {
