@@ -121,8 +121,8 @@ type joinLoop struct {
 	guard []*joinCondition
 	// probes are the columns of the tables before it that supply the lookup's values.
 	probes []joinColumn
-	// advice is the start of what the refusal of the join without a lookup says to do, or "" if any of the forms
-	// of it can come.
+	// advice is the start of what the refusal of the join without a lookup says to do, or "" if none of its
+	// conditions could use an index.
 	advice string
 }
 
@@ -598,7 +598,21 @@ func (m *JoinModel) lookupOf(inner int) error {
 		if moved {
 			leads := KeyOf(columns)[0] == p.position || slices.ContainsFunc(indexes, func(ix TableIndex) bool { return ix.Columns[0].Position == p.position })
 			if p.op == stmt.OpEqual && leads && behind == "" {
-				behind = map[bool]string{true: "WHERE", false: "the ON of a later join"}[c.join == 0] + " does not find rows of the right table; "
+				move := "move the equality on " + m.names[inner] + "." + column.Name + " into "
+				behind = "WHERE does not find rows of the right table; " + move + "ON, "
+				others := 0
+				for _, o := range m.all {
+					if o.join == c.join {
+						others++
+					}
+				}
+				switch {
+				case c.join > 0 && others > 1:
+					behind = "the ON of a later join does not find rows of the right table; " + move + "its own ON, "
+				case c.join > 0:
+					// The later join would be left without an ON.
+					behind = "the ON of a later join does not find rows of the right table; write JOIN "
+				}
 			}
 			continue
 		}

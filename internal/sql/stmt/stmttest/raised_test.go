@@ -98,6 +98,7 @@ func TestRaisedForm(t *testing.T) {
 		{"should raise in an exists that no row makes true", "select k from t where exists (select 1 from t u where 1 / u.k = 2)", stmttest.RaisedForm{Any: true}, true},
 		{"should raise at the first row of an exists without the form", "select k from t where exists (select 1 from t u where 1 / u.k = 1)", stmttest.RaisedForm{}, true},
 		{"should leave out a LIKE that fails for every row", "select k from t where 'a' like 'a' escape 'ab' or 1 / t.k = 2", stmttest.RaisedForm{Quiet: func(src string) bool { return c.Exec(src) != nil }}, true},
+		{"should leave out a LIKE for a row whose escape character is not one character", "select k from t where cast(k as text) like 'a' escape substr('ab', t.k + 1)", stmttest.RaisedForm{Escapes: true}, false},
 		{"should stop at the limit", "select x.k from (select k from t order by k limit 5) as x where 1 / (x.k - 1) < 5 order by x.k limit 1", form, false},
 		{"should read past the limit of the statement when sorted", "select x.k from (select k from t order by k limit 5) as x where 1 / (x.k - 1) < 5 order by x.k limit 1", stmttest.RaisedForm{Sorted: true}, true},
 		{"should keep the limit of a body when sorted", "select x.k from (select k from t order by k limit 1) as x where 1 / (x.k - 1) < 5 order by x.k limit 1", stmttest.RaisedForm{Sorted: true}, false},

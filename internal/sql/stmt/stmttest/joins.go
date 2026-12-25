@@ -426,13 +426,10 @@ func (c Call) Unserved(refused string) bool {
 	return c.Lookup != "" && strings.Contains(refused, " join without a lookup on ") && strings.Contains(refused, "; create an index on "+c.Lookup)
 }
 
-// advised reports whether the message refused holds the advice and is right as a whole: it is the advice, with or
-// without its offset, or one of the messages of [refusalForms] or [adviceText].
+// advised reports whether the message refused holds the advice and is right as a whole: it is one of the messages of
+// [refusalForms] or [adviceText].
 func advised(refused, advice string) bool {
 	whole := strings.TrimPrefix(refused, "s4ql: not supported: ")
-	if text, _, _ := strings.Cut(whole, " (at offset "); text == advice {
-		return true
-	}
 	return strings.Contains(refused, advice) && (wholeRefusal(whole) || advisedPattern().MatchString(whole))
 }
 

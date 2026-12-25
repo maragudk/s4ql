@@ -26,14 +26,15 @@ var refusalForms = []string{
 	`LIMIT on SELECT DISTINCT under an ORDER BY that can tie; (write <terms> before the \*, and )?add <terms> to the ORDER BY(, with x as the alias of the subquery)?`,
 	`ORDER BY( <column>)? outside the list of SELECT DISTINCT; ` +
 		`(leave out ORDER BY, which decides nothing (for one row|in a subquery without LIMIT)` +
-		`|(add (<column>|the term(, with the expression in place of each alias that is no column,)?) to the list(, before any \*, with an alias to order by)?(, leave out LIMIT)?,? and drop the duplicates( and limit the rows)? in the application)?(, or )?(write GROUP BY in place of DISTINCT and ORDER BY (min\(\) of the term and then the column of the list|<terms>))?` +
+		`|<add>|<group>|<add>, or <group>` +
 		`|read the values? in a statement of its own, and (write them in the list|bind it), or, if it names a column of the statement around it, run it for each row with the values of the row as arguments)`,
 	`(LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; <tie>order by|row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; <tie>order its window by) (<columns>|it( and <columns>)?) too(, with x as the alias of the subquery)?`,
 	`row_number under an ORDER BY that can tie; add <columns> to the ORDER BY of its window`,
 
 	`column named twice in (GROUP|ORDER) BY; leave out the later one(, and write its literals everywhere as the first one does)?`,
 
-	`(left )?join without a lookup on <name>; create an index on <name>\(<name>\)( or write (the|the first two) tables in the other order)?`,
+	`left join without a lookup on <name>; create an index on <name>\(<name>\)`,
+	`join without a lookup on <name>; create an index on <name>\(<name>\)( or write (the|the first two) tables in the other order)?`,
 	`(left )?join without a lookup on <name>; an expression of (the outer|the left|an earlier) row cannot supply the key; compare <column> with a column of (the outer|the left|an earlier) table alone or a constant`,
 	`(left )?join without a lookup on <name>; pin the first column of a key or index by equality( in ON)? with a column of (the outer|the left|an earlier) table or a constant`,
 	`join without a lookup on <name>; an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once`,
@@ -66,7 +67,8 @@ var adviceText string
 // advisedPattern matches the messages of [adviceText], with the offset if there is one.
 var advisedPattern = sync.OnceValue(func() *regexp.Regexp {
 	parts := strings.NewReplacer(
-		"<name>", `("([^"]|"")*"|\S+)`, "<type>", "[A-Z]+", "<number>", `\d+`, "<statement>", `\n.+`,
+		"<name>", `("([^"]|"")*"|\S+)`, "<type>", "[A-Z]+", "<function>", "[a-z_]+",
+		"<value>", "(column of type [A-Z]+|integer|real|text|blob)", "<kind>", "(an integer|a real|text|a blob)", "<number>", `\d+`, "<statement>", `\n.+`,
 		"<operands>", "[^;]+", "<clause>", "(UNION|DISTINCT|ORDER BY)", "<other>", "(, and give each other type a result column of its own, with NULL in the SELECTs without it)?",
 		"<sorted>", "(, and in ORDER BY write the column of the [a-z]+( before that of the [a-z]+)+, each in the same direction)?",
 		"<arguments>", `(, with the arguments in the order \d+(, \d+)*)?`, "<limit>", "(; LIMIT needs the primary key of each table in ORDER BY)?",
@@ -82,6 +84,8 @@ var advisedPattern = sync.OnceValue(func() *regexp.Regexp {
 var refusalPattern = sync.OnceValue(func() *regexp.Regexp {
 	forms := strings.Join(refusalForms, "|")
 	for _, part := range [][2]string{
+		{"<add>", `add (<column>|the term(, with the expression in place of each alias that is no column,)?) to the list(, before any \*, with an alias to order by)?(, leave out LIMIT, and drop the duplicates and limit the rows in the application|, and drop the duplicates in the application)`},
+		{"<group>", `write GROUP BY in place of DISTINCT and ORDER BY (min\(\) of the term and then the column of the list|<terms>)`},
 		{"<find>", `, and find the rows of <name> by <equality>`},
 		{"<equality>", `an equality( in its ON)? of the first column of a key or index with a column of an earlier table or a constant, which can give other rows`},
 		{"<repeat>", `repeat the equality that finds the rows of <name> in its ON`},
@@ -109,16 +113,20 @@ func wholeRefusal(message string) bool {
 		if terms == "" {
 			return false
 		}
-		_, err := stmt.Check("SELECT (SELECT 1 FROM t ORDER BY " + terms + ")")
+		_, err := stmt.Check("SELECT (SELECT 1 FROM t ORDER BY " + terms + ", 1 LIMIT 1)")
 		var refused *stmt.NotSupportedError
 		return err != nil && !errors.As(err, &refused)
 	})
 }
 
 // refusedWith reports whether got is the message of the refusal that begins with start, but for the case of the
-// names and their quotes: the whole of got has one of [refusalForms].
+// names and their quotes: the whole of got has one of [refusalForms]. A start for a join without a lookup that names
+// no index allows none.
 func refusedWith(got, start string) bool {
 	plain := func(s string) string { return asciiFold(strings.ReplaceAll(s, `"`, "")) }
 	got = strings.TrimPrefix(got, "s4ql: not supported: ")
+	if strings.HasSuffix(start, "; ") && strings.Contains(start, refusedLookup) && strings.Contains(got, "; create an index on ") {
+		return false
+	}
 	return strings.HasPrefix(plain(got), plain(start)) && wholeRefusal(got)
 }

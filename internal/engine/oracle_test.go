@@ -895,7 +895,10 @@ func TestPair_planted(t *testing.T) {
 			return a, true
 		},
 		value: func(a answer) (answer, bool) {
-			return answer{columns: "a INT, 10 / (count(*) - 1) INT", rows: []string{"1,10"}}, a.err == evaluationError
+			failed := a.err == evaluationError
+			a.err, a.message, a.eval, a.before = "", "", nil, nil
+			a.columns, a.rows = "a INT, 10 / (count(*) - 1) ", []string{"1,10"}
+			return a, failed
 		},
 		none: func(a answer) (answer, bool) {
 			return answer{columns: "k INT"}, a.err != ""
@@ -1052,6 +1055,9 @@ func TestPair_planted(t *testing.T) {
 						planted, failure = step(t, seed, at, wrongAnswers[name])
 						if planted && failure == "" {
 							t.Errorf("the pair takes %v of %v with the seed %v", name, at, seed)
+						}
+						if planted && name == value {
+							is.True(t, strings.Contains(failure, "the first failure is integer division by zero") || strings.Contains(failure, "the first failure is s4ql: division by zero"), failure)
 						}
 					}
 					if !planted {

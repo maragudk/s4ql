@@ -1,17 +1,32 @@
+* of a table in RETURNING; write *
++ sign; leave it out, which gives the same value
+<operands> in a call of <function>; write every argument with one type, such as 0.0 instead of 0 beside a real
 <operands>; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real
+<value> in a call of <function>; write CAST(... AS INTEGER)
+<value> in a call of <function>; write CAST(... AS REAL)
+<value> in a call of <function>; write CAST(... AS TEXT)
 aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY
+ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write
 ALTER TABLE ALTER COLUMN DROP NOT NULL; in one transaction, read all rows, drop the table, create it without NOT NULL on the column, insert the rows, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT
 ALTER TABLE ALTER COLUMN SET NOT NULL; in one transaction, read all rows, drop the table, create it with NOT NULL on the column, insert the rows, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT
 ALTER TABLE DROP COLUMN; in one transaction, read all rows, drop the table, create it without the column, insert the rows without its value, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT
+ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name
 ALTER TABLE RENAME COLUMN; in one transaction, read all rows, drop the table, create it with the new name of the column, insert the rows, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT
 ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT
+argument <number> in a call of <function>, which is <kind>; write CAST(... AS INTEGER)
+argument <number> in a call of <function>, which is <kind>; write CAST(... AS REAL)
+argument <number> in a call of <function>, which is <kind>; write CAST(... AS TEXT)
 ASC in a PRIMARY KEY; leave it out, since it changes nothing
 BETWEEN in a condition of CASE or iif; write >= and <= with AND
 binary operator; compute the value in the application and pass it as a ?
 char without an argument; write ''
 COLLATE beside LIKE; leave it out, since LIKE compares the same with every collation
 column named twice in a PRIMARY KEY; name it once
+column outside GROUP BY
+comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon
 compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments
+compound SELECT in a subquery of IN; write one IN for each SELECT, joined by OR
+compound SELECT in a subquery of NOT IN; write one NOT IN for each SELECT, joined by AND
 compound SELECT in EXISTS; write one EXISTS for each SELECT, joined by OR in parentheses, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments
 condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END
 condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real
@@ -21,22 +36,31 @@ count(*) over () in ORDER BY; leave it out, since every row has the same count, 
 CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments
 CTE or subquery in FROM beside another table; no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON is k = v, or k = v and further conditions joined to it by AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values
 CTE or subquery in FROM beside another table; write this statement, which gives the same rows, with each column named as its table spells it<arguments>; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table<limit>:<statement>
+date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM
 DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out
 DEFERRABLE INITIALLY DEFERRED; leave it out, and in a transaction insert a row before those that reference it and delete it after them, and where two rows reference each other, insert both in one INSERT, or if they are of two tables, insert the first with NULL in its key, which must then take NULL, and set the key once the second is there
 DESC in a PRIMARY KEY; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions
 DESC in a UNIQUE; leave it out, since the same values are unique, and write CREATE UNIQUE INDEX for an index in that order
+DISTINCT in a call; leave out DISTINCT
 DISTINCT in group_concat or string_agg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and join those that are not NULL in the application
 DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application
 DISTINCT in total; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add those that are not NULL in the application
 DISTINCT with a window function; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and write DISTINCT and those clauses in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT
+DISTINCT with an aggregate; leave out DISTINCT
+DISTINCT with GROUP BY; leave out DISTINCT
 DISTINCT with randomblob; leave out DISTINCT, and drop the duplicates in the application
 DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number
 DO UPDATE without a conflict target; name the columns of one key or constraint of uniqueness, as in ON CONFLICT (email) DO UPDATE
 EXCEPT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(select_no) = 1, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...); where several SELECTs stand before the EXCEPT, the first of the two is all of them, in a subquery in FROM
+EXISTS in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE EXISTS (...)
+FULL join
 function like; write the operator, as in v LIKE p for like(p, v)
 function that s4ql does not have; compute the value in the application and pass it as a ?
 GLOB; write LIKE with % for *, and _ for ? and for a class such as [a-z], which takes the two cases of an ASCII letter as one, and test the rest in the application, or, for a prefix, write its range, as in v >= 'ab' AND v < 'ac'
 hex literal; compute the value in the application and pass it as a ?
+IN of a SELECT without FROM; write the value in the list, as in x IN (1)
+IN of a table; write IN (SELECT ... FROM ...) with the column of the table
+IN of VALUES; write the values in the list, as in x IN (1, 2)
 INSERT OR ABORT; leave OR ABORT out, which is what INSERT does
 INSERT OR FAIL; insert each row in a statement of its own and stop at the first error, which keeps the rows before it
 INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column
@@ -53,6 +77,11 @@ literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1
 MATCH; leave it out, since it changes nothing
 MATERIALIZED; leave out the hint, which changes no row
 modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or compute the value in the application and pass it as a ?
+modifier of a date and time function; compute the value in the application and pass it as a ?
+modifier of a date and time function; leave it out, which gives the same value
+modifier of a date and time function; write date() || ' ' || strftime('%H:%M:%f')
+modifier of a date and time function; write strftime('%H:%M:%f')
+named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER
 NOT BETWEEN in a condition of CASE or iif; write a WHEN with < and a WHEN with >, with the same THEN
 NOT in a condition of CASE or iif; write the opposite condition, such as <> for =
 NOT operator; write NOT LIKE for LIKE, and LIKE for NOT LIKE
@@ -70,21 +99,35 @@ ON UPDATE CASCADE; leave it out, and to change a value that rows reference, in o
 ON UPDATE NO ACTION; leave it out, since it changes nothing
 OR as an operand; write it as a condition of its own, or its opposite where the comparison needs it false
 OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN
+OR in VALUES; compute the value in the application and pass it as a ?
+ORDER BY an aggregate in a subquery of IN without LIMIT; leave out ORDER BY, which decides nothing there
 ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY
 ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY
+parentheses; leave them out, which gives the same value
+part of a CTE that nothing reads; leave out the CTE
 real as an argument; write CAST(... AS INTEGER)
+REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r + 0.0 for a column r, which gives a real
 REFERENCES without the columns of the parent; name them, as in REFERENCES p (id)
 REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL
 RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives
+RIGHT join; swap the tables and write LEFT JOIN
 row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and number its rows, by an ORDER BY of the window that ends with those terms, with those clauses, in a SELECT around it, whose ORDER BY ends with those terms too if it has a LIMIT
 row_number with GROUP BY; put the SELECT, without what reads the window function, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and number its rows, by an ORDER BY of the window that ends with those terms, in a SELECT around it, which is in a subquery in FROM too, and write what reads the number, with those clauses, in a SELECT around that, whose ORDER BY has an alias for each expression, and ends with those terms if it has a LIMIT
+row_number without ORDER BY in its window; add an ORDER BY with the columns of the primary key
 second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every other unique set of the table, and otherwise, for one row at a time and in one transaction, look for the row with the values of each clause, in their order, where one without a target stands for the key and every other unique set, the last declared first, but a key of one INTEGER column before the others of its table, and at the first that there is, run its change as an UPDATE, or nothing for DO NOTHING, and if there is none, the INSERT without a clause
 second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b)
 second UNIQUE on the same columns; leave it out, since it changes nothing
 subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, and compare with its alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE
+subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments
+subquery in an expression; compute the value in the list of the subquery, as in (SELECT coalesce(max(c), 0) + 1 FROM ...), where max(c) is the c of its only row, or, if it has GROUP BY, HAVING, or LIMIT, select the primary keys and its value first, in the same transaction, compute in the application, and write the rows by their keys
 subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x
+subquery in ORDER BY; leave out the term, or, if the subquery names a column of the statement, select it with an alias, and order by the alias
 subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row
+subquery; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?
+text and a blob in a call of <function>; write CAST(... AS TEXT) for the blob
 text as an argument; write CAST(... AS INTEGER)
+time value other than 'now'; compute the value in the application and pass it as a ?
+time value other than 'now'; select the column and compute the value in the application
 TRUE or FALSE; write 1 or 0
 type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER
 type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone that fit 64 bits, or REAL
@@ -98,6 +141,7 @@ values of several types in result column <number> of a compound SELECT with <cla
 window frame of row_number; leave it out, since it decides nothing
 window function in a subquery of IN; first run the subquery as a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments
 window function in an expression; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and compute the expression, with those clauses, in a SELECT around it, whose ORDER BY ends with that key if it has a LIMIT
+window function in ORDER BY; select it with an alias, and order by the alias
 window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application
 window function outside the select list; select it, with an alias, beside the primary key and what the rest of the SELECT reads, in a subquery in FROM, and write the SELECT, with the alias in its place, around it
 WITH clause; run its SELECT as a statement of its own and give what it reads as arguments

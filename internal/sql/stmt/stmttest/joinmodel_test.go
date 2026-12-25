@@ -140,7 +140,7 @@ func TestJoinModel_Refusal(t *testing.T) {
 	tests := []struct{ name, src, want string }{
 		{"should ask an inner join for a lookup", "select a.k from a join b on b.h = a.k", "join without a lookup on b; create an index on b(h)"},
 		{"should take a lookup of WHERE for an inner join", "select a.k from a join b on b.h = a.k where b.k = a.g", ""},
-		{"should not take a lookup of WHERE for a left join", "select a.k from a left join b on b.h = a.k where b.k = a.g", "left join without a lookup on b; WHERE does not find rows of the right table; "},
+		{"should not take a lookup of WHERE for a left join", "select a.k from a left join b on b.h = a.k where b.k = a.g", "left join without a lookup on b; WHERE does not find rows of the right table; move the equality on b.k into ON, "},
 		{"should ask a left join for the column of its ON where WHERE has none that leads a key", "select a.k from a left join b on b.h = a.k where b.h = a.g", "left join without a lookup on b; create an index on b(h)"},
 		{"should ask a LIMIT for both keys", "select a.k from a join b on b.k = a.k order by a.k limit 1", "LIMIT on a join without ORDER BY on both primary keys; include a.k, b.k (at"},
 		{"should refuse a term of ORDER BY that repeats a grouping term named by its alias", "select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n order by n, a.g + 1", "column named twice in ORDER BY; leave out the later one (at offset 80)"},
@@ -443,7 +443,7 @@ func TestJoinModel_chains(t *testing.T) {
 
 func TestCall_JudgeAdvice(t *testing.T) {
 	refusal := stmttest.Call{Refusal: "why", Advice: "; do this"}
-	whole := stmttest.Call{Refusal: "why", Advice: "a join; do this"}
+	whole := stmttest.Call{Refusal: "why", Advice: "MATCH; leave it out, since it changes nothing"}
 	tests := []struct {
 		name    string
 		call    stmttest.Call
@@ -451,12 +451,14 @@ func TestCall_JudgeAdvice(t *testing.T) {
 		fails   bool
 		count   int
 	}{
-		{"should count a refusal that is its advice", whole, "s4ql: not supported: a join; do this (at offset 7)", false, 1},
-		{"should report a refusal with other advice", whole, "s4ql: not supported: a join; do that (at offset 7)", true, 0},
+		{"should count a refusal that is its advice", whole, "s4ql: not supported: MATCH; leave it out, since it changes nothing (at offset 7)", false, 1},
+		{"should report a refusal with other advice", whole, "s4ql: not supported: MATCH; keep it, since it changes nothing (at offset 7)", true, 0},
 		{"should report a refusal with more before its advice than any message has", refusal, "s4ql: not supported: a join; do this (at offset 7)", true, 0},
-		{"should report a refusal with more than its advice", whole, "s4ql: not supported: a join; do this, or do that (at offset 7)", true, 0},
+		{"should report a refusal with more after its offset", whole, "s4ql: not supported: MATCH; leave it out, since it changes nothing (at offset 7) or something", true, 0},
+		{"should report a refusal with more than its advice", whole, "s4ql: not supported: MATCH; leave it out, since it changes nothing, or do that (at offset 7)", true, 0},
 		{"should take a refusal of a join whose index is missing, whatever its refusal and its advice", stmttest.Call{Refusal: "why", Advice: "; do this", Follows: "order by both keys", Lookup: "b(g)"}, "s4ql: not supported: left join without a lookup on b; create an index on b(g) (at offset 7)", false, 0},
 		{"should report a refusal of a join for another index than its own", stmttest.Call{Follows: "order by both keys", Lookup: "b(g)"}, "s4ql: not supported: join without a lookup on b; create an index on b(h) (at offset 7)", true, 0},
+		{"should report a refusal that ends with the part of its advice drawn", stmttest.Call{Refusal: "why", Advice: "MATCH; leave it out"}, "s4ql: not supported: MATCH; leave it out (at offset 7)", true, 0},
 		{"should count a refusal with a part of its advice drawn", stmttest.Call{Refusal: "why", Advice: "MATCH; leave it out"}, "s4ql: not supported: MATCH; leave it out, since it changes nothing (at offset 7)", false, 1},
 		{"should report a refusal with a part of its advice drawn and another end", stmttest.Call{Refusal: "why", Advice: "MATCH; leave it out"}, "s4ql: not supported: MATCH; leave it out, since it changes much (at offset 7)", true, 0},
 		{"should report a refusal that does not come", refusal, "", true, 0},

@@ -477,29 +477,49 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 
 // textRows compares the rows of the run r of the call c of the select src, with the arguments args, which a model
 // has taken, with those that SQLite gives for the text on o, so that the model cannot drift from the text. Where
-// SQLite fails, by its own order of evaluation, they are those of the text with NULL for what fails, and nothing is
-// compared where a sum of its own still overflows. It gives what differs, or "".
+// SQLite fails, by its own order of evaluation, they are those of the text with NULL for what fails, and
+// where a sum of it overflows even so, those with its sums in reals. It gives what differs, or "".
 func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
+	got := joinTexts(tb, r.rows)
 	want, err := p.joinQuery(o)(firstStatement(src), args)
 	if err != nil {
 		raised, err := stmttest.Raise(firstStatement(src), 0)
 		is.NotError(tb, err, src)
-		soft := raised.Text(stmttest.RaisedForm{Hard: []int{}})
-		if want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args)); err != nil && err.Error() == "1/1: integer overflow" && strings.Contains(soft, "sum(") {
-			// SQLite computes a sum of a group or for a row that a later condition leaves out, or in another order.
-			p.joinReached(src)("text with a sum that overflows in SQLite alone")
-			return ""
+		form := stmttest.RaisedForm{Hard: []int{}, Escapes: true, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
+		soft := raised.Text(form)
+		want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
+		if err != nil && err.Error() == "1/1: integer overflow" {
+			// SQLite adds up a group or the rows of a subquery that s4ql leaves out.
+			form.Totals = true
+			soft = raised.Text(form)
+			want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
+			got, want = reals(got), reals(want)
 		}
 		is.NotError(tb, err, soft)
 	}
-	got := unsignedRows(joinTexts(tb, r.rows))
-	want = unsignedRows(want)
+	got, want = unsignedRows(got), unsignedRows(want)
 	if c == callQueryRow && len(got) == 1 && slices.Contains(want, got[0]) || slices.Equal(got, want) {
 		return ""
 	}
 	return fmt.Sprintf("SQLite gives the rows %q for the text", want)
+}
+
+// reals gives the rows, each of [joinTexts], with each integer as a real, up to what that holds of it.
+func reals(rows []string) []string {
+	value := regexp.MustCompile(`"([^"\\]|\\.)*"|[^,]+`)
+	var texts []string
+	for _, row := range rows {
+		texts = append(texts, value.ReplaceAllStringFunc(row, func(value string) string {
+			n, err := strconv.ParseInt(value, 10, 64)
+			if err != nil {
+				return value
+			}
+			return fmt.Sprintf("float64:%v", float64(n))
+		}))
+	}
+	return texts
 }
 
 // unsignedRows gives the rows in the order of their texts, with every zero positive: the rows of a group decide
@@ -655,11 +675,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	}
 	want, err := p.joinQuery(o)(firstStatement(src), args)
 	if err != nil {
-		if want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args)); err != nil && err.Error() == "1/1: integer overflow" && strings.Contains(soft, "sum(") {
-			// SQLite computes a sum of a group or for a row that a later condition leaves out, or in another order.
-			p.joinReached(src)("text with a sum that overflows in SQLite alone")
-			return ""
-		}
+		want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
 		is.NotError(tb, err, soft)
 	}
 	return p.rowsOutcome(src, c, args, raw, r, o, "crossed: "+stmttest.CrossedForm(s)+": ran", want)

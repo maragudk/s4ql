@@ -355,6 +355,8 @@ type RaisedForm struct {
 	// Quiet reports whether the text of a select of one value has an error of SQLite. A LIKE whose pattern or escape
 	// character has one whatever the rows are is NULL. Nil leaves every LIKE as it is.
 	Quiet func(src string) bool
+	// Escapes has a LIKE give NULL for a row whose escape character is not one character.
+	Escapes bool
 	// Sorted leaves out the LIMIT of the statement itself, as for one whose rows s4ql sorts before it gives the first.
 	Sorted bool
 	// Totals has SQLite add the values of each sum as reals, so that none overflows: a sum of integers is an integer
@@ -604,7 +606,7 @@ func (r *Raised) text(n ast.Node, f RaisedForm) string {
 		f.memo = map[string]string{}
 	}
 	// The functions of a form are the same within one text, but where one is taken out.
-	key := fmt.Sprintf("%p %v %v %v %v %v %v %v %v %v %v %v %v %v %p %p", n, f.Hard == nil, f.Hard, f.AsPlanned, f.Exhausted, f.Late, f.Any, f.Likes, f.Sorted, f.Totals, f.nulls, f.Once != nil, f.Quiet != nil, f.behind != "", f.columns, f.last)
+	key := fmt.Sprintf("%p %v %v %v %v %v %v %v %v %v %v %v %v %v %v %p %p", n, f.Hard == nil, f.Hard, f.AsPlanned, f.Exhausted, f.Late, f.Any, f.Likes, f.Escapes, f.Sorted, f.Totals, f.nulls, f.Once != nil, f.Quiet != nil, f.behind != "", f.columns, f.last)
 	text, ok := f.memo[key]
 	if !ok {
 		text = r.write(n, f)
@@ -674,6 +676,9 @@ func (r *Raised) write(n ast.Node, f RaisedForm) string {
 	case *ast.Like:
 		if f.Quiet != nil && constant(n) && f.Quiet("select "+r.pattern(n, false)) {
 			return "null"
+		}
+		if f.Escapes && n.EscapeX != nil {
+			return "(case when length(cast(" + r.text(n.EscapeX, f) + " as text)) = 1 then " + r.splice(n, f) + " end)"
 		}
 	case *ast.Exists:
 		if f.Exhausted {

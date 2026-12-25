@@ -2969,15 +2969,19 @@ func returnedAs(s stmt.Statement, got, want outcome) string {
 // SQLite gives for it: the first or the last of a write with RETURNING, by the direction of the event, and any
 // row of a select.
 func gaveFirst(s stmt.Statement, got outcome, rows []string) bool {
-	switch {
-	case len(got.rows) != 1 || len(rows) == 0:
+	if len(got.rows) != 1 || !slices.Contains(rows, got.rows[0]) {
 		return false
-	case s == nil || !returningOf(s).Present() || got.event == nil:
-		return slices.Contains(rows, got.rows[0])
-	case got.event["statement.direction"] == "backward":
+	}
+	if s == nil || !returningOf(s).Present() || len(rows) == 1 {
+		return true
+	}
+	switch got.event["statement.direction"] {
+	case "forward":
+		return got.rows[0] == rows[0]
+	case "backward":
 		return got.rows[0] == rows[len(rows)-1]
 	}
-	return got.rows[0] == rows[0]
+	return false
 }
 
 // rowsReturnedAs is [returnedAs] for the rows got and want of one run with the event.
