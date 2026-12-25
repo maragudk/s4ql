@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -508,6 +509,10 @@ func TestGroupDiagnostics(t *testing.T) {
 		{"select k,max(k) from t group by k order by count(*),max(k) desc,k limit 2", []string{"4,4", "1,1"}, "rows evicted best candidate", "first term alone"},
 		{"select k,max(k) as n from t group by k order by max(v) desc,n desc,k limit 2", []string{"3,3", "2,2"}, "rows ranked by the first term alone", "limited before ranking"},
 		{"select v as part,k from t group by k,v order by part,max(k) desc,k limit 2", []string{"-1,1", "1,2"}, "rows ranked by the first term alone", "short ranked limit"},
+		// Columns that name their table, and positions.
+		{"select T.g,count(*) from t group by t.g order by count(*) desc", []string{"1,2", "2,1", "3,1"}, "rows forward rank ties", "reversed explicit rank"},
+		{"select \"t\".g+1,count(*) from t group by 1", []string{"2,2", "3,1", "4,1"}, "rows forward input keys", "forward rank ties"},
+		{"select max(0 - k),max(v),k from t group by k order by 2 desc,1,3 limit 2", []string{"-3,1,3", "-2,1,2"}, "rows ranked by the first term alone", "short ranked limit"},
 	} {
 		c := stmttest.Call{Src: tc.src, Query: true, Supported: true}
 		is.Equal(t, "", p.step(c), c.Src)
@@ -552,7 +557,12 @@ func (p *pair) spoolDiagnostics(src string, q *stmt.Select, plan stmttest.GroupP
 		for _, k := range plan.Key {
 			read = append(read, spoolTerm{sql: stmttest.Quote(cols[k.Position].Name), desc: k.Descending != reverse})
 		}
-		return src[q.Span.Start:q.Table.Offset] + "(select * from " + q.Table.Raw + spoolOrder(read) + " limit -1)" + tail
+		from := "(select * from " + q.Table.Raw + spoolOrder(read) + " limit -1)"
+		if q.Alias.Raw == "" {
+			// A column can name its table.
+			from += " as " + q.Table.Raw
+		}
+		return src[q.Span.Start:q.Table.Offset] + from + tail
 	}
 	var by, arrival []spoolTerm
 	for _, o := range q.OrderBy {
@@ -690,7 +700,14 @@ func (p *pair) spoolDiagnostics(src string, q *stmt.Select, plan stmttest.GroupP
 							}
 							term = src[e.Span.Start:e.Span.End]
 						}
-						ranks := p.o.unlimited(p.t, "select dense_rank() over (order by "+term+"),"+strings.TrimPrefix(sql, "select")+spoolOrder(by))
+						// The rank comes first, so each position is one higher.
+						shifted := slices.Clone(by)
+						for i, o := range q.OrderBy {
+							if at, err := strconv.Atoi(o.Name.Raw); err == nil {
+								shifted[i].sql = fmt.Sprint(at + 1)
+							}
+						}
+						ranks := p.o.unlimited(p.t, "select dense_rank() over (order by "+term+"),"+strings.TrimPrefix(sql, "select")+spoolOrder(shifted))
 						if ranks.err == "" && len(ranks.rows) == len(all.rows) {
 							diagnoseFirstTerm(first.rows, all.rows, ranks.rows, n, match)
 						}
