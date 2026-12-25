@@ -520,13 +520,14 @@ func (d *besidesDraw) around(listed bool) (joinTerm, joinTerm) {
 		}
 		d.apart("an alias in WHERE")
 	}
-	if !listed && d.one(12) {
+	number := slices.IndexFunc(d.items[0].columns, func(c besidesColumn) bool { return !c.text })
+	if !listed && d.one(12) && number >= 0 {
 		if strings.Contains(after.text, " where ") {
 			after.text += " and "
 		} else {
 			after.text += " where "
 		}
-		after.text += d.items[0].name + "." + d.items[0].columns[0].name + d.pick(" in (select k from owners)", " <= (select max(k) from items)")
+		after.text += d.items[0].name + "." + d.items[0].columns[number].name + d.pick(" in (select k from owners)", " <= (select max(k) from items)")
 		d.apart("a subquery around the body")
 	}
 	if grouped {
