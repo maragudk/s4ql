@@ -341,3 +341,40 @@ A name without its table. If each body has a list, the name can be written with 
 ### Future work
 
 The open points in the section "What a refusal beside another table says to do" of `/docs/todo/cte.md`. `between` with constants could join the plain conditions, with a draw of its own.
+
+## Step 8: A planted bug that the sanitizer's runs hardly find, and the merge with the window functions
+
+**Author:** hunt-fixes builder, a third one
+
+### Prompt Context
+
+**Interpretation:** CI's job `asan-engine (3)` failed, since `chainOrderCrossed` was found by its own violation in 1 of 100 seeds. Find the cause by counting, fix it by the project's practice, look for other bugs as thin, and then merge `main` with its window functions.
+
+**Inferred intent:** No second shard should fail for the same reason, and no floor should fall without a reason.
+
+### What I did
+
+I counted the seeds that find `chainOrderCrossed` by its own violation, of 1,000:
+
+| | Default | Default without crashes, as under the sanitizer | Hammer |
+| --- | --- | --- | --- |
+| `main` | 47 | 27 | 95 |
+| This branch | 38 | 15 | 89 |
+
+It now runs in the hammer environment, as `chainOnFilters` does, with 200 seeds. In merging `main` at 7030994a, I kept the one message that this branch gives for every body without a rewrite, also for a body with a window function, in place of `run its SELECT and the rest as two statements`. No statement with a window function gets a rewrite, whether the function is in a body or around it.
+
+### Why
+
+The bug was thin on `main` already: without crashes, one block of 100 seeds there had 1. The profile `joins3` now spends 2 of 24 calls on groups with a column in two spellings, which draw no delivered order, and all its seeds draw other statements.
+
+### What worked
+
+A native build that leaves out the crashes gives what CI's sanitizer gave, seed for seed, so the counts needed no container.
+
+### What didn't work
+
+A run of the engine's tests under `-short` without `-timeout` ended after ten minutes in the planted bugs, which `-short` does not shorten.
+
+### What warrants review
+
+`rewriter.windowed` in `/internal/sql/stmt/rewrite.go`, and `orderNames` in `/internal/engine/spool.go`, which took over the refusal of the alias of a window function.

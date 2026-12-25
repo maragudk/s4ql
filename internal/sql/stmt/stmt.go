@@ -383,6 +383,8 @@ func (e Expression) types() types {
 			all |= e.Operands[i].types()
 		}
 		return all
+	case ExprWindow:
+		return hasInteger
 	case ExprAggregate:
 		switch e.Aggregate {
 		case AggCountStar, AggCount, AggCountDistinct:
@@ -794,8 +796,11 @@ type Expression struct {
 	// and [FuncIf], a condition and its value for each WHEN, and then the value of ELSE if their number
 	// is odd; for [ExprMatch], the operand of CASE before these, with a value to compare it with in place
 	// of each condition. Nil for a literal, a parameter, a column, excluded.c, [ExprExists],
-	// [AggCountStar], and a call of a function of [Function.Current].
+	// [AggCountStar], and a call of a function of [Function.Current]. For [ExprWindow], the terms of its
+	// window, as [Window] says.
 	Operands []Expression
+	// Window of [ExprWindow], and the zero Window for every other kind.
+	Window Window
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
 	// around the node itself and with those around its operands. That of a literal holds its sign.
 	Span Span
@@ -865,6 +870,9 @@ const (
 	// first matches the pattern, 0 where it does not, and NULL where an operand is NULL; NOT LIKE gives 0
 	// for 1, 1 for 0, and NULL for NULL.
 	ExprLike
+	// ExprWindow is a function over a window, its Window: an integer, and the whole value of a
+	// [ResultColumn], never an operand.
+	ExprWindow
 )
 
 // String of the kind: the operator as SQL writes it, such as + or - for both a negation and a
@@ -872,6 +880,8 @@ const (
 // "EXISTS", "IN", "LIKE", "aggregate", "OR", "AND", or "CASE" for both forms of it, or "" for no kind.
 func (k ExpressionKind) String() string {
 	switch k {
+	case ExprWindow:
+		return "window function"
 	case ExprCase, ExprMatch:
 		return "CASE"
 	case ExprOr:
@@ -1253,9 +1263,9 @@ func (e Expression) Random() bool {
 }
 
 // PerRow reports whether e is computed for each row and each call, and not once for a run of its
-// statement: whether it has a column or calls randomblob.
+// statement: whether it has a column, calls randomblob, or is a function over a window.
 func (e Expression) PerRow() bool {
-	return e.HasColumn() || e.Random()
+	return e.Kind == ExprWindow || e.HasColumn() || e.Random()
 }
 
 // Calls reports whether a node of e calls a function, or is a date or a time by its name, or LIKE or NOT
@@ -1289,7 +1299,7 @@ func (e Expression) HasSet() bool {
 func (e Expression) Equal(other Expression) bool {
 	if e.Kind != other.Kind || e.Parameter != other.Parameter || e.Function != other.Function ||
 		e.Aggregate != other.Aggregate || e.Operator != other.Operator || e.Subquery != other.Subquery ||
-		len(e.Operands) != len(other.Operands) {
+		len(e.Operands) != len(other.Operands) || !e.Window.equal(other.Window) {
 		return false
 	}
 	switch e.Kind {
@@ -1491,6 +1501,11 @@ func (s *Select) HasAggregate() bool {
 		}
 	}
 	return false
+}
+
+// HasWindow reports whether the select list of the statement has a window function.
+func (s *Select) HasWindow() bool {
+	return slices.ContainsFunc(s.Results, func(r ResultColumn) bool { return r.Value.Expression.Kind == ExprWindow })
 }
 
 // ResultColumn of the select list of a [Select] whose list is in [Select.Results]: *, a column alone,

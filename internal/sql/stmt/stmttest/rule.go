@@ -852,6 +852,29 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 		}
 		text, bound := ExpressionText(e.Operands[0], args)
 		return e.Aggregate.Call(text), bound
+	case stmt.ExprWindow:
+		if e.Window.Function == stmt.WindowCount {
+			return e.Window.Function.String(), nil
+		}
+		var partitions, orders []string
+		var bound []any
+		for i, o := range e.Operands {
+			term, termArgs := ExpressionText(o, args)
+			bound = append(bound, termArgs...)
+			if i < e.Window.Partitions {
+				partitions = append(partitions, term)
+				continue
+			}
+			if e.Window.Descending[i-e.Window.Partitions] {
+				term += " desc"
+			}
+			orders = append(orders, term)
+		}
+		text := "order by " + strings.Join(orders, ", ")
+		if partitions != nil {
+			text = "partition by " + strings.Join(partitions, ", ") + " " + text
+		}
+		return "row_number() over (" + text + ")", bound
 	case stmt.ExprValue:
 		return "?", []any{BoundValue(stmt.Term{Value: e.Value}, args)}
 	case stmt.ExprParameter:

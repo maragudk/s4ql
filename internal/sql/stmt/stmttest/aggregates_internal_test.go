@@ -125,7 +125,7 @@ func TestAggregates(t *testing.T) {
 				src = fmt.Sprintf(form, "t1", "v1")
 			}
 			_, err := stmt.Check(src)
-			if form == "select count(distinct %[2]v) from %[1]v" {
+			if form == "select count(distinct %[2]v) from %[1]v" || form == "select count(*) over () from %[1]v" {
 				is.NotError(t, err, src)
 				continue
 			}
@@ -248,7 +248,7 @@ func TestAggregates(t *testing.T) {
 				c := q.Next()
 				s, err := stmt.Check(c.Src)
 				if !c.Supported {
-					if IsAggregateRefused(c.Src) && strings.HasPrefix(c.Src, "select count(distinct ") {
+					if IsAggregateRefused(c.Src) && (strings.HasPrefix(c.Src, "select count(distinct ") || strings.HasPrefix(c.Src, "select count(*) over ()")) {
 						is.NotError(t, err, c.Src)
 						continue
 					}

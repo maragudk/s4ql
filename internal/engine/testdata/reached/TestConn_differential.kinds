@@ -2145,3 +2145,126 @@
 76	reached: union: select over a compound with ORDER BY and LIMIT
 109	reached: union: select over a compound with an aggregate
 378	reached: union: select over a compound with no clause
+
+# Window functions, of the profile windows: a third of what it reaches.
+16	reached: windows: LIMIT 0
+140	reached: windows: NULL in the ORDER BY of a window
+9	reached: windows: a merged body under a window function
+1	reached: windows: a merged body under a window function and LIMIT
+5	reached: windows: a streamed body under DISTINCT
+2	reached: windows: a streamed body under DISTINCT and LIMIT
+5	reached: windows: a streamed body under GROUP BY
+6	reached: windows: a streamed body under GROUP BY and LIMIT
+55	reached: windows: a streamed body under ORDER BY
+54	reached: windows: a streamed body under ORDER BY and LIMIT
+22	reached: windows: a streamed body under a window function
+8	reached: windows: a streamed body under a window function and LIMIT
+1	reached: windows: a streamed body under a window function over GROUP BY
+2	reached: windows: a streamed body under a window function over GROUP BY and LIMIT
+8	reached: windows: a streamed body under an aggregate
+33	reached: windows: a streamed body under no clause
+3	reached: windows: advice followed: compute with the number around it
+2	reached: windows: advice followed: drop the duplicates around a count
+2	reached: windows: advice followed: end the ORDER BY of a LIMIT with the key
+2	reached: windows: advice followed: end the ORDER BY of a LIMIT with the rest of the key
+1	reached: windows: advice followed: end the ORDER BY of a window over a body with its key
+3	reached: windows: advice followed: end the ORDER BY of the window with every column of the keys
+1	reached: windows: advice followed: end the ORDER BY of the window with the key
+2	reached: windows: advice followed: end the ORDER BY of the window with the rest of the key
+3	reached: windows: advice followed: filter around a number
+2	reached: windows: advice followed: give the window an ORDER BY
+5	reached: windows: advice followed: leave out DISTINCT before a number
+2	reached: windows: advice followed: leave out the frame
+2	reached: windows: advice followed: leave the count out of ORDER BY
+4	reached: windows: advice followed: list the key of a body for a window over it
+2	reached: windows: advice followed: number the groups around them
+2	reached: windows: advice followed: number the groups, and compute with the number, around them
+2	reached: windows: advice followed: order by the alias of the number
+5	reached: windows: advice followed: put NULL last with a term
+2	reached: windows: advice followed: run a subquery of IN with a number first
+5	reached: windows: advice followed: write the window in OVER
+10	reached: windows: body merged
+227	reached: windows: body streamed
+75	reached: windows: condition on the number of a row in its partition
+3	reached: windows: condition over a merged body: full scan
+2	reached: windows: condition over a merged body: index
+5	reached: windows: condition that drops rows of a streamed body with GROUP BY
+17	reached: windows: condition that drops rows of a streamed body with a window function
+3	reached: windows: condition that drops rows of a streamed body with a window function and LIMIT
+1	reached: windows: condition that drops rows of a streamed body with a window function over GROUP BY
+38	reached: windows: count beside a number
+28	reached: windows: count of rows that the LIMIT leaves out
+14	reached: windows: count(*) over () over a left join
+92	reached: windows: count(*) over () over a table
+10	reached: windows: count(*) over () over an inner join
+8	reached: windows: count(*) over () over groups of a left join
+38	reached: windows: count(*) over () over groups of a table
+5	reached: windows: count(*) over () over groups of an inner join
+4	reached: windows: error of a streamed body: s4ql: division by zero
+6	reached: windows: error of a streamed body: s4ql: integer overflow
+54	reached: windows: one window function twice
+73	reached: windows: partition of NULL with several rows
+157	reached: windows: partitions of several rows
+4	reached: windows: refused by the rules: LIMIT under an ORDER BY that can tie
+6	reached: windows: refused by the rules: row_number over a body whose rows can tie
+8	reached: windows: refused by the rules: row_number under an ORDER BY that can tie
+5	reached: windows: refused: compute a running sum in the application
+4	reached: windows: refused: compute another window function in the application
+4	reached: windows: refused: compute with the number around it
+3	reached: windows: refused: drop the duplicates around a count
+2	reached: windows: refused: end the ORDER BY of a LIMIT with the key
+2	reached: windows: refused: end the ORDER BY of a LIMIT with the rest of the key
+1	reached: windows: refused: end the ORDER BY of a window over a body with its key
+3	reached: windows: refused: end the ORDER BY of the window with every column of the keys
+1	reached: windows: refused: end the ORDER BY of the window with the key
+3	reached: windows: refused: end the ORDER BY of the window with the rest of the key
+3	reached: windows: refused: filter around a number
+3	reached: windows: refused: give the window an ORDER BY
+7	reached: windows: refused: leave out DISTINCT before a number
+3	reached: windows: refused: leave out the frame
+2	reached: windows: refused: leave the count out of ORDER BY
+4	reached: windows: refused: list the key of a body for a window over it
+2	reached: windows: refused: number the groups around them
+2	reached: windows: refused: number the groups, and compute with the number, around them
+2	reached: windows: refused: order by the alias of the number
+5	reached: windows: refused: put NULL last with a term
+2	reached: windows: refused: run a subquery of IN with a number first
+2	reached: windows: refused: select an aggregate over a partition with GROUP BY
+5	reached: windows: refused: write the window in OVER
+40	reached: windows: row_number over a left join
+248	reached: windows: row_number over a table
+25	reached: windows: row_number over an inner join
+1	reached: windows: rows before the error of a streamed body
+1	reached: windows: rows before the error of a window function
+43	reached: windows: rows in the order of a number
+8	reached: windows: rows in the order of the position of a number
+30	reached: windows: rows that tie in the ORDER BY
+12	reached: windows: rows that tie in the order of a streamed body
+68	reached: windows: rows without an ORDER BY
+50	reached: windows: select over a body in a read-only transaction
+66	reached: windows: select over a body in a write transaction
+17	reached: windows: select over a body in a write transaction after a change of rows
+191	reached: windows: selects in a chain: 2
+23	reached: windows: selects in a chain: 3
+85	reached: windows: several windows
+163	reached: windows: streamed body in a drawn direction
+6	reached: windows: streamed body that is not run
+30	reached: windows: streamed body with GROUP BY
+23	reached: windows: streamed body with ORDER BY and LIMIT
+162	reached: windows: streamed body with a window function
+7	reached: windows: streamed body with a window function and LIMIT
+4	reached: windows: streamed body with a window function over GROUP BY
+30	reached: windows: total of a body whose rows a LIMIT leaves out
+151	reached: windows: window by an expression
+37	reached: windows: window function beside a *
+95	reached: windows: window function in a read-only transaction
+139	reached: windows: window function in a write transaction
+42	reached: windows: window function in a write transaction after a change of rows
+56	reached: windows: window function over no row
+1	reached: windows: window function that fails: 1/1: integer overflow
+14	reached: windows: window function that fails: s4ql: division by zero
+5	reached: windows: window function that fails: s4ql: integer overflow
+106	reached: windows: window function with LIMIT
+268	reached: windows: window in another order than that of the scan
+205	reached: windows: window whose first term ties
+204	reached: windows: window with a descending term

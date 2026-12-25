@@ -15,7 +15,7 @@ A sequence is a function of its seed alone. `NewSequence(seed)` takes nothing el
 
 The seed names the profile of the sequence. A `Profile` gives a weight to each kind of statement, and odds to each area of the generator. An area whose odds are 0 is off.
 
-- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slots 35, 38, and 39 are reserved.
+- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slots 38 and 39 are reserved.
 - **`ProfileOf(seed)` gives the profile at the slot `seed % Slots`.** `Slots` is 32. A slot that no profile has gives `Mixed`.
 - **`Profile.Seed(k)` gives seed number `k` of a profile, from 0.** It is `k*Slots` plus the slot of the profile. A slot from 32 to 63 has no such seed. Its seeds are the same numbers from 2^62 on, less 32: `k*Slots + slot - Slots + 1<<62`. So the seeds of the slots below 32 stay what they are, and none of their counts moves.
 
@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, and `union` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, and `union` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, `keys`, and `unique` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, and `union` write an OR, only `returningexprs`, `like`, and `union` write a LIKE, only `cte` and `union` generate a CTE or a subquery in FROM, only `union` generates a compound that runs, only `valuesexprs` writes an expression in VALUES that runs, and only `insubquery` writes IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, and `union` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, and `union` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, `keys`, and `unique` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, and `union` write an OR, only `returningexprs`, `like`, and `union` write a LIKE, only `cte` and `union` generate a CTE or a subquery in FROM, only `union` generates a compound that runs, only `valuesexprs` writes an expression in VALUES that runs, and only `insubquery` writes IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -63,13 +63,13 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 32 | `insubquery` | [IN of a subquery](#in-of-a-subquery), IN and NOT IN, in WHERE, ON, and HAVING, alone and inside an OR, on the tables of `joins`: selects of one table, groups, joins, updates, and deletes. Its subqueries give no value, NULL alone, NULL beside values, and values that repeat, and some fail. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `sets` |
 | 33 | `keys` | [Primary keys of several columns](#keys-of-several-columns), of two and three columns in another order than those of the table, on two tables of its own beside one with a key of one column. Inserts, upserts, updates of the key, and deletes by it, and queries and joins by the whole key, a part of it, and a range after such a part. Also nine refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `keys` |
 | 34 | `textfns` | [The functions and CAST](#the-functions-and-cast): `length`, `octet_length`, `upper`, `substr`, `substring`, `replace`, `trim`, `ltrim`, `rtrim`, `instr`, `abs`, `round`, `unicode`, `char`, `typeof`, `cast` to four types, and `min` and `max` of several arguments, in every place that takes an expression, on a table with columns of every type and on a join of two others. Also seventeen refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `textfns` |
+| 35 | `windows` | [Window functions](#window-functions), `count(*) over ()` and `row_number()`, of two tables of its own, over one of them and over their joins, whose columns hold few values, with NULL and with zeros of both signs. Windows with and without PARTITION BY, one or two in a statement, with ORDER BY and LIMIT, and the count also over groups. Windows in a CTE or a subquery in FROM and around one, such as the latest rows of each group. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `windows` |
 | 36 | `addcolumn` | [ALTER TABLE ADD COLUMN](#added-columns) on two tables of its own, with rows, without, and emptied by the transaction, with every form of a default and with NOT NULL, beside inserts, upserts, updates, deletes, indexes, and queries of the columns that were added. Also the other forms of ALTER TABLE, which s4ql refuses with advice. | `selects`, `changes`, `arguments`, `addcolumns` |
 | 37 | `unique` | [Constraints of uniqueness and unique indexes](#uniqueness), one to three on each of two tables beside the primary key, which has one column or two. Inserts, upserts, and updates whose rows meet others on one of them, exchanges of unique values, unique indexes created over rows that break them, and queries by the unique columns. Also seven refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `uniques` |
-
 | 40 | `union` | [UNION ALL and UNION](#compounds) between two to four selects of two tables of its own, with NULL and with rows that repeat within an arm and across arms. An arm is plain or has DISTINCT, GROUP BY, or an aggregate, and reads a table, a join, a body, or nothing. The compound is the statement, a CTE, or a subquery in FROM under a select of any form, with and without ORDER BY and LIMIT. Also errors of an arm behind the rows of another, the errors that SQLite gives for the columns and the ORDER BY, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `union` |
 
-No profile has the slots 35, 38, and 39, which are kept for branches to come.
-
+No profile has the slots 38 and 39, which are kept for branches to come.
+»
 ### The fields of a profile
 
 | Field | What it does |
@@ -117,6 +117,7 @@ No profile has the slots 35, 38, and 39, which are kept for branches to come.
 | `Joins` | With `true`, every call of the sequence comes from `joinSequence`, as [Joins](#joins) says, and the sequence draws from the area `joins` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 in the profile `joins` because the driver check runs a text again through `Sequence.Like`, which draws from `arguments`. |
 | `Distinct` | With `true`, every call of the sequence comes from `distinctSequence`, as [DISTINCT](#distinct) says, and the sequence draws from the area `distinct` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the same reason as in `joins`. |
 | `CountDistinct` | With `true`, every call of the sequence comes from `countDistinctSequence`, as [count(distinct x)](#countdistinct-x) says, and the sequence draws from the area `countdistinct` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the same reason as in `joins`. |
+| `Windows` | With `true`, every call of the sequence comes from `windowSequence`, as [Window functions](#window-functions) says, and the sequence draws from the area `windows` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the same reason as in `joins`. |
 | `Time` | With `true`, every call of the sequence comes from `timeSequence`, as [The current time](#the-current-time) says, and the sequence draws from the area `time` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `CTE` | With `true`, every call of the sequence comes from `cteSequence`, as [A CTE or a subquery in FROM](#a-cte-or-a-subquery-in-from) says, and the sequence draws from the area `cte` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Union` | With `true`, every call of the sequence comes from `unionSequence`, as [Compounds](#compounds) says, and the sequence draws from the area `union` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
@@ -334,6 +335,66 @@ To add a shape, draw it in `countDistinctDraw`, and make the model below hold it
 
 To change a rule, change the model and add a case to `countdistinctmodel_test.go`. `CountDistinctModel.kinds` counts what a statement reached.
 
+### Window functions
+
+A sequence of `windows` does not go through the `Generator` either. `windowSequence` in `windows.go` writes each call as text, and `newWindowSequence` draws the tables once.
+
+- **Tables.** `laps (k, g, h, s)` has 11 to 18 rows and `crews (k, g, s)` three to five. In half of the sequences both have a column `m` too, and most `k` have two rows. The key of `laps` is then `(m, k)`, in another order than its columns, and that of `crews` is `(k, m)`, so a window over their join needs four key columns. The keys are in the order of no column, so a number in the order of the key, of a column, and of arrival are three different numbers. `g` and `s` have few values and NULL, so windows tie on them and a partition of NULLs is common. `h` has numbers of both signs, so `(h - 1) * 0.0` gives both zeros, and sometimes the largest integer, so `h + 1` overflows. `laps_g` is always there, and other indexes sometimes.
+- **Writes.** Two calls in 36.
+- **Refusals.** Three calls in 36 are a statement that s4ql refuses (`windowSequence.refused`), with `Refusal` and `Advice`, and the statement that the advice leads to comes next, with `Follows`.
+- **The tables again.** One call in 36 is the text that set up the tables, several statements in one.
+- **Bodies.** Ten calls in 36 are a select over a CTE or a subquery in FROM (`newWindowBody`), where one of the two has a window function:
+  - The first rows of each group: a body with `row_number() over (partition by ... order by ...) as rn`, and around it `rn = 1`, `rn <= 3`, `rn > 1`, or `rn = ?`, alone or with another condition, with or without ORDER BY and LIMIT, or with GROUP BY, an aggregate, or DISTINCT. The body reads `laps`, a join, or the first rows of `laps`, which are a body of their own, or it has a LIMIT itself.
+  - A page: `count(*) over () as total` in the body, also over its groups, and a LIMIT or a condition around it.
+  - A `row_number()` or a `count(*) over ()` around a body with GROUP BY or a plain one, also with an expression of the body as its partition, by whose alias and the number a LIMIT orders.
+- **Statements.** Every other call is a select with a window function (`windowDraw`), one in four of them over a join and one in seven with GROUP BY.
+  - **Rows** (`windowDraw.rows`). A select has a `count(*) over ()`, a `row_number()`, or both. Half of those with a number have a second one, with the same window or another. A window (`windowDraw.window`) has up to two terms of PARTITION BY, and up to two of ORDER BY before the primary keys, each a column or an expression, in either direction. ORDER BY is absent, the alias of the number with or without its partitions, the order of the window, another alias, the keys, or a column that ties. Half of the total ones have a LIMIT.
+  - **Groups** (`windowDraw.groups`). One or two grouping terms and aggregates stand beside one `count(*) over ()` or two, one in three with HAVING.
+  - **Names.** One in four of the terms of ORDER BY and GROUP BY that the select list has is written as its position (`windowDraw.positions`). One select over rows in eight has a `*` too, of all tables or of `crews`, before the list or after it. Before it, only the tables tell which result column a term is.
+
+| Reason of a refusal | Statement | What the advice leads to |
+| --- | --- | --- |
+| `compute another window function in the application` | `lag`, `rank`, `dense_rank`, `ntile`, or `first_value` | The rows in the order of the window |
+| `compute a running sum in the application` | `sum(h) over (order by ...)` | The rows in the order of the window |
+| `select an aggregate over a partition with GROUP BY` | `max(h) over (partition by x)` | `max(h)` with GROUP BY `x` |
+| `write the window in OVER` | A window with a name | The same window in the parentheses of OVER |
+| `leave out the frame` | `row_number()` with a frame | The same without the frame |
+| `give the window an ORDER BY` | `row_number() over ()` | The same with ORDER BY the key |
+| `end the ORDER BY of the window with the key` | A `row_number()` whose order can tie | The same with the key as the last term |
+| `end the ORDER BY of the window with every column of the keys` | The same over a join | The same with the rest of both keys as the last terms |
+| `end the ORDER BY of the window with the rest of the key` | A `row_number()` whose order has one of the two columns of a key | The same with the other |
+| `end the ORDER BY of a LIMIT with the key` | A LIMIT under an ORDER BY that can tie, beside a window | The same with the key as the last term |
+| `end the ORDER BY of a LIMIT with the rest of the key` | The same with one of the two columns of the key in ORDER BY | The same with the other |
+| `put NULL last with a term` | NULLS LAST in a window | The same with `x is null` before `x` |
+| `compute with the number around it` | `row_number() over (...) - 1` | The number in a subquery in FROM, and the expression around it |
+| `filter around a number` | `row_number() over (...) = 1` in WHERE | The same subquery, and `rn = 1` around it |
+| `run a subquery of IN with a number first` | A `row_number()` in the subquery of IN | The subquery alone |
+| `order by the alias of the number` | A `row_number()` in ORDER BY | The number in the list, and ORDER BY its alias |
+| `leave the count out of ORDER BY` | ORDER BY the alias of a `count(*) over ()` | The same without that term |
+| `number the groups around them` | `row_number()` with GROUP BY | The groups in a subquery in FROM, and the number around it |
+| `number the groups, and compute with the number, around them` | `row_number() over (...) - 1` with GROUP BY | The groups in a subquery in FROM, their numbers in one around it, and the expression around that |
+| `drop the duplicates around a count` | DISTINCT with `count(*) over ()` | The count in a subquery in FROM, and DISTINCT around it |
+| `end the ORDER BY of a window over a body with its key` | A `row_number()` around groups whose order can tie | The same with the grouping term as the last term |
+| `list the key of a body for a window over it` | The same, and the body does not list its grouping term | The body with the term, and the window with it too |
+| `leave out DISTINCT before a number` | DISTINCT with `row_number()` | The same without DISTINCT |
+
+To add a shape, draw it in `windowDraw` or `newWindowBody`, and make its model hold it: in this profile, each check fails on a statement that neither `PlanWindow` nor `PlanBody` models.
+
+### The model of window functions
+
+`WindowModel` in `windowmodel.go` is the oracle of the window functions, for the same four checks. SQLite gives the rows that WHERE leaves, in the order in which s4ql visits them, and Go numbers and counts them, orders them, and computes the select list. It shares nothing with the window functions of SQLite or of the engine.
+
+- **`PlanWindow` keeps the tables and the WHERE** in a `JoinModel`, as the model of DISTINCT does. For a select with GROUP BY, `planGroups` keeps two `CountDistinctModel`: one of the statement, and one of it without its LIMIT, whose groups are those that `count(*) over ()` counts.
+- **`listedOut` resolves the names first,** with `Named`, and writes each `*` as its columns.
+- **`WindowModel.refuse` gives the refusal** of a window whose order can tie, and then that of a LIMIT whose order can. `WindowModel.order` decides whether an ORDER BY is total: it names each primary key, or a number and the terms of its PARTITION BY, each a plain column or an expression that ORDER BY has too.
+- **`WindowModel.outcome` gives the result.** It sorts the rows once for each window, numbers them, sorts them by ORDER BY and the draw, applies the LIMIT, and computes the select list. An error in WHERE or in a term of a window comes before every row, and one in the select list after the rows before it.
+- **`WindowModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `window function over a table with other numbers` or `window function over groups of a table with a higher count`. The symptoms of the planted bugs are these names. The refusal of a window that can tie must name the missing keys and stand at the window.
+- **`WindowModel.judgeEvent` compares the event:** the access, the order, the direction, `statement.windows`, `statement.windows.rows`, and `statement.spool_rows`, which has the rows of the sort of each different window and those of the last spool.
+
+[`BodyModel`](#the-model-of-a-body) judges a select with a body and uses this model for its segments: `PlanWindow` for one over a table or a join, and `planWindowOver` for one over the rows of another segment, which SQLite reads as a list of values.
+
+To change a rule, change the model and add a case to `windowmodel_test.go`. `WindowModel.kinds` counts what a statement reached.
+
 ### The current time
 
 A sequence of `time` does not go through the `Generator` either. `timeSequence` in `times.go` writes each call as text.
@@ -386,7 +447,7 @@ To add a shape, draw it in `cteDraw.level`, and make the model below hold it: in
 - **`PlanBody` cuts the chain into segments,** the selects that are merged into one, by a rule of its own (`mergesBody`). It shares nothing with `Select.Merge` or with the engine's `Body.merges`.
 - **`BodyModel.run` has SQLite give the rows of a segment,** which it writes as one select over its table, in the order in which s4ql visits them, as `JoinModel` and `DistinctModel` do. The rows up to the first error are the literal rows that the next segment reads.
 - **`BodyModel.Outcome` takes the directions from the event** and gives the result of the last segment.
-- **`BodyModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `a select over a streamed body without some rows`, and the symptoms of the planted bugs are these names. `BodyModel.judgeEvent` then compares how each body ran, the rows that the streamed ones gave, the access, the order, and which directions were drawn.
+- **`BodyModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `a select over a streamed body without some rows`, and the symptoms of the planted bugs are these names. `BodyModel.judgeEvent` then compares how each body ran, the rows that the streamed ones gave, the access, the order, which directions were drawn, and the window functions with the rows that they saw.
 - **It does not hold** a blob in the rows of a body, EXISTS in a select list, two columns of one name, and the engine's limit of 1,000 terms for a merged expression.
 
 `judgeBody` in `internal/engine/body_test.go` calls the model for the three tests of the engine, and also compares the rows with those that SQLite gives for the text, as a multiset. The driver check calls it in `pair.joinOutcome`. To change a rule, change the model and add a case to `bodymodel_test.go`. `BodyModel.kinds` counts what a statement reached.
@@ -599,7 +660,7 @@ The same four tests use it. `HasLike`, `HasFilter`, and `FilterWord` are the hel
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, `TextFns`, `AddColumns`, `Unique`, and `Union` set their own, 28, 29, 30, 31, 32, 33, 34, 36, 37, and 40, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
+A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, `TextFns`, `AddColumns`, `Unique`, `Windows`, and `Union` set their own, 28, 29, 30, 31, 32, 33, 34, 36, 37, 35, and 40, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 
@@ -693,6 +754,7 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `joins` | Every call of a profile of [joins](#joins): the rows and the indexes of its two tables, and each join, write, and refusal. |
 | `distinct` | Every call of a profile of [DISTINCT](#distinct): the rows and the indexes of its two tables, and each select, write, and refusal. |
 | `countdistinct` | Every call of a profile of [count(distinct x)](#countdistinct-x): the rows and the indexes of its two tables, and each select, write, and refusal. |
+| `windows` | Every call of a profile of [window functions](#window-functions): the rows and the indexes of its two tables, and each select, write, and refusal. |
 | `time` | Every call of a profile of [the current time](#the-current-time): its time, the defaults and the indexes of its two tables, and each statement and refusal. |
 | `cte` | Every call of a profile of [a CTE or a subquery in FROM](#a-cte-or-a-subquery-in-from): the rows and the indexes of its two tables, and each select, write, and refusal. |
 | `union` | Every call of the profile of [compounds](#compounds): the rows and the indexes of its two tables, and each select, write, and refusal. |
@@ -853,6 +915,8 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 | `distinctSequence.next`, `distinctSequence.write`, `distinctSequence.refused`, `distinctDraw` | `stream(areaDistinct)`, which `Sequence.next` gives `distinctSequence.next` |
 | `newCountDistinctSequence` | `entity(areaCountDistinct, "tables")`, as for joins |
 | `countDistinctSequence.next`, `countDistinctSequence.write`, `countDistinctSequence.refused`, `countDistinctDraw` | `stream(areaCountDistinct)`, which `Sequence.next` gives `countDistinctSequence.next` |
+| `newWindowSequence` | `entity(areaWindows, "tables")`, as for joins |
+| `windowSequence.next`, `windowSequence.write`, `windowSequence.refused`, `windowDraw` | `stream(areaWindows)`, which `Sequence.next` gives `windowSequence.next` |
 | `newTimeSequence` | `entity(areaTime, "tables")` |
 | `timeSequence.next`, `timeDraw` | `stream(areaTime)`, which `Sequence.next` gives `timeSequence.next` |
 | `newOrSequence` | `entity(areaOrs, "tables")` |
@@ -884,6 +948,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 - **count(distinct x)** is counted by [its model](#the-model-of-countdistinct-x) in the same way, in `CountDistinctModel.kinds` and `Call.JudgeAdvice`, under `countdistinct: ` in the tally.
 - **A key of several columns** is counted by [the model of the joins](#the-model-of-joins) and by the tests that run the writes, under `keys: ` in the tally: how each access reads the key, and what each write did to it.
 - **An added column** is counted by `AddRule.Kinds`, under `addcolumn: ` in the tally: its default and NOT NULL, whether the table had rows, and its outcome. The checks count the refusals and the advice that is followed beside it.
+- **Window functions** are counted by [their model](#the-model-of-window-functions) in the same way, in `WindowModel.kinds` and `Call.JudgeAdvice`, under `windows: ` in the tally.
 - **The current time** is counted in every check from `TimeKinds`, `InstantKind`, and `Call.JudgeAdvice`, under `time: ` in the tally: in `timeReached` of the engine's tests and in `pair.reachTime` of the driver check, which counts no instants.
 - **Inserts of several rows** are counted by `pair.judgeWalk` in the tests of the engine, and by `pair.reachRows` in the driver check, under `rows: ` in the tally.
 - **OR** is counted by the same model, in `JoinModel.orKinds` and, for a write, in `OrWrite.Kinds`, under `or: ` in the tally.
@@ -905,8 +970,8 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `insubquery` has slot 32, the first of the later seeds, and `union` has slot 40. `keys` has slot 33, `textfns` slot 34, `addcolumn` slot 36, and `unique` slot 37. Slots 35, 38, and 39 are reserved. No seed of another profile changes.
-   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `cte`, `valuesexprs`, `returningexprs`, `insubquery`, `like`, `keys`, `textfns`, `addcolumn`, `unique`, and `union` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
+   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `insubquery` has slot 32, the first of the later seeds, and `union` has slot 40. `keys` has slot 33, `textfns` slot 34, `windows` slot 35, `addcolumn` slot 36, and `unique` slot 37. Slots 38 and 39 are reserved. No seed of another profile changes.
+   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `cte`, `valuesexprs`, `returningexprs`, `insubquery`, `like`, `keys`, `textfns`, `addcolumn`, `unique`, `windows`, and `union` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.

@@ -546,6 +546,32 @@ type bugs struct {
 	distinctNulls bool
 	// distinctTiesForward orders the rows of a DISTINCT that tie forward whatever the draw.
 	distinctTiesForward bool
+	// windowCountAfterLimit has count(*) over () count the rows that the LIMIT leaves.
+	windowCountAfterLimit bool
+	// windowCountUnfiltered has count(*) over () count the rows of the table before the WHERE.
+	windowCountUnfiltered bool
+	// windowCountRunning has count(*) over () count the rows up to each row.
+	windowCountRunning bool
+	// windowCountGroupRows has count(*) over () count the rows of the groups, and not the groups.
+	windowCountGroupRows bool
+	// windowPartitionLost numbers the rows through all partitions.
+	windowPartitionLost bool
+	// windowPartitionNull starts a partition at each NULL in its terms.
+	windowPartitionNull bool
+	// windowRestartAlways starts the numbers of row_number again at every row.
+	windowRestartAlways bool
+	// windowStatementOrder numbers the rows in the order of the ORDER BY of the statement.
+	windowStatementOrder bool
+	// windowOutputOrder numbers the rows in the order that they come in.
+	windowOutputOrder bool
+	// windowDescAscends takes the descending terms of a window ascending.
+	windowDescAscends bool
+	// windowNullsLast puts NULL after every value in the order of a window.
+	windowNullsLast bool
+	// windowSecondShared gives every row_number of a statement the window of the first.
+	windowSecondShared bool
+	// windowUncharged leaves the rows that window functions hold out of the budget of the statement.
+	windowUncharged bool
 	// countDistinctNull counts NULL as a value of count(distinct x).
 	countDistinctNull bool
 	// countDistinctIgnored ignores the DISTINCT of count(distinct x).
@@ -1305,6 +1331,14 @@ type bodyBugs struct {
 	adviceComputes bool
 	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
 	bodyTiesTaken bool
+	// bodyWindowMerged tests the conditions around a body with a window function on its columns before the
+	// window sees the rows, as a merge of the body would.
+	bodyWindowMerged bool
+	// bodyNumberOnce numbers the rows of a body through all partitions where a condition around it tests the
+	// number, so that one row of the statement has the number 1.
+	bodyNumberOnce bool
+	// bodyTotalLimited has the count(*) over () of a body count no more rows than the LIMIT around it takes.
+	bodyTotalLimited bool
 }
 
 // compoundBugs are the planted bugs of UNION ALL and UNION.
@@ -1475,13 +1509,15 @@ func (l *level) replanned(s *stmt.Select) *level {
 }
 
 // plantBodies of the segments in and around root moves the LIMIT of a body, or a condition around one, for the planted bugs
-// bodyConditionBeforeLimit, bodyLimitLate, and bodyConditionInGroup.
+// bodyConditionBeforeLimit, bodyLimitLate, and bodyConditionInGroup, and changes a body with a window function for
+// bodyWindowMerged, bodyNumberOnce, and bodyTotalLimited.
 func plantBodies(root *level, bugs bugs) {
 	for _, l := range root.each() {
 		if len(l.in) != 1 {
 			continue
 		}
 		in := l.in[0]
+		plantWindowBody(in, l, bugs)
 		body, around := *in.query.Select, *l.query.Select
 		if around.Where == nil {
 			continue
@@ -1517,6 +1553,42 @@ func plantBodies(root *level, bugs bugs) {
 			*l = *l.replanned(&around)
 		}
 	}
+}
+
+// plantWindowBody plants the bugs of the window functions of the segment in, a body, for the segment l around it.
+func plantWindowBody(in, l *level, bugs bugs) {
+	body, around := *in.query.Select, *l.query.Select
+	if !body.HasWindow() {
+		return
+	}
+	if n, ok := around.Limit.Value.(stmt.Integer); ok && around.Limited() && around.Limit.Parameter == 0 && bugs.bodyTotalLimited {
+		in.counted = new(int64(n))
+	}
+	if !bugs.bodyWindowMerged && !bugs.bodyNumberOnce {
+		return
+	}
+	results := in.expanded(bugs.nameBugs).Results
+	of := columnPositions(l.from)
+	body.Results = slices.Clone(results)
+	where, kept := slices.Clone(body.Where), []stmt.Condition(nil)
+	for _, c := range around.Where {
+		if c.Column != (stmt.Name{}) {
+			at := of[fold(c.Column.Value)]
+			switch w := results[at].Value.Expression; {
+			case bugs.bodyWindowMerged && results[at].Column != (stmt.Name{}) && c.Value.Subquery == 0 && !c.Value.Expression.Present() && body.GroupBy == nil:
+				c.Column = results[at].Column
+				where = append(where, c)
+				continue
+			case bugs.bodyNumberOnce && w.Kind == stmt.ExprWindow && w.Window.Partitions > 0:
+				w.Window.Descending = append(make([]bool, w.Window.Partitions), w.Window.Descending...)
+				w.Window.Partitions = 0
+				body.Results[at].Value.Expression = w
+			}
+		}
+		kept = append(kept, c)
+	}
+	body.Where, around.Where = where, kept
+	*in, *l = *in.replanned(&body), *l.replanned(&around)
 }
 
 // unshadow has each level in and around l whose body has the name of a table read that, for the planted bug

@@ -305,11 +305,16 @@ type AggregateTerm struct {
 	Aggregate stmt.Aggregate
 	Argument  stmt.Expression
 	Span      stmt.Span
+	// Windowed is set for the place of count(*) over (), which counts the groups.
+	Windowed bool
 }
 
 // String of the aggregate term as [Format] prints it: count(*), count(x), count(distinct x), min(x), max(x), sum(x), or avg(x).
 func (a AggregateTerm) String() string {
-	if a.Aggregate == stmt.AggCountStar {
+	switch {
+	case a.Windowed:
+		return stmt.WindowCount.String()
+	case a.Aggregate == stmt.AggCountStar:
 		return "count(*)"
 	}
 	return a.Aggregate.Call(formatArithmetic(a.Argument))
@@ -637,6 +642,9 @@ func rootOf(s *stmt.Select) Node {
 	if s.HasAggregate() || s.GroupBy != nil || s.Having != nil {
 		terms := collectAggregates(s.Results, s.Having, s.OrderBy)
 		extremum := aggregateTermIndex(terms, aggregateTermOf(s.GroupExtremum)) + 1
+		if i := slices.IndexFunc(s.Results, isWindow); i >= 0 {
+			terms = append(terms, AggregateTerm{Aggregate: stmt.AggCountStar, Span: s.Results[i].Value.Span, Windowed: true})
+		}
 		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
@@ -653,6 +661,19 @@ func rootOf(s *stmt.Select) Node {
 		return &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 	}
 	return &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
+}
+
+// isWindow reports whether the result column c is a window function.
+func isWindow(c stmt.ResultColumn) bool {
+	return c.Value.Expression.Kind == stmt.ExprWindow
+}
+
+// windowed reports whether the select list of p has a window function.
+func (p *Project) windowed() bool {
+	return slices.ContainsFunc(p.Results, func(c ResultColumn) bool {
+		a, ok := c.Value.(*Arithmetic)
+		return ok && a.Expression.Kind == stmt.ExprWindow
+	})
 }
 
 // aggregate of the query, or nil for a plain select, and the number
@@ -734,7 +755,7 @@ func aggregateTermIndex(terms []AggregateTerm, t AggregateTerm) int {
 
 // sameAggregateTerm reports whether a and b compute the same aggregate.
 func sameAggregateTerm(a, b AggregateTerm) bool {
-	if a.Aggregate != b.Aggregate {
+	if a.Aggregate != b.Aggregate || a.Windowed != b.Windowed {
 		return false
 	}
 	if a.Aggregate == stmt.AggCountStar {
@@ -1329,6 +1350,24 @@ func formatArithmetic(e stmt.Expression) string {
 			return fmt.Sprint(e.Name.Raw, "(distinct ", strings.Join(args, ", "), ")")
 		}
 		return fmt.Sprint(e.Name.Raw, "(", formatArithmetic(e.Operands[0]), ")")
+	case stmt.ExprWindow:
+		if e.Window.Function == stmt.WindowCount {
+			return e.Window.Function.String()
+		}
+		over := "order by "
+		if by := e.PartitionBy(); len(by) > 0 {
+			over = "partition by " + list(by, ", ") + " " + over
+		}
+		for i, o := range e.OrderBy() {
+			if i > 0 {
+				over += ", "
+			}
+			over += formatArithmetic(o)
+			if e.Window.Descending[i] {
+				over += " desc"
+			}
+		}
+		return fmt.Sprint(e.Window.Function, "() over (", over, ")")
 	case stmt.ExprCompare:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprIsNull:

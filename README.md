@@ -30,6 +30,7 @@ As of 2026-12-25:
   - `select distinct`, also over those joins.
   - A common table expression or a subquery alone in the `from` of a top-level `select`, several in one `with` too. It is not recursive, and a list of names is optional.
   - `union` and `union all` between up to 500 `select`s, also in a common table expression and in a subquery in `from`, with an `order by` and a `limit` of the whole. A column that is compared has one type in every `select`.
+  - `count(*) over ()`, the number of rows before the `limit`, and `row_number() over ([partition by ...] order by ...)`, each as a result column of its own, also in a common table expression or a subquery in `from`. So `where rn = 1` around a numbered `select` gives the latest row of each group.
   - `order by` of one or more columns or aliases, each ascending or descending, and `limit` with a number or `?`, on `select`. A `limit` needs an `order by` that holds the primary key, so that it gives the same rows every time.
   - A scalar subquery in a `where`, on the right or the left of a comparison, in a `select`, an `update`, and a `delete`. It is not correlated, and runs once before the statement changes anything. It fails when it finds more than one row.
   - Arithmetic: `+`, `-`, `*`, `/`, and a unary `-` on integers and reals, in `values`, in the `set` of an `update`, in a `where`, and in `returning`. An overflow, a division by zero, and an infinite result are errors. A column may be compared with a column of the same type.
@@ -49,6 +50,6 @@ As of 2026-12-25:
   - Observability: structured log events through `log/slog`, and, if the caller passes a tracer provider in the options, OpenTelemetry spans for statements, transactions, commits, the lease, and each request to S3.
 - **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. The storage is also tested against a real S3-compatible bucket in CI.
 - **Not built:** `not` of a condition, other functions, such as `quote`, and other operators, bare columns beside aggregates, `total`, and `distinct` in other aggregates, `offset`, `right` and `full join`, `using`, joins in parentheses or in subqueries and writes, comma joins, `with recursive`, a common table expression or a subquery in `from` beside another table, `intersect` and `except`, `with` before a write, and a statement while rows of the same transaction are open.
-- **Next:** correlated subqueries and window functions, and later foreign keys. The rest, by area, is in the [roadmap](docs/roadmap.md#at-a-glance).
+- **Next:** correlated subqueries and foreign keys, both in progress. The rest, by area, is in the [roadmap](docs/roadmap.md#at-a-glance).
 
 The roadmap by area, and the slices that were built with how each is checked, are in [docs/roadmap.md](docs/roadmap.md). What is open in detail is in [docs/todo.md](docs/todo.md).

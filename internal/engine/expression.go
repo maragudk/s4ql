@@ -126,6 +126,17 @@ func (n *resolver) resolve(e stmt.Expression) error {
 		}
 		n.allowAgg = saved
 		return nil
+	case stmt.ExprWindow:
+		// SQLite walks PARTITION BY and then ORDER BY, each up to its first error.
+		for _, terms := range [][]stmt.Expression{e.PartitionBy(), e.OrderBy()} {
+			for _, o := range terms {
+				if err := n.resolve(o); err != nil {
+					n.pending = err
+					break
+				}
+			}
+		}
+		return nil
 	case stmt.ExprCall, stmt.ExprIsNull:
 		if e.Function.Cast() != 0 {
 			// SQLite's node of a CAST is no call.

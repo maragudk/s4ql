@@ -14,10 +14,10 @@ import (
 // The refusal of a body beside another table names a rewrite as one statement only for the few forms that
 // [rewriter.rewriteBodies] lists, for each of which the rewrite gives the rows of the refused statement for every
 // content of the tables. It holds the whole text of that statement, so that nothing is left to read into it.
-// Every other form gets [apart], which holds for any statement.
+// Every other form gets [separately], which holds for any statement.
 const (
-	beside = "CTE or subquery in FROM beside another table; "
-	apart  = "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON is k = v, or k = v and further conditions joined to it by AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
+	beside     = "CTE or subquery in FROM beside another table; "
+	separately = "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON is k = v, or k = v and further conditions joined to it by AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
 )
 
 // bodyInJoin gives the name of the refusal of a body beside another table in the FROM of core, whose scope is
@@ -32,7 +32,7 @@ func (r *recognizer) bodyInJoin(core *ast.SimpleSelect) string {
 // the body gives NULL.
 func PlantBodyAdvice(src string, err error) error {
 	refused, ok := err.(*NotSupportedError)
-	if !ok || refused.What != beside+apart {
+	if !ok || refused.What != beside+separately {
 		return err
 	}
 	tree, _, perr := parser.ParseAt(src, 0, len(src))
@@ -58,7 +58,7 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	c, ok := tree.Cmd.(*ast.SelectCmd)
 	if !ok || c.Select.First != ast.SelectCore(core) {
 		// A body with a join of its own, which could name what is around it only by the text of both.
-		return beside + apart
+		return beside + separately
 	}
 	w := &rewriter{src: src, sel: c.Select, core: core, scope: s, computed: computed}
 	for _, t := range tokens {
@@ -68,11 +68,11 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	}
 	sql, arguments, ok := w.rewriteBodies()
 	if !ok {
-		return beside + apart
+		return beside + separately
 	}
 	// What else is not supported in the statement is not supported in the rewrite either.
 	if s, err := Check(sql); err != nil || s == nil {
-		return beside + apart
+		return beside + separately
 	}
 	what := beside + "write this statement, which gives the same rows, with each column named as its table spells it"
 	inOrder := len(arguments) == len(w.parameters)
@@ -169,14 +169,16 @@ type edit struct {
 //     name alone is in ORDER BY beside a *, since it is the first column that the * shows under it, and a body
 //     can show it under another name than its table. None stands in place of an alias where each body has a *
 //     and the pass knows no column, and none in GROUP BY is an alias too.
-//   - No other select is in the statement, and WITH holds only the bodies.
+//   - No other select is in the statement, and WITH holds only the bodies. No window function is in it: one in a
+//     body sees the rows of the body, and not those of the join, and the engine refuses one around the bodies by
+//     the keys of the tables, which the pass does not know.
 //   - ORDER BY has columns, aliases, positions, and aggregates; DISTINCT is without ORDER BY and LIMIT, and
 //     LIMIT without DISTINCT, GROUP BY, and aggregates, and with ORDER BY. No column is twice in ORDER BY or
 //     GROUP BY, in whatever writing: two terms of GROUP BY are both columns, and at most one of ORDER BY is a
 //     value that is computed. The others run or not by the schema of the tables, which the pass does not know.
 func (w *rewriter) rewriteBodies() (string, []int, bool) {
 	core := w.core
-	if len(w.sel.Compounds) > 0 || core.Window != nil || !w.readItems() || !w.withOnlyBodies() || !w.clausesFit() {
+	if len(w.sel.Compounds) > 0 || core.Window != nil || w.windowed() || !w.readItems() || !w.withOnlyBodies() || !w.clausesFit() {
 		return "", nil, false
 	}
 	for i, item := range core.From.Items {
@@ -199,6 +201,12 @@ func (w *rewriter) rewriteBodies() (string, []int, bool) {
 	w.moveConditions()
 	sql, arguments := w.text(core.Bounds())
 	return sql, arguments, true
+}
+
+// windowed reports whether the select list or ORDER BY around the bodies has a window function.
+func (w *rewriter) windowed() bool {
+	return slices.ContainsFunc(w.core.Columns, func(c *ast.ResultColumn) bool { return c.Expr != nil && windowIn(c.Expr) != nil }) ||
+		w.core.OrderBy != nil && slices.ContainsFunc(w.core.OrderBy.Terms, func(t *ast.OrderingTerm) bool { return windowIn(t.X) != nil })
 }
 
 // readItems of FROM, and report whether each is a table or a body that [rewriter.plainBody] takes, with a name
@@ -293,7 +301,7 @@ func (w *rewriter) plainBody(sel *ast.Select, s *scope) *plainBody {
 			switch {
 			case ok && body.owns(ref) && !c.Alias.Present() && !renamed(nameKey(ref.Column)):
 				column.key = nameKey(ref.Column)
-			case w.computed && c.Alias.Present() && !ok && body.ownsAll(c.Expr):
+			case w.computed && c.Alias.Present() && !ok && windowIn(c.Expr) == nil && body.ownsAll(c.Expr):
 				column.key, column.computed = nameKey(c.Alias), true
 			default:
 				return nil

@@ -2261,3 +2261,127 @@
 57	union: select over a compound with ORDER BY and LIMIT
 90	union: select over a compound with an aggregate
 313	union: select over a compound with no clause
+
+# Window functions, of the profile windows: a third of what it reaches.
+7	budget: keys beside a count over a window
+7	budget: rows of a LIMIT beside a count over a window
+7	budget: texts of a window and of its statement
+7	budget: texts of a window in a body and of the body
+7	budget: texts of one sort of a window
+7	budget: texts of two windows
+32	windows: LIMIT 0
+204	windows: NULL in the ORDER BY of a window
+13	windows: a merged body under a window function
+3	windows: a merged body under a window function and LIMIT
+11	windows: a streamed body under DISTINCT
+6	windows: a streamed body under DISTINCT and LIMIT
+9	windows: a streamed body under GROUP BY
+10	windows: a streamed body under GROUP BY and LIMIT
+117	windows: a streamed body under ORDER BY
+102	windows: a streamed body under ORDER BY and LIMIT
+45	windows: a streamed body under a window function
+16	windows: a streamed body under a window function and LIMIT
+1	windows: a streamed body under a window function over GROUP BY
+4	windows: a streamed body under a window function over GROUP BY and LIMIT
+11	windows: a streamed body under an aggregate
+59	windows: a streamed body under no clause
+5	windows: advice followed: compute with the number around it
+6	windows: advice followed: drop the duplicates around a count
+5	windows: advice followed: end the ORDER BY of a LIMIT with the key
+2	windows: advice followed: end the ORDER BY of a LIMIT with the rest of the key
+5	windows: advice followed: end the ORDER BY of a window over a body with its key
+2	windows: advice followed: end the ORDER BY of the window with every column of the keys
+2	windows: advice followed: end the ORDER BY of the window with the key
+2	windows: advice followed: end the ORDER BY of the window with the rest of the key
+7	windows: advice followed: filter around a number
+5	windows: advice followed: give the window an ORDER BY
+10	windows: advice followed: leave out DISTINCT before a number
+2	windows: advice followed: leave out the frame
+7	windows: advice followed: leave the count out of ORDER BY
+4	windows: advice followed: list the key of a body for a window over it
+1	windows: advice followed: number the groups around them
+1	windows: advice followed: number the groups, and compute with the number, around them
+4	windows: advice followed: order by the alias of the number
+4	windows: advice followed: put NULL last with a term
+3	windows: advice followed: run a subquery of IN with a number first
+5	windows: advice followed: write the window in OVER
+17	windows: body merged
+425	windows: body streamed
+128	windows: condition on the number of a row in its partition
+5	windows: condition over a merged body: full scan
+9	windows: condition that drops rows of a streamed body with GROUP BY
+26	windows: condition that drops rows of a streamed body with a window function
+4	windows: condition that drops rows of a streamed body with a window function and LIMIT
+1	windows: condition that drops rows of a streamed body with a window function over GROUP BY
+55	windows: count beside a number
+48	windows: count of rows that the LIMIT leaves out
+22	windows: count(*) over () over a left join
+175	windows: count(*) over () over a table
+11	windows: count(*) over () over an inner join
+13	windows: count(*) over () over groups of a left join
+79	windows: count(*) over () over groups of a table
+8	windows: count(*) over () over groups of an inner join
+5	windows: error of a streamed body: s4ql: division by zero
+11	windows: error of a streamed body: s4ql: integer overflow
+1	windows: error over a merged body: s4ql: integer overflow
+78	windows: one window function twice
+97	windows: partition of NULL with several rows
+199	windows: partitions of several rows
+9	windows: refused by the rules: LIMIT under an ORDER BY that can tie
+14	windows: refused by the rules: join without a lookup
+18	windows: refused by the rules: left join without a lookup
+15	windows: refused by the rules: row_number over a body whose rows can tie
+12	windows: refused by the rules: row_number under an ORDER BY that can tie
+11	windows: refused: compute a running sum in the application
+10	windows: refused: compute another window function in the application
+11	windows: refused: compute with the number around it
+12	windows: refused: drop the duplicates around a count
+6	windows: refused: end the ORDER BY of a LIMIT with the key
+3	windows: refused: end the ORDER BY of a LIMIT with the rest of the key
+8	windows: refused: end the ORDER BY of a window over a body with its key
+4	windows: refused: end the ORDER BY of the window with every column of the keys
+4	windows: refused: end the ORDER BY of the window with the key
+3	windows: refused: end the ORDER BY of the window with the rest of the key
+13	windows: refused: filter around a number
+12	windows: refused: give the window an ORDER BY
+23	windows: refused: leave out DISTINCT before a number
+9	windows: refused: leave out the frame
+12	windows: refused: leave the count out of ORDER BY
+6	windows: refused: list the key of a body for a window over it
+3	windows: refused: number the groups around them
+5	windows: refused: number the groups, and compute with the number, around them
+9	windows: refused: order by the alias of the number
+10	windows: refused: put NULL last with a term
+8	windows: refused: run a subquery of IN with a number first
+13	windows: refused: select an aggregate over a partition with GROUP BY
+8	windows: refused: write the window in OVER
+53	windows: row_number over a left join
+415	windows: row_number over a table
+35	windows: row_number over an inner join
+3	windows: rows before the error of a window function
+72	windows: rows in the order of a number
+13	windows: rows in the order of the position of a number
+47	windows: rows that tie in the ORDER BY
+21	windows: rows that tie in the order of a streamed body
+111	windows: rows without an ORDER BY
+379	windows: selects in a chain: 2
+31	windows: selects in a chain: 3
+143	windows: several windows
+283	windows: streamed body in a drawn direction
+15	windows: streamed body that is not run
+59	windows: streamed body with GROUP BY
+33	windows: streamed body with ORDER BY and LIMIT
+303	windows: streamed body with a window function
+15	windows: streamed body with a window function and LIMIT
+14	windows: streamed body with a window function over GROUP BY
+42	windows: total of a body whose rows a LIMIT leaves out
+228	windows: window by an expression
+65	windows: window function beside a *
+138	windows: window function over no row
+1	windows: window function that fails: 1/1: integer overflow
+31	windows: window function that fails: s4ql: division by zero
+11	windows: window function that fails: s4ql: integer overflow
+179	windows: window function with LIMIT
+356	windows: window in another order than that of the scan
+279	windows: window whose first term ties
+290	windows: window with a descending term
