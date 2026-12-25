@@ -613,7 +613,7 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 38 and 41 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slot 38 is reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {

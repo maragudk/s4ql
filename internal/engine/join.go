@@ -50,7 +50,9 @@ func (b build) scope(ctx context.Context, n *Scan, s *scan) error {
 		if b.level != nil && b.level.items != nil {
 			s.join.one, s.join.alike = b.level.items[b.item].one, b.level.items[b.item].alike
 			s.join.written = b.written
-			s.join.merged = b.level.query.Items[b.item] != nil && b.level.query.Items[b.item].Merged
+			if in := b.level.query.Items[b.item]; in != nil && in.Merged {
+				s.join.merged = b.level.in[slices.IndexFunc(b.level.in, func(in *level) bool { return in.item == b.item })]
+			}
 			if in.Table.Raw == "" && s.join.inner.streams {
 				s.join.offset = b.level.query.Items[b.item].Offset
 			}
@@ -215,9 +217,9 @@ type nestedLoop struct {
 	alike bool
 	// written are the levels of the statement as the text has them, for the advice on how to write the join.
 	written []*level
-	// merged is whether the inner table is a body that the select becomes one with once the conditions are
-	// checked, so that the keys and the indexes of its table find the rows.
-	merged bool
+	// merged is the level of the body that is the inner table, where the select becomes one with it once the conditions
+	// are checked, so that the keys and the indexes of its table find the rows; nil for any other.
+	merged *level
 	// match holds the conditions of ON of a left join. left holds those of the outer row alone, which only
 	// the first loop has, and right the others.
 	match filter
@@ -349,22 +351,27 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	// finds gives the index that a lookup of the table by an equality with a column of others lacks, or "", and
 	// whether there is such an equality. The conditions in the ON of the join moved count for the table too.
 	finds := func(l *nestedLoop, others func(int) bool, moved int) (index string, ok bool, err error) {
-		indexes, err := l.inner.indexes(ctx)
-		if err != nil {
-			return "", false, err
-		}
 		for i, c := range cs {
 			fc := fcs[i]
 			if own := fc.On && (fc.Join == l.number || fc.Join == moved); !own && (l.leftJoin || fc.On && loops[fc.Join-1].leftJoin) {
 				continue
 			}
 			position, pins := l.pins(fc, of, c, others)
+			if !pins {
+				continue
+			}
+			s, column := l.source(position)
+			if s == nil {
+				continue
+			}
+			indexes, err := s.indexes(ctx)
 			switch {
-			case !pins:
-			case l.inner.leads(indexes, position):
+			case err != nil:
+				return "", false, err
+			case s.leads(indexes, column):
 				return "", true, nil
 			case !ok:
-				index, ok = fmt.Sprintf("%v(%v)", identifier(l.inner.table.GetTable()), identifier(l.inner.table.GetColumns()[position].GetName())), true
+				index, ok = fmt.Sprintf("%v(%v)", identifier(s.table.GetTable()), identifier(s.table.GetColumns()[column].GetName())), true
 			}
 		}
 		return index, ok, nil
@@ -404,14 +411,21 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	// named is that [nestedLoop.withoutLookup] names an equality that the left join of the later table does not use.
 	named := false
 	if !foundLast && later.leftJoin {
-		indexes, err := later.inner.indexes(ctx)
-		if err != nil {
-			return "", err
-		}
 		for i, c := range cs {
 			fc := fcs[i]
 			position, pins := later.pins(fc, of, c, func(position int) bool { return position < later.width() })
-			named = named || pins && c.op == stmt.OpEqual && later.inner.leads(indexes, position) && (!fc.On || !loops[fc.Join-1].leftJoin)
+			if !pins || c.op != stmt.OpEqual || fc.On && loops[fc.Join-1].leftJoin {
+				continue
+			}
+			s, column := later.source(position)
+			if s == nil {
+				continue
+			}
+			indexes, err := s.indexes(ctx)
+			if err != nil {
+				return "", err
+			}
+			named = named || s.leads(indexes, column)
 		}
 	}
 
@@ -431,7 +445,7 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	}
 	find := func(l *nestedLoop, in string) string {
 		column, constant := "the first column of a key or index", ""
-		if l.inner.streams && !l.merged {
+		if l.inner.streams && l.merged == nil {
 			// Every column of a body that is not merged finds its rows.
 			column, constant = "one of its columns", ", and where none holds for every pair, by "+j.constant(l.name(together))
 		}
@@ -494,14 +508,34 @@ func (j *nestedLoop) unstarred(together *s4qlpb.CreateTable) string {
 	return ", and write " + strings.Join(stars, ", ") + " in place of *"
 }
 
+// source gives the scan that finds the rows of the inner table by an equality of its column at the position, and the
+// position of that column there: for a body that is merged, one of the table that the column comes from, or nil for a
+// value that the body computes.
+func (j *nestedLoop) source(position int) (*scan, int) {
+	if j.merged == nil {
+		return &j.inner, position
+	}
+	l := j.merged
+	for {
+		if position = l.list.items[position].position; position < 0 {
+			return nil, 0
+		}
+		if l.in == nil {
+			return &scan{r: j.inner.r, table: l.table}, position
+		}
+		l = l.in[0]
+	}
+}
+
 // pins gives the column of the inner table that the condition compares by an equality with a constant or a
 // column that others accepts. It asks before the types are checked, which [nestedLoop.lookupBy] needs.
 func (j *nestedLoop) pins(fc Condition, of map[string]int, c condition, others func(position int) bool) (int, bool) {
 	if c.op != stmt.OpEqual && c.op != stmt.OpIsNull || c.fixed || c.correlated() || fc.List != nil || fc.Expression.Present() {
 		return 0, false
 	}
-	columns := j.inner.table.GetColumns()
-	inner := func(position int) bool { return position >= j.width() && position < j.width()+len(columns) }
+	inner := func(position int) bool {
+		return position >= j.width() && position < j.width()+len(j.inner.table.GetColumns())
+	}
 	value, computed := fc.Value.(*Arithmetic)
 	if computed && value.Expression.Kind == stmt.ExprColumn {
 		// An alias of the select list is no column, and is refused later.
@@ -518,8 +552,12 @@ func (j *nestedLoop) pins(fc Condition, of map[string]int, c condition, others f
 		return 0, false
 	}
 	position := c.position - j.width()
-	// A test for NULL finds no row of a body that is not merged.
-	return position, c.op == stmt.OpEqual || columns[position].GetNullable() && (j.merged || !j.inner.streams)
+	if c.op == stmt.OpEqual {
+		return position, true
+	}
+	// A test for NULL finds no row of a body that is held.
+	s, column := j.source(position)
+	return position, s != nil && !s.streams && s.table.GetColumns()[column].GetNullable()
 }
 
 // name of the inner table as the statement can write it.

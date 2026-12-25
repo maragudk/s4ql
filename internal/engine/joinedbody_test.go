@@ -554,6 +554,14 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			rewrite: "select g.k, x.k from g join (select k, g from l) as x on x.g is null join g as y on y.k = g.k where y.k > 0", apply: whole},
 		{src: "select g.k, x.k from g join (select k, n from l) as x on x.n > y.k join g as y on y.k = g.k",
 			what: "ON that names y, a table after its join; find the rows of x by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", at: "select k, n"},
+		{src: "select g.k, x.k from g join (select k, g from l) as x on x.k is null and y.k > 0 join g as y on y.k = g.k",
+			what: "ON that names y, a table after its join; find the rows of x by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", at: "select k, g"},
+		{src: "select g.k from g join (select k, n, n + 0 as c from l) as x on x.n > 0 and y.k > 0 join g as y on y.k = g.k where x.c = 5",
+			what: "ON that names y, a table after its join; find the rows of x by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", at: "select k, n"},
+		{src: "select g.k, x.k from g join l as t on t.k = g.k and x.n > 0 left join (select k, n from l) as x on x.k > g.k where x.n = 5",
+			what: "ON that names x, a table after its join; move the condition into WHERE, and find the rows of x by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", at: "l as t"},
+		{src: "select g.k, x.k from g join (select a as k, b as n from (select n as b, k as a from l) as q) as x on x.n = g.k and y.k > 0 join g as y on y.k = g.k",
+			what: "ON that names y, a table after its join; create an index on l(n), and move the condition into WHERE for the same rows", at: "select a as k"},
 		// A merged body has the names of its table then, and no star.
 		{src: "select distinct x.* from (select k from g) as y left join (select distinct s from l) as x on x.s is null and y.k = 1", what: "left join without a lookup on x" + starred, at: "select distinct s",
 			rewrite: "select distinct x.s from (select k from g) as y left join (select distinct s, 1 as one from l) as x on x.one = 1 and x.s is null and y.k = 1", apply: whole},
@@ -626,6 +634,8 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		d := joinedLines(t)
 		d.run("create index g_s on g (s)").ok()
 		d.draws(false, "with x as (select g, max(k) as m from l group by g) select l.s, g.k from x join l on l.k = x.m join g on g.s = l.s")
+		d.run("create index l_n on l (n)").ok()
+		d.draws(false, "select g.k, x.k from g join (select a as k, b as n from (select n as b, k as a from l) as q) as x on x.n = g.k join g as y on y.k = g.k where y.k > 0")
 	})
 }
 
