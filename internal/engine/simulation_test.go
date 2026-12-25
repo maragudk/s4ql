@@ -678,6 +678,9 @@ func (r *run) open(ctx context.Context, n *node) error {
 			coretest.PlantRecompute(&opts, recomputeValues)
 			continue
 		}
+		if bug == "foreignActionsLost" {
+			coretest.PlantHandover(&opts, "cacheActs")
+		}
 		if !coretest.PlantReadSpool(&opts, bug) && !coretest.PlantHandover(&opts, bug) && !coretest.PlantColumn(&opts, bug) {
 			options.Plant(bug)
 		}
@@ -1241,7 +1244,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.modelled(s) || returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries)) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.modelled(s) || returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries) || r.keyed(s)) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
@@ -1252,7 +1255,8 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 			// of a statement of the select list, which it checks by [run.listed], or of a join or a
 			// DISTINCT, which it checks by [run.model], or of an expression of RETURNING, which it checks by
 			// [run.returningWrite], or of a column that is added, which it checks by [run.addColumn], or of a
-			// subquery of IN in a write, by [run.filterWrite].
+			// subquery of IN in a write, by [run.filterWrite], or of a statement on the schema for a foreign
+			// key, by [run.keyRefusal].
 			kind, a.typeRefused = excusedType, true
 		}
 		if kind == "" && (supported || a.answer.err == wrongArguments) {
@@ -2039,29 +2043,36 @@ func (r *run) checkCache(ctx context.Context, path, kind string) {
 	}
 }
 
-// integrityCheck of the database at path: the faults that `pragma integrity_check` gives, or none.
+// integrityCheck of the database at path: the faults that `pragma integrity_check` gives, and a row without
+// the row that its foreign key references, as `pragma foreign_key_check` finds it whether or not the database
+// enforces the key, or none.
 func integrityCheck(path string) (faults []string, err error) {
 	c, err := sqlite.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, c.Close()) }()
-	s, err := c.Prepare("pragma integrity_check")
-	if err != nil {
-		return nil, err
-	}
-	for {
-		ok, err := s.Step()
+	for _, check := range []string{"select integrity_check from pragma_integrity_check where integrity_check <> 'ok'",
+		`select 'a row of the table ' || "table" || ' lacks its parent in ' || parent from pragma_foreign_key_check`} {
+		s, err := c.Prepare(check)
 		if err != nil {
-			return nil, errors.Join(err, s.Finalize())
+			return nil, err
 		}
-		if !ok {
-			return faults, s.Finalize()
+		for {
+			ok, err := s.Step()
+			if err != nil {
+				return nil, errors.Join(err, s.Finalize())
+			}
+			if !ok {
+				break
+			}
+			faults = append(faults, s.ColumnText(0))
 		}
-		if fault := s.ColumnText(0); fault != "ok" {
-			faults = append(faults, fault)
+		if err := s.Finalize(); err != nil {
+			return nil, err
 		}
 	}
+	return faults, nil
 }
 
 // turnStore can interrupt a fetch during catch-up or delay a commit swap.
@@ -2732,12 +2743,12 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 			return
 		}
 		if refuse {
-			is.NotError(r.t, o.c.Exec("savepoint probe"))
+			is.Equal(r.t, "", o.run(r.t, "savepoint probe").err)
 		}
 		want := o.run(r.t, src)
 		if refuse {
-			is.NotError(r.t, o.c.Exec("rollback to probe"))
-			is.NotError(r.t, o.c.Exec("release probe"))
+			is.Equal(r.t, "", o.run(r.t, "rollback to probe").err)
+			is.Equal(r.t, "", o.run(r.t, "release probe").err)
 		}
 		if want.err != "" || len(want.rows) == 0 {
 			r.violate(ctx, "budget probe %q: SQLite gave %v", src, want)
@@ -3639,6 +3650,12 @@ func (r *run) verify(ctx context.Context) {
 		}
 		for _, a := range refused[k] {
 			o.at(a)
+			if s, _ := stmt.Check(a.src); a.answer.err == "not supported" && r.keyed(s) {
+				if failure := r.keyRefusal(o, a, s); failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v %v", a.id, a.src, k, failure)
+				}
+				continue
+			}
 			if s, _ := stmt.Check(a.src); r.modelled(s) {
 				names := r.modelNames(s)
 				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
@@ -3903,6 +3920,9 @@ func (r *run) verify(ctx context.Context) {
 // state again that another check has built.
 func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, readOnly, counted bool) answer {
 	r.t.Helper()
+	if r.q.Profile() == stmttest.ForeignKeys {
+		return r.runKeyed(o, src, args, readOnly, counted)
+	}
 	if r.q.Profile() != stmttest.Unique {
 		return o.run(r.t, src, args...)
 	}
@@ -3928,6 +3948,43 @@ func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, r
 		r.event("unique: " + what)
 	}
 	return want
+}
+
+// keyed reports whether the foreign keys of the moment can refuse the statement s, in the profile of foreign
+// keys: one that creates or drops a table, adds a column, or drops an index.
+func (r *run) keyed(s stmt.Statement) bool {
+	switch s.(type) {
+	case *stmt.CreateTable, *stmt.AddColumn, *stmt.DropTable, *stmt.DropIndex:
+		return r.q.Profile() == stmttest.ForeignKeys
+	}
+	return false
+}
+
+// keyRefusal checks the refusal of the attempt a of s, a statement on the schema, against [stmttest.KeyRefusal] on
+// the database of o, the state that it saw. It gives what is wrong, or "".
+func (r *run) keyRefusal(o *oracle, a *attempt, s stmt.Statement) string {
+	r.t.Helper()
+	rule := stmttest.KeyRefusal(s, keyed{r.t, o})
+	if rule == "" || !strings.Contains(a.answer.message, rule) {
+		return fmt.Sprintf("is refused with %q, and the rule of foreign keys gives %q", a.answer.message, rule)
+	}
+	r.event("foreign keys: refused: " + rule)
+	return ""
+}
+
+// runKeyed is [run.runWrite] for the profile of foreign keys: SQLite's answer as [oracle.keyed] gives it, and
+// "not supported" for a statement that s4ql refuses by its rules.
+func (r *run) runKeyed(o *oracle, src string, args []any, readOnly, counted bool) answer {
+	r.t.Helper()
+	s, _ := stmt.Check(src)
+	k := o.keyed(r.t, s, src, args, readOnly)
+	if k.rule != "" {
+		return answer{err: "not supported", message: k.rule}
+	}
+	if counted && k.kind != "" {
+		r.event("foreign keys: " + k.kind)
+	}
+	return k.want
 }
 
 // verifyTexts checks the statements of each text of several statements outside a transaction in the
@@ -4037,6 +4094,12 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 		for _, a := range tx.stmts {
 			o.at(a)
 			s, _ := stmt.Check(a.src)
+			if a.answer.err == "not supported" && r.keyed(s) {
+				if failure := r.keyRefusal(o, a, s); failure != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v, %v", a.id, a.src, tx.id, kind, at, failure)
+				}
+				continue
+			}
 			if r.modelled(s) {
 				if a.position == "" || a.partial || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
 					continue
@@ -4656,7 +4719,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return hasWindow(s) || bodies(s)
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
-	case stmttest.Keys, stmttest.Unique, stmttest.CorrelatedSubqueries:
+	case stmttest.Keys, stmttest.Unique, stmttest.CorrelatedSubqueries, stmttest.ForeignKeys:
 		return ok && sel.HasTable()
 	case stmttest.CTE:
 		return ok && (sel.Body != nil || joins(s))
@@ -4680,7 +4743,8 @@ func (r *run) filterChange(s stmt.Statement) bool {
 // profile of either, an insert with expressions in VALUES, or an ALTER TABLE ADD COLUMN.
 func (r *run) judged(s stmt.Statement) bool {
 	if _, ok := s.(*stmt.AddColumn); ok {
-		return true
+		// Those of the profile of foreign keys are judged by [run.runKeyed].
+		return r.q.Profile() != stmttest.ForeignKeys
 	}
 	return r.filterChange(s) || stmttest.HasValueExpressions(s)
 }
@@ -5009,7 +5073,7 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"join", "joins", "time: "}
 	case stmttest.Or, stmttest.Like:
 		return modelNames{"join", "joins", r.q.Profile().Name + ": "}
-	case stmttest.Keys, stmttest.Unique:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
 		switch {
 		case distincts(s):
 			return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
@@ -5105,7 +5169,8 @@ func severalRows(s stmt.Statement) bool {
 func (r *run) rows(o *oracle, a *attempt, readOnly bool) string {
 	r.t.Helper()
 	s := stmtOf(a.src)
-	if !severalRows(s) || a.position == "" {
+	if !severalRows(s) || a.position == "" || r.q.Profile() == stmttest.ForeignKeys {
+		// Rows that reference each other come in one statement, and one of them alone breaks its key.
 		return ""
 	}
 	r.mu.Lock()
@@ -5497,7 +5562,11 @@ func coreState(ctx context.Context, d *core.DB) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return b.String() + indexes, nil
+	b.WriteString(indexes)
+	for _, ct := range tables {
+		b.WriteString(engine.ForeignKeysText(ct))
+	}
+	return b.String(), nil
 }
 
 // simulation of one seed of a workload.
@@ -6055,11 +6124,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 
@@ -6824,6 +6893,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		refused  = "gives 19/2067: UNIQUE constraint failed: "
 	)
 	collided := slices.Concat([]string{"the replay of the log holds", "UNIQUE constraint failed: ", "that an update found is gone", "for which an upsert did not insert its row is gone", " as the one that failed, and by its rows it is "}, miswritten, misread)
+	const (
+		childAccepted = "SQLite 19/787: FOREIGN KEY constraint failed"
+		childRefused  = "gives 19/787: FOREIGN KEY constraint failed"
+	)
+	const toldOther = " rows in SQLite, and its caller was told "
+	const orphanCommitted = "fails in SQLite: 19/787: FOREIGN KEY constraint failed"
+	orphaned := []string{childAccepted, "a commit with a row whose foreign key has no parent", orphanCommitted}
+	// foundNone is of a delete that finds no row after an earlier one left other rows than SQLite.
+	const foundNone = " changes no row, is in no commit, and changes "
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -7848,6 +7926,27 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"deletesLast", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: it deletes a row of the table ", "no instance runs a write ten minutes after the end of the workload"}},
 		{"swapRefused", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: UNIQUE constraint failed: ", "after the end of the workload: UNIQUE constraint failed: "}},
 		{"uniqueForgotten", defaultWorkload, "default", stmttest.Unique, append([]string{"the replay of the log holds", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},
+		// The bugs of foreign keys. The first four, foreignFirstColumn, and keysForgotten let a row lack its
+		// parent, and the storage core refuses to commit one.
+		// A later statement of the transaction can fail for the row, or delete it, where SQLite does not have it.
+		{"foreignInsertBlind", defaultWorkload, "default", stmttest.ForeignKeys, append(slices.Clone(orphaned), childRefused)},
+		{"foreignChildBlind", defaultWorkload, "default", stmttest.ForeignKeys, append(slices.Clone(orphaned), toldOther)},
+		{"foreignParentBlind", defaultWorkload, "default", stmttest.ForeignKeys, append(slices.Clone(orphaned), childRefused)},
+		{"foreignDeleteBlind", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
+		{"foreignFirstColumn", defaultWorkload, "default", stmttest.ForeignKeys, orphaned},
+		{"foreignNullRefused", defaultWorkload, "default", stmttest.ForeignKeys, []string{childRefused}},
+		{"foreignPerRow", defaultWorkload, "default", stmttest.ForeignKeys, []string{childRefused}},
+		// The next five leave a child as it was, or change it otherwise.
+		{"foreignNullsNext", defaultWorkload, "default", stmttest.ForeignKeys, []string{"invalid: NULL in the ", childRefused, "the replay of the log holds", childAccepted, "it upserts the row "}},
+		{"foreignOneLevel", defaultWorkload, "default", stmttest.ForeignKeys, []string{childRefused, childAccepted, toldOther}},
+		{"foreignFirstChild", defaultWorkload, "default", stmttest.ForeignKeys, []string{childRefused, childAccepted, toldOther}},
+		{"foreignNullDeletes", defaultWorkload, "default", stmttest.ForeignKeys, []string{"it deletes the key [", "the replay of the log holds", toldOther, childRefused, childAccepted, ", is not in the log", foundNone}},
+		{"foreignActionsLost", defaultWorkload, "default", stmttest.ForeignKeys, append([]string{"the replay of the log holds", " lacks its parent in ", "the row of a key that a delete found is gone", toldOther, childAccepted, childRefused, foundNone, "it upserts the row "},
+			keyReads("with other rows", "without some rows", "with rows too many")...)},
+		// The next two change no row that they should not.
+		{"foreignActionsCounted", defaultWorkload, "default", stmttest.ForeignKeys, []string{toldOther}},
+		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
+		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
 	// affect: its form in the statement, or a table that the profile writes with one.
@@ -7952,9 +8051,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// witness matches the statement of the violations that count as a bug's own, where the text of
 	// the violation says nothing of the statement that the bug breaks.
 	update := regexp.MustCompile(`" ?update `)
+	remove := regexp.MustCompile(`" ?delete `)
 	witness := map[string]*regexp.Regexp{
 		"uniqueSelfCollides": update, "uniqueKeyOrder": update,
 		"uniqueAnyIsKey": regexp.MustCompile(` on conflict do nothing`), "uniqueBuildBlind": regexp.MustCompile(`unique index `),
+		"foreignInsertBlind": regexp.MustCompile(`" ?insert `), "foreignChildBlind": update, "foreignParentBlind": update, "foreignDeleteBlind": remove,
+		"foreignNullsNext": remove, "foreignOneLevel": remove, "foreignFirstChild": remove,
 	}
 	// aliasSort are the ends of the selects without GROUP BY whose rows a bug of the spool can change: by
 	// the DESC of a term after the first, by a second term, or by the row that a LIMIT gives up.
@@ -8022,6 +8124,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			if b.profile == stmttest.Unique {
 				// The tables of the profile. An instance that a broken log stops names none.
 				form = regexp.MustCompile(`\b(users|seats|others)\b|^no instance runs a write `)
+			}
+			if b.profile == stmttest.ForeignKeys {
+				// The tables of the profile. The violation of a commit names no statement.
+				form = regexp.MustCompile(`\b(firms|units|staff|others|extras)\b|^the end of the transaction `)
 			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate, and nor do the statements of two

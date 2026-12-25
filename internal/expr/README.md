@@ -73,7 +73,7 @@ Each rule below was measured with SQLite 3.55.0, and the tests pin it against SQ
 
 - `length` counts the characters of a text, `octet_length` its bytes, and both the bytes of a blob. `unicode` gives the first code point, and NULL for the empty text. `char` writes code points as text, and U+FFFD for a number that is none.
 - `upper` changes the letters of ASCII alone, as `lower` does.
-- `substr` and `substring` count characters of a text and bytes of a blob from 1. Place 0 is the one before the first, a negative place counts from the end, and a negative length takes what comes before the place. `substr(x'', 1)` is NULL.
+- `substr` and `substring` count characters of a text and bytes of a blob from 1. Place 0 is the one before the first, a negative place counts from the end, and a negative length takes what comes before the place. `substr(x'', 1)` is the empty blob. A place before the first character takes nothing off the result where the call has no length.
 - `instr` gives the place of the first match, 0 without one, and 1 for an empty second argument. `replace` replaces every match from the left, and none of the empty text.
 - `trim`, `ltrim`, and `rtrim` take off spaces, and no other white space, or the characters of their second argument.
 - `abs` keeps the type of its argument. `round` always gives a real, rounds a half away from zero, and takes 0 to 30 digits after the point: a number below or above counts as the nearest of these. With digits, it rounds the decimal text that SQLite makes of the real, so `round(1.005, 2)` is 1.0.

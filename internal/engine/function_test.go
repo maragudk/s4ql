@@ -232,7 +232,7 @@ func TestEngine_function(t *testing.T) {
 			"insert into d (k, a, h) values (2, null, 'x')",
 			"insert into d (k, b) values (1, 'other') on conflict (k) do update set a = excluded.a + 1, b = upper(excluded.b)",
 		)
-		want := `1,6,"OTHER",real 2.6,12,x'0203',"abc","Hinullreal",77,"1.5a",real 2.5,x'6162',null,"llo",null,"a" 2,null,"ELLa+b",real 2.6,12,x'0203',"abc","x",77,"1.5a",real 2.5,x'6162',null,"llo",null,"a"`
+		want := `1,6,"OTHER",real 2.6,12,x'0203',"abc","Hinullreal",77,"1.5a",real 2.5,x'6162',null,"llo",x'',"a" 2,null,"ELLa+b",real 2.6,12,x'0203',"abc","x",77,"1.5a",real 2.5,x'6162',null,"llo",x'',"a"`
 		is.Equal(t, want, strings.Join(d.run("select * from d order by k").got.rows, " "))
 		d.i.restart(true, engine.Options{})
 		is.Equal(t, want, strings.Join(d.run("select * from d order by k").got.rows, " "))

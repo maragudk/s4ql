@@ -1128,7 +1128,7 @@ func TestTypes(t *testing.T) {
 		is.Equal(t, len(typedTables), len(commits(t, w)))
 	})
 
-	t.Run("should store -0.0 as 0.0, give it back as 0.0, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
+	t.Run("should store -0.0 with its sign, give it back so, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		exec(t, db, typedTables[2])
@@ -1136,7 +1136,7 @@ func TestTypes(t *testing.T) {
 		is.NotError(t, err)
 		var v float64
 		is.NotError(t, db.QueryRowContext(t.Context(), "select * from reals").Scan(&v))
-		is.True(t, v == 0 && !math.Signbit(v), fmt.Sprint(v))
+		is.True(t, v == 0 && math.Signbit(v), fmt.Sprint(v))
 		for _, src := range []string{"insert into reals (v) values (0.0)", "insert into reals (v) values (-0.0)"} {
 			_, err = db.ExecContext(t.Context(), src)
 			sqliteError(t, 19, 1555, "UNIQUE constraint failed: reals.v", err)
@@ -1146,7 +1146,7 @@ func TestTypes(t *testing.T) {
 		is.EqualSlice(t, []string{typedTables[2], "insert into reals (v) values (?)"}, annotations(t, w))
 		is.NotError(t, db.Close())
 		is.NotError(t, w.serve(t, "b").QueryRowContext(t.Context(), "select * from reals").Scan(&v))
-		is.True(t, v == 0 && !math.Signbit(v), fmt.Sprint(v))
+		is.True(t, v == 0 && math.Signbit(v), fmt.Sprint(v))
 	})
 
 	t.Run("should give SQLite's error of a key that exists for every type", func(t *testing.T) {
@@ -3411,7 +3411,7 @@ func TestArithmetic(t *testing.T) {
 		}
 	})
 
-	t.Run("should store -0.0 from arithmetic in a REAL column as 0.0, as SQLite does, in the cache, in the commit object, after a replay, and through RETURNING", func(t *testing.T) {
+	t.Run("should store -0.0 from arithmetic in a REAL column with its sign, as SQLite does, in the cache, in the commit object, after a replay, and through RETURNING", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		setUp := []string{"create table t (k int primary key, r real) strict, without rowid", "insert into t values (1, 1.5)"}
@@ -3423,16 +3423,16 @@ func TestArithmetic(t *testing.T) {
 			got, err := rowsInOrder(t, db, src)
 			is.NotError(t, err, src)
 			is.EqualSlice(t, want, got, src)
-			is.EqualSlice(t, []string{"float64 0"}, got, src)
+			is.EqualSlice(t, []string{"float64 -0"}, got, src)
 		}
 		var r float64
-		is.NotError(t, db.QueryRowContext(t.Context(), "update t set r = r * -1 returning r").Scan(&r))
-		is.True(t, r == 0 && !math.Signbit(r))
-		is.EqualSlice(t, []string{"real 0"}, committedReals(t, w))
+		is.NotError(t, db.QueryRowContext(t.Context(), "update t set r = r * 1 returning r").Scan(&r))
+		is.True(t, r == 0 && math.Signbit(r))
+		is.EqualSlice(t, []string{"real -0"}, committedReals(t, w))
 		is.NotError(t, db.Close())
 		other := w.serve(t, "b")
 		is.NotError(t, other.QueryRowContext(t.Context(), "select r from t").Scan(&r))
-		is.True(t, r == 0 && !math.Signbit(r))
+		is.True(t, r == 0 && math.Signbit(r))
 	})
 }
 
@@ -7066,6 +7066,46 @@ func TestKeyOfSeveralColumns(t *testing.T) {
 		is.Equal(t, want, orderedText(t, db, "select * from members order by team, person"))
 		is.NotError(t, db.Close())
 		is.Equal(t, want, orderedText(t, w.serve(t, "b"), "select * from members order by team, person"))
+	})
+}
+
+func TestForeignKeys(t *testing.T) {
+	t.Run("should hold for statements that were prepared before the key, and in an instance that replays the log", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, "create table firms (k int primary key) strict, without rowid", "create table staff (k int primary key) strict, without rowid",
+			"insert into firms values (1), (2)", "insert into staff values (7)")
+		remove, err := db.PrepareContext(t.Context(), "delete from firms where k = ?")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, remove.Close()) }()
+		exec(t, db, "alter table staff add column firm int references firms (k)")
+		_, err = db.ExecContext(t.Context(), "insert into staff values (8, 3)")
+		sqliteError(t, 19, 787, "FOREIGN KEY constraint failed", err)
+		is.Equal(t, "FOREIGN KEY constraint failed; a row with the values must be in the table that is referenced when the statement ends: staff (firm) REFERENCES firms (k)", err.Error())
+		exec(t, db, "insert into staff values (8, 2)")
+		_, err = remove.ExecContext(t.Context(), 2)
+		sqliteError(t, 19, 787, "FOREIGN KEY constraint failed", err)
+		res, err := remove.ExecContext(t.Context(), 1)
+		is.Equal(t, int64(1), affected(t, res, err))
+		is.NotError(t, db.Close())
+
+		b := w.serve(t, "b")
+		_, err = b.ExecContext(t.Context(), "delete from firms")
+		sqliteError(t, 19, 787, "FOREIGN KEY constraint failed", err)
+		is.Equal(t, "k INT, firm INT: 7 <nil>; 8 2", rowsText(t, b, "select * from staff"))
+	})
+
+	t.Run("should count the rows of the statement alone, and roll back what its actions did", func(t *testing.T) {
+		db := newWorld(t).serve(t, "a")
+		exec(t, db, "create table firms (k int primary key) strict, without rowid",
+			"create table staff (k int primary key, firm int references firms (k) on delete cascade, second int references firms (k) on delete set null) strict, without rowid",
+			"insert into firms values (1), (2)", "insert into staff values (7, 1, 2), (8, 1, 1), (9, 2, 1)")
+		tx := begin(t, db, nil)
+		res, err := tx.ExecContext(t.Context(), "delete from firms where k = 1")
+		is.Equal(t, int64(1), affected(t, res, err))
+		is.Equal(t, "k INT, firm INT, second INT: 9 2 <nil>", rowsText(t, tx, "select * from staff"))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "k INT, firm INT, second INT: 7 1 2; 8 1 1; 9 2 1", rowsText(t, db, "select * from staff"))
 	})
 }
 

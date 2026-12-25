@@ -563,17 +563,17 @@ func TestEngine_types(t *testing.T) {
 		is.Equal(t, `columns "v INT", rows []`, i.query("select * from a").String())
 	})
 
-	t.Run("should store -0.0 as 0.0, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
+	t.Run("should store -0.0 with its sign, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec("create table t (v real primary key) strict, without rowid").err)
 		negative := []*s4qlpb.Value{s4qlpb.Value_builder{Real: new(math.Copysign(0, -1))}.Build()}
 		is.Equal(t, "", i.execValues("insert into t (v) values (?)", negative).err)
-		is.Equal(t, `columns "v REAL", rows ["real 0"]`, i.query("select * from t").String())
+		is.Equal(t, `columns "v REAL", rows ["real -0"]`, i.query("select * from t").String())
 		is.Equal(t, "19/1555: UNIQUE constraint failed: t.v", i.exec("insert into t (v) values (0.0)").err)
 		is.Equal(t, "19/1555: UNIQUE constraint failed: t.v", i.exec("insert into t (v) values (-0.0)").err)
 		is.Equal(t, "insert into t (v) values (?)", logAnnotations(t, i.store)[1][0])
 		i.restart(true, engine.Options{})
-		is.Equal(t, "t (v REAL): real 0\n", i.state())
+		is.Equal(t, "t (v REAL): real -0\n", i.state())
 	})
 
 	t.Run("should give a []byte of the rows of its own, and a blob that is empty and not nil", func(t *testing.T) {

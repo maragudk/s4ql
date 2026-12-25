@@ -555,7 +555,9 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 // [ErrTableExists] if a table has the name, and [ErrIndexExists] if an index has it, compared as
 // SQLite compares names, with [ErrReservedName] for a name that starts with "s4ql_" or "sqlite_",
 // and with [ErrInvalid] for a table that the database cannot hold, also with [ErrTooLongForCache]
-// for one whose statement in the cache is longer than the length limit.
+// for one whose statement in the cache is longer than the length limit, and for one with a foreign key
+// whose parent does not exist or does not have the parent columns, unique together and of the types of the
+// child columns.
 func (tx *Tx) CreateTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 	const operation = "create table"
 	if err := tx.check(ctx, operation); err != nil {
@@ -569,6 +571,12 @@ func (tx *Tx) CreateTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 		return err
 	}
 	t := newTable(ct)
+	if err := tx.c.resolveForeignKeys(t, t.foreignKeys); err != nil {
+		if errors.Is(err, ErrInvalid) {
+			return err
+		}
+		return tx.fail(ctx, operation, err)
+	}
 	if err := tx.c.create(t); err != nil {
 		if errors.Is(err, ErrInvalid) {
 			// The cache refused the table before it changed anything.
@@ -582,8 +590,10 @@ func (tx *Tx) CreateTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 	return nil
 }
 
-// DropTable with the given name, with all its rows and all its indexes. It fails with an error that
-// wraps [ErrNoTable] if there is none.
+// DropTable with the given name, with all its rows, all its indexes, and its foreign keys. It fails with an
+// error that wraps [ErrNoTable] if there is none, and [ErrReferenced] if a foreign key of another table
+// references it. The rows of a table that references itself go in steps, and between two of them the drop
+// stops with the error of ctx once ctx has ended, and leaves the transaction as it was.
 func (tx *Tx) DropTable(ctx context.Context, name string) error {
 	const operation = "drop table"
 	if err := tx.check(ctx, operation); err != nil {
@@ -593,6 +603,20 @@ func (tx *Tx) DropTable(ctx context.Context, name string) error {
 	t, err := tx.table(ctx, operation, name)
 	if err != nil {
 		return err
+	}
+	references, err := tx.c.references(t)
+	if err != nil {
+		return tx.fail(ctx, operation, err)
+	}
+	for _, r := range references {
+		if r.child.name != t.name {
+			return fmt.Errorf("%w: the table %q, by the table %q", ErrReferenced, t.name, r.child.name)
+		}
+	}
+	if len(references) > 0 {
+		if err := tx.emptyBeforeDrop(ctx, operation, t, references); err != nil {
+			return err
+		}
 	}
 	if err := tx.forgetIndexes(t); err != nil {
 		return tx.fail(ctx, operation, err)
@@ -776,7 +800,11 @@ func (tx *Tx) Upsert(ctx context.Context, name string, row []*s4qlpb.Value) erro
 	}
 	key := t.keyOf(row)
 	var existed bool
-	if tx.recording(t) || t.hasUnique() {
+	updates, err := tx.c.updates(t)
+	if err != nil {
+		return tx.fail(ctx, operation, err)
+	}
+	if tx.recording(t) || updates {
 		if existed, err = tx.c.exists(t, key); err != nil {
 			return tx.fail(ctx, operation, err)
 		}
@@ -1447,6 +1475,11 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 				created.SetUnique(nil)
 				created.ClearUniqueBeforePrimaryKey()
 			}
+			if d.bugs.keysForgotten {
+				// The planted bug.
+				created = proto.CloneOf(created)
+				created.SetForeignKeys(nil)
+			}
 			if err := w.CreateTable(created); err != nil {
 				return nil, fail(err)
 			}
@@ -1743,6 +1776,11 @@ func (tx *Tx) Commit(ctx context.Context) (err error) {
 	if tx.saved != nil {
 		_ = tx.rollback(ctx)
 		return fmt.Errorf("commit: not committed: %w", invalidf("a commit while a savepoint is open"))
+	}
+	if tx.c.c.BrokenForeignKeys() {
+		// SQLite would refuse the commit of the cache, after the swap.
+		_ = tx.rollback(ctx)
+		return fmt.Errorf("commit: not committed: %w", invalidf("a commit with a row whose foreign key has no parent"))
 	}
 	if err := d.usable(); err != nil {
 		_ = tx.rollback(ctx)

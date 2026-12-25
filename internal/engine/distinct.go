@@ -515,15 +515,17 @@ func (d *distinct) term(k distinctKey) string {
 
 // delivers reports whether a scan in the order of the key, for a filter of the conditions, gives
 // equal rows side by side and in the order of the ORDER BY, and whether it reads backward for that
-// order. matched is whether the ORDER BY decides the direction. The columns that the conditions pin
+// order. turns is whether it can read in either direction: the ORDER BY decides none, and the first row
+// of a group shows what every other does, which a REAL column does not, whose two zeros are equal. The columns that the conditions pin
 // order nothing. After the terms of the ORDER BY, the key must hold the other columns of the select
 // list, in any order, or the select list must hold the whole primary key, which leaves no two rows
 // equal.
-func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition) (ok, backward, matched bool) {
+func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition) (ok, backward, turns bool) {
 	var by []core.KeyColumn
 	left := map[int]bool{}
-	computed := false
+	computed, signed := false, false
 	for i, k := range d.keys {
+		signed = signed || k.position >= 0 && t.GetColumns()[k.position].GetType() == s4qlpb.Type_TYPE_REAL
 		switch {
 		case k.position >= 0 && pinOf(t, k.position, conditions) != nil:
 		case k.position >= 0:
@@ -553,17 +555,17 @@ func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditi
 		delete(left, c.Position)
 		delete(unique, c.Position)
 	}
-	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) > 0
+	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) == 0 && (len(unique) == 0 || !signed)
 }
 
 // placeDistinct places the rows of the access a, a scan by the key for a filter of the conditions, as
 // [orderBy.place] does for an ORDER BY.
 func (o orderBy) placeDistinct(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition, a access) access {
-	ok, backward, matched := o.distinct.delivers(t, key, conditions)
+	ok, backward, turns := o.distinct.delivers(t, key, conditions)
 	if !ok {
 		return o.sortDistinct(t, a)
 	}
-	a.order, a.backward, a.turns = delivered, backward, !matched
+	a.order, a.backward, a.turns = delivered, backward, turns
 	return a
 }
 

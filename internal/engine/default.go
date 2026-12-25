@@ -412,11 +412,11 @@ func (i *insert) compute(row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 }
 
 // givesNull reports whether e or an operand below it is one of those that give NULL of themselves: a
-// call of strftime, of unicode, for the empty text, or of substr, for the empty blob, a CASE, a function
-// that gives one of its arguments, or a literal NULL.
+// call of strftime, of unicode, for the empty text, a CASE, a function that gives one of its arguments, or a
+// literal NULL.
 func givesNull(e stmt.Expression) bool {
 	switch e.Function {
-	case stmt.FuncStrftime, stmt.FuncUnicode, stmt.FuncSubstr, stmt.FuncSubstring:
+	case stmt.FuncStrftime, stmt.FuncUnicode:
 		return true
 	}
 	if _, null := e.Value.(stmt.Null); null || e.Chooses() {

@@ -103,6 +103,8 @@ message CreateTable {
   // the type INTEGER, whose index comes last. Where a row breaks several
   // constraints, the last made gives the error, so this decides which one.
   uint32 unique_before_primary_key = 5;
+  // The foreign keys of the table. Their order means nothing.
+  repeated ForeignKey foreign_keys = 6;
 }
 
 // One constraint of uniqueness of a table: no two rows have the same values
@@ -112,6 +114,53 @@ message UniqueConstraint {
   // The columns, in the order of the constraint, as positions in the columns
   // of the table, starting at 0: at least one, and none twice.
   repeated uint32 columns = 1;
+}
+
+// One foreign key of a table, the child: a row whose child columns are all
+// other than NULL has those values in the parent columns of a row of the
+// parent table.
+//
+// The key holds between two commit objects, and not between two changes of
+// one: the writer has checked it, and has written every change that an action
+// made as an UpsertRows or a DeleteRows of its own. Replay checks no key and
+// runs no action, so a reader takes a row without a parent as it is.
+message ForeignKey {
+  // The child columns, in the order of the key, as positions in the columns of
+  // the child, starting at 0: at least one, and none twice.
+  repeated uint32 columns = 1;
+  // The name of the parent table, as the parent was created. It is the child
+  // itself, or a table that is there as long as the child is: where one commit
+  // object creates both, either can come first.
+  string parent = 2;
+  // The parent columns, by the names that the parent has for them, one for each
+  // child column, in the order of those, and none twice. Together they are the
+  // columns of the primary key of the parent, or of a constraint of uniqueness
+  // or a unique index of it, in any order, and each has the type of its child
+  // column, where INT and INTEGER are one type.
+  repeated string parent_columns = 3;
+  // What happens to the rows of the child when their row of the parent is
+  // deleted.
+  DeleteAction on_delete = 4;
+  // Whether the key was written after the columns, as FOREIGN KEY (a) ..., and
+  // not with its one column, as a INT REFERENCES .... The two mean the same for
+  // the rows, but only the second kind goes with its column when the column is
+  // dropped. A reader refuses a key of several columns without it, and a key of
+  // an added column with it.
+  bool table_constraint = 5;
+}
+
+// What the delete of a row of the parent does to the rows of the child that
+// reference it.
+enum DeleteAction {
+  // Not set, which a reader refuses.
+  DELETE_ACTION_UNSPECIFIED = 0;
+  // Nothing: the statement fails if a row of the child is left without its
+  // parent at its end.
+  DELETE_ACTION_NO_ACTION = 1;
+  // Deletes them.
+  DELETE_ACTION_CASCADE = 2;
+  // Sets their child columns to NULL, each of which takes NULL.
+  DELETE_ACTION_SET_NULL = 3;
 }
 
 // One column of a table.
@@ -185,10 +234,9 @@ message Column {
 // whose comment names both takes both text and blobs, and nothing else takes
 // several types, nor does a column. A node whose choices are all NULL has no type, and stands
 // wherever a type is asked for; arithmetic of it has the type of the other
-// operand, or is an integer. FUNCTION_UNICODE gives NULL for the empty text,
-// and FUNCTION_SUBSTR and FUNCTION_SUBSTRING for the empty blob. No other
-// node gives NULL of itself. An operator or a function that gets NULL gives
-// what SQLite 3.54.1 gives for it: NULL, but FUNCTION_HEX the empty text,
+// operand, or is an integer. FUNCTION_UNICODE gives NULL for the empty text.
+// No other node gives NULL of itself. An operator or a function that gets NULL gives
+// what SQLite 3.55.0 gives for it: NULL, but FUNCTION_HEX the empty text,
 // FUNCTION_TYPEOF its name, FUNCTION_CHAR an error, and FUNCTION_REPLACE x
 // where only its last argument is NULL and its second the empty text.
 //
@@ -238,7 +286,7 @@ message Call {
   repeated Expression arguments = 2;
 }
 
-// An operator of an Expression. Each value means what SQLite 3.54.1 gives
+// An operator of an Expression. Each value means what SQLite 3.55.0 gives
 // for the operator of its comment and operands of the types named there, or
 // an error where s4ql refuses SQLite's answer: an integer result outside 64
 // bits, a division by zero, and a real result that is not finite. It also
@@ -305,7 +353,7 @@ enum Operator {
   OPERATOR_CASE_OF = 19;
 }
 
-// A function of an Expression. Each value means what SQLite 3.54.1 gives for
+// A function of an Expression. Each value means what SQLite 3.55.0 gives for
 // the function of its comment and arguments of the types named there, or an
 // error, as for an Operator. Some read what the host that computes them
 // gives, the time or random bytes, as their comments say. A value never
@@ -322,11 +370,11 @@ enum Function {
   FUNCTION_HEX = 2;
   // `strftime(f)` of one argument, the format f, text: f with each of its
   // specifiers replaced by a part of the instant of the statement that
-  // computes it, as SQLite 3.54.1's `strftime(f, 'now')` writes it. The
+  // computes it, as SQLite 3.55.0's `strftime(f, 'now')` writes it. The
   // instant is the time of the host's clock, read once for that statement,
   // in UTC and to the millisecond, rounded down, and every call of the
   // statement sees it. SQL's `strftime(f)` and `strftime(f, 'now')` are both
-  // this call. The specifiers are those of SQLite 3.54.1: %d %e %f %F %G %g
+  // this call. The specifiers are those of SQLite 3.55.0: %d %e %f %F %G %g
   // %H %k %I %l %j %J %m %M %p %P %R %s %S %T %u %w %U %V %W %Y %%. It gives
   // text; NULL for a format with any other specifier or with a % at its
   // end, and for NULL. It gives s4ql's error for an instant outside the
@@ -341,7 +389,7 @@ enum Function {
   // SQLite asks for room for the longest number that it may write there (19
   // bytes for %f below 10 seconds and 20 from 10, and 25 for %J, or more
   // before day 1). NULL comes before that error: a format with a specifier
-  // that SQLite 3.54.1 does not have, or with a % at its end that is not
+  // that SQLite 3.55.0 does not have, or with a % at its end that is not
   // part of a %%, gives NULL also where the text before it is too long. A
   // specifier that a later SQLite adds, or another text of one, would change
   // what a stored format gives, and is a new value.
@@ -400,7 +448,7 @@ enum Function {
   // `substr(x, y)` or `substr(x, y, z)` of x, text or a blob, and integers:
   // the z characters or bytes of x, or all, from the place y, counted from 1,
   // or from the end where y is below 0; and where z is below 0, those before
-  // y. It gives the type of x, and NULL for an empty blob.
+  // y. It gives the type of x.
   FUNCTION_SUBSTR = 17;
   // `substring(x, y, z)`: FUNCTION_SUBSTR by its other name.
   FUNCTION_SUBSTRING = 18;
@@ -423,7 +471,7 @@ enum Function {
   // smallest integer.
   FUNCTION_ABS = 24;
   // `round(x)` or `round(x, y)` of an integer or a real, and an integer: x
-  // rounded to y digits after the point, as SQLite 3.54.1 rounds it, where y
+  // rounded to y digits after the point, as SQLite 3.55.0 rounds it, where y
   // counts from 0, also for no y, to 30. It gives a real.
   FUNCTION_ROUND = 25;
   // `unicode(x)` of one argument, text: the code point of its first
@@ -447,10 +495,10 @@ enum Function {
   FUNCTION_CAST_INTEGER = 30;
   // `cast(x as real)` of one argument of any type: the nearest real, and for
   // text and a blob that of the longest prefix that is a number, after
-  // spaces, as SQLite 3.54.1 reads it, or 0.0. It gives a real, and s4ql's
+  // spaces, as SQLite 3.55.0 reads it, or 0.0. It gives a real, and s4ql's
   // error where SQLite gives an infinity.
   FUNCTION_CAST_REAL = 31;
-  // `cast(x as text)` of one argument of any type: a number as SQLite 3.54.1
+  // `cast(x as text)` of one argument of any type: a number as SQLite 3.55.0
   // writes it, a real with at most 17 digits, and a blob as the text of its
   // bytes. It gives text, and s4ql's error for bytes that are not valid
   // UTF-8 or have a NUL.
@@ -514,6 +562,10 @@ message AddColumn {
   // The column. The table has no column of its name, and it is no column of
   // the primary key.
   Column column = 2;
+  // The foreign keys that the column adds to the table, each of that column
+  // alone, so that none lists columns of the child. A reader refuses one that
+  // does.
+  repeated ForeignKey foreign_keys = 3;
 }
 
 // Creates an index on a table that is there. The commit object holds the

@@ -918,7 +918,7 @@ func TestEngine_countMinMax(t *testing.T) {
 			is.Equal(t, "", i.exec(src).err, src)
 			is.Equal(t, "", o.run(t, src).err, src)
 		}
-		// Insert -0.0 via parameter too: a stored real always reads back as +0.0.
+		// Insert -0.0 via parameter too.
 		negZero := math.Copysign(0, -1)
 		is.Equal(t, "", i.execValues("insert into z values (5, ?, ?, 1, 1)", values([]any{negZero, negZero})).err)
 		is.Equal(t, "", o.run(t, "insert into z values (5, ?, ?, 1, 1)", negZero, negZero).err)
@@ -932,6 +932,8 @@ func TestEngine_countMinMax(t *testing.T) {
 			{"select k from z where r = (select max(r * v) from z)", nil},
 			{"select min(v * w), max(v * w) from z", nil},
 			{"select min(r * ?) from z", []any{nil}},
+			{"select min(r), max(r), min(d), max(d) from z where k in (1, 4)", nil},
+			{"select min(r), max(r), min(d), max(d) from z where k in (2, 5)", nil},
 		} {
 			is.Equal(t, o.run(t, c.src, c.args...).String(), i.queryValues(c.src, values(c.args)).String(), c.src)
 		}

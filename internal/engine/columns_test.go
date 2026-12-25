@@ -691,7 +691,6 @@ func columnsValue(typ string, in *columnsInput) (text string, arg any, isArg boo
 		edges := whereRows[typ]
 		v = edges[int(b>>4)%len(edges)]
 		if f, ok := v.(float64); ok && f == 0 && b>>4%2 == 1 {
-			// -0.0, which SQLite stores as 0.0.
 			v = math.Copysign(0, -1)
 		}
 	}

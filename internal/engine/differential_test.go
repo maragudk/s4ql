@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/binary"
@@ -263,9 +264,21 @@ type oracle struct {
 	// filled holds the tables, folded, that held a row when the write transaction that is open began,
 	// and that it has not dropped since, for [oracle.addState].
 	filled map[string]bool
+	// ran holds the statements of the transaction that is open, each with the time of its run, for
+	// [oracle.restore].
+	ran []ranStatement
+	// now is the time of the clock of vfs that [oracle.setClock] set last, or zero.
+	now time.Time
 	// twin, if not nil, runs every statement too, on tables that were created with every column that c
 	// added: see [oracle.follow].
 	twin *oracle
+}
+
+// ranStatement is a statement that an [oracle] ran, with its arguments and the time of its clock.
+type ranStatement struct {
+	src  string
+	args []any
+	at   time.Time
 }
 
 // lengthLimit of SQLite, n bytes, 0 for SQLite's default.
@@ -324,6 +337,7 @@ func (o *oracle) close() {
 // setClock of SQLite to at, which its 'now' gives from the next step of a statement.
 func (o *oracle) setClock(at time.Time) {
 	o.vfs.Set(at)
+	o.now = at
 	if o.twin != nil {
 		o.twin.setClock(at)
 	}
@@ -409,8 +423,50 @@ func (o *oracle) run(t testing.TB, src string, args ...any) answer {
 }
 
 // runAsWritten runs the statement of src, as sqlite3_prepare_v2 and sqlite3_step run it, with args
-// bound to its parameters by position: each an int64, a float64, a string, a []byte, or nil.
+// bound to its parameters by position: each an int64, a float64, a string, a []byte, or nil. SQLite can
+// roll a transaction back with a write of a row that is too big, where s4ql takes back the statement
+// alone, and [oracle.restore] then brings the transaction back.
 func (o *oracle) runAsWritten(t testing.TB, src string, args ...any) answer {
+	t.Helper()
+	open := !o.c.Autocommit()
+	a := o.step(t, src, args)
+	switch {
+	case open && a.err == tooBig && o.c.Autocommit():
+		o.restore(t)
+	case o.c.Autocommit():
+		o.ran = nil
+	case a.err == "":
+		o.ran = append(o.ran, ranStatement{src: src, args: args, at: o.now})
+	}
+	return a
+}
+
+// restore the transaction that SQLite rolled back with a statement that failed: run its statements again,
+// each at its time and without a length limit, under which they all ran, and set the count of changes to what it was after the failure. The bytes of randomblob
+// are the same for every call.
+func (o *oracle) restore(t testing.TB) {
+	t.Helper()
+	changes, _ := o.changes(t)
+	now, limit := o.now, cmp.Or(o.limit, math.MaxInt32)
+	is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
+	for _, r := range o.ran {
+		if !r.at.IsZero() {
+			o.vfs.Set(r.at)
+		}
+		if a := o.step(t, r.src, r.args); a.err != "" {
+			t.Fatalf("%q: SQLite gives %v when it runs the transaction again", r.src, a)
+		}
+	}
+	if !now.IsZero() {
+		o.vfs.Set(now)
+	}
+	is.NotError(t, o.c.SetLengthLimit(limit))
+	is.True(t, !o.c.Autocommit(), "the transaction is open again")
+	o.setChanges(t, changes)
+}
+
+// step is [oracle.runAsWritten] without the restoring of a transaction.
+func (o *oracle) step(t testing.TB, src string, args []any) answer {
 	t.Helper()
 	s, _, err := o.c.PrepareFirst(src)
 	if err != nil {
@@ -508,7 +564,43 @@ func (o *oracle) state(t testing.TB) string {
 		a := o.run(t, "select * from "+stmttest.Quote(name)+" order by "+strings.Join(key, ", "))
 		fmt.Fprintf(&b, "%v (%v): %v\n", name, strings.Join(cs, ", "), strings.Join(a.rows, " "))
 	}
-	return b.String() + o.indexes(t)
+	b.WriteString(o.indexes(t))
+	for _, name := range names {
+		b.WriteString(o.foreignKeys(t, name))
+	}
+	return b.String()
+}
+
+// foreignKeys of the table in SQLite, as [engine.ForeignKeysText] writes them, with the names of the parent
+// and its columns as the parent has them.
+func (o *oracle) foreignKeys(t testing.TB, table string) string {
+	t.Helper()
+	s, err := o.c.Prepare(`select f.id, f."from", p.name, c.name, f.on_delete from pragma_foreign_key_list(?1) f, sqlite_schema p, pragma_table_info(p.name) c
+		where p.type = 'table' and p.name = f."table" collate nocase and c.name = f."to" collate nocase order by f.id, f.seq`)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, s.Finalize()) }()
+	is.NotError(t, s.BindText(1, table))
+	var lines, from, to []string
+	last, end := int64(-1), ""
+	add := func() {
+		if last >= 0 {
+			lines = append(lines, fmt.Sprintf("%v (%v) references "+end, table, strings.Join(from, ", "), strings.Join(to, ", ")))
+		}
+	}
+	for {
+		ok, err := s.Step()
+		is.NotError(t, err)
+		if !ok || s.ColumnInt64(0) != last {
+			add()
+			from, to = nil, nil
+		}
+		if !ok {
+			slices.Sort(lines)
+			return strings.Join(lines, "")
+		}
+		last, end = s.ColumnInt64(0), strings.ReplaceAll(s.ColumnText(2), "%", "%%")+" (%v) "+s.ColumnText(4)+"\n"
+		from, to = append(from, s.ColumnText(1)), append(to, s.ColumnText(3))
+	}
 }
 
 // keyText of a table in the text of a state: the names of the columns of its primary key, in the order
@@ -545,8 +637,7 @@ func columnText(name, typ string, nullable bool, dflt string) string {
 
 // defaultText of a column of the declared type typ whose default SQLite keeps as the text dflt, or ""
 // for none: the value that SQLite gives the literal, as [oracle.run] writes it, which is what an
-// insert that leaves the column out stores, but for -0.0, which a REAL column of a STRICT table
-// stores as 0.0. A default that is an expression, which SQLite keeps as the text between its
+// insert that leaves the column out stores. A default that is an expression, which SQLite keeps as the text between its
 // parentheses, is the tree that the statement pass reads from that text, as [stmttest.DefaultExpression] gives it and [expressionTree] writes
 // it, and not its value: the values that it gives are those of the rows of a state.
 func (o *oracle) defaultText(t testing.TB, typ, dflt string) string {
@@ -560,9 +651,6 @@ func (o *oracle) defaultText(t testing.TB, typ, dflt string) string {
 	a := o.run(t, "select "+dflt)
 	if a.err != "" || len(a.rows) != 1 {
 		t.Fatalf("SQLite gives %v for the default %q", a, dflt)
-	}
-	if a.rows[0] == "real -0" {
-		return "real 0"
 	}
 	return a.rows[0]
 }
@@ -822,6 +910,8 @@ type instance struct {
 	opens uint64
 	// planted is set for an instance whose engine has a planted bug, which can cause an internal error.
 	planted bool
+	// coreBugs are the planted bugs of the core of the instance from the next open on.
+	coreBugs []string
 	// events records the events of the statements of the engines of the instance whose options have
 	// no logger of their own, while it is on, or is nil before the first such engine.
 	events *recorder
@@ -949,6 +1039,9 @@ func (i *instance) open(empty bool, options engine.Options) {
 	// longer than any statement takes. No sync fails and no crash loses what the operating system
 	// holds, so syncs of the cache would check nothing.
 	coreOptions := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit, SpoolLimit: i.spoolLimit})
+	for _, bug := range i.coreBugs {
+		is.True(i.t, coretest.PlantHandover(&coreOptions, bug), bug)
+	}
 	d, err := core.Open(ctx, i.host, i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil), i.path, "db", coreOptions)
 	is.NotError(i.t, err)
 	is.NotError(i.t, d.Wait(ctx))
@@ -1101,7 +1194,11 @@ func (i *instance) state() string {
 	}
 	indexes, err := indexesText(ctx, r, tables)
 	is.NotError(i.t, err)
-	return b.String() + indexes
+	b.WriteString(indexes)
+	for _, ct := range tables {
+		b.WriteString(engine.ForeignKeysText(ct))
+	}
+	return b.String()
 }
 
 // sequence of random statements of slice 1, as [stmttest.Sequence] gives them.
@@ -1502,6 +1599,11 @@ type pair struct {
 	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], each select of which a model
 	// judges, and uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite.
 	keys, uniques bool
+	// foreigns is set for a sequence of [stmttest.ForeignKeys], whose statements other than selects
+	// [pair.checkKeyed] judges.
+	foreigns bool
+	// fuzzed is set for the texts of [FuzzSQL], which meet tables with foreign keys in no profile.
+	fuzzed bool
 	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
 	// for one of [stmttest.Union].
 	bodies, unions bool
@@ -1665,7 +1767,8 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
-	p.keys = profile == stmttest.Keys || p.uniques
+	p.foreigns = profile == stmttest.ForeignKeys
+	p.keys = profile == stmttest.Keys || p.uniques || p.foreigns
 	p.unions = profile == stmttest.Union
 }
 
@@ -1696,6 +1799,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return p.filters + ": "
 	case p.uniques:
 		return "unique: "
+	case p.foreigns:
+		return "foreign keys: "
 	case p.keys:
 		return "keys: "
 	}
@@ -1714,6 +1819,17 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
+	if p.foreigns && (c.Query || c.Statements == 0) {
+		s, _ := stmt.Check(c.Src)
+		if _, ok := s.(*stmt.Select); !ok {
+			return p.checkKeyed(c)
+		}
+	}
+	if p.fuzzed {
+		if failure, held := p.fuzzKeyed(c); held {
+			return failure
+		}
+	}
 	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
 		return p.checkInsertValues(c, s.(*stmt.Insert))
 	}
@@ -2232,8 +2348,7 @@ func (p *pair) checkOrder(s *stmt.Select, args []any, got answer) string {
 // engine changes them, which is the order of the primary key of the rows that its WHERE finds. They
 // are the rows of a select of the columns of RETURNING with the WHERE of s, before the change, in
 // the order of the key, where a column that an update sets is its value, which the update gives
-// every row that it finds. A real of the SET is 0.0 for -0.0, as the table stores it. It gives nil
-// for another statement, and where SQLite fails the select.
+// every row that it finds. It gives nil for another statement, and where SQLite fails the select.
 func (p *pair) returnedInOrder(s stmt.Statement, args []any) []string {
 	t, o := p.t, p.o
 	t.Helper()
@@ -2280,21 +2395,14 @@ func (p *pair) returnedInOrder(s stmt.Statement, args []any) []string {
 			}
 			if a.Value.Expression.Present() {
 				// SQLite computes the arithmetic on the row as it is, before the update, as the update
-				// does, and a REAL column stores -0.0 as 0.0.
+				// does.
 				text, valueArgs := stmttest.TermText(a.Value, nil, args)
 				term = text
-				if c := stmttest.ColumnOf(columns, stmt.Name{Value: name}); c >= 0 && columns[c].Type == "REAL" {
-					term = "(" + text + " + 0.0)"
-				}
 				bound = append(bound, valueArgs...)
 				continue
 			}
-			v := termArg(a.Value, args)
 			term = "?"
-			if _, ok := v.(float64); ok {
-				term = "(? + 0.0)"
-			}
-			bound = append(bound, v)
+			bound = append(bound, termArg(a.Value, args))
 		}
 		list = append(list, term)
 	}
@@ -2437,7 +2545,7 @@ func createDefaults(s *stmt.CreateTable) []string {
 // the limit: every name in double quotes with each double quote doubled, the declared type in lower
 // case, PRIMARY KEY after the key, or the names of a key of several columns last, NOT NULL after every
 // other column that does not take NULL, and each default in the core's canonical form, an integer in
-// decimal, a real in the shortest exponent form and -0.0 as 0.0, text in single quotes with each
+// decimal, a real in the shortest exponent form, text in single quotes with each
 // doubled, a blob as x and its lower-case hex digits in single quotes, and null. A default that is an
 // expression is, in parentheses, the call `abs(-9223372036854775808)` concatenated with a blob literal
 // of the bytes of its tree as a commit object holds them, which [treeOf] and
@@ -2463,11 +2571,7 @@ func cacheStatementLength(s *stmt.CreateTable) int {
 		case stmt.Integer:
 			b.WriteString(" default " + fmt.Sprint(int64(v)))
 		case stmt.Real:
-			f := float64(v)
-			if f == 0 {
-				f = 0
-			}
-			b.WriteString(" default " + strconv.FormatFloat(f, 'e', -1, 64))
+			b.WriteString(" default " + strconv.FormatFloat(float64(v), 'e', -1, 64))
 		case stmt.Text:
 			b.WriteString(" default '" + strings.ReplaceAll(string(v), "'", "''") + "'")
 		case stmt.Blob:
@@ -5253,7 +5357,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
 		// Include each advice that is followed.
 		n *= 3
 	}
@@ -6197,6 +6301,10 @@ var fuzzSetUp = []string{
 	"create table u2 (k int primary key, e text unique, a int, b int, unique (a, b)) strict, without rowid",
 	"create unique index u2k on u2 (b desc, k)",
 	"insert into u2 values (1, 'x', 1, 1), (2, null, 1, 2), (3, 'y', null, 1), (4, 'z', 4, 4)",
+	"create table fp (k int primary key, u int unique, up int references fp (u)) strict, without rowid",
+	"create table fc (a int, b int, p int references fp (k) on delete cascade, q int references fp (u) on delete set null, c text, primary key (a, b)) strict, without rowid",
+	"insert into fp values (1, 10, null), (2, 20, 10), (3, 30, 30)",
+	"insert into fc values (1, 1, 1, 10, 'x'), (1, 2, 2, null, 'y'), (2, 1, null, 30, null)",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -6231,7 +6339,7 @@ func FuzzSQL_core(f *testing.F) {
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
 // common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
-// current time, of randomblob, of a primary key of several columns, and of constraints of uniqueness, and with
+// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, and of foreign keys, and with
 // correlated subqueries. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
@@ -6376,6 +6484,38 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"drop index u2k",
 		"drop index sqlite_autoindex_u2_1",
 		"create table d (k int primary key, v int unique, w text, unique (w, v)) strict, without rowid",
+		// Foreign keys, which the pair judges by [pair.fuzzKeyed].
+		"create table d (k int primary key references fp (k), v int, foreign key (v) references fp (u) on delete set null) strict, without rowid",
+		"create table d (k int primary key, v int, foreign key (v) references d (k) on delete cascade) strict, without rowid",
+		"create table d (k int primary key, v text references fp (u)) strict, without rowid",
+		"create table d (k int primary key, v int references nosuch (u) on delete restrict) strict, without rowid",
+		"create table d (a int, b int, v text, primary key (a, b), foreign key (b, a) references fc (b, a)) strict, without rowid",
+		"create table d (k int primary key, foreign key (missing) references fp (k)) strict, without rowid",
+		"create table d (k int primary key, x int references missing (k), foreign key (missing) references fp (k)) strict, without rowid",
+		"create table d (k int primary key references fp (k, u)) strict, without rowid",
+		"create table \"Ä\" (\"Å\" int primary key, v int references \"Ä\" (\"Å\"), w int references \"ä\" (\"Å\")) strict, without rowid",
+		"create table \"Ä\" (\"Å\" int primary key, v int references \"Ä\" (\"Å\")) strict, without rowid",
+		"alter table ts add column x int references fp (u) on delete cascade",
+		"alter table ts add column x int not null default 1 references fp (k)",
+		"insert into fp values (4, 40, 50), (5, 50, 40), (6, 60, null) returning k, up",
+		"insert into fp values (4, 40, 41)",
+		"insert into fp values (1, 11, 11) on conflict (k) do update set u = excluded.u, up = excluded.up",
+		"insert into fc values (3, 3, 3, 30, 'z'), (3, 4, 1, null, 'z') on conflict do nothing",
+		"insert into fc values (1, 1, 3, 20, 'z') on conflict (a, b) do update set p = excluded.p, q = excluded.q + 0 returning *",
+		"insert into fc (a, b, p) values (7, 7, 7)",
+		"update fp set u = u + 1 where k = 2",
+		"update fp set u = u, up = u",
+		"update fp set k = k + 1 returning *",
+		"update fc set p = 3, q = 6 / (a - 2)",
+		"update fc set q = p where c = 'x'",
+		"delete from fp where k = 1 returning k, u",
+		"delete from fp where k >= 2",
+		"delete from fp",
+		"delete from fc where p in (select k from fp where up is null)",
+		"select x.k, y.c from fp x left join fc y on y.p = x.k order by x.k, y.a, y.b",
+		"drop table fp",
+		"drop table fc",
+		"drop index sqlite_autoindex_fp_2",
 		"select 0 from t1 a order by a.v1 limit 0",
 		"select a.* from t1 a limit 0",
 		"select count(*) from t1 a group by a.v1",
@@ -6892,6 +7032,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 				t.Fatalf("the set-up: %v", failure)
 			}
 		}
+		p.fuzzed = true
 		if failure := p.step(stmttest.Call{Src: src, Query: !exec}); failure != "" {
 			t.Fatal(failure)
 		}

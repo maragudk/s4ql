@@ -91,7 +91,7 @@ type library struct {
 	free, openV2, closeV2, nextStmt, dbFilename, exec, prepareV3, extendedErrcode, errstr, errmsg, errorOffset,
 	dbHandle, limit, bindText, bindBlob, bindNull, step, columnCount, columnName, columnType, columnText,
 	columnBlob, columnBytes, reset, finalize, libversion, sourceid, complete, keywordCount, keywordName,
-	compileoptionGet, status64, dbConfigIP, getAutocommit, budgetStep, connCall js.Value
+	compileoptionGet, status64, dbConfigIP, getAutocommit, dbStatus, budgetStep, connCall js.Value
 
 	// transfer is a Uint8Array of transferLen bytes. A method uses it only between two calls into
 	// JavaScript that cannot call back into Go, so no other goroutine can use it meanwhile.
@@ -153,6 +153,7 @@ var lib = sync.OnceValue(func() *library {
 		// the options that take an int and an int*.
 		dbConfigIP:    x.Get("sqlite3__wasm_db_config_ip"),
 		getAutocommit: x.Get("sqlite3_get_autocommit"),
+		dbStatus:      x.Get("sqlite3_db_status"),
 	}
 })
 
@@ -412,6 +413,27 @@ func (c *Conn) Autocommit() bool {
 		panic("sqlite: connection is closed")
 	}
 	return call(lib().getAutocommit, c.db) != 0
+}
+
+// BrokenForeignKeys reports whether a deferred foreign key is broken in the transaction that is open: a
+// row that a statement of it wrote or left has no parent, as sqlite3_db_status counts them with
+// SQLITE_DBSTATUS_DEFERRED_FKS. SQLite refuses to commit then. It reads one counter, and no table. It
+// panics on a closed connection.
+func (c *Conn) BrokenForeignKeys() bool {
+	if c.db == 0 {
+		panic("sqlite: connection is closed")
+	}
+	const deferredFKs = 10 // SQLITE_DBSTATUS_DEFERRED_FKS
+	l := lib()
+	out := call(l.alloc, 8)
+	if out == 0 {
+		panic("sqlite: out of memory")
+	}
+	defer l.release(out)
+	if call(l.dbStatus, c.db, deferredFKs, out, out+4, 0) != codeOK {
+		panic("sqlite: sqlite3_db_status refused SQLITE_DBSTATUS_DEFERRED_FKS")
+	}
+	return call(l.peek32, out) != 0
 }
 
 // SetProgressPeriod is that of the cgo binding, and changes nothing: [Stmt.StepContext] installs no

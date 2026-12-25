@@ -33,7 +33,8 @@ func (t *table) position(name string) int {
 	return slices.IndexFunc(t.columns, func(c column) bool { return fold(c.name) == folded })
 }
 
-// addColumn col to the table t in the cache, after its last column. SQLite changes no row for it: it
+// addColumn col to the table t in the cache, after its last column, with the given foreign keys of that
+// column alone. SQLite changes no row for it: it
 // reads a row that ends before the column as its default, which is a literal if the table has a
 // row, so no such row ever needs a default that SQLite cannot compute. The caller has checked that
 // the table has no column of the name, and that col does not need an empty table that t is not.
@@ -49,9 +50,15 @@ func (t *table) position(name string) int {
 // Since the table is strict, SQLite then checks every row of it with `pragma quick_check`, so each
 // addition reads the whole table once, also at replay. SQLite gives no error for a read that fails
 // there. The step fails for it all the same, as [sqlite.Stmt.Step] says, so the instance stops.
-func (c *conn) addColumn(t *table, col column) (*table, error) {
+func (c *conn) addColumn(t *table, col column, keys []foreignKey) (*table, error) {
 	with := &table{name: t.name, columns: append(slices.Clone(t.columns), col), key: t.key, inKey: append(slices.Clone(t.inKey), false), unique: t.unique, uniqueBefore: t.uniqueBefore}
-	sql, err := with.createSQL()
+	// The keys of the column come after those of every other column, and before those of several.
+	single := 0
+	for single < len(t.foreignKeys) && len(t.foreignKeys[single].columns) == 1 {
+		single++
+	}
+	with.foreignKeys = slices.Concat(t.foreignKeys[:single], keys, t.foreignKeys[single:])
+	sql, err := with.createSQL(c.bugs.cacheActs)
 	if err != nil {
 		return nil, err
 	}
@@ -65,11 +72,17 @@ func (c *conn) addColumn(t *table, col column) (*table, error) {
 	b.WriteString("alter table main.")
 	b.WriteString(quote(t.name))
 	b.WriteString(" add column ")
-	if err := col.declare(&b, false, false); err != nil {
+	if err := col.declare(&b, false, false, keys, c.bugs.cacheActs); err != nil {
 		return nil, err
 	}
 	if err := c.changeSchema(b.String()); err != nil {
 		return nil, err
+	}
+	if len(keys) > 0 {
+		// The numbers of the keys of several columns change.
+		if err := c.recordForeignKeys(with); err != nil {
+			return nil, err
+		}
 	}
 	if c.bugs.addedNull && col.nullable {
 		// The planted bug.
@@ -99,8 +112,10 @@ func (c *conn) hasRows(t *table) (bool, error) {
 // It fails with the first of these: an error that wraps [ErrNoTable] if there is no such table,
 // [ErrInvalid] for a column that a table cannot hold or one more than 2,000 columns,
 // [ErrColumnExists] if the table has a column of the name, compared as SQLite compares names,
-// [ErrTableHasRows] for a column that only a table without rows takes, [ErrTableEmptied] for such a
-// column on a table without rows that held some when the transaction began, and [ErrInvalid] and
+// [ErrInvalid] for a foreign key as [Tx.CreateTable] refuses it,
+// [ErrTableHasRows] for a column that only a table without rows takes, and, on a table with rows, for one
+// with a foreign key and a default other than NULL, [ErrTableEmptied] for a column that only a table without
+// rows takes on a table without rows that held some when the transaction began, and [ErrInvalid] and
 // [ErrTooLongForCache] for a table whose statement in the cache would be too long for the length
 // limit. It fails with [ErrTooBig] if a row that the transaction wrote is larger than SQLite takes
 // with the default of the column. After each of these the transaction goes on without the column.
@@ -115,7 +130,7 @@ func (tx *Tx) AddColumn(ctx context.Context, ac *s4qlpb.AddColumn) error {
 		return err
 	}
 	if c := ac.GetColumn(); c != nil {
-		ac = s4qlpb.AddColumn_builder{Table: new(t.name), Column: c}.Build()
+		ac = s4qlpb.AddColumn_builder{Table: new(t.name), Column: c, ForeignKeys: ac.GetForeignKeys()}.Build()
 	}
 	if err := format.CheckAddColumn(ac); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -126,6 +141,28 @@ func (tx *Tx) AddColumn(ctx context.Context, ac *s4qlpb.AddColumn) error {
 	}
 	if t.position(col.name) >= 0 {
 		return fmt.Errorf("%w: %q", ErrColumnExists, col.name)
+	}
+	keys := newForeignKeys(ac.GetForeignKeys())
+	for i := range keys {
+		keys[i].columns = []int{len(t.columns)}
+	}
+	with := *t
+	with.columns = append(slices.Clone(t.columns), col)
+	if err := tx.c.resolveForeignKeys(&with, keys); err != nil {
+		if errors.Is(err, ErrInvalid) {
+			return err
+		}
+		return tx.fail(ctx, operation, err)
+	}
+	if len(keys) > 0 && col.dflt != nil && !col.dflt.GetLiteral().HasNull() {
+		// The rows that the table has would reference the row of the default.
+		rows, err := tx.c.hasRows(t)
+		if err != nil {
+			return tx.fail(ctx, operation, err)
+		}
+		if rows {
+			return fmt.Errorf("%w: the column %q of the table %q, which references another", ErrTableHasRows, col.name, t.name)
+		}
 	}
 	if col.needsNoRows() {
 		rows, err := tx.c.hasRows(t)
@@ -147,7 +184,7 @@ func (tx *Tx) AddColumn(ctx context.Context, ac *s4qlpb.AddColumn) error {
 			return fmt.Errorf("%w: the column %q of the table %q", ErrTableEmptied, col.name, t.name)
 		}
 	}
-	return tx.addColumn(ctx, operation, t, col)
+	return tx.addColumn(ctx, operation, t, col, keys)
 }
 
 // emptied reports whether the table t held a row when the transaction began that is gone, or was
@@ -162,15 +199,15 @@ func (tx *Tx) emptied(t *table) (bool, error) {
 	return n > 0, err
 }
 
-// addColumn col to the table t, which takes it, for [Tx.AddColumn], in a savepoint of its own, so
+// addColumn col to the table t, which takes it, with the foreign keys of it, for [Tx.AddColumn], in a savepoint of its own, so
 // that the transaction is as it was after a refusal that wraps [ErrTooLongForCache] or [ErrTooBig].
-func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col column) error {
+func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col column, keys []foreignKey) error {
 	const savepoint = "s4ql_add_column"
 	if err := tx.c.c.Exec("savepoint " + savepoint); err != nil {
 		return tx.fail(ctx, operation, err)
 	}
 	e := tx.changed(t.name)
-	added, err := tx.c.addColumn(t, col)
+	added, err := tx.c.addColumn(t, col, keys)
 	if err == nil {
 		err = tx.widen(e, added)
 	}
@@ -199,7 +236,11 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 		return nil
 	}
 	// A savepoint keeps the slice as it is now, so the next column goes into another array.
-	e.added = append(slices.Clip(e.added), s4qlpb.AddColumn_builder{Table: new(added.name), Column: added.columns[len(added.columns)-1].data()}.Build())
+	ac := s4qlpb.AddColumn_builder{Table: new(added.name), Column: added.columns[len(added.columns)-1].data()}
+	for _, k := range added.keysOf(len(added.columns) - 1) {
+		ac.ForeignKeys = append(ac.ForeignKeys, k.data(true))
+	}
+	e.added = append(slices.Clip(e.added), ac.Build())
 	return nil
 }
 
@@ -276,7 +317,11 @@ func applyAddColumn(c *conn, ac *s4qlpb.AddColumn) (int, error) {
 			return 0, brokenf("it adds the column %q to the table %q, whose rows have no value for it", col.name, t.name)
 		}
 	}
-	if _, err := c.addColumn(t, col); err != nil {
+	keys := newForeignKeys(ac.GetForeignKeys())
+	for i := range keys {
+		keys[i].columns = []int{len(t.columns)}
+	}
+	if _, err := c.addColumn(t, col, keys); err != nil {
 		return 0, err
 	}
 	if c.bugs.addedRecomputed && col.dflt != nil {

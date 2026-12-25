@@ -336,7 +336,8 @@ type reader interface {
 // describe a table: its name, its columns, each with a star if it is in the primary key and the
 // position there, with its type after a colon unless it is int, with a question mark if it takes
 // NULL, and with its default after an equals sign, as [expressionText] writes it, if it has one, as
-// in "t1(a*0,b:text=\"x\",c?,d?=null,e=add(1,negate(2)))".
+// in "t1(a*0,b:text=\"x\",c?,d?=null,e=add(1,negate(2)))". Its foreign keys follow, as [describeKeys] writes
+// them.
 func describe(ct *s4qlpb.CreateTable) string {
 	columns := make([]string, len(ct.GetColumns()))
 	for i, c := range ct.GetColumns() {
@@ -355,7 +356,32 @@ func describe(ct *s4qlpb.CreateTable) string {
 			unique.WriteString(" before")
 		}
 	}
-	return fmt.Sprint(ct.GetTable(), "(", strings.Join(columns, ","), ")", unique.String())
+	return fmt.Sprint(ct.GetTable(), "(", strings.Join(columns, ","), ")", unique.String(), describeKeys(ct.GetForeignKeys()))
+}
+
+// describeKeys as " [1]->p(k)", with " constraint" for a key of one column that was written after the columns, and
+// " cascade" or " set null" for the action, sorted, since their order
+// says nothing.
+func describeKeys(keys []*s4qlpb.ForeignKey) string {
+	var parts []string
+	for _, k := range keys {
+		part := fmt.Sprint(" ", k.GetColumns(), "->", k.GetParent(), "(", strings.Join(k.GetParentColumns(), ","), ")")
+		if k.GetTableConstraint() != (len(k.GetColumns()) > 1) {
+			part += map[bool]string{true: " constraint", false: " no constraint"}[k.GetTableConstraint()]
+		}
+		switch k.GetOnDelete() {
+		case s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION:
+		case s4qlpb.DeleteAction_DELETE_ACTION_CASCADE:
+			part += " cascade"
+		case s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL:
+			part += " set null"
+		default:
+			part += " ?"
+		}
+		parts = append(parts, part)
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, "")
 }
 
 // describeColumn as [describe] does, for a column outside the primary key.

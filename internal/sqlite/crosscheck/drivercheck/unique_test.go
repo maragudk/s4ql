@@ -132,11 +132,14 @@ func uniqueOutcome(got outcome) string {
 }
 
 // advised reports whether err, an error of s4ql with SQLite's message and codes, may give the text of its
-// error, which is the message and after it the advice for an update whose own order of rows made it fail, and nothing
-// else.
+// error, which is the message and after it the advice for an update whose own order of rows made it fail, or the
+// foreign keys that the statement breaks and what mends them, and nothing else.
 func advised(err error, e *s4ql.Error) bool {
 	if err.Error() == e.Message {
 		return true
+	}
+	if e.ExtendedCode == 787 {
+		return advisedKeys.MatchString(err.Error())
 	}
 	advice, ok := strings.CutPrefix(err.Error(), e.Message+"; the UPDATE changes the row that has these values after this one; ")
 	return ok && slices.Contains([]int{1555, 2067}, e.ExtendedCode) && slices.Contains([]string{

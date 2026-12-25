@@ -102,8 +102,8 @@ func (b Bound) faultyCall(n *node, args []Value) (v Value, ok bool) {
 		if f != stmt.FuncSubstr && f != stmt.FuncSubstring || args[1].kind == kindNull || len(args) > 2 && args[2].kind == kindNull {
 			break
 		}
-		from, length := int64(args[1].bits), int64(math.MaxInt64)
-		if len(args) > 2 {
+		from, length, bounded := int64(args[1].bits), int64(math.MaxInt64), len(args) > 2
+		if bounded {
 			length = int64(args[2].bits)
 		}
 		switch {
@@ -112,7 +112,7 @@ func (b Bound) faultyCall(n *node, args []Value) (v Value, ok bool) {
 		case b.fault == FaultSubstrStart && from < 0 && from > math.MinInt64:
 			from = -from
 		}
-		return substr(x, from, length), true
+		return substr(x, from, length, bounded), true
 	case FaultUpperUnicode:
 		if f == stmt.FuncUpper {
 			return textValue(strings.ToUpper(x.text)), true

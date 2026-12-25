@@ -353,7 +353,6 @@ func TestDefault_meanings(t *testing.T) {
 		// OPERATOR_NEGATE = 1.
 		{name: "-(5)", tree: operation(1, integer(5)), want: "integer -5"},
 		{name: "-(1.5)", tree: operation(1, real(1.5)), want: "real -1.5"},
-		// A real of -0.0 is stored as 0.0.
 		{name: "-(0.0)", tree: operation(1, real(0)), want: "real 0"},
 		{name: "-(largest)", tree: operation(1, integer(largest)), want: "integer -9223372036854775807"},
 		{name: "-(smallest)", tree: operation(1, integer(smallest)), fail: expr.ErrOverflow},
