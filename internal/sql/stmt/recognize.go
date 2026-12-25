@@ -100,6 +100,8 @@ type reading struct {
 	existsCondition bool
 	// existsList is the select of EXISTS whose list the recognizer reads, or nil.
 	existsList *ast.SimpleSelect
+	// existsOf is the whole select of the last EXISTS.
+	existsOf *ast.Select
 	// inReturning reports whether it reads a result column of a RETURNING.
 	inReturning bool
 	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
@@ -1950,8 +1952,8 @@ func (r *recognizer) negatesKey(e ast.Expr) bool {
 }
 
 // joinedIn gives the expressions that the operators ops join in e, without the parentheses around them, in the
-// order of the text. It calls itself for none, since a chain of them can be longer than SQLite's limit before the check of the
-// depth.
+// order of the text. It calls itself for none, since a chain of them can be longer than SQLite's limit before the
+// check of the depth.
 func joinedIn(e ast.Expr, ops ...token.Kind) []ast.Expr {
 	var joined []ast.Expr
 	for left := []ast.Expr{e}; len(left) > 0; {
@@ -2257,7 +2259,7 @@ func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int)
 	start := r.take(e.Exists).Offset
 	r.take(e.LParen)
 	inResult := r.inResult
-	r.inner, r.exists, r.inResult = e.RParen, true, false
+	r.inner, r.exists, r.existsOf, r.inResult = e.RParen, true, e.Select, false
 	s, height := r.selectOf(e.Select)
 	r.inner, r.inResult = ast.Token{}, inResult
 	r.rejectCompound(e.Select, true)
@@ -2305,9 +2307,12 @@ const aggregateOutside = "aggregate of columns outside a subquery alone, which S
 // aggregatesOutside reports whether a subquery in n has an aggregate whose columns all name a table that the
 // select of the aggregate does not read, which is then one of a select around it, and whether one has an
 // aggregate of columns without a table, of which the pass cannot tell. reads are the tables of the select that
-// holds n, or nil outside every subquery.
+// holds n, or nil outside every subquery. A select n is one of a subquery itself.
 func aggregatesOutside(n ast.Node, reads []string) (alone, unnamed bool) {
 	depth := 0
+	if _, ok := n.(*ast.Select); ok {
+		depth = 1
+	}
 	var walk func(n ast.Node, reads []string)
 	walk = func(n ast.Node, reads []string) {
 		ast.Walk(n, func(m ast.Node) bool {
@@ -2357,20 +2362,6 @@ func columnsOutside(c *ast.FuncCall, reads []string) (alone, unnamed bool) {
 		return !inner
 	})
 	return columns > 0 && outside == columns, bare > 0 && outside+bare == columns
-}
-
-// countsOutside reports whether core, the select of a subquery, has an aggregate of columns outside it alone.
-func countsOutside(core *ast.SimpleSelect) bool {
-	reads, counts := tableNames(core), false
-	ast.Walk(core, func(n ast.Node) bool {
-		if c, ok := n.(*ast.FuncCall); ok && c.Over == nil && isAggregateName(asciiLower(dequote(c.Name)), len(c.Args)) {
-			alone, _ := columnsOutside(c, reads)
-			counts = counts || alone
-		}
-		_, inner := n.(*ast.Select)
-		return !inner
-	})
-	return counts
 }
 
 // subquery sq, the value of a comparison, of a result column, or of an assignment: SELECT and its clauses
@@ -2981,11 +2972,22 @@ const decideFirst = "read the rows of the subquery, without DISTINCT, in a state
 // ifItGives says what to bind to the parameter of the condition after [decideFirst].
 const ifItGives = ", with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN"
 
-// unlessOutside is the case in which a rewrite of an EXISTS of core gives other rows, which the pass cannot tell for a
+// countsOutside reports whether the select s of an EXISTS has an aggregate of columns outside it alone.
+func countsOutside(s *ast.Select) bool {
+	alone, _ := aggregatesOutside(s, nil)
+	return alone
+}
+
+// unlessOutside is the case in which a rewrite of an EXISTS of s gives other rows, which the pass cannot tell for a
 // column without a table: an aggregate is then one of the statement around the subquery. It is "" without an aggregate.
-func unlessOutside(core *ast.SimpleSelect) string {
-	if slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return callsAggregate(c) }) ||
-		core.Having != nil && callsAggregate(core.Having) || core.OrderBy != nil && callsAggregate(core.OrderBy) {
+func unlessOutside(s *ast.Select) string {
+	aggregated := false
+	ast.Walk(s, func(n ast.Node) bool {
+		c, ok := n.(*ast.FuncCall)
+		aggregated = aggregated || ok && c.Over == nil && isAggregateName(asciiLower(dequote(c.Name)), len(c.Args))
+		return !aggregated
+	})
+	if aggregated {
 		return ", unless the argument of an aggregate has only columns of the statement around the subquery"
 	}
 	return ""
@@ -3001,14 +3003,16 @@ func (r *recognizer) notExistsRefusal(e *ast.Exists) string {
 	}
 	one := oneRow(core)
 	switch {
-	case (one || core.GroupBy != nil) && countsOutside(core):
+	case !one && core.GroupBy == nil && len(e.Select.Compounds) == 0 && (core.Limit == nil || core.Limit.Y == nil):
+		return ""
+	case countsOutside(e.Select):
 		return aggregateOutside
-	case len(e.Select.Compounds) > 0, core.Limit != nil && core.Limit.Y != nil, (one || core.GroupBy != nil) && limitsToNone(core.Limit), one && core.Having != nil:
-		return name + decideFirst + "write ? = 0" + ifItGives + unlessOutside(core)
+	case len(e.Select.Compounds) > 0, limitsToNone(core.Limit), one && core.Having != nil:
+		return name + decideFirst + "write ? = 0" + ifItGives + unlessOutside(e.Select)
 	case one:
-		return name + "write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row" + unlessOutside(core)
+		return name + "write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row" + unlessOutside(e.Select)
 	case core.GroupBy != nil && !namesOwnAlias(core):
-		return name + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL" + unlessOutside(core)
+		return name + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL" + unlessOutside(e.Select)
 	}
 	return ""
 }
@@ -3022,19 +3026,19 @@ func (r *recognizer) instead(core *ast.SimpleSelect) string {
 	if core == nil || !oneRow(core) && (core.GroupBy == nil && (core.Having != nil || callsOutsideWhere(core)) || namesOwnAlias(core)) {
 		return ""
 	}
-	if countsOutside(core) {
+	if countsOutside(r.existsOf) {
 		r.reject(aggregateOutside)
 	}
 	const selectOne = "; write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list"
 	switch {
 	case r.inCompound || limitsToNone(core.Limit) || oneRow(core) && core.Having != nil:
-		return "; " + decideFirst + "write ? = 1" + ifItGives + unlessOutside(core)
+		return "; " + decideFirst + "write ? = 1" + ifItGives + unlessOutside(r.existsOf)
 	case oneRow(core):
-		return "; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row" + unlessOutside(core)
+		return "; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row" + unlessOutside(r.existsOf)
 	case core.GroupBy != nil && core.Having != nil:
-		return "; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it" + unlessOutside(core)
+		return "; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it" + unlessOutside(r.existsOf)
 	}
-	return selectOne + unlessOutside(core)
+	return selectOne + unlessOutside(r.existsOf)
 }
 
 // callsOutsideWhere reports whether the select list or the ORDER BY of core calls a function.

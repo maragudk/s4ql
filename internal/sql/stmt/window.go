@@ -373,19 +373,19 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 	case r.inner.Present() && exists:
 		const place = "window function in the list of EXISTS"
 		const list = place + "; "
-		if (oneRow(core) || core.GroupBy != nil) && countsOutside(core) {
+		if (r.inCompound || oneRow(core) || core.GroupBy != nil) && countsOutside(r.existsOf) {
 			r.reject(aggregateOutside)
 		}
 		switch {
 		case r.inCompound || limitsToNone(core.Limit) || oneRow(core) && core.Having != nil:
-			r.reject(list + decideFirst + "write ? = 1" + ifItGives)
+			r.reject(list + decideFirst + "write ? = 1" + ifItGives + unlessOutside(r.existsOf))
 		case oneRow(core):
-			r.reject(list + "write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row")
+			r.reject(list + "write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row" + unlessOutside(r.existsOf))
 		case core.GroupBy != nil && namesOwnAlias(core):
 			// Without the alias the name can be a column of the statement around the subquery.
 			r.reject(place)
 		case core.GroupBy != nil:
-			r.reject(list + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN")
+			r.reject(list + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN" + unlessOutside(r.existsOf))
 		}
 		r.reject(list + "write 1 in place of it, since the list is not computed, and leave out any LIMIT")
 	case r.inSubquery():

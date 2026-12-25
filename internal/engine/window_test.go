@@ -1065,7 +1065,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select g, c from (select g, c, row_number() over (order by c desc, g) as rn, row_number() over (partition by g, c order by c desc, g) as first from (select g, count(*) as c from p group by g)) where first = 1 order by rn, g limit 2"},
 		{refused: "select distinct row_number() over (partition by g order by n) as rn from p group by g, n order by rn", what: "DISTINCT with row_number and GROUP BY; put the groups in a subquery in FROM, number them in a SELECT around it, which is in a subquery in FROM too, and write DISTINCT, ORDER BY, and LIMIT in a SELECT around that, whose ORDER BY has its whole list if it has a LIMIT", at: "distinct",
 			rewrite: "select distinct rn from (select row_number() over (partition by g order by n) as rn from (select g, n from p group by g, n)) order by rn"},
-		{refused: "select k from p where exists (select count(*) over (), max(k) from c where k > 99) order by k", what: "window function in the list of EXISTS; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row", at: "count",
+		{refused: "select k from p where exists (select count(*) over (), max(k) from c where k > 99) order by k", what: "window function in the list of EXISTS; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery", at: "count",
 			rewrite: "select k from p where 1 = 1 order by k"},
 		{refused: "select row_number() over (order by count(*)) + 1 from p where k > 99",
 			what: "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row, and apply a LIMIT in the application", at: "row",
@@ -1161,12 +1161,12 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select k from p order by k", apply: func(keys []string) []string {
 				return follow("select k from p where k in (" + meeting(keys, "select count(*) over () from c where c.p = ?", 1) + ") order by k").rows
 			}},
-		{refused: "select k from p where exists (select count(*) over (), max(k) from c where c.p = p.k having max(k) > 3) order by k", what: "window function in the list of EXISTS; " + decide + "write ? = 1" + gives, at: "count",
+		{refused: "select k from p where exists (select count(*) over (), max(k) from c where c.p = p.k having max(k) > 3) order by k", what: "window function in the list of EXISTS; " + decide + "write ? = 1" + gives + ", unless the argument of an aggregate has only columns of the statement around the subquery", at: "count",
 			rewrite: "select k from p order by k", apply: func(keys []string) []string {
 				return follow("select k from p where k in (" + meeting(keys, "select max(k) from c where c.p = ? having max(k) > 3", 0) + ") order by k").rows
 			}},
 		{refused: "select k from p where exists (select count(*) over () from c where c.p = p.k group by v having count(*) > 1) order by k",
-			what: grouping, at: "count(*) over",
+			what: grouping + ", unless the argument of an aggregate has only columns of the statement around the subquery", at: "count(*) over",
 			rewrite: "select k from p order by k", apply: func(keys []string) []string {
 				return follow("select k from p where k in (" + meeting(keys, "select count(*) over () from c where c.p = ? group by v having count(*) > 1", 0) + ") order by k").rows
 			}},
@@ -1174,7 +1174,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select k from p order by k", apply: func(keys []string) []string {
 				return follow("select k, count(*) over () from p where k in (" + meeting(keys, "select count(*) over () from c where c.p = ?", 1) + ") order by k").rows
 			}},
-		{refused: "select k from p where exists (select row_number() over (order by v) from c group by v having count(*) > 1) order by k", what: grouping, at: "row",
+		{refused: "select k from p where exists (select row_number() over (order by v) from c group by v having count(*) > 1) order by k", what: grouping + ", unless the argument of an aggregate has only columns of the statement around the subquery", at: "row",
 			rewrite: "select k from p where (select count(*) from c group by v having count(*) > 1 order by v limit 1) is not null order by k"},
 		{refused: "select distinct n, row_number() over (partition by g order by k) as rn from p order by row_number() over (order by r, k)", what: byNumber + "; compute a window function of the list in a subquery inside it, whose window is then the first", at: "distinct",
 			rewrite: "select n, rn from (select n, rn, g, k, row_number() over (order by r, k) as x, row_number() over (partition by n, rn order by g, k) as first from (select n, g, r, k, row_number() over (partition by g order by k) as rn from p)) where first = 1 order by x, g, k"},
@@ -1184,7 +1184,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select v from c", apply: func(rows []string) []string {
 				return follow("select k from p where ? = 0 order by k", int64(min(max(len(rows)-4, 0), 1))).rows
 			}},
-		{refused: "select k from p where exists (select count(*) over (), max(k) from c except select 1, 6) order by k", what: "window function in the list of EXISTS; " + decide + "write ? = 1" + gives, at: "count",
+		{refused: "select k from p where exists (select count(*) over (), max(k) from c except select 1, 6) order by k", what: "window function in the list of EXISTS; " + decide + "write ? = 1" + gives + ", unless the argument of an aggregate has only columns of the statement around the subquery", at: "count",
 			rewrite: "select max(k) from c", apply: func(rows []string) []string {
 				// Of the rows 1, 6 and 1, 6 the EXCEPT leaves none.
 				left := slices.DeleteFunc(slices.Clone(rows), func(max string) bool { return "1,"+max == follow("select 1, 6").rows[0] })

@@ -5422,26 +5422,23 @@ func TestCheck(t *testing.T) {
 		const n = 20_000
 		for _, c := range []struct {
 			name, first, more, last string
+			n                       int
 			most                    uint64
 		}{
-			{"rows", "insert into t values (1)", ",(1)", "", 1450},
-			{"columns", "select 1", ",1", "", 1850},
-			{"values of an IN", "select k from t where k in (1", ",1", ")", 1300},
-			{"values of an IN in the select list", "select k in (1", ",1", ") from t", 1700},
-			{"conditions of NOT EXISTS", "select k from t where k = 1", " and not exists (select 1 from u where u.k = t.k)", "", 20_000},
+			{"rows", "insert into t values (1)", ",(1)", "", n, 1450},
+			{"columns", "select 1", ",1", "", n, 1850},
+			{"values of an IN", "select k from t where k in (1", ",1", ")", n, 1300},
+			{"values of an IN in the select list", "select k in (1", ",1", ") from t", n, 1700},
+			// As deep as SQLite allows, almost. A walk of the whole statement for each takes ten times as much.
+			{"conditions of NOT EXISTS", "select k from t where k = 1", " and not exists (select 1 from u where u.k = t.k)", "", 900, 20_000},
 		} {
-			n := uint64(n)
-			if c.name == "conditions of NOT EXISTS" {
-				// SQLite's limit on the depth is 1,000.
-				n = 900
-			}
-			src := c.first + strings.Repeat(c.more, int(n)) + c.last
+			src := c.first + strings.Repeat(c.more, c.n) + c.last
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			_, err := stmt.Check(src)
 			runtime.ReadMemStats(&after)
 			is.NotError(t, err)
-			each := (after.TotalAlloc - before.TotalAlloc) / n
+			each := (after.TotalAlloc - before.TotalAlloc) / uint64(c.n)
 			t.Log(c.name, each)
 			is.True(t, each <= c.most, fmt.Sprintf("%v: %v bytes each, more than %v", c.name, each, c.most))
 		}

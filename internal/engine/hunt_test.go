@@ -634,6 +634,10 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "select id from u where not exists (select title, views as boss, count(*) from p where boss > 8 group by title)", refused: "alias in a subquery (at offset 55)"},
 			huntStep{src: "select id from u where not exists (select title, max(views) as boss from p group by title having boss > 8)", refused: "aggregate in a subquery (at offset 49)"},
 			huntStep{src: "select id from u where exists (select row_number() over (order by title), views as boss from p where boss > 8 group by title)", refused: "window function in the list of EXISTS (at offset 38)"},
+			huntStep{src: "select id, exists (select t.* from t union all select max(u.id), 1, 1, 1 from p) as v from u", refused: "aggregate of columns outside a subquery alone"},
+			huntStep{src: "select id, exists (select p.*, (select max(u.id) from t) from p group by title) as v from u", refused: "aggregate of columns outside a subquery alone"},
+			huntStep{src: "select id, exists (select count(*) over () from p union all select max(u.id) from p) as v from u", refused: "aggregate of columns outside a subquery alone"},
+			huntStep{src: "select id, exists (select count(*) over (), max(name) from p) as v from u", refused: "window function in the list of EXISTS; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument"},
 			huntStep{src: "select id, exists (select count(*) over (), max(u.id) from p) as v from u", refused: "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite"},
 		)},
 		{name: "an aggregate of another subquery decides no refusal", steps: hunted(
