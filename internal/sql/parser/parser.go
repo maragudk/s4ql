@@ -168,8 +168,8 @@ type parser struct {
 	// end of the text: the offset of its first NUL byte, or its length.
 	end int
 	// toks read so far, without spaces and comments, from the token number base on: those before it are
-	// consumed and dropped, so that the parser holds a few of them however long the text is, unless keep
-	// is set, for the tests.
+	// consumed and dropped, so that the parser holds a few of them however long the text is. With keep set,
+	// it holds all.
 	toks []tok
 	base int
 	keep bool

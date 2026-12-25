@@ -516,7 +516,7 @@ func nullsInWindow(e Expression, descending, last bool) string {
 	case e.Kind == ExprIsNull:
 		return name + "leave it out, since IS NULL and IS NOT NULL never give NULL"
 	case e.Kind == ExprLike:
-		return name + "put a term before this one, (the text || the pattern) IS NULL for NULLS LAST and IS NOT NULL for NULLS FIRST"
+		return name + "put a term before this one, (the text || the pattern) IS NULL for NULLS LAST and IS NOT NULL for NULLS FIRST, with the escape character, if there is one, after another ||, and CAST(... AS TEXT) around what is no text"
 	case e.Kind == ExprCompare || e.Kind == ExprIn:
 		return name + "put a term before this one, CASE WHEN the condition THEN 0 WHEN its opposite THEN 0 ELSE 1 END for NULLS LAST, and with ELSE -1 for NULLS FIRST"
 	}

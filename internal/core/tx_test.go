@@ -1789,6 +1789,21 @@ func TestTx_Commit_exists(t *testing.T) {
 		})
 	})
 
+	t.Run("should commit when reading the object that an earlier attempt uploaded goes on for longer than the timeout", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s, _, tx := committing(t, w, core.Options{ObjectTimeout: 30 * time.Second})
+			s.on("create", "commits/", lose, 1)
+			before := s.count("get", "commits/")
+			// Eight parts, each 20 seconds after the one before it.
+			s.on("get", "commits/", trickle, -1, 20*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			defer cancel()
+			is.NotError(t, tx.Commit(ctx))
+			is.Equal(t, 2, len(w.commits(t)))
+			is.Equal(t, before+1, s.count("get", "commits/"))
+		})
+	})
+
 	t.Run("should read the object again, and upload it no more, when its bytes are damaged on their way nine times, and commit", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			s, _, tx := committing(t, w, core.Options{})

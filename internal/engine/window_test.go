@@ -882,11 +882,17 @@ func TestEngine_windowAdvice(t *testing.T) {
 			what: "NULLS FIRST or NULLS LAST in a window; put a term before this one, CASE WHEN the condition THEN 0 WHEN its opposite THEN 0 ELSE 1 END for NULLS LAST, and with ELSE -1 for NULLS FIRST", at: "nulls",
 			rewrite: "select k, row_number() over (order by case when n not in (3, null) then 0 when n in (3, null) then 0 else -1 end, n not in (3, null) desc, k) from p order by k"},
 		{refused: "select k, row_number() over (order by g like 'a' nulls last, k) from p order by k",
-			what: "NULLS FIRST or NULLS LAST in a window; put a term before this one, (the text || the pattern) IS NULL for NULLS LAST and IS NOT NULL for NULLS FIRST", at: "nulls",
+			what: "NULLS FIRST or NULLS LAST in a window; put a term before this one, (the text || the pattern) IS NULL for NULLS LAST and IS NOT NULL for NULLS FIRST, with the escape character, if there is one, after another ||, and CAST(... AS TEXT) around what is no text", at: "nulls",
 			rewrite: "select k, row_number() over (order by g || 'a' is null, g like 'a', k) from p order by k"},
 		{refused: "select k, row_number() over (order by g not like 'a%' desc nulls first, k) from p order by k",
-			what: "NULLS FIRST or NULLS LAST in a window; put a term before this one, (the text || the pattern) IS NULL for NULLS LAST and IS NOT NULL for NULLS FIRST", at: "nulls",
+			what: "NULLS FIRST or NULLS LAST in a window; put a term before this one, (the text || the pattern) IS NULL for NULLS LAST and IS NOT NULL for NULLS FIRST, with the escape character, if there is one, after another ||, and CAST(... AS TEXT) around what is no text", at: "nulls",
 			rewrite: "select k, row_number() over (order by g || 'a%' is not null, g not like 'a%' desc, k) from p order by k"},
+		{refused: "select k, row_number() over (order by g like 'a' escape nullif(g, 'b') nulls last, k) from p where g in ('a', 'b') order by k",
+			what: "NULLS FIRST or NULLS LAST in a window; put a term before this one, (the text || the pattern) IS NULL for NULLS LAST and IS NOT NULL for NULLS FIRST, with the escape character, if there is one, after another ||, and CAST(... AS TEXT) around what is no text", at: "nulls",
+			rewrite: "select k, row_number() over (order by g || 'a' || nullif(g, 'b') is null, g like 'a' escape nullif(g, 'b'), k) from p where g in ('a', 'b') order by k"},
+		{refused: "select k, row_number() over (order by n like 1 desc nulls first, k) from p order by k",
+			what: "NULLS FIRST or NULLS LAST in a window; put a term before this one, (the text || the pattern) IS NULL for NULLS LAST and IS NOT NULL for NULLS FIRST, with the escape character, if there is one, after another ||, and CAST(... AS TEXT) around what is no text", at: "nulls",
+			rewrite: "select k, row_number() over (order by cast(n as text) || cast(1 as text) is not null, n like 1 desc, k) from p order by k"},
 		{refused: "select k, row_number() over (order by n is null nulls last, k) from p order by k",
 			what: "NULLS FIRST or NULLS LAST in a window; leave it out, since IS NULL and IS NOT NULL never give NULL", at: "nulls",
 			rewrite: "select k, row_number() over (order by n is null, k) from p order by k"},
@@ -1135,15 +1141,15 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select k from p where exists (select 1 from c where c.p = p.k) order by k"},
 		{refused: "select k from p where not exists (select count(*) over () from c where k > 99) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and leave out any LIMIT", at: "count",
 			rewrite: "select k from p where not exists (select 1 from c where k > 99) order by k"},
-		{refused: "select k from p where not exists (select g, count(*) over () from p group by g having count(*) > 1 limit 0) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives, at: "not",
+		{refused: "select k from p where not exists (select g, count(*) over () from p group by g having count(*) > 1 limit 0) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives + ", unless the argument of an aggregate has only columns of the statement around the subquery", at: "not",
 			rewrite: "select g, count(*) over () from p group by g having count(*) > 1", apply: func(rows []string) []string {
 				return follow("select k from p where ? = 0 order by k", int64(min(len(rows), 0))).rows
 			}},
 		{refused: "select k from p where not exists (select count(*) over () from c where k > 99 limit 1) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and leave out any LIMIT", at: "count",
 			rewrite: "select k from p where not exists (select 1 from c where k > 99) order by k"},
-		{refused: "select k from p where not exists (select max(k) from c where k > 99) order by k", what: "NOT operator; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row", at: "not",
+		{refused: "select k from p where not exists (select max(k) from c where k > 99) order by k", what: "NOT operator; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery", at: "not",
 			rewrite: "select k from p where 1 = 0 order by k"},
-		{refused: "select k from p where not exists (select max(k) from c having max(k) > 99) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives, at: "not",
+		{refused: "select k from p where not exists (select max(k) from c having max(k) > 99) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives + ", unless the argument of an aggregate has only columns of the statement around the subquery", at: "not",
 			rewrite: "select max(k) from c having max(k) > 99", apply: func(rows []string) []string {
 				return follow("select k from p where ? = 0 order by k", int64(min(len(rows), 1))).rows
 			}},
@@ -1174,7 +1180,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select n, rn from (select n, rn, g, k, row_number() over (order by r, k) as x, row_number() over (partition by n, rn order by g, k) as first from (select n, g, r, k, row_number() over (partition by g order by k) as rn from p)) where first = 1 order by x, g, k"},
 		{refused: "select distinct n from p order by row_number() over (partition by g order by n desc, k) limit 2", what: byNumber, at: "row",
 			rewrite: "select n from (select n, g, k, row_number() over (partition by g order by n desc, k) as rn, row_number() over (partition by n order by g, n desc, k) as first from p) where first = 1 order by rn, g, n desc, k limit 2"},
-		{refused: "select k from p where not exists (select distinct v from c limit 1 offset 4) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives, at: "not",
+		{refused: "select k from p where not exists (select distinct v from c limit 1 offset 4) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives + ", unless the argument of an aggregate has only columns of the statement around the subquery", at: "not",
 			rewrite: "select v from c", apply: func(rows []string) []string {
 				return follow("select k from p where ? = 0 order by k", int64(min(max(len(rows)-4, 0), 1))).rows
 			}},
@@ -1184,11 +1190,11 @@ func TestEngine_windowAdvice(t *testing.T) {
 				left := slices.DeleteFunc(slices.Clone(rows), func(max string) bool { return "1,"+max == follow("select 1, 6").rows[0] })
 				return follow("select k from p where ? = 1 order by k", int64(len(left))).rows
 			}},
-		{refused: "select k from p where not exists (select max(k) from c having max(k) > 1) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives, at: "not",
+		{refused: "select k from p where not exists (select max(k) from c having max(k) > 1) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives + ", unless the argument of an aggregate has only columns of the statement around the subquery", at: "not",
 			rewrite: "select max(k) from c having max(k) > 1", apply: func(rows []string) []string {
 				return follow("select k from p where ? = 0 order by k", int64(min(len(rows), 1))).rows
 			}},
-		{refused: "select k from p where not exists (select g, count(*) over () from p group by g having count(*) > 9) order by k", what: "NOT operator; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL", at: "not",
+		{refused: "select k from p where not exists (select g, count(*) over () from p group by g having count(*) > 9) order by k", what: "NOT operator; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL, unless the argument of an aggregate has only columns of the statement around the subquery", at: "not",
 			rewrite: "select k from p where (select count(*) from p group by g having count(*) > 9 order by g limit 1) is null order by k"},
 		{refused: "select k from p where k in (select row_number() over (order by k desc) from c) order by k", what: "window function in a subquery of IN; first run the subquery as a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", at: "row",
 			rewrite: "select row_number() over (order by k desc) as rn from c order by rn", apply: func(rows []string) []string {

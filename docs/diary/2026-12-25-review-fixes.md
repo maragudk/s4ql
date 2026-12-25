@@ -137,3 +137,49 @@ The allow-lists: that a message with advice never comes where its rewrite gives 
 ### Future work
 
 A column that is only `null` still has the type of an integer outside a correlated subquery. `/docs/todo/review-fixes.md` has it with the other known differences.
+
+## Step 4: The review
+
+**Author:** review-fixes builder
+
+### Prompt Context
+
+**Verbatim prompt:** From the brief: "The panel is two reviewers: one Claude sub-agent on Opus and one OpenAI reviewer (codex)."
+
+**Interpretation:** Run fabrik's `code-review` with those two, and fix what is right, each with a test that fails first.
+
+**Inferred intent:** Two families see what one misses.
+
+### What I did
+
+Both reviewed 20435e8e. They agreed that the message for an `exists` with `group by` and `having` sends a result column to a second refusal, and I checked the rest against SQLite one at a time.
+
+These were right and are fixed. Two walks still called themselves for each operator before the check of the depth, `recognizer.negatesKey` and `plainCondition`, and `recognizer.tokensOf` read every token of the statement for each condition. The download that reads back a commit object after a lost answer had one timeout for all of it, in `Tx.uploaded`. The advice for `like` forgot the escape character. The advice for `exists` gave other rows for an aggregate of outer columns, for `json_group_array`, and for an alias that `where` names. An alias named `false` was read as FALSE. A null column lost its type when the engine merged the select around it. A stalled download was reported as a cancellation, since `s3store.ended` did not look at the cause.
+
+### Why
+
+An advice that runs and gives other rows is the worst kind, so where the pass cannot tell, the message now names no rewrite.
+
+### What worked
+
+The first run of the pull request's checks found two more: the vocabulary needs the bare `* of a table` for the corpus, and `/internal/sql/mutation/equivalent.txt` names mutants by the function that they are in.
+
+### What didn't work
+
+My search for deep recursion in step 2 had no `having not (…)` and no join with a body in `from`, so it missed both walks, though I had written that there were none. A list of the functions that call themselves, taken by a script, finds them in seconds. In CI, `TestEquivalent` failed with "no such mutant: stmt/recognize.go recognizer.expression swap arguments: max(hl, hr) => max(hr, hl)", and `TestCheck_corpus` with ""* of a table" is not in the vocabulary of the README".
+
+### What I learned
+
+SQLite gives an aggregate to the innermost select that has one of its columns, with `group by` in the subquery too.
+
+### What was tricky
+
+`case when g like 'a' …` is refused, so a `like` cannot have the advice of a comparison.
+
+### What warrants review
+
+`joinedIn` in `/internal/sql/stmt/recognize.go`, and `recognizer.instead` with its list of when to say nothing.
+
+### Future work
+
+Dropped from the review: that `limit 0` over an aggregate cannot be run alone as its message asks, that `order by -g limit 3` is refused a second time for its ties with a message that says what to add, and that a test names the private function `core.replay`, which fails loudly if it is renamed.

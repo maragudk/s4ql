@@ -390,10 +390,11 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 		group := r.matchGroup(s.GroupBy, key)
 		if group == 0 {
 			what := "ORDER BY other than a GROUP BY column"
-			// An expression of nothing but columns that the select groups by has one value in each group.
+			// An expression of nothing but columns that the select groups by has one value in each group. A
+			// parameter in GROUP BY and one in ORDER BY are two.
 			if _, outside := columnOutside(key, func(n Name) bool {
 				return r.matchGroup(s.GroupBy, Expression{Kind: ExprColumn, Column: n}) > 0
-			}); !outside && key.Kind != ExprColumn && !key.Random() && !s.Distinct {
+			}); !outside && key.Kind != ExprColumn && key.parameters() == 0 && !key.Random() && !s.Distinct {
 				what += "; add the expression to the end of GROUP BY too, which leaves the groups as they are"
 			}
 			panic(stop{&NotSupportedError{What: what, Offset: at}})

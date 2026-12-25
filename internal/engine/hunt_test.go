@@ -562,9 +562,9 @@ func TestHunt(t *testing.T) {
 				rewrite: "select owner, count(*) from p group by owner having sum(rate) <> 0.0 or count(*) > 1"},
 			huntStep{src: "select views, count(*) from p group by views having views", refused: "HAVING other than a condition; write <> 0 after an integer",
 				rewrite: "select views, count(*) from p group by views having views <> 0"},
-			huntStep{src: "select team, count(*) - 1 as c from u group by team having c", refused: "HAVING other than a condition; write the expression that the alias names, or a column of that name with its table before it, and <> 0 after an integer",
+			huntStep{src: "select team, count(*) - 1 as c from u group by team having c", refused: "HAVING other than a condition; write a column of that name with its table before it, or, where there is none, the expression that the alias names, and <> 0 after an integer",
 				rewrite: "select team, count(*) - 1 as c from u group by team having count(*) - 1 <> 0"},
-			huntStep{src: "select n, count(*) as n from t group by n having n", refused: "HAVING other than a condition; write the expression that the alias names, or a column of that name with its table before it, and <> 0 after an integer",
+			huntStep{src: "select n, count(*) as n from t group by n having n", refused: "HAVING other than a condition; write a column of that name with its table before it, or, where there is none, the expression that the alias names, and <> 0 after an integer",
 				rewrite: "select n, count(*) as n from t group by n having t.n <> 0"},
 			huntStep{src: "select team, count(*) from u group by team having (count(*) - 1)", refused: "HAVING other than a condition; leave out the parentheses, and write <> 0 after an integer",
 				rewrite: "select team, count(*) from u group by team having count(*) - 1 <> 0"},
@@ -596,8 +596,13 @@ func TestHunt(t *testing.T) {
 				rewrite: "select id, exists (select 1 from p where p.owner = u.id) from u"},
 			huntStep{src: "delete from u where not exists (select p.* from p where p.owner = u.id)", refused: "* of a table; write SELECT 1 with the same FROM and WHERE and no other clause",
 				rewrite: "delete from u where not exists (select 1 from p where p.owner = u.id)"},
-			// SQLite counts here in the statement around the subquery, so that it has one row, and 1 = 1 would give five.
-			huntStep{src: "select id, exists (select max(u.id) from p) from u", refused: "aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless its argument has only columns of the statement around the subquery"},
+			// SQLite counts here in the statement around the subquery, so that it has one row, and a rewrite would give five.
+			huntStep{src: "select id, exists (select max(u.id) from p) from u", refused: "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite"},
+			huntStep{src: "select id, exists (select count(u.id) from p group by p.title) as v from u", refused: "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite"},
+			huntStep{src: "select id, exists (select p.*, max(u.id) from p group by p.title) as v from u", refused: "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite"},
+			huntStep{src: "select id, exists (select max(u.id) from p limit 0) as v from u", refused: "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite"},
+			huntStep{src: "select id, exists (select max(views) from p where p.owner = u.id group by title having count(*) > 0) as v from u", refused: "aggregate in a subquery; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it",
+				rewrite: "select x.id, x.v is not null as v from (select id, (select count(*) from p where p.owner = u.id group by title having count(*) > 0 order by title limit 1) as v from u) as x"},
 		)},
 		{name: "a correlated subquery that reads a column outside the groups", steps: hunted(
 			huntStep{src: "select team, (select count(*) from p where p.owner = u.id) from u group by team", refused: "column outside GROUP BY in a correlated subquery (at offset 53)"},
@@ -616,9 +621,19 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "select x.id from (select id, null as c from u) as x where not exists (select 1 from t where t.n = x.c)"},
 			huntStep{src: "select x.id from (select id, null as c from u) as x where exists (select 1 from p where p.rate > x.c or p.body = x.c or p.owner = x.id)"},
 			huntStep{src: "select x.id, (select max(t.tag) from t where t.tag > x.c), (select count(*) from t where x.c is null) from (select id, null as c from u) as x"},
+			huntStep{src: "select y.id from (select x.id from (select id, null as c from u) as x where not exists (select 1 from t where t.tag = x.c)) as y"},
 			huntStep{src: "with a as (select id, null as c from u), x as (select c, id from a) select x.id from x where not exists (select 1 from t where t.tag = x.c)"},
 			huntStep{src: "select x.id from (select id, null as c from u union all select id, null from p) as x where not exists (select 1 from t where t.tag = x.c)"},
 			huntStep{src: "select x.id from (select id, null as c from u union all select id, views from p) as x where not exists (select 1 from t where t.tag = x.c)", refused: "the column x.c of type INTEGER compared with the column t.tag of type TEXT"},
+		)},
+		{name: "exists with a list of 1 would not be the same", steps: hunted(
+			huntStep{src: "select id from u where exists (select p.*, json_group_array(p.id) from p where 1 = 0)", refused: "* of a table (at offset 38)"},
+			huntStep{src: "select id from u where exists (select p.*, total(p.id) from p where 1 = 0)", refused: "* of a table; write 1 = 1 in place of the EXISTS", rewrite: "select id from u where 1 = 1"},
+			huntStep{src: "select id from u where exists (select p.*, views as score from p where score > 100)", refused: "* of a table (at offset 38)"},
+		)},
+		{name: "having an alias that is named false", steps: hunted(
+			huntStep{src: "select count(*) as false from u having false", refused: "HAVING other than a condition; write a column of that name with its table before it, or, where there is none, the expression that the alias names, and <> 0",
+				rewrite: "select count(*) as false from u having count(*) <> 0"},
 		)},
 		{name: "the numbers of a partition by an expression that ORDER BY has in another spelling", steps: hunted(
 			huntStep{ordered: true, src: "select lower(name) as l, id, row_number() over (partition by lower(u.name) order by id) as r from u order by l, r limit 4"},
