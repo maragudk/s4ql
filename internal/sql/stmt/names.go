@@ -253,9 +253,9 @@ func (r *recognizer) orderAdvice(exists, limited bool) string {
 	case r.inSubquery() && !limited:
 		return "leave out the term, which decides nothing in a subquery without LIMIT"
 	case r.inBody:
-		return "read the values in a statement of its own, and write them in the list"
+		return "read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 	case r.inner.Present():
-		return "read the value in a statement of its own, and bind it"
+		return "read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 	}
 	return listedAdvice
 }
@@ -306,15 +306,18 @@ func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int, having
 	switch {
 	case terms > 1:
 		return what + "leave out the term, which groups nothing"
-	case having, slices.ContainsFunc(results, func(rc ResultColumn) bool { _, refusal := forbiddenBesideAggregate(nil, rc, 0); return refusal != "" }):
+	case having, slices.ContainsFunc(results, func(rc ResultColumn) bool {
+		_, refusal, _ := forbiddenBesideAggregate(nil, rc, 0, func(Name) bool { return false })
+		return refusal != ""
+	}):
 		// A min or a max of any clause decides which row SQLite takes a column from, also one of HAVING.
 		return what + "read the rows of the group in a statement of their own, and compute it in the application"
 	case hasAggregate(results):
 		return what + one
 	case r.inner.Present():
-		return what + "read the value in a statement of its own, and bind it"
+		return what + "read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 	case r.inBody:
-		return what + "read the values in a statement of its own, and write them in the list"
+		return what + "read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 	}
 	return what + "add count(*) to the select list, " + one
 }

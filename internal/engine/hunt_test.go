@@ -256,8 +256,7 @@ func TestHunt(t *testing.T) {
 		{name: "the rewrites that refusals name, where NULL decides", steps: hunted(
 			huntStep{src: "select id from u where not (team = 1 and name in ('ann', null) or score is null)", refused: "NOT operator; write the opposite of each condition",
 				rewrite: "select id from u where (team <> 1 or name not in ('ann', null)) and score is not null"},
-			huntStep{src: "select u.id, p.id from u left join p on p.owner = u.id and not exists (select * from t where n = 9)", refused: "NOT operator; write (SELECT count(*)",
-				rewrite: "select u.id, p.id from u left join p on p.owner = u.id and (select count(*) from t where n = 9) = 0"},
+			huntStep{src: "select u.id, p.id from u left join p on p.owner = u.id and not exists (select * from t where n = 9)"},
 			huntStep{src: "select id, case when team = 1 or name = 'ann' then 'x' else 'y' end from u", refused: "OR in a condition of CASE or iif; write a WHEN for each side",
 				rewrite: "select id, case when team = 1 then 'x' when name = 'ann' then 'x' else 'y' end from u"},
 			huntStep{src: "select id, coalesce(team = 1, 0) from u", refused: "condition as a value of CASE or a function; write CASE WHEN",

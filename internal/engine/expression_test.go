@@ -5056,7 +5056,6 @@ func TestEngine_rewrites(t *testing.T) {
 		upserted = "insert into t values (1, 10, 'x', 0.5), (7, 1, 'y', 1.5) on conflict (k) do update "
 		quoted   = "column with the name of a table; write the name of the column alone, in double quotes"
 		eachRow  = "result column other than a column or *; read the rows of the outer table, and then the value for each of them, in statements of one transaction"
-		outer    = "column with the name of a table; read the rows of the outer table, and then the subquery for each of them, in statements of one transaction"
 		bound    = "parentheses; pass -9223372036854775808 as a ?"
 		text     = "value of a condition in parentheses; write CASE WHEN it is true THEN '1' WHEN its opposite is true THEN '0' END in their place"
 		apart    = "value of a condition in parentheses; select each condition as a result column of its own"
@@ -5105,9 +5104,9 @@ func TestEngine_rewrites(t *testing.T) {
 		{refused: maximum, src: "select k from t where n = (select 5 from u limit 2)", rewrite: "select k from t where n = (select max(5) from u)"},
 		{refused: eachRow, src: "select k from t where n < (select v + 1 from u where u.k = t.k)"},
 		// A column of the subquery and one of the table around it, both with their tables.
-		{refused: outer, src: "select k from t where exists (select 1 from u where u.k = t.k)"},
-		{refused: outer, src: "select k from t where exists (select 1 from u where k = t.k)"},
-		{refused: outer, src: "delete from t where n < (select v from u where t.k = k)"},
+		{src: "select k from t where exists (select 1 from u where u.k = t.k)"},
+		{src: "select k from t where exists (select 1 from u where k = t.k)"},
+		{src: "delete from t where n < (select v from u where t.k = k)"},
 		// Beside FROM, a column without a table can be one of two.
 		{refused: "column with the name of a table", src: "update t set n = t.k from u where u.k = t.k"},
 		// Parentheses around what the place does not take in any case.
@@ -5150,9 +5149,9 @@ func TestEngine_rewrites(t *testing.T) {
 		{refused: alone, src: "insert into t values (1, 10, 'x', 0.5) on conflict (t.k) do nothing", rewrite: "insert into t values (1, 10, 'x', 0.5) on conflict (k) do nothing"},
 		{refused: alone, src: "update t set n = t.n + 1, s = lower(\"t\".s) where t.k > 1", rewrite: "update t set n = n + 1, s = lower(s) where k > 1"},
 		{refused: alone, src: "delete from t where t.k = 7", rewrite: "delete from t where k = 7"},
-		{refused: alone, src: "select k from t where n = (select max(u.v) from u)", rewrite: "select k from t where n = (select max(v) from u)"},
-		{refused: alone, src: "select k from t where n > (select u.v from u where k = 1)", rewrite: "select k from t where n > (select v from u where k = 1)"},
-		{refused: alone, src: "select k from t where exists (select 1 from u where u.v = 7)", rewrite: "select k from t where exists (select 1 from u where v = 7)"},
+		{src: "select k from t where n = (select max(u.v) from u)"},
+		{src: "select k from t where n > (select u.v from u where k = 1)"},
+		{src: "select k from t where exists (select 1 from u where u.v = 7)"},
 		// A value of a subquery that is no column.
 		{refused: maximum, src: "select k from t where r < (select unixepoch() + 0.5 from u)", rewrite: "select k from t where r < (select max(unixepoch() + 0.5) from u)"},
 		{refused: maximum, src: "select k from t where r < (select 1 + 0.5 from u where v = 100)", rewrite: "select k from t where r < (select max(1 + 0.5) from u where v = 100)"},
@@ -5195,7 +5194,8 @@ func TestEngine_rewrites(t *testing.T) {
 		{refused: operand, src: "select max((n = 5 and k = 2)) from t", rewrite: "select max(case when n = 5 and k = 2 then 1 when n <> 5 then 0 when k <> 2 then 0 end) from t"},
 		// CASE names what to write in place of a subquery.
 		{refused: apart, src: "select (exists (select * from u)) + 1 from t"},
-		{refused: "subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN", src: "select case when exists (select * from u) then 1 end + 1 from t"},
+		{refused: "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x", src: "select case when exists (select * from u) then 1 end + 1 from t",
+			rewrite: "select case when x.v = 1 then 1 end + 1 from (select exists (select * from u) as v from t) as x"},
 	} {
 		d := newDuo(t, 0,
 			"create table t (k int primary key, n int, s text, r real) strict, without rowid",

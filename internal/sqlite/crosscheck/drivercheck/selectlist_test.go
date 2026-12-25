@@ -112,6 +112,7 @@ func (p *pair) checkListed(src string, c call, s stmt.Statement, runs [][]any, g
 //     that s4ql does not support its refusal, as [argumentRefusal] gives it.
 //   - A text that the pinned build of SQLite does not prepare on the tables of o gives its error, as
 //     [pair.pinnedPrepare] gives it, unless [pair.listedPrepare] finds an overriding s4ql refusal.
+//   - A statement that [pair.lateral] reports gives what [pair.lateralOutcome] says.
 //   - A join, a DISTINCT, or a select over a body gives what [pair.joinOutcome] says.
 //   - Where s4ql's rules refuse it, as [stmttest.ArithmeticRefusals] and
 //     [stmttest.SelectListRefusals] say, it gives one of their refusals, in an order of s4ql's own,
@@ -181,6 +182,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		}
 		return ""
 	}
+	if sel, ok := s.(*stmt.Select); p.lateral(s, o) || p.correlated && ok && sel.Body != nil {
+		return p.lateralOutcome(src, c, s, bound, args, r, o)
+	}
 	if p.modelled(s) || p.valued(s) {
 		return p.joinOutcome(src, c, s.(*stmt.Select), bound, args, r, o)
 	}
@@ -216,8 +220,7 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 
 // listedPrepare checks the refusals that precede a SQLite prepare error.
 // A SELECT stops at a wide scalar before checking competing errors or
-// deferred names. A correlated aggregate result can fail earlier, at its
-// first WHERE aggregate. On writes competing errors precede deferred names.
+// deferred names. On writes competing errors precede deferred names.
 func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner) (want string, refusals []string) {
 	p.tb.Helper()
 	want, _ = p.pinnedPrepare(src, o)
@@ -235,20 +238,11 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 	if table.Raw != "" {
 		name, columns = p.columnsIn(o, table.Value)
 	}
-	corrAggFilter := (wideErr || strings.HasPrefix(want, "1/1: misuse of aggregate function ") ||
-		strings.HasPrefix(want, "1/1: misuse of aliased aggregate ") ||
-		strings.HasPrefix(want, "1/1: no such column: ")) &&
-		(stmttest.CorrelatedAggregateFilter(columns, s, lookup) ||
-			strings.HasPrefix(want, "1/1: no such column: ") && stmttest.CorrelatedAggregateReturning(columns, s, lookup))
-	if tooBigName || aggMisuse || corrAggFilter {
-		all := slices.Concat(
-			stmttest.ArithmeticRefusals(name, columns, s, bound, p.tx != nil && p.tx.readOnly, lookup, p.uniqueOn(o)),
-			stmttest.SelectListRefusals(name, columns, s, bound, lookup),
-		)
+	named := func(refusals []string) string {
 		var best string
 		bestOff := -1
-		for _, r := range all {
-			if !strings.Contains(r, ": alias in WHERE ") && !strings.Contains(r, ": correlated subquery ") {
+		for _, r := range refusals {
+			if !strings.Contains(r, ": alias in WHERE ") && !strings.Contains(r, ": alias of the select list in a subquery; ") {
 				continue
 			}
 			_, rest, ok := strings.Cut(r, "(at offset ")
@@ -263,7 +257,21 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 				best, bestOff = r, off
 			}
 		}
-		if best != "" {
+		return best
+	}
+	listed := func() []string { return stmttest.SelectListRefusals(name, columns, s, bound, lookup) }
+	scoped := strings.HasPrefix(want, "1/1: misuse of aggregate function ") || strings.HasPrefix(want, "1/1: misuse of aliased aggregate ")
+	if (aggMisuse || scoped || wideErr) && table.Raw != "" {
+		// SQLite takes the aggregate for one of the statement, which then misuses another.
+		if refusals := stmttest.OuterAggregateRefusals(s, columns, lookup); len(refusals) > 0 {
+			if r := named(listed()); r != "" && !slices.Contains(refusals, r) {
+				refusals = append(refusals, r)
+			}
+			return want, refusals
+		}
+	}
+	if tooBigName || aggMisuse {
+		if best := named(slices.Concat(stmttest.ArithmeticRefusals(name, columns, s, bound, p.tx != nil && p.tx.readOnly, lookup, p.uniqueOn(o)), listed())); best != "" {
 			if aggMisuse {
 				if rule := stmttest.CompetingWriteRefusal(s, lookup); rule != "" {
 					return want, []string{rule}
@@ -272,7 +280,7 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 			return want, []string{best}
 		}
 	}
-	if aggMisuse || !isSelect && wideErr {
+	if aggMisuse || scoped && p.lateral(s, o) || !isSelect && wideErr {
 		if rule := stmttest.CompetingSubqueryRefusal(s, lookup); rule != "" {
 			return want, []string{rule}
 		}
@@ -1506,7 +1514,7 @@ func (p *pair) reachAggregateSubquery(s stmt.Statement, outerAccess stmttest.Acc
 }
 
 func TestPair_selectList(t *testing.T) {
-	t.Run("should check competing aggregate errors before a correlated filter only on writes", func(t *testing.T) {
+	t.Run("should check competing aggregate errors before those of a correlated filter", func(t *testing.T) {
 		p := newPair(t, newWorld(t), true, tally{})
 		defer p.close()
 		for _, src := range []string{"create table t(x int primary key) strict, without rowid", "create table u(y int primary key) strict, without rowid", "create table v(a int primary key, b int) strict, without rowid"} {
@@ -1543,7 +1551,7 @@ func TestPair_selectList(t *testing.T) {
 			for _, filter := range []string{wide + " and " + corr, corr + " and " + wide} {
 				src := head + " where " + filter
 				t.Run(src, func(t *testing.T) {
-					want := fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %d)", strings.Index(src, "x+y"))
+					want := fmt.Sprintf("s4ql: not supported: competing subquery errors in WHERE (at offset %d)", strings.LastIndex(src, "(select"))
 					got, failure := p.step(src, callExec, true)
 					is.Equal(t, "", failure, src)
 					is.Equal(t, want, got.err, src)
@@ -1554,26 +1562,23 @@ func TestPair_selectList(t *testing.T) {
 			local := "x=(select count(*) from t where count(*)>0)"
 			correlated := "x=(select count(*) from u where " + fn + "(x)>0)"
 			for _, head := range []string{"select x from t", "update t set x=1", "delete from t"} {
-				for _, tc := range []struct {
-					filter, outer string
-					competes      bool
-				}{
-					{local + " and " + correlated, "x)>0", true},
-					{correlated + " and " + local, "x)>0", true},
-					{correlated, "x)>0", false},
-					{local + " and x=(select " + fn + "(x) from u where avg(y)>0)", "x) from u", false},
-					{local + " and x=(select " + fn + "(x+y) from u where avg(y)>0)", "x+y)", false},
+				for _, filter := range []string{
+					local + " and " + correlated,
+					correlated + " and " + local,
+					local + " and x=(select " + fn + "(x+y) from u where avg(y)>0)",
+					correlated,
+					local + " and x=(select " + fn + "(x) from u where avg(y)>0)",
 				} {
-					src := head + " where " + tc.filter
+					src := head + " where " + filter
 					t.Run(src, func(t *testing.T) {
-						query := strings.HasPrefix(head, "select")
-						what, at := "correlated subquery", strings.Index(src, tc.outer)
-						if !query && tc.competes {
-							what, at = "competing subquery errors in WHERE", strings.LastIndex(src, "(select")
+						want := fmt.Sprintf("s4ql: not supported: competing subquery errors in WHERE (at offset %d)", strings.LastIndex(src, "(select"))
+						if filter == correlated {
+							want = "1/1: misuse of aggregate: " + fn + "()"
+						} else if at := strings.Index(src, fn+"(x) from u"); at >= 0 {
+							want = fmt.Sprintf("s4ql: not supported: aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application (at offset %d)", at+len(fn)+1)
 						}
-						want := fmt.Sprintf("s4ql: not supported: %s (at offset %d)", what, at)
 						c := callExec
-						if query {
+						if strings.HasPrefix(head, "select") {
 							c = callQuery
 						}
 						got, failure := p.step(src, c, true)
@@ -1731,9 +1736,9 @@ func TestPair_selectList(t *testing.T) {
 			{"select count(*) as n from e where n > 0", "alias in WHERE"},
 			{"select count(*) from t where a = count(*) and k = COUNT(*)", "second aggregate in WHERE"},
 			{"select count(*) from t where a = count(*) and k = count(*)", "second aggregate in WHERE"},
-			{"select count(*) from t where count(*) > 0 and exists (select k from u where a = 1)", "correlated subquery"},
-			{"select count(*) from t where count(*) > 0 and k = (select k from u where a = 1)", "correlated subquery"},
-			{"select count(*) from t where a < (select max(a) as m from u where min(m) is not null)", "correlated subquery"},
+			{"select count(*) from t where count(*) > 0 and exists (select k from u where a = 1)", "1/1: misuse of aggregate: count()"},
+			{"select count(*) from t where count(*) > 0 and k = (select k from u where a = 1)", "1/1: misuse of aggregate: count()"},
+			{"select count(*) from t where a < (select max(a) as m from u where min(m) is not null)", "aggregate of columns outside a subquery alone"},
 			{"select count(*) from t where a = count(*)", "1/1: misuse of aggregate: count()"},
 		} {
 			got, failure := p.step(c.src, callQuery, false)

@@ -129,6 +129,11 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	for s := q; s.Body != nil && !s.Body.Select.Compound; s = s.Body.Select {
 		levels = append(levels, s.Body.Select)
 	}
+	for _, s := range levels {
+		if namesOutside(s, table) {
+			return nil, errors.New("a subquery that names a column outside it")
+		}
+	}
 	slices.Reverse(levels)
 	b.levels = len(levels)
 	var columns []bodyColumn
@@ -678,8 +683,8 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 		switch e.Kind {
 		case stmt.ExprColumn:
 			return from[lookup(e.Column)].value
-		case stmt.ExprExists:
-			failed = errors.Join(failed, errors.New("EXISTS in the select list"))
+		case stmt.ExprExists, stmt.ExprSubquery:
+			failed = errors.Join(failed, errors.New("a subquery in the select list"))
 		}
 		e.Operands = slices.Clone(e.Operands)
 		for i, o := range e.Operands {

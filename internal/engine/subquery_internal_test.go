@@ -96,7 +96,7 @@ func TestSubqueries(t *testing.T) {
 		internal(t, "the subquery 2 of a statement with 1", build{r: fakeTx{newTables()}, subs: s}.compute(t.Context(), f, &scan{table: outer}, make([]condition, 1), false))
 		// A subquery that neither a condition nor the select list names.
 		f = &Filter{Conditions: []Condition{{Column: stmt.Name{Value: "k"}, Operator: stmt.OpEqual, Value: &Integer{Value: 1}}}}
-		internal(t, "the subquery 1 in neither the select list, the WHERE, nor the HAVING", build{r: fakeTx{newTables()}, subs: s}.compute(t.Context(), f, &scan{table: outer}, make([]condition, 1), false))
+		internal(t, "the subquery 1 in neither the select list, SET, the WHERE, nor the HAVING", build{r: fakeTx{newTables()}, subs: s}.compute(t.Context(), f, &scan{table: outer}, make([]condition, 1), false))
 	})
 
 	t.Run("should find the table of a subquery once, with its width, and pass on the error of the lookup", func(t *testing.T) {
@@ -117,7 +117,7 @@ func TestSubqueries(t *testing.T) {
 		is.True(t, s.list[0].s == nil)
 	})
 
-	t.Run("should give -1 and true for a correlated name and record the first, and 0 and false for a name that neither table has", func(t *testing.T) {
+	t.Run("should give -1 and true for a correlated name, and 0 and false for a name that neither table has", func(t *testing.T) {
 		f := newTables()
 		of, outer := columnPositions(f.tables["u"].ct), f.tables["t"].ct
 		s := &subqueries{}
@@ -137,7 +137,6 @@ func TestSubqueries(t *testing.T) {
 			is.Equal(t, c.position, position, c.name)
 			is.Equal(t, c.ok, ok, c.name)
 		}
-		is.Equal(t, "w", s.correlated.Value)
 	})
 
 	t.Run("should give an internal error for the names of a subquery looked up twice, and for a subquery of two columns", func(t *testing.T) {
@@ -204,7 +203,7 @@ func TestSubqueries(t *testing.T) {
 			{c: Condition{Expression: tested, Operator: stmt.OpNotEqual, Value: &Subquery{Number: 1}}, want: "sub-select returns 2 columns - expected 1"},
 		} {
 			var se *sqlerr.Error
-			is.True(t, errors.As(s.widths(&Filter{Conditions: []Condition{c.c}}), &se), c.want)
+			is.True(t, errors.As(s.widths(&Filter{Conditions: []Condition{c.c}}, nil), &se), c.want)
 			is.Equal(t, c.want, se.Message)
 			is.Equal(t, -1, se.Offset, c.want)
 		}

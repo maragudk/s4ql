@@ -56,9 +56,8 @@ func isText(e stmt.Expression) bool {
 type resolver struct {
 	lookup   func(stmt.Name, bool) error
 	allowAgg bool
-	// aggRefusal, when non-nil, aborts resolution at the first aggregate expression: used in the
-	// WHERE of a subquery whose SELECT or HAVING aggregate refers to an outer column, where SQLite's
-	// aggregate scope is indeterminate without imitating SQLite's correlation rules.
+	// aggRefusal, when non-nil, ends the walk at the first aggregate: in the WHERE of a subquery with an
+	// aggregate of outer columns alone, where SQLite takes that for one of the statement around it.
 	aggRefusal error
 	pending    error
 	// set looks the names of the subquery of IN of an expression up, given the pending error, which it
@@ -493,6 +492,9 @@ func expressionName(c class) string {
 func valueName(e Expr, v *s4qlpb.Value) (string, error) {
 	switch e := e.(type) {
 	case *Parameter:
+		if e.column != "" {
+			return e.column, nil
+		}
 		return fmt.Sprintf("argument %v, which is %v,", e.Number, kindName(v)), nil
 	case *Null:
 		return "NULL", nil

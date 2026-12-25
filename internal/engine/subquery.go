@@ -58,8 +58,6 @@ type subqueries struct {
 	list []*inner
 	// outer is the table of the statement, once it is found.
 	outer *s4qlpb.CreateTable
-	// correlated is the first name of a subquery that is correlated, or nil.
-	correlated *stmt.Name
 	// outerName is the name by which the statement calls its table, and changes whether it is an update
 	// or a delete.
 	outerName string
@@ -67,6 +65,16 @@ type subqueries struct {
 	// aliases of the select list of the statement, by their folds, which SQLite takes in a subquery
 	// for the values of their result columns, or nil.
 	aliases map[string]resultAlias
+	// bugs planted in the names of the subqueries, for the tests of this package.
+	bugs bugs
+}
+
+// plant the bugs b in the names of the subqueries.
+func (s *subqueries) plant(b bugs) *subqueries {
+	if s != nil {
+		s.bugs = b
+	}
+	return s
 }
 
 // outerAliases are the aliases of the select list of the statement, by their folds.
@@ -125,6 +133,10 @@ type inner struct {
 	exists bool
 	// set is what the subquery of IN has in place of the rest, or nil for another subquery.
 	set *inSet
+	// lateral is what the subquery has where it is correlated, or nil.
+	lateral *lateral
+	// value is the subquery where it is a result column or the value of an assignment, or nil.
+	value *Subquery
 	// listed is the select list of the subquery of EXISTS, bound, which the planted bug
 	// existsComputesList computes, or nil.
 	listed []*expr.Bound
@@ -194,7 +206,9 @@ func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateT
 	if s == nil {
 		return nil
 	}
-	s.outer = outer
+	if outer != nil {
+		s.outer = scopedTable(s.outerName, outer)
+	}
 	late := lateSubqueries(conditions, agg)
 	list := slices.Clone(s.list)
 	slices.SortStableFunc(list, func(a, b *inner) int { return late[a.number] - late[b.number] })
@@ -233,7 +247,7 @@ func (in *inner) itsTables(ctx context.Context, r reader) error {
 // from the table outer of an update or a delete, which its subqueries are correlated with.
 func (s *subqueries) from(outer *s4qlpb.CreateTable) {
 	if s != nil {
-		s.outer, s.outerName, s.changes = outer, outer.GetTable(), true
+		s.outer, s.outerName, s.changes = scopedTable(outer.GetTable(), outer), outer.GetTable(), true
 	}
 }
 
@@ -267,7 +281,15 @@ func (in *inner) find(ctx context.Context, r reader) error {
 	if err := tooManyResults(in.project, len(t.GetColumns())); err != nil {
 		return err
 	}
-	in.s = &scan{r: r, table: t}
+	if in.table.Qualified {
+		src, err := build{r: r}.node(ctx, in.table)
+		if err != nil {
+			return err
+		}
+		in.s = src.(*scan)
+	} else {
+		in.s = &scan{r: r, table: t}
+	}
 	in.width = 1
 	if in.project.Star {
 		in.width = len(t.GetColumns())
@@ -391,8 +413,7 @@ func (s *subqueries) count() int {
 // position of its column and true, or false if the table does not have it. For a subquery, outer is
 // the table of the statement, and a name that the table does not have and outer has, or that is an
 // alias of the select list of the statement, is correlated: lookup gives -1 and true, as SQLite takes
-// it, and records the first such name in the text, whatever the order of the lookups, which
-// [build.refusedNames] refuses.
+// it, for [subqueries.outside] to find.
 func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name stmt.Name) (int, bool) {
 	position, ok := of[name.Fold()]
 	if ok {
@@ -404,7 +425,7 @@ func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name s
 	return 0, false
 }
 
-// lookupOuter records a correlated name and gives its alias, if any.
+// lookupOuter gives whether the statement has the correlated name, and its alias, if it is one.
 // The outer table's columns take precedence over its aliases.
 func (s *subqueries) lookupOuter(outer *s4qlpb.CreateTable, name stmt.Name) (resultAlias, bool) {
 	if outer == nil || s == nil {
@@ -418,9 +439,6 @@ func (s *subqueries) lookupOuter(outer *s4qlpb.CreateTable, name stmt.Name) (res
 	alias, isAlias := s.aliases[name.Fold()]
 	if !inOuter && !isAlias {
 		return resultAlias{}, false
-	}
-	if s.correlated == nil || name.Offset < s.correlated.Offset {
-		s.correlated = &name
 	}
 	if inOuter {
 		return resultAlias{}, true
@@ -454,6 +472,18 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 	if err := in.find(ctx, b.r); err != nil {
 		return err
 	}
+	if err := s.itsNames(ctx, b, in); err != nil {
+		return err
+	}
+	of := columnPositions(in.s.table)
+	if names, _ := s.outside(in, of); names != nil {
+		return s.correlate(ctx, b, in, of, names)
+	}
+	return nil
+}
+
+// itsNames looks the names of the subquery in up, whose table is found, as [subqueries.names] says.
+func (s *subqueries) itsNames(ctx context.Context, b build, in *inner) error {
 	t := in.s.table
 	of := columnPositions(t)
 	in.order = resolvedOrder(in.project, in.order, t, false, b.how.bugs.nameBugs)
@@ -468,6 +498,10 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 			return err
 		}
 		in.list, b.list = list, list
+		if names, _ := s.outside(in, of); names != nil && in.agg.GroupBy == nil && list.scope.outerAgg {
+			// GROUP BY keeps aggregates allowed in SQLite's walk over WHERE.
+			b.aggRefusal = outerAggregate(names)
+		}
 	case in.exists:
 		// SQLite resolves the select list of EXISTS, in the order of the text, and does not compute it.
 		found := func(name stmt.Name) bool {
@@ -495,13 +529,6 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 		in.position = position
 	}
 	if in.filter != nil {
-		if in.correlatedUngrouped() {
-			// GROUP BY keeps aggregates allowed during SQLite's WHERE name walk
-			// even if every aggregate in the select list belongs to the outer query.
-			// Without grouping, a correlated result takes precedence over
-			// competing subquery errors at the first WHERE aggregate.
-			b.aggRefusal = outerBuild.refusedNames()
-		}
 		// b is the build of the statement, whose subqueries are s.
 		conditions, err := b.walk(ctx, in.filter, t, s.outer)
 		if err != nil {
@@ -525,7 +552,14 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 				}
 			}
 		}
-		return in.by.group(t, in.agg, in.list, s.outer, outerBuild)
+		if err := in.by.group(t, in.agg, in.list, s.outer, outerBuild); err != nil {
+			return err
+		}
+		err := checkResolvedKeys(t, in.agg, in.order)
+		if e, ok := err.(*stmt.NotSupportedError); ok {
+			in.outside, err = e, nil
+		}
+		return err
 	}
 	if in.order != nil {
 		columns, err := orderColumns(t, s.outer, in.order, s, in.project.Results)
@@ -556,10 +590,18 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 // which SQLite's code generator gives. With two or more such subqueries, which of them
 // SQLite names depends on the order in which its plan codes the conditions, so the statement is not
 // supported then, at the second.
-func (s *subqueries) widths(f *Filter) error {
-	// Without subqueries, no condition has one, and s is not read.
+func (s *subqueries) widths(f *Filter, set []Assignment) error {
+	var conditions []Condition
+	for _, a := range set {
+		if sub, ok := a.Value.(*Subquery); ok {
+			conditions = append(conditions, Condition{Value: sub})
+		}
+	}
+	if f != nil {
+		conditions = append(conditions, leaves(f.Conditions)...)
+	}
 	var wide []Condition
-	for _, c := range leaves(f.Conditions) {
+	for _, c := range conditions {
 		for _, sub := range c.subqueries() {
 			if s.list[sub.Number-1].width <= 1 {
 				continue
@@ -583,19 +625,12 @@ func (s *subqueries) widths(f *Filter) error {
 	return &stmt.NotSupportedError{What: "second subquery of * of more than one column", Offset: wide[1].Value.(*Subquery).Offset}
 }
 
-// correlatedUngrouped reports whether the ungrouped subquery has a correlated
-// result or HAVING. Such a query is refused at the first WHERE aggregate or
-// before RETURNING, even when a call also has a local column.
-func (in *inner) correlatedUngrouped() bool {
-	return in.list != nil && in.agg.GroupBy == nil && in.list.scope.outer
-}
-
-// mayMisuseAggregate checks for a refusal before RETURNING. With GROUP BY
-// only an aggregate alias in WHERE or inside a term of GROUP BY, or a call
-// belonging to the outer query, can cause an earlier misuse.
+// mayMisuseAggregate checks for a refusal before RETURNING. Only an aggregate
+// alias in WHERE or inside a term of GROUP BY, or a call belonging to the
+// statement around the subquery, can cause an earlier misuse.
 func (s *subqueries) mayMisuseAggregate() bool {
 	for _, in := range s.all() {
-		if in.correlatedUngrouped() || in.list != nil && (in.list.aggregateAliasMisused || in.list.scope.outerAgg) {
+		if in.list != nil && (in.list.aggregateAliasMisused || in.list.scope.outerAgg) {
 			return true
 		}
 	}
@@ -606,17 +641,32 @@ func (s *subqueries) mayMisuseAggregate() bool {
 // RETURNING or binding. SQLite generates the code for subqueries in plan order.
 // Where two of them would fail then, refuse at the second, as [subqueries.widths]
 // does for two wide stars. A wide star in a SELECT already failed in [build.walk].
-func (s *subqueries) aggregateMisuse(f *Filter) error {
-	if s == nil || f == nil {
+//
+// In a select, an aggregate of columns of the statement alone in the WHERE of a subquery of the select list is one
+// of the statement, and no misuse: [outerAggregate] refuses it. changes is set for an update or a delete, where
+// SQLite takes it for a misuse too, and [subqueries.widths] looks at the wide ones.
+func (s *subqueries) aggregateMisuse(f *Filter, changes bool) error {
+	if s == nil {
 		return nil
 	}
 	var misuse error
 	seenMisuse := false
 	wide := false
+	// listed is the number of columns of a wide subquery of the select list, or 0.
+	listed := 0
+	// SQLite resolves those of the select list and of SET before those of the WHERE.
 	var subs []*Subquery
-	for _, c := range leaves(f.Conditions) {
-		subs = append(subs, c.subqueries()...)
+	if f != nil {
+		for _, c := range leaves(f.Conditions) {
+			subs = append(subs, c.subqueries()...)
+		}
 	}
+	for _, in := range s.list {
+		if in.value != nil {
+			subs = append(subs, in.value)
+		}
+	}
+	slices.SortStableFunc(subs, func(a, b *Subquery) int { return cmp.Compare(a.Number, b.Number) })
 	for _, sub := range subs {
 		in := s.list[sub.Number-1]
 		var err error
@@ -624,6 +674,9 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 		case in.set != nil:
 			err = in.set.misuse
 		case in.agg != nil && in.filter != nil:
+			if names := in.outerInFilter(); names != nil && in.value != nil && !changes {
+				return outerAggregate(names)
+			}
 			err = aggregateInFilter(in.filter)
 		}
 		// An aggregate subquery's result alias in its WHERE or a term of its GROUP BY expands to an aggregate in SQLite and
@@ -633,15 +686,50 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 		hasMisuse := err != nil || later
 		isWide := in.set == nil && in.width > 1
 		if err != nil && later || hasMisuse && (seenMisuse || wide) || isWide && seenMisuse {
-			return &stmt.NotSupportedError{What: "competing subquery errors in WHERE", Offset: sub.Offset}
+			what := "competing subquery errors in WHERE"
+			if in.value != nil {
+				what = "competing subquery errors"
+			}
+			return &stmt.NotSupportedError{What: what, Offset: sub.Offset}
 		}
 		if err != nil {
 			misuse = err
 		}
 		seenMisuse = seenMisuse || hasMisuse
 		wide = wide || isWide
+		if isWide && in.value != nil && listed == 0 {
+			listed = in.width
+		}
+	}
+	if misuse == nil && listed > 0 && !changes {
+		return subSelectColumns(listed)
 	}
 	return misuse
+}
+
+// outerInFilter gives the columns of the aggregate in the WHERE of the subquery if none is of the subquery, or nil.
+func (in *inner) outerInFilter() (names []outsideName) {
+	if in.filter == nil {
+		return nil
+	}
+	of, local := columnPositions(in.s.table), false
+	e, _ := aggregateOf(in.filter)
+	var walk func(stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprColumn {
+			_, found := of[e.Column.Fold()]
+			local = local || found
+			names = append(names, outsideName{name: e.Column})
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	walk(e)
+	if local {
+		return nil
+	}
+	return names
 }
 
 // lengths of the values of the subquery sub of the statement of the build b, where the statement
@@ -651,6 +739,9 @@ func (s *subqueries) lengths(b build, sub *Subquery) error {
 	in, err := s.at(sub, nil)
 	if err != nil {
 		return err
+	}
+	if in.lateral != nil {
+		return in.lateral.lengths()
 	}
 	if in.set != nil {
 		return in.set.long
@@ -669,6 +760,9 @@ func (s *subqueries) lengths(b build, sub *Subquery) error {
 // and then the lengths of its conditions and of its argument of LIMIT, as [subqueries.lengths] checks
 // them. A literal of its select list is not checked, since SQLite does not compute it.
 func (s *subqueries) existsLengths(b build, in *inner) error {
+	if in.lateral != nil {
+		return in.lateral.lengths()
+	}
 	for _, c := range in.project.Results {
 		switch v := c.Value.(type) {
 		case *Parameter:
@@ -717,6 +811,12 @@ func (s *subqueries) bind(b build, sub *Subquery) (class, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
+	if in.lateral != nil {
+		in.lateral.offset = sub.Offset
+		if in.set == nil {
+			return in.lateral.bind(b, s.outer)
+		}
+	}
 	if in.set != nil {
 		return in.set.class, in.set.name, in.set.refused
 	}
@@ -742,9 +842,7 @@ func (s *subqueries) bind(b build, sub *Subquery) (class, string, error) {
 	if in.position < 0 || in.position >= len(columns) {
 		return 0, "", internalError("a subquery of the column at %v of a table of %v columns", in.position, len(columns))
 	}
-	inside := columns[in.position]
-	return columnClass(inside.GetType()), fmt.Sprintf("subquery %v, of the column %v.%v of type %v,", in.number,
-		in.s.table.GetTable(), inside.GetName(), typeName(inside.GetType())), nil
+	return columnClass(columns[in.position].GetType()), fmt.Sprintf("subquery %v, of %v,", in.number, columnName(in.s.table, in.position)), nil
 }
 
 // types binds the scalar subquery and checks its result against the outer
@@ -775,6 +873,10 @@ func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, positi
 // but s4ql refuses what it would refuse anywhere, before any value is computed. The length of a
 // literal of the select list is not checked there, as SQLite computes none.
 func (s *subqueries) existsTypes(b build, in *inner) error {
+	if in.lateral != nil {
+		_, _, err := in.lateral.bind(b, s.outer)
+		return err
+	}
 	if b.how.bugs.timePerSubquery {
 		// The planted bug.
 		b.env.Now = b.how.e.host.Wall
@@ -819,6 +921,11 @@ type subqueryRead struct {
 	// NULL if null.
 	set, null bool
 	values    int64
+	// correlated reports whether the subquery is one that names a column of the statement, which has run as
+	// often as runs says. rows counts those of all runs then, found is set if any run found a row, set is not
+	// set, and the others are those of the last run that read something.
+	correlated bool
+	runs       int64
 }
 
 // compute the value of each subquery of the statement, scalar or of EXISTS, once every check of the
@@ -853,7 +960,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	if f != nil {
 		where = f.Conditions
 	}
-	listed := b.list.existsItems()
+	listed := b.list.subqueryItems()
 	// at is the place of the value of each subquery of the WHERE, by its number, offsets the offset of
 	// each scalar one, and items the item of each subquery of the select list.
 	at, offsets := make(map[int]subqueryPlace), make(map[int]int)
@@ -873,6 +980,9 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 			at[in.number] = subqueryPlace{condition: &conditions[i], tested: Expr(sub) == c.Tested}
 			offsets[in.number] = sub.Offset
 		}
+	}
+	for _, sub := range b.assigned {
+		at[sub.number], offsets[sub.number] = subqueryPlace{into: sub.into}, sub.offset
 	}
 	// reads are the places in the reads of s of the subqueries of the conditions inside an OR.
 	reads := make(map[int]int)
@@ -894,7 +1004,10 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	b.list.sets(func(e stmt.Expression, inOr bool) { later[e.Subquery] = inOr })
 	items := make(map[int]*resultItem)
 	for _, it := range listed {
-		items[it.exists.number] = it
+		items[it.subquery.number] = it
+		if it.scalar {
+			offsets[it.subquery.number] = it.offset
+		}
 	}
 	for _, in := range b.subs.all() {
 		_, inList := items[in.number]
@@ -902,7 +1015,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		_, inOr := reads[in.number]
 		_, inHaving := later[in.number]
 		if !inList && !inWhere && !inOr && !inHaving {
-			return internalError("the subquery %v in neither the select list, the WHERE, nor the HAVING", in.number)
+			return internalError("the subquery %v in neither the select list, SET, the WHERE, nor the HAVING", in.number)
 		}
 	}
 	if _, lookups := b.r.(readOnly); none || lookups {
@@ -915,7 +1028,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		return b.settle(conditions)
 	}
 	for _, in := range b.subs.all() {
-		if later[in.number] {
+		if later[in.number] || in.lateral != nil {
 			if err := b.atStart(in); err != nil {
 				return err
 			}
@@ -934,6 +1047,10 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	for _, in := range all {
 		it, inList := items[in.number]
 		p := at[in.number]
+		if in.lateral != nil {
+			in.lateral.start(ctx, b, s)
+			continue
+		}
 		if _, inOr := reads[in.number]; inOr {
 			reads[in.number] = len(s.subqueries)
 			s.subqueries = append(s.subqueries, subqueryRead{access: "skipped"})
@@ -969,6 +1086,9 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 				p.set(v)
 			}
 			continue
+		}
+		if inList {
+			p = subqueryPlace{into: func(v *s4qlpb.Value) { it.value = v }}
 		}
 		v, read, err := b.value(ctx, in, offsets[in.number])
 		if err != nil {
@@ -1011,6 +1131,9 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	}
 	for _, p := range matches {
 		c := p.condition
+		if c == nil {
+			continue
+		}
 		if c.once {
 			c.outcome = true
 			continue
@@ -1026,14 +1149,27 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 }
 
 // subqueryPlace is where the value of a subquery of the WHERE goes: what its condition tests, if
-// tested, and otherwise the value that the condition compares it with.
+// tested, and otherwise the value that the condition compares it with; or, for one of the select list or
+// SET, what into does with it.
 type subqueryPlace struct {
 	condition *condition
 	tested    bool
+	into      func(v *s4qlpb.Value)
+}
+
+// assigned is the subquery of the number that is a value of SET, and stands at the offset, before it is
+// computed.
+type assigned struct {
+	number, offset int
+	into           func(v *s4qlpb.Value)
 }
 
 // set the value of the subquery to v.
 func (p subqueryPlace) set(v *s4qlpb.Value) {
+	if p.into != nil {
+		p.into(v)
+		return
+	}
 	if p.tested {
 		p.condition.tested = v
 		return

@@ -343,6 +343,12 @@ func (b build) totalSubqueries(ctx context.Context) error {
 			// The build of the subquery of IN has checked it.
 			continue
 		}
+		if in.lateral != nil {
+			if err := in.lateral.checked.totalSubqueries(ctx); err != nil {
+				return err
+			}
+			continue
+		}
 		if d := in.by.distinct; d != nil {
 			if err := b.totalDistinct(ctx, in.s, d, in.limit); err != nil {
 				return err

@@ -78,7 +78,7 @@ const unordered = "LIMIT without ORDER BY; add an ORDER BY that holds the column
 
 func TestJoinModel_Refusal_sets(t *testing.T) {
 	for _, test := range []struct{ name, src, want string }{
-		{"should refuse a correlated subquery", "select k from a where k in (select k from b where b.h = a.h)", "correlated subquery in "},
+		{"should not refuse a correlated subquery", "select k from a where k in (select k from b where b.h = a.h)", ""},
 		{"should refuse a LIMIT of the subquery without an order", "select k from a where k in (select k from b limit 1)", unordered},
 		{"should refuse a join of the subquery without a lookup", "select k from a where k in (select x.k from a x join b y on y.h = x.k)", "join without a lookup on b; "},
 		{"should give the refusal of a subquery before that of the select", "select k from a where k in (select k from b limit 1) order by g limit 1", unordered},

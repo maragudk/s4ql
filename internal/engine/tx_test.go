@@ -257,6 +257,9 @@ func TestConn_Begin(t *testing.T) {
 			steps: []txStep{
 				{src: "update n set r = 2.5", want: "8/8: attempt to write a readonly database"},
 				{src: "update n set r = 2.5 where k = 9", want: "8/8: attempt to write a readonly database"},
+				{src: "update n set s = (select max(s) from n)", want: "8/8: attempt to write a readonly database"},
+				{src: "update n set r = (select 1.5 from n as m where m.k = n.k limit 1) where not exists (select 1 from n as m where m.k > n.k)", want: "not supported"},
+				{src: "delete from n where not exists (select 1 from n as m where m.k > n.k)", want: "8/8: attempt to write a readonly database"},
 				{src: "update n set s = null where k = 1", want: "8/8: attempt to write a readonly database"},
 				{src: "update n set s = 1 where k = 1", want: "8/8: attempt to write a readonly database"},
 				{src: "update n set k = 1 where k = 1", want: "8/8: attempt to write a readonly database"},
@@ -513,7 +516,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Aggregates:
 			// Include ungrouped maxima which ignore NULL inputs.
 			times = 23
-		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery:
+		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.CorrelatedSubqueries:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
 		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:

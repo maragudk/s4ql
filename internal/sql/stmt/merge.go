@@ -48,12 +48,12 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 		case r.Column != (Name{}):
 			from := body.Results[m.columns[asciiLower(r.Column.Value)]]
 			c.Column, c.Value = from.Column, from.Value
-			if e := &c.Value.Expression; e.Kind == ExprExists {
+			if e := &c.Value.Expression; e.Kind == ExprExists || e.Kind == ExprSubquery {
 				e.Subquery = m.subquery(body, e.Subquery)
 			} else if e.Present() {
 				e.Group = m.groups[asciiLower(r.Column.Value)]
 			}
-		case r.Value.Expression.Kind == ExprExists:
+		case r.Value.Expression.Kind == ExprExists, r.Value.Expression.Kind == ExprSubquery:
 			c.Value.Expression.Subquery = m.subquery(s, r.Value.Expression.Subquery)
 		default:
 			c.Value.Expression = m.expression(r.Value.Expression, false)
@@ -239,26 +239,38 @@ func (m *merge) numbered(s *Select, conditions []Condition) []Condition {
 	return conditions
 }
 
-// condition c of the select with the values of the body in place of its columns. Its operands stay
-// where the text has them, and it tests the one that the recognizer would have it test. An OR stays one
-// condition, whose sides each take the values of the body.
+// condition c of the select with the values of the body in place of its columns.
 func (m *merge) condition(c Condition) Condition {
+	return c.with(func(e Expression) Expression { return m.expression(e, true) })
+}
+
+// with gives the condition with other expressions in place of its own, its columns alone among them. Its
+// operands stay where the text has them, and it tests the one that the recognizer would have it test. An OR
+// stays one condition, and so do its sides.
+func (c Condition) with(other func(Expression) Expression) Condition {
 	if c.Operator == OpOr {
 		sides := make([][]Condition, len(c.Sides))
 		for i, side := range c.Sides {
 			for _, o := range side {
-				sides[i] = append(sides[i], m.condition(o))
+				sides[i] = append(sides[i], o.with(other))
 			}
 		}
 		c.Sides = sides
 		return c
 	}
-	tested := m.operand(Term{Expression: c.Expression})
+	operand := func(t Term) comparand {
+		t = t.with(other)
+		if t.Expression.Kind == ExprColumn {
+			return comparand{column: true, name: t.Expression.Column, term: Term{Span: t.Span}}
+		}
+		return comparand{term: t}
+	}
+	tested := operand(Term{Expression: c.Expression})
 	switch {
 	case c.Column != (Name{}):
-		tested = m.operand(Term{Expression: Expression{Kind: ExprColumn, Column: c.Column}})
+		tested = operand(Term{Expression: Expression{Kind: ExprColumn, Column: c.Column, Span: c.Column.span()}})
 	case c.TestsValue():
-		tested = m.operand(c.Tested)
+		tested = operand(c.Tested)
 	}
 	switch c.Operator {
 	case OpExists:
@@ -277,27 +289,96 @@ func (m *merge) condition(c Condition) Condition {
 			return out
 		}
 		for _, t := range c.List {
-			t.Expression = m.expression(t.Expression, true)
-			out.List = append(out.List, t)
+			out.List = append(out.List, t.with(other))
 		}
 		return out
 	}
-	value := m.operand(c.Value)
+	value := operand(c.Value)
 	if c.ValueFirst {
 		return conditionOf(c.Operator.Swapped(), value, tested)
 	}
 	return conditionOf(c.Operator, tested, value)
 }
 
-func (m *merge) operand(t Term) comparand {
-	t.Expression = m.expression(t.Expression, true)
-	if t.Expression.Kind == ExprColumn {
-		return comparand{column: true, name: t.Expression.Column, term: Term{Span: t.Span}}
-	}
-	if t.Span == (Span{}) {
+// with gives the term with another expression in place of its own. A parameter alone is a plain value.
+func (t Term) with(other func(Expression) Expression) Term {
+	if t.Expression = other(t.Expression); t.Span == (Span{}) {
 		t.Span = t.Expression.Span
 	}
-	return comparand{term: t}
+	if t.Expression.Kind == ExprParameter {
+		t.Parameter, t.Expression = t.Expression.Parameter, Expression{}
+	}
+	return t
+}
+
+// span of the name in the text.
+func (n Name) span() Span { return Span{Start: n.Offset, End: n.Offset + len(n.Raw)} }
+
+// WithArguments gives the select s, a subquery, with a parameter in place of each column that number gives
+// the number of one for. The conditions are then those of the text with a ? there, and number gives 0 for a
+// column that stays. The names of the result columns are lost with those of the list that are parameters. No
+// column that is a term of the ORDER BY or the GROUP BY alone may become a parameter.
+func (s *Select) WithArguments(number func(Name) int) *Select {
+	var expression func(e Expression) Expression
+	expression = func(e Expression) Expression {
+		if e.Kind == ExprColumn {
+			if n := number(e.Column); n > 0 {
+				return Expression{Kind: ExprParameter, Parameter: n, Span: e.Span}
+			}
+			return e
+		}
+		e.Operands = slices.Clone(e.Operands)
+		for i, o := range e.Operands {
+			e.Operands[i] = expression(o)
+		}
+		return e
+	}
+	expressions := func(es []Expression) []Expression {
+		es = slices.Clone(es)
+		for i, e := range es {
+			es[i] = expression(e)
+		}
+		return es
+	}
+	conditions := func(cs []Condition) []Condition {
+		cs = slices.Clone(cs)
+		for i, c := range cs {
+			grouped := c.Grouped
+			cs[i] = c.with(expression)
+			cs[i].Grouped = grouped
+		}
+		return cs
+	}
+
+	out := *s
+	if slices.ContainsFunc(s.Columns, func(n Name) bool { return number(n) > 0 }) {
+		out.Columns, out.Results = nil, nil
+		for _, n := range s.Columns {
+			out.Results = append(out.Results, ResultColumn{Column: n})
+		}
+	}
+	out.Results = slices.Clone(out.Results)
+	for i, r := range out.Results {
+		switch {
+		case r.Star:
+		case r.Column == (Name{}):
+			out.Results[i].Value = r.Value.with(expression)
+		case number(r.Column) > 0:
+			out.Results[i] = ResultColumn{Alias: r.Alias, Text: r.Column.Value, Value: Term{Parameter: number(r.Column), Span: r.Column.span()}}
+		}
+	}
+	out.Where = conditions(s.Where)
+	out.Joins = slices.Clone(s.Joins)
+	for i, j := range s.Joins {
+		out.Joins[i].On = conditions(j.On)
+	}
+	out.GroupBy, out.Having = expressions(s.GroupBy), expressions(s.Having)
+	out.GroupExtremum = expression(s.GroupExtremum)
+	out.OrderBy = slices.Clone(s.OrderBy)
+	for i, c := range s.OrderBy {
+		out.OrderBy[i].Expression = expression(c.Expression)
+	}
+	return &out
 }
 
 // extremum is the [Select.GroupExtremum] of the merged select out of s: that of s, unless two of its
