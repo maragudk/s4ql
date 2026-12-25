@@ -215,6 +215,33 @@ Only the planted bugs reuse a previous transaction's table definition, index lis
 
 On an engine that forces its path, `pair.forcedAccess` wrote the `where` of a subquery as SQL text and asked the engine for the access of that text. s4ql refuses some of it, such as `-("k")` and `lower(("a" || ?))`, for its parentheses. The checks of aggregate subqueries and of grouped queries then failed the test, as in seed 3214003 of `default/aggregates`. The other callers silently took a full scan or left out a count. It now asks for the access of the parsed select with `engine.PathAccessOfSelect`. It still gets none where a value without a column fails, since the statement then fails before it has an access.
 
+## Seven holes, and the profile `ordered` (2026-12-25)
+
+A planted wrong answer showed each hole: a check that passed where the engine's answer was changed. No hole hid a fault of the engine. Each is closed, and `TestPair_planted` of the engine's pair and of the driver's keeps the planted answers, each of which must fail on the main instance, on the other, and on both.
+
+- **The order of RETURNING** was checked for a plain update, delete, and insert, and not with an `or`, a `like`, a subquery, or a foreign key, and never on the second instance. `returnedAs` now checks the rows of every write with RETURNING on both instances. In the driver's check, rows that a transaction leaves open are compared in their order too (`closeRows`).
+- **An evaluation error of one instance, and no rows or `string or blob too big` of the other,** passed. Each instance is now judged by SQLite's text alone where the two differ.
+- **The rows before an evaluation error of a select without ORDER BY** were not compared. They must now be rows of the statement, each once, and those that the drawn direction gives.
+- **A group whose arithmetic over an aggregate fails** was judged as if the error came first or not at all. `GroupResult` says which groups come before it. With an ORDER BY of an aggregate and a `limit`, the sorter decides which failing group is computed, so any of `GroupResult.Failures` passes, without rows before it.
+- **Tables with a `real` or a `blob` column** were outside every exact model. `JoinModel` takes both now, in joins and in correlated subqueries.
+- **The refusals of a join and of `drop table`** were matched by their start. Every refusal of a generated check is now compared as a whole, by a form in `refusals.go` or a line in `advice.txt`.
+
+Five more suspicions came with them. Each was planted, and each was true:
+
+- **The driver's check never compared a modelled select with SQLite's own answer to its text.** `pair.textRows` does.
+- **`judgeCompound` gave up on a call with `Call.Refusal`** before the model, so rows in place of the refusal passed.
+- **`judgeJoin` compared no names and types of columns** where SQLite's text fails and the engine gives rows.
+- **The floors of the calls compared with SQLite** were totals over all profiles, far below what one profile reaches. "compared with SQLite" is a required kind now, so each profile has a floor of its own, a third of its count.
+- **The count of changes of the other instance** was compared with nothing where the statement is judged by its text, as for `update t set a = (select g from u where k = 1) where k = 1`. `pair.checkValues` compares it with the first instance's.
+
+Decisions of the builder:
+
+- **`ordered` has slot 58,** and slots 51 to 57 stay free for branches to come. No seed of another profile changes.
+- **A call can name the index that it needs** (`Call.Lookup`), since a table that comes back in a transaction can lack it, and the join is then refused.
+- **`NameRefusal` gives one refusal and not a list.** The helpers of both checks took any refusal of a name that a statement could have, so one with the wrong place passed, and they missed an ORDER BY of an outside column in a subquery before the one that SQLite's error names. `TestPrepareRefusals_names` runs each pair of 17 subqueries under each kind of statement.
+
+A search of its own, which is not committed, ran 7,200 statements in all directions against SQLite with an oracle that shares nothing with the models: 2,379 writes with RETURNING, 1,751 selects of which 741 failed at a row, 1,208 groups of which 354 failed, and 1,862 joins and correlated values with REAL and BLOB. It found no difference. Three planted oracles were found by the profile's own run: an engine that swaps two rows of a write with a subquery, an SQLite that fails for every statement of the profile, and a model that gives one REAL wrong.
+
 ## Open
 
 - **Open: the rows with a least number of 1.** Fourteen kinds of `TestDifferential` are reached three to five times by the profile that reaches them most, among them "WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column" (4 times, by the profile of the values on the left). They hold, since the runs are a function of their seeds, and a change of the generator of their area can take one below three, which the recount then names. More sequences of the profile, or a statement of the generator that aims at the kind, raises one.
