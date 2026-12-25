@@ -49,7 +49,7 @@ type Tx struct {
 	order  []*txTable
 	// schema holds what the transaction has done to the schema of the tables, in the order in which it
 	// did it, over all tables, without the changes of most tables that it created and dropped, as
-	// [Tx.namedByOthers] says.
+	// [Tx.pruneSchema] says.
 	schema []schemaChange
 	// temps counts the temporary tables that the transaction has made.
 	temps int
@@ -541,21 +541,48 @@ func (tx *Tx) changed(name string) *txTable {
 	return e
 }
 
-// namedByOthers reports whether a change in [Tx.schema] of another table has a foreign key to a name that
-// the table of e, which the transaction created, had. No table that is there references a dropped one, but
-// a table that has since been dropped can have been given a column that did, and its change stays.
-func (tx *Tx) namedByOthers(e *txTable) bool {
-	names := map[string]bool{}
+// pruneSchema takes the changes of the tables that the transaction created and dropped again out of
+// [Tx.schema]. Those of such a table stay if a change that stays has a foreign key to a name that the table
+// had. No table that is there references a dropped one, but a table that has since been dropped can have
+// been given a column that did.
+func (tx *Tx) pruneSchema() {
+	// had are the places of the tables that had each name, and parents what the changes of each table
+	// reference.
+	had, parents := map[string][]int{}, map[int][]string{}
 	for _, c := range tx.schema {
-		if c.table == e.place {
-			names[fold(c.change.GetCreateTable().GetTable())] = true
-			names[fold(c.change.GetRenameTable().GetName())] = true
+		for _, name := range []string{c.change.GetCreateTable().GetTable(), c.change.GetRenameTable().GetName()} {
+			had[fold(name)] = append(had[fold(name)], c.table)
+		}
+		for _, k := range slices.Concat(c.change.GetCreateTable().GetForeignKeys(), c.change.GetAddColumn().GetForeignKeys()) {
+			parents[c.table] = append(parents[c.table], fold(k.GetParent()))
 		}
 	}
-	return slices.ContainsFunc(tx.schema, func(c schemaChange) bool {
-		keys := slices.Concat(c.change.GetCreateTable().GetForeignKeys(), c.change.GetAddColumn().GetForeignKeys())
-		return c.table != e.place && slices.ContainsFunc(keys, func(k *s4qlpb.ForeignKey) bool { return names[fold(k.GetParent())] })
-	})
+	stays := map[int]bool{}
+	var stay func(place int)
+	stay = func(place int) {
+		if stays[place] {
+			return
+		}
+		stays[place] = true
+		for _, name := range parents[place] {
+			for _, parent := range had[name] {
+				stay(parent)
+			}
+		}
+	}
+	for _, e := range tx.order {
+		if !e.created || !e.dropped {
+			stay(e.place)
+		}
+	}
+	// A savepoint can hold the slice, so it is not changed in place.
+	var schema []schemaChange
+	for _, c := range tx.schema {
+		if stays[c.table] {
+			schema = append(schema, c)
+		}
+	}
+	tx.schema = schema
 }
 
 // changedSchema records the change of the schema of the table of e, which the transaction has made.
@@ -681,12 +708,8 @@ func (tx *Tx) DropTable(ctx context.Context, name string) error {
 	}
 	e.dropped = true
 	delete(tx.tables, e.folded)
-	if e.created && !tx.namedByOthers(e) {
-		// The transaction created the table, so dropping it leaves what was there before.
-		tx.schema = slices.DeleteFunc(tx.schema, func(c schemaChange) bool { return c.table == e.place })
-	} else {
-		tx.changedSchema(e, s4qlpb.Change_builder{DropTable: s4qlpb.DropTable_builder{Table: new(t.name)}.Build()}.Build())
-	}
+	tx.changedSchema(e, s4qlpb.Change_builder{DropTable: s4qlpb.DropTable_builder{Table: new(t.name)}.Build()}.Build())
+	tx.pruneSchema()
 	return nil
 }
 
@@ -1448,7 +1471,7 @@ type spooled struct {
 // columns. They have no net effect that could be written without that order, since a rename frees a name
 // for another table or column, and changes the names in the foreign keys that are there when it is made
 // and in no later one. A table that the transaction created and dropped leaves nothing, unless a change that
-// stays names it in a foreign key, as [Tx.namedByOthers] says.
+// stays names it in a foreign key, as [Tx.pruneSchema] says.
 //
 // Then come the rows of each table that is there, under its last name and with all its last columns, in
 // the order in which the transaction first changed the tables: every row of a table that the transaction
@@ -1538,8 +1561,11 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 			}
 			out.changes += n
 		}
+		if !d.bugs.addedAfterRows {
+			continue
+		}
 		for _, c := range schema {
-			if d.bugs.addedAfterRows && c.table == e.place && added(c) {
+			if c.table == e.place && added(c) {
 				// The planted bug.
 				if err := tx.spoolSchema(w, c.change); err != nil {
 					return nil, fail(err)

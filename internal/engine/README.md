@@ -2242,9 +2242,9 @@ The layers:
    | `parentKept` | The cache's record of the foreign keys keeps the old name of a renamed parent. | Default, `alterrename` |
    | `renamedTwice` | The replay renames each column again at the end of the commit object, by its names. | Default, `alterrename` |
    | `renamedReadable` | A table is found by a name that it had before a rename too. | Default, `alterrename` |
-   | `renamedIndexLost` | An index of a column that was renamed is not seen. | Default, `alterrename` |
-   | `renamedUniqueLost` | A unique set of a column that was renamed is not seen. | Default, `alterrename` |
-   | `renamedDefaultLost` | The default of a column that was renamed is not seen. | Default, `alterrename` |
+   | `renamedIndexLost` | An index of a column or a table that was renamed is not seen. | Default, `alterrename` |
+   | `renamedUniqueLost` | A unique set of a column or a table that was renamed is not seen. | Default, `alterrename` |
+   | `renamedDefaultLost` | The default of a column that was renamed, or of one of a table that was, is not seen. | Default, `alterrename` |
    | `uniquePlain` | `create unique index` creates an index that is not unique. | Default, `unique` |
    | `uniqueBuildBlind` | `create unique index` on a table with two rows of the same values succeeds, with an index that is not unique. | Default, `unique` |
    | `uniqueInsertReplaces` | An insert of a row with the unique values of another row deletes that one. | Default, `unique` |

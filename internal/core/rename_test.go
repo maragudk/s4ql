@@ -183,6 +183,14 @@ func TestTx_Rename(t *testing.T) {
 			state:  p,
 		},
 		{
+			name: "should leave nothing of tables that it created and dropped, where the first referenced itself by the name that the second took",
+			steps: []step{
+				createWith(withKeys(nullableTable(tableOf("s", 1, "k", "up"), 1), keyTo(noAction, []uint32{1}, "s", "k"))), renameTable("s", "r"),
+				create("s", 1, "x"), dropTable("s"), dropTable("r"),
+			},
+			state: c + "\n" + p,
+		},
+		{
 			name: "should go on without a rename that it refuses",
 			steps: []step{
 				refuseRenameColumn("x", 0, "z", core.ErrNoTable), refuseRenameColumn("p", 0, "U", core.ErrColumnExists),
@@ -284,6 +292,9 @@ func TestTx_Rename_limit(t *testing.T) {
 					return tx.RenameColumn(t.Context(), renameColumnOf("p", 0, name))
 				},
 				3*200 + len(`create table "" ("k" int primary key references "p" ("") deferrable initially deferred) strict, without rowid`), 1},
+			{"a table that references itself", []step{createWith(withKeys(nullableTable(tableOf("t", 1, "k", "up"), 1), keyTo(noAction, []uint32{1}, "t", "k")))},
+				func(tx *core.Tx, name string) error { return tx.RenameTable(t.Context(), renameTableOf("t", name)) },
+				len(`create table "" ("k" int primary key, "up" int references "" ("k") deferrable initially deferred) strict, without rowid`), 4},
 		} {
 			longest := (limit - 24 - test.fixed) / test.times
 			w := newWorld(t)

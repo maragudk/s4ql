@@ -763,16 +763,24 @@ func (m *mtx) named(name string, keys []*s4qlpb.ForeignKey) {
 	}
 }
 
-// namedByOthers reports whether a change of another table references a name that the table of c had.
-func (m *mtx) namedByOthers(c *mchanged) bool {
-	for _, own := range m.schema {
-		for _, other := range m.schema {
-			if own.table == c.place && other.table != c.place && slices.Contains(other.references, own.name) {
-				return true
+// prune takes out the changes of the created and dropped tables, but for those with a name that a change
+// which stays references: it takes them all out first, and then puts them back until nothing is missing.
+func (m *mtx) prune() {
+	out := map[int]bool{}
+	for _, c := range m.order {
+		out[c.place] = c.created && c.now == ""
+	}
+	for again := true; again; {
+		again = false
+		for _, child := range m.schema {
+			for _, parent := range m.schema {
+				if !out[child.table] && out[parent.table] && slices.Contains(child.references, parent.name) {
+					out[parent.table], again = false, true
+				}
 			}
 		}
 	}
-	return false
+	m.schema = slices.DeleteFunc(slices.Clone(m.schema), func(s mschema) bool { return out[s.table] })
 }
 
 // taken is the error of creating a table or an index with the given name, which a table and an
@@ -841,12 +849,9 @@ func (m *mtx) drop(name string) bool {
 		return false
 	}
 	c := m.change(name)
-	if c.created && !m.namedByOthers(c) {
-		m.schema = slices.DeleteFunc(m.schema, func(s mschema) bool { return s.table == c.place })
-	} else {
-		m.changeSchema(c, "drop ", t.create.GetTable())
-	}
+	m.changeSchema(c, "drop ", t.create.GetTable())
 	c.now = ""
+	m.prune()
 	delete(m.places, foldName(name))
 	// The indexes of the table go with it.
 	for _, ci := range t.indexes {

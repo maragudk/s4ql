@@ -6942,7 +6942,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		childRefused  = "gives 19/787: FOREIGN KEY constraint failed"
 	)
 	// renamed are what a wrong name of a table or of a column, or a row that lost its default to one, changes else.
-	renamed := []string{"the replay of the log holds", " for its key after the statements of the commit", " for it after the statements of the commit", "different result columns: ", ", and in SQLite ", "and the rules ", " and SQLite ",
+	renamed := []string{"the replay of the log holds", " fails in SQLite: ", " for its key after the statements of the commit", " for it after the statements of the commit", "different result columns: ", ", and in SQLite ", "and the rules ", " and SQLite ",
 		" in SQLite, and its caller read columns ", ", is not in the log", " whose net effect is nothing, is in commit "}
 	const toldOther = " rows in SQLite, and its caller was told "
 	const orphanCommitted = "fails in SQLite: 19/787: FOREIGN KEY constraint failed"
@@ -7955,7 +7955,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"renameForgotten", defaultWorkload, "default", stmttest.AlterRename, append([]string{", is not in the log"}, renamed...)},
 		{"renamesReversed", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the log is broken: it renames the column "}, renamed...)},
 		{"renamedTwice", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the replay of the log holds", "the log is broken: it renames the "}, renamed...)},
-		// The core sees that its records do not agree, and stops.
+		// The instance stops, or refuses its cache, with an error that says what does not agree.
 		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, append([]string{"that the transaction changed is gone", "that the transaction created is gone", "the log is broken: "}, renamed...)},
 		{"renameLegacy", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
 		{"parentKept", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},

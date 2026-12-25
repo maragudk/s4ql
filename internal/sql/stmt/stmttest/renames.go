@@ -10,9 +10,9 @@ import (
 // renameSequence draws the calls of [Profile.Renames]: ALTER TABLE RENAME COLUMN and RENAME TO on three tables
 // of its own, whose columns have every role that a name can have: in the primary key, in a unique constraint
 // and a unique index, in an index, with a default, in a foreign key, and in the columns that one references.
-// Between the renames come writes and reads by the new names and by the old, and other changes of the schema. It follows the names as if every
-// statement succeeded and no transaction was rolled back. A rename back to the first name, which many are,
-// makes that true again.
+// Between the renames come writes and reads by the new names and by the old, and other changes of the schema. It
+// follows the names as if every statement succeeded and no transaction was rolled back. A rename back to the
+// first name, which many are, makes that true again. A fourth table, [renameSequence.alone], needs none of that.
 type renameSequence struct {
 	tables []*renamedTable
 	// queue holds the calls that come next.
@@ -137,7 +137,9 @@ func (s *renameSequence) next(r Rand) Call {
 	if r.IntN(10) == 0 {
 		return s.again(d, t)
 	}
-	switch n := r.IntN(48); {
+	switch n := r.IntN(51); {
+	case n >= 48:
+		return s.alone(d)
 	case n < 8:
 		rename := d.call(d.renameColumn(t))
 		if c := t.renamed; c != nil && r.IntN(3) > 0 {
@@ -253,8 +255,8 @@ func (s *renameSequence) renameTable(d renameDraw, t *renamedTable) string {
 	return src
 }
 
-// exchange gives two columns of one class of the table, or two tables, each other's names, by three renames, mostly in
-// one text. Any other order of them gives other names. A read or a write follows.
+// exchange gives two columns of one class of the table, or two tables, each other's names, by three renames,
+// mostly in one text. Any other order of them gives other names. A read or a write follows.
 func (s *renameSequence) exchange(d renameDraw, t *renamedTable) Call {
 	var a, b *string
 	var rename string
@@ -293,6 +295,47 @@ func (s *renameSequence) reused(d renameDraw, t *renamedTable) Call {
 	s.queue = append(s.queue, d.with(func(d renameDraw) string { return d.rows(t) }), d.call("select * from "+t.name+"_2"),
 		d.with(func(d renameDraw) string { return d.read(s, t) }))
 	return batch([]string{rename, t.create()})
+}
+
+// alone makes a table that no other statement names, with an index, a unique set, and a default, and renames it
+// or one of its columns, all in one text, which runs whatever the names of the other tables are. The statements
+// that need the index, the unique set, and the default by the new name follow.
+func (s *renameSequence) alone(d renameDraw) Call {
+	names := []string{"w", "k", "u", "n", "v"}
+	at := []int{0, 0, 1, 2, 3, 4, 4}[d.r.IntN(7)]
+	unique := d.r.IntN(2) == 0
+	create := "create table w (k int primary key, u text" + map[bool]string{true: " unique"}[unique] + ", n int, v int default " + d.pick("5", "(2 + 3)") + ") strict, without rowid"
+	setup := []string{"drop table if exists w", "drop table if exists w_2", create, "create index w_n on w (n)"}
+	if !unique {
+		setup = append(setup, "create unique index w_u on w (u)")
+	}
+	setup = append(setup, "insert into w values (1, 'y1', 1, 1), (2, 'y2', 2, 2), (3, 'y3', 3, null)")
+	was := names[at]
+	names[at] = was + "_2"
+	if at == 0 {
+		setup = append(setup, "alter table w rename to w_2")
+	} else {
+		setup = append(setup, "alter table w rename "+d.pick("", "column ")+was+" to "+names[at])
+	}
+	table, k, u, n := names[0], names[1], names[2], names[3]
+	uses := []Call{
+		d.with(func(d renameDraw) string {
+			return "insert into " + table + " (" + k + ", " + u + ") values (" + d.param(int64(4)) + ", 'y4') returning *"
+		}),
+		d.with(func(d renameDraw) string {
+			return "insert into " + table + " (" + k + ", " + u + ") values (5, " + d.param("y"+d.pick("1", "2")) + ") on conflict (" + u + ") do nothing"
+		}),
+		d.with(func(d renameDraw) string {
+			return "select * from " + table + " where " + n + " = " + d.param(int64(1+d.r.IntN(4)))
+		}),
+	}
+	// The statement that needs the renamed column comes first.
+	first := map[int]int{2: 1, 3: 2, 4: 0}[at]
+	if at < 2 {
+		first = d.r.IntN(len(uses))
+	}
+	s.queue = append(s.queue, uses[first], uses[(first+1)%len(uses)])
+	return batch(setup)
 }
 
 // again gives the parent and the table with their rows, under their first names, where a call before did not

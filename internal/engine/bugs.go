@@ -1616,11 +1616,11 @@ type columnBugs struct {
 type renameBugs struct {
 	// renamedReadable finds a table by a name that it had before a rename too, where no other table has it.
 	renamedReadable bool
-	// renamedIndexLost does not see an index of a column that was renamed.
+	// renamedIndexLost does not see an index of a column or of a table that was renamed.
 	renamedIndexLost bool
-	// renamedUniqueLost does not see a unique set of a column that was renamed.
+	// renamedUniqueLost does not see a unique set of a column or of a table that was renamed.
 	renamedUniqueLost bool
-	// renamedDefaultLost does not see the default of a column that was renamed.
+	// renamedDefaultLost does not see the default of a column that was renamed, or of one of a table that was.
 	renamedDefaultLost bool
 	renamed            *renamedNames
 }
@@ -1631,6 +1631,17 @@ type renamedNames struct {
 	mu      sync.Mutex
 	tables  map[string]string
 	columns map[string]bool
+}
+
+// has reports whether the column, or the table of the given name, got its name from a rename.
+func (r *renamedNames) has(table, column string) bool {
+	to := stmt.Name{Value: table}.Fold()
+	for _, name := range r.tables {
+		if (stmt.Name{Value: name}).Fold() == to {
+			return true
+		}
+	}
+	return r.columns[stmt.Name{Value: column}.Fold()]
 }
 
 // staleReader reads the schema with a planted bug of [renameBugs].
@@ -1690,7 +1701,7 @@ func (b renameBugs) table(ctx context.Context, r reader, name string) (*s4qlpb.C
 	defer b.renamed.mu.Unlock()
 	t = proto.CloneOf(t)
 	for _, c := range t.GetColumns() {
-		if b.renamed.columns[stmt.Name{Value: c.GetName()}.Fold()] {
+		if b.renamed.has(name, c.GetName()) {
 			c.ClearDefault()
 		}
 	}
@@ -1710,7 +1721,7 @@ func (b renameBugs) indexes(ctx context.Context, r reader, name string) ([]*s4ql
 	defer b.renamed.mu.Unlock()
 	return slices.DeleteFunc(slices.Clone(all), func(ix *s4qlpb.CreateIndex) bool {
 		return ix.GetUnique() == b.renamedUniqueLost && slices.ContainsFunc(ix.GetColumns(), func(c *s4qlpb.IndexColumn) bool {
-			return b.renamed.columns[stmt.Name{Value: t.GetColumns()[c.GetColumn()].GetName()}.Fold()]
+			return b.renamed.has(name, t.GetColumns()[c.GetColumn()].GetName())
 		})
 	}), nil
 }

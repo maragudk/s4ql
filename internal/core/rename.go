@@ -19,7 +19,7 @@ import (
 // It fails with an error that wraps [ErrInvalid] and [ErrTooLongForCache] as [conn.tooLongForSchema] says,
 // after it has changed the cache.
 func (c *conn) renameColumn(t *table, position int, name string) (*table, error) {
-	if err := c.changeSchema(fmt.Sprint("alter table main.", quote(t.name), " rename column ", quote(t.columns[position].name), " to ", quote(name))); err != nil {
+	if err := c.rename(fmt.Sprint("alter table main.", quote(t.name), " rename column ", quote(t.columns[position].name), " to ", quote(name))); err != nil {
 		return nil, err
 	}
 	return c.renamed(t.name)
@@ -36,7 +36,7 @@ func (c *conn) renameTable(t *table, name string) (*table, error) {
 			return nil, err
 		}
 	}
-	if err := c.changeSchema(fmt.Sprint("alter table main.", quote(t.name), " rename to ", quote(name))); err != nil {
+	if err := c.rename(fmt.Sprint("alter table main.", quote(t.name), " rename to ", quote(name))); err != nil {
 		return nil, err
 	}
 	for _, column := range []string{"child", "parent"} {
@@ -51,13 +51,19 @@ func (c *conn) renameTable(t *table, name string) (*table, error) {
 	return c.renamed(name)
 }
 
+// rename by the statement sql, and check that the schema is not too long then. A row of the record of the
+// foreign keys is shorter than that of its table in the schema, which has the same names.
+func (c *conn) rename(sql string) error {
+	if err := c.changeSchema(sql); err != nil {
+		return err
+	}
+	return c.tooLongForSchema()
+}
+
 // renamed is the table of the given name, after it or one of its columns was renamed, read again with its
 // indexes and with each table that references it, which checks the statement that SQLite now keeps for each
 // of them.
 func (c *conn) renamed(name string) (*table, error) {
-	if err := c.tooLongForSchema(); err != nil {
-		return nil, err
-	}
 	t, err := c.lookUp(name)
 	if err != nil {
 		return nil, err

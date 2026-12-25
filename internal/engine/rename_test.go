@@ -19,7 +19,7 @@ import (
 
 func TestConn_Exec_rename(t *testing.T) {
 	const tail = ") strict, without rowid"
-	// The parent p, and the child c, which also references itself, with an index on each.
+	// The parent p, and the child c, with an index on each.
 	setup := []string{
 		"create table p (id int primary key, u text unique, n int not null default (1 + 2)" + tail,
 		"create index pn on p (n desc, u)",
@@ -406,7 +406,10 @@ func (p *pair) checkRename(c stmttest.Call, s stmt.Statement) string {
 		return failure
 	}
 	p.y.compared()
-	tables := []string{table.Value, name.Value}
+	tables := []string{table.Value}
+	if _, ok := s.(*stmt.RenameTable); ok {
+		tables = append(tables, name.Value)
+	}
 	if p.walking {
 		// The events of the text are compared with those of its statements, so the pair runs nothing else.
 		tables = nil

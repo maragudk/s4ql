@@ -425,7 +425,7 @@ func TestHuntLog_contents(t *testing.T) {
 			{"a table made and dropped", []string{"create table x (k int primary key) strict, without rowid", "insert into x values (1)", "create index xi on x (k)", "drop table x"}, nil, ""},
 			{"an index made and dropped", []string{"create unique index i on t (s)", "drop index i"}, nil, ""},
 			{"columns added, one refused", []string{"alter table t add column a int default 1", "alter table t add column a int", "update t set s = 'z' where k = 2", "alter table t add column b text"}, map[int]string{1: "1/1: duplicate column name: a"}, `add t.a; add t.b; upsert t (2,20,"z",1,null)`},
-			{"a table dropped and made again", []string{"alter table t add column a int", "drop table t", "create table t (k int primary key) strict, without rowid", "insert into t values (1), (2)", "delete from t where k = 1"}, nil, "drop t; create t; upsert t (2)"},
+			{"a table dropped and made again", []string{"alter table t add column a int", "drop table t", "create table t (k int primary key) strict, without rowid", "insert into t values (1), (2)", "delete from t where k = 1"}, nil, "add t.a; drop t; create t; upsert t (2)"},
 			{"no statement", nil, nil, ""},
 		}
 		for _, test := range tests {

@@ -14,7 +14,7 @@ import (
 // replayed is what [replay] applied from one commit object.
 type replayed struct {
 	// changes is the number of changes: each table or index created or dropped, each column added,
-	// each row upserted, and each row deleted.
+	// each table or column renamed, each row upserted, and each row deleted.
 	changes int
 	// annotations that the commit object holds, which replay does not use.
 	annotations int

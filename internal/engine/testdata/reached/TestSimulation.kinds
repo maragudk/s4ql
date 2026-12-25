@@ -2013,13 +2013,13 @@
 78	addcolumn: insert that names an added column: values were supplied
 21	addcolumn: refused: add the column without UNIQUE
 26	addcolumn: refused: check the values in the application
+26	addcolumn: refused: choose a name that is not reserved
 23	addcolumn: refused: drop no constraint
-26	addcolumn: refused: make the table under the new name
 23	addcolumn: refused: make the table with NOT NULL
-22	addcolumn: refused: make the table with the new name of the column
 26	addcolumn: refused: make the table without NOT NULL
 25	addcolumn: refused: make the table without the column
 30	addcolumn: refused: put the comment after a semicolon
+22	addcolumn: refused: write the name without single quotes
 149	addcolumn: select that names an added column: no such column
 63	addcolumn: select that names an added column: no such table
 160	addcolumn: select that names an added column: ok
@@ -2603,90 +2603,93 @@
 #   windows: error over a merged body: s4ql: integer overflow
 #   windows: window function that fails: 1/1: integer overflow
 # Renames, of the profile alterrename: a third of what it reaches.
-255	renames in a read-only transaction, judged by the rules
-608	renames in a write transaction, judged by the rules
-141	renames of its own that changes nothing, judged by the rules
-64	renames of the log, judged by the rules
-8	renames: column of a unique set: renamed
-6	renames: column of an index, that references: renamed
-10	renames: column of an index, with a default: renamed
-6	renames: column of an index: renamed
-8	renames: column of the key, that is referenced: attempt to write a readonly database
-19	renames: column of the key, that is referenced: renamed
+234	renames in a read-only transaction, judged by the rules
+627	renames in a write transaction, judged by the rules
+118	renames of its own that changes nothing, judged by the rules
+58	renames of the log, judged by the rules
+19	renames: column of a unique set: renamed
+4	renames: column of an index, that references: renamed
+7	renames: column of an index, with a default: renamed
+4	renames: column of an index: attempt to write a readonly database
+15	renames: column of an index: renamed
+6	renames: column of the key, that is referenced: attempt to write a readonly database
+17	renames: column of the key, that is referenced: renamed
 5	renames: column of the key: attempt to write a readonly database
-12	renames: column of the key: renamed
-7	renames: column that references: renamed
-8	renames: column with a default: attempt to write a readonly database
-23	renames: column with a default: renamed
-7	renames: column: attempt to write a readonly database
-87	renames: column: no such column
-276	renames: column: no such table
-18	renames: column: renamed
+32	renames: column of the key: renamed
+6	renames: column that references: renamed
+7	renames: column with a default: attempt to write a readonly database
+4	renames: column with a default: duplicate column name
+47	renames: column with a default: renamed
+5	renames: column: attempt to write a readonly database
+68	renames: column: no such column
+251	renames: column: no such table
+11	renames: column: renamed
 4	renames: createindex that names what a rename named: no such table
-11	renames: delete from a child that changes no row
+10	renames: delete from a child that changes no row
 9	renames: delete from a child that changes rows
-4	renames: delete from a parent, with cascade that changes no row
-8	renames: delete from a parent, with no action that changes no row
-12	renames: delete from a parent, with no action that changes rows
-6	renames: delete from a parent, with set null that changes no row
-8	renames: delete from a parent, with set null that changes rows
-8	renames: delete that names what a rename named: no such column
-37	renames: delete that names what a rename named: no such table
-9	renames: delete that names what a rename named: ok
-24	renames: do nothing into a child and parent of several rows that changes no row
-59	renames: do nothing into a child and parent of several rows that changes rows
-10	renames: do nothing into a child of several rows that changes no row
-30	renames: do nothing into a child of several rows that changes rows
+9	renames: delete from a parent, with cascade that changes no row
+4	renames: delete from a parent, with cascade that changes rows
+6	renames: delete from a parent, with no action that changes no row
+7	renames: delete from a parent, with no action that changes rows
+5	renames: delete from a parent, with set null that changes rows
+5	renames: delete that names what a rename named: no such column
+29	renames: delete that names what a rename named: no such table
+7	renames: delete that names what a rename named: ok
+16	renames: do nothing into a child and parent of several rows that changes no row
+55	renames: do nothing into a child and parent of several rows that changes rows
+13	renames: do nothing into a child of several rows that changes no row
+39	renames: do nothing into a child of several rows that changes rows
 7	renames: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
-48	renames: do nothing into a parent of several rows that changes no row
-21	renames: do nothing into a parent of several rows that changes rows
+51	renames: do nothing into a parent of several rows that changes no row
+29	renames: do nothing into a parent of several rows that changes rows
+7	renames: do nothing into a parent that changes rows
 4	renames: dropindex that names what a rename named: index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped
 5	renames: inner join
-6	renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
-14	renames: insert into a child and parent that changes rows
-5	renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
-6	renames: insert into a child and parent that fails: NOT NULL constraint failed
-9	renames: insert into a child that changes rows
-9	renames: insert into a parent that changes rows
-4	renames: insert that names what a rename named: FOREIGN KEY constraint failed
-28	renames: insert that names what a rename named: has no column named
-4	renames: insert that names what a rename named: no such column
-107	renames: insert that names what a rename named: no such table
-10	renames: insert that names what a rename named: ok
-6	renames: left join
-4	renames: left join: lookup by the primary key
-222	renames: select by a key of one column
-4	renames: select by a range of the first column of the key
-18	renames: select by an index
-13	renames: select by an index and a range
-74	renames: select by every row
-11	renames: select by no row
-37	renames: select in sorted order
-83	renames: select that names what a rename named: no such column
-271	renames: select that names what a rename named: no such table
-85	renames: select that names what a rename named: ok
-37	renames: select with an aggregate
-184	renames: select with rows
-87	renames: select without a row
-6	renames: table that is referenced: attempt to write a readonly database
-23	renames: table that is referenced: renamed
-14	renames: table that is referenced: there is already another table or index with this name
-8	renames: table that references and is referenced: attempt to write a readonly database
-39	renames: table that references and is referenced: renamed
-24	renames: table that references and is referenced: there is already another table or index with this name
-7	renames: table that references: attempt to write a readonly database
-25	renames: table that references: renamed
-17	renames: table that references: there is already another table or index with this name
-15	renames: table: attempt to write a readonly database
-223	renames: table: no such table
-47	renames: table: renamed
-31	renames: table: there is already another table or index with this name
-7	renames: update of columns that are referenced that changes no row
-5	renames: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
-9	renames: update of columns that reference that changes no row
-11	renames: update of no column of a key that changes no row
-10	renames: update of no column of a key that changes rows
-12	renames: update that names what a rename named: no such column
-28	renames: update that names what a rename named: no such table
-6	renames: update that names what a rename named: ok
+5	renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+15	renames: insert into a child and parent that changes rows
+7	renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+5	renames: insert into a child and parent that fails: NOT NULL constraint failed
+15	renames: insert into a child that changes rows
+4	renames: insert into a parent of several rows that changes rows
+13	renames: insert into a parent that changes rows
+10	renames: insert that names what a rename named: attempt to write a readonly database
+42	renames: insert that names what a rename named: has no column named
+124	renames: insert that names what a rename named: no such table
+72	renames: insert that names what a rename named: ok
+5	renames: left join
+4	renames: left row with a match
+192	renames: select by a key of one column
+50	renames: select by an index
+11	renames: select by an index and a range
+68	renames: select by every row
+8	renames: select by no row
+26	renames: select in sorted order
+79	renames: select that names what a rename named: no such column
+267	renames: select that names what a rename named: no such table
+102	renames: select that names what a rename named: ok
+36	renames: select with an aggregate
+175	renames: select with rows
+98	renames: select without a row
+8	renames: table that is referenced: attempt to write a readonly database
+21	renames: table that is referenced: renamed
+10	renames: table that is referenced: there is already another table or index with this name
+9	renames: table that references and is referenced: attempt to write a readonly database
+34	renames: table that references and is referenced: renamed
+22	renames: table that references and is referenced: there is already another table or index with this name
+8	renames: table that references: attempt to write a readonly database
+22	renames: table that references: renamed
+19	renames: table that references: there is already another table or index with this name
+10	renames: table: attempt to write a readonly database
+196	renames: table: no such table
+64	renames: table: renamed
+29	renames: table: there is already another table or index with this name
+8	renames: update of columns that are referenced that changes no row
+7	renames: update of columns that reference that changes no row
+4	renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+8	renames: update of no column of a key that changes no row
+14	renames: update of no column of a key that changes rows
+6	renames: update that names what a rename named: no such column
+30	renames: update that names what a rename named: no such table
+9	renames: update that names what a rename named: ok
+4	renames: upsert of no column of a key of several rows that changes rows
 4	renames: upsert of no column of a key that changes rows

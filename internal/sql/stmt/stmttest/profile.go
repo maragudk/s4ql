@@ -567,8 +567,9 @@ var (
 	// each other and themselves: of columns in every role, in the key, in a unique constraint and a unique
 	// index, in an index, with a default, and in a foreign key of the table and of another; to names of their
 	// own, to another case, to the name that they have, to one that is taken, and back; exchanges of the names
-	// of two columns and of two tables; and a new table under the name that another had. Beside them stands every kind of
-	// statement, which reads and writes by the new names and by the old, and other changes of the schema. Its test begins transactions more often.
+	// of two columns and of two tables; and a new table under the name that another had. Beside them stands
+	// every kind of statement, which reads and writes by the new names and by the old, and other changes of
+	// the schema. It has more transactions than most profiles.
 	AlterRename = &Profile{Name: "alterrename", slot: 56, Weights: weights(2, 8, 13, 1, 5, 4, 1, 1), Indexes: 1, Transactions: 2, Parameters: 1, Renames: true}
 )
 

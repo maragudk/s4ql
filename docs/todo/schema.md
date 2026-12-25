@@ -127,9 +127,9 @@ Built on 2026-12-25: `rename column` and `rename to`. What runs is in [the roadm
 
 ### Decisions of the builder of the renames
 
-- **The commit records the rename:** `RenameTable` with the two names, and `RenameColumn` with the table, the position of the column, and the new name, members 8 and 9 of the change of a commit object. No row is in the commit for them. The version of the format stayed, and an s4ql from before refuses the log at the first commit object with one, with the error for a newer version. The version of the cache stayed too.
+- **The commit records the rename:** `RenameColumn` with the table, the position of the column, and the new name, and `RenameTable` with the two names, members 8 and 9 of the change of a commit object. No row is in the commit for them. The version of the format stayed, and an s4ql from before refuses the log at the first commit object with one, with the error for a newer version. The version of the cache stayed too.
 - **The changes of the schema are in the order in which the transaction made them, over all tables.** `t` to `u` and then a new `t`, or an exchange of two names through a third, has another meaning in every other order. Until now a commit grouped them by table. The rows come after all of them, each table once under its last name, and the created indexes last. An index that existed before and was dropped comes first. A reader refuses a commit object with a rename after a row.
-- **A table that the transaction created and dropped again leaves nothing in the commit,** unless a table that stays, or that was there before, has or had a foreign key to it. Then its create and its drop are in the commit, since the replay of the other table's change needs it.
+- **A table that the transaction created and dropped again leaves nothing in the commit,** unless a change of another table in the commit has a foreign key to a name that it had. Then its create and its drop stay, since the replay of that change may need it. What the transaction did to an older table that it then dropped stays too, such as a column that it added, where a commit used to hold the drop alone.
 - **SQLite rewrites the cache,** in the transaction and at replay, and the core checks that the statements are those that it writes itself for the new names. The record of the foreign keys, which holds names, follows in the core.
 - **`rename to` the same name in another case is SQLite's error** `there is already another table or index with this name`. Two renames through a third name do it.
 - **A column that gets the name that it has, in the same case, changes nothing,** and such a statement alone makes no commit object. In another case it is a rename.
@@ -142,8 +142,9 @@ Built on 2026-12-25: `rename column` and `rename to`. What runs is in [the roadm
 ### Known differences from SQLite of the renames
 
 - `alter table t rename to sqlite_x` is refused as `reserved table name`, where SQLite gives `object name reserved for internal use: sqlite_x`, and so is `alter table t rename to s4ql_x`, which SQLite takes.
+- `alter table t rename a to cast` is refused, and so are `raise`, `current_date`, `current_time`, and `current_timestamp` without quotes, with the advice to write the name in double quotes. SQLite takes them, unless an index or a key names the column without quotes.
 - `alter table t rename to 'u'` and `alter table t rename a to [b]` are refused, as in every statement, and SQLite takes them.
-- `alter table t rename a to <a long name>` under a lowered length limit is refused where the statement of the table, of an index, or of a table that references it could then be longer than the limit. SQLite takes it, or gives `string or blob too big`.
+- `alter table t rename a to <a long name>` under a lowered length limit is refused where a statement in the cache could then be longer than the limit, which that of an unrelated table that is close to it is too. SQLite takes it, or gives `string or blob too big`.
 - `alter table nosuch rename a to b x` gives `near "x": syntax error`, where SQLite gives `no such table: nosuch`: the [gap of a syntax error](sql-front-end.md) that every statement has.
 
 ### Open for the renames

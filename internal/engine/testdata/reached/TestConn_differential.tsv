@@ -3826,13 +3826,13 @@ addcolumn	103	34	reached: addcolumn: insert that names an added column: ok
 addcolumn	89	29	reached: addcolumn: insert that names an added column: values were supplied
 addcolumn	36	12	reached: addcolumn: refused: add the column without UNIQUE
 addcolumn	29	9	reached: addcolumn: refused: check the values in the application
+addcolumn	29	9	reached: addcolumn: refused: choose a name that is not reserved
 addcolumn	36	12	reached: addcolumn: refused: drop no constraint
-addcolumn	29	9	reached: addcolumn: refused: make the table under the new name
 addcolumn	38	12	reached: addcolumn: refused: make the table with NOT NULL
-addcolumn	36	12	reached: addcolumn: refused: make the table with the new name of the column
 addcolumn	33	11	reached: addcolumn: refused: make the table without NOT NULL
 addcolumn	25	8	reached: addcolumn: refused: make the table without the column
 addcolumn	31	10	reached: addcolumn: refused: put the comment after a semicolon
+addcolumn	36	12	reached: addcolumn: refused: write the name without single quotes
 addcolumn	212	70	reached: addcolumn: select that names an added column: no such column
 addcolumn	75	25	reached: addcolumn: select that names an added column: no such table
 addcolumn	220	73	reached: addcolumn: select that names an added column: ok
@@ -4696,169 +4696,159 @@ foreignkeys	68	22	reached: several statements: stopped at the first statement: a
 foreignkeys	26	8	reached: several statements: stopped at the last statement: a constraint
 foreignkeys	111	37	update attempt to write a readonly database
 foreignkeys	101	33	update with a parameter attempt to write a readonly database
-alterrename	6	2	addcolumn duplicate column name
-alterrename	7	2	addcolumn no such table
-alterrename	6	2	addcolumn ok
-alterrename	37	12	delete attempt to write a readonly database
-alterrename	47	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
+alterrename	7	2	addcolumn duplicate column name
+alterrename	8	2	addcolumn no such table
+alterrename	10	3	addcolumn ok
+alterrename	34	11	delete attempt to write a readonly database
+alterrename	41	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
 alterrename	3	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
-alterrename	68	22	reached: commit of a transaction whose statement with RETURNING gave rows
-alterrename	61	20	reached: commit of a transaction whose update or delete changed rows
-alterrename	27	9	reached: commit of a transaction with a create index or a drop index
-alterrename	6	2	reached: renames: column of a unique set, of an index, with a default: renamed
-alterrename	9	3	reached: renames: column of a unique set, of an index: renamed
-alterrename	11	3	reached: renames: column of a unique set, that references: renamed
-alterrename	23	7	reached: renames: column of a unique set: renamed
+alterrename	102	34	reached: commit of a transaction whose statement with RETURNING gave rows
+alterrename	55	18	reached: commit of a transaction whose update or delete changed rows
+alterrename	18	6	reached: commit of a transaction with a create index or a drop index
+alterrename	10	3	reached: renames: column of a unique set, of an index: renamed
+alterrename	6	2	reached: renames: column of a unique set, that is referenced: renamed
+alterrename	9	3	reached: renames: column of a unique set, that references: renamed
+alterrename	42	14	reached: renames: column of a unique set: renamed
 alterrename	6	2	reached: renames: column of an index, that references: attempt to write a readonly database
-alterrename	21	7	reached: renames: column of an index, that references: renamed
-alterrename	8	2	reached: renames: column of an index, that references: renamed to another case
-alterrename	10	3	reached: renames: column of an index, with a default: attempt to write a readonly database
-alterrename	6	2	reached: renames: column of an index, with a default: duplicate column name
-alterrename	28	9	reached: renames: column of an index, with a default: renamed
-alterrename	9	3	reached: renames: column of an index: attempt to write a readonly database
-alterrename	29	9	reached: renames: column of an index: renamed
-alterrename	17	5	reached: renames: column of the key, that is referenced: attempt to write a readonly database
-alterrename	17	5	reached: renames: column of the key, that is referenced: duplicate column name
+alterrename	16	5	reached: renames: column of an index, that references: renamed
+alterrename	9	3	reached: renames: column of an index, with a default: attempt to write a readonly database
+alterrename	7	2	reached: renames: column of an index, with a default: duplicate column name
+alterrename	33	11	reached: renames: column of an index, with a default: renamed
+alterrename	8	2	reached: renames: column of an index: attempt to write a readonly database
+alterrename	48	16	reached: renames: column of an index: renamed
+alterrename	15	5	reached: renames: column of the key, that is referenced: attempt to write a readonly database
+alterrename	14	4	reached: renames: column of the key, that is referenced: duplicate column name
 alterrename	7	2	reached: renames: column of the key, that is referenced: given the name that it has
-alterrename	50	16	reached: renames: column of the key, that is referenced: renamed
-alterrename	13	4	reached: renames: column of the key: attempt to write a readonly database
-alterrename	6	2	reached: renames: column of the key: given the name that it has
-alterrename	42	14	reached: renames: column of the key: renamed
-alterrename	8	2	reached: renames: column that references: attempt to write a readonly database
-alterrename	23	7	reached: renames: column that references: renamed
-alterrename	6	2	reached: renames: column that references: renamed to another case
-alterrename	17	5	reached: renames: column with a default: attempt to write a readonly database
-alterrename	7	2	reached: renames: column with a default: duplicate column name
-alterrename	37	12	reached: renames: column with a default: renamed
-alterrename	21	7	reached: renames: column: attempt to write a readonly database
+alterrename	43	14	reached: renames: column of the key, that is referenced: renamed
+alterrename	9	3	reached: renames: column of the key: attempt to write a readonly database
+alterrename	57	19	reached: renames: column of the key: renamed
+alterrename	7	2	reached: renames: column of the key: renamed to another case
+alterrename	28	9	reached: renames: column that references: renamed
+alterrename	18	6	reached: renames: column with a default: attempt to write a readonly database
+alterrename	68	22	reached: renames: column with a default: renamed
+alterrename	16	5	reached: renames: column: attempt to write a readonly database
 alterrename	9	3	reached: renames: column: duplicate column name
-alterrename	8	2	reached: renames: column: given the name that it has
-alterrename	65	21	reached: renames: column: no such column
-alterrename	294	98	reached: renames: column: no such table
-alterrename	27	9	reached: renames: column: renamed
-alterrename	8	2	reached: renames: createindex that names what a rename named: no such table
-alterrename	16	5	reached: renames: delete from a child that changes no row
-alterrename	20	6	reached: renames: delete from a child that changes rows
-alterrename	20	6	reached: renames: delete from a parent, with cascade that changes no row
-alterrename	19	6	reached: renames: delete from a parent, with cascade that changes rows
-alterrename	7	2	reached: renames: delete from a parent, with cascade whose actions delete rows
-alterrename	13	4	reached: renames: delete from a parent, with no action that changes no row
-alterrename	20	6	reached: renames: delete from a parent, with no action that changes rows
-alterrename	6	2	reached: renames: delete from a parent, with set null that changes no row
-alterrename	7	2	reached: renames: delete from a parent, with set null that changes rows
-alterrename	6	2	reached: renames: delete from a parent, with set null whose actions set rows to NULL
-alterrename	6	2	reached: renames: delete that names what a rename named: attempt to write a readonly database
-alterrename	6	2	reached: renames: delete that names what a rename named: no such column
-alterrename	39	13	reached: renames: delete that names what a rename named: no such table
-alterrename	22	7	reached: renames: delete that names what a rename named: ok
-alterrename	35	11	reached: renames: do nothing into a child and parent of several rows that changes no row
-alterrename	134	44	reached: renames: do nothing into a child and parent of several rows that changes rows
-alterrename	24	8	reached: renames: do nothing into a child of several rows that changes no row
+alterrename	7	2	reached: renames: column: given the name that it has
+alterrename	48	16	reached: renames: column: no such column
+alterrename	270	90	reached: renames: column: no such table
+alterrename	32	10	reached: renames: column: renamed
+alterrename	6	2	reached: renames: createindex that names what a rename named: no such table
+alterrename	22	7	reached: renames: delete from a child that changes no row
+alterrename	12	4	reached: renames: delete from a child that changes rows
+alterrename	17	5	reached: renames: delete from a parent, with cascade that changes no row
+alterrename	14	4	reached: renames: delete from a parent, with cascade that changes rows
+alterrename	9	3	reached: renames: delete from a parent, with cascade whose actions delete rows
+alterrename	15	5	reached: renames: delete from a parent, with no action that changes no row
+alterrename	16	5	reached: renames: delete from a parent, with no action that changes rows
+alterrename	9	3	reached: renames: delete from a parent, with set null that changes no row
+alterrename	7	2	reached: renames: delete that names what a rename named: attempt to write a readonly database
+alterrename	27	9	reached: renames: delete that names what a rename named: no such table
+alterrename	11	3	reached: renames: delete that names what a rename named: ok
+alterrename	36	12	reached: renames: do nothing into a child and parent of several rows that changes no row
+alterrename	120	40	reached: renames: do nothing into a child and parent of several rows that changes rows
+alterrename	10	3	reached: renames: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	6	2	reached: renames: do nothing into a child and parent of several rows that fails: NOT NULL constraint failed
+alterrename	6	2	reached: renames: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	28	9	reached: renames: do nothing into a child of several rows that changes no row
 alterrename	101	33	reached: renames: do nothing into a child of several rows that changes rows
-alterrename	8	2	reached: renames: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
-alterrename	83	27	reached: renames: do nothing into a parent of several rows that changes no row
-alterrename	99	33	reached: renames: do nothing into a parent of several rows that changes rows
-alterrename	6	2	reached: renames: do nothing into a parent that changes no row
-alterrename	6	2	reached: renames: do nothing into a parent that changes rows
-alterrename	42	14	reached: renames: inner join
-alterrename	17	5	reached: renames: inner join: lookup by an index
-alterrename	25	8	reached: renames: inner join: lookup by the primary key
-alterrename	15	5	reached: renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
-alterrename	7	2	reached: renames: insert into a child and parent of several rows that fails: NOT NULL constraint failed
-alterrename	26	8	reached: renames: insert into a child and parent that changes rows
-alterrename	16	5	reached: renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
-alterrename	16	5	reached: renames: insert into a child and parent that fails: NOT NULL constraint failed
-alterrename	8	2	reached: renames: insert into a child of several rows that fails: UNIQUE constraint failed of the key
-alterrename	19	6	reached: renames: insert into a child that changes rows
-alterrename	8	2	reached: renames: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
-alterrename	7	2	reached: renames: insert into a child that fails: UNIQUE constraint failed of the key
-alterrename	8	2	reached: renames: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
-alterrename	23	7	reached: renames: insert into a parent that changes rows
+alterrename	14	4	reached: renames: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	90	30	reached: renames: do nothing into a parent of several rows that changes no row
+alterrename	102	34	reached: renames: do nothing into a parent of several rows that changes rows
+alterrename	7	2	reached: renames: do nothing into a parent that changes no row
+alterrename	41	13	reached: renames: inner join
+alterrename	18	6	reached: renames: inner join: lookup by an index
+alterrename	23	7	reached: renames: inner join: lookup by the primary key
+alterrename	11	3	reached: renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	10	3	reached: renames: insert into a child and parent of several rows that fails: NOT NULL constraint failed
+alterrename	21	7	reached: renames: insert into a child and parent that changes rows
+alterrename	18	6	reached: renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	12	4	reached: renames: insert into a child and parent that fails: NOT NULL constraint failed
+alterrename	7	2	reached: renames: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+alterrename	15	5	reached: renames: insert into a child that changes rows
+alterrename	14	4	reached: renames: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	6	2	reached: renames: insert into a child that fails: UNIQUE constraint failed of the key
+alterrename	6	2	reached: renames: insert into a parent of several rows that changes rows
+alterrename	22	7	reached: renames: insert into a parent that changes rows
 alterrename	11	3	reached: renames: insert that names what a rename named: FOREIGN KEY constraint failed
-alterrename	11	3	reached: renames: insert that names what a rename named: NOT NULL constraint failed
-alterrename	6	2	reached: renames: insert that names what a rename named: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
-alterrename	17	5	reached: renames: insert that names what a rename named: attempt to write a readonly database
-alterrename	35	11	reached: renames: insert that names what a rename named: has no column named
-alterrename	101	33	reached: renames: insert that names what a rename named: no such table
-alterrename	33	11	reached: renames: insert that names what a rename named: ok
-alterrename	48	16	reached: renames: left join
-alterrename	8	2	reached: renames: left join: a NULL that supplies the lookup
+alterrename	7	2	reached: renames: insert that names what a rename named: NOT NULL constraint failed
+alterrename	35	11	reached: renames: insert that names what a rename named: attempt to write a readonly database
+alterrename	28	9	reached: renames: insert that names what a rename named: has no column named
+alterrename	140	46	reached: renames: insert that names what a rename named: no such table
+alterrename	128	42	reached: renames: insert that names what a rename named: ok
+alterrename	45	15	reached: renames: left join
 alterrename	20	6	reached: renames: left join: lookup by an index
-alterrename	28	9	reached: renames: left join: lookup by the primary key
-alterrename	39	13	reached: renames: left row with a match
-alterrename	9	3	reached: renames: left row without a match
-alterrename	21	7	reached: renames: loops backward and backward
-alterrename	22	7	reached: renames: loops backward and forward
-alterrename	15	5	reached: renames: loops forward and backward
+alterrename	25	8	reached: renames: left join: lookup by the primary key
+alterrename	34	11	reached: renames: left row with a match
+alterrename	18	6	reached: renames: loops backward and backward
+alterrename	14	4	reached: renames: loops backward and forward
+alterrename	13	4	reached: renames: loops forward and backward
 alterrename	16	5	reached: renames: loops forward and forward
-alterrename	21	7	reached: renames: refused: that are not unique together
-alterrename	7	2	reached: renames: refused: which does not exist; create it first
-alterrename	16	5	reached: renames: refused: which the table p does not have
-alterrename	15	5	reached: renames: select by 1 of 2 columns of the key
-alterrename	495	165	reached: renames: select by a key of one column
-alterrename	14	4	reached: renames: select by a range of the first column of the key
-alterrename	99	33	reached: renames: select by an index
-alterrename	52	17	reached: renames: select by an index and a range
-alterrename	233	77	reached: renames: select by every row
-alterrename	38	12	reached: renames: select by no row
-alterrename	263	87	reached: renames: select in a read-only transaction
-alterrename	258	86	reached: renames: select in a write transaction
-alterrename	309	103	reached: renames: select in a write transaction after a change of rows
-alterrename	88	29	reached: renames: select in sorted order
-alterrename	67	22	reached: renames: select that names what a rename named: no such column
-alterrename	237	79	reached: renames: select that names what a rename named: no such table
-alterrename	268	89	reached: renames: select that names what a rename named: ok
-alterrename	127	42	reached: renames: select with an aggregate
-alterrename	497	165	reached: renames: select with rows
-alterrename	229	76	reached: renames: select without a row
-alterrename	22	7	reached: renames: table that is referenced: attempt to write a readonly database
+alterrename	22	7	reached: renames: refused: that are not unique together
+alterrename	12	4	reached: renames: refused: which the table p does not have
+alterrename	18	6	reached: renames: select by 1 of 2 columns of the key
+alterrename	470	156	reached: renames: select by a key of one column
+alterrename	13	4	reached: renames: select by a range of the first column of the key
+alterrename	164	54	reached: renames: select by an index
+alterrename	50	16	reached: renames: select by an index and a range
+alterrename	179	59	reached: renames: select by every row
+alterrename	33	11	reached: renames: select by no row
+alterrename	231	77	reached: renames: select in a read-only transaction
+alterrename	248	82	reached: renames: select in a write transaction
+alterrename	329	109	reached: renames: select in a write transaction after a change of rows
+alterrename	79	26	reached: renames: select in sorted order
+alterrename	55	18	reached: renames: select that names what a rename named: no such column
+alterrename	240	80	reached: renames: select that names what a rename named: no such table
+alterrename	275	91	reached: renames: select that names what a rename named: ok
+alterrename	114	38	reached: renames: select with an aggregate
+alterrename	490	163	reached: renames: select with rows
+alterrename	241	80	reached: renames: select without a row
+alterrename	19	6	reached: renames: table that is referenced: attempt to write a readonly database
 alterrename	68	22	reached: renames: table that is referenced: renamed
-alterrename	31	10	reached: renames: table that is referenced: there is already another table or index with this name
-alterrename	24	8	reached: renames: table that references and is referenced: attempt to write a readonly database
-alterrename	102	34	reached: renames: table that references and is referenced: renamed
-alterrename	45	15	reached: renames: table that references and is referenced: there is already another table or index with this name
-alterrename	19	6	reached: renames: table that references: attempt to write a readonly database
-alterrename	82	27	reached: renames: table that references: renamed
-alterrename	43	14	reached: renames: table that references: there is already another table or index with this name
-alterrename	13	4	reached: renames: table: attempt to write a readonly database
-alterrename	245	81	reached: renames: table: no such table
-alterrename	43	14	reached: renames: table: renamed
-alterrename	17	5	reached: renames: table: there is already another table or index with this name
-alterrename	13	4	reached: renames: update of columns that are referenced that changes no row
-alterrename	15	5	reached: renames: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
-alterrename	16	5	reached: renames: update of columns that reference that changes no row
-alterrename	6	2	reached: renames: update of columns that reference that changes rows
-alterrename	10	3	reached: renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
-alterrename	23	7	reached: renames: update of no column of a key that changes no row
-alterrename	35	11	reached: renames: update of no column of a key that changes rows
-alterrename	8	2	reached: renames: update that names what a rename named: attempt to write a readonly database
-alterrename	15	5	reached: renames: update that names what a rename named: no such column
-alterrename	26	8	reached: renames: update that names what a rename named: no such table
-alterrename	20	6	reached: renames: update that names what a rename named: ok
-alterrename	7	2	reached: renames: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
-alterrename	13	4	reached: renames: upsert of no column of a key of several rows that changes rows
-alterrename	12	4	reached: renames: upsert of no column of a key that changes rows
-alterrename	25	8	reached: roll back of a transaction whose statement with RETURNING gave rows
-alterrename	28	9	reached: roll back of a transaction whose update or delete changed rows
-alterrename	9	3	reached: roll back of a transaction with a create index or a drop index
-alterrename	112	37	reached: several statements: a commit of each of two statements or more of a text outside a transaction
-alterrename	263	87	reached: several statements: a text in a read-only transaction
-alterrename	370	123	reached: several statements: a text in a write transaction
-alterrename	152	50	reached: several statements: a text of 2 statements that ran to its end
-alterrename	55	18	reached: several statements: a text of 3 statements that ran to its end
-alterrename	249	83	reached: several statements: a text of 4 statements that ran to its end
+alterrename	24	8	reached: renames: table that is referenced: there is already another table or index with this name
+alterrename	21	7	reached: renames: table that references and is referenced: attempt to write a readonly database
+alterrename	73	24	reached: renames: table that references and is referenced: renamed
+alterrename	36	12	reached: renames: table that references and is referenced: there is already another table or index with this name
+alterrename	16	5	reached: renames: table that references: attempt to write a readonly database
+alterrename	76	25	reached: renames: table that references: renamed
+alterrename	41	13	reached: renames: table that references: there is already another table or index with this name
+alterrename	14	4	reached: renames: table: attempt to write a readonly database
+alterrename	234	78	reached: renames: table: no such table
+alterrename	75	25	reached: renames: table: renamed
+alterrename	12	4	reached: renames: table: there is already another table or index with this name
+alterrename	17	5	reached: renames: update of columns that are referenced that changes no row
+alterrename	6	2	reached: renames: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	17	5	reached: renames: update of columns that reference that changes no row
+alterrename	7	2	reached: renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	21	7	reached: renames: update of no column of a key that changes no row
+alterrename	28	9	reached: renames: update of no column of a key that changes rows
+alterrename	6	2	reached: renames: update that names what a rename named: attempt to write a readonly database
+alterrename	11	3	reached: renames: update that names what a rename named: no such column
+alterrename	29	9	reached: renames: update that names what a rename named: no such table
+alterrename	18	6	reached: renames: update that names what a rename named: ok
+alterrename	6	2	reached: renames: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	14	4	reached: renames: upsert of no column of a key of several rows that changes rows
+alterrename	16	5	reached: renames: upsert of no column of a key that changes rows
+alterrename	43	14	reached: roll back of a transaction whose statement with RETURNING gave rows
+alterrename	26	8	reached: roll back of a transaction whose update or delete changed rows
+alterrename	4	1	reached: roll back of a transaction with a create index or a drop index
+alterrename	155	51	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+alterrename	157	52	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+alterrename	331	110	reached: several statements: a text in a read-only transaction
+alterrename	445	148	reached: several statements: a text in a write transaction
+alterrename	142	47	reached: several statements: a text of 2 statements that ran to its end
+alterrename	52	17	reached: several statements: a text of 3 statements that ran to its end
+alterrename	234	78	reached: several statements: a text of 4 statements that ran to its end
 alterrename	29	9	reached: several statements: a text of 5 statements that ran to its end
-alterrename	96	32	reached: several statements: commit of a read-only transaction in which a text failed
-alterrename	53	17	reached: several statements: commit of a write transaction in which a text failed
-alterrename	22	7	reached: several statements: one commit of a text outside a transaction
-alterrename	40	13	reached: several statements: roll back of a read-only transaction in which a text failed
-alterrename	18	6	reached: several statements: roll back of a write transaction in which a text failed
-alterrename	36	12	reached: several statements: stopped after a statement ran, in a read-only transaction
-alterrename	42	14	reached: several statements: stopped after a statement ran, in a write transaction
-alterrename	31	10	reached: several statements: stopped at a middle statement: SQLite's error
-alterrename	35	11	reached: several statements: stopped at a middle statement: not supported
-alterrename	215	71	reached: several statements: stopped at the first statement: SQLite's error
-alterrename	26	8	reached: several statements: stopped at the last statement: SQLite's error
-alterrename	7	2	reached: several statements: stopped at the last statement: not supported
-alterrename	18	6	update attempt to write a readonly database
-alterrename	48	16	update with a parameter attempt to write a readonly database
+alterrename	122	40	reached: several statements: commit of a read-only transaction in which a text failed
+alterrename	36	12	reached: several statements: commit of a write transaction in which a text failed
+alterrename	24	8	reached: several statements: one commit of a text outside a transaction
+alterrename	60	20	reached: several statements: roll back of a read-only transaction in which a text failed
+alterrename	20	6	reached: several statements: roll back of a write transaction in which a text failed
+alterrename	108	36	reached: several statements: stopped after a statement ran, in a read-only transaction
+alterrename	27	9	reached: several statements: stopped after a statement ran, in a write transaction
+alterrename	97	32	reached: several statements: stopped at a middle statement: SQLite's error
+alterrename	32	10	reached: several statements: stopped at a middle statement: not supported
+alterrename	213	71	reached: several statements: stopped at the first statement: SQLite's error
+alterrename	22	7	reached: several statements: stopped at the last statement: SQLite's error
+alterrename	12	4	update attempt to write a readonly database
+alterrename	37	12	update with a parameter attempt to write a readonly database

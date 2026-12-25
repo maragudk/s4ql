@@ -774,6 +774,7 @@ A sequence of `alterrename` does not go through the `Generator` either. `renameS
 - **`renameDraw.other` draws the new name:** another case, a name of its own, a quoted one with a space, a keyword or a letter that is not ASCII in quotes, or the first name of another column, table, or index, which often still has it. A name that is not the first goes back to it more often than not.
 - **`renameSequence.exchange` gives two columns or two tables each other's names,** by three renames, mostly in one text, and `renameSequence.reused` creates another table under the name of a renamed one. In a transaction, any other order of these gives other names.
 - **`renameDraw.use` follows a rename with what the role of the column does:** an insert that leaves it out, a conflict on it, or a condition that its index serves.
+- **`renameSequence.alone` makes a fourth table `w`** with an index, a unique set, and a default, and renames it or a column in the same text. What needs the three by the new name follows. It runs whatever the names of the other tables are, which in the simulation other callers change too.
 - **One statement in twelve names a table by the name before,** and one in sixteen a column.
 - **Every name is of one class in every table,** integers or texts, so that a value fits where a name is not of the column that the sequence follows.
 

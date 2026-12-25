@@ -11,7 +11,7 @@ The function is `stmt.Check(src) (stmt.Statement, error)`. The rule of the proje
 
 ## The typed form
 
-A supported statement is one of nine types. The engine is built on them and never reads the syntax tree.
+A supported statement is one of eleven types. The engine is built on them and never reads the syntax tree.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
@@ -1539,6 +1539,7 @@ ALTER TABLE table RENAME TO name
 ```
 
 - The new name of a column is a name of a column of [CREATE TABLE](#create-table), and that of a table the name of a table there. What CREATE TABLE refuses in a name is refused here with the same names: a schema, a name in brackets, in backticks, or in single quotes, an empty one, and for a table `reserved table name`, where SQLite gives `object name reserved for internal use` for one that starts with `sqlite_` and takes one that starts with `s4ql_`.
+- The new name of a column cannot be CAST, RAISE, CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP without quotes: `new name of a column that is a keyword; write it in double quotes`. SQLite writes a new name into the statements that it keeps as it is written, where the old one stood there without quotes, and these five are no name in the list of an index or of a table's key. So `alter table t rename a to cast` fails there with `error in index i after rename: near ")": syntax error` if an index has the column and was created without quotes, and runs otherwise. A table takes these names without quotes.
 - COLUMN after RENAME can be left out. A bare word `column` after RENAME is that keyword, so a column named `column` needs both: `alter table t rename column column to c`. A bare `to` is a keyword too, so a column named `to` needs quotes.
 
 These facts of SQLite are for the engine, and `checkRenameColumn` and `checkRenameTable` in the tests check them against SQLite. Each error has the result code 1.
@@ -1722,6 +1723,7 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `name in brackets` | A name is in `[brackets]`. |
 | `name in backticks` | A name is in backticks. |
 | `single-quoted name` | A name is a string in single quotes. |
+| `new name of a column that is a keyword; write it in double quotes` | The new name of a column of ALTER TABLE RENAME is CAST, RAISE, CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP without quotes. SQLite refuses it where the statement of an index or of the table names the column in a key without quotes. |
 | `empty name` | A name is `""`. |
 | `reserved table name` | A table name starts with `sqlite_` or `s4ql_`. |
 | `name of a virtual table of SQLite` | A table name is that of an eponymous virtual table. |
