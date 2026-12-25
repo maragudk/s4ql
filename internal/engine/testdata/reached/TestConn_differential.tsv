@@ -2305,10 +2305,8 @@ cte	25	8	reached: cte: advice followed: leave out the hint
 cte	30	10	reached: cte: advice followed: move the order out of the body
 cte	24	8	reached: cte: advice followed: order by the groups of the body
 cte	22	7	reached: cte: advice followed: order by the key of the body
-cte	60	20	reached: cte: advice followed: run a body beside another table apart
 cte	36	12	reached: cte: advice followed: run the subquery alone
 cte	33	11	reached: cte: advice followed: show the key of the body
-cte	43	14	reached: cte: advice followed: write the table of a body beside another
 cte	45	15	reached: cte: bodies of both kinds under DISTINCT
 cte	32	10	reached: cte: bodies of both kinds under DISTINCT and LIMIT
 cte	79	26	reached: cte: bodies of both kinds under GROUP BY
@@ -2346,11 +2344,9 @@ cte	29	9	reached: cte: refused: leave out the hint
 cte	37	12	reached: cte: refused: move the order out of the body
 cte	24	8	reached: cte: refused: order by the groups of the body
 cte	22	7	reached: cte: refused: order by the key of the body
-cte	60	20	reached: cte: refused: run a body beside another table apart
 cte	20	6	reached: cte: refused: run the parts of a compound alone
 cte	45	15	reached: cte: refused: run the subquery alone
 cte	34	11	reached: cte: refused: show the key of the body
-cte	43	14	reached: cte: refused: write the table of a body beside another
 cte	22	7	reached: cte: rows that tie in the order of a streamed body
 cte	983	327	reached: cte: select over a body in a read-only transaction
 cte	968	322	reached: cte: select over a body in a write transaction
@@ -2358,7 +2354,7 @@ cte	491	163	reached: cte: select over a body in a write transaction after a chan
 cte	1925	641	reached: cte: selects in a chain: 2
 cte	1324	441	reached: cte: selects in a chain: 3
 cte	421	140	reached: cte: selects in a chain: 4
-cte	432	144	reached: cte: streamed body in a drawn direction
+cte	433	144	reached: cte: streamed body in a drawn direction
 cte	520	173	reached: cte: streamed body that is not run
 cte	351	117	reached: cte: streamed body with DISTINCT
 cte	323	107	reached: cte: streamed body with DISTINCT and LIMIT
@@ -2375,8 +2371,8 @@ cte	16	5	reached: roll back of a transaction whose update or delete changed rows
 cte	30	10	reached: roll back of a transaction with a create index or a drop index
 cte	17	5	reached: roll back of a transaction with an evaluation error
 cte	30	10	reached: select read by the access that the model chooses
-cte	11	3	reached: select without ORDER BY whose rows came in the order of the key of its access
-cte	13	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+cte	10	3	reached: select without ORDER BY whose rows came in the order of the key of its access
+cte	14	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 cte	38	12	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 cte	2968	989	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 cte	984	328	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
@@ -4379,3 +4375,111 @@ union	425	141	reached: upsert in a read-only transaction attempt to write a read
 union	1689	563	reached: upsert on a conflict ok
 union	1682	560	reached: upsert without a conflict ok
 union	38	12	update with a parameter attempt to write a readonly database
+bodyjoins	232	77	reached: WHERE run by every path on a table with an index
+bodyjoins	29	9	reached: arithmetic: table read back after an evaluation error in a write transaction
+bodyjoins	24	8	reached: bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
+bodyjoins	218	72	reached: bodyjoins: LIMIT on a join of a body
+bodyjoins	1060	353	reached: bodyjoins: SQLite's error of a join of a body
+bodyjoins	57	19	reached: bodyjoins: advice followed: join a body by a constant
+bodyjoins	47	15	reached: bodyjoins: advice followed: name the subquery and join it by a constant
+bodyjoins	52	17	reached: bodyjoins: advice followed: number the rows by the keys of both
+bodyjoins	55	18	reached: bodyjoins: advice followed: order by the groups of the body too
+bodyjoins	62	20	reached: bodyjoins: advice followed: show the key of the body and order by it
+bodyjoins	51	17	reached: bodyjoins: advice followed: swap the tables of a RIGHT join
+bodyjoins	66	22	reached: bodyjoins: advice followed: write a body of one row last, with ON
+bodyjoins	190	63	reached: bodyjoins: body held with DISTINCT
+bodyjoins	98	32	reached: bodyjoins: body held with DISTINCT on the right of a left join
+bodyjoins	655	218	reached: bodyjoins: body held with GROUP BY
+bodyjoins	385	128	reached: bodyjoins: body held with GROUP BY on the right of a left join
+bodyjoins	189	63	reached: bodyjoins: body held with LIMIT
+bodyjoins	119	39	reached: bodyjoins: body held with LIMIT on the right of a left join
+bodyjoins	73	24	reached: bodyjoins: body held with a body in it
+bodyjoins	43	14	reached: bodyjoins: body held with a body in it on the right of a left join
+bodyjoins	155	51	reached: bodyjoins: body held with a compound
+bodyjoins	107	35	reached: bodyjoins: body held with a compound on the right of a left join
+bodyjoins	92	30	reached: bodyjoins: body held with a value
+bodyjoins	95	31	reached: bodyjoins: body held with a value on the right of a left join
+bodyjoins	249	83	reached: bodyjoins: body held with a window function
+bodyjoins	214	71	reached: bodyjoins: body held with a window function on the right of a left join
+bodyjoins	206	68	reached: bodyjoins: body held with an aggregate
+bodyjoins	91	30	reached: bodyjoins: body held with an aggregate on the right of a left join
+bodyjoins	39	13	reached: bodyjoins: body held with no table
+bodyjoins	25	8	reached: bodyjoins: body held with no table on the right of a left join
+bodyjoins	241	80	reached: bodyjoins: body merged
+bodyjoins	96	32	reached: bodyjoins: body merged on the right of a left join
+bodyjoins	656	218	reached: bodyjoins: body merged with a condition
+bodyjoins	204	68	reached: bodyjoins: body merged with a condition on the right of a left join
+bodyjoins	310	103	reached: bodyjoins: body read more than once
+bodyjoins	68	22	reached: bodyjoins: body read more than once with rows
+bodyjoins	95	31	reached: bodyjoins: body streamed with DISTINCT
+bodyjoins	301	100	reached: bodyjoins: body streamed with GROUP BY
+bodyjoins	107	35	reached: bodyjoins: body streamed with LIMIT
+bodyjoins	38	12	reached: bodyjoins: body streamed with a body in it
+bodyjoins	96	32	reached: bodyjoins: body streamed with a compound
+bodyjoins	33	11	reached: bodyjoins: body streamed with a value
+bodyjoins	85	28	reached: bodyjoins: body streamed with a window function
+bodyjoins	92	30	reached: bodyjoins: body streamed with an aggregate
+bodyjoins	23	7	reached: bodyjoins: body streamed with no table
+bodyjoins	830	276	reached: bodyjoins: compared with SQLite's rows alone
+bodyjoins	34	11	reached: bodyjoins: error of a body that the join does not compute
+bodyjoins	46	15	reached: bodyjoins: error of a held body
+bodyjoins	13	4	reached: bodyjoins: error of the join of a body
+bodyjoins	585	195	reached: bodyjoins: groups of a join of a body
+bodyjoins	122	40	reached: bodyjoins: held body of one row without a condition that finds it
+bodyjoins	305	101	reached: bodyjoins: held rows that several columns find
+bodyjoins	1066	355	reached: bodyjoins: join of a body in a read-only transaction
+bodyjoins	1260	420	reached: bodyjoins: join of a body in a write transaction
+bodyjoins	469	156	reached: bodyjoins: join of a body in a write transaction after a change of rows
+bodyjoins	477	159	reached: bodyjoins: join of a body in delivered order
+bodyjoins	1184	394	reached: bodyjoins: join of a body in sorted order
+bodyjoins	369	123	reached: bodyjoins: join of a body that reads nothing
+bodyjoins	996	332	reached: bodyjoins: join of three items or more
+bodyjoins	265	88	reached: bodyjoins: numbered rows joined to a table
+bodyjoins	125	41	reached: bodyjoins: refused by the rules: LIMIT
+bodyjoins	175	58	reached: bodyjoins: refused by the rules: join without a lookup
+bodyjoins	148	49	reached: bodyjoins: refused by the rules: left join without a lookup
+bodyjoins	58	19	reached: bodyjoins: refused: join a body by a constant
+bodyjoins	47	15	reached: bodyjoins: refused: name the subquery and join it by a constant
+bodyjoins	56	18	reached: bodyjoins: refused: number the rows by the keys of both
+bodyjoins	57	19	reached: bodyjoins: refused: order by the groups of the body too
+bodyjoins	63	21	reached: bodyjoins: refused: show the key of the body and order by it
+bodyjoins	65	21	reached: bodyjoins: refused: swap the tables of a RIGHT join
+bodyjoins	76	25	reached: bodyjoins: refused: write a body of one row last, with ON
+bodyjoins	1303	434	reached: bodyjoins: rows of a join with a body that is held
+bodyjoins	587	195	reached: bodyjoins: rows of a join with a body that is merged
+bodyjoins	354	118	reached: bodyjoins: rows of a join with a body that is streamed
+bodyjoins	566	188	reached: bodyjoins: unmatched rows of a left join of a body that is held
+bodyjoins	144	48	reached: bodyjoins: unmatched rows of a left join of a body that is merged
+bodyjoins	172	57	reached: bodyjoins: unmatched rows of a left join of a table after a body
+bodyjoins	287	95	reached: changed both ways
+bodyjoins	74	24	reached: changed both ways in a read-only transaction
+bodyjoins	24	8	reached: commit of a transaction whose update or delete changed rows
+bodyjoins	51	17	reached: commit of a transaction with a create index or a drop index
+bodyjoins	23	7	reached: commit of a transaction with an evaluation error
+bodyjoins	62	20	reached: create index attempt to write a readonly database
+bodyjoins	62	20	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+bodyjoins	230	76	reached: create index if not exists did its work in a write transaction
+bodyjoins	165	55	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+bodyjoins	228	76	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+bodyjoins	54	18	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+bodyjoins	105	35	reached: create table if not exists did its work in a write transaction
+bodyjoins	130	43	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+bodyjoins	168	56	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+bodyjoins	9	3	reached: roll back of a transaction whose update or delete changed rows
+bodyjoins	28	9	reached: roll back of a transaction with a create index or a drop index
+bodyjoins	8	2	reached: roll back of a transaction with an evaluation error
+bodyjoins	45	15	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+bodyjoins	2230	743	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+bodyjoins	724	241	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+bodyjoins	77	25	reached: several statements: a text in a read-only transaction
+bodyjoins	97	32	reached: several statements: a text in a write transaction
+bodyjoins	40	13	reached: several statements: commit of a read-only transaction in which a text failed
+bodyjoins	8	2	reached: several statements: one commit of a text outside a transaction
+bodyjoins	18	6	reached: several statements: roll back of a read-only transaction in which a text failed
+bodyjoins	68	22	reached: several statements: stopped after a statement ran, in a read-only transaction
+bodyjoins	68	22	reached: several statements: stopped at a middle statement: SQLite's error
+bodyjoins	9	3	reached: several statements: stopped at the first statement: SQLite's error
+bodyjoins	487	162	reached: upsert in a read-only transaction attempt to write a readonly database
+bodyjoins	1573	524	reached: upsert on a conflict ok
+bodyjoins	1994	664	reached: upsert without a conflict ok
+bodyjoins	41	13	update with a parameter attempt to write a readonly database

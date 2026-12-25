@@ -133,3 +133,53 @@ What the model does not hold, in the list in `/internal/sql/stmt/stmttest/README
 ### Future work
 
 Mutation testing in CI.
+
+## Step 4: The reviews
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the same as in step 1.
+**Interpretation:** Run the `code-review` skill with one Claude reviewer on Opus and one codex reviewer, fix what is right with a test that fails first, and run the panel again on each change of the engine after it.
+**Inferred intent:** The reviewers must see the code that is merged, not the code before their own findings.
+
+### What I did
+
+Six rounds. The first read the branch up to 485361f4, and each later one the diff since the one before it: fedc52b2, fea0d0fe, 04e9616d, 1e78faf9, and e368a62b. The last commit, 10b1cddf, changes one `break` that codex had read in the tree, the wording of a message, and the generator.
+
+### Why
+
+Each round found a fault in the fixes of the round before it. The first two found wrong rows and orders, the third a panic that only a caller of `core.RowTable` could cause, and the later ones mostly advice that gave another answer when it was followed.
+
+### What worked
+
+Each reviewer found faults that the other did not, those with wrong rows among them. What both found, such as the name `one` that another table of the join has already, was right every time.
+
+### What didn't work
+
+Neither the profile nor my search had drawn a join inside a body, or `distinct` with `order by` and `limit` over a join, and both held faults. The profile draws them now. With the rule for the tie of a group of NULL and a row without a match switched off, 300 sequences still find nothing, so a written test alone holds that rule.
+
+One fault was older than this branch. `with u as (select 1 as a union all select 1), x as (select a, row_number() over (order by a) as rn from u) select a, rn from x order by a limit 1` ran on `main`, although the two rows tie. The new case in `TestEngine_bodyRefusals` fails there with:
+
+```
+body_test.go:811: Expected "not supported", but got "" (type string)
+```
+
+The advice to add a column `one` took four rounds. It named the common table expression where the join has an alias, then a name that a column or an alias had already, then a column that a `*` would show, and then left a `*` replaced by columns whose names an `order by` no longer took first.
+
+### What I learned
+
+A refusal that names a rewrite is as easy to get wrong as an answer. Whether the rewrite gives the same rows depends on every other name in the statement, so `withoutLookup` now looks at the levels as the text has them, before any is merged.
+
+### What was tricky
+
+`TestSimulation_plantedBugs` runs one seed after another, and under a load of over 100 on twelve cores a run of thirteen bugs at 1,000 seeds takes hours.
+
+### What warrants review
+
+`level.describe` in `/internal/engine/body.go`, which decides what a `limit` over a body must order by, and `distinct.total` in `/internal/engine/distinct.go`.
+
+### Future work
+
+`with x as (select distinct k from g) select count(*) from x join x on 1 = 1` gets advice whose `x.one` is ambiguous, since both items have one name. That is the limit that `/docs/todo/joins.md` records for a table joined with itself.

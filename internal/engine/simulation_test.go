@@ -7589,12 +7589,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionUncharged", hammerWorkload, "hammer", stmttest.Union, []string{"spools of an arm and around it exceeded "}},
 		// The bugs of a body as a table of a join.
 		{"joinedPerRow", defaultWorkload, "default", stmttest.BodyJoins, []string{"the event of the join has statement.rows_read "}},
-		{"joinedTwice", defaultWorkload, "default", stmttest.BodyJoins, []string{heldRows, "the event of the join has statement.rows_read "}},
+		// The second time, a body whose order the engine draws can come in the other one.
+		{"joinedTwice", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat([]string{heldRows, "the event of the join has statement.rows_read "}, joinedFinds([]string{heldBody}, "with its rows in another order"))},
 		{"joinedTwoStates", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "without some rows"), joinedOther, []string{heldRows, "the event of the join has statement.rows_read "})},
 		{"joinedLimitLate", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody, streamedBody}, "with rows too many", "without some rows", "with other rows", "with another error"), joinedOther, []string{heldRows})},
 		{"joinedUnmatchedLost", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "without some rows"), joinedOther)},
 		{"joinedUnmatchedTwice", defaultWorkload, "default", stmttest.BodyJoins, joinedOther},
-		{"joinedAcross", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{mergedBodies, streamedBody}, "without some rows", "with other rows"), joinedOther, []string{`the engine refuses the join of a body with "left join without a lookup on `})},
+		{"joinedAcross", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{mergedBodies, streamedBody}, "without some rows", "with other rows"), joinedOther, []string{`the engine refuses the join of a body with "left join without a lookup on `, `the event of the join has statement.join.index "`})},
 		{"joinedWindowLate", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "with other rows"), joinedOther)},
 		{"joinedGroupsSplit", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody, streamedBody}, "with other rows", "with rows too many", "without some rows"), joinedOther, []string{heldRows})},
 		{"joinedNullsMatch", defaultWorkload, "default", stmttest.BodyJoins, joinedOther},

@@ -1464,12 +1464,15 @@ func (h *heldBody) planted() bool {
 	return h.how.bugs.joinedNullsMatch || h.how.bugs.joinedTurned || h.how.bugs.joinedWindowLate && h.number >= 0
 }
 
-// equalNulls puts one value for the two NULLs of each equality of the lookup in row, whose first width columns are those before
+// equalNulls puts one value of their type for the two NULLs of each equality of the lookup in row, whose first width columns are those before
 // the inner table, so that the conditions take them for equal.
 func (j *nestedLoop) equalNulls(row []*s4qlpb.Value, width int) {
 	for i, p := range j.probes {
 		if at := width + j.inner.by[i]; p.outer >= 0 && row[p.outer].HasNull() && row[at].HasNull() {
 			row[p.outer] = s4qlpb.Value_builder{Integer: new(int64(0))}.Build()
+			if j.inner.table.GetColumns()[j.inner.by[i]].GetType() == s4qlpb.Type_TYPE_TEXT {
+				row[p.outer] = s4qlpb.Value_builder{Text: new("")}.Build()
+			}
 			row[at] = row[p.outer]
 		}
 	}

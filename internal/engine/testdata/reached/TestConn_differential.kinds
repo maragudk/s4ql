@@ -2143,7 +2143,8 @@
 378	reached: union: select over a compound with no clause
 
 # Common table expressions and subqueries in FROM as tables of a join, of the profile bodyjoins: a third of what it reaches.
-75	reached: bodyjoins: LIMIT on a join of a body
+8	reached: bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
+72	reached: bodyjoins: LIMIT on a join of a body
 353	reached: bodyjoins: SQLite's error of a join of a body
 19	reached: bodyjoins: advice followed: join a body by a constant
 15	reached: bodyjoins: advice followed: name the subquery and join it by a constant
@@ -2152,57 +2153,57 @@
 20	reached: bodyjoins: advice followed: show the key of the body and order by it
 17	reached: bodyjoins: advice followed: swap the tables of a RIGHT join
 22	reached: bodyjoins: advice followed: write a body of one row last, with ON
-64	reached: bodyjoins: body held with DISTINCT
-34	reached: bodyjoins: body held with DISTINCT on the right of a left join
-222	reached: bodyjoins: body held with GROUP BY
-131	reached: bodyjoins: body held with GROUP BY on the right of a left join
-64	reached: bodyjoins: body held with LIMIT
-40	reached: bodyjoins: body held with LIMIT on the right of a left join
-25	reached: bodyjoins: body held with a body in it
-15	reached: bodyjoins: body held with a body in it on the right of a left join
-52	reached: bodyjoins: body held with a compound
-36	reached: bodyjoins: body held with a compound on the right of a left join
-32	reached: bodyjoins: body held with a value
-32	reached: bodyjoins: body held with a value on the right of a left join
-85	reached: bodyjoins: body held with a window function
-73	reached: bodyjoins: body held with a window function on the right of a left join
-70	reached: bodyjoins: body held with an aggregate
-31	reached: bodyjoins: body held with an aggregate on the right of a left join
+63	reached: bodyjoins: body held with DISTINCT
+32	reached: bodyjoins: body held with DISTINCT on the right of a left join
+218	reached: bodyjoins: body held with GROUP BY
+128	reached: bodyjoins: body held with GROUP BY on the right of a left join
+63	reached: bodyjoins: body held with LIMIT
+39	reached: bodyjoins: body held with LIMIT on the right of a left join
+24	reached: bodyjoins: body held with a body in it
+14	reached: bodyjoins: body held with a body in it on the right of a left join
+51	reached: bodyjoins: body held with a compound
+35	reached: bodyjoins: body held with a compound on the right of a left join
+30	reached: bodyjoins: body held with a value
+31	reached: bodyjoins: body held with a value on the right of a left join
+83	reached: bodyjoins: body held with a window function
+71	reached: bodyjoins: body held with a window function on the right of a left join
+68	reached: bodyjoins: body held with an aggregate
+30	reached: bodyjoins: body held with an aggregate on the right of a left join
 13	reached: bodyjoins: body held with no table
 8	reached: bodyjoins: body held with no table on the right of a left join
-82	reached: bodyjoins: body merged
+80	reached: bodyjoins: body merged
 32	reached: bodyjoins: body merged on the right of a left join
-224	reached: bodyjoins: body merged with a condition
+218	reached: bodyjoins: body merged with a condition
 68	reached: bodyjoins: body merged with a condition on the right of a left join
-107	reached: bodyjoins: body read more than once
-23	reached: bodyjoins: body read more than once with rows
-33	reached: bodyjoins: body streamed with DISTINCT
-101	reached: bodyjoins: body streamed with GROUP BY
-37	reached: bodyjoins: body streamed with LIMIT
-14	reached: bodyjoins: body streamed with a body in it
+103	reached: bodyjoins: body read more than once
+22	reached: bodyjoins: body read more than once with rows
+31	reached: bodyjoins: body streamed with DISTINCT
+100	reached: bodyjoins: body streamed with GROUP BY
+35	reached: bodyjoins: body streamed with LIMIT
+12	reached: bodyjoins: body streamed with a body in it
 32	reached: bodyjoins: body streamed with a compound
 11	reached: bodyjoins: body streamed with a value
-29	reached: bodyjoins: body streamed with a window function
-31	reached: bodyjoins: body streamed with an aggregate
-8	reached: bodyjoins: body streamed with no table
-248	reached: bodyjoins: compared with SQLite's rows alone
+28	reached: bodyjoins: body streamed with a window function
+30	reached: bodyjoins: body streamed with an aggregate
+7	reached: bodyjoins: body streamed with no table
+276	reached: bodyjoins: compared with SQLite's rows alone
 11	reached: bodyjoins: error of a body that the join does not compute
 15	reached: bodyjoins: error of a held body
 4	reached: bodyjoins: error of the join of a body
 195	reached: bodyjoins: groups of a join of a body
-41	reached: bodyjoins: held body of one row without a condition that finds it
-106	reached: bodyjoins: held rows that several columns find
-358	reached: bodyjoins: join of a body in a read-only transaction
-423	reached: bodyjoins: join of a body in a write transaction
+40	reached: bodyjoins: held body of one row without a condition that finds it
+101	reached: bodyjoins: held rows that several columns find
+355	reached: bodyjoins: join of a body in a read-only transaction
+420	reached: bodyjoins: join of a body in a write transaction
 156	reached: bodyjoins: join of a body in a write transaction after a change of rows
-162	reached: bodyjoins: join of a body in delivered order
-410	reached: bodyjoins: join of a body in sorted order
-124	reached: bodyjoins: join of a body that reads nothing
-343	reached: bodyjoins: join of three items or more
-89	reached: bodyjoins: numbered rows joined to a table
+159	reached: bodyjoins: join of a body in delivered order
+394	reached: bodyjoins: join of a body in sorted order
+123	reached: bodyjoins: join of a body that reads nothing
+332	reached: bodyjoins: join of three items or more
+88	reached: bodyjoins: numbered rows joined to a table
 41	reached: bodyjoins: refused by the rules: LIMIT
-59	reached: bodyjoins: refused by the rules: join without a lookup
-50	reached: bodyjoins: refused by the rules: left join without a lookup
+58	reached: bodyjoins: refused by the rules: join without a lookup
+49	reached: bodyjoins: refused by the rules: left join without a lookup
 19	reached: bodyjoins: refused: join a body by a constant
 15	reached: bodyjoins: refused: name the subquery and join it by a constant
 18	reached: bodyjoins: refused: number the rows by the keys of both
@@ -2210,12 +2211,12 @@
 21	reached: bodyjoins: refused: show the key of the body and order by it
 21	reached: bodyjoins: refused: swap the tables of a RIGHT join
 25	reached: bodyjoins: refused: write a body of one row last, with ON
-440	reached: bodyjoins: rows of a join with a body that is held
-199	reached: bodyjoins: rows of a join with a body that is merged
-121	reached: bodyjoins: rows of a join with a body that is streamed
-193	reached: bodyjoins: unmatched rows of a left join of a body that is held
-49	reached: bodyjoins: unmatched rows of a left join of a body that is merged
-59	reached: bodyjoins: unmatched rows of a left join of a table after a body
+434	reached: bodyjoins: rows of a join with a body that is held
+195	reached: bodyjoins: rows of a join with a body that is merged
+118	reached: bodyjoins: rows of a join with a body that is streamed
+188	reached: bodyjoins: unmatched rows of a left join of a body that is held
+48	reached: bodyjoins: unmatched rows of a left join of a body that is merged
+57	reached: bodyjoins: unmatched rows of a left join of a table after a body
 # Window functions, of the profile windows: a third of what it reaches.
 16	reached: windows: LIMIT 0
 140	reached: windows: NULL in the ORDER BY of a window
