@@ -7421,9 +7421,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"bodyTurned", defaultWorkload, "default", stmttest.CTE, bodyFinds(running, "with its rows in another order", "with other rows before its error", "with another error")},
 		{"bodyUncharged", hammerWorkload, "hammer", stmttest.CTE, []string{"spools of a body and around it exceeded "}},
 		{"bodyStarts", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with another error"), bodyEvents("access", "bodies"))},
-		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
 		// A body that computes a value of its list taken for one that its table can replace.
 		{"adviceComputes", defaultWorkload, "default", stmttest.CTE, []string{" says to write ", `the engine refuses the statement with "s4ql: not supported: CTE or subquery in FROM beside another table; write this statement`}},
+		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the advice is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie; `}},
 		// The bugs of the expressions of VALUES, on the profile whose inserts have them. Each is found by
 		// the insert itself first, and then by what a later statement or the replay of the log makes of its

@@ -41,7 +41,13 @@ func followRewrite(t testing.TB, o *oracle, query func(src string, args []any) a
 	if !ok {
 		return false, ""
 	}
-	want := o.run(t, src, oracleArgs(args)...)
+	run := func(src string, args []any) answer {
+		// As the message says, the names of the columns are those of the table, and not as the body spells them.
+		a := o.run(t, src, oracleArgs(args)...)
+		a.columns = strings.ToLower(a.columns)
+		return a
+	}
+	want := run(src, args)
 	if strings.Contains(want.err, "no such table") {
 		// The rewrite can name another table that is missing.
 		return true, ""
@@ -49,7 +55,7 @@ func followRewrite(t testing.TB, o *oracle, query func(src string, args []any) a
 	fail := func(who, failure string) (bool, string) {
 		return true, fmt.Sprintf("the refusal of %q with %#v says to write %q with %#v, for which %v gives %v", src, args, rewrite, arguments, who, failure)
 	}
-	if failure := sameRows(o.run(t, rewrite, oracleArgs(arguments)...), want, ordered); failure != "" {
+	if failure := sameRows(run(rewrite, arguments), want, ordered); failure != "" {
 		return fail("SQLite", failure)
 	}
 	if query == nil {
@@ -57,16 +63,21 @@ func followRewrite(t testing.TB, o *oracle, query func(src string, args []any) a
 	}
 	got := query(rewrite, arguments)
 	if _, table, ok := strings.Cut(got.message, " without a lookup on "); ok && strings.Contains(message, "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =") {
-		// h is the only column by which a drawn ON compares and which no key or index begins with.
+		// Of the columns of the tables of [stmttest.DrawBesides] by which an ON compares, only h is the first of
+		// no key and no index.
 		table, _, _ = strings.Cut(table, ";")
-		index := fmt.Sprintf("create index if not exists besides_%[1]v on %[1]v (h)", table)
-		for _, a := range []answer{query(index, nil), o.run(t, index)} {
-			if a.err != "" {
-				t.Fatalf("%q: %v", index, a.err)
+		both := func(src string) {
+			for _, a := range []answer{query(src, nil), o.run(t, src)} {
+				if a.err != "" {
+					t.Fatalf("%q: %v (%v)", src, a.err, a.message)
+				}
 			}
 		}
+		both(fmt.Sprintf("create index besides_h on %v (h)", table))
 		got = query(rewrite, arguments)
+		both("drop index besides_h")
 	}
+	got.columns = strings.ToLower(got.columns)
 	if got.err == "not supported" {
 		return fail("the engine", "the refusal "+got.message)
 	}
@@ -103,6 +114,13 @@ func followApart(t testing.TB, o *oracle, query func(src string, args []any) ans
 		fill(table, rows.rows)
 	}
 	for i, read := range b.Reads {
+		// Every row of the table, or those with the values of an earlier one that the message names.
+		if at := slices.IndexFunc(b.By, func(by stmttest.BesidesBy) bool { return by.Item == i }); at >= 0 {
+			by := b.By[at]
+			if keys := application.run(t, fmt.Sprintf("select distinct %[1]v from read%[2]v where %[1]v is not null", by.Value, by.Of)).rows; len(keys) > 0 {
+				read.Src += fmt.Sprintf(" where %v in (%v)", by.Column, strings.Join(keys, ", "))
+			}
+		}
 		rows := query(read.Src, read.Args)
 		if rows.err != "" {
 			return fmt.Sprintf("the refusal of %q says to run %q, for which the engine gives %v (%v)", b.Src, read.Src, rows.err, rows.message)
@@ -300,6 +318,17 @@ func TestEngine_besidesForms(t *testing.T) {
 		})
 	}
 
+	t.Run("should name each column as the table spells it", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		const refused = "select x.k, V from p join (select K, P, V from c) as x on x.p = p.k"
+		message := d.i.query(refused).message
+		is.True(t, strings.Contains(message, "gives the same rows, with each column named as its table spells it;"), message)
+		rewrite, _, _ := stmttest.FollowRewrite(message, nil)
+		is.Equal(t, "K INT, V TEXT", d.o.run(t, refused).columns)
+		is.Equal(t, "k INT, v TEXT", d.o.run(t, rewrite).columns)
+		is.Equal(t, "k INT, v TEXT", d.i.query(rewrite).columns)
+	})
+
 	t.Run("should say what an index and a LIMIT need", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		const refused = "with x as (select k, p, v from c) select p.k, x.v from p join x on x.k = p.a order by x.v limit 3"
@@ -319,6 +348,7 @@ func TestEngine_besidesForms(t *testing.T) {
 			"select p.k, x.m from p join (select p, coalesce(v, '') as g, max(k) as m from c group by p, lower(v)) as x on x.p = p.k where x.g = 'x'": "column outside GROUP BY",
 			"select p.k, x.latest from p join (select p, v, max(k) as latest from c group by p) as x on x.p = p.k":                                    "column outside GROUP BY",
 			"select p.k from p join (select p, k from c order by k) as x on x.p = p.k":                                                                "ORDER BY without LIMIT in a CTE or a subquery in FROM; ",
+			"select x.k from (select k from p) as x join (select p from c union select k from c) as y on y.p = x.k":                                   "compound SELECT in a CTE or a subquery in FROM; ",
 			"select p.k from p join (select p from c union select k from c) as x on x.p = p.k":                                                        "compound SELECT in a CTE or a subquery in FROM; ",
 		} {
 			got := d.i.query(refused)

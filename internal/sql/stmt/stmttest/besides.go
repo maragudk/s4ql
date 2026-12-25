@@ -23,16 +23,21 @@ type Besides struct {
 	// arguments: what an application does with them.
 	Rest     string
 	RestArgs []any
+	// By says for some items of FROM after the first by which values of an earlier one their rows can be read.
+	By []BesidesBy
 	// Ordered reports whether the ORDER BY of the statement leaves no two rows tied.
 	Ordered bool
 }
 
-// The parts of the message of a refusal of a body beside another table.
-const (
-	besidesRewrite = "beside another table; write this statement, which gives the same rows"
-	besidesApart   = "beside another table; no rewrite as one statement is known to give these rows"
-	besidesOrder   = ", with the arguments in the order "
-)
+// BesidesBy is an ON that has Column = Value, alone or beside AND, with a Column of the table that the Item of
+// FROM is, and a column Value of the item Of before it.
+type BesidesBy struct {
+	Item, Of      int
+	Column, Value string
+}
+
+// besidesRewrite is the part of the message of a refusal of a body beside another table that writes a statement.
+const besidesRewrite = "beside another table; write this statement, which gives the same rows"
 
 // FollowRewrite reads the message of a refusal of a body beside another table as an application does: the
 // statement that it says to write in place of one with the arguments args, and its arguments. It gives false
@@ -43,7 +48,7 @@ func FollowRewrite(message string, args []any) (string, []any, bool) {
 		return "", nil, false
 	}
 	src := rest[:strings.LastIndexByte(rest, '\n')]
-	_, order, ok := strings.Cut(says, besidesOrder)
+	_, order, ok := strings.Cut(says, ", with the arguments in the order ")
 	if !ok {
 		return src, args, true
 	}
@@ -63,7 +68,7 @@ func FollowRewrite(message string, args []any) (string, []any, bool) {
 func (b Besides) call() Call {
 	c := Call{Src: b.Src, Args: b.Args, Query: true, Refusal: "write the table of a body beside another", Advice: besidesRewrite, Besides: &b}
 	if b.Apart != "" {
-		c.Refusal, c.Advice = "run a body beside another table apart", besidesApart
+		c.Refusal, c.Advice = "run a body beside another table apart", "beside another table; no rewrite as one statement is known to give these rows"
 	}
 	return c
 }
@@ -176,6 +181,10 @@ func (d *besidesDraw) draw(listed bool) {
 			}
 		}
 		on := d.on(i, listed)
+		if op == " right join " {
+			// It keeps the rows of the table that match nothing, so all of them are read.
+			d.b.By = nil
+		}
 		from = joinAll("", from, text(op), d.items[i].source, text(" on "), on)
 		rest = joinAll("", rest, text(op, fmt.Sprintf("read%v as ", i), d.items[i].name, " on "), on)
 	}
@@ -253,7 +262,11 @@ func (d *besidesDraw) plain(it *besidesItem) joinTerm {
 			if !d.one(2) || c.indexed && it.columns == nil && d.one(2) {
 				at := d.r.IntN(len(it.columns) + 1)
 				it.columns = slices.Insert(it.columns, at, c)
-				names = slices.Insert(names, at, own+c.name)
+				name := c.name
+				if d.one(12) {
+					name = strings.ToUpper(name)
+				}
+				names = slices.Insert(names, at, own+name)
 			}
 		}
 		if !slices.ContainsFunc(it.columns, func(c besidesColumn) bool { return c.indexed }) {
@@ -373,8 +386,8 @@ func (d *besidesDraw) other(it *besidesItem) (joinTerm, string) {
 	return text("select ", d.pick("1", "2"), " as v, 'a' as w"), "no table"
 }
 
-// ref names a column of the item i, and notes the form of a name that the pass cannot place. inValue is that
-// it stands in an expression of the select list without an alias.
+// ref names a column of the item i, and notes the form of a name whose table the text alone does not tell.
+// inValue is that it stands in an expression of the select list without an alias.
 func (d *besidesDraw) ref(i int, c besidesColumn, inValue bool) string {
 	it := d.items[i]
 	qualified := it.name + "." + c.name
@@ -419,7 +432,7 @@ func (d *besidesDraw) ref(i int, c besidesColumn, inValue bool) string {
 // on draws the ON of the i-th item.
 func (d *besidesDraw) on(i int, listed bool) joinTerm {
 	bare := func(name string) string {
-		// With a * in each body, the pass knows no column of any item.
+		// With a * in each body, no list tells which item has the column.
 		if !strings.Contains(name, ".") && !slices.ContainsFunc(d.items, func(o besidesItem) bool { return o.listed }) {
 			d.apart("a name without its table")
 		}
@@ -455,12 +468,17 @@ func (d *besidesDraw) on(i int, listed bool) joinTerm {
 	case !listed && ok && d.one(12):
 		d.apart("an ON without an equality")
 		on = text(inner, d.pick(" > ", " <= ", " <> "), outer)
+		inner = ""
 	case !ok:
-		on = text("1 = 1")
+		on, inner = text("1 = 1"), ""
 	case d.one(2):
 		on = text(outer, op, inner)
 	default:
 		on = text(inner, op, outer)
+	}
+	bareName := func(name string) string { return name[strings.IndexByte(name, '.')+1:] }
+	if outer != "1" && outer != "2" && inner != "" && !d.items[i].body {
+		d.b.By = append(d.b.By, BesidesBy{Item: i, Of: before, Column: bareName(inner), Value: bareName(outer)})
 	}
 	// The condition could be the equality that an ON without one lacks.
 	if d.b.Apart != "an ON without an equality" && d.one(3) {
@@ -504,12 +522,13 @@ func (d *besidesDraw) around(listed bool) (joinTerm, joinTerm) {
 	}
 	var list, order []string
 	var group string
+	groupOf := 0
 	// The aliases that the clauses can name, and can be a column of a table that a body does not show.
 	alias := ""
 	switch {
 	case grouped:
 		i, c := some()
-		group = d.ref(i, c, false)
+		group, groupOf = d.ref(i, c, false), i
 		list = []string{d.pick(group, d.items[i].name+"."+c.name), d.pick("count(*)", "count(*) as total", "max("+d.items[i].name+"."+c.name+")")}
 		order = []string{d.pick("1", group, "count(*)", "count(*) desc")}
 	case d.one(3):
@@ -591,8 +610,13 @@ func (d *besidesDraw) around(listed bool) (joinTerm, joinTerm) {
 	}
 	if grouped {
 		after = joinAll("", after, text(" group by ", group, d.pick("", "", " having count(*) > 1")))
+		if !listed && d.one(8) {
+			after.text = strings.Replace(after.text, " group by "+group, " group by "+group+", "+d.pick("1", d.items[groupOf].name+"."+group[strings.IndexByte(group, '.')+1:]), 1)
+			d.apart("a term of GROUP BY twice")
+		}
 		if d.one(2) {
 			after.text += " order by " + order[0]
+			d.b.Ordered = !strings.HasPrefix(order[0], "count")
 		}
 		if !listed && d.one(6) && strings.Contains(after.text, " order by ") {
 			after.text += ", " + group + " limit 2"
@@ -642,6 +666,15 @@ func (d *besidesDraw) around(listed bool) (joinTerm, joinTerm) {
 	}
 	for _, k := range keys {
 		order = append(order, k+d.pick("", "", " desc"))
+	}
+	if !listed && d.one(8) {
+		// A repeated term changes nothing in SQLite.
+		again := []string{keys[0]}
+		if first := list[0]; slices.Contains(keys, first) && head.args == nil {
+			again = append(again, "1")
+		}
+		order = append(order, d.pick(again...))
+		d.apart("a term of ORDER BY twice")
 	}
 	after.text += " order by " + strings.Join(order, ", ")
 	d.b.Ordered = true

@@ -52,7 +52,8 @@ var ErrNotSupported = errors.New("s4ql: not supported")
 // It carries no result code of SQLite.
 type NotSupportedError struct {
 	// What is not supported: a short description from the vocabulary in the README, such as
-	// "WHERE clause".
+	// "WHERE clause". For a CTE or a subquery in FROM beside another table, it can go on with the text of a
+	// statement to write instead, on lines of its own and with the literals of the refused one.
 	What string
 
 	// Offset in bytes from the start of the text: of the first token that is not part of a supported

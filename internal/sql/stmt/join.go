@@ -1,6 +1,7 @@
 package stmt
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -48,8 +49,19 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 		}
 	}
 	// What s4ql does not support in the body itself comes first, since it stays when the body runs alone.
+	// For a later subquery, that is what it is refused for as the only item of FROM.
 	beside := func() {
 		if start == item.Source.Bounds().Start && len(items) > 1 {
+			for _, later := range items[i+1:] {
+				if sub, ok := later.Source.(*ast.SubquerySource); ok {
+					const before = "select * from ("
+					text := sub.Select.Bounds()
+					var refused *NotSupportedError
+					if _, err := Check(before + r.src[text.Start:text.End] + ")"); errors.As(err, &refused) {
+						panic(stop{&NotSupportedError{What: refused.What, Offset: text.Start + refused.Offset - len(before)}})
+					}
+				}
+			}
 			panic(stop{&NotSupportedError{What: r.bodyInJoin(core), Offset: start}})
 		}
 	}

@@ -3,6 +3,7 @@ package stmt
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/ast"
@@ -11,15 +12,12 @@ import (
 )
 
 // The refusal of a body beside another table names a rewrite as one statement only for the few forms that
-// [rewriteBodies] lists, for each of which the rewrite gives the rows of the refused statement for every
+// [rewriter.rewriteBodies] lists, for each of which the rewrite gives the rows of the refused statement for every
 // content of the tables. It holds the whole text of that statement, so that nothing is left to read into it.
 // Every other form gets [apart], which holds for any statement.
 const (
 	beside = "CTE or subquery in FROM beside another table; "
-	apart  = "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the table after JOIN or LEFT JOIN can be read by the values that its ON compares, as in k IN (?, ?)"
-	whole  = "write this statement, which gives the same rows"
-	keyed  = "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by ="
-	tied   = "; LIMIT needs the primary key of each table in ORDER BY"
+	apart  = "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON has k = v, alone or beside AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
 )
 
 // bodyInJoin gives the name of the refusal of a body beside another table in the FROM of core, whose scope is
@@ -28,10 +26,10 @@ func (r *recognizer) bodyInJoin(core *ast.SimpleSelect) string {
 	return bodyAdvice(r.src, r.tree, r.tokens, core, r.scope, false)
 }
 
-// PlantBodyAdvice gives err, the error of [Check] for the text src, with the advice of a [rewriteBodies] that
-// also takes a body that computes a value of its list, if err refuses a body beside another table: a planted
-// bug for the tests of what checks the advice. After a LEFT JOIN, its rewrite computes the value for a row
-// without a match too, where the body gives NULL.
+// PlantBodyAdvice is a planted bug: it gives err, the error of [Check] for the text src, with the advice of a
+// [rewriter.rewriteBodies] that also takes a body that computes a value of its list, if err refuses a body
+// beside another table. After a LEFT JOIN, its rewrite computes the value for a row without a match too, where
+// the body gives NULL.
 func PlantBodyAdvice(src string, err error) error {
 	refused, ok := err.(*NotSupportedError)
 	if !ok || refused.What != beside+apart {
@@ -76,7 +74,7 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	if s, err := Check(sql); err != nil || s == nil {
 		return beside + apart
 	}
-	what := beside + whole
+	what := beside + "write this statement, which gives the same rows, with each column named as its table spells it"
 	inOrder := len(arguments) == len(w.parameters)
 	for i, n := range arguments {
 		inOrder = inOrder && n == i+1
@@ -84,9 +82,9 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	if !inOrder {
 		what += ", with the arguments in the order " + strings.Trim(strings.ReplaceAll(fmt.Sprint(arguments), " ", ", "), "[]")
 	}
-	what += keyed
+	what += "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by ="
 	if w.core.Limit != nil {
-		what += tied
+		what += "; LIMIT needs the primary key of each table in ORDER BY"
 	}
 	return what + ":\n" + sql + "\n"
 }
@@ -121,7 +119,7 @@ func (i joinedItem) has(key string) bool {
 	return slices.ContainsFunc(i.body.columns, func(c bodyColumn) bool { return c.key == key })
 }
 
-// plainBody is a body that [rewriteBodies] can write as its table: a list of columns of one table under their
+// plainBody is a body that [rewriter.rewriteBodies] can write as its table: a list of columns of one table under their
 // own names, or * alone, with or without a WHERE of [plainCondition].
 type plainBody struct {
 	table ast.Token
@@ -171,8 +169,9 @@ type edit struct {
 //     in place of an alias where each body has a * and the pass knows no column.
 //   - No other select is in the statement, and WITH holds only the bodies.
 //   - ORDER BY has columns, aliases, positions, and aggregates; DISTINCT is without ORDER BY and LIMIT, and
-//     LIMIT without DISTINCT, GROUP BY, and aggregates, and with ORDER BY. The engine refuses some of the
-//     others, by the schema of the tables, which the pass does not know.
+//     LIMIT without DISTINCT, GROUP BY, and aggregates, and with ORDER BY. No column is twice in ORDER BY or
+//     GROUP BY, in whatever writing. The others run or not by the schema of the tables, which the pass does
+//     not know.
 func (w *rewriter) rewriteBodies() (string, []int, bool) {
 	core := w.core
 	if len(w.sel.Compounds) > 0 || core.Window != nil || !w.readItems() || !w.withOnlyBodies() || !w.clausesFit() {
@@ -187,7 +186,7 @@ func (w *rewriter) rewriteBodies() (string, []int, bool) {
 			w.replace(item.Source.Bounds(), table...)
 		}
 	}
-	if !w.names() {
+	if !w.names() || !w.termsDiffer() {
 		return "", nil, false
 	}
 	for i, item := range core.From.Items {
@@ -290,7 +289,7 @@ func (w *rewriter) plainBody(sel *ast.Select, s *scope) *plainBody {
 			column := bodyColumn{expr: c.Expr}
 			ref, ok := c.Expr.(*ast.ColumnRef)
 			switch {
-			case ok && body.owns(ref) && !c.Alias.Present():
+			case ok && body.owns(ref) && !c.Alias.Present() && !renamed(nameKey(ref.Column)):
 				column.key = nameKey(ref.Column)
 			case w.computed && c.Alias.Present() && !ok && body.ownsAll(c.Expr):
 				column.key, column.computed = nameKey(c.Alias), true
@@ -302,7 +301,7 @@ func (w *rewriter) plainBody(sel *ast.Select, s *scope) *plainBody {
 			}
 			body.columns = append(body.columns, column)
 		}
-	} else if len(core.Columns) > 1 {
+	} else if star := core.Columns[0].Table; len(core.Columns) > 1 || star.Present() && nameKey(star) != body.key {
 		return nil
 	}
 	if core.Where != nil {
@@ -312,6 +311,13 @@ func (w *rewriter) plainBody(sel *ast.Select, s *scope) *plainBody {
 		}
 	}
 	return body
+}
+
+// renamed reports whether a body can have a column of the key where its table has another: SQLite names a
+// column true or false of a body by its place there, as in column2.
+func renamed(key string) bool {
+	number, ok := strings.CutPrefix(key, "column")
+	return key == "true" || key == "false" || ok && number != "" && strings.Trim(number, "0123456789") == ""
 }
 
 // owns reports whether ref is a column of the table of the body.
@@ -406,7 +412,7 @@ func (w *rewriter) clausesFit() bool {
 // every item, it writes the name of the only one that has it.
 func (w *rewriter) owner(ref *ast.ColumnRef) (int, bool, bool) {
 	key := nameKey(ref.Column)
-	if ref.Schema.Present() || isTrueOrFalse(ref) {
+	if ref.Schema.Present() || isTrueOrFalse(ref) || renamed(key) {
 		return 0, false, false
 	}
 	if ref.Table.Present() {
@@ -459,8 +465,8 @@ func (w *rewriter) names() bool {
 					return false
 				}
 				if !listed {
-					// Without a list, each item has the columns that it had.
-					fits = fits && (n.Table.Present() || aliasIn(w.core, n) == nil)
+					// Without a list, each item has the columns that it had, but for the names that SQLite changes.
+					fits = fits && !renamed(nameKey(n.Column)) && (n.Table.Present() || aliasIn(w.core, n) == nil)
 					return false
 				}
 				i, qualify, ok := w.owner(n)
@@ -515,7 +521,7 @@ func (w *rewriter) names() bool {
 			// A name alone is that of the first column that a * shows under it, or an alias. A column that the
 			// rewrite writes in place of the * has no such name.
 			ref, ok := t.X.(*ast.ColumnRef)
-			fits = fits && !(ok && stars && !ref.Table.Present())
+			fits = fits && (!ok || !stars || ref.Table.Present())
 		}
 		see(w.core.OrderBy, nil)
 	}
@@ -523,6 +529,53 @@ func (w *rewriter) names() bool {
 		see(w.core.Limit, nil)
 	}
 	return fits
+}
+
+// termsDiffer reports whether no term of GROUP BY, and none of ORDER BY, is another one again, in whatever
+// writing, as far as the pass can tell: SQLite takes such a term, and s4ql refuses it once it knows the tables.
+func (w *rewriter) termsDiffer() bool {
+	value := func(e ast.Expr) (string, bool) {
+		ref, ok := e.(*ast.ColumnRef)
+		if !ok {
+			return strings.ToLower(w.src[e.Bounds().Start:e.Bounds().End]), true
+		}
+		i, _, ok := w.owner(ref)
+		return fmt.Sprint(i, " ", nameKey(ref.Column)), ok
+	}
+	differ := func(terms []ast.Expr, aliases bool) bool {
+		if len(terms) < 2 {
+			return true
+		}
+		seen := map[string]bool{}
+		for _, e := range terms {
+			if l, ok := e.(*ast.Literal); ok {
+				// A position.
+				n, err := strconv.Atoi(l.Value.Text)
+				if err != nil || n < 1 || n > len(w.core.Columns) || slices.ContainsFunc(w.core.Columns[:n], func(c *ast.ResultColumn) bool { return c.Star.Present() }) {
+					return false
+				}
+				e = w.core.Columns[n-1].Expr
+			} else if c := aliasIn(w.core, e); aliases && c != nil {
+				e = c.Expr
+			}
+			key, ok := value(e)
+			if !ok || seen[key] {
+				return false
+			}
+			seen[key] = true
+		}
+		return true
+	}
+	var groups, order []ast.Expr
+	if w.core.GroupBy != nil {
+		groups = w.core.GroupBy.Exprs
+	}
+	if w.core.OrderBy != nil {
+		for _, t := range w.core.OrderBy.Terms {
+			order = append(order, t.X)
+		}
+	}
+	return differ(groups, false) && differ(order, true)
 }
 
 // star writes the columns of each list that the result column c shows, which is a * or a table.*. It reports

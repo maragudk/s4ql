@@ -13,10 +13,10 @@ import (
 func TestBody_beside(t *testing.T) {
 	const (
 		beside = "CTE or subquery in FROM beside another table; "
-		same   = beside + "write this statement, which gives the same rows"
+		same   = beside + "write this statement, which gives the same rows, with each column named as its table spells it"
 		index  = "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by ="
 		limit  = "; LIMIT needs the primary key of each table in ORDER BY"
-		apart  = beside + "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the table after JOIN or LEFT JOIN can be read by the values that its ON compares, as in k IN (?, ?)"
+		apart  = beside + "no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON has k = v, alone or beside AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
 	)
 	refusal := func(t *testing.T, sql, at string) string {
 		t.Helper()
@@ -45,6 +45,8 @@ func TestBody_beside(t *testing.T) {
 			"select x.k from u join t as x on u.k = x.k order by x.k limit 2"},
 		{"should keep each name where every body shows all its columns", "select a from (select * from t) as x join u on u.k = x.k order by b", "(select", same + index,
 			"select a from t as x join u on u.k = x.k order by b"},
+		{"should keep terms of ORDER BY that name different columns", "select x.k, u.v as w, u.k + 1 from (select k from t) as x join u on u.k = x.k order by 3, w, 1, u.k", "(select", same + index,
+			"select x.k, u.v as w, u.k + 1 from t as x join u on u.k = x.k order by 3, w, 1, u.k"},
 		{"should put spaces between tokens that the rewrite brings together", `with x as(select"k"from t where"k">1)select"x"."k"from u join x on"x"."k"=u.k`, "x on", same + index,
 			`select"x"."k"from u join t as x on"x"."k"=u.k where x."k">1`},
 	} {
@@ -74,6 +76,10 @@ func TestBody_beside(t *testing.T) {
 			{"with x as (select 1 as n) select u.k from u join x on u.k = x.n", "x on"},
 			{"with x as (select t.k, u.v from t join u on u.k = t.k) select x.k from x join v on v.k = x.k", "x join"},
 			{"with y as (select k from t), x as (select k from y) select x.k from x join u on u.k = x.k", "x join"},
+			{"select x.k from u join (select bad.* from t) as x on u.k = x.k", "(select"},
+			// SQLite names such a column of a body by its place in the list.
+			{"select x.column2 from u join (select k, \"true\", column2 from t) as x on u.k = x.k", "(select"},
+			{"select x.column2 from u join (select * from t) as x on u.k = x.k", "(select"},
 			// The joins.
 			{"select x.k from (select k from t) as x right join u on u.k = x.k", "(select"},
 			{"select x.k from (select k from t) as x, u", "(select"},
@@ -95,6 +101,14 @@ func TestBody_beside(t *testing.T) {
 			{"select x.k from (select k from t) as x join u on u.k = x.k limit 1", "(select"},
 			{"select distinct x.k from (select k from t) as x join u on u.k = x.k order by x.k", "(select"},
 			{"select x.k from (select k from t) as x join u on u.k = x.k group by x.k order by x.k limit 1", "(select"},
+			// A term twice, which the engine refuses once it knows the tables.
+			{"select x.k from (select k from t) as x join u on u.k2 = x.k order by k, x.k", "(select"},
+			{"select x.k from (select k from t) as x join u on u.k = x.k order by x.k, 1", "(select"},
+			{"select x.k as a from (select k from t) as x join u on u.k = x.k order by a, x.k", "(select"},
+			{"select x.*, x.k from (select k from t) as x join u on u.k = x.k order by x.k, 2", "(select"},
+			{"select * from (select * from t) as x join u on u.k = x.k order by j, x.j", "(select"},
+			{"select count(*) from (select k from t) as x join u on u.k2 = x.k group by k, x.k", "(select"},
+			{"select x.k, count(*) from (select k from t) as x join u on u.k = x.k group by 1, x.k", "(select"},
 			// The rewrite would be refused.
 			{"select x.k from (select k from t) as x join u on u.k = x.k where x.k = :a", "(select"},
 		} {
