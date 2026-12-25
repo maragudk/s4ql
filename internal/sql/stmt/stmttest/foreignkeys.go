@@ -726,6 +726,8 @@ type TableKey struct {
 	Parent        string
 	ParentColumns []int
 	OnDelete      stmt.DeleteAction
+	// id is SQLite's number of the key in its table.
+	id int
 }
 
 // ForeignKeyWrite names what the write s of the table of the name and the columns does with the foreign keys
@@ -785,4 +787,185 @@ func ForeignKeyWrite(s stmt.Statement, table string, columns []TableColumn, keys
 		return "delete from a parent, with " + map[[2]bool]string{{false, false}: "no action", {true, false}: "cascade", {false, true}: "set null", {true, true}: "cascade and set null"}[[2]bool{cascades, nulls}]
 	}
 	return ""
+}
+
+// ForeignSchema is a database of SQLite as the rules of foreign keys read it.
+type ForeignSchema interface {
+	// Columns of the table of the name, however it is cased, and its name as it is stored, or "" for none.
+	Columns(name string) (table string, columns []TableColumn)
+	// UniqueSets of the table with the columns, its primary key first.
+	UniqueSets(table string, columns []TableColumn) []UniqueSet
+	// Keys are the foreign keys of every table, as [KeysQuery] gives them.
+	Keys() []TableKey
+	// IndexTable is the table of the index of the name, or "" for none.
+	IndexTable(name string) string
+}
+
+// KeysQuery gives a row for each column of each foreign key of the database, for [AddKeyColumn]: the names of
+// the two tables, the number of the key in its table, the positions of the column and of the one that it
+// references, and the action of a delete.
+const KeysQuery = `select m.name, f."table", f.id, c.cid, p.cid, f.on_delete
+	from sqlite_schema m, pragma_foreign_key_list(m.name) f, pragma_table_info(m.name) c, pragma_table_info(f."table") p
+	where m.type = 'table' and c.name = f."from" collate nocase and p.name = f."to" collate nocase order by m.name, f.id, f.seq`
+
+// AddKeyColumn adds a row of [KeysQuery] to the keys of the rows before it.
+func AddKeyColumn(keys []TableKey, child, parent string, id, column, references int, onDelete string) []TableKey {
+	if last := len(keys) - 1; last < 0 || keys[last].Child != child || keys[last].id != id {
+		k := TableKey{Child: child, Parent: parent, id: id}
+		switch onDelete {
+		case "CASCADE":
+			k.OnDelete = stmt.Cascade
+		case "SET NULL":
+			k.OnDelete = stmt.SetNull
+		}
+		keys = append(keys, k)
+	}
+	k := &keys[len(keys)-1]
+	k.Columns, k.ParentColumns = append(k.Columns, column), append(k.ParentColumns, references)
+	return keys
+}
+
+// KeyRefusal is s4ql's rule for a statement on the schema, on SQLite's database before it, db: a part of the message
+// that refuses it, or "" for one that s4ql takes, as far as foreign keys decide.
+func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
+	// declared are the keys that the statement gives the table of the columns.
+	declared := func(table stmt.Name, columns []TableColumn, sets [][]string, keys []stmt.ForeignKey) string {
+		for _, k := range keys {
+			parent, of := db.Columns(k.Parent.Value)
+			own := strings.EqualFold(k.Parent.Value, table.Value)
+			var uniques [][]string
+			if own {
+				of, uniques = columns, slices.Clone(sets)
+			}
+			if of == nil {
+				return "which does not exist; create it first"
+			}
+			if parent != "" {
+				for _, set := range db.UniqueSets(parent, of) {
+					var names []string
+					for _, position := range set.Columns {
+						names = append(names, strings.ToLower(of[position].Name))
+					}
+					uniques = append(uniques, names)
+				}
+			}
+			var names []string
+			for i, n := range k.ParentColumns {
+				position := ColumnOf(of, n)
+				if position < 0 {
+					return "which the table " + map[bool]string{true: table.Value, false: parent}[own] + " does not have"
+				}
+				child := columns[ColumnOf(columns, k.Columns[i])]
+				if integer := []string{"INT", "INTEGER"}; !strings.EqualFold(child.Type, of[position].Type) &&
+					!(slices.Contains(integer, strings.ToUpper(child.Type)) && slices.Contains(integer, strings.ToUpper(of[position].Type))) {
+					return "give the two the same type"
+				}
+				names = append(names, n.Fold())
+			}
+			slices.Sort(names)
+			if !slices.ContainsFunc(uniques, func(set []string) bool { return slices.Equal(names, slices.Sorted(slices.Values(set))) }) {
+				return "that are not unique together"
+			}
+			for _, n := range k.ParentColumns {
+				if own && slices.ContainsFunc(keys, func(other stmt.ForeignKey) bool {
+					return other.OnDelete == stmt.SetNull && slices.ContainsFunc(other.Columns, func(c stmt.Name) bool { return c.Fold() == n.Fold() })
+				}) || slices.ContainsFunc(db.Keys(), func(other TableKey) bool {
+					return strings.EqualFold(other.Child, k.Parent.Value) && other.OnDelete == stmt.SetNull && slices.Contains(other.Columns, ColumnOf(of, n))
+				}) {
+					return "sets to NULL"
+				}
+			}
+		}
+		return ""
+	}
+	switch s := s.(type) {
+	case *stmt.CreateTable:
+		if table, _ := db.Columns(s.Table.Value); table != "" {
+			return ""
+		}
+		var columns []TableColumn
+		for _, c := range s.Columns {
+			columns = append(columns, TableColumn{Name: c.Name.Value, Type: c.Type.String()})
+		}
+		folded := func(names []stmt.Name) (set []string) {
+			for _, n := range names {
+				set = append(set, n.Fold())
+			}
+			return set
+		}
+		var key []string
+		for _, position := range s.Key() {
+			key = append(key, s.Columns[position].Name.Fold())
+		}
+		sets := [][]string{key}
+		for _, u := range s.Unique {
+			sets = append(sets, folded(u.Columns))
+		}
+		return declared(s.Table, columns, sets, s.ForeignKeys)
+	case *stmt.AddColumn:
+		table, columns := db.Columns(s.Table.Value)
+		if table == "" || ColumnOf(columns, s.Column.Name) >= 0 {
+			return ""
+		}
+		columns = append(columns, TableColumn{Name: s.Column.Name.Value, Type: s.Column.Type.String()})
+		return declared(s.Table, columns, nil, s.ForeignKeys)
+	case *stmt.DropTable:
+		for _, k := range db.Keys() {
+			if strings.EqualFold(k.Parent, s.Table.Value) && !strings.EqualFold(k.Child, k.Parent) {
+				return "DROP TABLE of a table that a FOREIGN KEY references"
+			}
+		}
+	case *stmt.DropIndex:
+		on := db.IndexTable(s.Index.Value)
+		if on == "" || strings.HasPrefix(s.Index.Fold(), "sqlite_autoindex_") {
+			// SQLite's error for the name comes first.
+			return ""
+		}
+		parent, columns := db.Columns(on)
+		sets := db.UniqueSets(parent, columns)
+		for _, k := range db.Keys() {
+			holds := func(set UniqueSet) bool {
+				return slices.Equal(slices.Sorted(slices.Values(set.Columns)), slices.Sorted(slices.Values(k.ParentColumns)))
+			}
+			if strings.EqualFold(k.Parent, parent) && slices.ContainsFunc(sets, func(set UniqueSet) bool { return strings.EqualFold(set.Index, s.Index.Value) && holds(set) }) &&
+				!slices.ContainsFunc(sets, func(set UniqueSet) bool { return !strings.EqualFold(set.Index, s.Index.Value) && holds(set) }) {
+				return "DROP INDEX of the unique index of the columns that a FOREIGN KEY"
+			}
+		}
+	}
+	return ""
+}
+
+// CountedRight is the text src of s with an assignment more, of a column of a foreign key of the table to
+// itself, if s is an update, also of an upsert, of a table that references itself and sets no such column, and
+// "" otherwise.
+func CountedRight(s stmt.Statement, src string, db ForeignSchema) string {
+	var table stmt.Name
+	var set []stmt.Assignment
+	switch s := s.(type) {
+	case *stmt.Update:
+		table, set = s.Table, s.Set
+	case *stmt.Insert:
+		table, set = s.Table, s.Conflict.Set
+	}
+	if len(set) == 0 {
+		return ""
+	}
+	name, columns := db.Columns(table.Value)
+	var own string
+	for _, k := range db.Keys() {
+		if k.Child != name || k.Parent != name {
+			continue
+		}
+		for _, c := range k.Columns {
+			own = columns[c].Name
+			if slices.ContainsFunc(set, func(a stmt.Assignment) bool { return strings.EqualFold(a.Column.Value, own) }) {
+				return ""
+			}
+		}
+	}
+	if own == "" {
+		return ""
+	}
+	return fmt.Sprintf("%v%q = %q, %v", src[:set[0].Column.Offset], own, own, src[set[0].Column.Offset:])
 }

@@ -586,7 +586,7 @@ func (o *oracle) runKeyed(t testing.TB, s stmt.Statement, src string, args ...an
 	if want.err == "" && orphans() {
 		is.Equal(t, "", o.run(t, "rollback to s4ql_keys").err)
 		want, after, miscount = answer{err: keyFailed}, 0, missedKey
-	} else if counted := o.countedRight(t, s, src); want.err == keyFailed && counted != "" {
+	} else if counted := stmttest.CountedRight(s, src, keyed{t, o}); want.err == keyFailed && counted != "" {
 		if right := o.run(t, counted, args...); right.err == "" {
 			is.True(t, !orphans(), "a row lacks its parent after "+counted)
 			want, miscount = right, mendedKey
@@ -601,190 +601,41 @@ func (o *oracle) runKeyed(t testing.TB, s stmt.Statement, src string, args ...an
 	return want, miscount
 }
 
-// countedRight is the text src of s with an assignment more, of a column of a foreign key of the table to
-// itself, if s is an update, also of an upsert, of a table that references itself and sets no such column, and
-// "" otherwise.
-func (o *oracle) countedRight(t testing.TB, s stmt.Statement, src string) string {
-	t.Helper()
-	var table stmt.Name
-	var set []stmt.Assignment
-	switch s := s.(type) {
-	case *stmt.Update:
-		table, set = s.Table, s.Set
-	case *stmt.Insert:
-		table, set = s.Table, s.Conflict.Set
-	}
-	if len(set) == 0 {
-		return ""
-	}
-	name, columns := o.columns(t, table.Value)
-	var own string
-	for _, k := range o.tableKeys(t) {
-		if k.Child != name || k.Parent != name {
-			continue
-		}
-		for _, c := range k.Columns {
-			own = columns[c].Name
-			if slices.ContainsFunc(set, func(a stmt.Assignment) bool { return strings.EqualFold(a.Column.Value, own) }) {
-				return ""
-			}
-		}
-	}
-	if own == "" {
-		return ""
-	}
-	return fmt.Sprintf("%v%q = %q, %v", src[:set[0].Column.Offset], own, own, src[set[0].Column.Offset:])
+// keyed is SQLite's database as [stmttest.ForeignSchema] reads it.
+type keyed struct {
+	t testing.TB
+	o *oracle
 }
 
-// tableKeys are the foreign keys of every table in SQLite's database, in the order of the names of the
-// children.
-func (o *oracle) tableKeys(t testing.TB) []stmttest.TableKey {
-	t.Helper()
-	s, err := o.c.Prepare(`select m.name, f.id, f."from", f."table", f."to", f.on_delete from sqlite_schema m, pragma_foreign_key_list(m.name) f
-		where m.type = 'table' order by m.name, f.id, f.seq`)
-	is.NotError(t, err)
-	defer func() { is.NotError(t, s.Finalize()) }()
-	columns := map[string][]stmttest.TableColumn{}
-	positionOf := func(table, column string) int {
-		if columns[table] == nil {
-			_, columns[table] = o.columns(t, table)
-		}
-		return slices.IndexFunc(columns[table], func(c stmttest.TableColumn) bool { return strings.EqualFold(c.Name, column) })
+func (k keyed) Columns(name string) (string, []stmttest.TableColumn) { return k.o.columns(k.t, name) }
+
+func (k keyed) UniqueSets(table string, columns []stmttest.TableColumn) []stmttest.UniqueSet {
+	return k.o.uniqueSets(k.t, table, columns)
+}
+
+func (k keyed) IndexTable(name string) string {
+	k.t.Helper()
+	rows := k.o.runAsWritten(k.t, "select tbl_name from sqlite_schema where type = 'index' and name = ? collate nocase", name).rows
+	if len(rows) == 0 {
+		return ""
 	}
+	return unquoted(k.t, rows[0])
+}
+
+func (k keyed) Keys() []stmttest.TableKey {
+	k.t.Helper()
+	s, err := k.o.c.Prepare(stmttest.KeysQuery)
+	is.NotError(k.t, err)
+	defer func() { is.NotError(k.t, s.Finalize()) }()
 	var keys []stmttest.TableKey
-	last := int64(-1)
 	for {
 		ok, err := s.Step()
-		is.NotError(t, err)
+		is.NotError(k.t, err)
 		if !ok {
 			return keys
 		}
-		child, id, parent := s.ColumnText(0), s.ColumnInt64(1), s.ColumnText(3)
-		if len(keys) == 0 || id != last || keys[len(keys)-1].Child != child {
-			k := stmttest.TableKey{Child: child, Parent: parent}
-			switch s.ColumnText(5) {
-			case "CASCADE":
-				k.OnDelete = stmt.Cascade
-			case "SET NULL":
-				k.OnDelete = stmt.SetNull
-			}
-			keys, last = append(keys, k), id
-		}
-		k := &keys[len(keys)-1]
-		k.Columns, k.ParentColumns = append(k.Columns, positionOf(child, s.ColumnText(2))), append(k.ParentColumns, positionOf(parent, s.ColumnText(4)))
+		keys = stmttest.AddKeyColumn(keys, s.ColumnText(0), s.ColumnText(1), int(s.ColumnInt64(2)), int(s.ColumnInt64(3)), int(s.ColumnInt64(4)), s.ColumnText(5))
 	}
-}
-
-// keyRule is s4ql's rule for a statement on the schema, on SQLite's database before it: a part of the message
-// that refuses it, or "" for one that s4ql takes, as far as foreign keys decide.
-func (o *oracle) keyRule(t testing.TB, s stmt.Statement) string {
-	t.Helper()
-	// declared are the keys that the statement gives the table of the columns.
-	declared := func(table stmt.Name, columns []stmttest.TableColumn, sets [][]string, keys []stmt.ForeignKey) string {
-		for _, k := range keys {
-			parent, of := o.columns(t, k.Parent.Value)
-			own := strings.EqualFold(k.Parent.Value, table.Value)
-			var uniques [][]string
-			if own {
-				of, uniques = columns, slices.Clone(sets)
-			}
-			if of == nil {
-				return "which does not exist; create it first"
-			}
-			if parent != "" {
-				for _, set := range o.uniqueSets(t, parent, of) {
-					var names []string
-					for _, position := range set.Columns {
-						names = append(names, strings.ToLower(of[position].Name))
-					}
-					uniques = append(uniques, names)
-				}
-			}
-			var names []string
-			for i, n := range k.ParentColumns {
-				position := stmttest.ColumnOf(of, n)
-				if position < 0 {
-					return "which the table " + map[bool]string{true: table.Value, false: parent}[own] + " does not have"
-				}
-				child := columns[stmttest.ColumnOf(columns, k.Columns[i])]
-				if integer := []string{"INT", "INTEGER"}; !strings.EqualFold(child.Type, of[position].Type) &&
-					!(slices.Contains(integer, strings.ToUpper(child.Type)) && slices.Contains(integer, strings.ToUpper(of[position].Type))) {
-					return "give the two the same type"
-				}
-				names = append(names, n.Fold())
-			}
-			slices.Sort(names)
-			if !slices.ContainsFunc(uniques, func(set []string) bool { return slices.Equal(names, slices.Sorted(slices.Values(set))) }) {
-				return "that are not unique together"
-			}
-			for _, n := range k.ParentColumns {
-				if own && slices.ContainsFunc(keys, func(other stmt.ForeignKey) bool {
-					return other.OnDelete == stmt.SetNull && slices.ContainsFunc(other.Columns, func(c stmt.Name) bool { return c.Fold() == n.Fold() })
-				}) || slices.ContainsFunc(o.tableKeys(t), func(other stmttest.TableKey) bool {
-					return strings.EqualFold(other.Child, k.Parent.Value) && other.OnDelete == stmt.SetNull && slices.Contains(other.Columns, stmttest.ColumnOf(of, n))
-				}) {
-					return "sets to NULL"
-				}
-			}
-		}
-		return ""
-	}
-	switch s := s.(type) {
-	case *stmt.CreateTable:
-		if table, _ := o.columns(t, s.Table.Value); table != "" {
-			return ""
-		}
-		var columns []stmttest.TableColumn
-		for _, c := range s.Columns {
-			columns = append(columns, stmttest.TableColumn{Name: c.Name.Value, Type: c.Type.String()})
-		}
-		folded := func(names []stmt.Name) (set []string) {
-			for _, n := range names {
-				set = append(set, n.Fold())
-			}
-			return set
-		}
-		var key []string
-		for _, position := range s.Key() {
-			key = append(key, s.Columns[position].Name.Fold())
-		}
-		sets := [][]string{key}
-		for _, u := range s.Unique {
-			sets = append(sets, folded(u.Columns))
-		}
-		return declared(s.Table, columns, sets, s.ForeignKeys)
-	case *stmt.AddColumn:
-		table, columns := o.columns(t, s.Table.Value)
-		if table == "" || stmttest.ColumnOf(columns, s.Column.Name) >= 0 {
-			return ""
-		}
-		columns = append(columns, stmttest.TableColumn{Name: s.Column.Name.Value, Type: s.Column.Type.String()})
-		return declared(s.Table, columns, nil, s.ForeignKeys)
-	case *stmt.DropTable:
-		for _, k := range o.tableKeys(t) {
-			if strings.EqualFold(k.Parent, s.Table.Value) && !strings.EqualFold(k.Child, k.Parent) {
-				return "DROP TABLE of a table that a FOREIGN KEY references"
-			}
-		}
-	case *stmt.DropIndex:
-		on := o.runAsWritten(t, "select tbl_name from sqlite_schema where type = 'index' and name = ? collate nocase", s.Index.Value).rows
-		if len(on) == 0 || strings.HasPrefix(s.Index.Fold(), "sqlite_autoindex_") {
-			// SQLite's error for the name comes first.
-			return ""
-		}
-		parent, columns := o.columns(t, unquoted(t, on[0]))
-		sets := o.uniqueSets(t, parent, columns)
-		for _, k := range o.tableKeys(t) {
-			holds := func(set stmttest.UniqueSet) bool {
-				return slices.Equal(slices.Sorted(slices.Values(set.Columns)), slices.Sorted(slices.Values(k.ParentColumns)))
-			}
-			if strings.EqualFold(k.Parent, parent) && slices.ContainsFunc(sets, func(set stmttest.UniqueSet) bool { return strings.EqualFold(set.Index, s.Index.Value) && holds(set) }) &&
-				!slices.ContainsFunc(sets, func(set stmttest.UniqueSet) bool { return !strings.EqualFold(set.Index, s.Index.Value) && holds(set) }) {
-				return "DROP INDEX of the unique index of the columns that a FOREIGN KEY"
-			}
-		}
-	}
-	return ""
 }
 
 // rowCount is the number of rows of all tables in SQLite's database.
@@ -801,7 +652,7 @@ func (o *oracle) rowCount(t testing.TB) (n int64) {
 // keyedRun is what a statement of the profile of foreign keys does in SQLite.
 type keyedRun struct {
 	want answer
-	// rule is what refuses the statement, as [oracle.keyRule] says, and then it does not run.
+	// rule is what refuses the statement, as [stmttest.KeyRefusal] says, and then it does not run.
 	rule string
 	// kind names what a write does with the foreign keys, and how it ends, or is "".
 	kind string
@@ -826,9 +677,9 @@ func (o *oracle) keyed(t testing.TB, s stmt.Statement, src string, args []any, r
 		if readOnly {
 			break
 		}
-		k.rule = o.keyRule(t, s)
+		k.rule = stmttest.KeyRefusal(s, keyed{t, o})
 	default:
-		k.rule = o.keyRule(t, s)
+		k.rule = stmttest.KeyRefusal(s, keyed{t, o})
 	}
 	if k.rule != "" {
 		return k
@@ -860,7 +711,7 @@ func (o *oracle) keyed(t testing.TB, s stmt.Statement, src string, args []any, r
 		k.want = o.run(t, src, args...)
 		return k
 	}
-	keys := o.tableKeys(t)
+	keys := keyed{t, o}.Keys()
 	k.kind = stmttest.ForeignKeyWrite(s, name, columns, keys)
 	rows, total := o.rowCount(t), o.totalChanges(t)
 	k.want, k.miscount = o.runKeyed(t, s, src, args...)
@@ -907,7 +758,7 @@ func (o *oracle) totalChanges(t testing.TB) int64 {
 // checkKeyed runs the call c of the profile of foreign keys, which is no select, on both instances of the pair
 // and in SQLite, and compares what each gives: the rows of a RETURNING, the error with its offset, the count of
 // changes, and the rows that the event says the actions of a delete changed. A statement on the schema that the
-// foreign keys of the moment refuse must be refused as [oracle.keyRule] says, and no other.
+// foreign keys of the moment refuse must be refused as [stmttest.KeyRefusal] says, and no other.
 func (p *pair) checkKeyed(c stmttest.Call) string {
 	t := p.t
 	t.Helper()

@@ -7063,6 +7063,46 @@ func TestKeyOfSeveralColumns(t *testing.T) {
 	})
 }
 
+func TestForeignKeys(t *testing.T) {
+	t.Run("should hold for statements that were prepared before the key, and in an instance that replays the log", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, "create table firms (k int primary key) strict, without rowid", "create table staff (k int primary key) strict, without rowid",
+			"insert into firms values (1), (2)", "insert into staff values (7)")
+		remove, err := db.PrepareContext(t.Context(), "delete from firms where k = ?")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, remove.Close()) }()
+		exec(t, db, "alter table staff add column firm int references firms (k)")
+		_, err = db.ExecContext(t.Context(), "insert into staff values (8, 3)")
+		sqliteError(t, 19, 787, "FOREIGN KEY constraint failed", err)
+		is.Equal(t, "FOREIGN KEY constraint failed; a row with the values must be in the table that is referenced when the statement ends: staff (firm) REFERENCES firms (k)", err.Error())
+		exec(t, db, "insert into staff values (8, 2)")
+		_, err = remove.ExecContext(t.Context(), 2)
+		sqliteError(t, 19, 787, "FOREIGN KEY constraint failed", err)
+		res, err := remove.ExecContext(t.Context(), 1)
+		is.Equal(t, int64(1), affected(t, res, err))
+		is.NotError(t, db.Close())
+
+		b := w.serve(t, "b")
+		_, err = b.ExecContext(t.Context(), "delete from firms")
+		sqliteError(t, 19, 787, "FOREIGN KEY constraint failed", err)
+		is.Equal(t, "k INT, firm INT: 7 <nil>; 8 2", rowsText(t, b, "select * from staff"))
+	})
+
+	t.Run("should count the rows of the statement alone, and roll back what its actions did", func(t *testing.T) {
+		db := newWorld(t).serve(t, "a")
+		exec(t, db, "create table firms (k int primary key) strict, without rowid",
+			"create table staff (k int primary key, firm int references firms (k) on delete cascade, second int references firms (k) on delete set null) strict, without rowid",
+			"insert into firms values (1), (2)", "insert into staff values (7, 1, 2), (8, 1, 1), (9, 2, 1)")
+		tx := begin(t, db, nil)
+		res, err := tx.ExecContext(t.Context(), "delete from firms where k = 1")
+		is.Equal(t, int64(1), affected(t, res, err))
+		is.Equal(t, "k INT, firm INT, second INT: 9 2 <nil>", rowsText(t, tx, "select * from staff"))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "k INT, firm INT, second INT: 7 1 2; 8 1 1; 9 2 1", rowsText(t, db, "select * from staff"))
+	})
+}
+
 func TestReadSpoolAlias(t *testing.T) {
 	w := newWorld(t)
 	o := w.options("a")

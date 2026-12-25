@@ -3889,11 +3889,11 @@ func (r *run) keyed(s stmt.Statement) bool {
 	return false
 }
 
-// keyRefusal checks the refusal of the attempt a of s, a statement on the schema, against [oracle.keyRule] on
+// keyRefusal checks the refusal of the attempt a of s, a statement on the schema, against [stmttest.KeyRefusal] on
 // the database of o, the state that it saw. It gives what is wrong, or "".
 func (r *run) keyRefusal(o *oracle, a *attempt, s stmt.Statement) string {
 	r.t.Helper()
-	rule := o.keyRule(r.t, s)
+	rule := stmttest.KeyRefusal(s, keyed{r.t, o})
 	if rule == "" || !strings.Contains(a.answer.message, rule) {
 		return fmt.Sprintf("is refused with %q, and the rule of foreign keys gives %q", a.answer.message, rule)
 	}

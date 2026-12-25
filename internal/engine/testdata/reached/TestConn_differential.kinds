@@ -2123,3 +2123,143 @@
 76	reached: union: select over a compound with ORDER BY and LIMIT
 109	reached: union: select over a compound with an aggregate
 378	reached: union: select over a compound with no clause
+# Foreign keys, of the profile foreignkeys: a third of what it reaches.
+4	reached: foreign keys: advice followed: leave DEFERRABLE INITIALLY DEFERRED out
+4	reached: foreign keys: advice followed: leave MATCH out
+4	reached: foreign keys: advice followed: leave ON DELETE SET DEFAULT out
+4	reached: foreign keys: advice followed: leave ON UPDATE CASCADE out
+6	reached: foreign keys: advice followed: leave ON UPDATE NO ACTION out
+4	reached: foreign keys: advice followed: leave SET NULL out for a NOT NULL column
+7	reached: foreign keys: advice followed: leave one of two actions on a column out
+6	reached: foreign keys: advice followed: leave the name of a FOREIGN KEY out
+4	reached: foreign keys: advice followed: name the columns of the parent
+7	reached: foreign keys: advice followed: write NO ACTION for RESTRICT
+19	reached: foreign keys: delete from a child that changes no row
+35	reached: foreign keys: delete from a child that changes rows
+11	reached: foreign keys: delete from a parent, with cascade and set null that changes no row
+16	reached: foreign keys: delete from a parent, with cascade and set null that changes rows
+4	reached: foreign keys: delete from a parent, with cascade and set null that fails: 19/787: FOREIGN KEY constraint failed
+9	reached: foreign keys: delete from a parent, with cascade and set null whose actions delete rows
+10	reached: foreign keys: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+9	reached: foreign keys: delete from a parent, with cascade and set null whose actions set rows to NULL
+25	reached: foreign keys: delete from a parent, with cascade that changes no row
+32	reached: foreign keys: delete from a parent, with cascade that changes rows
+14	reached: foreign keys: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+37	reached: foreign keys: delete from a parent, with cascade whose actions delete rows
+2	reached: foreign keys: delete from a parent, with cascade whose actions delete rows and set others to NULL
+10	reached: foreign keys: delete from a parent, with no action that changes no row
+42	reached: foreign keys: delete from a parent, with no action that changes rows
+43	reached: foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+21	reached: foreign keys: delete from a parent, with set null that changes no row
+25	reached: foreign keys: delete from a parent, with set null that changes rows
+7	reached: foreign keys: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+35	reached: foreign keys: delete from a parent, with set null whose actions set rows to NULL
+19	reached: foreign keys: delivered order
+92	reached: foreign keys: do nothing into a child and parent of several rows that changes no row
+161	reached: foreign keys: do nothing into a child and parent of several rows that changes rows
+18	reached: foreign keys: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+9	reached: foreign keys: do nothing into a child and parent that changes no row
+54	reached: foreign keys: do nothing into a child and parent that changes rows
+2	reached: foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+46	reached: foreign keys: do nothing into a child of several rows that changes no row
+95	reached: foreign keys: do nothing into a child of several rows that changes rows
+21	reached: foreign keys: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+2	reached: foreign keys: do nothing into a child that changes no row
+7	reached: foreign keys: do nothing into a child that changes rows
+36	reached: foreign keys: do nothing into a parent of several rows that changes no row
+38	reached: foreign keys: do nothing into a parent of several rows that changes rows
+5	reached: foreign keys: do nothing into a parent that changes no row
+47	reached: foreign keys: do nothing into a parent that changes rows
+12	reached: foreign keys: inner join
+10	reached: foreign keys: inner join in delivered order
+4	reached: foreign keys: inner join of a table with itself
+3	reached: foreign keys: inner join that looks up by a key of one column
+3	reached: foreign keys: inner join that looks up by an index
+6	reached: foreign keys: inner join that looks up by every column of the key
+2	reached: foreign keys: inner join without a row
+8	reached: foreign keys: inner join: a NULL that supplies the lookup
+4	reached: foreign keys: inner join: lookup by an index
+7	reached: foreign keys: inner join: lookup by the primary key
+53	reached: foreign keys: insert into a child and parent of several rows that changes rows
+9	reached: foreign keys: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+4	reached: foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+10	reached: foreign keys: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+23	reached: foreign keys: insert into a child and parent that changes rows
+10	reached: foreign keys: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+3	reached: foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of a unique set
+9	reached: foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of the key
+6	reached: foreign keys: insert into a child of several rows that changes rows
+10	reached: foreign keys: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+7	reached: foreign keys: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+22	reached: foreign keys: insert into a child that changes rows
+7	reached: foreign keys: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+4	reached: foreign keys: insert into a child that fails: UNIQUE constraint failed of the key
+3	reached: foreign keys: insert into a parent of several rows that changes rows
+4	reached: foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+15	reached: foreign keys: insert into a parent that changes rows
+2	reached: foreign keys: insert into a parent that fails: UNIQUE constraint failed of a unique set
+2	reached: foreign keys: insert into a parent that fails: UNIQUE constraint failed of the key
+42	reached: foreign keys: left join
+10	reached: foreign keys: left join in delivered order
+15	reached: foreign keys: left join of a table with itself
+8	reached: foreign keys: left join that looks up by a key of one column
+16	reached: foreign keys: left join that looks up by an index
+15	reached: foreign keys: left join that looks up by every column of the key
+29	reached: foreign keys: left join without a row
+8	reached: foreign keys: left join: a NULL that supplies the lookup
+16	reached: foreign keys: left join: lookup by an index
+26	reached: foreign keys: left join: lookup by the primary key
+30	reached: foreign keys: left row with a match
+14	reached: foreign keys: left row without a match
+11	reached: foreign keys: lookup by two columns
+4	reached: foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+10	reached: foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+12	reached: foreign keys: refused: give the two the same type
+7	reached: foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
+6	reached: foreign keys: refused: leave MATCH out
+6	reached: foreign keys: refused: leave ON DELETE SET DEFAULT out
+5	reached: foreign keys: refused: leave ON UPDATE CASCADE out
+9	reached: foreign keys: refused: leave ON UPDATE NO ACTION out
+7	reached: foreign keys: refused: leave SET NULL out for a NOT NULL column
+10	reached: foreign keys: refused: leave one of two actions on a column out
+9	reached: foreign keys: refused: leave the name of a FOREIGN KEY out
+5	reached: foreign keys: refused: name the columns of the parent
+19	reached: foreign keys: refused: that are not unique together
+17	reached: foreign keys: refused: which does not exist; create it first
+3	reached: foreign keys: refused: which the table firms does not have
+11	reached: foreign keys: refused: write NO ACTION for RESTRICT
+26	reached: foreign keys: select by 1 of 2 columns of the key
+95	reached: foreign keys: select by a key of one column
+10	reached: foreign keys: select by a range of the first column of the key
+11	reached: foreign keys: select by an index
+10	reached: foreign keys: select by every row
+81	reached: foreign keys: select in a read-only transaction
+42	reached: foreign keys: select in a write transaction
+67	reached: foreign keys: select in a write transaction after a change of rows
+4	reached: foreign keys: select in delivered order
+4	reached: foreign keys: select in delivered order backward
+2	reached: foreign keys: select in sorted order
+54	reached: foreign keys: select with an aggregate
+52	reached: foreign keys: select with rows
+37	reached: foreign keys: select without a row
+16	reached: foreign keys: update of columns that are referenced that changes no row
+8	reached: foreign keys: update of columns that are referenced that changes rows
+12	reached: foreign keys: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+5	reached: foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+10	reached: foreign keys: update of columns that are referenced that fails: UNIQUE constraint failed of the key
+6	reached: foreign keys: update of columns that reference and are referenced that changes no row
+2	reached: foreign keys: update of columns that reference and are referenced that changes rows
+4	reached: foreign keys: update of columns that reference and are referenced that fails: 19/787: FOREIGN KEY constraint failed
+25	reached: foreign keys: update of columns that reference that changes no row
+36	reached: foreign keys: update of columns that reference that changes rows
+10	reached: foreign keys: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+16	reached: foreign keys: update of no column of a key that changes no row
+37	reached: foreign keys: update of no column of a key that changes rows
+5	reached: foreign keys: update of no column of a key that fails: UNIQUE constraint failed of the key
+4	reached: foreign keys: upsert of columns that reference of several rows that changes rows
+6	reached: foreign keys: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+8	reached: foreign keys: upsert of columns that reference that changes rows
+5	reached: foreign keys: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
+2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
+11	reached: foreign keys: upsert of no column of a key that changes rows
