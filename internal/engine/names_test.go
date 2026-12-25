@@ -809,6 +809,42 @@ func TestNames_ambiguousInside(t *testing.T) {
 			"select k from v where v.k in (select max(v.b) + max(k) from t having count(no1) > 0)",
 			"select k from v where v.k in (select v.b as z from t group by max(z)) and no1 = 1",
 			"select k from v where v.k in (select v.b as z from t group by max(z), count(k)) and no1 = 1",
+			"select v.b as z from v where v.k = (select max(z) from t having 1 = 1)",
+			"select 1 as z from v where v.k = (select max(z + v.b) from t having 1 = 1)",
+			"select 1 as z from v where v.k in (select max(z + v.b) from t having 1 = 1)",
+		)
+	})
+
+	t.Run("should take an aggregate of an alias of the statement that holds no column for one of the subquery", func(t *testing.T) {
+		d := nestedNames(t)
+		// An alias in a subquery is refused, with SQLite's errors of the other names before that.
+		for _, src := range []string{
+			"select 1 as z from v where v.k in (select max(z) from t having max(k) > 1)",
+			"select 1 as z from v where v.k in (select max(z) from t)",
+		} {
+			got := d.run(src).got
+			is.True(t, strings.Contains(got.message, "alias of the select list in a subquery; write the column or the expression that it names in its place"), src+": "+got.message)
+			d.run(strings.Replace(src, "max(z)", "max(1)", 1)).ok()
+		}
+		is.Equal(t, "not supported", d.run("select 1 as z from v where v.k = (select max(z) from t having count(*) > 1)").got.err)
+		is.Equal(t, "not supported", d.run("select count(*) as z from v where v.k = (select max(z) from t having 1 = 1)").got.err)
+		checkNamed(t, d, true,
+			"select 1 as z from v where v.k in (select max(z) from t having count(no1) > 0)",
+			"select 1 as z from v where v.k = (select max(z) from t where no1 = 1 having 1 = 1)",
+		)
+	})
+
+	t.Run("should give the misuse of an aggregate of the statement in another aggregate, and of an alias of one in GROUP BY, before a later name", func(t *testing.T) {
+		checkNamed(t, nestedNames(t), true,
+			"select k from v where v.k in (select max(max(v.b)) from t) and no1 = 1",
+			"select k from v where v.k in (select max(k + max(v.b)) from t) and no1 = 1",
+			"select k from v where v.k in (select max(v.b + max(k)) from t) and no1 = 1",
+			"select k from v where v.k in (select k from t group by k having max(k + max(v.b)) > 1) and no1 = 1",
+			"select k from v where v.k in (select min(max(v.b)) from t having 1 = 1)",
+			"select count(*) as z from v where k in (select count(*) from t group by z) and no1 = 1",
+			"select count(*) as z from v where k in (select count(*) from t where no2 = 1 group by z) and no1 = 1",
+			"select k + 1 as z from v where k in (select case when count(z) > 1 then k else 1 end as z from u group by z) and no1 = 1",
+			"select k from v where v.k in (select count(distinct v.b, v.k) from t having 1 = 1)",
 		)
 	})
 
@@ -925,14 +961,16 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 		is.Equal(t, "s4ql: not supported: column of a table outside a subquery that has the name of a table in it, beside a column in the subquery of the same name; give the table in the subquery another alias (at offset 53)", d.run(src).got.message)
 		d.run(strings.NewReplacer("t as x", "t as z", "= x.k", "= z.k").Replace(src)).ok()
 		d.run(strings.Replace(src, "order by 2 * x.b", "order by 2 * b", 1))
+		// Without DISTINCT, an ORDER BY, and an aggregate, no term is compared with another.
+		d.run("select k from v as x where b in (select x.b + b - b from t as x join u as y on y.k = x.k)").ok()
 	})
 
 	t.Run("should say to write the table in both terms where one column outside the subquery is written in two ways", func(t *testing.T) {
 		d := nestedNames(t)
 		for src, message := range map[string]string{
-			"select k from v where b in (select count(*) from t group by v.b + k order by b + k limit 1)":         "ORDER BY other than a GROUP BY column; write each column in both terms with its table before it, as in t.c",
-			"select k from v where k in (select distinct 2 * v.b - k from t order by 2 * b - k limit 1)":          "ORDER BY outside the list of SELECT DISTINCT; write each column in both terms with its table before it, as in t.c",
-			"select k from v where k in (select distinct 2 * b - t.k from t order by 2 * v.b - t.k desc limit 1)": "ORDER BY outside the list of SELECT DISTINCT; write each column in both terms with its table before it, as in t.c",
+			"select k from v where b in (select count(*) from t group by v.b + k order by b + k limit 1)":         "ORDER BY other than a GROUP BY column; if the two terms name the same columns, write each in both with its table before it, as in t.c",
+			"select k from v where k in (select distinct 2 * v.b - k from t order by 2 * b - k limit 1)":          "ORDER BY outside the list of SELECT DISTINCT; if the two terms name the same columns, write each in both with its table before it, as in t.c",
+			"select k from v where k in (select distinct 2 * b - t.k from t order by 2 * v.b - t.k desc limit 1)": "ORDER BY outside the list of SELECT DISTINCT; if the two terms name the same columns, write each in both with its table before it, as in t.c",
 		} {
 			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: "+message), src)
 			d.run(strings.NewReplacer("+ k ", "+ t.k ", "- k ", "- t.k ", " b + ", " v.b + ", "* b ", "* v.b ").Replace(src)).ok()

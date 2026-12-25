@@ -146,9 +146,9 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 			for _, c := range results {
 				listed = append(listed, c.Value.Expression)
 			}
-			advice := r.spelledApart(listed, e)
-			if advice == "" || !limited {
-				advice = r.distinctAdvice(s, e, len(o.Terms) == 1, limited)
+			advice := r.distinctAdvice(s, e, len(o.Terms) == 1, limited)
+			if apart := r.spelledApart(listed, e); apart != "" && limited {
+				advice = apart + "; if not, " + advice
 			}
 			panic(stop{&NotSupportedError{What: "ORDER BY outside the list of SELECT DISTINCT; " + advice, Offset: at}})
 		case starBefore(results, c.Result):

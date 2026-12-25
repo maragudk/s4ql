@@ -320,10 +320,47 @@ func (n Name) span() Span { return Span{Start: n.Offset, End: n.Offset + len(n.R
 // WithArguments gives the select s, a subquery, with a parameter in place of each column that number gives
 // the number of one for. The conditions are then those of the text with a ? there, and number gives 0 for a
 // column that stays. The names of the result columns are lost with those of the list that are parameters. No
-// column that is a term of the ORDER BY or the GROUP BY alone may become a parameter. An aggregate that has no
-// other columns is one of the statement around s, with one value for s, and becomes the parameter of its first,
-// except in WHERE and ON, where none may stand.
+// column that is a term of the ORDER BY or the GROUP BY alone may become a parameter.
 func (s *Select) WithArguments(number func(Name) int) *Select {
+	return s.withArguments(number, func(Expression) int { return 0 })
+}
+
+// WithOuterArguments is [Select.WithArguments], but a parameter also stands for each aggregate that is one of the
+// statement around s, with one value for s: that of the first of its columns outside s. Its names are such
+// columns and values alone, with a column among them, where value reports whether a name with a number is a
+// value, such as an alias of an expression without a column. An aggregate stays where none may stand: in WHERE,
+// in ON, and in another aggregate, and one that SQLite does not take, with several arguments after DISTINCT.
+func (s *Select) WithOuterArguments(number func(Name) int, value func(Name) bool) *Select {
+	// outer gives the parameter of the first column outside s in e, or 0, and whether s has a column in e.
+	var outer func(e Expression) (first int, local bool)
+	outer = func(e Expression) (first int, local bool) {
+		if e.Kind == ExprColumn {
+			if n := number(e.Column); n == 0 || !value(e.Column) {
+				return n, n == 0
+			}
+			return 0, false
+		}
+		for _, o := range e.Operands {
+			n, has := outer(o)
+			if first == 0 {
+				first = n
+			}
+			local = local || has
+		}
+		return first, local
+	}
+	return s.withArguments(number, func(e Expression) int {
+		// SQLite has no aggregate of several arguments for a DISTINCT.
+		if first, local := outer(e); !local && !slices.ContainsFunc(e.Operands, Expression.HasAggregate) && (e.Aggregate != AggCountDistinct || len(e.Operands) == 1) {
+			return first
+		}
+		return 0
+	})
+}
+
+// withArguments is [Select.WithArguments], where aggregate gives the number of the parameter in place of an
+// aggregate that is not in WHERE, ON, or another aggregate, or 0.
+func (s *Select) withArguments(number func(Name) int, aggregate func(Expression) int) *Select {
 	misplaced := true
 	var expression func(e Expression) Expression
 	expression = func(e Expression) Expression {
@@ -333,13 +370,16 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 			}
 			return e
 		}
-		written := e
+		if e.Kind == ExprAggregate && !misplaced {
+			if n := aggregate(e); n > 0 {
+				return Expression{Kind: ExprParameter, Parameter: n, Span: e.Span}
+			}
+			misplaced = true
+			defer func() { misplaced = false }()
+		}
 		e.Operands = slices.Clone(e.Operands)
 		for i, o := range e.Operands {
 			e.Operands[i] = expression(o)
-		}
-		if !misplaced && e.Kind == ExprAggregate && written.HasColumn() && !e.HasColumn() {
-			return Expression{Kind: ExprParameter, Parameter: number(written.firstColumn()), Span: e.Span}
 		}
 		return e
 	}
@@ -393,19 +433,6 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 		out.OrderBy[i].Expression = expression(c.Expression)
 	}
 	return &out
-}
-
-// firstColumn in the text of e, or the zero Name.
-func (e Expression) firstColumn() Name {
-	if e.Kind == ExprColumn {
-		return e.Column
-	}
-	for _, o := range e.Operands {
-		if n := o.firstColumn(); n != (Name{}) {
-			return n
-		}
-	}
-	return Name{}
 }
 
 // extremum is the [Select.GroupExtremum] of the merged select out of s: that of s, unless two of its

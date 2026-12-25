@@ -109,7 +109,7 @@ func outerAggregate(names []outsideName) *stmt.NotSupportedError {
 // one of the statement, whose misuse it gives in an order of its own.
 func (s *subqueries) outerAggregates() bool {
 	return slices.ContainsFunc(s.all(), func(in *inner) bool {
-		return in.lateral != nil && in.agg != nil && in.outerAggregate(columnPositions(in.s.table))
+		return in.lateral != nil && in.agg != nil && in.outerAggregate(columnPositions(in.s.table), s.values(s.outer))
 	})
 }
 
@@ -121,7 +121,7 @@ func (s *subqueries) listedAggregate() error {
 			continue
 		}
 		names := in.outerInFilter()
-		if names == nil && in.outerAggregate(columnPositions(in.s.table)) {
+		if names == nil && in.outerAggregate(columnPositions(in.s.table), s.values(s.outer)) {
 			names, _ = s.outside(in, columnPositions(in.s.table))
 		}
 		if names != nil {
@@ -132,30 +132,31 @@ func (s *subqueries) listedAggregate() error {
 }
 
 // outerAggregate reports whether the subquery, whose table has the columns of, has an aggregate of columns of the
-// statement around it alone, but for one in its WHERE.
-func (in *inner) outerAggregate(of map[string]int) bool {
-	outer, _ := in.aggregateScopes(of)
+// statement around it alone, but for one in its WHERE. values are the aliases of the statement that hold no column.
+func (in *inner) outerAggregate(of map[string]int, values map[string]resultAlias) bool {
+	outer, _ := in.aggregateScopes(of, values)
 	return outer
 }
 
 // aggregateScopes reports what [inner.outerAggregate] does, and whether a term of GROUP BY has an aggregate of the
 // subquery itself, unless the list is resolved.
-func (in *inner) aggregateScopes(of map[string]int) (outer, grouped bool) {
+func (in *inner) aggregateScopes(of map[string]int, values map[string]resultAlias) (outer, grouped bool) {
 	if in.list != nil {
 		return in.list.scope.outerAgg, false
 	}
-	aliases := map[string]resultAlias{}
+	aliases := maps.Clone(values)
+	own := map[string]bool{}
 	var scope expressionScope
 	for _, c := range in.project.Results {
 		var item expressionScope
 		if a, ok := c.Value.(*Arithmetic); ok {
-			item = aliasScope(a.Expression, of, nil)
+			item = aliasScope(a.Expression, of, values)
 		} else if c.Value == nil && !c.Star {
-			item = aliasScope(stmt.Expression{Kind: stmt.ExprColumn, Column: c.Column}, of, nil)
+			item = aliasScope(stmt.Expression{Kind: stmt.ExprColumn, Column: c.Column}, of, values)
 		}
 		scope.include(item)
-		if _, ok := aliases[c.Alias.Fold()]; !ok && c.Alias != (stmt.Name{}) {
-			aliases[c.Alias.Fold()] = resultAlias{expressionScope: item}
+		if fold := c.Alias.Fold(); !own[fold] && c.Alias != (stmt.Name{}) {
+			aliases[fold], own[fold] = resultAlias{expressionScope: item}, true
 		}
 	}
 	for _, e := range in.agg.GroupBy {
@@ -247,7 +248,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 				found[n.Fold()] = -1
 			}
 		})
-		aggregated, grouped = in.aggregateScopes(found)
+		aggregated, grouped = in.aggregateScopes(found, s.values(s.outer))
 		for _, e := range in.agg.GroupBy {
 			if e.Kind == stmt.ExprColumn && outside(e.Column) {
 				l.refuse("column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", e.Column.Offset)
@@ -285,7 +286,8 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 		// up yet.
 		selected = localTerms(selected, in.s.table, outside)
 	}
-	selected = selected.WithArguments(func(n stmt.Name) int {
+	valued := s.values(s.outer)
+	selected = selected.WithOuterArguments(func(n stmt.Name) int {
 		if _, local := of[n.Fold()]; local && !s.bugs.outward(in, n, outer) || ambiguousColumn(of, n) && !s.bugs.nestedNameArgument || own[n.Fold()] && !listed[n.Fold()] {
 			return 0
 		}
@@ -297,6 +299,9 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 			position = -1
 		}
 		return numbers[position]
+	}, func(n stmt.Name) bool {
+		_, value := valued[n.Fold()]
+		return value
 	})
 	if b.how.bugs.lateralTurned && !in.exists && len(selected.OrderBy) > 0 {
 		selected.OrderBy = slices.Clone(selected.OrderBy)
@@ -326,15 +331,22 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	err := l.checked.subs.names(ctx, l.checked, in)
 	if refused != nil {
 		l.refused = refused
-		if _, ok := errors.AsType[*stmt.NotSupportedError](err); ok {
-			return nil
+		if _, ok := errors.AsType[*stmt.NotSupportedError](err); ok || errors.Is(err, ErrInternal) {
+			// With parameters for some of its terms, the refused subquery can have a column outside its groups.
+			err = nil
 		}
 		if aggregated && !grouped && slices.ContainsFunc(l.in.agg.GroupBy, stmt.Expression.HasAggregate) {
 			// SQLite takes an aggregate of the statement in GROUP BY, also one of an alias, which the parameters do
-			// not show. The statement pass checks no column against such terms, so one can be missing.
-			if se, ok := errors.AsType[*sqlerr.Error](err); !ok || se.Error() == aggregateInGroupBy().Error() {
-				return nil
+			// not show.
+			if se, ok := errors.AsType[*sqlerr.Error](err); ok && se.Error() == aggregateInGroupBy().Error() {
+				err = nil
 			}
+		}
+		if err == nil && l.in.agg != nil && slices.ContainsFunc(l.in.agg.GroupBy, func(e stmt.Expression) bool {
+			return e.Kind == stmt.ExprColumn && outside(e.Column) && s.aliases[e.Column.Fold()].agg
+		}) {
+			// It takes no alias of one, and says so once it has found every name.
+			return aggregateInGroupBy()
 		}
 		return err
 	}
@@ -353,10 +365,14 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	return nil
 }
 
-// sharedName gives the first name of a repeated term of the subquery in that has a table before it which the
-// subquery has too, but without the column, so that it is one of the statement, where the subquery names a
-// column of its own by the same name without a table. The statement pass takes the two for one column.
+// sharedName gives the first name in the terms of the subquery in that has a table before it which the subquery
+// has too, but without the column, so that it is one of the statement, where another name there is without a
+// table and that of a column of the subquery. Two terms that differ in the two names look alike in a
+// [stmt.Select]. A subquery without DISTINCT, an ORDER BY, and an aggregate has no two terms to compare.
 func sharedName(in *inner, of map[string]int, outside func(stmt.Name) bool) (stmt.Name, bool) {
+	if in.agg == nil && in.order == nil && !in.project.Distinct {
+		return stmt.Name{}, false
+	}
 	shares := func(n stmt.Name) bool {
 		table := stmt.Name{Value: n.Qualifier}.Fold() + "\x00"
 		for name := range of {

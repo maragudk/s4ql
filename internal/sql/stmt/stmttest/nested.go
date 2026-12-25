@@ -403,7 +403,7 @@ func (d *nestedDraw) refused() Call {
 		in := func(x, y string) string {
 			return "select k from " + o + " where k " + not + "in (select distinct 2 * " + x + " - tags.n from tags order by 2 * " + y + " - tags.n" + down + " limit 1)"
 		}
-		return refuse("write the table of a column outside the subquery in both terms", "ORDER BY outside the list of SELECT DISTINCT; write each column in both terms with its table before it, as in t.c", in(x, y), in(o+".k", o+".k"))
+		return refuse("write the table of a column outside the subquery in both terms", "ORDER BY outside the list of SELECT DISTINCT; if the two terms name the same columns, write each in both with its table before it, as in t.c; if not, ", in(x, y), in(o+".k", o+".k"))
 	case 6:
 		// The two terms are two, which differ in the table of k. No advice makes them one.
 		x, y := o+".k", "k"

@@ -1927,7 +1927,7 @@ func (r *recognizer) spelledApart(keys []Expression, e Expression) string {
 	if !slices.ContainsFunc(keys, func(key Expression) bool { return r.sameKey(r.writtenAs(e, key, true), key) }) {
 		return ""
 	}
-	return "write each column in both terms with its table before it, as in t.c"
+	return "if the two terms name the same columns, write each in both with its table before it, as in t.c"
 }
 
 // sameKey reports whether a and b, which write each column in one way, are one expression for SQLite.
@@ -4696,8 +4696,8 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 }
 
 // testsLiteral reports whether e tests a literal for NULL. SQLite's parser reads one that is false as 0, and
-// drops the conditions without a call that AND joins with it, so that no name in them is looked up. CURRENT_TIMESTAMP and the like
-// are calls to it.
+// drops the conditions without a call that AND joins with it, so that no name in them is looked up.
+// CURRENT_TIMESTAMP and the like are calls to it.
 func testsLiteral(e *ast.Is) bool {
 	tested := e.X
 	if u, ok := tested.(*ast.Unary); ok && u.Op.Kind == token.Minus {

@@ -174,3 +174,33 @@ func TestSelect_WithArguments(t *testing.T) {
 		is.EqualSlice(t, []int{7, 8, 7}, []int{got.Where[0].Value.Parameter, got.Where[1].Value.Parameter, got.Where[2].Value.Parameter})
 	})
 }
+
+func TestSelect_WithOuterArguments(t *testing.T) {
+	// The columns of u become parameters, and u.z stands for a value.
+	for _, tc := range []struct {
+		name, sql, want string
+	}{
+		{"should put a parameter in place of an aggregate of the other columns alone", "select max(u.n + 1) + max(p.x + u.n) from p group by p.x having sum(u.n) > 1 order by p.x, min(u.id) + max(p.x) limit 1", "select ? + max(p.x + ?) from p group by p.x having ? > 1 order by p.x, ? + max(p.x) limit 1"},
+		{"should put a parameter in place of a column of an aggregate that has another in it", "select max(p.x + max(u.n)) + max(max(u.id)) from p group by p.x", "select max(p.x + max(?)) + max(max(?)) from p group by p.x"},
+		{"should put a parameter in place of a column of an aggregate in the WHERE", "select max(u.n) from p where max(u.n) > 1 group by p.x", "select ? from p where max(?) > 1 group by p.x"},
+		{"should keep an aggregate of a value, and one without a column", "select max(u.z) + max(u.z + u.n) + max(1) + count(*) from p group by p.x", "select max(?) + ? + max(1) + count(*) from p group by p.x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed := func(sql string) *stmt.Select {
+				s, err := stmt.Check("select (" + sql + ") from u")
+				is.NotError(t, err, sql)
+				return &s.(*stmt.Select).Subqueries[0]
+			}
+			s := parsed(tc.sql)
+			before := canonical(s)
+			got := s.WithOuterArguments(func(name stmt.Name) int {
+				if name.Qualifier != "u" {
+					return 0
+				}
+				return 1
+			}, func(name stmt.Name) bool { return name.Value == "z" })
+			is.Equal(t, canonical(parsed(tc.want)), canonical(got))
+			is.Equal(t, before, canonical(s), "the select itself stays")
+		})
+	}
+}
