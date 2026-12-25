@@ -607,7 +607,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 	}
 	r.reads(rd, src)
 	r.drew(how)
-	rows := &Rows{ctx: ctx, tx: endTx, src: src, columns: src.columns(), report: r}
+	rows := &Rows{ctx: ctx, tx: endTx, src: src, columns: src.columns(), report: r, unsigned: c.e.bugs.zeroSignLost}
 	built = true
 	c.rows = rows
 	return rows, nil

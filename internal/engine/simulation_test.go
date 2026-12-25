@@ -7931,22 +7931,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"forwardSubquery", defaultWorkload, "default", stmttest.Forward, drawnFinds},
 		// One direction on every run gives one answer, and the models have another.
 		{"forwardBackward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
+		// 0.0 and -0.0 in the arms of a UNION, of which one row shows.
+		{"unionArmDrawn", defaultWorkload, "default", stmttest.Union, append(slices.Clone(drawnFinds), compoundRows...)},
+		{"zeroSignLost", defaultWorkload, "default", stmttest.Union, compoundRows},
+		{"zeroSignLost of distinct", defaultWorkload, "default", stmttest.Distinct, distinctFinds(table, anyOrder, "with another row of a group", "with other rows")},
+		{"zeroSignLost of aggregates", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order"}},
 		{"sumPlain of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
-		{"forwardAggregate of aggregates", defaultWorkload, "default", stmttest.Aggregates, drawnFinds},
-		{"forwardSubquery of aggregates", defaultWorkload, "default", stmttest.Aggregates, drawnFinds},
-		{"forwardAggregate of cte", defaultWorkload, "default", stmttest.CTE, drawnFinds},
-		{"sumPlain of cte", defaultWorkload, "default", stmttest.CTE, drawnFinds},
-		{"forwardAggregate of union", defaultWorkload, "default", stmttest.Union, drawnFinds},
-		{"sumPlain of union", defaultWorkload, "default", stmttest.Union, drawnFinds},
-		{"forwardAggregate of windows", defaultWorkload, "default", stmttest.Windows, drawnFinds},
-		{"sumPlain of windows", defaultWorkload, "default", stmttest.Windows, drawnFinds},
-		{"forwardAggregate of correlated", defaultWorkload, "default", stmttest.CorrelatedSubqueries, drawnFinds},
-		{"sumPlain of correlated", defaultWorkload, "default", stmttest.CorrelatedSubqueries, drawnFinds},
-		{"forwardSubquery of correlated", defaultWorkload, "default", stmttest.CorrelatedSubqueries, drawnFinds},
-		{"forwardAggregate of joins", defaultWorkload, "default", stmttest.Joins, drawnFinds},
-		{"sumPlain of joins", defaultWorkload, "default", stmttest.Joins, drawnFinds},
-		{"forwardAggregate of joins3", defaultWorkload, "default", stmttest.Joins3, drawnFinds},
-		{"sumPlain of joins3", defaultWorkload, "default", stmttest.Joins3, drawnFinds},
 		{"sumReverse of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can

@@ -1689,6 +1689,10 @@ func TestEngine_forward(t *testing.T) {
 		{"should keep the first of two equal zeros in a group of a body", "select z, count(*) from (select distinct k, (h - 1) * -0.0 as z from t) group by z", nil},
 		{"should keep the first of two equal zeros in a DISTINCT of a body", "select distinct z from (select distinct k, (h - 1) * -0.0 as z from t)", nil},
 		{"should keep the first of two equal zeros in a UNION", zeros + " union select 5.0 order by 1", nil},
+		{"should keep the first of two equal zeros within an arm of a UNION", "select r * 0.0 as z from t union select r * 0.0 from t", nil},
+		{"should keep the first of two equal zeros within the arms of a UNION in a body", "select z, count(*) from (select r * 0.0 as z from t union select h * -0.0 from t where h > 0) group by z", nil},
+		{"should keep the first of two equal zeros in a DISTINCT of a table", "select distinct r * 0.0 as z from t", nil},
+		{"should keep the first of two equal zeros in a GROUP BY of a table", "select r * 0.0 as z, count(*), min(r * 0.0), max(r * 0.0) from t group by r * 0.0", nil},
 		{"should keep the first of two equal zeros under a LIMIT of a UNION ALL", zeros + " union all select 5.0 order by 1 limit 1", nil},
 		{"should keep the first of two equal zeros under a LIMIT over a UNION ALL", "select z from (" + zeros + " union all select 5.0) order by z limit 1", nil},
 		{"should number the rows of a UNION ALL that are equal in the order of its arms", "select z, row_number() over (order by z) as n from (" + zeros + " union all select 5.0) order by n", nil},
@@ -1719,6 +1723,18 @@ func TestEngine_forward(t *testing.T) {
 			is.Equal(t, want, first.String(), tc.src)
 		})
 	}
+
+	t.Run("should add the rows of a body in another order for an ORDER BY with a LIMIT of more rows than there are", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		const ordered = "select sum(r) from (select k, r from t order by k desc"
+		want := d.o.run(t, ordered+")").String()
+		is.True(t, want != d.o.run(t, "select sum(r) from (select k, r from t)").String())
+		is.Equal(t, "not supported", d.i.query(ordered+")").err)
+		for seed := range uint64(40) {
+			d.i.e.SetSeed(seed)
+			is.Equal(t, want, d.i.queryValues(ordered+" limit 1000)", nil).String())
+		}
+	})
 
 	t.Run("should still draw the order of the rows that a row_number() of a UNION ALL counts", func(t *testing.T) {
 		d := newDuo(t, 0, setup...)

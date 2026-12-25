@@ -690,6 +690,9 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		text := o.run(t, c.Src, args...)
 		switch {
 		case text.err == "" && unsigned(text) == unsigned(got):
+			if text.String() != got.String() && count != nil {
+				count("SQLite's other sign of a zero")
+			}
 		case o.reals && ordersOtherwise(t, o, c.Src, args, s, got, text):
 			if count != nil {
 				count("SQLite's sum in another order of the rows")

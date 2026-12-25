@@ -787,7 +787,7 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 		count("compound whose rows can come in several orders")
 	}
 	if c.Distinct {
-		count(m.duplicates(c))
+		m.duplicates(c, count)
 	}
 	for i := range m.ran(c).names {
 		integers, reals := false, false
@@ -835,21 +835,29 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 	return nil
 }
 
-// duplicates says which rows the UNION c drops.
-func (m *CompoundModel) duplicates(c *stmt.Select) string {
+// duplicates counts which rows the UNION c drops.
+func (m *CompoundModel) duplicates(c *stmt.Select, count func(string)) {
 	arms := []*stmt.Select{c.Body.Select}
 	for _, a := range c.Body.Arms {
 		arms = append(arms, a.Select)
 	}
 	within, across, null := false, false, false
-	seen := map[string]bool{}
+	// signs has a row of an earlier arm with the signs of its zeros, by the row without them.
+	seen, signs := map[string]bool{}, map[string]string{}
+	inArm, inArms, mixed := false, false, false
 	for _, arm := range arms {
 		outcomes := m.ran(arm).outcomes
 		if len(outcomes) == 0 {
 			continue
 		}
-		here := map[string]bool{}
+		here, zeros := map[string]bool{}, map[string]string{}
+		mixed = mixed || arm.Compound && !arm.Distinct
 		for _, row := range outcomes[0].rows {
+			signed := row
+			row = withoutZeroSigns(row)
+			inArm = inArm || zeros[row] != "" && zeros[row] != signed
+			inArms = inArms || signs[row] != "" && signs[row] != signed
+			zeros[row] = signed
 			across = across || seen[row]
 			within = within || here[row]
 			null = null || (seen[row] || here[row]) && slices.Contains(strings.Split(row, ","), "null")
@@ -857,6 +865,15 @@ func (m *CompoundModel) duplicates(c *stmt.Select) string {
 		}
 		for row := range here {
 			seen[row] = true
+			signs[row] = zeros[row]
+		}
+	}
+	for _, z := range []struct {
+		is    bool
+		where string
+	}{{inArm, "within an arm"}, {inArms, "across arms"}} {
+		if z.is {
+			count("zeros of both signs that a UNION merges: " + z.where + map[bool]string{true: ", after a UNION ALL"}[mixed])
 		}
 	}
 	what := "none"
@@ -871,5 +888,5 @@ func (m *CompoundModel) duplicates(c *stmt.Select) string {
 	if null {
 		what += ", with NULL"
 	}
-	return "duplicates that a UNION drops: " + what
+	count("duplicates that a UNION drops: " + what)
 }

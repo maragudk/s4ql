@@ -1065,7 +1065,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 			for last >= 0 && tested[last] != "1" {
 				last--
 			}
-			ends = last >= 0 && visited[len(tested)] != visited[last]
+			ends = last >= 0 && withoutZeroSigns(visited[len(tested)]) != withoutZeroSigns(visited[last])
 		}
 	}
 	rows, err := b.query(src, args)
@@ -1089,6 +1089,8 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		if err != nil {
 			return err
 		}
+		// The two zeros are one key, and the group shows that of its first row.
+		key = withoutZeroSigns(key)
 		if g.staged >= 0 {
 			// Its number comes anew.
 			if _, row, err = cutRow(row, 1); err != nil {

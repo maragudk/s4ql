@@ -1546,6 +1546,21 @@ type forwardBugs struct {
 	forwardBackward bool
 	// forwardSubquery reads the rows of a subquery in the direction of the statement around it.
 	forwardSubquery bool
+	// unionArmDrawn reads each arm of a UNION in the direction that it draws.
+	unionArmDrawn bool
+	// zeroSignLost gives 0.0 for each -0.0 of a result.
+	zeroSignLost bool
+}
+
+// unsigned gives the row with 0.0 for -0.0, for the planted bug zeroSignLost.
+func unsigned(row []*s4qlpb.Value) []*s4qlpb.Value {
+	row = slices.Clone(row)
+	for i, v := range row {
+		if v.HasReal() && v.GetReal() == 0 {
+			row[i] = s4qlpb.Value_builder{Real: new(0.0)}.Build()
+		}
+	}
+	return row
 }
 
 // plantCompounds moves the LIMIT or the ORDER BY of each compound in and around the level root into its arms, for the

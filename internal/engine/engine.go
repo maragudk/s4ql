@@ -219,7 +219,7 @@ func (e *Engine) queryReading(q *Query) reading {
 		// arms.
 		how.backward, how.drawn = how.body.backward, how.body.drawn
 	}
-	if settles || numbers || limited {
+	if (settles || numbers || limited) && !(e.bugs.unionArmDrawn && how.arms != nil) {
 		how.settleBodies()
 	}
 	return how
@@ -1080,7 +1080,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 	}
 	r.reads(tx, src)
 	r.drew(how)
-	rows := &Rows{ctx: ctx, tx: tx, src: src, columns: src.columns(), report: r}
+	rows := &Rows{ctx: ctx, tx: tx, src: src, columns: src.columns(), report: r, unsigned: c.e.bugs.zeroSignLost}
 	if c.e.bugs.columnsKept {
 		if p, ok := q.Root.(*Project); ok && p.Star && src.scanned() != nil {
 			// The planted bug returns the first SELECT * metadata.
@@ -1126,6 +1126,8 @@ type Rows struct {
 	// free is set for the rows of a RETURNING or of a statement that is no query outside a
 	// transaction, whose statement is committed.
 	free bool
+	// unsigned is set for the planted bug zeroSignLost.
+	unsigned bool
 }
 
 // Holds reports whether the rows hold a read transaction or the connection
@@ -1193,6 +1195,9 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 			return
 		}
 		r.report.rows++
+		if r.unsigned {
+			row = unsigned(row)
+		}
 		if !yield(row, nil) {
 			return
 		}
