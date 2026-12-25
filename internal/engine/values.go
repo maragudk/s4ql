@@ -39,10 +39,12 @@ type boundValue struct {
 func rowShapes(v *Values) []stmt.RowShape {
 	shapes := make([]stmt.RowShape, len(v.Rows))
 	for i, row := range v.Rows {
-		shapes[i] = stmt.RowShape{Width: len(row), PerRow: slices.ContainsFunc(row, func(e Expr) bool {
-			a, ok := e.(*Arithmetic)
-			return ok && a.Expression.PerRow()
-		})}
+		shapes[i] = stmt.ShapeOf(row, func(e Expr) stmt.Expression {
+			if a, ok := e.(*Arithmetic); ok {
+				return a.Expression
+			}
+			return stmt.Expression{}
+		})
 	}
 	return shapes
 }
