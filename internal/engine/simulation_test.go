@@ -6939,6 +6939,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// the generator of the profile changes.
 	const invented = ", which no operator of the text has for a row that SQLite reaches; "
 	const lost = ", and a value of the text has the error "
+	const noDifference = ", which is no known difference of "
 	bugs := []struct {
 		name string
 		w    *workload
@@ -7983,11 +7984,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of what fails, and of what SQLite cannot show, in statements that cross the forms.
 		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost}},
 		{"conditionsAll", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
-		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost}},
-		{"failedRowGiven", defaultWorkload, "default", stmttest.Crossed, []string{" before its error, and SQLite no row like that"}},
+		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost, noDifference}},
+		{"failedRowGiven", defaultWorkload, "default", stmttest.Crossed, []string{" before its error, and SQLite no row like that", noDifference}},
 		{"longDropsLast", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite "}},
 		{"divisionOverflows", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
-		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost}},
+		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost, noDifference}},
 		{"refusalShifted", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
 		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds"}},
 	}
