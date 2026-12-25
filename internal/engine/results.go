@@ -848,10 +848,10 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 				terms[of[e.Column.Fold()]] = i
 			}
 		}
-		// A min or max selects the row whose keys a result, a sort term, and a HAVING read, after those of the
-		// first row.
+		// A min or max selects the row whose keys a result, a sort term, and a HAVING read: see
+		// [aggregate.keyed].
 		first := len(agg.Aggregates)
-		if r.extremum != 0 {
+		if r.extremum != 0 && r.inputs != nil {
 			first += len(r.group)
 		}
 		// A column has a name with its table and one without, and the statement can write either in each place.

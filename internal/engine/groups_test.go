@@ -861,6 +861,8 @@ func TestEngine_groupZeros(t *testing.T) {
 			"select r, min(w) from t where w is null group by r order by r",
 			"select r, min(r) from t group by r order by r",
 			"select r, sum(w) from t group by r order by r",
+			"select r, min(a), min(b), min(k) like max(k) from (select r, k, k + 1 as a, k + 1 as b from t) as x group by r order by r",
+			"select r, max(v) from (select r, nullif(k, k) as v from t) as x group by r order by r",
 			"select t.r, min(u.w) from t join u on u.k = t.k group by t.r order by t.r",
 			"select t.r, max(u.w) from t left join u on u.k = t.k group by t.r order by t.r",
 			"select k, (select r from t group by r order by max(w) desc, r limit 1) from u where k = 1",
@@ -870,4 +872,16 @@ func TestEngine_groupZeros(t *testing.T) {
 			is.EqualSlice(t, d.o.run(t, src).rows, got.rows, fmt.Sprint(src, indexes))
 		}
 	}
+	// The key of the first row and that of the row of the min take one place, which a window function counts
+	// towards the length limit.
+	d := newDuo(t, 1000, "create table t (k int primary key, r real, s text, w int) strict, without rowid")
+	for k, r := range []string{"0.0", "-0.0", "1.5"} {
+		src := fmt.Sprintf("insert into t values (%v, %v, '%v', %v)", k, r, strings.Repeat("s", 200), -k)
+		is.Equal(t, "", d.o.run(t, src).err)
+		is.Equal(t, "", d.i.exec(src).err, src)
+	}
+	const src = "select r, s, min(w), count(*) over () from t group by r, s order by r, s"
+	got := d.i.query(src)
+	is.Equal(t, "", got.err, got.message)
+	is.EqualSlice(t, d.o.run(t, src).rows, got.rows)
 }

@@ -406,7 +406,13 @@ func (s *Select) extrema() (int, Expression) {
 			}
 			return
 		}
-		for _, o := range e.Operands {
+		operands := e.Operands
+		if e.Kind == ExprLike {
+			// SQLite looks at the pattern before the operand that LIKE tests.
+			operands = slices.Clone(operands)
+			operands[0], operands[1] = operands[1], operands[0]
+		}
+		for _, o := range operands {
 			walk(o)
 		}
 	}

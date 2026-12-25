@@ -305,8 +305,11 @@ type aggregate struct {
 	terms    []aggInput
 	group    []int
 	extremum int // one-based min/max selecting the representative row, or zero
-	having   havingConditions
-	where    *filter
+	// keyed reports whether the rows hold the grouping terms beside the columns, in their order. The keys
+	// of the representative row then follow those of the first row, and otherwise they take their place.
+	keyed  bool
+	having havingConditions
+	where  *filter
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
 	// shownLast makes that the last row of each group.
 	firstRow, shownLast bool
@@ -319,7 +322,7 @@ type aggregate struct {
 // aggregate detects boundaries before evaluating WHERE so that a LIMIT
 // can stop at the next key without computing anything from the next group.
 func (r *resultList) aggregate(src source, bugs bugs) *aggregate {
-	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, having: r.having, bugs: bugs}
+	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, keyed: r.inputs != nil, having: r.having, bugs: bugs}
 	if f, ok := src.(*filter); ok && len(r.group) > 0 {
 		a.src, a.where = f.src, f
 	}
@@ -685,9 +688,15 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 			// The planted bug keeps the first representative of each group.
 			if a.extremum != 0 && (oldBest == nil || oldBest != bests[a.extremum-1]) && (!a.bugs.groupNoWinner || seenRows == 1) {
-				representative = representative[:0]
-				for _, pos := range a.group {
-					representative = append(representative, cloneValue(keyRow[pos]))
+				if a.keyed {
+					representative = keyRow[a.group[0]:]
+				} else {
+					// Equal values of the columns differ in the sign of a zero alone.
+					for i, pos := range a.group {
+						if keyRow[pos].HasReal() {
+							key[i] = cloneValue(keyRow[pos])
+						}
+					}
 				}
 			}
 			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
