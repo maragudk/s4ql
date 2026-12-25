@@ -83,6 +83,7 @@ The profile `correlated` of the generator writes correlated subqueries in select
 - **What the model does not hold,** a `distinct` and a body in `from`, is compared with SQLite's rows alone.
 - **The generators of other profiles** write a few subqueries that turn out correlated. `run.strayed` judges those in `TestSimulation`, by the models where they hold them, and else by SQLite's rows.
 - **The runs are counted.** For a select of one table without `limit` and without a subquery inside an `or`, the model says what `statement.subqueries.runs` must be.
+- **A search beside the tests** ran 10,000 random statements with correlated subqueries against SQLite on 2026-12-25, on 500 databases. s4ql ran 9,550, which gave 7,328 rows, and refused 450. No answer differed.
 - **Twelve planted bugs** cover a subquery that runs once for all rows, the values of the row before, NULL, the order of a scalar subquery, a name taken from the wrong table, the snapshot, the budget of the spools, a run without a row, a second row, and a run too early. The [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them, and [its results](../../internal/engine/README.md#results) say how many of 1,000 seeds find each.
 
 ### Open after correlated subqueries

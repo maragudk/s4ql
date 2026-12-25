@@ -5815,7 +5815,6 @@ func TestIn(t *testing.T) {
 
 		for _, c := range []struct{ src, want string }{
 			{"select id from users where id in ()", "empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1 (at offset 34)"},
-			{"select id from users u where id in (select id from users where name = u.name)", "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list (at offset 70)"},
 			{"select id from users where id in users", "IN of a table; write IN (SELECT ... FROM ...) with the column of the table (at offset 27)"},
 			{"select id from users where (id, name) in ((1, 'ada'))", "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 27)"},
 			{"select id from users where id in (1) = 1", "IN as an operand (at offset 27)"},

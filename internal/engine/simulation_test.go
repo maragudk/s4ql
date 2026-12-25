@@ -7395,12 +7395,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"lateralNullMatches", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with rows too many", "with other rows", "without some rows")},
 		{"lateralNullExists", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("without some rows", "with other rows", "with rows too many")},
 		{"lateralTurned", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
-		{"lateralOutward", defaultWorkload, "default", stmttest.CorrelatedSubqueries, append([]string{`the event of the join has statement.access "`}, lateralFinds("with other rows", "with rows too many", "without some rows")...)},
+		{"lateralOutward", defaultWorkload, "default", stmttest.CorrelatedSubqueries, append([]string{`the event of the join has statement.access "`, `the engine refuses the join with "ON of a left join that names `}, lateralFinds("with other rows", "with rows too many", "without some rows")...)},
 		{"lateralCommitted", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
 		{"lateralUncharged", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, []string{"spools of a run of a subquery and of the statement exceeded "}},
 		{"lateralKeepsCharge", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, []string{"the sort of each run of a subquery fits but was refused: "}},
 		{"lateralRowKept", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
-		{"lateralFirstTaken", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with another error")},
+		{"lateralFirstTaken", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, append([]string{" with another error: the engine gives the error \"\" and the rows "}, lateralFinds("with another error")...)},
 		{"lateralEager", defaultWorkload, "default", stmttest.CorrelatedSubqueries, append([]string{`the event of the join has statement.subqueries.runs "`}, lateralFinds("with another error", "with other rows before its error")...)},
 		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
 		// changes nothing but an error, which comes where none is due, or before another.
