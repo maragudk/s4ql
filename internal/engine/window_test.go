@@ -276,6 +276,8 @@ func TestEngine_window(t *testing.T) {
 			"select k, s || s, count(*) over () from t order by k desc limit 1",
 			"select k, s || s, row_number() over (order by k) from t order by k desc limit 1",
 			"select k, max(s) || max(s), count(*) over () from t group by k order by k desc limit 1",
+			// Each match makes the text longer.
+			"select k, replace('" + strings.Repeat("m", 20) + "', 'm', '" + strings.Repeat("z", 40) + "'), replace('" + strings.Repeat("n", 20) + "', 'n', '" + strings.Repeat("z", 40) + "'), row_number() over (order by k) from t where k = 2 order by k desc limit 1",
 			// SQLite takes the column of a term of GROUP BY beside the aggregates.
 			"select s is null, max('" + strings.Repeat("z", 450) + "'), count(*) over () from t group by s is null",
 			// Many short values are long together.
@@ -293,6 +295,7 @@ func TestEngine_window(t *testing.T) {
 			"select k, case when hex(randomblob(1)) = '00' then '' else s || '" + strings.Repeat("z", 399) + "' end as r, row_number() over (order by k) from t order by r, k",
 			"select k, s, case when hex(randomblob(1)) = '00' then '' else s end, row_number() over (order by k) from t order by k desc limit 1",
 			"select k, strftime('%' || hex(randomblob(2))) is null, case hex(randomblob(1)) when '00' then '' else s || s end, count(*) over () from t order by k desc limit 1",
+			"select k, s, min('00000001" + strings.Repeat("z", 500) + "', hex(randomblob(4))), row_number() over (order by k) from t order by k desc",
 			"select k, hex(randomblob(300)), case when hex(randomblob(1)) = '00' then '' else hex(randomblob(300)) end, count(*) over () from t group by k order by k desc",
 			"select k, count(*) over () from t group by k order by k desc, case when hex(randomblob(1)) = '00' then '' else iif(max(k) = 1, '" + strings.Repeat("z", 600) + "', '') end, lower(case when hex(randomblob(1)) = '00' then '' else iif(max(k) = 1, '" + strings.Repeat("z", 600) + "', '') end) limit 1",
 		} {

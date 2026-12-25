@@ -440,7 +440,10 @@ func fixedLength(e stmt.Expression) bool {
 	case !e.Random(), e.Kind == stmt.ExprAggregate:
 		// A row has the value of an aggregate.
 		return true
-	case e.Chooses() && e.Function != stmt.FuncNullif:
+	case e.Function == stmt.FuncNullif, e.Function == stmt.FuncMin, e.Function == stmt.FuncMax:
+		// The random bytes choose.
+		return false
+	case e.Chooses():
 		// Such a value is never NULL by its random bytes, so they do not choose.
 		choices := e.Choices()
 		for i, o := range e.Operands {
@@ -489,6 +492,11 @@ func (b build) windowGrowth(e stmt.Expression) windowGrowth {
 		factor = 2
 	case stmt.FuncStrftime:
 		factor = number
+	case stmt.FuncReplace:
+		// Each byte of the first operand can become all of the third.
+		if factor = most; b.windowGrowth(e.Operands[2]).times == 0 {
+			factor = min(1+b.windowGrowth(e.Operands[2]).more, most)
+		}
 	case stmt.FuncRandomblob:
 		n := int64(most)
 		if v := value(e.Operands[0]); v != nil && v.HasInteger() {
