@@ -11403,3 +11403,258 @@ foreignkeys	54	18	write transaction: rows left open
 foreignkeys	34	11	write transaction: rows of RETURNING left open
 foreignkeys	45	15	write transaction: select ok with rows after a write of the transaction
 foreignkeys	8	2	write transaction: select while rows are open
+nested	598	199	begin ok
+nested	10	3	beside a write transaction: select ok with rows
+nested	446	148	call begin
+nested	36	12	call begin in a transaction
+nested	15	5	call begin read-only in a transaction
+nested	3417	1139	call exec
+nested	187	62	call exec with arguments
+nested	1421	473	call prepare, exec
+nested	729	243	call prepare, exec several times
+nested	38	12	call prepare, exec several times with arguments
+nested	71	23	call prepare, exec with arguments
+nested	509	169	call prepare, query
+nested	937	312	call query
+nested	518	172	call query row
+nested	17	5	createindex attempt to write a readonly database
+nested	114	38	createindex no such table
+nested	784	261	createindex ok
+nested	646	215	createtable ok
+nested	287	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+nested	47	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+nested	14	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+nested	102	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+nested	143	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+nested	78	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+nested	680	226	insert no such table
+nested	3069	1023	insert ok
+nested	22	7	insert with a parameter no such table
+nested	113	37	insert with a parameter ok
+nested	68	22	other not supported
+nested	72	24	reached: NULL argument into a column that takes NULL ok
+nested	197	65	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+nested	1835	611	reached: NULL literal into a column that takes NULL ok
+nested	25	8	reached: SET with argument nil ok, no row found
+nested	9	3	reached: argument NULL as *[]uint8
+nested	11	3	reached: argument NULL as *float64
+nested	11	3	reached: argument NULL as *int64
+nested	12	4	reached: argument NULL as *sql.NullString
+nested	7	2	reached: argument NULL as *string
+nested	9	3	reached: argument NULL as sql.NullFloat64
+nested	8	2	reached: argument NULL as sql.NullInt64
+nested	12	4	reached: argument NULL as sql.NullString
+nested	11	3	reached: argument NULL as sql.Null[[]uint8]
+nested	486	162	reached: argument int64
+nested	7	2	reached: argument nil
+nested	15	5	reached: create index if not exists attempt to write a readonly database
+nested	599	199	reached: create index if not exists did its work
+nested	95	31	reached: create index if not exists no such table
+nested	24	8	reached: create table if not exists attempt to write a readonly database
+nested	507	169	reached: create table if not exists did its work
+nested	15	5	reached: delete WHERE that reads a get of one key ok, rows changed
+nested	5	1	reached: delete with WHERE attempt to write a readonly database
+nested	25	8	reached: delete with WHERE ok, no row found
+nested	15	5	reached: delete with WHERE ok, rows changed
+nested	386	128	reached: insert into INT attempt to write a readonly database
+nested	3128	1042	reached: insert into INT ok
+nested	386	128	reached: insert without a list attempt to write a readonly database
+nested	3128	1042	reached: insert without a list ok
+nested	9215	3071	reached: literal integer
+nested	1905	635	reached: literal null
+nested	5045	1681	reached: literal text
+nested	7	2	reached: nested: DISTINCT of one expression in two spellings: no rows
+nested	25	8	reached: nested: DISTINCT of one expression in two spellings: no such table
+nested	222	74	reached: nested: DISTINCT of one expression in two spellings: rows
+nested	15	5	reached: nested: DISTINCT over two tables with one alias: no rows
+nested	85	28	reached: nested: DISTINCT over two tables with one alias: no such table
+nested	178	59	reached: nested: DISTINCT over two tables with one alias: rows
+nested	7	2	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
+nested	13	4	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+nested	7	2	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
+nested	27	9	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+nested	4	1	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
+nested	11	3	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+nested	4	1	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
+nested	30	10	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+nested	11	3	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+nested	16	5	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+nested	11	3	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
+nested	82	27	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+nested	22	7	reached: nested: a group as a value in SET: attempt to write a readonly database
+nested	68	22	reached: nested: a group as a value in SET: no rows
+nested	13	4	reached: nested: a group as a value in SET: no such table
+nested	19	6	reached: nested: a group as a value in WHERE: no rows
+nested	5	1	reached: nested: a group as a value in WHERE: no such table
+nested	14	4	reached: nested: a group as a value in WHERE: rows
+nested	3	1	reached: nested: a group as a value in a compound: no such table
+nested	41	13	reached: nested: a group as a value in a compound: rows
+nested	3	1	reached: nested: a group as a value in the list: no such table
+nested	30	10	reached: nested: a group as a value in the list: rows
+nested	17	5	reached: nested: a group as a value without FROM: no such table
+nested	90	30	reached: nested: a group as a value without FROM: rows
+nested	85	28	reached: nested: a missing name in a test for NULL before EXISTS: no such column
+nested	22	7	reached: nested: a missing name in a test for NULL before EXISTS: no such table
+nested	106	35	reached: nested: a missing name in a test for NULL before IN: no such column
+nested	19	6	reached: nested: a missing name in a test for NULL before IN: no such table
+nested	91	30	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such column
+nested	21	7	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such table
+nested	101	33	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
+nested	19	6	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
+nested	91	30	reached: nested: a missing name in a test for NULL before a value: no such column
+nested	21	7	reached: nested: a missing name in a test for NULL before a value: no such table
+nested	17	5	reached: nested: a name in one table in GROUP BY of a subquery: no rows
+nested	10	3	reached: nested: a name in one table in GROUP BY of a subquery: no such table
+nested	17	5	reached: nested: a name in one table in GROUP BY of a subquery: rows
+nested	32	10	reached: nested: a name in one table in HAVING of a subquery: no rows
+nested	10	3	reached: nested: a name in one table in HAVING of a subquery: no such table
+nested	13	4	reached: nested: a name in one table in HAVING of a subquery: rows
+nested	22	7	reached: nested: a name in one table in ON of a subquery: no rows
+nested	13	4	reached: nested: a name in one table in ON of a subquery: no such table
+nested	17	5	reached: nested: a name in one table in ON of a subquery: rows
+nested	19	6	reached: nested: a name in one table in ORDER BY of a subquery: no rows
+nested	4	1	reached: nested: a name in one table in ORDER BY of a subquery: no such table
+nested	15	5	reached: nested: a name in one table in ORDER BY of a subquery: rows
+nested	4	1	reached: nested: a name in one table in WHERE of a subquery: attempt to write a readonly database
+nested	41	13	reached: nested: a name in one table in WHERE of a subquery: no rows
+nested	27	9	reached: nested: a name in one table in WHERE of a subquery: no such table
+nested	19	6	reached: nested: a name in one table in WHERE of a subquery: rows
+nested	16	5	reached: nested: a name in one table in an expression of the list of a subquery: no rows
+nested	13	4	reached: nested: a name in one table in an expression of the list of a subquery: no such table
+nested	16	5	reached: nested: a name in one table in an expression of the list of a subquery: rows
+nested	4	1	reached: nested: a name in one table in the list of a subquery: attempt to write a readonly database
+nested	27	9	reached: nested: a name in one table in the list of a subquery: no rows
+nested	15	5	reached: nested: a name in one table in the list of a subquery: no such table
+nested	14	4	reached: nested: a name in one table in the list of a subquery: rows
+nested	49	16	reached: nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+nested	11	3	reached: nested: a name in two tables in GROUP BY of a subquery: no such table
+nested	45	15	reached: nested: a name in two tables in HAVING of a subquery: ambiguous column name
+nested	10	3	reached: nested: a name in two tables in HAVING of a subquery: no such table
+nested	41	13	reached: nested: a name in two tables in ON of a subquery: ambiguous column name
+nested	7	2	reached: nested: a name in two tables in ON of a subquery: no such table
+nested	48	16	reached: nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+nested	11	3	reached: nested: a name in two tables in ORDER BY of a subquery: no such table
+nested	100	33	reached: nested: a name in two tables in WHERE of a subquery: ambiguous column name
+nested	23	7	reached: nested: a name in two tables in WHERE of a subquery: no such table
+nested	67	22	reached: nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+nested	6	2	reached: nested: a name in two tables in an expression of the list of a subquery: no such table
+nested	42	14	reached: nested: a name in two tables in the list of a subquery: ambiguous column name
+nested	13	4	reached: nested: a name in two tables in the list of a subquery: no such table
+nested	19	6	reached: nested: a name missing in GROUP BY of a subquery: no such column
+nested	15	5	reached: nested: a name missing in HAVING of a subquery: no such column
+nested	18	6	reached: nested: a name missing in ON of a subquery: no such column
+nested	16	5	reached: nested: a name missing in ORDER BY of a subquery: no such column
+nested	3	1	reached: nested: a name missing in ORDER BY of a subquery: no such table
+nested	26	8	reached: nested: a name missing in WHERE of a subquery: no such column
+nested	7	2	reached: nested: a name missing in WHERE of a subquery: no such table
+nested	22	7	reached: nested: a name missing in an expression of the list of a subquery: no such column
+nested	4	1	reached: nested: a name missing in an expression of the list of a subquery: no such table
+nested	14	4	reached: nested: a name missing in the list of a subquery: no such column
+nested	3	1	reached: nested: a name missing in the list of a subquery: no such table
+nested	8	2	reached: nested: a name outside in ON of a subquery: no rows
+nested	5	1	reached: nested: a name outside in ON of a subquery: no such table
+nested	9	3	reached: nested: a name outside in ON of a subquery: rows
+nested	7	2	reached: nested: a name outside in WHERE of a subquery: no rows
+nested	5	1	reached: nested: a name outside in WHERE of a subquery: no such table
+nested	10	3	reached: nested: a name outside in WHERE of a subquery: rows
+nested	6	2	reached: nested: a name outside in an expression of the list of a subquery: no rows
+nested	4	1	reached: nested: a name outside in an expression of the list of a subquery: no such table
+nested	9	3	reached: nested: a name outside in an expression of the list of a subquery: rows
+nested	7	2	reached: nested: a name outside in the list of a subquery: no rows
+nested	6	2	reached: nested: a name outside in the list of a subquery: no such table
+nested	4	1	reached: nested: a name outside in the list of a subquery: rows
+nested	10	3	reached: nested: a value with a branch that is not taken in RETURNING of a delete: rows
+nested	13	4	reached: nested: a value with a branch that is not taken in RETURNING of an insert: rows
+nested	7	2	reached: nested: a value with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+nested	7	2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no rows
+nested	6	2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no such table
+nested	32	10	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
+nested	3	1	reached: nested: advice followed: attempt to write a readonly database
+nested	28	9	reached: nested: advice followed: group by a condition for a column of the statement
+nested	41	13	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+nested	34	11	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+nested	36	12	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
+nested	108	36	reached: nested: advice followed: no rows
+nested	27	9	reached: nested: advice followed: no such table
+nested	85	28	reached: nested: advice followed: rows
+nested	30	10	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
+nested	24	8	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
+nested	23	7	reached: nested: refused: group by a condition for a column of the statement
+nested	42	14	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+nested	33	11	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
+nested	34	11	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+nested	33	11	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
+nested	33	11	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
+nested	970	323	reached: nested: select compared with SQLite
+nested	19	6	reached: nested: write: no such table
+nested	10	3	reached: several statements through prepare, exec not supported
+nested	8	2	reached: several statements through prepare, exec several times not supported
+nested	17	5	reached: several statements: 5 statements failed
+nested	104	34	reached: several statements: 5 statements ok
+nested	441	147	reached: several statements: createindex that ran
+nested	336	112	reached: several statements: createtable that ran
+nested	17	5	reached: several statements: failed
+nested	14	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
+nested	1897	632	reached: several statements: insert that ran
+nested	104	34	reached: several statements: ok
+nested	121	40	reached: several statements: statements that depend on each other first
+nested	153	51	reached: several statements: update that ran
+nested	1437	479	reached: table read back after an update or a delete
+nested	260	86	reached: update WHERE that reads a get of one key ok, rows changed
+nested	53	17	reached: update with WHERE attempt to write a readonly database
+nested	102	34	reached: update with WHERE ok, no row found
+nested	260	86	reached: update with WHERE ok, rows changed
+nested	39	13	reached: upsert do nothing on a conflict ok
+nested	2455	818	reached: upsert do nothing without a conflict ok
+nested	317	105	reached: upsert in a read-only transaction attempt to write a readonly database
+nested	634	211	reached: upsert prepared and run again ok
+nested	204	68	read-only transaction begin ok
+nested	59	19	read-only transaction commit ok on a pinned connection
+nested	78	26	read-only transaction commit ok through the pool
+nested	28	9	read-only transaction rollback ok on a pinned connection
+nested	39	13	read-only transaction rollback ok through the pool
+nested	72	24	read-only transaction: call prepare outside, exec in the transaction
+nested	29	9	read-only transaction: call prepare outside, query in the transaction
+nested	7	2	read-only transaction: call prepare, exec several times with arguments
+nested	28	9	read-only transaction: createtable attempt to write a readonly database
+nested	367	122	read-only transaction: insert attempt to write a readonly database
+nested	170	56	read-only transaction: insert no such table
+nested	24	8	read-only transaction: insert with a parameter attempt to write a readonly database
+nested	7	2	read-only transaction: insert with a parameter while rows are open
+nested	17	5	read-only transaction: reached: several statements: failed
+nested	40	13	read-only transaction: rows left open
+nested	71	23	read-only transaction: select ok with rows
+nested	32	10	select no rows
+nested	363	121	select no such table
+nested	938	312	select ok
+nested	635	211	select ok with rows
+nested	394	131	write transaction begin ok
+nested	43	14	write transaction commit ok after a create table
+nested	106	35	write transaction commit ok after a failed call
+nested	32	10	write transaction commit ok after a statement with RETURNING
+nested	119	39	write transaction commit ok after an insert
+nested	113	37	write transaction commit ok on a pinned connection
+nested	149	49	write transaction commit ok through the pool
+nested	12	4	write transaction commit ok while rows are open
+nested	26	8	write transaction rollback ok after a create table
+nested	55	18	write transaction rollback ok after a failed call
+nested	19	6	write transaction rollback ok after a statement with RETURNING
+nested	56	18	write transaction rollback ok after an insert
+nested	76	25	write transaction rollback ok on a pinned connection
+nested	56	18	write transaction rollback ok through the pool
+nested	17	5	write transaction rollback ok while rows are open
+nested	44	14	write transaction: call exec with arguments
+nested	6	2	write transaction: call prepare outside, exec in the transaction with arguments
+nested	7	2	write transaction: call prepare, exec several times with arguments
+nested	14	4	write transaction: call prepare, exec with arguments
+nested	46	15	write transaction: call query beside the transaction
+nested	296	98	write transaction: call query, rows left open
+nested	62	20	write transaction: createtable ok
+nested	97	32	write transaction: insert no such table
+nested	815	271	write transaction: insert ok
+nested	28	9	write transaction: insert with a parameter ok
+nested	21	7	write transaction: reached: several statements: ok
+nested	97	32	write transaction: rows left open
+nested	21	7	write transaction: rows of RETURNING left open
+nested	65	21	write transaction: select ok with rows after a write of the transaction
+nested	42	14	write transaction: select while rows are open

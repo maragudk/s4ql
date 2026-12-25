@@ -2599,3 +2599,136 @@
 2	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
 20	foreign keys: upsert of no column of a key that changes rows
 3	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
+11	nested: DISTINCT of one expression in two spellings: no rows
+48	nested: DISTINCT of one expression in two spellings: no such table
+97	nested: DISTINCT of one expression in two spellings: rows
+11	nested: DISTINCT over two tables with one alias: no rows
+79	nested: DISTINCT over two tables with one alias: no such table
+79	nested: DISTINCT over two tables with one alias: rows
+3	nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
+8	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+7	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
+12	nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+4	nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
+3	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+7	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
+17	nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+11	nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+10	nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+19	nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
+24	nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+10	nested: a group as a value in SET: attempt to write a readonly database
+9	nested: a group as a value in SET: no rows
+19	nested: a group as a value in SET: no such table
+28	nested: a group as a value in SET: rows
+13	nested: a group as a value in WHERE: no rows
+8	nested: a group as a value in WHERE: no such table
+2	nested: a group as a value in WHERE: rows
+11	nested: a group as a value in a compound: no such table
+19	nested: a group as a value in a compound: rows
+11	nested: a group as a value in the list: no such table
+13	nested: a group as a value in the list: rows
+24	nested: a group as a value without FROM: no such table
+61	nested: a group as a value without FROM: rows
+61	nested: a missing name in a test for NULL before EXISTS: no such column
+27	nested: a missing name in a test for NULL before EXISTS: no such table
+74	nested: a missing name in a test for NULL before IN: no such column
+29	nested: a missing name in a test for NULL before IN: no such table
+63	nested: a missing name in a test for NULL before NOT EXISTS: no such column
+26	nested: a missing name in a test for NULL before NOT EXISTS: no such table
+66	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
+28	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
+71	nested: a missing name in a test for NULL before a value: no such column
+25	nested: a missing name in a test for NULL before a value: no such table
+11	nested: a name in one table in GROUP BY of a subquery: no rows
+12	nested: a name in one table in GROUP BY of a subquery: no such table
+8	nested: a name in one table in GROUP BY of a subquery: rows
+5	nested: a name in one table in HAVING of a subquery: no rows
+11	nested: a name in one table in HAVING of a subquery: no such table
+6	nested: a name in one table in HAVING of a subquery: rows
+15	nested: a name in one table in ON of a subquery: no rows
+15	nested: a name in one table in ON of a subquery: no such table
+8	nested: a name in one table in ON of a subquery: rows
+3	nested: a name in one table in ORDER BY of a subquery: no rows
+14	nested: a name in one table in ORDER BY of a subquery: no such table
+11	nested: a name in one table in ORDER BY of a subquery: rows
+19	nested: a name in one table in WHERE of a subquery: no rows
+26	nested: a name in one table in WHERE of a subquery: no such table
+16	nested: a name in one table in WHERE of a subquery: rows
+8	nested: a name in one table in an expression of the list of a subquery: no rows
+11	nested: a name in one table in an expression of the list of a subquery: no such table
+10	nested: a name in one table in an expression of the list of a subquery: rows
+8	nested: a name in one table in the list of a subquery: no rows
+10	nested: a name in one table in the list of a subquery: no such table
+13	nested: a name in one table in the list of a subquery: rows
+35	nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+9	nested: a name in two tables in GROUP BY of a subquery: no such table
+26	nested: a name in two tables in HAVING of a subquery: ambiguous column name
+11	nested: a name in two tables in HAVING of a subquery: no such table
+28	nested: a name in two tables in ON of a subquery: ambiguous column name
+11	nested: a name in two tables in ON of a subquery: no such table
+33	nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+11	nested: a name in two tables in ORDER BY of a subquery: no such table
+59	nested: a name in two tables in WHERE of a subquery: ambiguous column name
+24	nested: a name in two tables in WHERE of a subquery: no such table
+26	nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+13	nested: a name in two tables in an expression of the list of a subquery: no such table
+32	nested: a name in two tables in the list of a subquery: ambiguous column name
+16	nested: a name in two tables in the list of a subquery: no such table
+11	nested: a name missing in GROUP BY of a subquery: no such column
+5	nested: a name missing in GROUP BY of a subquery: no such table
+13	nested: a name missing in HAVING of a subquery: no such column
+5	nested: a name missing in HAVING of a subquery: no such table
+14	nested: a name missing in ON of a subquery: no such column
+6	nested: a name missing in ON of a subquery: no such table
+8	nested: a name missing in ORDER BY of a subquery: no such column
+4	nested: a name missing in ORDER BY of a subquery: no such table
+22	nested: a name missing in WHERE of a subquery: no such column
+8	nested: a name missing in WHERE of a subquery: no such table
+9	nested: a name missing in an expression of the list of a subquery: no such column
+3	nested: a name missing in an expression of the list of a subquery: no such table
+11	nested: a name missing in the list of a subquery: no such column
+9	nested: a name missing in the list of a subquery: no such table
+3	nested: a name outside in ON of a subquery: no rows
+8	nested: a name outside in ON of a subquery: no such table
+4	nested: a name outside in ON of a subquery: rows
+4	nested: a name outside in WHERE of a subquery: no rows
+8	nested: a name outside in WHERE of a subquery: no such table
+3	nested: a name outside in WHERE of a subquery: rows
+4	nested: a name outside in an expression of the list of a subquery: no rows
+5	nested: a name outside in an expression of the list of a subquery: no such table
+5	nested: a name outside in an expression of the list of a subquery: rows
+4	nested: a name outside in the list of a subquery: no rows
+5	nested: a name outside in the list of a subquery: no such table
+5	nested: a name outside in the list of a subquery: rows
+2	nested: a value with a branch that is not taken in RETURNING of a delete: no rows
+2	nested: a value with a branch that is not taken in RETURNING of a delete: no such table
+3	nested: a value with a branch that is not taken in RETURNING of a delete: rows
+3	nested: a value with a branch that is not taken in RETURNING of an insert: no such table
+5	nested: a value with a branch that is not taken in RETURNING of an insert: rows
+4	nested: a value with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+4	nested: a value with a branch that is not taken in RETURNING of an update: no rows
+6	nested: a value with a branch that is not taken in RETURNING of an update: no such table
+9	nested: a value with a branch that is not taken in RETURNING of an update: rows
+3	nested: advice followed: attempt to write a readonly database
+15	nested: advice followed: group by a condition for a column of the statement
+14	nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+16	nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+16	nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
+47	nested: advice followed: no rows
+48	nested: advice followed: no such table
+38	nested: advice followed: rows
+12	nested: advice followed: write 1 = 0 for a test for NULL of a literal
+11	nested: advice followed: write 1 = 1 for a test for NULL of a literal
+20	nested: refused: group by a condition for a column of the statement
+20	nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+21	nested: refused: leave out the ORDER BY of DISTINCT in IN
+20	nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+26	nested: refused: write 1 = 0 for a test for NULL of a literal
+24	nested: refused: write 1 = 1 for a test for NULL of a literal
+4854	nested: statements compared with SQLite
+82	nested: statements refused, checked against their advice
+79	nested: write: attempt to write a readonly database
+1039	nested: write: no rows
+450	nested: write: no such table
+1154	nested: write: rows
