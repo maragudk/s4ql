@@ -9,7 +9,7 @@ What is agreed and not built about the statements that write, and what is open. 
   - For the builder: the storage core already has an upsert, which inserts a row or replaces the row of its key, and `update` uses it (`conn.upsert` in `internal/core/cache.go`, `Tx.Upsert`).
   - glue's session store, scs, writes with `REPLACE INTO`. That is a known conflict of the milestone, listed in [the roadmap](../roadmap.md#milestones).
   - The piece of work has a file of its own, [upserts.md](upserts.md), with the decisions of each step. The statement pass, the engine, and the driver run both forms since 2026-11-26, with generated checks since 2026-12-03; mutation testing remains open.
-- **Not built: `insert ... select`.** Markus said on 2026-12-23 that he is not sure that `insert ... select` is needed, and that bulk inserts are. So it stays refused, and [several rows per `insert`](#several-rows-per-insert-2026-12-23) are built.
+- **Agreed with Markus on 2026-12-25, built: `insert ... select`.** On 2026-12-23 he was not sure that it is needed, and [several rows per `insert`](#several-rows-per-insert-2026-12-23) came first. The piece of work has a file of its own, [insert-select.md](insert-select.md).
 - **Open since 2026-11-26: the order of a one-pass update where SQLite's planner chooses another access than the rules.** An update changes its rows in SQLite's order since 2026-11-26, which decides its error where its rows fail with different errors, but where SQLite's estimate of costs picks another access than the engine's rules, as for an update without WHERE on a table with an index, the orders differ. The rules, the decisions, and the question are in [update-order.md](update-order.md), the file of the piece of work.
 
 ## Several rows per insert, 2026-12-23
@@ -24,7 +24,7 @@ What is agreed and not built about the statements that write, and what is open. 
 
 ### Refusals that name a rewrite
 
-`insert or ignore`, `insert or replace`, `replace`, `insert or abort`, `insert or fail`, `insert or rollback`, `insert ... select`, `insert ... default values`, `values` as a statement, and `with` before a write stay refused, and each message says what to write instead. The messages are in [the README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks). `TestInsertAdvice` follows each and compares the outcome with what SQLite gives for the refused statement. Two rewrites do not always do the same, and their messages say so. With `t (k int primary key, n int not null default 7, s text default 'z')`, which holds `(1, 10, 'a')`:
+`insert or ignore`, `insert or replace`, `replace`, `insert or abort`, `insert or fail`, `insert or rollback`, `insert ... default values`, `values` as a statement, and `with` before an `insert` of `values`, an `update`, or a `delete` stay refused, and each message says what to write instead. The messages are in [the README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks). `TestInsertAdvice` follows each and compares the outcome with what SQLite gives for the refused statement. Two rewrites do not always do the same, and their messages say so. With `t (k int primary key, n int not null default 7, s text default 'z')`, which holds `(1, 10, 'a')`:
 
 - **`on conflict (k) do nothing` for `insert or ignore`** skips a row for its key only. `insert or ignore into t values (3, null, 'c'), (4, 40, 'd')` skips the first row and inserts the second in SQLite. The rewrite fails with `NOT NULL constraint failed: t.n`.
 - **`on conflict (k) do update set ...` for `insert or replace` and `replace`** keeps the old value of a column that `set` does not name. `replace into t (k, n) values (1, 11)` gives `s` its default, `'z'`, and so does the rewrite with `set n = excluded.n, s = excluded.s`; without `s = excluded.s` it keeps `'a'`. A NULL for a `not null` column with a default differs even with every column set: `replace into t values (1, null, 'b')` stores the default 7 in SQLite, and the rewrite fails with `NOT NULL constraint failed: t.n`. In a table of the key alone, the rewrite is `do nothing`, which leaves the same rows but neither counts nor returns a row that was there. Beside an `on conflict` of its own, `or ignore`, `or replace`, and `replace` still decide for that NULL in SQLite, and the messages say so too.
@@ -57,7 +57,6 @@ The first three need a value or a record near the length limit, 1,000,000,000 by
 ### Open
 
 - Mutation testing of the new code, in the workflow in CI.
-- `insert ... select`, if it proves needed.
 
 ## Expressions in returning, 2026-12-23
 
