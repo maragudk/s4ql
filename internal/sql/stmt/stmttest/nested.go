@@ -409,7 +409,7 @@ func (d *nestedDraw) refused() Call {
 			x, y = y, x
 		}
 		return Call{Src: "select k from " + o + " where k " + not + "in (select distinct 2 * " + x + " - " + o + ".k + k from posts as q order by 2 * " + y + " - " + o + ".k + k" + d.down() + " limit 1)", Query: true,
-			Refusal: "two terms that differ in the table of a column", Advice: "ORDER BY outside the list of SELECT DISTINCT; "}
+			Refusal: "two terms that differ in the table of a column", Advice: "ORDER BY outside the list of SELECT DISTINCT; if the two terms name the same columns, write each in both with its table before it, as in t.c; if not, read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"}
 	case 7:
 		// The refusal comes before the errors of the missing names in and after the subquery.
 		in := " " + not + "in (select " + d.pick("max", "count") + "(" + o + ".k) from tags as q" + d.pick("", " where nada = 1", " having count(q.n) > 0", " having count(nada) > 0", " group by q.n having count(nada) > 1") + ")" + d.pick("", " and nope = 1")

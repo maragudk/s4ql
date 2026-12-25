@@ -108,8 +108,15 @@ func outerAggregate(names []outsideName) *stmt.NotSupportedError {
 // one of the statement, whose misuse it gives in an order of its own.
 func (s *subqueries) outerAggregates() bool {
 	return slices.ContainsFunc(s.all(), func(in *inner) bool {
-		return in.lateral != nil && in.agg != nil && in.outerAggregate(columnPositions(in.s.table))
+		return in.lateral != nil && in.agg != nil && s.aggregates(in)
 	})
+}
+
+// aggregates reports whether the subquery in, whose table is found, has an aggregate that [outerAggregate] refuses.
+func (s *subqueries) aggregates(in *inner) bool {
+	of := columnPositions(in.s.table)
+	names, _ := s.outside(in, of)
+	return in.outerAggregate(s.known(in, of, names))
 }
 
 // known gives the columns of the subquery in, whose names of the statement are names, and each name that neither
@@ -132,11 +139,15 @@ func (s *subqueries) known(in *inner, of map[string]int, names []outsideName) ma
 // subquery, and any later one of the statement.
 func (s *subqueries) unordered(in *inner, of map[string]int, names []outsideName) error {
 	for _, n := range names {
-		if alias := s.aliases[n.name.Fold()]; n.position < 0 && (alias.window || in.set != nil && (alias.agg || in.aliases()[n.name.Fold()])) {
+		switch alias := s.aliases[n.name.Fold()]; {
+		case n.position >= 0:
+		case alias.window, in.set != nil && alias.agg:
+			return &stmt.NotSupportedError{What: "alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and write its value as an argument in the subquery", Offset: n.name.Offset}
+		case in.set != nil && in.aliases()[n.name.Fold()]:
 			return aliasOutside(n.name.Offset)
 		}
 	}
-	if in.agg != nil && names != nil && (in.set != nil || in.agg.GroupBy == nil && len(in.agg.Having) > 0) && in.outerAggregate(s.known(in, of, names)) {
+	if in.agg != nil && names != nil && (in.set != nil || in.agg.GroupBy == nil && len(in.agg.Having) > 0) && s.aggregates(in) {
 		return outerAggregate(names)
 	}
 	return nil
@@ -155,7 +166,7 @@ func (s *subqueries) listedAggregate() error {
 			continue
 		}
 		names := in.outerInFilter()
-		if names == nil && in.outerAggregate(columnPositions(in.s.table)) {
+		if names == nil && s.aggregates(in) {
 			names, _ = s.outside(in, columnPositions(in.s.table))
 		}
 		if names != nil {
@@ -271,7 +282,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 				l.refuse("column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", e.Column.Offset)
 			}
 		}
-		if in.outerAggregate(s.known(in, of, names)) {
+		if s.aggregates(in) {
 			refused := outerAggregate(names)
 			l.refuse(refused.What, refused.Offset)
 		}
@@ -367,10 +378,10 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 // sharedName gives the first name in the terms of the subquery in that has a table before it which the subquery
 // has too, but without the column, so that it is one of the statement, where another name there is without a
 // table and that of a column of the subquery. Terms that differ in the two names alone can have one group, one
-// aggregate, or one result column in a [stmt.Select]. A subquery without DISTINCT, an ORDER BY, and an
-// aggregate has no such terms.
+// aggregate, or one result column in a [stmt.Select]. A subquery of EXISTS, and one without DISTINCT,
+// an ORDER BY, and an aggregate, compares no terms.
 func sharedName(in *inner, of map[string]int, outside func(stmt.Name) bool) (stmt.Name, bool) {
-	if in.agg == nil && in.order == nil && !in.project.Distinct {
+	if in.exists || in.agg == nil && in.order == nil && !in.project.Distinct {
 		return stmt.Name{}, false
 	}
 	shares := func(n stmt.Name) bool {

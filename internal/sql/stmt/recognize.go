@@ -2076,7 +2076,11 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 		if e.Kind == ExprAggregate {
 			// SQLite analyzes the select list, ORDER BY, then HAVING.
 			// Only a new min or max can change which row it retains.
-			if len(s.GroupBy) > 0 && (e.Aggregate == AggMin || e.Aggregate == AggMax) && !slices.ContainsFunc(extrema, func(x Expression) bool { return r.matchGroup([]Expression{x}, *e) > 0 }) {
+			if len(s.GroupBy) > 0 && (e.Aggregate == AggMin || e.Aggregate == AggMax) && r.matchGroup(extrema, *e) == 0 {
+				if r.spelledApart(extrema, *e) != "" {
+					// Whether it is new depends on the columns of the tables.
+					panic(stop{&NotSupportedError{What: "min or max of a column written with its table and of one without, in a subquery with GROUP BY; write each column with its table before it, as in t.c", Offset: e.Span.Start}})
+				}
 				extrema = append(extrema, *e)
 				s.GroupExtremum = *e
 			}
@@ -5242,11 +5246,7 @@ func (r *recognizer) selectList(core *ast.SimpleSelect, exists bool) ([]Name, []
 	firstForbidden := ""
 	var randomAggs []Expression
 	// outside reports whether the column n of a subquery is one of the statement around it, by its table.
-	outside := func(Name) bool { return false }
-	if r.inSubquery() && core.From != nil {
-		tables := tableNames(core.From)
-		outside = func(n Name) bool { return n.Qualifier != "" && !slices.Contains(tables, asciiLower(n.Qualifier)) }
-	}
+	outside := func(n Name) bool { return core.From != nil && r.outside(n) }
 	for i, rc := range core.Columns {
 		if i > 0 {
 			r.take(core.Commas[i-1])

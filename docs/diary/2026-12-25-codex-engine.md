@@ -163,3 +163,51 @@ One planted bug in `lookup` changes nothing alone in most statements, because th
 ### Future work
 
 None.
+
+## Step 3: Self-review in five rounds
+
+**Author:** codex-engine builder
+
+### Prompt Context
+
+**Verbatim prompt:** The review asked for in the brief of step 1. No new prompt.
+
+**Interpretation:** A panel of one Claude reviewer on Opus and one of codex reads the diff, and reads it again after each change of engine code.
+
+**Inferred intent:** Find the wrong answers that the builder's own tests and search are blind to.
+
+### What I did
+
+Round 1 read `ffb9007d`, round 2 `446ffeeb`, round 3 `aaae1f14`, round 4 `269e09d9`, and round 5 `c3661d01`. Both families reviewed each of them.
+
+### Why
+
+Each round led to engine code that no reviewer had seen.
+
+### What worked
+
+codex found another answer in round 1 that a search of 200,000 statements had missed: a repeated term that names `t.k` in one place and `k` in the other. The search never wrote one term in two spellings of two tables. A search of its own with 40,000 such terms then found many wrong rows in the old code and none in the new.
+
+### What didn't work
+
+SQLite takes an aggregate whose columns are all of the statement around a subquery for one of that statement. The subquery is then one without an aggregate, and its errors come in another order: `k in (select max(v.b) from t having count(no1) > 0)` gives `HAVING clause on a non-aggregate query`, where s4ql gave `no such column: no1`. I tried to give SQLite's error, by a parameter in place of the aggregate. Round 3 found that this failed a query that SQLite runs, `select 1 as z from v where v.k = (select max(z) from t having count(*) > 1)`. I repaired that, and round 4 found four more wrong errors, among them one for a valid `group by b` where the statement has an alias `b` and a column `b`.
+
+The third attempt took the machinery out and refuses such a subquery at once. No older test failed, not even those of the misuse of an aggregate, and 100,000 statements of the shapes that both reviewers had used gave no other answer and no other error.
+
+A script of mine wrote an empty digest into `/internal/sql/stmt/stmttest/profile_internal_test.go`, because the digest had not changed and there was nothing to extract. `TestNewSequence` found it: `the digest of the profile nested is "7f9363133a846631", and the test pins ""`.
+
+### What I learned
+
+Every statement of that class is refused or fails in s4ql anyway, so giving SQLite's exact error served nobody, and each attempt put valid statements at risk. The rule of the project, to refuse if in doubt, was the answer from the start.
+
+### What was tricky
+
+The search has to be blind to nothing that a reviewer thinks of. Mine named every alias of the statement `z`, which no table has as a column, so it could not find the valid `group by b`.
+
+### What warrants review
+
+`subqueries.unordered` in `/internal/engine/correlated.go`, which decides what is refused before any other error, and `sharedName` beside it.
+
+### Future work
+
+None.

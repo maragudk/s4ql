@@ -390,7 +390,14 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 		group := r.matchGroup(s.GroupBy, key)
 		if group == 0 {
 			what := "ORDER BY other than a GROUP BY column"
-			if advice := r.spelledApart(s.GroupBy, key); advice != "" {
+			switch advice := r.spelledApart(s.GroupBy, key); {
+			case advice == "":
+			case !check.limited:
+				what += "; leave out ORDER BY, which decides nothing in a subquery without LIMIT"
+			case slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn, ExprLike}, key.Kind):
+				// The calls below take no comparison.
+				what += "; " + advice
+			default:
 				what += "; " + advice + "; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms"
 			}
 			panic(stop{&NotSupportedError{What: what, Offset: at}})

@@ -843,6 +843,14 @@ func TestNames_ambiguousInside(t *testing.T) {
 		} {
 			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: aggregate of columns outside a subquery alone, "), src)
 		}
+		for _, src := range []string{
+			"select count(*) as z from v where k in (select max(z) from t)",
+			"select count(*) as z from v having count(*) in (select z from u)",
+			"select count(*) over () as z from v where k in (select z from t)",
+		} {
+			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and write its value as an argument in the subquery"), src)
+			d.run(strings.NewReplacer("max(z)", "max(?)", "select z", "select ?").Replace(src), 3).ok()
+		}
 		// The aggregate in a statement of its own, as the message says.
 		d.run("select max(b) from v").ok()
 		d.run("select k from v where v.k in (select ? from t)", 3).ok()
@@ -965,6 +973,31 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 		d.run("select k from v as x where b in (select x.b + b - b from t as x join u as y on y.k = x.k)").ok()
 	})
 
+	t.Run("should say what to order by where two terms differ, without a LIMIT and with one", func(t *testing.T) {
+		d := nestedNames(t)
+		for src, tc := range map[string]struct{ message, rewrite string }{
+			"select (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1) from t":              {"; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms", "select (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1) from t"},
+			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1)": {"; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms", "select k from t where k in (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1)"},
+			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k)":         {"GROUP BY column; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "select k from t where k in (select max(k) from u group by 2 * t.k - k)"},
+			"select k from t where k in (select max(k) from u group by v.k = k order by k = k limit 1)":         {"as in t.c (at offset", ""},
+		} {
+			if tc.rewrite == "" {
+				src = strings.Replace(src, "from t where", "from v where", 1)
+			}
+			is.True(t, strings.Contains(d.run(src).got.message, tc.message), src)
+			if tc.rewrite != "" {
+				d.run(tc.rewrite).ok()
+			}
+		}
+	})
+
+	t.Run("should refuse a min or max that differs from another in the table of a column alone, as one of them decides the row of the group", func(t *testing.T) {
+		d := newDuo(t, 0, "create table o(k int primary key, b int) strict, without rowid", "create table t(k int primary key, v int) strict, without rowid", "insert into o values (1, 10)", "insert into t values (1, -1), (2, 1)")
+		const src = "select (select (v * 0.0) * 2 from t group by v * 0.0 having max(o.b + k) > 0 and min(k) > 0 and max(b + k) > 0) from o"
+		is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: min or max of a column written with its table and of one without, in a subquery with GROUP BY; write each column with its table before it, as in t.c"))
+		d.run(strings.Replace(src, "max(b + k)", "max(o.b + k)", 1)).ok()
+	})
+
 	t.Run("should say to write the table in both terms where one column outside the subquery is written in two ways", func(t *testing.T) {
 		d := nestedNames(t)
 		for src, message := range map[string]string{
@@ -973,9 +1006,6 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 			"select k from v where k in (select distinct 2 * b - t.k from t order by 2 * v.b - t.k desc limit 1)": "ORDER BY outside the list of SELECT DISTINCT; if the two terms name the same columns, write each in both with its table before it, as in t.c",
 		} {
 			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: "+message), src)
-			// Two terms that do differ, with the least value of each group in place of one.
-			d.run("select (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1) from t").ok()
-			d.run("select k from t where k in (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1)").ok()
 			d.run(strings.NewReplacer("+ k ", "+ t.k ", "- k ", "- t.k ", " b + ", " v.b + ", "* b ", "* v.b ").Replace(src)).ok()
 		}
 	})
