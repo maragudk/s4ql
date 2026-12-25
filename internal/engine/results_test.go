@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -240,6 +241,16 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused(inside, "n from u", "select s || 'x' as n from t where s = (select n from u)")
 		w.refused("alias in WHERE", "n > 1", "select i + 1 as n from t where n > 1 and k = (select k from u where x = s)")
 		w.refused("alias in WHERE", "n > 1", "select i + 1 as n from t where k = (select k from u where x = s) and n > 1")
+
+		// SQLite refuses the alias of an aggregate there. A subquery that also orders by the alias is
+		// refused for its ORDER BY, which the rules of the generated checks take too.
+		src := "select max(i) as n from t where i = (select k from u where x = n order by n limit 1)"
+		got := w.byKey.query(src).message
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: column outside a subquery in its ORDER BY; leave it out, as it orders nothing (at offset %v)", strings.Index(src, "n limit")), got)
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		rules := prepareRefusals(t, w.o, s, nil, true, "misuse of aggregate: max()")
+		is.True(t, slices.Contains(rules, got), fmt.Sprintf("%q is not one of %q", got, rules))
 	})
 
 	t.Run("should refuse an expression of a type that its place does not take, after the errors of the names and the lengths, the select list before the WHERE", func(t *testing.T) {

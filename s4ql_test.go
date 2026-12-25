@@ -414,6 +414,30 @@ func TestOpen(t *testing.T) {
 		is.Equal(t, "no such table: t2", failed(t, err).Error())
 	})
 
+	t.Run("should download each commit object of the log once for an empty cache, and twice where the spool of its catch-up may not hold it", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, t1, insert1, "insert into t1 (v1) values (-2)")
+		is.NotError(t, db.Close())
+		for _, test := range []struct {
+			limit     int64
+			downloads int
+		}{{0, 3}, {1, 6}} {
+			o := w.options(fmt.Sprint("limit-", test.limit))
+			o.CatchUpSpoolLimit = test.limit
+			var log lines
+			o.Logger = slog.New(slog.NewTextHandler(&log, nil))
+			db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+			is.NotError(t, err)
+			is.NotError(t, db.PingContext(t.Context()))
+			is.EqualSlice(t, []int64{-2, 1}, values(t, db, select1))
+			is.NotError(t, db.Close())
+			events := log.of("catch_up")
+			is.Equal(t, 1, len(events))
+			is.True(t, strings.Contains(events[0], fmt.Sprintf(" catch_up.commits=3 catch_up.downloads=%v ", test.downloads)), events[0])
+		}
+	})
+
 	t.Run("should fail on local problems only", func(t *testing.T) {
 		w := newWorld(t)
 		file := filepath.Join(w.dir, "file")
@@ -425,6 +449,7 @@ func TestOpen(t *testing.T) {
 		}{
 			{name: "no cache directory", change: func(o *s4ql.Options) { o.CacheDir = "" }, want: "s4ql: open: the options name no cache directory"},
 			{name: "a negative close timeout", change: func(o *s4ql.Options) { o.CloseTimeout = -time.Second }, want: "s4ql: open: the close timeout -1s is negative"},
+			{name: "a negative limit of the spool of a catch-up", change: func(o *s4ql.Options) { o.CatchUpSpoolLimit = -1 }, want: "s4ql: open: the catch-up spool limit -1 is negative"},
 			{name: "a cache directory that is a file", change: func(o *s4ql.Options) { o.CacheDir = file }, want: "s4ql: open: the cache directory: "},
 			{name: "a prefix that cannot be part of a key", change: func(o *s4ql.Options) { o.Prefix = "a/../b" }, want: "s4ql: open: "},
 		}
