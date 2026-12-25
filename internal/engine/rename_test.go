@@ -159,7 +159,7 @@ func TestConn_Exec_rename(t *testing.T) {
 			{alone, "alter table t rename column k to " + long(1001), "the name " + long(1001) + " of the column," + shorter},
 			{alone, "alter table t rename to " + long(120), "the name " + long(120) + " of the table," + shorter},
 			{alone, "alter table t rename to " + long(1001), "the name " + long(1001) + " of the table," + shorter},
-			{"create table " + long(80) + " (k int primary key" + tail, "alter table " + long(80) + " rename to u", "the rename of the table " + long(80) + " or of a column of it," + table},
+			{"create table " + long(80) + " (k int primary key" + tail, "alter table " + long(80) + " rename to u", "the rename of the table " + long(80) + "," + table},
 		} {
 			i := newInstanceLimited(t, engine.Options{}, nil, 1000)
 			is.Equal(t, "", i.exec("create table t (k int primary key"+tail).err)
@@ -177,19 +177,34 @@ func TestConn_Exec_rename(t *testing.T) {
 		}
 	})
 
-	t.Run("should run what SQLite runs under a lowered length limit, up to its longest names, or refuse it", func(t *testing.T) {
-		for n := 1; n < 1000; n += 7 {
-			for _, src := range []string{"alter table t rename to ", "alter table t rename column k to "} {
-				i, o := newInstanceLimited(t, engine.Options{}, nil, 1000), newOracleLimited(t, 1000)
-				create := "create table t (k int primary key" + tail
-				is.Equal(t, "", i.exec(create).err)
-				is.Equal(t, "", o.run(t, create).err)
-				src += strings.Repeat("n", n)
-				if got := i.exec(src).err; got == "" {
-					is.Equal(t, "", o.run(t, src).err, src)
-				} else {
-					is.Equal(t, "not supported", got, src)
-				}
+	t.Run("should run a rename under a lowered length limit where SQLite does, and refuse one that SQLite may find too big", func(t *testing.T) {
+		quotes := func(n int) string { return `"` + strings.Repeat("'", n) + `"` }
+		for _, c := range []struct {
+			table, src string
+			runs       bool
+		}{
+			{"t", "alter table t rename to " + strings.Repeat("n", 60), true},
+			{"t", "alter table t rename to " + strings.Repeat("n", 300), false},
+			{"t", "alter table t rename to " + quotes(30), true},
+			{"t", "alter table t rename to " + quotes(150), false},
+			{quotes(30), "alter table " + quotes(30) + " rename to t", true},
+			{"t", "alter table t rename k to " + strings.Repeat("n", 600), true},
+			{"t", "alter table t rename k to " + strings.Repeat("n", 930), false},
+			{"t", "alter table t rename k to " + quotes(300), true},
+			{"t", "alter table t rename k to " + quotes(700), false},
+			{quotes(150), "alter table " + quotes(150) + " rename k to n", true},
+		} {
+			i, o := newInstanceLimited(t, engine.Options{}, nil, 1000), newOracleLimited(t, 1000)
+			create := "create table " + c.table + " (k int primary key" + tail
+			is.Equal(t, "", i.exec(create).err)
+			is.Equal(t, "", o.run(t, create).err)
+			got, want := i.exec(c.src).err, o.run(t, c.src).err
+			if c.runs {
+				is.Equal(t, "", got, c.src)
+				is.Equal(t, "", want, c.src)
+			} else {
+				is.Equal(t, "not supported", got, c.src)
+				is.Equal(t, "18/18: string or blob too big", want, c.src)
 			}
 		}
 	})

@@ -149,10 +149,11 @@ func columnOf(rc *s4qlpb.RenameColumn) *uint32 {
 // RenameTable to a name that no table and no index has. Its rows, its columns, and its indexes stay, and
 // the foreign keys that reference it follow, its own among them.
 //
-// It fails with the first of these: an error that wraps [ErrNoTable] if there is no such table, [ErrInvalid]
-// and [ErrTooLongForCache] for a name that is longer than the length limit, [ErrTableExists] if a table has the new name, also the table itself in another case of the letters, and
-// [ErrIndexExists] if an index has it, compared as SQLite compares names, [ErrReservedName] for a name that
-// starts with "s4ql_" or "sqlite_", [ErrInvalid] for a name that a table cannot have, and [ErrInvalid] and
+// It fails with the first of these: an error that wraps [ErrNoTable] if there is no such table,
+// [ErrInvalid] and [ErrTooLongForCache] for a name that is longer than the length limit, [ErrTableExists]
+// if a table has the new name, also the table itself in another case of the letters, and [ErrIndexExists]
+// if an index has it, compared as SQLite compares names, [ErrReservedName] for a name that starts with
+// "s4ql_" or "sqlite_", [ErrInvalid] for a name that a table cannot have, and [ErrInvalid] and
 // [ErrTooLongForCache] if a statement of the cache that names the table would be too long for the length
 // limit. After each of these the transaction goes on without the rename.
 func (tx *Tx) RenameTable(ctx context.Context, rt *s4qlpb.RenameTable) error {

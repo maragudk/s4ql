@@ -187,3 +187,50 @@ The accepted symptoms of the planted bugs in `/internal/engine/simulation_test.g
 ### Future work
 
 The simulation of the core draws no rename.
+
+## Step 4: Self-review, and what it changed
+
+**Author:** alter-rename builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief of step 1, and then from the lead: "codex usage ran out for a while today and has been refilled. If your codex reviewer failed or returned nothing in a review round, run it again before you report; say in your report which commits both families reviewed." And: "do NOT merge main or recount now unless you are about to report. Merge origin/main and recount exactly once, as your last step before the final report, one process, nothing else running beside it."
+**Interpretation:** Review with one Claude reviewer on Opus and one of codex, answer what they find, review the answers too, and leave the recount to the end.
+**Inferred intent:** Independent eyes on the feature, without a machine that stands still.
+
+### What I did
+
+Four rounds of the panel, each over what the one before had changed: `0daed387`, `c24b67db`, `b91e8d83`, and `51a25356`. Then a search of my own, a scratch generator that asks SQLite for the schema before each statement and writes names with and without quotes, keywords among them: 500 sequences, 29,145 statements, 11,557 of them renames, with the state, the indexes, and a restart on an old and on an empty cache compared. In `/internal/core/tx.go`, `Tx.pruneSchema` took the place of a check at each drop, and `/internal/sql/stmt/recognize.go` refuses five keywords.
+
+### Why
+
+The profile writes only names that I thought of, and the reviewers and the search do not.
+
+### What worked
+
+The first codex review found a real difference that no check of mine drew: `alter table t rename a to current_time` succeeds in s4ql where SQLite gives `error in index i after rename: non-deterministic functions prohibited in index expressions`. SQLite writes a bare new name where the old one was bare. A script over the 147 keywords of SQLite named the five that matter: `cast`, `raise`, `current_date`, `current_time`, and `current_timestamp`.
+
+### What didn't work
+
+- `Tx.namedByOthers` kept a table that the transaction created and dropped when an earlier table had referenced itself by the same name, so a transaction without an effect made a commit. The model of the test had the same rule, so the random test could not see it.
+- `Conn.writeIn` copies the planted bugs group by group, and I had not added the renames. In an explicit transaction the four bugs of the engine did nothing, which is why `renamedIndexLost` was found in 3 of 100 seeds. With that and `renameSequence.alone`, 58 to 88 of 100 find each.
+- CI failed on `TestDifferential` for `addcolumn`: `addcolumn reaches "reached: addcolumn: refused: make the table under the new name" 0 times, and at least 8 were expected`. The kind has the name of the advice, and I had changed that with the form. The counts are the same under the new names.
+- CI failed on `TestEquivalent` with `no such mutant: internal/core/tx.go Tx.touch condition: e.created != nil => false`, and on `TestHuntLog_contents`, which expected `drop t` alone where the commit now has `add t.a; drop t`.
+- My first bound for names under a lowered length limit counted the text of 3.54.1. A reviewer read the source of 3.55.0, whose one `update` has each name four times beside 698 bytes, and showed that the bound would be wrong after the next move of the pin.
+- The answer to that said `the rename of the table X or of a column of it` where only the first is refused, and forgot the digits of a length in the statement. Both reviewers of the last round saw the first, and codex the second. What followed that round are messages, 20 bytes more in the bound, and tests.
+
+### What I learned
+
+A planted bug that is found rarely says as much about how it is planted as about the generator.
+
+### What was tricky
+
+The pruning has to follow what stays, not what references what: two dropped tables can name each other.
+
+### What warrants review
+
+`Tx.pruneSchema`, and `renameTooBig` in `/internal/engine/errors.go` once the pin is at 3.55.0.
+
+### Future work
+
+None beyond the open points in `/docs/todo/schema.md`.

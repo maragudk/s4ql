@@ -4971,7 +4971,8 @@ func buildRenameColumn(ctx context.Context, w writer, p *RenameColumn, limit int
 
 // buildRenameTable is the sink of the plan p of an ALTER TABLE RENAME TO, in the transaction of w. It fails
 // with SQLite's errors in SQLite's order: for a table that does not exist, and for a new name that a table,
-// the renamed one too, or an index has. Between them comes [renameTooBig].
+// the renamed one too, or an index has. A name that [renameTooBig] refuses is refused before the
+// second, also where it is taken.
 func buildRenameTable(ctx context.Context, w writer, p *RenameTable, limit int) (sink, error) {
 	t, err := w.table(ctx, p.Table.Value)
 	if err != nil {
