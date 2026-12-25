@@ -12,6 +12,7 @@ Every statement ran in s4ql's engine and in SQLite 3.54.1, the version that s4ql
 | 2 | A grouping column written with its table in one place and without it in another is refused as a column outside `group by` | a refusal that says something false | fixed in #401: it runs |
 | 3 | The advice for a common table expression or a subquery in `from` beside another table gives other rows after a `left join`, and cannot be followed where the join compares an aggregate | a refusal whose rewrite is wrong | fixed in #401: the message writes a statement only for [a list of forms](../todo/cte.md#what-a-refusal-beside-another-table-says-to-do-2026-12-25) |
 | 4 | The advice for `nulls last` and `nulls first` in a window cannot be followed where the term is a condition | a refusal whose rewrite does not run | open |
+| 5 | A correlated subquery of the select list in `group by`, by its position or its alias, is refused with advice for another form | a refusal that says something false, and whose rewrite is wrong | open |
 
 ### 1. A whole real through a function in `returning`
 
@@ -75,9 +76,28 @@ The condition as a column of a subquery runs and gives SQLite's rows: `select id
 
 The generated check of the advice did not show it.
 
+### 5. `group by` the position of a correlated subquery
+
+```sql
+create table u (id int primary key, team int) strict, without rowid;
+create table p (id int primary key, owner int) strict, without rowid;
+create index p_owner on p (owner);
+select exists (select 1 from p where p.owner = u.id) as busy, count(*) from u group by 1;
+```
+
+SQLite gives a group of the users with a row in `p`, and one of those without. s4ql refuses the statement: `value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING`. Written so, SQLite gives one row for all users, and s4ql refuses it for the subquery beside an aggregate. In `group by team, 2` the message is `leave out the term, which groups nothing`, which is false: the subquery can give another value for each row of a team. A scalar subquery does the same.
+
+`group by busy`, by the alias, gets the advice for a correlated subquery beside an aggregate: put the `select` without the subquery in `from`, and the subquery around it. That is right where the subquery reads a grouping column. Here the subquery is the grouping term, so its column is no longer there to read. Whoever adds the column to the inner `group by` gets a row for each of its values, where SQLite gives one for each value of the subquery.
+
+The form that runs and gives SQLite's rows has the subquery inside: `select busy, count(*) from (select exists (select 1 from p where p.owner = u.id) as busy from u) as x group by busy`.
+
+The cause of the first message is in `checkGroupTerm` in `internal/sql/stmt/names.go`: an expression without a column of its own counts as one value for all rows, and a correlated subquery has none. `order by`, `distinct`, and windows over such a column are right.
+
+The table of rewrites in [subqueries.md](../todo/subqueries.md) has no row for it, and the profile `correlated` draws no `group by` of its subquery.
+
 ## What was searched
 
-About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery), about 166,000 over [added columns](#added-columns), about 285,000 over [unique columns and the text functions](#unique-columns-and-the-text-functions), about 95,000 over [compounds](#compounds), about 154,000 over [window functions](#window-functions), and about 100,000 over [the first three fixes and the advice for bodies in joins](#the-first-three-fixes-and-the-advice-for-bodies-in-joins). Of the statements through the public package in the sections before that of the unique columns, a large part, about 40% by an estimate from the last run, met a table that did not exist, and failed alike on both sides. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
+About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery), about 166,000 over [added columns](#added-columns), about 285,000 over [unique columns and the text functions](#unique-columns-and-the-text-functions), about 95,000 over [compounds](#compounds), about 154,000 over [window functions](#window-functions), about 100,000 over [the first three fixes and the advice for bodies in joins](#the-first-three-fixes-and-the-advice-for-bodies-in-joins), and about 140,000 over [correlated subqueries](#correlated-subqueries). Of the statements through the public package in the sections before that of the unique columns, a large part, about 40% by an estimate from the last run, met a table that did not exist, and failed alike on both sides. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
@@ -244,8 +264,28 @@ At `70ce72e9`, which fixed findings 1 to 3, about 100,000 statements ran, and no
 
 No written statement gave other rows than SQLite gives for the refused one. s4ql refused about one in five of them, nearly always for the index or the primary keys that the message names. One by hand ran where SQLite fails, for a column in the list of a body that its table does not have, [as recorded](../todo/cte.md#what-a-refusal-beside-another-table-says-to-do-2026-12-25).
 
+### Correlated subqueries
+
+At `add5f891`, which brought subqueries that name a column of the statement around them, about 140,000 statements ran. Finding 5 came of them. No row that s4ql gave differed from SQLite's.
+
+| Theme | Statements |
+| --- | --- |
+| By hand: names with and without their table, and names that change their meaning when a column is added, NULL on both sides of `not in`, scalars with no row, one, and two, beside windows, over and in bodies and compounds, in the `on` of left joins, updates and deletes that read their own table, arguments, added and unique columns, positions, transactions with a replay, long rows, small spools, and 10,000 rows | about 550 |
+| Generated: `exists`, `in`, and scalars in the list, the `where`, and the `on`, over tables, joins, bodies, and compounds, beside windows, groups, and `distinct`, with the order compared where keys decide it, over added columns, over 40 rows, and with scalars that give several rows | about 81,000 |
+| Generated: updates and deletes with such subqueries, committed or rolled back, each series with a replay | 24,750 |
+| The advice of the refusals, followed: operands, `having`, groups, `distinct`, `order by`, joins under `exists`, `like`, lists of `in`, aliases, and windows | 14,878 |
+| The generated statements of the sections before, again | 12,306 |
+| Through the public package beside mattn's driver: answers compared, beside about 10,000 refusals | about 7,300 |
+
+Of the advice that was followed, `1 in (select 1 from ...)` for a join under `exists` was refused again at times, for the index that the join lacks, which the message names.
+
+A subquery whose table has no index for its condition reads the whole table for each row, [as recorded](../todo/subqueries.md). With 4,000 rows in each table that took s4ql 15 to 34 seconds on a machine under heavy load. SQLite took at most 3, since it makes an index for the statement.
+
+The open item on [SQLite's sorter record](../todo/select-list.md#open-sqlites-sorter-record) holds for a correlated scalar in the list as for any expression.
+
 ## Blind spots of the generated checks
 
 - No profile puts a real column through `case` or `coalesce` and its kind in `returning`. It hid finding 1, until #401.
 - No profile names one column with and without its table in a grouped statement. It hid finding 2, until #401.
 - The profiles draw joins, groups, and `distinct` over integers and text. Reals and blobs as keys of a join or a group, and integers and reals together under `count(distinct ...)`, are in `TestHunt` alone. They hide no fault.
+- The profile `correlated` draws no `group by` of its subquery, and no window function. The first hides finding 5.

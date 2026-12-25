@@ -33,7 +33,9 @@ type huntCase struct {
 	steps []huntStep
 	// finding is the number of the fault that the last step shows, as
 	// docs/research/cross-feature-hunt-2026-12-24.md counts them, or 0. The step then must differ from
-	// SQLite, so that the case fails once the fault is fixed and its number is taken away.
+	// SQLite, so that the case fails once the fault is fixed and its number is taken away. Where the
+	// fault is the advice of a refusal, the step before it holds the message, and fails once that says
+	// something else.
 	finding int
 }
 
@@ -618,7 +620,38 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "update p set rate = 2.0 where id < 12 returning id, coalesce(rate + 0.0, 0.5)"},
 			huntStep{src: "delete from p where id < 12 returning id, coalesce(rate, 0.5), nullif(rate, 1.0)"},
 		)},
+		{name: "correlated subqueries beside windows, over bodies with a window or a union, in ON, by names that both tables have, and with null before not in", steps: hunted(
+			huntStep{ordered: true, src: "select id, (select max(id) from p where owner = u.id) as last, row_number() over (partition by team order by id desc) as rn, count(*) over () as n from u where exists (select 1 from p where p.id > u.id + 9 and views > u.id) order by last desc, id limit 3"},
+			huntStep{ordered: true, src: "with r as (select id, owner, row_number() over (partition by owner order by views desc, id) as rn from p) select id, rn, (select count(*) from u where u.team <= r.rn) as n from r where rn <= (select count(*) from t where t.post = r.id) order by id"},
+			huntStep{ordered: true, src: "select x.i, row_number() over (order by i desc) as rn, (select name from u where id = x.i) as name from (select owner as i from p union select id from u) as x where not exists (select 1 from t where t.n = x.i and t.post = 12) order by i"},
+			huntStep{ordered: true, src: "select u.id, p.id from u left join p on p.owner = u.id and p.views = (select max(o.views) from p as o where o.owner = u.id) where p.id not in (select post from t where tag = p.title or n > u.id) or p.id is null order by u.id, p.id"},
+			huntStep{src: "select id from u where team not in (select n from t where t.post = u.id + 9 and (n is null or n > 1))"},
+			huntStep{src: "select id, (select coalesce(max(t.n), u.team) from t where t.post = u.id + 9) as n, (select u.name from p where p.id = u.id + 9) as name from u where boss is null or boss in (select o.boss from u as o where o.id <> u.id)"},
+			huntStep{ordered: true, src: "with x as (select team, (select count(*) from p where owner = u.id) as n from u) select n, count(*), max(team) from x group by n having count(*) > 0 order by 2 desc, 1"},
+		)},
+		{name: "writes whose correlated subqueries read the table that they change, in a transaction", steps: hunted(
+			huntStep{src: "begin"},
+			huntStep{src: "update p set views = (select count(*) from t where t.post = p.id), owner = views where owner is null or exists (select 1 from p as o where o.owner = p.owner and o.views > p.views) returning id, owner, views"},
+			huntStep{src: "delete from p where id < (select max(o.id) from p as o where o.title = p.title) returning id"},
+			huntStep{src: "update u set id = id + 10 where not exists (select 1 from u as o where o.id = u.id + 1) or boss = (select min(o.id) from u as o where o.team = u.team) returning id"},
+			huntStep{src: "delete from u where team in (select o.team from u as o where o.id > u.id) returning id, team"},
+			huntStep{ordered: true, src: "select id, (select count(*) from p where p.owner = u.id or p.views = u.team) as n, row_number() over (order by team, id) as rn from u order by id"},
+			huntStep{src: "commit"},
+			huntStep{src: "update p set views = (select max(o.views) from p as o where o.owner = p.owner)", refused: "correlated subquery in SET that reads the table of the update"},
+		)},
+		{name: "the rewrites that the refusals of correlated subqueries name, over groups, windows, and null", steps: hunted(
+			huntStep{src: "select team, count(*) as n from u group by team having team not in (select t.n from t where t.post = u.team + 9)", refused: "correlated subquery in HAVING", rewrite: "select * from (select team, count(*) as n from u group by team) as x where x.team not in (select t.n from t where t.post = x.team + 9)"},
+			huntStep{ordered: true, src: "select id, coalesce((select max(views) from p where owner = u.id), -1) as m, row_number() over (order by id) as rn from u order by id desc limit 3", refused: "subquery in an expression", rewrite: "select id, coalesce(v, -1) as m, row_number() over (order by id) as rn from (select id, (select max(views) from p where owner = u.id) as v from u) as x order by id desc limit 3"},
+			huntStep{src: "select id from u where not exists (select 1 from p join t on t.post = p.id where p.owner = u.id)", refused: "join in a subquery that names a table outside it", rewrite: "select id from u where 1 not in (select 1 from p join t on t.post = p.id where p.owner = u.id)"},
+			huntStep{src: "select distinct team, (select max(views) from p where owner = u.boss) as m from u", refused: "correlated subquery in the select list of a SELECT DISTINCT", rewrite: "select distinct * from (select team, (select max(views) from p where owner = u.boss) as m from u) as x"},
+		)},
+		{name: "a group by of the position of a correlated subquery, whose refusal takes it for one value", finding: 5, steps: hunted(
+			huntStep{src: "select b, count(*) from (select exists (select 1 from p where p.owner = u.id) as b from u) as x group by b"},
+			huntStep{src: "select exists (select 1 from p where p.owner = u.id) as b, count(*) from u group by 1", refused: "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING"},
+			huntStep{src: "select exists (select 1 from p where p.owner = u.id) as b, count(*) from u group by 1", refused: "value in GROUP BY", rewrite: "select exists (select 1 from p where p.owner = u.id) as b, count(*) from u having count(*) > 0"},
+		)},
 		{name: "nulls last after a condition in a window, whose rewrite is refused", finding: 4, steps: hunted(
+			huntStep{src: "select id, row_number() over (order by title like 'a%' nulls last, id) as rn from p", refused: "NULLS FIRST or NULLS LAST in a window; put a term before this one, IS NULL of it for NULLS LAST"},
 			huntStep{src: "select id, row_number() over (order by title like 'a%' nulls last, id) as rn from p", refused: "NULLS FIRST or NULLS LAST in a window", rewrite: "select id, row_number() over (order by title like 'a%' is null, title like 'a%', id) as rn from p"},
 		)},
 		{name: "a whole real of a column through a function in returning", steps: []huntStep{
