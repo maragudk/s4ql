@@ -330,10 +330,19 @@ func (x fakeTx) createIndex(_ context.Context, ci *s4qlpb.CreateIndex) error {
 }
 
 // addColumn records its call, as "add column", the table, and the column.
-func (x fakeTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, _ error) error {
+func (x fakeTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, _ []*s4qlpb.ForeignKey, _ error) error {
 	x.f.calls = append(x.f.calls, fmt.Sprint("add column ", name, " ", c.GetName()))
 	return nil
 }
+
+// references gives none, since no table of a fake has a foreign key.
+func (x fakeTx) references(context.Context, string) ([]core.Reference, error) { return nil, nil }
+
+func (x fakeTx) children(context.Context, core.Reference, []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
+	panic("a child of a table without a foreign key")
+}
+
+func (x fakeTx) foreignKeysBroken(context.Context) (bool, error) { return false, nil }
 
 // dropIndex records its call, as "drop index" and the name.
 func (x fakeTx) dropIndex(_ context.Context, name string) error {

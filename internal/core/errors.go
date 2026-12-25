@@ -100,6 +100,11 @@ var (
 	// deletes rows of it.
 	ErrTableEmptied = errors.New("the transaction deleted rows of the table, which the column has no value for")
 
+	// ErrReferenced is wrapped by the error of [Tx.DropTable] for a table that a foreign key of another
+	// table references, and of [Tx.DropIndex] for a unique index that makes the parent columns of a foreign
+	// key unique and that no other index or key of the table does it with.
+	ErrReferenced = errors.New("a foreign key references it")
+
 	// ErrNoTable is wrapped by the error of a call that names a table that does not exist.
 	ErrNoTable = errors.New("no such table")
 

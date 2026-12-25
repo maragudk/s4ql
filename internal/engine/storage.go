@@ -43,10 +43,10 @@ type writer interface {
 	createIndex(ctx context.Context, ci *s4qlpb.CreateIndex) error
 	// dropIndex with the name, which exists.
 	dropIndex(ctx context.Context, name string) error
-	// addColumn c to the table with the name, which exists and has no column of the name of c, after
-	// its last column. It fails with withRows if the table has a row and c is a column that only a
+	// addColumn c with its foreign keys to the table with the name, which exists and has no column of the
+	// name of c, after its last column. It fails with withRows if the table has a row and c is a column that only a
 	// table without rows takes, and with "not supported" if the transaction deleted the rows.
-	addColumn(ctx context.Context, name string, c *s4qlpb.Column, withRows error) error
+	addColumn(ctx context.Context, name string, c *s4qlpb.Column, keys []*s4qlpb.ForeignKey, withRows error) error
 	// upsert the row into the table with the name: insert it, or replace the row with its key. It
 	// fails with SQLite's `string or blob too big` for a row whose record is too long, and with SQLite's
 	// `UNIQUE constraint failed` for one that has the unique values of another row.
@@ -64,6 +64,15 @@ type writer interface {
 	// key for a nil by, and otherwise in the order of the columns by of their rows, as
 	// [core.Tx.KeysBy] says, which hold every column of the primary key.
 	keys(ctx context.Context, name string, by []core.KeyColumn, f func(keySet) error) error
+	// references to the table with the name, which exists, by the foreign keys of tables, in an order that
+	// is the same on every instance: see [core.Tx.References].
+	references(ctx context.Context, name string) ([]core.Reference, error)
+	// children of the reference r that have the values of in its columns, one row after another, each of
+	// which must be gone, or have the values no more, before the next: see [core.Tx.Children].
+	children(ctx context.Context, r core.Reference, of []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error]
+	// foreignKeysBroken reports whether the changes so far leave a row without the row that its foreign key
+	// references.
+	foreignKeysBroken(ctx context.Context) (bool, error)
 }
 
 // keySet is a set of primary keys of a table, of any size, for a statement that changes the rows
@@ -209,7 +218,7 @@ func fromCore(err error) error {
 	if e, ok := errors.AsType[*core.UniqueError](err); ok {
 		return uniqueFailed(e)
 	}
-	for _, r := range []error{core.ErrTableExists, core.ErrNoTable, core.ErrColumnExists, core.ErrTableHasRows, core.ErrIndexExists, core.ErrNoIndex, core.ErrReservedName, core.ErrInvalid, core.ErrTxDone, core.ErrReaderClosed} {
+	for _, r := range []error{core.ErrTableExists, core.ErrNoTable, core.ErrColumnExists, core.ErrTableHasRows, core.ErrIndexExists, core.ErrNoIndex, core.ErrReferenced, core.ErrReservedName, core.ErrInvalid, core.ErrTxDone, core.ErrReaderClosed} {
 		if errors.Is(err, r) {
 			return internalError("the storage core refused a call that the engine had checked: %v", err)
 		}
@@ -356,8 +365,8 @@ func (c coreTx) dropIndex(ctx context.Context, name string) error {
 	return fromCore(c.tx.DropIndex(ctx, name))
 }
 
-func (c coreTx) addColumn(ctx context.Context, name string, column *s4qlpb.Column, withRows error) error {
-	err := c.tx.AddColumn(ctx, s4qlpb.AddColumn_builder{Table: new(name), Column: column}.Build())
+func (c coreTx) addColumn(ctx context.Context, name string, column *s4qlpb.Column, keys []*s4qlpb.ForeignKey, withRows error) error {
+	err := c.tx.AddColumn(ctx, s4qlpb.AddColumn_builder{Table: new(name), Column: column, ForeignKeys: keys}.Build())
 	switch {
 	case errors.Is(err, core.ErrTableHasRows) && withRows != nil:
 		return withRows
@@ -401,6 +410,20 @@ func (c coreTx) keys(ctx context.Context, name string, by []core.KeyColumn, f fu
 		return fromCore(c.tx.Keys(ctx, name, g))
 	}
 	return fromCore(c.tx.KeysBy(ctx, name, by, g))
+}
+
+func (c coreTx) references(ctx context.Context, name string) ([]core.Reference, error) {
+	references, err := c.tx.References(ctx, name)
+	return references, fromCore(err)
+}
+
+func (c coreTx) children(ctx context.Context, r core.Reference, of []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
+	return fromCoreSeq(c.tx.Children(ctx, r, of))
+}
+
+func (c coreTx) foreignKeysBroken(ctx context.Context) (bool, error) {
+	broken, err := c.tx.ForeignKeysBroken(ctx)
+	return broken, fromCore(err)
 }
 
 // coreKeys is the [keySet] of a [*core.KeySet].

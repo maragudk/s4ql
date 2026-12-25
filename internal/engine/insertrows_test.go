@@ -287,7 +287,7 @@ func TestEngine_insertRows(t *testing.T) {
 // difference, that both show it.
 func TestInsertAdvice(t *testing.T) {
 	const ignore = "INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column"
-	const replace = "write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
+	const replace = "write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	const notNull = "19/1299: NOT NULL constraint failed: t.n"
 	const unique = "19/1555: UNIQUE constraint failed: t.k"
 	message := func(a answer) string {

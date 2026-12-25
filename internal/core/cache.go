@@ -19,11 +19,12 @@ import (
 )
 
 // cacheVersion is the version of the layout of the cache that this package makes and reads: the
-// table s4ql_cache, one table for each table of the database, in which every column that does not
-// take NULL is declared "not null" and a column with a default declares it in the form of
-// [defaultSQL], a literal or the bytes of a tree, and each constraint of uniqueness as one of SQLite,
-// and one index of SQLite for each index of the database, unique where that is.
-const cacheVersion = 6
+// table s4ql_cache, the table s4ql_foreign_keys, which holds the action of each foreign key, one table
+// for each table of the database, in which every column that does not take NULL is declared "not null", a
+// column with a default declares it in the form of [defaultSQL], a literal or the bytes of a tree, each
+// constraint of uniqueness is one of SQLite, and each foreign key is one of SQLite that is deferred and has
+// no action, and one index of SQLite for each index of the database, unique where that is.
+const cacheVersion = 7
 
 // maxLength is SQLite's default limit for the length of a text, a blob, and a row, in bytes, which
 // is also the largest that SQLite takes: SQLITE_MAX_LENGTH.
@@ -440,7 +441,8 @@ func (c *conn) headerEncoding() (string, error) {
 // indexes are checked here only by their kind and their name, since [conn.load] and
 // [conn.loadIndexes] check them in full when a transaction first looks the table up, before it
 // reads or writes a row of it. What it accepts:
-//   - the table s4ql_cache, declared exactly as [conn.make] declares it;
+//   - the tables s4ql_cache and s4ql_foreign_keys, which must both be there, declared exactly as
+//     [conn.make] declares them;
 //   - a table whose name is not reserved, which is a table of the database;
 //   - an index on such a table, which is an index of the database or SQLite's index of its key;
 //   - a table whose name starts with "sqlite_", which only SQLite makes, such as sqlite_stat1.
@@ -451,13 +453,15 @@ func (c *conn) headerEncoding() (string, error) {
 // that made it; empty must be of the state of the cache whose schema it reads.
 func (c *conn) checkObjects(empty bool) error {
 	var tables []string
+	own := map[string]string{"s4ql_cache": cacheTableSQL, "s4ql_foreign_keys": foreignKeyTableSQL}
 	err := c.query("select type, name, tbl_name, sql from main.sqlite_schema", func(s *sqlite.Stmt) error {
 		typ, name, owner := s.ColumnText(0), s.ColumnText(1), s.ColumnText(2)
 		switch {
-		case typ == "table" && name == "s4ql_cache":
-			if s.ColumnText(3) != kept(cacheTableSQL) {
+		case typ == "table" && own[name] != "":
+			if s.ColumnText(3) != kept(own[name]) {
 				return foreign("its table %q is not declared as s4ql declares it", name)
 			}
+			delete(own, name)
 			return nil
 		case typ == "table" && strings.HasPrefix(fold(name), "sqlite_"):
 			return nil
@@ -469,6 +473,9 @@ func (c *conn) checkObjects(empty bool) error {
 		}
 		return foreign("it holds the %v %q on the table %q, which s4ql does not make", typ, name, owner)
 	})
+	if err == nil && own["s4ql_foreign_keys"] != "" {
+		return foreign("it has no table s4ql_foreign_keys")
+	}
 	if err != nil || !empty || len(tables) == 0 {
 		return err
 	}
@@ -543,9 +550,10 @@ const cacheTableSQL = `create table main.s4ql_cache (
 			database text not null
 		) strict`
 
-// make the table s4ql_cache with its one row, which records the identity, if the cache has no such
-// table, inside a transaction that holds the write lock. A cache that has tables and no table
-// s4ql_cache is not one that this package made, and giving it a position would be a guess.
+// make the table s4ql_cache with its one row, which records the identity, and the table s4ql_foreign_keys,
+// if the cache has no table s4ql_cache, inside a transaction that holds the write lock. A cache that has
+// tables and no table s4ql_cache is not one that this package made, and giving it a position would be a
+// guess.
 func (c *conn) make(identity string) error {
 	made, err := c.made()
 	if err != nil || made {
@@ -558,8 +566,10 @@ func (c *conn) make(identity string) error {
 	if tables > 0 {
 		return fmt.Errorf("%w: it records no position, and holds %v tables and indexes", ErrCacheVersion, tables)
 	}
-	if err := c.c.Exec(cacheTableSQL); err != nil {
-		return err
+	for _, sql := range []string{cacheTableSQL, foreignKeyTableSQL} {
+		if err := c.c.Exec(sql); err != nil {
+			return err
+		}
 	}
 	return c.exec("insert into main.s4ql_cache (id, version, head, database) values (1, ?, ?, ?)", int64(cacheVersion), format.EmptyLog.String(), identity)
 }
@@ -679,6 +689,13 @@ type table struct {
 	// uniqueBefore come before that of the primary key.
 	unique       [][]int
 	uniqueBefore int
+	// foreignKeys of the table, in the order in which the cache declares them: those of one column, in the
+	// order of their columns, and then the others.
+	foreignKeys []foreignKey
+	// references are the foreign keys that reference the table, once [conn.references] has read them, which
+	// referenced reports.
+	references []reference
+	referenced bool
 	// indexed is whether [conn.loadIndexes] has read indexes and primary from the cache, and found
 	// no index there that this package does not make. Until then both are empty and say nothing of
 	// the table, and [table.checkIndexed] guards what reads them.
@@ -743,6 +760,9 @@ func (t *table) createTable() *s4qlpb.CreateTable {
 	if t.uniqueBefore > 0 {
 		ct.UniqueBeforePrimaryKey = new(uint32(t.uniqueBefore))
 	}
+	for _, k := range t.foreignKeys {
+		ct.ForeignKeys = append(ct.ForeignKeys, k.data(false))
+	}
 	return ct.Build()
 }
 
@@ -771,6 +791,7 @@ func newTable(ct *s4qlpb.CreateTable) *table {
 		t.unique = append(t.unique, columns)
 	}
 	t.uniqueBefore = int(ct.GetUniqueBeforePrimaryKey())
+	t.foreignKeys = newForeignKeys(ct.GetForeignKeys())
 	return t
 }
 
@@ -846,7 +867,11 @@ func typeOf(declared string) (s4qlpb.Type, bool) {
 // constraints and of the key in the order of the text, and that of a key of one INTEGER column last,
 // and checks a row against the last made first, so the cache gives the error of the constraint
 // that a table with them in that order gives.
-func (t *table) createSQL() (string, error) {
+//
+// A foreign key of one column is declared with its column, last, so that a column that is added with its
+// keys has the same text, and every other one after the constraints, as
+// [foreignKey.referencesSQL] says, which gets acts.
+func (t *table) createSQL(acts bool) (string, error) {
 	var b strings.Builder
 	b.WriteString("create table main.")
 	b.WriteString(quote(t.name))
@@ -855,7 +880,7 @@ func (t *table) createSQL() (string, error) {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		if err := c.declare(&b, t.inKey[i], len(t.key) == 1 && t.uniqueBefore == 0); err != nil {
+		if err := c.declare(&b, t.inKey[i], len(t.key) == 1 && t.uniqueBefore == 0, t.keysOf(i), acts); err != nil {
 			return "", err
 		}
 	}
@@ -871,13 +896,22 @@ func (t *table) createSQL() (string, error) {
 			b.WriteString(")")
 		}
 	}
+	for _, k := range t.foreignKeys {
+		if len(k.columns) > 1 {
+			b.WriteString(", foreign key (")
+			b.WriteString(t.columnList(k.columns))
+			b.WriteString(")")
+			b.WriteString(k.referencesSQL(acts))
+		}
+	}
 	b.WriteString(") strict, without rowid")
 	return b.String(), nil
 }
 
 // declare the column in b, as [table.createSQL] says: inKey is whether it is in the primary key of its
-// table, and alone whether that key has one column.
-func (c column) declare(b *strings.Builder, inKey, alone bool) error {
+// table, alone whether that key has one column, keys are the foreign keys of the column alone,
+// and acts is for [foreignKey.referencesSQL].
+func (c column) declare(b *strings.Builder, inKey, alone bool, keys []foreignKey, acts bool) error {
 	typ, err := typeSQL(c.typ)
 	if err != nil {
 		return err
@@ -898,6 +932,9 @@ func (c column) declare(b *strings.Builder, inKey, alone bool) error {
 		}
 		b.WriteString(" default ")
 		b.WriteString(dflt)
+	}
+	for _, k := range keys {
+		b.WriteString(k.referencesSQL(acts))
 	}
 	return nil
 }
@@ -1096,7 +1133,8 @@ func (c *conn) lookUpWithoutIndexes(name string) (*table, error) {
 // pragma_table_info, which hides much of what a statement can declare: a generated column, a
 // collation, a check, a foreign key, a constraint of uniqueness, the conflict clause of a key, and
 // whether the table has a rowid or is strict. It reads the constraints of uniqueness from their indexes,
-// where the table has more than its columns and its key. So it compares the text that SQLite keeps for
+// and the foreign keys as [conn.loadForeignKeys] and [conn.loadActions] say, where the table has more than its columns and its
+// key. So it compares the text that SQLite keeps for
 // the table in sqlite_schema with the text that createSQL writes for what it read. SQLite keeps the
 // statement from the name of the table on, as it was written, and puts a column that is added to
 // the table into it as [conn.addColumn] writes the column, so a table that this package made always
@@ -1176,22 +1214,31 @@ func (c *conn) load(name string) (*table, error) {
 	if len(t.columns) == 0 || len(t.key) == 0 {
 		return nil, foreign("its table %q has %v columns and a primary key of %v", t.name, len(t.columns), len(t.key))
 	}
-	want, err := t.createSQL()
+	want, err := t.createSQL(c.bugs.cacheActs)
 	if err != nil {
 		return nil, err
 	}
 	if sql != kept(want) {
-		// The columns do not show a constraint of uniqueness, so its index does: it is read only for a
-		// table that is more than its columns and its key.
+		// The columns do not show a constraint of uniqueness, so its index does, and no foreign key: they
+		// are read only for a table that is more than its columns and its key.
 		if err := c.loadUnique(t); err != nil {
 			return nil, err
 		}
-		if want, err = t.createSQL(); err != nil {
+		if err := c.loadForeignKeys(t); err != nil {
+			return nil, err
+		}
+		if want, err = t.createSQL(c.bugs.cacheActs); err != nil {
 			return nil, err
 		}
 	}
-	if sql != kept(want) {
+	// Under the planted bug cacheActs, a table with foreign keys is declared with their actions.
+	if sql != kept(want) && (!c.bugs.cacheActs || len(t.foreignKeys) == 0) {
 		return nil, foreign("its table %q is not declared as s4ql declares a table of its columns", t.name)
+	}
+	if len(t.foreignKeys) > 0 {
+		if err := c.loadActions(t); err != nil {
+			return nil, err
+		}
 	}
 	return t, nil
 }
@@ -1301,16 +1348,22 @@ func (c *conn) scan(ctx context.Context, t *table) iter.Seq2[[]*s4qlpb.Value, er
 }
 
 // upsert the row into the table: insert it, or replace the row with the same primary key. The
-// table has no triggers and no foreign keys, so replacing a row runs nothing else. In a table with a
+// table has no triggers, so replacing a row runs nothing else. In a table with a
 // constraint of uniqueness or a unique index, "insert or replace" would replace the rows that hold the
 // unique values of the row too, so there the row with the key is updated in place, and SQLite refuses
-// a value that another row holds, with the error of [conn.uniqueError]. existed is whether the table has
-// a row with the key, which only such a table asks.
+// a value that another row holds, with the error of [conn.uniqueError]. A row of a table with a foreign key,
+// or that is the parent of one, is updated in place too: SQLite would look for the parents of the row that
+// it replaces and of the new one, and for all its children twice. existed is whether the table has
+// a row with the key, which only such a table asks, as [conn.updates] says.
 func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool) error {
 	if err := t.checkIndexed(); err != nil {
 		return err
 	}
-	if t.hasUnique() {
+	updates, err := c.updates(t)
+	if err != nil {
+		return err
+	}
+	if updates {
 		if existed {
 			return c.update(t, row)
 		}
@@ -1321,23 +1374,83 @@ func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool) error {
 	return c.exec(sql, values(row)...)
 }
 
+// updates reports whether [conn.upsert] updates a row that is there in place: in a table with a
+// constraint of uniqueness, with a unique index, or with a foreign key, and in the parent of one.
+func (c *conn) updates(t *table) (bool, error) {
+	if t.hasUnique() {
+		return true, nil
+	}
+	return c.constrained(t)
+}
+
 // update the row of the table that has the primary key of row, which is there, to row. SQLite checks
 // the constraints of uniqueness that hold a column that is not in the primary key, and never the row
-// against itself. The columns of the key keep their values, so none of them is set.
+// against itself. The columns of the key keep their values, so none of them is set, and neither is a
+// column that a foreign key references and whose value stays, since SQLite reads the children of the row
+// for an update that sets one, also to the value that it has. It sets them all the same for a table that
+// references itself and a row whose referenced columns change: for an update that sets no child column, SQLite
+// looks for the children of the new values while the row is still there, finds the row itself, and counts it as
+// mended a second time, so that its count hides another row without its parent.
 func (c *conn) update(t *table, row []*s4qlpb.Value) error {
+	kept, whole, err := c.unchangedParents(t, row)
+	if err != nil {
+		return err
+	}
+	if len(kept) > 0 && len(kept)+len(t.key) == len(t.columns) {
+		// Nothing changes, but only a write has SQLite refuse a row that is larger than it takes, which an added
+		// column can have made it, and which a replay could not write.
+		kept, whole = nil, true
+	}
 	var sets, conditions []string
+	var args []any
 	for position, column := range t.columns {
-		term := fmt.Sprint(quote(column.name), " = ?", position+1)
+		if slices.Contains(kept, position) {
+			continue
+		}
+		args = append(args, row[position])
+		term := fmt.Sprint(quote(column.name), " = ?", len(args))
 		if t.inKey[position] {
 			conditions = append(conditions, term)
-		} else {
+		}
+		if whole || !t.inKey[position] {
 			sets = append(sets, term)
 		}
 	}
 	if len(sets) == 0 {
 		return nil
 	}
-	return c.uniqueError(t, c.exec(fmt.Sprint("update main.", quote(t.name), " set ", strings.Join(sets, ", "), " where ", strings.Join(conditions, " and ")), values(row)...))
+	return c.uniqueError(t, c.exec(fmt.Sprint("update main.", quote(t.name), " set ", strings.Join(sets, ", "), " where ", strings.Join(conditions, " and ")), args...))
+}
+
+// unchangedParents are the columns of the table t outside its primary key that a foreign key references
+// and that have in row the value that the row with its key has. There are none, and whole is true, if t
+// references itself and one of the columns changes.
+func (c *conn) unchangedParents(t *table, row []*s4qlpb.Value) (unchanged []int, whole bool, err error) {
+	references, err := c.references(t)
+	if err != nil {
+		return nil, false, err
+	}
+	var positions []int
+	for _, r := range references {
+		for _, position := range r.columns {
+			if !t.inKey[position] && !slices.Contains(positions, position) {
+				positions = append(positions, position)
+			}
+		}
+	}
+	if len(positions) == 0 {
+		return nil, false, nil
+	}
+	old, err := c.get(t, t.keyOf(row))
+	if err != nil || old == nil {
+		return nil, false, err
+	}
+	all := len(positions)
+	positions = slices.DeleteFunc(positions, func(position int) bool { return !proto.Equal(old[position], row[position]) })
+	if len(positions) < all && slices.ContainsFunc(references, func(r reference) bool { return fold(r.child.name) == fold(t.name) }) {
+		return nil, true, nil
+	}
+	return positions, false, nil
 }
 
 // insert the row into the table, and report whether it did, which it does not where on has it do
@@ -1400,18 +1513,26 @@ func (c *conn) delete(t *table, key []*s4qlpb.Value) (bool, error) {
 // statement is longer than the length limit as SQLite keeps it in its schema, without "main.", since
 // a connection under the limit cannot read a schema that holds a longer text.
 func (c *conn) create(t *table) error {
-	sql, err := t.createSQL()
+	sql, err := t.createSQL(c.bugs.cacheActs)
 	if err != nil {
 		return err
 	}
 	if kept := len(sql) - len("main."); kept > c.limit {
 		return fmt.Errorf("%w: %w: a table whose statement in the cache is %v bytes, where the limit is %v", ErrInvalid, ErrTooLongForCache, kept, c.limit)
 	}
-	return c.changeSchema(sql)
+	if err := c.changeSchema(sql); err != nil || len(t.foreignKeys) == 0 {
+		return err
+	}
+	return c.recordForeignKeys(t)
 }
 
-// drop the table from the cache, with its rows.
+// drop the table from the cache, with its rows and the record of its foreign keys.
 func (c *conn) drop(t *table) error {
+	if len(t.foreignKeys) > 0 {
+		if err := c.recordForeignKeys(&table{name: t.name}); err != nil {
+			return err
+		}
+	}
 	return c.changeSchema(fmt.Sprint("drop table main.", quote(t.name)))
 }
 
