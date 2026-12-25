@@ -1387,6 +1387,9 @@ type insert struct {
 	e *Engine
 	// valueEnv is env for the expressions of VALUES, which only a planted bug makes another.
 	valueEnv expr.Env
+	// query gives the rows of an insert of the rows of a select, whose src and exprs are empty, or is nil for one of
+	// VALUES.
+	query *selected
 }
 
 // check what fails before the insert writes a row. For an insert of one row that computes nothing,
@@ -1410,7 +1413,12 @@ type insert struct {
 // writes the first, so the errors of the expressions of every row, and its `string or blob too big` for
 // a literal, or for the record of a row of that table, come before any other error of a row. Without
 // one, they come when the row is written.
+//
+// An insert of the rows of a select computes them all here, as [insert.selectRows] says.
 func (i *insert) check(ctx context.Context) error {
+	if i.query != nil {
+		return i.selectRows(ctx)
+	}
 	if len(i.src.data) != len(i.exprs) {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
 	}
@@ -1537,6 +1545,9 @@ func (i *insert) checkLengths(n int, row []*s4qlpb.Value) error {
 // source as it is, so that the values that it computes live no longer than the row does. Where
 // [insert.check] has computed the expressions of every row, it takes their values from there.
 func (i *insert) complete(ctx context.Context, n int, row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if i.query != nil {
+		return i.completeSelected(n, row)
+	}
 	if err := i.checkLengths(n, row); err != nil {
 		return nil, err
 	}
@@ -1574,8 +1585,8 @@ func (i *insert) complete(ctx context.Context, n int, row []*s4qlpb.Value) ([]*s
 // value is passed over, since [insert.checkTypes] refuses it.
 func (i *insert) checkNotNull(n int, row []*s4qlpb.Value) error {
 	columns := i.table.GetColumns()
-	if len(row) != len(columns) || len(i.exprs[n]) != len(columns) {
-		return internalError("an insert of %v values from %v expressions into %v columns", len(row), len(i.exprs[n]), len(columns))
+	if len(row) != len(columns) || i.query == nil && len(i.exprs[n]) != len(columns) {
+		return internalError("an insert of the row %v, of %v values, into %v columns", n+1, len(row), len(columns))
 	}
 	for position, v := range row {
 		if v.HasNull() && (i.keyBugs.checks(i.key, position) || !slices.Contains(i.key, position) && !columns[position].GetNullable()) {
@@ -1651,7 +1662,7 @@ func (i *insert) run(ctx context.Context) (n int64, err error) {
 		}
 	}()
 	name := i.table.GetTable()
-	for row, err := range i.src.rows(ctx) {
+	for row, err := range i.rows(ctx) {
 		if err != nil {
 			return n, err
 		}
@@ -1688,6 +1699,60 @@ func (i *insert) run(ctx context.Context) (n int64, err error) {
 		n++
 	}
 	return n, nil
+}
+
+// sink of the plan p, whose insert is i, with the build b, once every name and every length of p is checked: i itself,
+// or an [upsert] of its rows into the unique columns target with the columns at set of DO UPDATE.
+func (i *insert) sink(ctx context.Context, b build, p *Insert, set []int, target uniqueSet) (sink, error) {
+	if b.bugs.defaultKept {
+		i.keepDefaults = b.how.e
+	}
+	if b.bugs.timeWithDate || b.bugs.timeYearUnsigned {
+		i.plantedForms = b.bugs.timeForms
+	}
+	i.e, i.usage = b.how.e, b.how.usage
+	i.wrong, i.valueEnv = b.bugs.valueBugs, b.bugs.plantEnv(b.env, b.how.e, false)
+	if b.bugs.timePerDefault {
+		// The planted bug.
+		i.env.Now = b.how.e.host.Wall
+	}
+	// The types of RETURNING, unless SQLite refuses the write of a read-only transaction before it
+	// looks at a value.
+	bind := func() error {
+		if _, lookups := i.w.(readOnly); lookups {
+			return nil
+		}
+		return i.ret.bind(b, true)
+	}
+	if p.Conflict == nil {
+		return i, bind()
+	}
+	u := &upsert{insert: *i, target: target, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b.bugs}
+	if !u.nothing {
+		// The rows that the upsert proposes: their types, those of RETURNING, and then the expressions
+		// and the defaults of the first, which SQLite computes before the parts of DO UPDATE too.
+		row := func() error {
+			if err := u.bindValues(); err != nil {
+				return err
+			}
+			if err := u.checkTypes(); err != nil {
+				return err
+			}
+			if err := bind(); err != nil {
+				return err
+			}
+			return u.computeFirst()
+		}
+		// Of the planted bugs, DO UPDATE takes only its own, and none of those of an update.
+		update := b
+		update.bugs = bugs{partsOnConflict: b.bugs.partsOnConflict}
+		var err error
+		if u.set, u.where, err = update.doUpdate(ctx, i.w, i.table, p.Conflict, set, row); err != nil {
+			return nil, err
+		}
+		return u, nil
+	}
+	return u, bind()
 }
 
 // createTable creates a table.
@@ -4041,6 +4106,59 @@ func null() *s4qlpb.Value {
 	return s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
 }
 
+// insertTarget is the table of the insert p, which w reads, the positions of the columns of its key, and those of
+// the columns of the list of p, in the order of the list, or nil without one: SQLite's errors of the names of an
+// insert that come before those of its rows.
+func insertTarget(ctx context.Context, w writer, p *Insert, b bugs, how reading) (*s4qlpb.CreateTable, []int, []int, error) {
+	t, err := w.table(ctx, p.Table.Value)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if t == nil {
+		return nil, nil, nil, noSuchTable(p.Table.Value)
+	}
+	if how.bugs.tableKept {
+		// The planted bug binds inserts against the first definition.
+		kept, _ := how.e.kept.LoadOrStore(keptTable(p.Table.Fold()), t)
+		t = kept.(*s4qlpb.CreateTable)
+	}
+	t = how.bugs.sameColumns(how.e, t)
+	var positions []int
+	if p.Columns != nil {
+		var names []string
+		for _, c := range t.GetColumns() {
+			names = append(names, c.GetName())
+		}
+		of := positionsOf(names)
+		for _, c := range p.Columns {
+			position, ok := of[c.Fold()]
+			if !ok {
+				return nil, nil, nil, noSuchColumn(p.Table.Value, c.Value)
+			}
+			positions = append(positions, position)
+		}
+	}
+	width := len(t.GetColumns())
+	key := primaryKey(t)
+	if len(key) == 0 || slices.Max(key) >= width {
+		return nil, nil, nil, internalError("an insert into a table of %v columns with the key %v", width, key)
+	}
+	named := make([]bool, width)
+	for _, position := range positions {
+		if named[position] {
+			return nil, nil, nil, internalError("an insert that names the column %v twice", t.GetColumns()[position].GetName())
+		}
+		named[position] = true
+	}
+	if b.listOrder {
+		// The planted bug: the values go to the columns in the order of the list.
+		for i := range positions {
+			positions[i] = i
+		}
+	}
+	return t, key, positions, nil
+}
+
 // buildSink: the sink of the plan p, in the transaction of w, with args for the parameters of p, and
 // with the planted bugs of b. It makes the checks that SQLite makes when it prepares the statement,
 // in SQLite's order, and fails with SQLite's error: for CREATE TABLE, a table of the name, and then
@@ -4166,6 +4284,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		return &dropTable{w: w, name: t.GetTable()}, nil
 	case *Insert:
+		if p.Query != nil {
+			return buildInsertSelect(ctx, w, p, args, b, limit, env, how)
+		}
 		v, ok := p.Source.(*Values)
 		if !ok {
 			return nil, internalError("an insert from a node of type %T", p.Source)
@@ -4176,52 +4297,11 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if err := rowsError(v); err != nil {
 			return nil, err
 		}
-		t, err := w.table(ctx, p.Table.Value)
+		t, key, positions, err := insertTarget(ctx, w, p, b, how)
 		if err != nil {
 			return nil, err
 		}
-		if t == nil {
-			return nil, noSuchTable(p.Table.Value)
-		}
-		if how.bugs.tableKept {
-			// The planted bug binds inserts against the first definition.
-			kept, _ := how.e.kept.LoadOrStore(keptTable(p.Table.Fold()), t)
-			t = kept.(*s4qlpb.CreateTable)
-		}
-		t = how.bugs.sameColumns(how.e, t)
-		var positions []int
-		if p.Columns != nil {
-			var names []string
-			for _, c := range t.GetColumns() {
-				names = append(names, c.GetName())
-			}
-			of := positionsOf(names)
-			for _, c := range p.Columns {
-				position, ok := of[c.Fold()]
-				if !ok {
-					return nil, noSuchColumn(p.Table.Value, c.Value)
-				}
-				positions = append(positions, position)
-			}
-		}
 		width := len(t.GetColumns())
-		key := primaryKey(t)
-		if len(key) == 0 || slices.Max(key) >= width {
-			return nil, internalError("an insert into a table of %v columns with the key %v", width, key)
-		}
-		named := make([]bool, width)
-		for _, position := range positions {
-			if named[position] {
-				return nil, internalError("an insert that names the column %v twice", t.GetColumns()[position].GetName())
-			}
-			named[position] = true
-		}
-		if b.listOrder {
-			// The planted bug: the values go to the columns in the order of the list.
-			for i := range positions {
-				positions[i] = i
-			}
-		}
 		if err := valueNames(v); err != nil {
 			return nil, err
 		}
@@ -4269,7 +4349,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			for position, c := range t.GetColumns() {
 				for _, row := range src.data {
 					switch {
-					case named[position]:
+					case slices.Contains(positions, position):
 					case b.zeroLeftOut && c.GetNullable() && !c.HasDefault():
 						// The planted bug: a column that takes NULL, has no default, and that the list leaves
 						// out gets the zero value of its type.
@@ -4317,53 +4397,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, positions: positions, args: args, defaults: defaults, readFirst: len(src.data) > 1 && p.Returning != nil, limit: limit, env: env, ret: ret, planted: b.rowBugs, keyBugs: b.keyBugs, skipUnique: b.skipUnique, convertReal: b.convertReal,
 			uniqueFirst: b.uniqueFirst && p.Conflict == nil, defaultErrorNull: b.defaultErrorNull, operandsReversed: b.operandsReversed}
-		if b.defaultKept {
-			i.keepDefaults = how.e
-		}
-		if b.timeWithDate || b.timeYearUnsigned {
-			i.plantedForms = b.timeForms
-		}
-		i.e, i.usage = how.e, how.usage
-		i.wrong, i.valueEnv = b.valueBugs, b.plantEnv(env, how.e, false)
-		if b.timePerDefault {
-			// The planted bug.
-			i.env.Now = how.e.host.Wall
-		}
-		// The types of RETURNING, unless SQLite refuses the write of a read-only transaction before it
-		// looks at a value.
-		bind := func() error {
-			if _, lookups := w.(readOnly); lookups {
-				return nil
-			}
-			return ret.bind(rb, true)
-		}
-		if p.Conflict == nil {
-			return &i, bind()
-		}
-		u := &upsert{insert: i, target: target, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b}
-		if !u.nothing {
-			// The rows that the upsert proposes: their types, those of RETURNING, and then the expressions
-			// and the defaults of the first, which SQLite computes before the parts of DO UPDATE too.
-			row := func() error {
-				if err := u.bindValues(); err != nil {
-					return err
-				}
-				if err := u.checkTypes(); err != nil {
-					return err
-				}
-				if err := bind(); err != nil {
-					return err
-				}
-				return u.computeFirst()
-			}
-			// Of the planted bugs, DO UPDATE takes only its own, and none of those of an update.
-			planted := bugs{partsOnConflict: b.partsOnConflict}
-			if u.set, u.where, err = (build{r: w, args: args, limit: limit, env: env, how: how, bugs: planted}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, row); err != nil {
-				return nil, err
-			}
-			return u, nil
-		}
-		return u, bind()
+		return i.sink(ctx, rb, p, conflictPositions, target)
 	}
 	return nil, internalError("a plan of type %T", p)
 }

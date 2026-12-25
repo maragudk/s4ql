@@ -189,6 +189,8 @@ type Sequence struct {
 	sets *setSequence
 	// correlated draws every call of [CorrelatedSubqueries], on the tables of joins, or is nil.
 	correlated *correlatedSequence
+	// inserting draws every call of [InsertSelect], or is nil.
+	inserting *selectedSequence
 	// uniques draws the calls of [Profile.Uniques], or is nil.
 	uniques *uniqueSequence
 	// returnings draws every call of a sequence of [Profile.ReturningExprs], or is nil.
@@ -279,6 +281,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.union != nil {
 		names = append(names, q.union.indexes...)
+	}
+	if q.inserting != nil {
+		names = append(names, q.inserting.indexes...)
 	}
 	return names
 }
@@ -536,6 +541,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaSets) {
 		q.sets = newSetSequence(q.entity(areaSets, "tables"))
 		q.joins = q.sets.tables
+	}
+	if p.on(areaInsertSelect) {
+		q.inserting = newSelectedSequence(q.entity(areaInsertSelect, "tables"))
 	}
 	if p.on(areaCorrelated) {
 		q.correlated = newCorrelatedSequence(q.entity(areaCorrelated, "tables"))
@@ -2885,6 +2893,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.sets != nil {
 		return q.sets.next(q.stream(areaSets))
+	}
+	if q.inserting != nil {
+		return q.inserting.next(q.stream(areaInsertSelect))
 	}
 	if q.correlated != nil {
 		return q.correlated.next(q.stream(areaCorrelated))

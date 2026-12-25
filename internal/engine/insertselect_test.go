@@ -1,0 +1,658 @@
+package engine_test
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+)
+
+// selectDuo has the tables of the tests of an insert of the rows of a select: a source s, a target t with a default of each
+// kind and a unique column, and a copy c of s.
+func selectDuo(t *testing.T, limit int) *duo {
+	t.Helper()
+	return newDuo(t, limit,
+		"create table s (k int primary key, a int, r real, x text, b blob) strict, without rowid",
+		"create index sa on s (a)",
+		"create table c (k int primary key, a int, r real, x text, b blob) strict, without rowid",
+		"create table t (k int primary key, a int not null default 7, u int unique, x text default (lower('ABC')), r real) strict, without rowid",
+		"create table g (x text primary key, n int not null) strict, without rowid",
+		"insert into s values (1, 10, 1.5, 'a', x'01'), (2, 10, 3.0, 'b', null), (3, null, null, null, x''), (4, 20, 0.5, 'a', x'02')",
+	)
+}
+
+func TestEngine_insertSelect(t *testing.T) {
+	t.Run("should insert the rows of every form of select, as SQLite does", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		for _, src := range []string{
+			"insert into c select * from s",
+			"insert into c (k) select k + 10 from s",
+			"insert into c (x, k) select x, k + 20 from s where a = 10",
+			"insert into t (k, a) select k, k from s",
+			"insert into t (a, k) select k, k + 10 from s order by k desc limit 2",
+			"insert into g select x, count(*) from s where x is not null group by x",
+			"insert into g select 'z', 1",
+			"insert into g select 'y', max(n) from g",
+			"insert into c (k, x) select s.k + 30, g.x from s join g on g.x = s.x",
+			"insert into c (k, x) select s.k + 40, g.x from s left join g on g.x = s.x and g.n > 1",
+			"insert into c (k, a) select distinct a + 100, 1 from s where a is not null",
+			"insert into c (k, a) select k + 200, a from s union all select k + 300, a from s",
+			"insert into c (k, a) select a + 400, 1 from s where a is not null union select 410, 1",
+			"with y as (select k from s where k > 2) insert into c (k) select k + 500 from y",
+			"insert into c (k) with y as (select k from s where k > 2) select k + 600 from y",
+			"with y as (select k from s) insert into c (k) with y as (select 700 as k) select k from y",
+			"with y as (select a, count(*) as n from s group by a) insert into c (k, a) select n + 800, a from y where a is not null and n > 1",
+			"insert into c (k, a) select k + 900, row_number() over (order by k desc) from s",
+			"insert into c (k, a) select k + 1000, (select max(n) from g where g.x = s.x) from s",
+			"insert into c (k) select k + 1100 from s where exists (select * from g where g.x = s.x)",
+			"insert into c (k) select k + 1200 from (select k from s where a = 10 order by k limit 1)",
+			"insert into c (k) select k + 1300 from s where k in (select a / 10 from s)",
+			"insert into c (k, x, b) select k + 1400, upper(x), cast(x as blob) from s",
+			"insert into c select * from s where 1 = 2",
+			"insert into c select * from c where k > 100000",
+		} {
+			d.run(src).ok()
+			d.same()
+		}
+		d.run("insert into c (k, x) select k + ?, ? from s where a = ? order by k limit ?", int64(5000), "p", int64(10), int64(1)).ok()
+		d.same()
+	})
+
+	t.Run("should not read a row that the statement inserted, also where the select reads the table of the insert", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		for _, src := range []string{
+			"insert into s (k, a) select k + 10, a from s",
+			"insert into s (k, a) select k + 100, a from s where a = 10",
+			"insert into s (k, a) select k - 1000, a from s where k > 100",
+			"insert into s (k) select count(*) + 5000 from s",
+			"insert into s (k) select max(k) + 1 from s",
+			"insert into s (k) select k + 10000 from s where not exists (select * from s as o where o.k = s.k + 10000)",
+			"insert into s (k, a) select p.k + 20000, q.k from s as p join s as q on q.k = p.a",
+			"with y as (select k from s order by k limit 3) insert into s (k) select k + 30000 from y union all select k + 40000 from s where k < 4",
+		} {
+			d.run(src).ok()
+			d.same()
+		}
+	})
+
+	t.Run("should fail with SQLite's errors of the names in its order, and refuse none of them", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		for _, src := range []string{
+			"insert into nope (zz) select zz from nope2",
+			"insert into t (zz) select zz from nope2",
+			"insert into t select zz from nope2",
+			"insert into t select zz from s",
+			"insert into t select k from s",
+			"insert into t select * from s where zz = 1",
+			"insert into t (k, a) select k from s",
+			"insert into t (k) select * from s",
+			"insert into t (k) select k from s where true on conflict (zz) do nothing",
+			"insert into t (k) select k from s where true on conflict (a) do nothing",
+			"insert into t (k) select k from s where true on conflict (k) do update set zz = 1",
+			"insert into t (k) select k from s where true on conflict (k) do update set a = excluded.zz",
+			"insert into t (k) select k from s where true on conflict (k) do update set a = s.a",
+			"insert into t (k) select k from s returning zz",
+			"insert into t (k) select k from s returning s.k",
+			"insert into t (k, a) select k from s returning zz",
+			"with y as (select * from z), z as (select * from y) insert into nope select * from y",
+			"with y as (select * from z), z as (select * from y) insert into t select * from y",
+			"with y as (select * from z), z as (select * from y) insert into t (zz) select * from y",
+			"with y as (select 1), Y as (select 2) insert into nope select * from y",
+			"insert into nope select 1 limit 1 union select 2",
+			"insert into t (k) select k from s group by zz",
+			"insert into t (k) select k, a from s union select k from s",
+			"insert into t (k) select max(k) from s where max(k) > 1",
+		} {
+			is.True(t, d.run(src).got.err != "", src)
+		}
+		d.same()
+	})
+
+	t.Run("should take back every row where a row violates a constraint, and count no change", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		d.run("insert into t (k, u) values (3, 30)").ok()
+		for _, src := range []string{
+			"insert into t (k) select k from s order by k",
+			"insert into t (k, a) select k + 10, a from s order by k",
+			"insert into t (k, u) select k + 10, a from s order by k",
+			"insert into t (k) select a from s where k = 3",
+			"insert into c (k) select 1 from s",
+			"insert into g (x) select x from s where x = 'b'",
+		} {
+			is.True(t, d.run(src).got.err != "", src)
+			d.same()
+		}
+	})
+
+	t.Run("should upsert its rows in the order of the select", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		d.run("insert into t (k, u, a) values (3, 10, 1)").ok()
+		for _, src := range []string{
+			"insert into t (k, a) select k, k * 10 from s where true on conflict do nothing",
+			"insert into t (k, a) select k, 0 from s where true on conflict (k) do update set a = a + excluded.k",
+			"insert into g select x, k from s where x is not null order by k on conflict (x) do update set n = n * 10 + excluded.n",
+			"insert into g select x, k from s where x is not null order by k desc on conflict (x) do update set n = n * 10 + excluded.n where n < 1000",
+			"insert into t (k, u) select k + 50, a from s where a is not null order by k desc on conflict (u) do nothing",
+			"insert into t (k, u) select k + 60, 77 from s order by k on conflict (u) do update set a = excluded.k",
+			"insert into g select x, count(*) from s where x is not null group by x on conflict (x) do nothing",
+			"insert into g select 'b', 1 on conflict (x) do update set n = 5",
+			"insert into g select s.x, 1 from s join t on t.k = s.k where s.x is not null on conflict (x) do nothing",
+			"insert into g select x, k from s where x is not null union all select x, 1 from s where x is not null on conflict (x) do nothing",
+		} {
+			d.run(src).ok()
+			d.same()
+		}
+	})
+
+	t.Run("should give the rows of RETURNING as SQLite does, in the order of the select or in its reverse", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		for _, src := range []string{
+			"insert into t (k) select k from s order by k returning *",
+			"insert into t (k, a) select k + 3, k from s order by k on conflict (k) do update set a = excluded.a returning k, a + 1 as b, x",
+			"insert into t (k, a) select k, 1 from s order by k on conflict (k) do nothing returning k",
+			"insert into t (k) select k + 100 from s where 1 = 2 returning k",
+			"with y as (select k + 200 as k from s) insert into t (k) select k from y order by k desc returning t.k, 'l'",
+		} {
+			got, want := d.i.queryValues(src, nil), d.o.run(t, src)
+			is.Equal(t, want.err, got.err, src)
+			is.Equal(t, want.columns, got.columns, src)
+			if !slices.Equal(want.rows, got.rows) {
+				slices.Reverse(got.rows)
+			}
+			is.EqualSlice(t, want.rows, got.rows, src)
+			d.same()
+		}
+	})
+
+	t.Run("should refuse a result column of another type than its column, naming the CAST that the insert then runs with", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		for _, c := range []struct{ src, err, cast string }{
+			{"insert into t (k, x) select k, a from s", "result column 2 of the SELECT, of integers, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 21)",
+				"insert into t (k, x) select k, cast(a as text) from s"},
+			{"insert into t (k, r) select k, a from s", "result column 2 of the SELECT, of integers, for the column t.r of type REAL; write CAST(x AS REAL) for its expression x (at offset 21)",
+				"insert into t (k, r) select k + 10, cast(a as real) from s"},
+			{"insert into t (k) select r from s", "result column 1 of the SELECT, of reals, for the column t.k of type INT; write CAST(x AS INT) for its expression x (at offset 18)",
+				"insert into t (k) select cast(r as int) + 20 from s where k = 1"},
+			{"insert into t (k, x) select k, coalesce(x, k) from s", "result column 2 of the SELECT, of several types, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 21)",
+				"insert into t (k, x) select k + 30, cast(coalesce(x, k) as text) from s"},
+			{"insert into g select count(*), 1 from s", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 14)",
+				"insert into g select cast(count(*) as text), 1 from s"},
+			{"insert into g select row_number() over (order by k), 1 from s", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT; name it x and read the SELECT as a subquery in FROM, with CAST(x AS TEXT) in the list around it (at offset 14)",
+				"insert into g select cast(x as text) || 'r', y from (select row_number() over (order by k) as x, 1 as y from s)"},
+			{"insert into g select (select max(k) from s), 1", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT; name it x and read the SELECT as a subquery in FROM, with CAST(x AS TEXT) in the list around it (at offset 14)",
+				"insert into g select cast(x as text) || 's', y from (select (select max(k) from s) as x, 1 as y)"},
+			{"insert into g select x, 1 from s union all select k, 1 from s", "result column 1 of the SELECT, of integers and texts, for the column g.x of type TEXT; write CAST(x AS TEXT) for the expression x that each SELECT has there (at offset 14)",
+				"insert into g select cast(x as text) || 'v', k from s where k < 3 union all select cast(k as text) || 'u', 1 from s"},
+			{"with y as (select k from s) insert into g select k, 1 from y", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 42)",
+				"with y as (select k from s) insert into g select cast(k as text) || 'y', 1 from y"},
+		} {
+			got := d.i.execValues(c.src, nil)
+			is.Equal(t, "not supported", got.err, c.src)
+			is.Equal(t, "s4ql: not supported: "+c.err, got.message, c.src)
+			d.same()
+			d.run(c.cast).ok()
+			d.same()
+		}
+		// NULL alone has no type, and the refusal comes also where the select gives no row.
+		d.run("insert into c (k, x) select k, null from s").ok()
+		d.run("insert into c (k, x) select k, a from s where 1 = 2").is("not supported")
+		d.run("insert into c (k, x) select k + ?, ? from s", int64(50), int64(1)).is("not supported")
+		d.run("insert into c (k, x) select k + ?, ? from s", int64(50), "x").ok()
+		d.same()
+	})
+
+	t.Run("should refuse WHERE TRUE where the table has a column of that name, and run WHERE 1 = 1", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		d.run(`create table w (k int primary key, "true" int) strict, without rowid`).ok()
+		d.run("insert into w values (1, 0), (2, 1)").ok()
+		for _, from := range []string{"w", "s join w on w.k = s.k"} {
+			got := d.i.execValues("insert into t (k) select 1 from "+from+" where true on conflict do nothing", nil)
+			is.Equal(t, "s4ql: not supported: WHERE TRUE on a table with a column named true; write WHERE 1 = 1 (at offset 18)", got.message)
+			d.run("insert into t (k) select 1 from " + from + " where 1 = 1 on conflict do nothing").ok()
+		}
+		d.same()
+	})
+
+	t.Run("should give the error of the select before that of a row, and write nothing", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		d.run("insert into t (k) values (1)").ok()
+		// SQLite computes the whole select first where it reads t, and where the statement has a RETURNING.
+		for _, src := range []string{
+			"insert into t (k) select abs(k - 5 - 9223372036854775803) from t union all select abs(-9223372036854775807 - k) from t",
+		} {
+			d.run(src).is("1/1: integer overflow")
+			d.same()
+		}
+	})
+
+	t.Run("should compute a default anew for each row, and a literal one", func(t *testing.T) {
+		d := newDuo(t, 0,
+			"create table s (k int primary key) strict, without rowid",
+			"create table t (id blob primary key default (randomblob(16)), k int, z real default 1.5, n text) strict, without rowid",
+			"insert into s values (1), (2), (3)")
+		d.i.random.count()
+		got := d.i.execValues("insert into t (k) select k from s", nil)
+		is.Equal(t, "", got.err)
+		is.Equal(t, int64(3), d.i.changes)
+		is.Equal(t, fmt.Sprint([]string{"3,3,real 1.5,null"}), fmt.Sprint(d.i.queryValues("select count(distinct id), count(distinct k), min(z), min(n) from t", nil).rows))
+	})
+}
+
+// insertsSelect reports whether s is an insert of the rows of a select.
+func insertsSelect(s stmt.Statement) bool {
+	insert, ok := s.(*stmt.Insert)
+	return ok && insert.Select != nil
+}
+
+// selectedPlan is the plan of [stmttest.PlanSelected] of the insert s of the text src, with the arguments args, on the database
+// of o, under the length limit of limit bytes, or none, for an engine that is forced to an access, or nil, and logged the
+// event, or nil.
+func selectedPlan(t testing.TB, o *oracle, src string, s *stmt.Insert, args []any, limit int, forced *stmttest.Access, event map[string]string) (*stmttest.SelectedPlan, error) {
+	t.Helper()
+	before, _ := o.changes(t)
+	defer o.setChanges(t, before)
+	name, _ := o.columns(t, s.Table.Value)
+	innermost := s.Select
+	for innermost.Body != nil {
+		innermost = innermost.Body.Select
+	}
+	if forced != nil && forced.Index != "" && (!innermost.HasTable() || !slices.ContainsFunc(o.joinTable(t, innermost.Table).Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index })) {
+		forced = nil
+	}
+	table := func(n stmt.Name) stmttest.JoinTable {
+		if _, columns := o.columns(t, n.Value); columns == nil {
+			return stmttest.JoinTable{}
+		}
+		return o.joinTable(t, n)
+	}
+	query := func(src string, args []any) ([]string, error) {
+		if a := o.unlimited(t, src, args...); a.err != "" {
+			return nil, errors.New(a.err)
+		} else {
+			return a.rows, nil
+		}
+	}
+	run := func(src string, args []any) ([]string, int64, string) {
+		a := o.run(t, src, args...)
+		changes, _ := o.changes(t)
+		return a.rows, changes, a.err
+	}
+	return stmttest.PlanSelected(src, s, args, table, name, limit, forced, event, o.joinRows(t), query, run)
+}
+
+// setRows makes the rows of the table of the name those given, in the order of its columns, on run, which runs a statement.
+func setRows(t testing.TB, name string, rows []string, run func(src string, args []any) string) {
+	t.Helper()
+	is.Equal(t, "", run("delete from "+stmttest.Quote(name), nil))
+	for _, row := range rows {
+		values, err := stmttest.RowValues(row)
+		is.NotError(t, err)
+		places := strings.TrimSuffix(strings.Repeat("?, ", len(values)), ", ")
+		is.Equal(t, "", run("insert into "+stmttest.Quote(name)+" values ("+places+")", values))
+	}
+}
+
+// setRows is [setRows] on the instance, whose count of changes stays.
+func (i *instance) setRows(name string, rows []string) {
+	i.t.Helper()
+	before := i.changes
+	setRows(i.t, name, rows, func(src string, args []any) string { return i.execValues(src, values(args)).err })
+	i.changes = before
+}
+
+// checkInsertSelect runs the call c of the insert s of the rows of a select on both instances of the pair, of which the other
+// one's select reads every row of its table, and compares each with [stmttest.SelectedPlan] in the directions that it drew,
+// and its table with that of the plan. SQLite's run of the text must give the same, unless the directions decide on the rows
+// or their order, or s4ql's rules differ: an evaluation error, and the error of the select before that of a
+// row. The other instance and SQLite then get the rows of the instance. An insert that SQLite does not prepare, that a read-only
+// transaction refuses, or whose select no model holds is compared with SQLite alone.
+func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
+	t, o := p.t, p.o
+	t.Helper()
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
+	}
+	count := func(what string) {
+		p.count(map[bool]string{true: "insertselect: ", false: "insertselect: outside its profile: "}[p.inserting] + what)
+	}
+	args := oracleArgs(c.Args)
+	unheld := ""
+	prepared := o.prepare(t, c.Src)
+	switch {
+	case prepared != nil:
+		unheld = "names: " + messageKind(sqliteText(t, prepared))
+	case p.readOnly:
+		unheld = "a read-only transaction"
+	case len(args) != s.Parameters() || slices.ContainsFunc(args, func(a any) bool { return refusal(a) != "" }):
+		unheld = "arguments"
+	}
+	name, columns := o.columns(t, s.Table.Value)
+	table := stmttest.TableRows(name, columns)
+	var answers []answer
+	var tables [][]string
+	var decided *stmttest.SelectedOutcome
+	for n, i := range []*instance{p.i, p.other} {
+		var forced *stmttest.Access
+		if n == 1 {
+			i.e.SetPath(engine.Path{Full: true})
+		}
+		if i.e.ScansAll() {
+			forced = &stmttest.Access{Full: true}
+		}
+		if i.events != nil {
+			i.events.keep(true)
+		}
+		before := i.changes
+		run := i.execValues
+		if c.Query {
+			run = i.queryValues
+		}
+		got := run(c.Src, values(c.Args))
+		var event map[string]string
+		if i.events != nil {
+			if event = i.events.keep(false); event == nil {
+				return fail("the insert logs no event")
+			}
+		}
+		if n == 0 {
+			p.last = got
+			p.y.add(c.Src, got)
+			if failure := judgeAdvice(c, got, func(what string) { p.count(c.AdviceKind(p.adviceOf(c), what)) }); failure != "" {
+				return fail("%v", failure)
+			}
+			if c.Follows != "" && got.err == "" {
+				count("advice followed: " + c.Follows)
+			}
+		}
+		answers = append(answers, got)
+		if excuse, failure := checkArguments(c, got); excuse != "" {
+			if failure == "" && n == 1 {
+				p.y.excused(excuse)
+			}
+			if failure != "" || n == 1 {
+				return failure
+			}
+			continue
+		}
+		if unheld != "" && unheld != "not held by a model" {
+			continue
+		}
+		rows := i.queryValues(table, nil)
+		if rows.err != "" {
+			return fail("the instance gives %v for its table", rows)
+		}
+		tables = append(tables, append([]string{}, rows.rows...))
+		if got.err != "" && i.changes != before && (i.changes != 0 || got.err == "not supported" || got.err == evaluationError) {
+			return fail("the engine %v counts %v changes after %v, and %v before", n, i.changes, got.err, before)
+		}
+		if got.err == "not supported" && (c.Refusal != "" || !p.inserting) {
+			if len(got.before) > 0 {
+				return fail("the engine refuses the insert after the rows %v", got.before)
+			}
+			continue
+		}
+		plan, err := selectedPlan(t, o, c.Src, s, args, p.i.limit, forced, event)
+		if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) {
+			unheld = "not held by a model"
+			if p.inserting && !strings.Contains(c.Src, "cast(") {
+				// The models of selects have no CAST AS TEXT.
+				return fail("the model of the insert does not hold it: %v", err)
+			}
+			continue
+		}
+		if err != nil {
+			return fail("the model of the insert: %v", err)
+		}
+		var changes *int64
+		if got.err == "" {
+			changes = new(i.changes)
+		}
+		outcome, failure := plan.Judge(stmttest.SelectedAnswer{ValuesAnswer: valuesAnswer(got, c.Query, changes, event), Table: tables[n]})
+		if failure != "" {
+			return fail("the engine %v: %v", n, failure)
+		}
+		if n == 0 {
+			decided = outcome
+			plan.Kinds(outcome, func(n stmt.Name) string { table, _ := o.columns(t, n.Value); return table }, count)
+		}
+	}
+	got := answers[0]
+	is.Equal(t, "", o.run(t, "savepoint s4ql_selected").err)
+	want := o.run(t, c.Src, args...)
+	if len(args) != s.Parameters() {
+		want = got
+	}
+	changes, _ := o.changes(t)
+	if !c.Query {
+		want.columns, want.rows = "", nil
+	}
+	end := func(back bool) {
+		if back {
+			is.Equal(t, "", o.run(t, "rollback to s4ql_selected").err)
+		}
+		is.Equal(t, "", o.run(t, "release s4ql_selected").err)
+	}
+	if tables == nil {
+		// Nothing was written.
+		end(true)
+		for n, got := range answers {
+			if got.err == "not supported" && prepared == nil || got.err == wrongArguments {
+				continue
+			}
+			if got.err != want.err || prepared != nil && got.offset != want.offset {
+				return fail("the engine %v gives %v (%v at %v), and SQLite %v (at %v)", n, got, got.message, got.offset, want, want.offset)
+			}
+		}
+		o.setChanges(t, p.i.changes)
+		p.prev = p.i.changes
+		count(unheld)
+		p.y.compared()
+		return ""
+	}
+	same := func() bool {
+		if got.backward != nil && *got.backward {
+			got.rows = slices.Clone(got.rows)
+			slices.Reverse(got.rows)
+		}
+		return got.String() == want.String() && (got.err != "" || changes == p.i.changes && slices.Equal(tables[0], o.unlimited(t, table).rows))
+	}
+	switch {
+	case same():
+		count("as SQLite does the text")
+		end(got.err != "")
+	case got.err == "not supported", got.err == evaluationError, got.err == tooBig, want.err == tooBig, got.eval != nil,
+		got.err == "1/1: integer overflow" && (decided == nil || decided.Err != "" || strings.HasPrefix(want.err, "19/")):
+		// A rule of s4ql's own, or the error of the select, which SQLite can give after that of a row.
+		end(true)
+		if strings.HasPrefix(want.err, "19/") {
+			count("the error of the select, where SQLite gives that of a row before it")
+		}
+		if got.err == "" {
+			o.setRows(t, name, tables[0])
+		}
+	default:
+		// SQLite can read the tables another way than s4ql does. The order of the rows decides on the rows of RETURNING, on the
+		// first error, and by ON CONFLICT on the rows of the table.
+		promised := s.Select.OrderBy != nil || (got.err == "") != (want.err == "") && !s.Conflict.Present()
+		if !s.Conflict.Present() && got.err == "" {
+			promised = promised || !slices.Equal(slices.Sorted(slices.Values(got.rows)), slices.Sorted(slices.Values(want.rows))) || !slices.Equal(tables[0], o.unlimited(t, table).rows)
+		}
+		end(true)
+		if promised {
+			return fail("the engine gives %v and the rows %v in the table, and SQLite, for one order of the rows, %v and %v changes", got, tables[0], want, changes)
+		}
+		count("an order of the rows that the engine draws decides")
+		if got.err == "" {
+			o.setRows(t, name, tables[0])
+		}
+	}
+	if got.err != answers[1].err && decided == nil && unheld == "" {
+		return fail("the engine gives %v, and the other instance %v", got, answers[1])
+	}
+	if !slices.Equal(tables[0], tables[1]) {
+		p.other.setRows(name, tables[0])
+	}
+	p.other.changes = p.i.changes
+	o.setChanges(t, p.i.changes)
+	p.prev = p.i.changes
+	if p.inTx {
+		count("insert in a write transaction: " + map[bool]string{true: "ok", false: "fails"}[got.err == ""])
+	}
+	if unheld != "" {
+		count(unheld)
+	}
+	p.y.compared()
+	return ""
+}
+
+// setRows is [setRows] on SQLite, without the length limit.
+func (o *oracle) setRows(t testing.TB, name string, rows []string) {
+	t.Helper()
+	setRows(t, name, rows, func(src string, args []any) string { return o.unlimited(t, src, args...).err })
+}
+
+// flatInsert is an insert of the rows of a select as VALUES with its arguments, or without a text one that writes nothing.
+type flatInsert struct {
+	src  string
+	args []any
+}
+
+// insertSelect is [run.filterWrite] for the insert s of the rows of a select, as [pair.checkInsertSelect] judges one. SQLite
+// then runs the insert of the rows that the select gave. Where the event of the attempt is not known, the commit that holds the
+// insert tells which order of the rows it had.
+func (r *run) insertSelect(o *oracle, a *attempt, s *stmt.Insert, src string, args []any, readOnly bool, where string) string {
+	r.t.Helper()
+	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.typeRefused || a.answer.err == evaluationError)
+	count := func(kind string) {
+		if r.q.Profile() == stmttest.InsertSelect {
+			r.event("insertselect: " + kind)
+		}
+	}
+	of := a
+	if of == nil {
+		of, _ = r.noteOf(src)
+	}
+	if of == nil {
+		return "it is of no attempt"
+	}
+	if flat, ok := r.chosen[of.id]; ok && a == nil {
+		if flat.src != "" {
+			if got := o.run(r.t, flat.src, flat.args...); got.err != "" {
+				return fmt.Sprintf("SQLite gives %v for the insert of its rows, %q", got, flat.src)
+			}
+		}
+		return ""
+	}
+	if err := o.prepare(r.t, src); err != nil || readOnly {
+		if want := o.run(r.t, src, args...); !known || a.answer.err != want.err {
+			return fmt.Sprintf("the engine does not give the error of SQLite, %v", want)
+		}
+		count(map[bool]string{true: "names", false: "a read-only transaction"}[err != nil])
+		return ""
+	}
+	r.mu.Lock()
+	got, event := of.answer, of.logged
+	r.mu.Unlock()
+	if known && got.err == "not supported" {
+		if len(got.before) > 0 {
+			return fmt.Sprintf("the engine refuses it after the rows %v", got.before)
+		}
+		if of.call.Refusal != "" {
+			return judgeAdvice(of.call, got, count)
+		}
+	}
+	plan, err := selectedPlan(r.t, o, src, s, args, 0, r.forced(of), event)
+	if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) {
+		count("not held by a model")
+		want := o.run(r.t, src, args...)
+		if known && got.err != want.err || !known && want.err != "" {
+			return fmt.Sprintf("the engine does not give the answer of SQLite, %v", want)
+		}
+		return ""
+	}
+	if err != nil {
+		return fmt.Sprintf("the model of the insert: %v", err)
+	}
+	var outcome *stmttest.SelectedOutcome
+	if known {
+		var changes *int64
+		if got.err == "" && !a.partial {
+			changes = new(a.changes)
+		}
+		var failure string
+		if outcome, failure = plan.Judge(stmttest.SelectedAnswer{ValuesAnswer: valuesAnswer(got, a.query && !a.partial, changes, event)}); failure != "" {
+			return failure
+		}
+		if of.call.Follows != "" && got.err == "" {
+			count("advice followed: " + of.call.Follows)
+		}
+	} else {
+		var tables []string
+		for i := range plan.Outcomes {
+			o := &plan.Outcomes[i]
+			if !o.Succeeds() {
+				continue
+			}
+			if r.committing != nil && len(r.committing.notes) == 1 && !holdsCommit(s.Table.Value, o.Table, r.committing) {
+				continue
+			}
+			if text := strings.Join(o.Table, "\n"); !slices.Contains(tables, text) {
+				tables = append(tables, text)
+			}
+			if outcome == nil {
+				outcome = o
+			}
+		}
+		if outcome == nil {
+			return fmt.Sprintf("the insert is in the log, and by the rules it fails or writes other rows: %+v", plan.Outcomes)
+		}
+		if len(tables) > 1 {
+			count("an insert of the log of which more than one order of its rows can be")
+		}
+	}
+	plan.Kinds(outcome, func(n stmt.Name) string { table, _ := o.columns(r.t, n.Value); return table }, count)
+	count("insert " + where)
+	if outcome == nil || !outcome.Succeeds() {
+		return ""
+	}
+	flat := flatInsert{}
+	if flat.src, flat.args = outcome.Flat(); flat.src != "" {
+		if want := o.run(r.t, flat.src, flat.args...); want.err != "" {
+			return fmt.Sprintf("the engine inserts, and SQLite gives %v for the insert of its rows, %q", want, flat.src)
+		}
+	}
+	if r.committing != nil {
+		if r.chosen == nil {
+			r.chosen = map[uint64]flatInsert{}
+		}
+		r.chosen[of.id] = flat
+	}
+	return ""
+}
+
+// holdsCommit reports whether the rows of the table of the name hold each row of the table that the commit c upserts.
+func holdsCommit(name string, rows []string, c *logCommit) bool {
+	for _, ch := range c.changes {
+		if !ch.HasUpsertRows() || fold(ch.GetUpsertRows().GetTable()) != fold(name) {
+			continue
+		}
+		for _, row := range ch.GetUpsertRows().GetRows() {
+			var texts []string
+			for _, v := range row.GetValues() {
+				text, _ := valueString(v)
+				texts = append(texts, text)
+			}
+			if !slices.Contains(rows, strings.Join(texts, ",")) {
+				return false
+			}
+		}
+	}
+	return true
+}

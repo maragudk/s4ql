@@ -381,10 +381,14 @@ func (n *node) do(ctx context.Context, name string, f func(ctx context.Context))
 
 // run is one run of a workload under the scheduler.
 type run struct {
-	budget spoolSample
-	t      testing.TB
-	w      workload
-	world  *sim.Scheduler
+	// committing is the commit of the log whose statements [run.verify] runs, or nil, and chosen holds what
+	// [run.insertSelect] ran for an insert of the log, by the ID of its attempt.
+	committing *logCommit
+	chosen     map[uint64]flatInsert
+	budget     spoolSample
+	t          testing.TB
+	w          workload
+	world      *sim.Scheduler
 	// seed of the scheduler, from which each engine gets the seed of the directions of its scans.
 	seed  uint64
 	store *simstore.Store
@@ -608,7 +612,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var ev severalEvent
 	var event map[string]string
 	logged := map[string]string{}
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.InsertSelect {
 		event = logged
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -838,7 +842,7 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 		readAll := func(open func()) {
 			backward, drawn := rows.Backward()
 			got, err = readRows(rows, open)
-			if s := stmtOf(a.src); drawn && (severalRows(s) || returnsMore(s)) {
+			if s := stmtOf(a.src); drawn && (severalRows(s) || returnsMore(s) || insertsSelect(s)) {
 				got.backward = &backward
 			}
 		}
@@ -1187,7 +1191,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 	switch {
 	case err == nil:
 		a.state, a.answer = succeeded, got
-		if s, _ := stmt.Check(a.src); res.SetsChanges && (isChange(s) || isUpsert(s)) {
+		if s, _ := stmt.Check(a.src); res.SetsChanges && (isChange(s) || isUpsert(s) || insertsSelect(s)) {
 			a.changes, a.unchanged = res.Changes, res.Changes == 0
 		} else if severalRows(s) || stmttest.HasValueExpressions(s) {
 			a.changes = res.Changes
@@ -2551,7 +2555,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.Union, stmttest.Windows, stmttest.CorrelatedSubqueries:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.Union, stmttest.Windows, stmttest.CorrelatedSubqueries, stmttest.InsertSelect:
 		// The probes of these have no use for the sample of the sorter. A sort of their rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
@@ -2667,7 +2671,7 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options
 	options.Seed(r.seed)
-	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged", "windowUncharged", "unionUncharged", "lateralUncharged", "lateralKeepsCharge"} {
+	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged", "windowUncharged", "unionUncharged", "lateralUncharged", "lateralKeepsCharge", "selectedUncharged"} {
 		// The planted bugs of the engine that break nothing but the budget.
 		if slices.Contains(r.w.bugs, bug) {
 			options.Plant(bug)
@@ -2751,7 +2755,7 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		if end(err) {
 			return
 		}
-		if strings.HasPrefix(src, "update") && got.direction == "backward" {
+		if (strings.HasPrefix(src, "update") || strings.HasPrefix(src, "insert")) && got.direction == "backward" {
 			slices.Reverse(want.rows)
 		}
 		equal := err == nil && slices.Equal(got.rows, want.rows)
@@ -2796,6 +2800,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		checkCompoundSpools(check)
 	} else if r.q.Profile() == stmttest.CorrelatedSubqueries {
 		checkLateralSpools(check)
+	} else if r.q.Profile() == stmttest.InsertSelect {
+		checkSelectedSpools(check)
 	} else if s.sorter {
 		// The cache sorts g while the rank spool keeps one copy
 		// of g as a tie-breaker. An index removes only the sort.
@@ -2992,6 +2998,15 @@ func checkCompoundSpools(check func(src, kind string, refuse bool)) {
 	check("select count(*) from ("+groups+")", "input spool of an arm", false)
 	check("select k from (select k, g from spool_probe union all select k + 1, g from spool_probe where k < 0) order by g, k", "sort around the arms", false)
 	check("select k from ("+groups+") order by g, k", "spools of an arm and around it", true)
+}
+
+// checkSelectedSpools probes the spool that holds the rows of the select of an insert, which counts with those of the select.
+func checkSelectedSpools(check func(src, kind string, refuse bool)) {
+	const upsert = " on conflict (k) do update set g = excluded.g returning k"
+	check("insert into spool_probe select k, g from spool_probe order by k"+upsert, "rows of the select of an insert", false)
+	check("insert into spool_probe select k + 1, max(g) from spool_probe group by k + 1 order by k + 1"+upsert, "rows of the select of an insert and its groups", true)
+	check("insert into spool_probe select k + 1, g || g from spool_probe order by k"+upsert, "wide rows of the select of an insert", true)
+	check("insert into spool_probe select k, max(g) from spool_probe where k < 2 group by k order by k"+upsert, "some rows of the select of an insert", false)
 }
 
 // readsFree requires of each live instance that no statement of the workload left a read
@@ -3714,6 +3729,7 @@ func (r *run) verify(ctx context.Context) {
 		}
 		if k < len(log) {
 			o.fill(r.t)
+			r.committing = &log[k]
 			for _, note := range log[k].notes {
 				of, given := r.noteOf(note)
 				o.at(of)
@@ -3840,6 +3856,7 @@ func (r *run) verify(ctx context.Context) {
 				}
 				r.violate(ctx, "commit %v: %v%v", k+1, detail, failure)
 			}
+			r.committing = nil
 			// The commit is over: a statement of its own finds a table that it emptied without rows, and no more.
 			o.filled = nil
 		}
@@ -4677,17 +4694,19 @@ func (r *run) filterChange(s stmt.Statement) bool {
 }
 
 // judged reports whether [run.judgedWrite] judges the write s: an update or a delete with an OR or a LIKE of the
-// profile of either, an insert with expressions in VALUES, or an ALTER TABLE ADD COLUMN.
+// profile of either, an insert with expressions in VALUES or of the rows of a select, or an ALTER TABLE ADD COLUMN.
 func (r *run) judged(s stmt.Statement) bool {
 	if _, ok := s.(*stmt.AddColumn); ok {
 		return true
 	}
-	return r.filterChange(s) || stmttest.HasValueExpressions(s)
+	return r.filterChange(s) || stmttest.HasValueExpressions(s) || insertsSelect(s)
 }
 
 // judgedWrite is [run.filterWrite] for the write s, one of [run.judged].
 func (r *run) judgedWrite(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool, where string) string {
-	if insert, ok := s.(*stmt.Insert); ok {
+	if insert, ok := s.(*stmt.Insert); ok && insert.Select != nil {
+		return r.insertSelect(o, a, insert, src, args, readOnly, where)
+	} else if ok {
 		return r.insertValues(o, a, insert, src, args, readOnly, where)
 	}
 	if add, ok := s.(*stmt.AddColumn); ok {
@@ -6055,11 +6074,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.InsertSelect, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.InsertSelect, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 
@@ -7844,6 +7863,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A group of a GROUP BY that is taken for sorted breaks in two where rows with NULL come between.
 		{"uniqueOrderTotal", defaultWorkload, "default", stmttest.Unique, append([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.direction "`,
 			"select of one table in sorted order with its rows in another order", "select of one table in delivered order with its rows in another order"}, keyReads("with other rows", "without some rows", "with rows too many")...)},
+		// The bugs of an insert of the rows of a select.
+		{"selectedReadsOwn", defaultWorkload, "default", stmttest.InsertSelect, []string{`the event of the insert has statement.insert.`, `, the insert gives the error "`, ", the insert gives the rows [", ", the insert counts ", ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", ", and the select fails with ", `, the event of the insert has "`}},
+		{"selectedPartial", defaultWorkload, "default", stmttest.InsertSelect, []string{", and the select fails with ", "the insert is in the log, and by the rules it fails or writes other rows", ": it upserts the row "}},
+		{"selectedByName", defaultWorkload, "default", stmttest.InsertSelect, []string{", the insert gives the rows [", `, the insert gives the error "`, ", the insert counts ", `the event of the insert has statement.insert.`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", `, the event of the insert has "`}},
+		{"selectedReversed", defaultWorkload, "default", stmttest.InsertSelect, []string{`the event of the insert has statement.insert.`, ", the insert gives the rows [", `, the insert gives the error "`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", ", the insert counts ", `, the event of the insert has "`}},
+		{"selectedReturningTurned", defaultWorkload, "default", stmttest.InsertSelect, []string{", the insert gives the rows ["}},
+		{"selectedDefaultNull", defaultWorkload, "default", stmttest.InsertSelect, []string{", the insert gives the rows [", ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", `, the insert gives the error "`}},
+		{"selectedUnchecked", defaultWorkload, "default", stmttest.InsertSelect, []string{`, the insert gives the error "`, `the event of the insert has statement.insert.`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows"}},
+		{"selectedDeduplicated", defaultWorkload, "default", stmttest.InsertSelect, []string{`, the insert gives the error "`, ", the insert counts ", ", the insert gives the rows [", `the event of the insert has statement.insert.`, `, the event of the insert has "`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows"}},
+		{"selectedCounted", defaultWorkload, "default", stmttest.InsertSelect, []string{", the insert counts ", "\", is not in the log"}},
+		{"selectedUnordered", defaultWorkload, "default", stmttest.InsertSelect, []string{`the event of the insert has statement.insert.`, ", the insert gives the rows [", `, the insert gives the error "`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", ", the insert counts ", `, the event of the insert has "`}},
+		{"selectedUncharged", hammerWorkload, "hammer", stmttest.InsertSelect, []string{"rows of the select of an insert and its groups exceeded "}},
 		// The bugs of the commit object and of its replay.
 		{"deletesLast", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: it deletes a row of the table ", "no instance runs a write ten minutes after the end of the workload"}},
 		{"swapRefused", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: UNIQUE constraint failed: ", "after the end of the workload: UNIQUE constraint failed: "}},

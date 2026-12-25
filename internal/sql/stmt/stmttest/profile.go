@@ -246,6 +246,9 @@ type Profile struct {
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
+	// InsertSelects makes every call one of [selectedSequence]: an insert of the rows of a select, or a write to
+	// its tables. The area of these inserts is off without it.
+	InsertSelects bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one
@@ -549,6 +552,13 @@ var (
 	// GROUP BY, ORDER BY, and LIMIT 1, and with errors; and it writes the forms that s4ql refuses with advice,
 	// each followed by the statement that the advice leads to. Its tables are those of Joins.
 	CorrelatedSubqueries = &Profile{Name: "correlated", slot: 39, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Correlated: true}
+	// InsertSelect writes inserts of the rows of a select, into the table that the select reads and into another:
+	// of a table, a join, a body before the insert and before the select, groups, DISTINCT, a compound, a window
+	// function, and the rows that the table lacks, with the columns in another order and some left out, with ON CONFLICT
+	// for rows that meet each other and rows of the table, with RETURNING, with an ORDER BY of every row, of some, and none,
+	// and with errors of the select and of a constraint; and the forms that s4ql refuses with advice, each followed
+	// by the statement that the advice leads to.
+	InsertSelect = &Profile{Name: "insertselect", slot: 47, Weights: weights(1, 16, 0, 0, 1, 3, 0, 0), Transactions: 4, Parameters: 1, InsertSelects: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -595,7 +605,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, InsertSelect}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -724,6 +734,8 @@ const (
 	areaSets = "sets"
 	// areaCorrelated draws the tables and the calls of [correlatedSequence].
 	areaCorrelated = "correlated"
+	// areaInsertSelect draws the tables and the calls of [selectedSequence].
+	areaInsertSelect = "insertselect"
 	// areaUniques draws the tables and the calls of [uniqueSequence].
 	areaUniques = "uniques"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
@@ -812,6 +824,8 @@ func (p *Profile) on(area string) bool {
 		return p.Sets
 	case areaCorrelated:
 		return p.Correlated
+	case areaInsertSelect:
+		return p.InsertSelects
 	case areaUniques:
 		return p.Uniques
 	case areaReturningExprs:

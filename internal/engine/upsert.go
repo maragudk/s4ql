@@ -331,7 +331,7 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 	defer u.discardHeld(ctx)
 	var changed int64
 	n := 0
-	for row, err := range u.src.rows(ctx) {
+	for row, err := range u.rows(ctx) {
 		if err == nil {
 			row, err = u.complete(ctx, n, row)
 		}
@@ -354,7 +354,7 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 			break
 		}
 	}
-	if u.planted.rowsAllCounted {
+	if u.planted.rowsAllCounted || u.query != nil && u.query.bugs.selectedCounted {
 		// The planted bug.
 		changed = int64(n)
 	}

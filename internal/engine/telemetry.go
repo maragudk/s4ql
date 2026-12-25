@@ -211,8 +211,16 @@ const (
 	// attrRows is the number of rows that the statement returned or changed: for an insert, an update,
 	// or a delete with RETURNING, both, which are the same number.
 	attrRows = "statement.rows"
-	// attrInsertRows is the number of rows that the VALUES of an insert has.
+	// attrInsertRows is the number of rows that the VALUES of an insert has, or that its select gave before the insert
+	// wrote the first, which is all of them unless the select failed.
 	attrInsertRows = "statement.insert.rows"
+	// attrInsertSelect is the name of the first table that the select of an insert names, or empty for a select without
+	// FROM. Only an insert of the rows of a select has it. It then has the attributes of a select too, which say how
+	// that read its rows, but for [attrDirection], which is that of its RETURNING as for any insert.
+	attrInsertSelect = "statement.insert.select"
+	// attrInsertDirection is what [attrDirection] is for the select of an insert, which decides the order in which the
+	// rows are inserted where the select has no ORDER BY.
+	attrInsertDirection = "statement.insert.direction"
 	// attrInsertUpdated is the number of times that the DO UPDATE of an insert changed a row. Of an
 	// insert that succeeded, the rest of [attrRows] are rows that it inserted, and the rest of
 	// [attrInsertRows] rows that met a row of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
@@ -222,7 +230,7 @@ const (
 	// values, joined by commas, or empty for a DO NOTHING without one, which takes any key or constraint. It tells an
 	// upsert that takes a conflict on a unique column from one on the key.
 	attrInsertConflict = "statement.insert.conflict"
-	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking,
+	// attrInsertFailedRow is the number, from 1, of the row of VALUES, or of the select, that an insert was checking,
 	// writing, or computing the RETURNING of when it failed, which no error of a constraint names. An insert that failed before its
 	// first row, as for a name, for the type of a value, or for what it computes or measures before
 	// it writes, has none.
@@ -347,11 +355,15 @@ type report struct {
 	// tx is the kind of the transaction that spans statements in which the statement runs, or empty.
 	tx   string
 	rows int64
-	// given is the number of rows of the VALUES of an insert, or 0 for another statement, upserts
+	// given is the number of rows of the VALUES or of the select of an insert, or 0 for another statement, upserts
 	// whether it has ON CONFLICT, and insert what its sink counted, once that has ended.
 	given   int
 	upserts bool
-	insert  insertCounts
+	// selects is whether an insert inserts the rows of a select, whose first table is from.
+	// scanned is the direction that the engine drew for that select, or empty.
+	selects       bool
+	from, scanned string
+	insert        insertCounts
 	// target holds the columns of the conflict target of an insert, as [attrInsertConflict] gives them, and
 	// unique is whether a create index makes a unique one.
 	target string
@@ -410,6 +422,10 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
 		for i, name := range s.Conflict.Target {
 			r.target += []string{"", ","}[min(i, 1)] + name.Value
+		}
+		if s.Select != nil {
+			r.selects, r.given, r.grouped = true, 0, len(s.Select.GroupBy) > 0
+			r.from = r.ofSelect(s.Select, map[*stmt.Body]bool{})
 		}
 	case *stmt.Update:
 		r.kind, r.table, r.subqueries = "update", s.Table.Value, len(s.Subqueries)
@@ -672,22 +688,44 @@ func (r *report) doesNothing(s sink) bool {
 
 // drew records the direction of the reading how, if the engine drew it.
 func (r *report) drew(how reading) {
-	switch {
-	case !how.drawn:
-	case how.backward:
-		r.direction = "backward"
-	default:
-		r.direction = "forward"
+	if d := drawnDirection(how); d != "" {
+		r.direction = d
 	}
 }
 
-// inserted records what the sink s counted, if it is that of an insert.
+// drawnDirection is the direction of the reading how, if the engine drew it, or "".
+func drawnDirection(how reading) string {
+	switch {
+	case !how.drawn:
+		return ""
+	case how.backward:
+		return "backward"
+	}
+	return "forward"
+}
+
+// inserted records what the sink s counted, if it is that of an insert, and how its select read its rows, if it has
+// one that began.
 func (r *report) inserted(s sink) {
+	var i *insert
 	switch s := s.(type) {
 	case *insert:
-		r.insert = s.insertCounts
+		i = s
 	case *upsert:
-		r.insert = s.insertCounts
+		i = &s.insert
+	default:
+		return
+	}
+	r.insert = i.insertCounts
+	q := i.query
+	if q == nil {
+		return
+	}
+	r.given = q.given
+	if q.source.src != nil {
+		r.scanned = drawnDirection(q.source.how)
+		r.reads(q.reader, q.source.src)
+		r.before = q.before
 	}
 }
 
@@ -907,8 +945,14 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.access != "" && r.read != nil {
 		attrs = append(attrs, r.subqueryAttrs()...)
 	}
-	if r.given > 0 {
+	if r.given > 0 || r.selects {
 		attrs = append(attrs, slog.Int(attrInsertRows, r.given))
+	}
+	if r.selects {
+		attrs = append(attrs, slog.String(attrInsertSelect, r.from))
+	}
+	if r.scanned != "" {
+		attrs = append(attrs, slog.String(attrInsertDirection, r.scanned))
 	}
 	if r.upserts {
 		updated := r.insert.updated

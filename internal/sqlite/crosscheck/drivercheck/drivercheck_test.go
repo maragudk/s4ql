@@ -933,8 +933,9 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		return
 	}
 	insert, ok := s.(*stmt.Insert)
-	if !ok || stmttest.HasValueExpressions(s) {
-		// What an insert with expressions in VALUES reaches is counted by [pair.valuesOutcome].
+	if !ok || stmttest.HasValueExpressions(s) || insertsSelect(s) {
+		// What an insert with expressions in VALUES, or of the rows of a select, reaches is counted by
+		// [pair.valuesOutcome] and [pair.selectedOutcome].
 		return
 	}
 	if insert.More != nil {
@@ -1765,8 +1766,8 @@ type pair struct {
 	sets    bool
 	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], and uniques for one of the second.
 	keys, uniques bool
-	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
-	correlated bool
+	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries], and inserting for one of [stmttest.InsertSelect].
+	correlated, inserting bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -1926,7 +1927,12 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 	}
 	if st, _ := stmt.Check(src); c == callQueryOpen && p.tx != nil && scope == p.tx.kind() && returns(st) &&
 		!slices.ContainsFunc(runs, func(args []any) bool { return !reaches(src, args) }) {
-		return p.openWrite(src, supported, runs, s, o, scope)
+		// Which of several outcomes an insert had is in its event, which comes when its rows are closed.
+		if insertsSelect(st) && !p.selectedOne(src, st.(*stmt.Insert), runs[0], o) {
+			c = callQuery
+		} else {
+			return p.openWrite(src, supported, runs, s, o, scope)
+		}
 	}
 	got := p.runS4QL(s, o, c, src, runs)
 	p.y.add(scope, src, got, runs)
@@ -2201,7 +2207,11 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	tb.Helper()
 	t := p.tx
 	got := outcome{call: callQueryOpen}
-	rows, err := s.QueryContext(tb.Context(), src, runs[0]...)
+	ctx := tb.Context()
+	if st, _ := stmt.Check(src); insertsSelect(st) {
+		ctx = eventContext(ctx, src, &got.event)
+	}
+	rows, err := s.QueryContext(ctx, src, runs[0]...)
 	var first string
 	if err != nil {
 		got.failed, got.err = "query", s4qlText(tb, err)
@@ -2251,6 +2261,10 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 			replay = [][]any{raw}
 		} else if stmttest.HasValueExpressions(st) {
 			failure = p.valuesOpen(src, st.(*stmt.Insert), runs[0], o)
+		} else if insertsSelect(st) {
+			var raw []any
+			firstSQL, raw, failure = p.selectedOpen(src, st.(*stmt.Insert), runs[0], o)
+			replay = [][]any{raw}
 		} else if listedStatement(st) || p.valued(st) {
 			var terms []stmt.Term
 			terms, failure = p.listedOpenWrite(src, st, runs[0], got, o)
@@ -8085,6 +8099,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.uniques = q.Profile() == stmttest.Unique
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
+	p.inserting = q.Profile() == stmttest.InsertSelect
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8383,7 +8398,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.CorrelatedSubqueries:
+	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.CorrelatedSubqueries, stmttest.InsertSelect:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:

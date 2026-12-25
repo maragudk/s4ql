@@ -125,6 +125,10 @@ type Insert struct {
 	Source    Node
 	Conflict  *Conflict
 	Returning *Returning
+	// Query gives the rows in place of Source, which is nil then, or is nil. ParseError is the error of the select
+	// that SQLite gives before it looks for the table, or nil.
+	Query      *Query
+	ParseError *sqlerr.Error
 }
 
 // Conflict is the ON CONFLICT clause of an upsert, an [Insert]: the columns of its Target, as the
@@ -567,6 +571,14 @@ func NewPlan(s stmt.Statement) Plan {
 		}
 		return p
 	case *stmt.Insert:
+		p := &Insert{Table: s.Table, Columns: s.Columns, Returning: returningOf(s.Returning)}
+		if c := s.Conflict; c.Present() {
+			p.Conflict = &Conflict{Target: c.Target, Action: c.Action, Set: assignmentsOf(c.Set), Where: conditionsOf(c.Where)}
+		}
+		if s.Select != nil {
+			p.Query, p.ParseError = selectedOf(s.Select), s.RowsError()
+			return p
+		}
 		v := &Values{}
 		for _, terms := range s.Rows() {
 			row := make([]Expr, len(terms))
@@ -575,10 +587,7 @@ func NewPlan(s stmt.Statement) Plan {
 			}
 			v.Rows = append(v.Rows, row)
 		}
-		p := &Insert{Table: s.Table, Columns: s.Columns, Source: v, Returning: returningOf(s.Returning)}
-		if c := s.Conflict; c.Present() {
-			p.Conflict = &Conflict{Target: c.Target, Action: c.Action, Set: assignmentsOf(c.Set), Where: conditionsOf(c.Where)}
-		}
+		p.Source = v
 		return p
 	case *stmt.Update:
 		return &Update{Table: s.Table, Set: assignmentsOf(s.Set), Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
@@ -990,6 +999,10 @@ func Format(p Plan) string {
 			}
 		}
 		fmt.Fprint(&b, formatReturning(p.Returning), "\n")
+		if p.Query != nil {
+			b.WriteString(Format(p.Query))
+			break
+		}
 		formatNode(&b, p.Source, 1)
 	case *Update:
 		fmt.Fprint(&b, "update ", p.Table.Raw, " set ", formatSet(p.Set), formatReturning(p.Returning), "\n")

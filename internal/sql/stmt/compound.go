@@ -49,7 +49,7 @@ func coreAt(sel *ast.Select, i int) ast.SelectCore {
 // compoundError is the error that SQLite gives while it parses the compounds of the statement sel, and the
 // offset at which it has read the select of it, or nil: for an ORDER BY or a LIMIT before an operator, and
 // for more than 500 arms.
-func compoundError(sel *ast.Select) (*sqlerr.Error, int) {
+func compoundError(sel ast.Node) (*sqlerr.Error, int) {
 	// SQLite's SQLITE_MAX_COMPOUND_SELECT.
 	const maxArms = 500
 	var first *sqlerr.Error
@@ -98,6 +98,9 @@ func operatorName(c *ast.Compound) string {
 	return "UNION"
 }
 
+// valuesInCompound is the name of the refusal of VALUES as one of the selects of a compound.
+const valuesInCompound = "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each"
+
 // compound sel: selects as [recognizer.selectOf] reads one that is a statement, with UNION or UNION ALL
 // between them, and an ORDER BY and a LIMIT of them all, whose terms are names or positions.
 func (r *recognizer) compound(sel *ast.Select) *Select {
@@ -120,7 +123,7 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 		}
 		core, ok := coreAt(sel, i).(*ast.SimpleSelect)
 		if !ok {
-			r.reject("VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each")
+			r.reject(valuesInCompound)
 		}
 		end := around.bodyEnd
 		if i < len(sel.Compounds) {

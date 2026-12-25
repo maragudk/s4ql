@@ -680,6 +680,137 @@ type bugs struct {
 	returningBugs
 	valueBugs
 	uniqueBugs
+	selectedBugs
+}
+
+// selectedBugs are the planted bugs of an insert of the rows of a select, which change nothing for another statement.
+type selectedBugs struct {
+	// selectedReadsOwn computes each row of the select after the rows before it are written, so that the select reads them.
+	selectedReadsOwn bool
+	// selectedPartial inserts the rows that the select gave before its error, with success.
+	selectedPartial bool
+	// selectedByName gives each result column that has the name of a column of the insert to that one.
+	selectedByName bool
+	// selectedReversed inserts the rows in the reverse of the order in which the select gives them.
+	selectedReversed bool
+	// selectedUncharged charges the spool of the rows to no budget of the statement.
+	selectedUncharged bool
+	// selectedReturningTurned gives the rows of RETURNING in the reverse of the order that the statement drew.
+	selectedReturningTurned bool
+	// selectedDefaultNull gives NULL to a column that is left out and takes it, in place of its default.
+	selectedDefaultNull bool
+	// selectedUnchecked stores the rows without the check of NOT NULL, as a copy of whole records would.
+	selectedUnchecked bool
+	// selectedDeduplicated inserts the first of the rows of the select that have one key alone.
+	selectedDeduplicated bool
+	// selectedCounted counts every row of the select as a change.
+	selectedCounted bool
+	// selectedUnordered drops the ORDER BY of a select without LIMIT, as one that a statement around it need not keep.
+	selectedUnordered bool
+}
+
+// plantOrder is the select q of an insert without its ORDER BY for the planted bug selectedUnordered.
+func (b selectedBugs) plantOrder(q *Query) *Query {
+	if s := *q.Select; b.selectedUnordered && s.OrderBy != nil && !s.Limited() {
+		s.OrderBy = nil
+		return selectedOf(&s)
+	}
+	return q
+}
+
+// plantPositions changes the columns that the result columns columns give for the planted bug selectedByName, where each
+// column keeps values of its type.
+func (i *insert) plantPositions(columns []Column) {
+	if !i.query.bugs.selectedByName {
+		return
+	}
+	all := i.table.GetColumns()
+	given := make([]int, len(i.positions))
+	var rest []int
+	left := slices.Clone(i.positions)
+	for k, c := range columns {
+		at := slices.IndexFunc(left, func(p int) bool { return fold(all[p].GetName()) == fold(c.Name) })
+		if at < 0 {
+			rest = append(rest, k)
+			continue
+		}
+		given[k] = left[at]
+		left = slices.Delete(left, at, at+1)
+	}
+	for n, k := range rest {
+		given[k] = left[n]
+	}
+	for k, position := range given {
+		if columnClass(all[position].GetType()) != columnClass(all[i.positions[k]].GetType()) {
+			return
+		}
+	}
+	i.positions, i.query.positions = given, given
+}
+
+// plantSelected gives the rows of the select, of which the insert writes each before it asks for the next, with the planted bugs
+// of [selectedBugs].
+func (i *insert) plantSelected(ctx context.Context, rows iter.Seq2[[]*s4qlpb.Value, error]) iter.Seq2[[]*s4qlpb.Value, error] {
+	if i.query.bugs.selectedReadsOwn {
+		return func(yield func([]*s4qlpb.Value, error) bool) {
+			// The n-th row of the n-th run is what a scan that goes on after n rows gives next.
+			for n := 0; n < 200; n++ {
+				found, k := false, 0
+				for row, err := range i.query.source.rows(ctx) {
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					if k++; k == n+1 {
+						found = true
+						i.query.given++
+						if !yield(slices.Clone(row), nil) {
+							return
+						}
+						break
+					}
+				}
+				if !found {
+					return
+				}
+			}
+		}
+	}
+	if !i.query.bugs.selectedReversed && !i.query.bugs.selectedDeduplicated {
+		return rows
+	}
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var all [][]*s4qlpb.Value
+		seen := map[string]bool{}
+		for row, err := range rows {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if i.query.bugs.selectedDeduplicated {
+				var key []*s4qlpb.Value
+				for _, p := range i.key {
+					if at := slices.Index(i.positions, p); at >= 0 {
+						key = append(key, row[at])
+					}
+				}
+				if text := fmt.Sprint(key); seen[text] {
+					continue
+				} else {
+					seen[text] = true
+				}
+			}
+			all = append(all, row)
+		}
+		if i.query.bugs.selectedReversed {
+			slices.Reverse(all)
+		}
+		for _, row := range all {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
 }
 
 // uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing

@@ -1487,6 +1487,8 @@ type pair struct {
 	// sets is set for one of [stmttest.InSubquery].
 	sets   bool
 	advice string
+	// inserting is set for one of [stmttest.InsertSelect], for the names of what it counts.
+	inserting bool
 	// correlated is set for one of [stmttest.CorrelatedSubqueries], whose statements [pair.checkLateral] judges.
 	correlated bool
 	// filters is what [filtersOf] gives for the profile of the sequence, whose statements with an OR, a LIKE,
@@ -1667,11 +1669,14 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
 	p.keys = profile == stmttest.Keys || p.uniques
 	p.unions = profile == stmttest.Union
+	p.inserting = profile == stmttest.InsertSelect
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
 func (p *pair) adviceOf(c stmttest.Call) string {
 	switch {
+	case p.inserting:
+		return "insertselect: "
 	case p.correlated:
 		return "correlated: "
 	case p.distinct:
@@ -1716,6 +1721,8 @@ func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
 	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
 		return p.checkInsertValues(c, s.(*stmt.Insert))
+	} else if err == nil && insertsSelect(s) {
+		return p.checkInsertSelect(c, s.(*stmt.Insert))
 	}
 	walk := p.walkInsert(c)
 	failure := p.stepAlone(c)
@@ -5244,6 +5251,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
 		n *= 2
+	case stmttest.InsertSelect:
+		// Include each form of a select under each ON CONFLICT, and each advice that is followed.
+		n *= 3
 	case stmttest.CTE, stmttest.Union:
 		// Include each form of a body, and of an arm, under each form of select.
 		n *= 3

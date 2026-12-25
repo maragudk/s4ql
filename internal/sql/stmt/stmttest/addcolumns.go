@@ -376,7 +376,7 @@ func (s *addSequence) refused(d addDraw, t *addedTable) Call {
 		return c
 	}
 	table, c := "alter table "+t.name, d.column(t)
-	const rebuild = "; in one transaction, read all rows, drop the table, create it "
+	const rebuild = "; in one transaction, create a second table like it, copy the rows there with INSERT INTO ... SELECT, drop the table, create it "
 	switch d.r.IntN(9) {
 	case 0:
 		return refuse(table+" rename to other", "make the table under the new name", "ALTER TABLE RENAME TO; in one transaction, create the table under the new name")

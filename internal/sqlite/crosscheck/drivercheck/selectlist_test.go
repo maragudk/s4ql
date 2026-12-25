@@ -54,10 +54,10 @@ func hasAggregateSubquery(s stmt.Statement) bool {
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
 // has a value or an alias, a select without FROM, a DISTINCT, a select over a body, a join, or a select, an update, or a delete with
-// EXISTS, an aggregate scalar subquery, an OR, or a LIKE, or a write with an expression in its RETURNING or in VALUES.
+// EXISTS, an aggregate scalar subquery, an OR, or a LIKE, or a write with an expression in its RETURNING or in VALUES, or an insert of the rows of a select.
 func listedStatement(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || filterChange(s) || returnsMore(s) || stmttest.HasValueExpressions(s)
+	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || filterChange(s) || returnsMore(s) || stmttest.HasValueExpressions(s) || insertsSelect(s)
 }
 
 // stages of the call c: the step that fails where a run fails before it gives a row, and the one that
@@ -187,6 +187,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 	}
 	if p.modelled(s) || p.valued(s) {
 		return p.joinOutcome(src, c, s.(*stmt.Select), bound, args, r, o)
+	}
+	if insertsSelect(s) {
+		return p.selectedOutcome(src, c, s.(*stmt.Insert), bound, args, r, o)
 	}
 	if returnsMore(s) {
 		return p.returningOutcome(src, c, s, bound, args, r, o)

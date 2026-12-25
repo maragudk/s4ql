@@ -322,6 +322,11 @@ func (i *insert) computeFirst() error {
 	if i.first != nil || !i.computes() && !i.expressions() {
 		return nil
 	}
+	if i.query != nil {
+		first, err := i.compute(i.query.template)
+		i.first = first
+		return err
+	}
 	first, err := i.computeValues(0, i.src.data[0])
 	if err != nil {
 		return err

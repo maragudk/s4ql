@@ -367,6 +367,19 @@ func (b build) check(ctx context.Context, l *level, at stage) error {
 // buildBodies builds the query q with a body, as the comment above says, with the reading of the query
 // itself, which holds those of the bodies that it streams.
 func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
+	root, err := b.prepareLevels(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.checkLevels(ctx, root); err != nil {
+		return nil, err
+	}
+	b.unread = nil
+	return b.streamLevels(ctx, root)
+}
+
+// prepareLevels gives the levels of the query q, up to the stage [stagePrepared].
+func (b build) prepareLevels(ctx context.Context, q *Query) (*level, error) {
 	root := levelsOf(q)
 	if err := b.unshadow(ctx, root); err != nil {
 		return nil, err
@@ -418,13 +431,19 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 			return nil, err
 		}
 	}
+	return root, nil
+}
+
+// checkLevels checks what [stageChecks] says of the levels in root, and the lengths of the arguments that no level
+// reads before.
+func (b build) checkLevels(ctx context.Context, root *level) error {
 	if err := b.unreadLengths(); err != nil {
-		return nil, err
+		return err
 	}
 	b.unread = nil
-	for _, l := range levels {
+	for _, l := range root.each() {
 		if err := b.check(ctx, l, stageChecks); err != nil {
-			return nil, err
+			return err
 		}
 		if l.around == nil {
 			continue
@@ -432,10 +451,15 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 		l.describe(l.around)
 		if l.first && l.around.compound() {
 			if err := l.around.joinArms(); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
+	return nil
+}
+
+// streamLevels merges the levels in root and builds the source of the rows, once every level is checked.
+func (b build) streamLevels(ctx context.Context, root *level) (source, error) {
 	bodies := root.bodies()
 	segments := mergeLevels(root, b.how.bugs)
 	plantBodies(segments, b.how.bugs)
