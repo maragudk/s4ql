@@ -37,6 +37,18 @@ func CheckAddColumn(ac *s4qlpb.AddColumn) error {
 	return checkValidChange(s4qlpb.Change_builder{AddColumn: ac}.Build(), MaxRecordSize)
 }
 
+// CheckRenameColumn returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if rc cannot be
+// written as a rename-column change of a commit object within [MaxRecordSize].
+func CheckRenameColumn(rc *s4qlpb.RenameColumn) error {
+	return checkValidChange(s4qlpb.Change_builder{RenameColumn: rc}.Build(), MaxRecordSize)
+}
+
+// CheckRenameTable returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if rt cannot be
+// written as a rename-table change of a commit object within [MaxRecordSize].
+func CheckRenameTable(rt *s4qlpb.RenameTable) error {
+	return checkValidChange(s4qlpb.Change_builder{RenameTable: rt}.Build(), MaxRecordSize)
+}
+
 // CheckAnnotation returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if a cannot be
 // written as an annotation of a commit object within [MaxRecordSize].
 func CheckAnnotation(a *s4qlpb.Annotation) error {
@@ -297,6 +309,18 @@ func checkChange(c *s4qlpb.Change) error {
 		}
 		return nil
 
+	case s4qlpb.Change_RenameColumn_case:
+		if err := checkRenameColumn(c.GetRenameColumn()); err != nil {
+			return in(err, "rename_column")
+		}
+		return nil
+
+	case s4qlpb.Change_RenameTable_case:
+		if err := checkRenameTable(c.GetRenameTable()); err != nil {
+			return in(err, "rename_table")
+		}
+		return nil
+
 	default:
 		// checkKnown found no field it does not know, so the change holds nothing.
 		return refuse(ErrMalformed, "has no kind")
@@ -503,6 +527,51 @@ func checkAddColumn(ac *s4qlpb.AddColumn) error {
 		if k.GetOnDelete() == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL && !ac.GetColumn().GetNullable() {
 			return inElement(refuse(ErrMalformed, "sets the column to NULL, which it does not take"), "foreign_keys", i)
 		}
+	}
+	return nil
+}
+
+// checkRenameColumn has the name of a table, a position, and a new name. What needs the table, such as
+// whether it has the position, is not checked here.
+func checkRenameColumn(rc *s4qlpb.RenameColumn) error {
+	if err := checkIdentifier(rc.GetTable()); err != nil {
+		return in(err, "table")
+	}
+	if !rc.HasColumn() {
+		return refuse(ErrMalformed, "has no column")
+	}
+	if err := checkIdentifier(rc.GetName()); err != nil {
+		return in(err, "name")
+	}
+	return nil
+}
+
+// checkRenameTable has the name of a table and another new name.
+func checkRenameTable(rt *s4qlpb.RenameTable) error {
+	if err := checkIdentifier(rt.GetTable()); err != nil {
+		return in(err, "table")
+	}
+	if err := checkIdentifier(rt.GetName()); err != nil {
+		return in(err, "name")
+	}
+	if asciiLower(rt.GetTable()) == asciiLower(rt.GetName()) {
+		return refuse(ErrMalformed, "gives the table %q its own name, %q", rt.GetTable(), rt.GetName())
+	}
+	return nil
+}
+
+// changesRows reports whether c changes rows of a table.
+func changesRows(c *s4qlpb.Change) bool {
+	return c.WhichKind() == s4qlpb.Change_UpsertRows_case || c.WhichKind() == s4qlpb.Change_DeleteRows_case
+}
+
+// checkBeforeRows refuses c, a change of a commit object that has changed rows before it, if it must
+// come before them: a rename, after which the rows before it would be those of a table or a column by
+// another name than the one that it has at the end.
+func checkBeforeRows(c *s4qlpb.Change) error {
+	switch c.WhichKind() {
+	case s4qlpb.Change_RenameColumn_case, s4qlpb.Change_RenameTable_case:
+		return refuse(ErrMalformed, "renames after a change of a row")
 	}
 	return nil
 }

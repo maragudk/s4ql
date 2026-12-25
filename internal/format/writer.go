@@ -55,6 +55,9 @@ type CommitWriter struct {
 	// annotating is true after the first annotation, after which no change can follow.
 	annotating bool
 
+	// rows is true after the first change of a row.
+	rows bool
+
 	// batch is the batch of rows or keys that is not written yet.
 	batch batch
 }
@@ -143,6 +146,16 @@ func (w *CommitWriter) AddColumn(ac *s4qlpb.AddColumn) error {
 	return w.change(s4qlpb.Change_builder{AddColumn: ac}.Build())
 }
 
+// RenameColumn as the next change, before any row.
+func (w *CommitWriter) RenameColumn(rc *s4qlpb.RenameColumn) error {
+	return w.change(s4qlpb.Change_builder{RenameColumn: rc}.Build())
+}
+
+// RenameTable as the next change, before any row.
+func (w *CommitWriter) RenameTable(rt *s4qlpb.RenameTable) error {
+	return w.change(s4qlpb.Change_builder{RenameTable: rt}.Build())
+}
+
 // change that is not a batch: write the batch before it, then the change.
 func (w *CommitWriter) change(c *s4qlpb.Change) error {
 	if err := w.startChange(); err != nil {
@@ -150,6 +163,11 @@ func (w *CommitWriter) change(c *s4qlpb.Change) error {
 	}
 	if err := checkValidChange(c, w.maxRecordSize); err != nil {
 		return w.fail(err)
+	}
+	if w.rows {
+		if err := checkBeforeRows(c); err != nil {
+			return w.fail(in(err, "change"))
+		}
 	}
 	if err := w.flush(); err != nil {
 		return err
@@ -219,6 +237,7 @@ func (w *CommitWriter) DeleteRow(table string, primaryKey []*s4qlpb.Value) error
 // to it and fits, or else write the batch and start a new one with m. It refuses m if a batch of m
 // alone is a record above the limit.
 func (w *CommitWriter) add(same bool, field protowire.Number, m proto.Message, makeBatch func() (batch, error)) error {
+	w.rows = true
 	size := marshalOptions.Size(m)
 	encodedSize := protowire.SizeTag(field) + protowire.SizeBytes(size)
 

@@ -80,6 +80,10 @@ message Change {
     DropIndex drop_index = 6;
     // Adds a column to a table that is there.
     AddColumn add_column = 7;
+    // Gives a column of a table that is there another name.
+    RenameColumn rename_column = 8;
+    // Gives a table that is there another name.
+    RenameTable rename_table = 9;
   }
 }
 
@@ -567,6 +571,37 @@ message AddColumn {
   // alone, so that none lists columns of the child. A reader refuses one that
   // does.
   repeated ForeignKey foreign_keys = 3;
+}
+
+// Gives a column of a table that is there another name. No row changes, and no
+// position does. Whatever names the column by its position keeps it: the
+// primary key, the constraints, and the indexes of the table, and the child
+// columns of its foreign keys. Every foreign key that references the column by
+// its name, of this table or of another, references the new name from here on.
+//
+// The changes of the schema of the tables of a commit object, those that
+// create, drop, and rename a table and those that add and rename a column, are
+// in the order in which the transaction made them, over all tables: a name
+// means what it means at that point. A RenameColumn or a RenameTable never
+// comes after a change of a row in its commit object, and a reader refuses one
+// that does, since the rows are those of the tables by their last names.
+message RenameColumn {
+  // The name of the table.
+  string table = 1;
+  // The column, as a position in the table's columns, starting at 0.
+  uint32 column = 2;
+  // The new name of the column. No other column of the table has it.
+  string name = 3;
+}
+
+// Gives a table that is there another name. Its rows, its columns, its
+// constraints, and its indexes stay. Every foreign key that references the
+// table, its own among them, references the new name from here on.
+message RenameTable {
+  // The name of the table until now.
+  string table = 1;
+  // The new name of the table. No table and no index has it.
+  string name = 2;
 }
 
 // Creates an index on a table that is there. The commit object holds the

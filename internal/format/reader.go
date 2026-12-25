@@ -79,6 +79,8 @@ var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 2*MaxExpressionDep
 //     with different numbers of values
 //   - a create index with no name, no table name, the name of its table as its own, no columns, a
 //     column without a position, or a column listed twice, and a drop index with no name
+//   - a rename column without a table, a position, or a new name, a rename table without a table or a
+//     new name, or whose new name is its own, and either after a change of a row
 //   - the name of a table, a column, or an index that holds the character NUL
 //   - text that is not valid UTF-8, anywhere, and, in a row, a primary key, or the default of a
 //     column, text that holds the character NUL and a real that is NaN, infinite, or -0.0
@@ -107,7 +109,9 @@ type CommitReader struct {
 
 	header  *s4qlpb.Header
 	records int
-	err     error
+	// rows is true after the first change of a row.
+	rows bool
+	err  error
 }
 
 // NewCommitReader of the commit object with the given name, from r. It reads nothing until the first
@@ -190,6 +194,12 @@ func (r *CommitReader) Next() (*s4qlpb.Change, *s4qlpb.Annotation, error) {
 			if err := checkChange(c); err != nil {
 				return nil, nil, r.fail(in(err, path))
 			}
+			if r.rows {
+				if err := checkBeforeRows(c); err != nil {
+					return nil, nil, r.fail(in(err, path))
+				}
+			}
+			r.rows = r.rows || changesRows(c)
 			return c, nil, nil
 
 		case annotationField:
