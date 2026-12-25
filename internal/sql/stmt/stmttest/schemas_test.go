@@ -1,6 +1,7 @@
 package stmttest_test
 
 import (
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -70,4 +71,39 @@ func TestCountSchema(t *testing.T) {
 		stmttest.CountSchema(test.src, s, test.rows, func(kind string) { kinds = append(kinds, kind) })
 		is.EqualSlice(t, []string{"read: " + test.want}, kinds, test.src)
 	}
+}
+
+func TestSequence_schema(t *testing.T) {
+	t.Run("should write reads that the statement pass takes, and each refusal with its advice and what follows it", func(t *testing.T) {
+		forms, refused, followed := map[string]int{}, map[string]int{}, map[string]int{}
+		for k := range uint64(40) {
+			q, err := stmttest.NewSequence(stmttest.Schema.Seed(k))
+			is.NotError(t, err)
+			for range 200 {
+				c := q.Next()
+				s, err := stmt.Check(c.Src)
+				if c.Refusal != "" {
+					refused[c.Refusal]++
+					is.True(t, err != nil && strings.Contains(err.Error(), c.Advice), c.Src)
+					continue
+				}
+				if c.Follows != "" {
+					followed[c.Follows]++
+				}
+				if c.Names {
+					continue
+				}
+				is.NotError(t, err, c.Src)
+				if stmttest.ReadsSchema(c.Src) {
+					stmttest.CountSchema(c.Src, s, 1, func(form string) { forms[form]++ })
+				}
+			}
+		}
+		for form, n := range forms {
+			is.True(t, n >= 10, form)
+		}
+		is.Equal(t, 19, len(forms))
+		is.Equal(t, 12, len(refused))
+		is.Equal(t, 9, len(followed))
+	})
 }

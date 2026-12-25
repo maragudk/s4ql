@@ -64,5 +64,5 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [distinct.md](todo/distinct.md): the piece of work `select distinct`, its refusals with their rewrites, its known differences from SQLite, and `count(distinct x)`.
 - [cte.md](todo/cte.md): common table expressions and subqueries in `from`, alone there built, in joins agreed and not built, and `with recursive` refused.
 - [union.md](todo/union.md): the piece of work `union all` and `union`, its decisions, its known differences from SQLite, and `intersect` and `except`, refused with a rewrite.
-- [schema.md](todo/schema.md): foreign keys, agreed and not built, and the decisions on primary keys of several columns, on `unique` constraints, and on `alter table ... add column`, all three built.
+- [schema.md](todo/schema.md): foreign keys, agreed and not built, and the decisions on primary keys of several columns, on `unique` constraints, on `alter table ... add column`, and on reading the schema from `sqlite_master`, all four built.
 - [next-forms.md](todo/next-forms.md): the order of the next forms of queries, and the forms that stay refused, agreed and not built.
