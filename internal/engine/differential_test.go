@@ -6425,7 +6425,7 @@ func FuzzSQL_core(f *testing.F) {
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
 // common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
-// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, of foreign keys, and of JSON, with
+// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, of foreign keys, of JSON, of
 // correlated subqueries, and of rows whose order decides the answer. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.

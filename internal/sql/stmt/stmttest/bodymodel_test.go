@@ -199,6 +199,25 @@ func TestBodyModel_Judge(t *testing.T) {
 		}
 	})
 
+	t.Run("should ask for the refusal where a merge makes one of two terms or two calls, and nowhere else", func(t *testing.T) {
+		tests := []struct {
+			src, row string
+			args     []any
+			want     bool
+		}{
+			{"select max(k) from (select k, (k - 2) * 0.0 as z, (k - 2) * 0.0 as z2 from a) as x group by z, z2", "4", nil, true},
+			{"select max(k) from (select k from a order by k limit 9) as x group by (k - 2) * 0.0, (k - 2) * 0.00", "4", nil, false},
+			{"select max(k), max(k2) from (select k, k as k2 from a) as x group by (k - 2) * 0.0", "4,4", nil, true},
+			{"select max(k), max(x.k) from (select k from a) as x group by (k - 2) * 0.0", "4,4", nil, false},
+			{"select max(k) from (select k, k - k as x, k - k as y from a) as x group by x, y, case when k = 1 then -? else 0.0 end", "4", []any{0.0}, false},
+		}
+		for _, test := range tests {
+			got, err := planBody(t, test.src, test.args...).Judge(stmttest.JoinOutcome{Rows: []string{test.row}}, nil)
+			is.NotError(t, err)
+			is.Equal(t, test.want, strings.HasPrefix(got, "a select over a body that is not refused, whose groups have zeros of both signs: "), test.src, got)
+		}
+	})
+
 	t.Run("should not know the rows of a body under a DISTINCT of values alone whose first row alone is read", func(t *testing.T) {
 		const src = "select distinct 1 from (select k from a order by k limit 2) as x where k > 0"
 		e := map[string]string{"statement.access": "full_scan", "statement.order": "delivered", "statement.bodies": "streamed", "statement.bodies.rows": "1"}

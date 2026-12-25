@@ -1143,7 +1143,7 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 		return chain(texts)
 	case stmt.ExprNegate:
 		x := m.expression(e.Operands[0])
-		return fmt.Sprintf("(case when typeof(%[1]v) = 'integer' and typeof(-(%[1]v)) = 'real' then %[2]v else -(%[1]v) end)", x, raise(JoinOverflow, e))
+		return fmt.Sprintf("(case when typeof(%[1]v) = 'integer' and typeof(-(%[1]v)) = 'real' then %[2]v else 0 - (%[1]v) end)", x, raise(JoinOverflow, e))
 	}
 	l, r := m.expression(e.Operands[0]), m.expression(e.Operands[1])
 	op := e.Kind.String()

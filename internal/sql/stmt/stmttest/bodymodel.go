@@ -50,8 +50,8 @@ type BodyModel struct {
 	signs bool
 	// sorted is whether the select is an arm of a compound for which SQLite sorts its rows.
 	sorted bool
-	// refuses is whether such a group is over a body that SQLite merges and s4ql does not, so that s4ql refuses the
-	// statement.
+	// refuses is whether SQLite's way to run the statement decides which zero such a group shows, so that s4ql
+	// refuses the statement.
 	refuses bool
 }
 
@@ -76,7 +76,8 @@ type bodySegment struct {
 	// other than a real in every row.
 	extremum bool
 	whole    *bool
-	// fewer is whether two of its calls of min and max are one in the merged select.
+	// fewer is whether two of its calls of min and max, or two of its grouping terms, are one in the merged
+	// select.
 	fewer bool
 	// ordered is whether it has an ORDER BY, also one of values alone, which is not in sel.
 	ordered bool
@@ -241,7 +242,9 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 		g := b.segments[len(b.segments)-1]
 		g.extremum = g.extremum || s.GroupExtremum.Present()
 		out, err := g.add(s, from, i == 0 && given == nil)
-		g.fewer = g.fewer || err == nil && i > 0 && b.merged[len(b.merged)-1] && len(extrema(g.sel)) < len(extrema(s))
+		if err == nil && i > 0 && b.merged[len(b.merged)-1] {
+			g.fewer = g.fewer || len(extrema(g.sel)) < len(extrema(s)) || len(g.sel.GroupBy) < len(s.GroupBy)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1142,7 +1145,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		}
 		if signed != groups[at].signed && extremum {
 			b.signs = true
-			b.refuses = b.refuses || g.merges || g.fewer || g.doubled
+			b.refuses = b.refuses || g.merges || g.fewer
 			one, other := signed+",", groups[at].signed+","
 			for _, e := range g.sel.GroupBy {
 				var before, after string
@@ -1689,17 +1692,20 @@ func (b *BodyModel) mixes() bool {
 		if g.sel.GroupBy == nil || !g.extremum || *g.whole {
 			return false
 		}
-		return g.merges || g.windowed() || g.doubled || g.fewer || b.sorts(g)
+		return g.merges || g.windowed() || g.fewer || b.sorts(g)
 	})
 }
 
-// extrema gives the different calls of min and max of the select s.
+// extrema gives the different calls of min and max of the select s, which reads one table or body, so that a
+// column is the same with its table and without.
 func extrema(s *stmt.Select) []stmt.Expression {
 	var calls []stmt.Expression
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
-		if e.Kind == stmt.ExprAggregate && (e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax) && !slices.ContainsFunc(calls, e.Equal) {
-			calls = append(calls, e)
+		if e.Kind == stmt.ExprAggregate && (e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax) {
+			if e = withoutTable(e); !slices.ContainsFunc(calls, e.Equal) {
+				calls = append(calls, e)
+			}
 		}
 		for _, o := range e.Operands {
 			walk(o)
@@ -1715,6 +1721,16 @@ func extrema(s *stmt.Select) []stmt.Expression {
 		walk(o.Expression)
 	}
 	return calls
+}
+
+// withoutTable gives e with the columns of its operands without their tables.
+func withoutTable(e stmt.Expression) stmt.Expression {
+	e.Column.Qualifier = ""
+	e.Operands = slices.Clone(e.Operands)
+	for i, o := range e.Operands {
+		e.Operands[i] = withoutTable(o)
+	}
+	return e
 }
 
 // sorts reports whether SQLite can sort the rows of the segment g as those of an arm, and then computes the terms again.
