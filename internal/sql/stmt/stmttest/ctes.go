@@ -20,14 +20,26 @@ type cteSequence struct {
 
 // newCTESequence draws the rows and the indexes of the tables.
 func newCTESequence(r Rand) *cteSequence {
+	s := &cteSequence{}
+	s.setup, s.indexes = CTESetup(r)
+	for _, src := range s.setup {
+		s.queue = append(s.queue, Call{Src: src, Supported: true})
+	}
+	return s
+}
+
+// CTESetup draws the statements that make the tables of [CTE] and their rows, which [DrawBesides] reads too, and
+// gives the names of their indexes.
+func CTESetup(r Rand) (setup, indexes []string) {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
-	s := &cteSequence{setup: []string{
+	setup = []string{
 		"create table if not exists items (k int primary key, g int, h int not null, s text) strict, without rowid",
 		"create table if not exists owners (k int primary key, g int, h int not null, s text) strict, without rowid",
-	}}
+		"create table if not exists notes (n int primary key, item int, mark text) strict, without rowid",
+	}
 	index := func(name, table, columns string) {
-		s.setup = append(s.setup, fmt.Sprintf("create index if not exists %v on %v (%v)", name, table, columns))
-		s.indexes = append(s.indexes, name)
+		setup = append(setup, fmt.Sprintf("create index if not exists %v on %v (%v)", name, table, columns))
+		indexes = append(indexes, name)
 	}
 	index("items_g", "items", pick("g", "g, s", "g desc, h", "g, k desc"))
 	if r.IntN(3) > 0 {
@@ -42,15 +54,16 @@ func newCTESequence(r Rand) *cteSequence {
 		case n < 5:
 			h = "0"
 		}
-		s.setup = append(s.setup, fmt.Sprintf("insert into items values (%v, %v, %v, %v) on conflict (k) do nothing", k+1, g, h, text))
+		setup = append(setup, fmt.Sprintf("insert into items values (%v, %v, %v, %v) on conflict (k) do nothing", k+1, g, h, text))
 	}
 	for k := range 3 + r.IntN(4) {
-		s.setup = append(s.setup, fmt.Sprintf("insert into owners values (%v, %v, %v, %v) on conflict (k) do nothing", k+1, pick("1", "2", "4", "null"), pick("1", "5", "6"), pick("'a'", "'c'", "null")))
+		setup = append(setup, fmt.Sprintf("insert into owners values (%v, %v, %v, %v) on conflict (k) do nothing", k+1, pick("1", "2", "4", "null"), pick("1", "5", "6"), pick("'a'", "'c'", "null")))
 	}
-	for _, src := range s.setup {
-		s.queue = append(s.queue, Call{Src: src, Supported: true})
+	index("notes_item", "notes", pick("item", "item desc, n"))
+	for n := range 4 + r.IntN(5) {
+		setup = append(setup, fmt.Sprintf("insert into notes values (%v, %v, %v) on conflict (n) do nothing", n+1, pick("1", "1", "2", "3", "5", "null"), pick("'a'", "'a'", "'B'", "null")))
 	}
-	return s
+	return setup, indexes
 }
 
 // next call: one of the queue, a select over a body, a write, or the setup.
@@ -712,14 +725,17 @@ func (s *cteSequence) refused(r Rand) Call {
 		return refuse("leave out the hint", "with x as "+pick("materialized", "not materialized")+" (select k from items"+where+") select k from x", "MATERIALIZED; leave out the hint",
 			"with x as (select k from items"+where+") select k from x")
 	case 6:
-		return refuse("write the table of the body beside another", "with x as (select k, g from items where h > 1) select x.k, o.s from x join owners as o on o.k = x.g", "write its table in its place, with its conditions in WHERE",
-			"select x.k, o.s from items as x join owners as o on o.k = x.g where x.h > 1")
+		return DrawBesides(r, true).call()
 	case 7:
-		return refuse("write the table of the body in a left join", "select i.k, x.h from items as i left join (select k, h from owners where s = 'a') as x on x.k = i.g", "write its table in its place, with its conditions in ON",
-			"select i.k, x.h from items as i left join owners as x on x.k = i.g and x.s = 'a'")
+		return DrawBesides(r, false).call()
 	case 8:
-		return refuse("join and group", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k", "join its table to the other, and GROUP BY the primary key of the other",
-			"select o.k, count(*) as n from items as i join owners as o on o.k = i.g group by o.k")
+		// The form for which a rewrite is the easiest to get wrong: a value in the list of a body, which is NULL
+		// in a row of a left join without a match.
+		b := DrawBesides(r, false)
+		for b.Apart != "a value in the list" || !strings.Contains(b.Src, " left ") {
+			b = DrawBesides(r, false)
+		}
+		return b.call()
 	case 9:
 		return refuse("leave out the CTE that nothing reads", "with x as (select k from owners order by k) select k, "+a+" from items"+where, "part of a CTE that nothing reads; leave out the CTE", "select k, "+a+" from items"+where)
 	case 10:

@@ -2574,7 +2574,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		return nil, errStage
 	}
 	if b.agg != nil && b.agg.Refused == nil {
-		if err := checkResolvedKeys(s.table, b.agg); err != nil {
+		if err := checkResolvedKeys(s.table, b.agg, o); err != nil {
 			return nil, err
 		}
 	}
@@ -4224,7 +4224,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			if _, lookups := w.(readOnly); lookups {
 				return nil
 			}
-			return ret.bind(rb)
+			return ret.bind(rb, true)
 		}
 		if p.Conflict == nil {
 			return &i, bind()
@@ -4367,7 +4367,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		}
 	}
 	if !lookups {
-		if err := ret.bind(b); err != nil {
+		if err := ret.bind(b, isUpdate); err != nil {
 			return nil, err
 		}
 	}

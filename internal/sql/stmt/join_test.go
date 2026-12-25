@@ -96,7 +96,7 @@ func TestJoinRefusals(t *testing.T) {
 		// The table of the innermost subquery is not one of the join.
 		{"select * from a where exists (select b.k from b join c on c.k=b.k where b.k=a.k and b.k=(select k from a))", "join in a subquery" + outside},
 		{"select * from a where exists (select b.k from b join c on c.k=b.k where b.k=(select b.k from a as x where x.k=c.k))", "join in a subquery" + alone},
-		{"select * from a where k=(select b.k, c.k from b join c on c.k=b.k)", "result column other than a column or *"},
+		{"select * from a where k=(select b.k, c.k from b join c on c.k=b.k)", "result column other than a column or *; read the value in a statement of its own, and bind it"},
 		{"select * from a where k=(select k, g from b join c on c.k=b.k)", "subquery of more than one column"},
 		{"create table t (k int primary key, v int default ((select k from b join c on c.k=b.k))) strict, without rowid", "join in DEFAULT"},
 		{"select * from a where k=(select b.k from b join c on b.k=c.k)", "join in a subquery" + alone},
@@ -150,7 +150,7 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a,b", "comma join"},
 		{"select * from a join b", "join without ON"},
 		{"select * from a cross join b", "join without ON"},
-		{"select * from a join (select * from b) as c on c.k=a.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in WHERE"},
+		{"select * from a join (select * from b) as c on c.k=a.k", "CTE or subquery in FROM beside another table; write this statement, which gives the same rows, with each column named as its table spells it; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table:\nselect * from a join b as c on c.k=a.k\n"},
 		{"select * from a where k=(select k from b join c on b.k=c.k)", "join in a subquery" + alone},
 		{"update a set v=1 from b join c on b.k=c.k", "join in UPDATE"},
 		{"delete from a where exists (select * from b join c on b.k=c.k)", "join in DELETE" + alone},

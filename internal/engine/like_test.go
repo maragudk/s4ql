@@ -756,3 +756,38 @@ func TestEngine_likeBesideOthers(t *testing.T) {
 		is.Equal(t, want.String(), d.i.queryValues(test.src, values(test.args)).String(), test.src)
 	}
 }
+
+// TestEngine_likeInReturning runs a LIKE of a RETURNING, which SQLite computes as the call that it is: one
+// without a column when the first row reaches it, with what is inside it, and not before the statement.
+func TestEngine_likeInReturning(t *testing.T) {
+	const bad = "'a' like 'a' escape 'ab'"
+	steps := []string{
+		"delete from t where k = 2 returning " + bad,
+		"delete from t where k = 2 returning k, 'a' not like 'a' escape 'ab'",
+		"delete from t where k = 2 returning lower('A') like 'a' escape 'ab'",
+		"delete from t where k = 2 returning 1 + 9223372036854775807 like 'b'",
+		"delete from t where k = 2 returning 'a' like 'b' escape 1 + 9223372036854775807",
+		"update t set s = 'x' where k = 2 returning " + bad,
+		"insert into t values (1, 'z') on conflict (k) do nothing returning " + bad,
+		"insert into t values (1, 'z') on conflict (k) do update set s = 'q' where k = 9 returning " + bad,
+		// A row reaches it, and the statement changes nothing.
+		"delete from t where k = 1 returning " + bad,
+		"update t set s = 'x' where k = 1 returning " + bad,
+		"insert into t values (4, 'z') returning " + bad,
+		"insert into t values (1, 'z') on conflict (k) do update set s = 'q' returning " + bad,
+		"delete from t where k = 2 returning s like 'a' escape 'ab'",
+		"delete from t where k = 1 returning s like 'a' escape 'ab'",
+		// Calls inside of it, of the clock, of random bytes, and with an argument.
+		"update t set s = 'New' where k = 1 returning s like lower(?), lower(?) like s, unixepoch() like unixepoch(), hex(randomblob(2)) like '____', s like unixepoch()",
+		"insert into t values (5, 'AB'), (6, 'cd') returning s like lower(?), lower(?) not like 'new', current_timestamp like datetime(), randomblob(1) like null",
+		"delete from t where s like lower(?) returning k, s like lower(?)",
+		"delete from t where unixepoch() like '1%' and hex(randomblob(1)) like '__' returning k, 'x' like lower('X')",
+	}
+	d := newDuo(t, 0)
+	is.Equal(t, "", d.hunt(huntStep{src: "create table t (k int primary key, s text) strict, without rowid"}, false))
+	is.Equal(t, "", d.hunt(huntStep{src: "insert into t values (1, 'a'), (3, 'c')"}, false))
+	for _, src := range steps {
+		args := slices.Repeat([]any{"NEW"}, strings.Count(src, "?"))
+		is.Equal(t, "", d.hunt(huntStep{src: src, args: args}, false), src)
+	}
+}

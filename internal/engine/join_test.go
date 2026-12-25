@@ -1521,6 +1521,11 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of joins does not hold the statement: %v", err)
 	}
 	failure, err := m.Judge(joinOutcome(got, event), count)
+	if got.err == "" && text.err == tooBig && s.OrderBy != nil && stmttest.HasSet(s) && !stmttest.HasSetInOr(s) {
+		// The known difference of slice 13: SQLite refuses the record of what it sorts of a row, as
+		// [pair.sortTooBig] says, so its rows are those without the length limit.
+		text = o.unlimited(t, c.Src, args...)
+	}
 	switch {
 	case err != nil:
 		return fail("the model of joins fails: %v", err)

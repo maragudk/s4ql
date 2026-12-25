@@ -146,7 +146,7 @@ func newDistinct(offset int, from *Scan, t *s4qlpb.CreateTable, list *resultList
 				d.texts[at] = identifier(c.Column.Qualifier) + "." + d.texts[at]
 			}
 			if first := slices.IndexFunc(d.items, func(it resultItem) bool { return it.position == d.items[at].position }); first < at && d.texts[first] != d.texts[at] {
-				// GROUP BY takes two spellings of a column for two columns.
+				// GROUP BY takes no column twice.
 				d.ungrouped = true
 			}
 			if c.Column.Qualifier != "" {
@@ -313,7 +313,7 @@ func (d *distinct) advice(o *Order, position int) string {
 }
 
 // repeats reports whether two items are one expression of the table whose columns are of. GROUP BY takes
-// two spellings of one, such as `a + 1.0` and `p.a + 1.00`, neither for one term nor for two.
+// none twice, such as `a + 1` and `p.a + 1`, also where a literal differs, as in `a + 1.0` and `a + 1.00`.
 func (d *distinct) repeats(of map[string]int) bool {
 	var seen []stmt.Expression
 	for _, it := range d.items {

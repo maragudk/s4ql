@@ -66,33 +66,6 @@ func (s *scope) find(t ast.QualifiedName) (*ast.CTE, *scope) {
 	return nil, nil
 }
 
-// readsWindow reports whether the select sel in the scope s, or a body that it reads, has a window
-// function in its list.
-func (s *scope) readsWindow(sel *ast.Select) bool {
-	reading := map[*ast.Select]bool{}
-	for sel != nil && !reading[sel] {
-		reading[sel] = true
-		s = s.inner(sel)
-		core, ok := sel.First.(*ast.SimpleSelect)
-		if !ok || core.From == nil {
-			return false
-		}
-		if slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return c.Expr != nil && windowIn(c.Expr) != nil }) {
-			return true
-		}
-		sel = nil
-		switch source := core.From.Items[0].Source.(type) {
-		case *ast.SubquerySource:
-			sel = source.Select
-		case *ast.TableSource:
-			if c, outer := s.find(source.Name); c != nil {
-				s, sel = outer, c.Select
-			}
-		}
-	}
-	return false
-}
-
 // inner scope of the select sel in the scope s.
 func (s *scope) inner(sel *ast.Select) *scope {
 	if sel.With == nil {
@@ -313,26 +286,31 @@ func names(tree ast.Node, except *ast.CTE, name string) bool {
 	return found
 }
 
-// bodyInJoin gives the name of the refusal of the body sel beside another table, with the rewrite for
-// what the body is. windowed reports whether it or a body that it reads has a window function, which sees
-// the rows of that body and not those of the join, right whether it is the table after LEFT JOIN, and
-// around whether the select around it has DISTINCT, GROUP BY, or an aggregate.
-func bodyInJoin(sel *ast.Select, windowed, right, around bool) string {
-	const what = "CTE or subquery in FROM beside another table; "
-	core, ok := sel.First.(*ast.SimpleSelect)
-	grouped := ok && core.GroupBy != nil
-	aggregated := ok && aggregatesIn(core)
-	switch {
-	case !ok || core.From == nil || core.Limit != nil || core.Distinct.Kind == token.Distinct || aggregated && !grouped || len(sel.Compounds) > 0:
-		return what + "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?)"
-	case windowed, grouped && (right || around), len(core.From.Items) > 1:
-		return what + "run its SELECT and the rest as two statements, and put their rows together in the application"
-	case grouped:
-		return what + "join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names"
-	case right:
-		return what + "write its table in its place, with its conditions in ON"
+// aliasIn gives the result column of core whose alias is the name e, without a table, or nil.
+func aliasIn(core *ast.SimpleSelect, e ast.Node) *ast.ResultColumn {
+	ref, ok := e.(*ast.ColumnRef)
+	if !ok || ref.Table.Present() {
+		return nil
 	}
-	return what + "write its table in its place, with its conditions in WHERE"
+	i := slices.IndexFunc(core.Columns, func(c *ast.ResultColumn) bool {
+		return c.Alias.Present() && nameKey(c.Alias) == nameKey(ref.Column)
+	})
+	if i < 0 {
+		return nil
+	}
+	return core.Columns[i]
+}
+
+// isLiteral reports whether e is a literal or a parameter, also after a sign.
+func isLiteral(e ast.Expr) bool {
+	if u, ok := e.(*ast.Unary); ok && (u.Op.Kind == token.Minus || u.Op.Kind == token.Plus) {
+		e = u.X
+	}
+	switch e.(type) {
+	case *ast.Literal, *ast.Variable:
+		return true
+	}
+	return false
 }
 
 // aggregatesIn reports whether the select list of core has an aggregate.

@@ -894,7 +894,7 @@ func TestTwiceRule(t *testing.T) {
 	columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "v", Type: "INT"}}
 	for _, tc := range []struct{ name, src, want string }{
 		{"should refuse a column of ORDER BY with its table and without", "select k from t order by v, t.v", twice("ORDER BY", 28)},
-		{"should refuse a term of GROUP BY with its table and without", "select count(*) from t group by v + 1, t.v + 1", "s4ql: not supported: column named twice in GROUP BY; write it once, in one spelling throughout the statement (at offset 39)"},
+		{"should refuse a term of GROUP BY with its table and without", "select count(*) from t group by v + 1, t.v + 1", twice("GROUP BY", 39)},
 		{"should refuse a column of * by its position and its name", "select * from t order by v desc, 2", twice("ORDER BY", 33)},
 		{"should refuse an alias of a value after * twice", "select *, v + 1 as n from t order by n, 3", twice("ORDER BY", 40)},
 		{"should refuse a term of GROUP BY and its alias", "select v + 1 as n, count(*) from t group by v + 1, n", twice("GROUP BY", 51)},

@@ -725,10 +725,7 @@ func TestEngine_bodySpool(t *testing.T) {
 // TestEngine_bodyRefusals has the refusals of the engine and of the statement pass, and runs what each
 // says to write instead, whose rows must be those that SQLite gives for the refused statement.
 func TestEngine_bodyRefusals(t *testing.T) {
-	const (
-		ties     = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "
-		argument = "give what it reads as arguments, as in k IN (?, ?)"
-	)
+	const ties = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "
 	for _, tc := range []struct{ name, refused, message, follow string }{
 		{"should name the key that the body does not show", "select a from (select a from p) as x order by a limit 2", ties + "add k to its list, and order by it too",
 			"select a from (select a, k from p) as x order by a, k limit 2"},
@@ -760,14 +757,6 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			"select v from (select c.v, p.k as pk, c.k as ck, q.k as qk from p left join c on c.p = p.k join p as q on q.k = p.k) as x order by v, pk, ck, qk limit 2"},
 		{"should refuse an ON of a body that names a later table, though the conditions of a merged join filter together", "select v from (select c.v, q.a from p join c on c.p = p.k and q.a = 1 join p as q on q.k = p.k) as x where a = 1", "ON that names q, a table after its join; move the condition into WHERE for the same rows",
 			"select v from (select c.v, q.a from p join c on c.p = p.k join p as q on q.k = p.k where q.a = 1) as x where a = 1"},
-		{"should say to write the table of a body beside another", "with x as (select k, a from p where a = 1) select x.k, c.v from x join c on c.p = x.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in WHERE",
-			"select x.k, c.v from p as x join c on c.p = x.k where x.a = 1"},
-		{"should say to write the table of a body in a left join in ON", "select p.k, x.v from p left join (select p, v from c where v = 'x') as x on x.p = p.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON",
-			"select p.k, x.v from p left join c as x on x.p = p.k and x.v = 'x'"},
-		{"should say to join the table of a grouped body and group", "with x as (select p, count(*) as n from c group by p) select p.k, p.a, n from p join x on x.p = p.k", "CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names",
-			"select p.k, p.a, count(*) as n from p join c on c.p = p.k group by p.k, c.p, p.a"},
-		{"should say to group by the key of the other table where the select does not name it", "with x as (select p, count(*) as n from c group by p) select p.a, n from p join x on x.p = p.k", "CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names",
-			"select p.a, count(*) as n from p join c on c.p = p.k group by p.k, c.p, p.a"},
 		{"should say to leave out an ORDER BY under an aggregate", "select sum(a) from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
 			"select sum(a) from (select a from p)"},
 		{"should say to leave out an ORDER BY under a DISTINCT", "select distinct a from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
@@ -830,17 +819,11 @@ func TestEngine_bodyRefusals(t *testing.T) {
 		})
 	}
 
-	t.Run("should say to give the rows of a limited body beside a table as arguments", func(t *testing.T) {
+	t.Run("should write no statement for a body with a window function beside another table", func(t *testing.T) {
 		d := distinctDuo(t, 0)
-		const refused = "with x as (select k from p order by k desc limit 2) select c.k from x join c on c.p = x.k"
-		got := d.i.query(refused)
-		is.True(t, strings.Contains(got.message, argument), got.message)
-		keys := d.i.query("select k from p order by k desc limit 2").rows
-		is.Equal(t, 2, len(keys))
-		follow := d.run("select k from c where p in (?, ?)", 7, 6)
-		is.EqualSlice(t, []string{"7", "6"}, keys)
-		follow.ok()
-		is.EqualSlice(t, d.o.run(t, refused).rows, follow.got.rows)
+		got := d.i.query("select p.k, x.k from p join (select k, p, row_number() over (partition by p order by k desc) as n from c) as x on x.p = p.k where x.n = 1")
+		is.Equal(t, "not supported", got.err)
+		is.True(t, strings.Contains(got.message, "beside another table; no rewrite as one statement is known"), got.message)
 	})
 
 	t.Run("should say to read a tree level by level", func(t *testing.T) {

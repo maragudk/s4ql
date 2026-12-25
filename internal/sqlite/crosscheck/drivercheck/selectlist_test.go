@@ -285,14 +285,20 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 	return want, nil
 }
 
-// listedRefusals of the statement s of src, with the bound arguments on o: the refusals of
-// [pair.arithmeticRefusals] and [stmttest.SelectListRefusals].
+// listedRefusals of the statement s of src, which SQLite prepares, with the bound arguments on o: the
+// refusals of [pair.arithmeticRefusals], [stmttest.SelectListRefusals], and [stmttest.TwiceRule].
 func (p *pair) listedRefusals(src string, s stmt.Statement, bound []any, o runner) []string {
 	p.tb.Helper()
 	table, _ := tableWhere(s)
 	name, columns := p.columnsIn(o, table.Value)
-	return slices.Concat(p.arithmeticRefusals(src, s, bound, o),
+	refusals := slices.Concat(p.arithmeticRefusals(src, s, bound, o),
 		stmttest.SelectListRefusals(name, columns, s, bound, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }))
+	if q, ok := s.(*stmt.Select); ok && q.HasTable() && q.Joins == nil {
+		if rule := stmttest.TwiceRule(columns, q); rule != "" {
+			refusals = append(refusals, rule)
+		}
+	}
+	return refusals
 }
 
 // listedAggregateSubquery evaluates the aggregate scalar subquery q with bound arguments on o by

@@ -22,6 +22,8 @@ type huntStep struct {
 	// for src.
 	refused string
 	rewrite string
+	// rewriteArgs are the arguments of rewrite, where they are not args.
+	rewriteArgs []any
 }
 
 // huntCase is a series of statements in which several features meet, run on tables of its own.
@@ -77,13 +79,13 @@ func (d *duo) hunt(s huntStep, inTx bool) string {
 	if strings.HasPrefix(s.src, "select") || strings.HasPrefix(s.src, "with") {
 		runs = 4 // in several directions
 	}
+	src, args := s.src, s.args
 	engineRuns := func(src string) answer {
 		if query {
-			return d.i.queryValues(src, values(s.args))
+			return d.i.queryValues(src, values(args))
 		}
-		return d.i.execValues(src, values(s.args))
+		return d.i.execValues(src, values(args))
 	}
-	src := s.src
 	if s.refused != "" {
 		got := engineRuns(s.src)
 		if got.err != "not supported" || !strings.HasPrefix(got.message, "s4ql: not supported: "+s.refused) {
@@ -93,6 +95,9 @@ func (d *duo) hunt(s huntStep, inTx bool) string {
 			return ""
 		}
 		src = s.rewrite
+		if s.rewriteArgs != nil {
+			args = s.rewriteArgs
+		}
 	}
 	want := d.o.run(d.t, s.src, oracleArgs(s.args)...)
 	if !query {
@@ -366,7 +371,7 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "update u set team = 1 where id = (select id from p order by 9) returning no1"},
 			huntStep{src: "delete from u where no1 = 1 and id = (select id from p order by 9)"},
 		)},
-		{name: "a column that is grouped by with its table and ordered by an alias of it without", finding: 2, steps: hunted(
+		{name: "a column that is grouped by with its table and ordered by an alias of it without", steps: hunted(
 			huntStep{src: "select u.name as who, count(*) from u left join p on p.owner = u.id group by who order by 2 desc, who", ordered: true},
 			huntStep{src: "select u.name as who, count(*) from u left join p on p.owner = u.id group by name order by 2 desc, who", ordered: true},
 		)},
@@ -422,10 +427,9 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "update u set team = team + 1 where team in (select team from u where id < 3) returning id, team"},
 			huntStep{src: "delete from u where id in (select max(id) from u group by team) and id not in (select boss from u where boss is not null) returning id"},
 		)},
-		{name: "a value that is not NULL without its row, of a body after a left join", finding: 3, steps: hunted(
+		{name: "a value that is not NULL without its row, of a body after a left join", steps: hunted(
 			huntStep{src: "with x as (select id, coalesce(title, '-') as title from p) select u.id, x.title from u left join x on x.id = u.id",
-				refused: "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON",
-				rewrite: "select u.id, coalesce(x.title, '-') as title from u left join p as x on x.id = u.id"},
+				refused: "CTE or subquery in FROM beside another table; no rewrite as one statement is known"},
 		)},
 		{name: "columns added between the statements of a transaction, read by rows older and newer than each, and rolled back", steps: hunted(
 			huntStep{src: "begin"},
@@ -600,13 +604,13 @@ func TestHunt(t *testing.T) {
 		{name: "nulls last after a condition in a window, whose rewrite is refused", finding: 4, steps: hunted(
 			huntStep{src: "select id, row_number() over (order by title like 'a%' nulls last, id) as rn from p", refused: "NULLS FIRST or NULLS LAST in a window", rewrite: "select id, row_number() over (order by title like 'a%' is null, title like 'a%', id) as rn from p"},
 		)},
-		{name: "a whole real of a column through a function in returning", finding: 1, steps: []huntStep{
+		{name: "a whole real of a column through a function in returning", steps: []huntStep{
 			{src: "create table t (k int primary key, r real) strict, without rowid"},
 			{src: "insert into t values (1, 3.0) returning r, r + 0.0, -r"},
 			{src: "select coalesce(r, 0.5) from t"},
-			{src: "update t set k = k returning coalesce(r, 0.5)"},
+			{src: "update t set k = k returning coalesce(r, 0.5)", refused: "REAL column as a value of CASE or of a function in RETURNING"},
 		}},
-		{name: "a grouping column with its table in one place and without it in another", finding: 2, steps: []huntStep{
+		{name: "a grouping column with its table in one place and without it in another", steps: []huntStep{
 			{src: "create table t (k int primary key, n int) strict, without rowid"},
 			{src: "insert into t values (1, 5), (2, 0), (3, 5)"},
 			{src: "select distinct t.n from t order by n", ordered: true},
