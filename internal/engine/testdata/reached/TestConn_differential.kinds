@@ -2584,3 +2584,145 @@
 10	reached: ordered: upsert: several rows backward
 11	reached: ordered: upsert: several rows forward
 76000	compared with SQLite
+# -> and ->> of JSON, of the profile json: a third of what it reaches.
+793	reached: json: ->
+465	reached: json: ->> in a cast as INTEGER
+250	reached: json: ->> in a cast as REAL
+548	reached: json: ->> in a cast as TEXT
+143	reached: json: ->> tested for NULL
+146	reached: json: a document within a string of another
+5	reached: json: advice followed: -> after ->
+5	reached: json: advice followed: -> after ->>
+7	reached: json: advice followed: -> as a condition
+8	reached: json: advice followed: -> compared by its order
+6	reached: json: advice followed: -> compared with a number
+7	reached: json: advice followed: -> compared with a value that is no JSON
+7	reached: json: advice followed: -> in arithmetic
+6	reached: json: advice followed: ->> after ->
+9	reached: json: advice followed: ->> as a condition
+5	reached: json: advice followed: ->> without a CAST
+3	reached: json: advice followed: ->> without a CAST in SET
+8	reached: json: advice followed: ->> without a CAST in WHERE
+10	reached: json: advice followed: a CAST of -> to INTEGER
+6	reached: json: advice followed: a CAST of -> to TEXT
+9	reached: json: advice followed: a CAST of ->> tested for NULL
+7	reached: json: advice followed: a CAST of ->> to BLOB
+5	reached: json: advice followed: a path that is a parameter
+11	reached: json: advice followed: a path that is an index
+5	reached: json: advice followed: a path with a name that needs quotes
+6	reached: json: advice followed: a path without $
+6	reached: json: advice followed: json
+6	reached: json: advice followed: json_array_length
+7	reached: json: advice followed: json_each
+6	reached: json: advice followed: json_extract
+8	reached: json: advice followed: json_extract tested for NULL
+5	reached: json: advice followed: json_set
+6	reached: json: advice followed: json_type
+35	reached: json: an operator in DO UPDATE
+26	reached: json: an operator in GROUP BY
+6	reached: json: an operator in HAVING
+82	reached: json: an operator in ON
+127	reached: json: an operator in ORDER BY
+109	reached: json: an operator in SET
+35	reached: json: an operator in VALUES
+603	reached: json: an operator in WHERE
+115	reached: json: an operator in an aggregate
+1058	reached: json: an operator in the select list
+72	reached: json: error of ->
+24	reached: json: error of ->> in a cast as INTEGER
+14	reached: json: error of ->> in a cast as REAL
+65	reached: json: error of ->> in a cast as TEXT
+119	reached: json: error of the document of ->>
+73	reached: json: error: JSON value of another type than its CAST
+54	reached: json: error: document that is JSON5 and no JSON
+49	reached: json: error: document with a name twice in one object
+33	reached: json: error: document with an unpaired surrogate
+43	reached: json: error: document with the character NUL in a name
+2	reached: json: error: real result that is not finite
+6	reached: json: refused: -> after ->
+7	reached: json: refused: -> after ->>
+9	reached: json: refused: -> as a condition
+10	reached: json: refused: -> compared by its order
+7	reached: json: refused: -> compared with a number
+9	reached: json: refused: -> compared with a value that is no JSON
+8	reached: json: refused: -> in arithmetic
+8	reached: json: refused: ->> after ->
+10	reached: json: refused: ->> as a condition
+7	reached: json: refused: ->> without a CAST
+7	reached: json: refused: ->> without a CAST in SET
+9	reached: json: refused: ->> without a CAST in WHERE
+12	reached: json: refused: a CAST of -> to INTEGER
+8	reached: json: refused: a CAST of -> to TEXT
+10	reached: json: refused: a CAST of ->> tested for NULL
+9	reached: json: refused: a CAST of ->> to BLOB
+7	reached: json: refused: a path that is a parameter
+12	reached: json: refused: a path that is an index
+6	reached: json: refused: a path with a name that needs quotes
+9	reached: json: refused: a path without $
+10	reached: json: refused: json
+9	reached: json: refused: json_array_length
+7	reached: json: refused: json_each
+9	reached: json: refused: json_extract
+11	reached: json: refused: json_extract tested for NULL
+7	reached: json: refused: json_set
+7	reached: json: refused: json_type
+# Statements of two features, of the profile crossed: a third of what it reaches.
+2	reached: crossed: aggregate: 1/1: ESCAPE expression must be a single character
+3	reached: crossed: aggregate: 1/1: integer overflow
+37	reached: crossed: aggregate: rows
+11	reached: crossed: aggregate: s4ql: division by zero
+3	reached: crossed: aggregate: s4ql: integer overflow
+3	reached: crossed: aggregate: too big
+3	reached: crossed: body: 1/1: ESCAPE expression must be a single character
+20	reached: crossed: body: ran
+5	reached: crossed: body: refused
+11	reached: crossed: body: rows
+7	reached: crossed: body: s4ql: division by zero
+4	reached: crossed: body: too big
+13	reached: crossed: delete: 8/8: attempt to write a readonly database
+36	reached: crossed: delete: ran
+24	reached: crossed: distinct: ran
+4	reached: crossed: distinct: refused
+21	reached: crossed: distinct: rows
+6	reached: crossed: distinct: s4ql: division by zero
+2	reached: crossed: distinct: s4ql: integer overflow
+3	reached: crossed: distinct: too big
+2	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
+24	reached: crossed: groups: ran
+5	reached: crossed: groups: refused
+14	reached: crossed: groups: rows
+9	reached: crossed: groups: s4ql: division by zero
+4	reached: crossed: groups: s4ql: integer overflow
+2	reached: crossed: groups: s4ql: real result that is not finite
+2	reached: crossed: groups: too big
+2	reached: crossed: join: 1/1: ESCAPE expression must be a single character
+16	reached: crossed: join: ran
+5	reached: crossed: join: rows
+6	reached: crossed: join: s4ql: division by zero
+9	reached: crossed: left join: ran
+5	reached: crossed: left join: rows
+6	reached: crossed: left join: s4ql: division by zero
+6	reached: crossed: select: 1/1: ESCAPE expression must be a single character
+26	reached: crossed: select: ran
+6	reached: crossed: select: refused
+27	reached: crossed: select: rows
+14	reached: crossed: select: s4ql: division by zero
+5	reached: crossed: select: s4ql: integer overflow
+3	reached: crossed: select: s4ql: real result that is not finite
+5	reached: crossed: select: too big
+3	reached: crossed: subquery: 1/1: ESCAPE expression must be a single character
+52	reached: crossed: subquery: ran
+7	reached: crossed: subquery: refused
+18	reached: crossed: subquery: rows
+14	reached: crossed: subquery: s4ql: division by zero
+2	reached: crossed: subquery: too big
+36	reached: crossed: update: 8/8: attempt to write a readonly database
+90	reached: crossed: update: ran
+4	reached: crossed: update: too big
+2	reached: crossed: window: 1/1: ESCAPE expression must be a single character
+22	reached: crossed: window: ran
+5	reached: crossed: window: refused
+24	reached: crossed: window: rows
+11	reached: crossed: window: s4ql: division by zero
+2	reached: crossed: window: s4ql: integer overflow
+3	reached: crossed: window: too big

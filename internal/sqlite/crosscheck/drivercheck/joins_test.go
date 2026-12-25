@@ -13,6 +13,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/jsondoc/jsondoctest"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -33,10 +34,10 @@ func (p *pair) ordersStar(s stmt.Statement) bool {
 
 // valued reports whether s is a select of the profile of the time with a condition between values or with
 // GROUP BY, whose WHERE [stmttest.PlanGroups] does not hold, which [pair.timeJoinOutcome] judges as it
-// does a join, or one that [pair.ordersStar] knows.
+// does a join, or one that [pair.ordersStar] knows. In the profile of JSON it is every select of a table.
 func (p *pair) valued(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue)) || p.ordersStar(s)
+	return ok && p.json && sel.HasTable() || ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue)) || p.ordersStar(s)
 }
 
 // modelled reports whether s is a join, a SELECT DISTINCT, or a select over a body, whose model [pair.joinOutcome] judges it by.
@@ -147,28 +148,83 @@ func (p *pair) reachTime(src string, got outcome) {
 }
 
 // timeJoinOutcome judges the run r of the call c of src, a join or a condition between values of the
-// profile of the time, whose functions and types [stmttest.JoinModel] does not hold, against SQLite's
-// rows, in their order where it has an ORDER BY and as a multiset without one: a QueryRow gives one of
-// them. [pair.timeQuirk] judges an evaluation error of s4ql.
+// profile of the time, or a join or a select over a body of that of JSON, whose functions and types
+// [stmttest.JoinModel] does not hold, against SQLite's rows, in their order where it has an ORDER BY and as a
+// multiset without one: a QueryRow gives one of them. [pair.timeQuirk] and [pair.jsonQuirk] judge an
+// evaluation error of s4ql.
 func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	if e, ok := stmttest.EvaluationOf(r.err); ok {
-		if !p.timeQuirk(firstStatement(src), s, args, e, o) {
+		if p.json && p.join.Sound && fmt.Sprint(raw) == fmt.Sprint(p.join.Args) {
+			return "no value of the sequence fails it"
+		}
+		if p.json && !p.jsonQuirk(src, s, args, e, o) || p.timed && !p.timeQuirk(firstStatement(src), s, args, e, o) {
 			return "SQLite's result of the operator of the error justifies it for no row"
 		}
 		p.y.excused(excusedEvaluation)
 		return ""
 	}
+	if p.json && strings.Contains(r.err, "join without a lookup on tags") && p.sideOf(s.Joins[0].Table, o).Indexes == nil {
+		// A rollback took the index that the profile creates.
+		return ""
+	}
 	want, err := p.joinQuery(o)(firstStatement(src), args)
 	if err != nil {
+		if p.json && r.failed == "" && r.err == "" && err.Error() == "1/1: malformed JSON" {
+			var lists [][]string
+			if c == callQueryRow || s.Limited() || s.Joins != nil || s.Body != nil || len(s.Subqueries) > 0 || len(s.Where) > 1 || len(s.Where) == 1 && s.Where[0].Operator == stmt.OpOr {
+				// s4ql can leave out the row that fails in SQLite.
+				lists = p.withoutMalformed(src, args, o)
+			}
+			if r.affected != "" && len(lists) > 0 {
+				// An Exec gives no rows.
+				return ""
+			}
+			if c == callQueryRow {
+				lists = append(lists, want)
+			}
+			// The row that fails in SQLite comes after the one that s4ql gives, in one of the orders of the key.
+			for _, order := range []string{" order by k", " order by k desc"} {
+				if c == callQueryRow && s.OrderBy == nil && s.Joins == nil && !s.Limited() {
+					rows, _ := p.joinQuery(o)(firstStatement(src)+order, args)
+					lists = append(lists, rows)
+				}
+			}
+			got := joinTexts(tb, r.rows)
+			if slices.ContainsFunc(lists, func(rows []string) bool {
+				switch {
+				case c != callQueryRow && s.OrderBy == nil:
+					slices.Sort(got)
+					slices.Sort(rows)
+					return slices.Equal(got, rows)
+				case c != callQueryRow:
+					return slices.Equal(got, rows)
+				case s.OrderBy != nil:
+					rows = rows[:min(1, len(rows))]
+				}
+				return len(got) == 1 && slices.Contains(rows, got[0])
+			}) {
+				return ""
+			}
+		}
 		if r.err != err.Error() {
-			return fmt.Sprintf("SQLite fails with %v", err)
+			return fmt.Sprintf("SQLite fails with %v after %q", err, want)
 		}
 		return ""
 	}
 	if c == callQueryRow && r.err == "no rows" && len(want) == 0 {
 		return ""
+	}
+	if p.json && (s.Joins != nil || s.Body != nil || len(s.Subqueries) > 0) && r.err == "1/1: malformed JSON" {
+		// s4ql tests the conditions of a join, a subquery, and a body in the order of the text, and SQLite by its
+		// plan, which can leave out the row whose text is no JSON.
+		bad, err := p.joinQuery(o)("select 1 from docs where not json_valid(d, 2) or not json_valid(j, 2) union all select 1 from tags where not json_valid(d, 2)", nil)
+		is.NotError(tb, err)
+		if len(bad) > 0 {
+			p.y.excused(excusedJSON)
+			return ""
+		}
 	}
 	if r.failed != "" {
 		return fmt.Sprintf("SQLite gives the rows %q", want)
@@ -194,6 +250,85 @@ func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []a
 		return fmt.Sprintf("SQLite gives the rows %q", want)
 	}
 	return p.listedColumns(src, c, args, raw, r, o)
+}
+
+// jsonQuirk reports whether the select s of the text src, of the profile of JSON, can have the evaluation error e, by
+// [stmttest.JoinFailure] for a join, by [stmttest.RowFailure] for a select of a table or of none, and by
+// [pair.hasFault] for one with an aggregate, a group, a subquery, or a body.
+func (p *pair) jsonQuirk(src string, s *stmt.Select, args []any, e *expr.Error, o runner) bool {
+	p.tb.Helper()
+	switch {
+	case s.HasAggregate() || len(s.GroupBy) > 0 || len(s.Subqueries) > 0 || s.Body != nil:
+		return p.hasFault(src, args, e.Kind, o)
+	case s.Joins == nil:
+		return stmttest.RowFailure(s, args, e, p.finds(o)) == ""
+	}
+	tables := []stmttest.JoinTable{p.sideOf(s.Table, o), p.sideOf(s.Joins[0].Table, o)}
+	return stmttest.JoinFailure(s, tables, args, e, p.finds(o)) == ""
+}
+
+// withoutMalformed gives the rows of the select of the text src, of the profile of JSON, over tables with NULL in
+// place of the texts that are no JSON: in all columns, and in each alone. SQLite reads the tables in the order of its
+// plan, and computes the select list of every row that it sorts, so that it can fail for a row that s4ql leaves out
+// without having read such a text.
+func (p *pair) withoutMalformed(src string, args []any, o runner) [][]string {
+	const without = "case when json_valid(%[1]v, 2) then %[1]v end as %[1]v"
+	src = firstStatement(src)
+	var lists [][]string
+	for _, columns := range [][]string{{"d", "j"}, {"d"}, {"j"}} {
+		read := map[string]string{"d": "d", "j": "j"}
+		for _, c := range columns {
+			read[c] = fmt.Sprintf(without, c)
+		}
+		with := "with docs as (select k, " + read["d"] + ", " + read["j"] + ", n, s, r from main.docs), tags as (select k, doc, " + fmt.Sprintf(without, "d") + " from main.tags)"
+		if rest, ok := strings.CutPrefix(src, "with "); ok {
+			with += ", " + rest
+		} else {
+			with += " " + src
+		}
+		if rows, err := p.joinQuery(o)(with, args); err == nil {
+			lists = append(lists, rows)
+		}
+	}
+	return lists
+}
+
+// hasFault reports whether a document of the tables of the profile of JSON, one within a string of another, an
+// argument, or a string of the text src is one that the kind of an evaluation error names. An error of the type of a value in a document is
+// not looked for.
+func (p *pair) hasFault(src string, args []any, kind error, o runner) bool {
+	p.tb.Helper()
+	reasons := map[error]string{expr.ErrJSON5: jsondoctest.ReasonJSON5, expr.ErrJSONDuplicate: jsondoctest.ReasonDuplicate, expr.ErrJSONSurrogate: jsondoctest.ReasonSurrogate, expr.ErrJSONName: jsondoctest.ReasonNUL}
+	reason, ok := reasons[kind]
+	if !ok {
+		return true
+	}
+	docs := "select d as x from docs union all select j from docs union all select case when json_valid(j, 2) then j ->> '$.in' end from docs union all select s from docs union all select d from tags"
+	args = slices.Clone(args)
+	for _, text := range regexp.MustCompile("'(?:[^']|'')*'").FindAllString(src, -1) {
+		args = append(args, strings.ReplaceAll(text[1:len(text)-1], "''", "'"))
+	}
+	var texts []any
+	for _, a := range args {
+		if text, ok := a.(string); ok {
+			docs, texts = docs+" union all select ?", append(texts, text)
+		}
+	}
+	rows, err := p.joinQuery(o)("select 1 from ("+docs+") where "+jsondoctest.Reason("x")+" = '"+reason+"' limit 1", texts)
+	is.NotError(p.tb, err)
+	return len(rows) > 0
+}
+
+// finds gives the [stmttest.Finds] of o.
+func (p *pair) finds(o runner) stmttest.Finds {
+	return func(src string, args []any) (found, malformed bool) {
+		p.tb.Helper()
+		rows, err := p.joinQuery(o)(src, args)
+		if malformed = err != nil && err.Error() == "1/1: malformed JSON"; !malformed {
+			is.NotError(p.tb, err, src)
+		}
+		return len(rows) > 0, malformed
+	}
 }
 
 // timeQuirk reports whether the select s of the text src, of the profile of the time, has the operator
@@ -300,7 +435,7 @@ func prefixOf(distinct, body, union bool) string {
 func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
-	if p.timed {
+	if p.timed || p.json {
 		return p.timeJoinOutcome(src, c, s, args, raw, r, o)
 	}
 	side := func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }
@@ -544,7 +679,7 @@ func (p *pair) lateral(s stmt.Statement, o runner) bool {
 
 // lateralOutcome judges the run r of the call c of src, the statement s that [pair.lateral] reports, with
 // the arguments args as SQLite binds them, and raw as the call gave them, on o: an update or a delete by
-// [pair.filterOutcome], a select that [stmttest.JoinModel] holds by [pair.joinOutcome], and another by
+// [pair.filterOutcome], a select of the profile of JSON by [pair.timeJoinOutcome], one that [stmttest.JoinModel] holds by [pair.joinOutcome], and another by
 // SQLite's rows. It gives what is wrong, or "".
 func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []any, r outcome, o runner) string {
 	sel, ok := s.(*stmt.Select)
@@ -553,6 +688,9 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 		// In its profile, [pair.judgeAdvice] compares the refusal with the one that it draws.
 		p.y.excused(excusedListedRefusal)
 		return ""
+	}
+	if ok && p.json {
+		return p.timeJoinOutcome(src, c, sel, args, raw, r, o)
 	}
 	// fails reports whether the run fails with an error of s4ql alone that a row has. A write of a read-only
 	// transaction fails before it reads one, and SQLite does not try its texts there.
@@ -615,7 +753,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		p.y.reached("crossed: " + stmttest.CrossedForm(s) + ": " + outcome)
 		return ""
 	}
-	_, isSelect := s.(*stmt.Select)
+	sel, isSelect := s.(*stmt.Select)
 	leaves := stmttest.WithLeaves(s)
 	rules := append(p.listedRefusals(src, leaves, args, o), stmttest.MergedRefusals(leaves, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })...)
 	if len(rules) > 0 && !r.notSupported() {
@@ -638,7 +776,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	is.NotError(tb, err, src)
 	if isSelect {
 		// The rows without an error, or those before it.
-		if failure := p.strayRows(raised, c, args, r, o); failure != "" {
+		if failure := p.strayRows(raised, args, r, o, stmttest.ShowsOne(sel)); failure != "" {
 			return failure
 		}
 	}
@@ -656,8 +794,14 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		return count(r.err)
 	}
 	soft := raised.Text(stmttest.RaisedForm{Hard: []int{}})
-	if c != callQueryRow {
-		form := stmttest.RaisedForm{Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
+	limit, limited := int64(0), false
+	if isSelect && sel.Limited() {
+		limit, limited = stmttest.BoundValue(sel.Limit, args).(int64)
+		limited = limited && limit >= 0
+	}
+	// QueryRow reads one row, and a LIMIT can stop s4ql at the last one that it allows.
+	if (c != callQueryRow || r.err == "no rows") && (!limited || int64(len(r.rows)) < limit) {
+		form := stmttest.RaisedForm{Sorted: true, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
 		for _, text := range raised.Demands(form) {
 			if failure := p.trial(o, text, args); failure != "" {
 				return fmt.Sprintf("a value of the text has the error %q", cmp.Or(raised.Raised(failure), failure))
@@ -684,9 +828,10 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 // zeroValue matches a value that is a zero with a sign, in a row whose values have commas between them.
 var zeroValue = regexp.MustCompile(`float64:-0(,|$)`)
 
-// strayRows is [stmttest.Strays] of the rows of r, those of the select of raised in the call c with the arguments args as
-// SQLite binds them, or those before its error, against those of o with NULL for what fails.
-func (p *pair) strayRows(raised *stmttest.Raised, c call, args []any, r outcome, o runner) string {
+// strayRows is [stmttest.Strays] of the rows of r, those of the select of raised with the arguments args as SQLite binds
+// them, or those before its error, against those of o with NULL for what fails. If unsigned, the sign of a zero can
+// differ: the rows of a DISTINCT or a group decide it.
+func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runner, unsigned bool) string {
 	tb := p.tb
 	tb.Helper()
 	if len(r.before) == 0 && len(r.rows) == 0 {
@@ -706,8 +851,7 @@ func (p *pair) strayRows(raised *stmttest.Raised, c call, args []any, r outcome,
 				is.NotError(tb, err, row)
 				value, err := strconv.Unquote(quoted)
 				is.NotError(tb, err, row)
-				// The rows of a group decide the sign of its zero.
-				if value == "float64:-0" {
+				if unsigned && value == "float64:-0" {
 					value = "float64:0"
 				}
 				values, rest = append(values, value), rest[len(quoted):]
@@ -787,12 +931,16 @@ func (p *pair) trial(o runner, text string, args []any) string {
 		}
 		return ""
 	}
-	if db, ok := o.(queryer); ok {
+	db, ok := o.(queryer)
+	switch {
+	case p.tx != nil && p.tx.readOnly:
+		// SQLite refuses a write there before it changes a row, and the begin of a transaction too.
+	case ok:
 		tx, err := db.BeginTx(tb.Context(), nil)
 		is.NotError(tb, err)
 		defer func() { is.NotError(tb, tx.Rollback()) }()
 		o = tx
-	} else {
+	default:
 		_, err := o.ExecContext(tb.Context(), "savepoint s4ql_trial")
 		is.NotError(tb, err)
 		defer func() {

@@ -139,6 +139,9 @@ func UpsertSites(c stmt.Conflict) []ArithmeticSite {
 		for _, side := range sidesOf(cond) {
 			add(side, ArithmeticSite{Set: -1, Where: j})
 		}
+		if hasJSON(cond.Tested.Expression) {
+			add(cond.Tested.Expression, ArithmeticSite{Set: -1, Where: j})
+		}
 	}
 	return sites
 }

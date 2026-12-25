@@ -35,6 +35,11 @@ func TestRaised_Text(t *testing.T) {
 		{"should raise a second row of a subquery that names a column outside it", "select (select u.k from t u where u.k + t.k < 2) from t", "s4ql: subquery used as a value gave more than one row (at offset 7)"},
 		{"should raise nothing of a part without a column where no row computes it", "select k from t where k = 99 and s || ('aaaaaa' || 'aaaaaa') = 'x'", ""},
 		{"should raise nothing of a part without a column in a select list without a row", "select s || ('aaaaaa' || 'aaaaaa') from t where k = 99", ""},
+		{"should raise the reason of a document that s4ql refuses", "select j -> '$.a' from d where k = 0", "s4ql: document that is JSON5 and no JSON in -> (at offset 7)"},
+		{"should raise SQLite's error of a text that is no JSON", "select j ->> '$.a' is null from d where k = 1", "1/1: malformed JSON"},
+		{"should raise the type of a value that its CAST does not take", "select cast(j ->> '$.a' as int) from d where k = 2", "s4ql: JSON value of another type than its CAST in cast (at offset 7)"},
+		{"should raise nothing for a value of the type of its CAST", "select cast(j ->> '$.a' as text) from d where k = 2", ""},
+		{"should raise the error of JSON beside a NULL", "select k from d where null = j -> '$.a'", "s4ql: document that is JSON5 and no JSON in -> (at offset 29)"},
 		{"should raise the error of a WHERE for a row whose group a HAVING leaves out", "select k from t where a / k = 1 group by k having k = 1", "s4ql: division by zero in / (at offset 22)"},
 		{"should raise an error over a column whose name starts a CTE", "select with / 0, w.with from w", "s4ql: division by zero in / (at offset 7)"},
 		{"should leave a statement without an operator alone", "select k from t order by k limit 1", ""},
@@ -43,7 +48,8 @@ func TestRaised_Text(t *testing.T) {
 	is.NotError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 	for _, src := range []string{"create table t (k int primary key, a int, s text) strict, without rowid", "insert into t values (0, 1, 'aaaaaa'), (1, 1, 'a')",
-		`create table w ("with" int primary key) strict, without rowid`, "insert into w values (1)"} {
+		`create table w ("with" int primary key) strict, without rowid`, "insert into w values (1)",
+		"create table d (k int primary key, j text) strict, without rowid", `insert into d values (0, '{"a":1,}'), (1, '{'), (2, '{"a":"b"}')`} {
 		is.NotError(t, c.Exec(src))
 	}
 	for _, test := range tests {
@@ -61,6 +67,35 @@ func TestRaised_Text(t *testing.T) {
 	}
 }
 
+func TestRaised_Only(t *testing.T) {
+	c, err := sqlite.Open(":memory:")
+	is.NotError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+	for _, src := range []string{"create table d (k int primary key, j text) strict, without rowid", `insert into d values (0, '{"a":1,}'), (1, '{'), (2, '{"a":1,"a":2}')`} {
+		is.NotError(t, c.Exec(src))
+	}
+	r, err := stmttest.Raise("select j -> '$.b' from d order by k", 0)
+	is.NotError(t, err)
+	for _, test := range []struct {
+		name, message string
+		raises        bool
+	}{
+		{"should raise the error of the first row", "s4ql: document that is JSON5 and no JSON in -> (at offset 7)", true},
+		{"should raise the error of SQLite behind it", "1/1: malformed JSON", true},
+		{"should raise the error of the last row behind both", "s4ql: document with a name twice in one object in -> (at offset 7)", true},
+		{"should not raise an error that no row has", "s4ql: document with an unpaired surrogate in -> (at offset 7)", false},
+		{"should not raise the error at another offset", "s4ql: document with a name twice in one object in -> (at offset 9)", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			only, got := r.Only(test.message), ""
+			if err := c.Exec(only.Text(stmttest.RaisedForm{Hard: []int{0}})); err != nil {
+				got = err.Error()
+			}
+			is.Equal(t, test.raises, only.Raises(got), got)
+		})
+	}
+}
+
 func TestRaisedForm(t *testing.T) {
 	c, err := sqlite.Open(":memory:")
 	is.NotError(t, err)
@@ -69,8 +104,8 @@ func TestRaisedForm(t *testing.T) {
 		is.NotError(t, c.Exec(src))
 	}
 	form := stmttest.RaisedForm{
-		Once:   func(src string) bool { return !strings.Contains(src, "t.") },
-		Served: func(column string) bool { return column == "k" },
+		Once: func(src string) bool { return !strings.Contains(src, "t.") },
+		Keys: func(string) [][]string { return [][]string{{"k"}} },
 	}
 	tests := []struct {
 		name, src string
@@ -104,6 +139,9 @@ func TestRaisedForm(t *testing.T) {
 		{"should leave out a LIKE for a row whose escape character is not one character", "select k from t where cast(k as text) like 'a' escape substr('ab', t.k + 1)", stmttest.RaisedForm{Escapes: true}, false},
 		{"should stop at the limit", "select x.k from (select k from t order by k limit 5) as x where 1 / (x.k - 1) < 5 order by x.k limit 1", form, false},
 		{"should read past the limit of the statement when sorted", "select x.k from (select k from t order by k limit 5) as x where 1 / (x.k - 1) < 5 order by x.k limit 1", stmttest.RaisedForm{Sorted: true}, true},
+		{"should test the WHERE before the ON that finds no row by a key", "select 1 from t join u on u.a = t.a and u.a + t.a = 9 where 1 / (t.k + u.a - 1) = 1", stmttest.RaisedForm{WhereFirst: true}, true},
+		{"should find the pairs by the keys of the ON before the WHERE", "select 1 from t join u on u.a = t.k where 1 / (t.k + u.a - 1) = 2", stmttest.RaisedForm{WhereFirst: true}, false},
+		{"should test the ON after the WHERE", "select 1 from t join u on u.a = t.a and 1 / (t.k + u.a - 1) = 1 where t.k = 1", stmttest.RaisedForm{WhereFirst: true}, false},
 		{"should keep the limit of a body when sorted", "select x.k from (select k from t order by k limit 1) as x where 1 / (x.k - 1) < 5 order by x.k limit 1", stmttest.RaisedForm{Sorted: true}, false},
 	}
 	for _, test := range tests {
@@ -163,6 +201,8 @@ func TestRaised_Lookups(t *testing.T) {
 		{"should test it after those of the first table before it", "select 1 from t join u on u.k = t.k where t.a = 9 and u.a = 1 and 1 / t.k = 1", 1, false},
 		{"should leave a condition on the second table to the join", "select 1 from t join u on u.k = t.k where 1 / (t.k + u.a) = 1", 0, false},
 		{"should test a condition with a subquery that names the first table", "select 1 from t join u on u.k = t.k where 1 / t.k = (select max(q.k) from u q where q.k = t.k)", 1, true},
+		{"should test a condition of the ON on the first table without a row of the second", "select 1 from t join u on u.k = t.k and 1 / t.k = 1", 1, true},
+		{"should leave the ON of a left join to the join", "select 1 from t left join u on u.k = t.k and 1 / t.k = 1", 0, false},
 		{"should give nothing for a select of one table", "select 1 from t where 1 / t.k = 1", 0, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -214,6 +254,8 @@ func TestRaised_Keyed(t *testing.T) {
 		{"should give the terms of the ORDER BY, one of them an alias", "select k, a + 1 as n from t order by s desc, n", "2,3,b,3,0;3,,a,,0;1,1,a,1,0;", 3},
 		{"should mark no row for an operator that a CASE can leave out", "select k, case when a > 0 then 6 / a end as n from t where k < 3", "1,,0;2,3,0;", 1},
 		{"should mark the rows of a star with no space behind it", "select 6 / a, *from t where k < 3", ",1,0,a,1;3,2,2,b,0;", 1},
+		{"should mark a row that a condition fails for", "select k from t where 6 / a is null", "1,1;3,0;", 1},
+		{"should give the result column of a position, and not that of its name as an alias", "select k as a, a as k from t where k < 3 order by 1", "1,0,1,0;2,2,2,0;", 2},
 		{"should mark the error of an aggregate", "select sum(k * 1e308), count(*) from t", "Inf,3,1;", 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -316,7 +358,9 @@ func TestRaised_Demands(t *testing.T) {
 		{"should fail for a value of SET", "update t set a = 6 / a", 1, true},
 		{"should fail for a condition of a row of a join", "select x.k from t x join t y on y.k = x.k where 6 / x.a > 1", 1, true},
 		{"should fail for a condition of a row of a join in groups", "select x.k, count(*) from t x join t y on y.k = x.k where 6 / x.a > 1 group by x.k", 1, true},
-		{"should not fail for a row that a join leaves out", "select x.k from t x join t y on y.k = x.k + 1 and y.k = 3 where 6 / x.a > 1", 1, false},
+		{"should not fail for a row that a join leaves out", "select x.k from t x join t y on y.k = x.k + 1 and y.k = 3 where 6 / x.a > 1", 2, false},
+		{"should fail for a condition of an ON", "select x.k from t x join t y on y.k = x.k and 6 / x.a > 1", 1, true},
+		{"should give nothing for the ON of a left join", "select x.k from t x left join t y on y.k = x.k and 6 / x.a > 1", 0, false},
 		{"should not fail for a condition without a column, which stands before every row", "select x.k from t x join t y on y.k = 9 where 6 / 0 > 1", 0, false},
 		{"should give nothing for a select with a LIMIT", "select 6 / a from t order by k limit 1", 0, false},
 	} {

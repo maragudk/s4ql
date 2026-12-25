@@ -688,6 +688,35 @@ type bugs struct {
 	foreignKeyBugs
 	crossedBugs
 	orderedBugs
+	jsonBugs
+}
+
+// jsonBugs are the planted bugs of -> and ->>.
+type jsonBugs struct {
+	// jsonComma makes -> and ->> take a document with a comma after the last element or member, as SQLite does.
+	jsonComma bool
+	// jsonFirstName makes -> and ->> take a document with a name twice, and give the first value, as SQLite does.
+	jsonFirstName bool
+	// jsonMalformedNull makes -> and ->> give NULL for a text that is no JSON.
+	jsonMalformedNull bool
+	// jsonLastOff makes [#-n] count from the place after the last element.
+	jsonLastOff bool
+	// jsonSplitName splits a name in quotes at a dot.
+	jsonSplitName bool
+	// jsonMissingNull makes a path that leads to nothing lead to a JSON null.
+	jsonMissingNull bool
+	// jsonSpace makes -> write a space after each comma.
+	jsonSpace bool
+	// jsonCanonical makes -> write numbers and strings in their shortest spelling, and sort the members.
+	jsonCanonical bool
+	// jsonEscaped makes ->> leave the escapes in a string.
+	jsonEscaped bool
+	// jsonNullText makes ->> of a JSON null in a cast to a text give the text null.
+	jsonNullText bool
+	// jsonTrueAny makes ->> of a boolean give SQLite's 1 or 0 in a cast to a text or a real too.
+	jsonTrueAny bool
+	// jsonWide makes ->> of a number that is no integer of 64 bits give SQLite's integer for it in a cast to one.
+	jsonWide bool
 }
 
 // uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing
@@ -1826,6 +1855,30 @@ func (b bugs) fault() expr.Fault {
 		return expr.FaultExtremeNull
 	case b.roundEven:
 		return expr.FaultRoundEven
+	case b.jsonComma:
+		return expr.FaultJSONComma
+	case b.jsonFirstName:
+		return expr.FaultJSONFirstName
+	case b.jsonMalformedNull:
+		return expr.FaultJSONMalformed
+	case b.jsonLastOff:
+		return expr.FaultJSONLast
+	case b.jsonSplitName:
+		return expr.FaultJSONSplitName
+	case b.jsonMissingNull:
+		return expr.FaultJSONMissing
+	case b.jsonSpace:
+		return expr.FaultJSONSpace
+	case b.jsonCanonical:
+		return expr.FaultJSONCanonical
+	case b.jsonEscaped:
+		return expr.FaultJSONEscaped
+	case b.jsonNullText:
+		return expr.FaultJSONNull
+	case b.jsonTrueAny:
+		return expr.FaultJSONTrue
+	case b.jsonWide:
+		return expr.FaultJSONWide
 	}
 	return 0
 }

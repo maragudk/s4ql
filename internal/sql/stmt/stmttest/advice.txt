@@ -1,5 +1,13 @@
 * of a table in RETURNING; write *
 + sign; leave it out, which gives the same value
+-> as a condition, whose text SQLite reads as a number, 0 also for 'true'; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value
+-> as a number, which gives the text of JSON; write CAST(x ->> '$.a' AS INTEGER), or AS REAL
+-> compared by its order, which is that of the text of JSON, where '10' is below '9'; write CAST(x ->> '$.a' AS INTEGER), AS REAL, or AS TEXT
+-> compared with another value than a text of JSON in the statement; write CAST(x ->> '$.a' AS TEXT) = 'x', AS INTEGER, or AS REAL, or, for an object, an array, a boolean, or null, its text, as in x -> '$.a' = '[]' or x -> '$.a' = 'true'
+-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document, and one path, as in x -> '$.a.b', where it is an object or an array
+-> or ->> after another, which reads JSON within the same document; write one with this path: <path>
+->> as a condition; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value
+->> without a CAST directly around it; write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field
 <operands> in a call of <function>; write every argument with one type, such as 0.0 instead of 0 beside a real
 <operands>; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real
 <value> in a call of <function>; write CAST(... AS INTEGER)
@@ -19,6 +27,10 @@ argument <number> in a call of <function>, which is <kind>; write CAST(... AS TE
 ASC in a PRIMARY KEY; leave it out, since it changes nothing
 BETWEEN in a condition of CASE or iif; write >= and <= with AND
 binary operator; compute the value in the application and pass it as a ?
+CAST of -> to a number; write CAST(x ->> '$.a' AS INTEGER), or AS REAL
+CAST of -> to TEXT; write CAST(x ->> '$.a' AS TEXT) for a string, or leave out the CAST for the text of JSON
+CAST of ->> tested for NULL; write x ->> '$.a' IS NULL, or IS NOT NULL
+CAST of ->> to BLOB; write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB) for a string
 char without an argument; write ''
 COLLATE beside LIKE; leave it out, since LIKE compares the same with every collation
 column named twice in a PRIMARY KEY; name it once
@@ -72,6 +84,16 @@ INTERSECT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a
 join in a subquery that names a table outside it; write 1 IN (SELECT 1 FROM ...) in place of EXISTS, and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS, with the rest of the subquery, each alias of its list that is no column of its tables written out, each column with its table before it, and without any ORDER BY and LIMIT above zero
 join in parentheses; write the tables one after another without them, and the ON that follows them after their first table
 join of more than 8 tables; join the first 8, and read the others in a second SELECT of the same transaction, by the keys that this one gives
+JSON path that is an integer; write this path: <path>
+JSON path that is no string in the statement; write the path in its text, such as '$.a', and where the application chooses the name, a statement for each name
+JSON path with a name that needs quotes; write this path: <path>
+JSON path without $; write this path: <path>
+json; write x -> '$', which gives the document without the space between its tokens, or build a document in the application and pass it as a ?
+json_array_length; write x -> '$.a' = '[]' for whether the array is empty, and count its elements in the application
+json_each or json_tree, for which SQL has nothing else; write x IN (?, ?) for a list of values that the application has, or select the document and walk it in the application
+json_extract; write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field, nullif(x -> '$.a', 'null') for the text of an object or an array, or x ->> '$.a' IS NULL
+json_set, json_insert, json_replace, json_remove, json_patch, or json_array_insert, for which SQL has nothing else; select the document, change it in the application, and write it whole as a ?, in one transaction
+json_type; write x -> '$.a' = 'null', x -> '$.a' IN ('true', 'false'), or substr(x -> '$.a', 1, 1) = '[' for an array, '{' for an object, and '"' for a string
 LIKE as an operand; write it as a condition of its own, or its opposite where the comparison needs it false
 literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1 = 0 if it is false
 MATCH; leave it out, since it changes nothing

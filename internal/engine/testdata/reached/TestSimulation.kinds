@@ -2590,6 +2590,73 @@
 2	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
 20	foreign keys: upsert of no column of a key that changes rows
 3	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
+# Left out on 2026-12-25, when a catch-up came to download each commit object once, which moves
+# the draws of the seeds with the engine unchanged. Each was reached three or four
+# times by one environment before, and is still reached, but by none three times:
+#   foreign keys: inner join without a row
+#   values: do nothing with RETURNING of one row: evaluation error of a default
+#   keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+#   addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
+#   addcolumn: column with a default of blob, on a table with rows: duplicate column name
+#   addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
+#   windows: advice followed: number the groups, and compute with the number, around them
+#   windows: error over a merged body: s4ql: integer overflow
+#   windows: window function that fails: 1/1: integer overflow
+# -> and ->> of JSON, of the profile json: a third of what it reaches.
+1005	json: ->
+617	json: ->> in a cast as INTEGER
+317	json: ->> in a cast as REAL
+738	json: ->> in a cast as TEXT
+206	json: ->> tested for NULL
+203	json: a document within a string of another
+36	json: an operator in DO UPDATE
+36	json: an operator in GROUP BY
+6	json: an operator in HAVING
+80	json: an operator in ON
+174	json: an operator in ORDER BY
+145	json: an operator in SET
+50	json: an operator in VALUES
+757	json: an operator in WHERE
+131	json: an operator in an aggregate
+1465	json: an operator in the select list
+85	json: error of ->
+12	json: error of ->> in a cast as INTEGER
+11	json: error of ->> in a cast as REAL
+38	json: error of ->> in a cast as TEXT
+125	json: error of the document of ->>
+48	json: error: JSON value of another type than its CAST
+76	json: error: document that is JSON5 and no JSON
+57	json: error: document with a name twice in one object
+28	json: error: document with an unpaired surrogate
+35	json: error: document with the character NUL in a name
+2	json: error: text that is not valid UTF-8 or has the character NUL
+16	json: refused: -> after ->
+15	json: refused: -> after ->>
+16	json: refused: -> as a condition
+14	json: refused: -> compared by its order
+11	json: refused: -> compared with a number
+14	json: refused: -> compared with a value that is no JSON
+14	json: refused: -> in arithmetic
+12	json: refused: ->> after ->
+12	json: refused: ->> as a condition
+9	json: refused: ->> without a CAST
+14	json: refused: ->> without a CAST in SET
+15	json: refused: ->> without a CAST in WHERE
+13	json: refused: a CAST of -> to INTEGER
+17	json: refused: a CAST of -> to TEXT
+15	json: refused: a CAST of ->> tested for NULL
+13	json: refused: a CAST of ->> to BLOB
+19	json: refused: a path that is a parameter
+12	json: refused: a path that is an index
+15	json: refused: a path with a name that needs quotes
+14	json: refused: a path without $
+13	json: refused: json
+14	json: refused: json_array_length
+12	json: refused: json_each
+12	json: refused: json_extract
+14	json: refused: json_extract tested for NULL
+14	json: refused: json_set
+13	json: refused: json_type
 # Statements of two features, of the profile crossed: a third of what it reaches.
 3	crossed: aggregate: 1/1: ESCAPE expression must be a single character
 46	crossed: aggregate: 1/1: no such table: goods

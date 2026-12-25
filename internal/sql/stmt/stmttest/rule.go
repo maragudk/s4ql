@@ -847,7 +847,7 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 			}
 			return fmt.Sprintf("abs(case when typeof(%[1]v) <> 'integer' or %[1]v > -9223372036854775808 then %[1]v end)", texts[0]), slices.Concat(bound, bound, bound)
 		}
-		return e.Function.Call(strings.Join(texts, ", ")), bound
+		return e.Function.Call(texts...), bound
 	case stmt.ExprAggregate:
 		if e.Aggregate == stmt.AggCountStar {
 			return e.Aggregate.String(), nil
@@ -2210,6 +2210,10 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		}
 		name, columns := columnsOf(q.Table.Value)
 		if columns == nil {
+			continue
+		}
+		if q.HasWindow() && TotalWindowOrder(Named(q, columns), []JoinTable{{Columns: columns}}) {
+			// The alias of a row_number can order the rows alone.
 			continue
 		}
 		if rule := orderRuleOf(name, columns, Named(q, columns)); rule != "" {

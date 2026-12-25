@@ -68,7 +68,7 @@ var adviceText string
 var advisedPattern = sync.OnceValue(func() *regexp.Regexp {
 	parts := strings.NewReplacer(
 		"<name>", `("([^"]|"")*"|\S+)`, "<type>", "[A-Z]+", "<function>", "[a-z_]+",
-		"<value>", "(column of type [A-Z]+|integer|real|text|blob)", "<kind>", "(an integer|a real|text|a blob)", "<number>", `\d+`, "<statement>", `\n.+`,
+		"<value>", "(column of type [A-Z]+|integer|real|text|blob)", "<kind>", "(an integer|a real|text|a blob)", "<number>", `\d+`, "<path>", `'\$[^']*'`, "<statement>", `\n.+`,
 		"<operands>", "[^;]+", "<clause>", "(UNION|DISTINCT|ORDER BY)", "<other>", "(, and give each other type a result column of its own, with NULL in the SELECTs without it)?",
 		"<sorted>", "(, and in ORDER BY write the column of the [a-z]+( before that of the [a-z]+)+, each in the same direction)?",
 		"<arguments>", `(, with the arguments in the order \d+(, \d+)*)?`, "<limit>", "(; LIMIT needs the primary key of each table in ORDER BY)?",

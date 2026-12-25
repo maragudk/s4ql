@@ -3,6 +3,7 @@ package stmttest
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -56,6 +57,11 @@ const (
 	GivenEvaluation = "evaluation error"
 	GivenTooBig     = "18/18: string or blob too big"
 	GivenOverflow   = "1/1: integer overflow"
+
+	givenEscape  = "1/1: ESCAPE expression must be a single character"
+	givenPattern = "1/1: LIKE or GLOB pattern too complex"
+
+	givenMalformed = "1/1: malformed JSON"
 )
 
 // Difference is a known difference between s4ql and SQLite, with what implies it, what records it, and what shows
@@ -146,7 +152,8 @@ func failsWith(what string) func(o Observed) bool {
 // what s4ql computes there and SQLite can leave out.
 func computesFirst(parts ...string) func(o Observed) bool {
 	return func(o Observed) bool {
-		return o.Ours.Err != "" && o.Ours.Err != GivenRefusal && o.Theirs.Err != o.Ours.Err &&
+		ofValue := []string{GivenEvaluation, GivenTooBig, GivenOverflow, givenEscape, givenPattern, givenMalformed}
+		return slices.Contains(ofValue, o.Ours.Err) && o.Theirs.Err != o.Ours.Err &&
 			slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(strings.ToLower(o.Src), p) })
 	}
 }
@@ -170,11 +177,14 @@ func otherZero(o Observed) bool {
 	return o.Ours.Err == "" && o.Theirs.Err == "" && !sameRows(o.Ours.Rows, o.Theirs.Rows) && sameRows(unsigned(o.Ours.Rows), unsigned(o.Theirs.Rows))
 }
 
+// negativeZero matches the value of a row that is a zero with a sign, with what comes after it.
+var negativeZero = regexp.MustCompile(`real -0([,"]|$)`)
+
 // unsigned gives rows without the signs of their zeros.
 func unsigned(rows []string) []string {
 	all := make([]string, len(rows))
 	for i, r := range rows {
-		all[i] = strings.ReplaceAll(r, "real -0", "real 0")
+		all[i] = negativeZero.ReplaceAllString(r, "real 0$1")
 	}
 	return all
 }
@@ -638,6 +648,24 @@ func Differences() []Difference {
 			},
 		},
 		{
+			ID: "unread-set-columns", Class: ErrorForAnswer,
+			When:   "the subquery of an IN has several columns, in a condition or a left join that SQLite leaves out",
+			Record: "todo/in-list.md", Words: "SQLite can drop a condition with its subquery",
+			Excuses: []string{
+				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
+			},
+			Holds: func(o Observed) bool {
+				return strings.HasPrefix(o.Ours.Err, "1/1: sub-select returns ") && o.Theirs.Err == ""
+			},
+			Shown: Shown{
+				Setup:  shownTables,
+				Src:    "select t.k from t left join t as y on y.k = t.k and y.k not in (select k, a from u)",
+				Ours:   "1/1: sub-select returns 2 columns - expected 1",
+				Theirs: "[1; 2; 3]",
+				Near:   "select t.k from t left join t as y on y.k = t.k and y.k not in (select k from u)",
+			},
+		},
+		{
 			ID: "unread-body", Class: ErrorForAnswer,
 			When:   "a column of a body that nothing names, or a condition that SQLite moves into it, leaves out what fails",
 			Record: "todo/cte.md", Words: "A column of a streamed body that nothing names",
@@ -689,7 +717,9 @@ func Differences() []Difference {
 			Excuses: []string{
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
-			Holds: failsWith(""),
+			Holds: func(o Observed) bool {
+				return failsWith("text that is not valid UTF-8")(o) || failsWith("real result that is not finite")(o) && strings.Contains(strings.ToLower(o.Src), "cast")
+			},
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select cast(x'ff' as text)",
@@ -697,6 +727,67 @@ func Differences() []Difference {
 				Theirs: `["\xff"]`,
 				Near:   "select cast(x'61' as text)",
 			},
+		},
+		{
+			ID: "json-document", Class: ErrorForAnswer,
+			When:   "-> or ->> reads a document that is JSON5, or has a name twice in one object, half of a surrogate pair, or a NUL in a name",
+			Record: "todo/json.md", Words: "an unpaired surrogate, and the character NUL in a name are errors of s4ql's own",
+			Excuses: []string{
+				"evaluation error that SQLite's result of its operator justifies",
+				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
+			},
+			Driver: []string{
+				"an evaluation error of arithmetic, which SQLite's result of its operator justifies",
+			},
+			Holds: failsWith("s4ql: document "),
+			Shown: Shown{
+				Src:    "select '{\"a\":1,\"a\":2}' -> '$.a'",
+				Ours:   "s4ql: document with a name twice in one object in -> (at offset 7)",
+				Theirs: `["1"]`,
+				Near:   "select '{\"a\":1,\"b\":2}' -> '$.a'",
+			},
+			Planted: "jsonComma jsonFirstName",
+		},
+		{
+			ID: "json-type", Class: ErrorForAnswer,
+			When:   "the value at a path has another type than its CAST",
+			Record: "todo/json.md", Words: "SQLite converts anything to anything",
+			Excuses: []string{
+				"evaluation error that SQLite's result of its operator justifies",
+				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
+			},
+			Driver: []string{
+				"an evaluation error of arithmetic, which SQLite's result of its operator justifies",
+			},
+			Holds: failsWith(" in a CAST to "),
+			Shown: Shown{
+				Src:    "select cast('{\"a\":true}' ->> '$.a' as text)",
+				Ours:   "s4ql: a boolean at $.a in a CAST to TEXT, which takes a string (at offset 7)",
+				Theirs: `["1"]`,
+				Near:   "select cast('{\"a\":true}' ->> '$.a' as integer)",
+			},
+			Planted: "jsonTrueAny jsonWide jsonNullText",
+		},
+		{
+			ID: "json-by-plan", Class: ErrorForAnswer,
+			When:   "a text that is no JSON is one that no row needs, or that SQLite's plan leaves out",
+			Record: "todo/json.md", Words: "can fail for a document that SQLite's plan leaves out",
+			Excuses: []string{
+				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
+			},
+			Driver: []string{
+				"a select that fails for a text that is no JSON, in a row that SQLite's plan leaves out",
+				"a write that fails for an argument that is no JSON, where SQLite finds no row",
+			},
+			Holds: func(o Observed) bool { return o.Ours.Err == givenMalformed && o.Theirs.Err != givenMalformed },
+			Shown: Shown{
+				Setup:  shownTables,
+				Src:    "update t set s = '{' -> '$.a' where k = 99",
+				Ours:   "1/1: malformed JSON",
+				Theirs: "[]",
+				Near:   "update t set s = '{}' -> '$.a' where k = 99",
+			},
+			Planted: "jsonMalformedNull",
 		},
 		{
 			ID: "like-constant-first", Class: ErrorForAnswer,
@@ -709,7 +800,7 @@ func Differences() []Difference {
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
 			Holds: func(o Observed) bool {
-				return strings.HasPrefix(o.Ours.Err, "1/1: ") && o.Theirs.Err == "" && !strings.Contains(o.Ours.Err, "overflow")
+				return (o.Ours.Err == givenEscape || o.Ours.Err == givenPattern) && o.Theirs.Err == ""
 			},
 			Shown: Shown{
 				Setup:  shownTables,
