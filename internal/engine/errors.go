@@ -460,10 +460,20 @@ func tooLongForCache(what, name string) error {
 }
 
 // renameTooLong is s4ql's "not supported" for the new name of a table or a column, what, with which a
-// statement of the cache is longer than the length limit: that of the table, of one of its indexes, or of a
-// table that references it.
+// statement of the cache is longer than the length limit, that of the table, of one of its indexes, or of a
+// table that references it, or with which one that SQLite writes to rename it may be, as [renameTooBig] says.
 func renameTooLong(what, name string) error {
-	return fmt.Errorf("%w: the name %v of the %v, with which a statement in the cache is longer than the length limit; choose a shorter one", stmt.ErrNotSupported, name, what)
+	return fmt.Errorf("%w: the name %v of the %v, with which a statement in the cache or one of SQLite's may be longer than the length limit; choose a shorter one", stmt.ErrNotSupported, name, what)
+}
+
+// renameTooBig reports whether SQLite may refuse a rename in the table as too big under the length limit.
+// It renames with UPDATE statements of sqlite_schema whose text it formats under the limit, with the name
+// of the table and the new name to up to three times each, in single quotes and with every single quote
+// doubled, and it gives `string or blob too big` if such a text is limit bytes or longer. What else each of
+// them has is shorter than 500 bytes.
+func renameTooBig(table, to string, limit int) bool {
+	quoted := func(s string) int { return len(s) + strings.Count(s, "'") + 2 }
+	return 500+3*quoted(table)+3*quoted(to) >= limit
 }
 
 // columnOfCast is s4ql's "not supported" for a column whose default is a CAST of a literal, on a table

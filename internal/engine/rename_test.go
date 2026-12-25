@@ -157,10 +157,13 @@ func TestConn_Exec_rename(t *testing.T) {
 			"alter table t rename column k to %v": "column",
 			"alter table t rename to %v":          "table",
 		} {
-			name := strings.Repeat("n", 400)
-			_, err := i.c.Exec(t.Context(), fmt.Sprintf(src, name))
-			is.Error(t, stmt.ErrNotSupported, err)
-			is.True(t, strings.Contains(err.Error(), "the name "+name+" of the "+what+", with which a statement in the cache is longer than the length limit; choose a shorter one"), err.Error())
+			// With the first, one that SQLite writes is too long, and not one of the cache.
+			for _, n := range []int{295, 400, 900} {
+				name := strings.Repeat("n", n)
+				_, err := i.c.Exec(t.Context(), fmt.Sprintf(src, name))
+				is.Error(t, stmt.ErrNotSupported, err)
+				is.True(t, strings.Contains(err.Error(), "the name "+name+" of the "+what+", with which a statement in the cache or one of SQLite's may be longer than the length limit; choose a shorter one"), err.Error())
+			}
 		}
 		is.Equal(t, "", i.exec("alter table t rename column k to id").err)
 		is.Equal(t, "", i.exec("insert into t (id) values (2)").err)

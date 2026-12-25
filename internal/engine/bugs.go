@@ -1616,11 +1616,12 @@ type columnBugs struct {
 type renameBugs struct {
 	// renamedReadable finds a table by a name that it had before a rename too, where no other table has it.
 	renamedReadable bool
-	// renamedIndexLost does not see an index of a column or of a table that was renamed.
+	// renamedIndexLost does not see an index of a column or of a table with a name that a rename has given.
 	renamedIndexLost bool
-	// renamedUniqueLost does not see a unique set of a column or of a table that was renamed.
+	// renamedUniqueLost does not see a unique set of a column or of a table with a name that a rename has given.
 	renamedUniqueLost bool
-	// renamedDefaultLost does not see the default of a column that was renamed, or of one of a table that was.
+	// renamedDefaultLost does not see the default of a column with a name that a rename has given, or of one of a
+	// table with such a name.
 	renamedDefaultLost bool
 	renamed            *renamedNames
 }

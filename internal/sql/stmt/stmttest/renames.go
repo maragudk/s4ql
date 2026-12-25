@@ -298,8 +298,8 @@ func (s *renameSequence) reused(d renameDraw, t *renamedTable) Call {
 }
 
 // alone makes a table that no other statement names, with an index, a unique set, and a default, and renames it
-// or one of its columns, all in one text, which runs whatever the names of the other tables are. The statements
-// that need the index, the unique set, and the default by the new name follow.
+// or one of its columns, all in one text, which runs whatever the names of the other tables are. Two of
+// the three statements that need the index, the unique set, and the default by the new name follow.
 func (s *renameSequence) alone(d renameDraw) Call {
 	names := []string{"w", "k", "u", "n", "v"}
 	at := []int{0, 0, 1, 2, 3, 4, 4}[d.r.IntN(7)]

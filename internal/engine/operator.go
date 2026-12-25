@@ -4141,9 +4141,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 	case *AddColumn:
 		return buildAddColumn(ctx, w, p, b, limit, env)
 	case *RenameColumn:
-		return buildRenameColumn(ctx, w, p)
+		return buildRenameColumn(ctx, w, p, limit)
 	case *RenameTable:
-		return buildRenameTable(ctx, w, p)
+		return buildRenameTable(ctx, w, p, limit)
 	case *CreateTable:
 		existing, err := w.table(ctx, p.Table.Value)
 		if err != nil {
@@ -4943,7 +4943,7 @@ func buildAddColumn(ctx context.Context, w writer, p *AddColumn, b bugs, limit i
 // fails with SQLite's errors in SQLite's order: for a table that does not exist, and for a column that it
 // does not have. The error of a new name that another column has comes when the sink runs, as SQLite gives
 // it when it steps the statement.
-func buildRenameColumn(ctx context.Context, w writer, p *RenameColumn) (sink, error) {
+func buildRenameColumn(ctx context.Context, w writer, p *RenameColumn, limit int) (sink, error) {
 	t, err := w.table(ctx, p.Table.Value)
 	if err != nil {
 		return nil, err
@@ -4959,6 +4959,9 @@ func buildRenameColumn(ctx context.Context, w writer, p *RenameColumn) (sink, er
 	if err := s.ColumnError(names); err != nil {
 		return nil, err
 	}
+	if renameTooBig(t.GetTable(), p.New.Value, limit) {
+		return nil, renameTooLong("column", p.New.Value)
+	}
 	r := &renameColumn{w: w, table: t.GetTable(), position: positionsOf(names)[p.Column.Fold()], to: p.New.Value}
 	if err := s.NameError(t.GetTable(), names); err != nil {
 		r.taken = err
@@ -4969,13 +4972,16 @@ func buildRenameColumn(ctx context.Context, w writer, p *RenameColumn) (sink, er
 // buildRenameTable is the sink of the plan p of an ALTER TABLE RENAME TO, in the transaction of w. It fails
 // with SQLite's errors in SQLite's order: for a table that does not exist, and for a new name that a table,
 // the renamed one too, or an index has.
-func buildRenameTable(ctx context.Context, w writer, p *RenameTable) (sink, error) {
+func buildRenameTable(ctx context.Context, w writer, p *RenameTable, limit int) (sink, error) {
 	t, err := w.table(ctx, p.Table.Value)
 	if err != nil {
 		return nil, err
 	}
 	if t == nil {
 		return nil, noSuchTable(p.Table.Value)
+	}
+	if renameTooBig(t.GetTable(), p.New.Value, limit) {
+		return nil, renameTooLong("table", p.New.Value)
 	}
 	named, err := w.table(ctx, p.New.Value)
 	if err != nil {

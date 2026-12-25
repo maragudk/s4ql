@@ -166,6 +166,9 @@ func (tx *Tx) RenameTable(ctx context.Context, rt *s4qlpb.RenameTable) error {
 		return err
 	}
 	name := rt.GetName()
+	if len(name) > tx.c.limit {
+		return fmt.Errorf("%w: %w: a table name of %v bytes, where the limit is %v", ErrInvalid, ErrTooLongForCache, len(name), tx.c.limit)
+	}
 	if err := tx.unused(ctx, operation, name); err != nil {
 		return err
 	}

@@ -6942,7 +6942,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		childRefused  = "gives 19/787: FOREIGN KEY constraint failed"
 	)
 	// renamed are what a wrong name of a table or of a column, or a row that lost its default to one, changes else.
-	renamed := []string{"the replay of the log holds", " fails in SQLite: ", " for its key after the statements of the commit", " for it after the statements of the commit", "different result columns: ", ", and in SQLite ", "and the rules ", " and SQLite ",
+	renamed := []string{"the replay of the log holds", " fails in SQLite: 19/787: FOREIGN KEY constraint failed", " for its key after the statements of the commit", " for it after the statements of the commit", "different result columns: ", ", and in SQLite ", "and the rules ", " and SQLite ",
 		" in SQLite, and its caller read columns ", ", is not in the log", " whose net effect is nothing, is in commit "}
 	const toldOther = " rows in SQLite, and its caller was told "
 	const orphanCommitted = "fails in SQLite: 19/787: FOREIGN KEY constraint failed"
@@ -7960,9 +7960,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"renameLegacy", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
 		{"parentKept", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
 		// The engine takes a table, an index, a unique set, or a default for another after a rename of its own.
-		{"renamedReadable", defaultWorkload, "default", stmttest.AlterRename, append([]string{"1/1: no such table: ", "does nothing, is in no commit, and changes SQLite's database from"}, renamed...)},
-		{"renamedIndexLost", defaultWorkload, "default", stmttest.AlterRename, []string{`the event of the join has statement.access "`, `the event of the join has statement.index "`}},
-		{"renamedUniqueLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", `the event of the join has statement.access "`, `the event of the join has statement.index "`}, renamed...)},
+		{"renamedReadable", defaultWorkload, "default", stmttest.AlterRename, append([]string{"1/1: no such table: ", "does nothing, is in no commit, and changes SQLite's database from", "does nothing, and changes SQLite's database from", " fails in SQLite: 1/1: "}, renamed...)},
+		{"renamedIndexLost", defaultWorkload, "default", stmttest.AlterRename, []string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the engine refuses the join with "`}},
+		{"renamedUniqueLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", `the event of the join has statement.access "`, `the event of the join has statement.index "`, `the engine refuses the join with "`}, renamed...)},
 		{"renamedDefaultLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"gives 19/1299: NOT NULL constraint failed: "}, renamed...)},
 		// The bugs of constraints of uniqueness and unique indexes. The first five let two rows have the same
 		// values, or lose one of them.

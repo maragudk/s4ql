@@ -5663,9 +5663,10 @@ func (r *recognizer) alterTable(c *ast.AlterTable) Statement {
 		}
 		s := &RenameColumn{Table: name, Column: r.name(a.Old)}
 		r.take(a.To)
-		if startsValue(a.New) {
-			// SQLite writes a name without quotes into the statements that it keeps for the table and its
-			// indexes, and refuses it where one names the column in a key: `error in index i after rename`.
+		if slices.Contains([]string{"current_date", "current_time", "current_timestamp", "cast", "raise"}, asciiLower(a.New.Text)) {
+			// Where an expression can stand, these are a value or the start of one. SQLite writes a name
+			// without quotes into the statements that it keeps for the table and its indexes, and refuses it
+			// where one names the column in a key: `error in index i after rename`.
 			r.reject("new name of a column that is a keyword; write it in double quotes")
 		}
 		s.New = r.name(a.New)
@@ -5701,12 +5702,6 @@ func (r *recognizer) alterTable(c *ast.AlterTable) Statement {
 		panic(stop{&NotSupportedError{What: "comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon", Offset: offset}})
 	}
 	return s
-}
-
-// startsValue reports whether the name t, written without quotes, is a value or the start of one where an
-// expression can stand, although it is a name everywhere else.
-func startsValue(t ast.Token) bool {
-	return slices.Contains([]string{"current_date", "current_time", "current_timestamp", "cast", "raise"}, asciiLower(t.Text))
 }
 
 // openComment reports whether the text of an added column, [AddColumn.SQL], which src holds from one

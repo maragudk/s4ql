@@ -542,16 +542,19 @@ func (tx *Tx) changed(name string) *txTable {
 }
 
 // pruneSchema takes the changes of the tables that the transaction created and dropped again out of
-// [Tx.schema]. Those of such a table stay if a change that stays has a foreign key to a name that the table
-// had. No table that is there references a dropped one, but a table that has since been dropped can have
-// been given a column that did.
+// [Tx.schema]. All those of such a table stay if a change that stays has a foreign key to a name that the
+// table had at any time. No table that is there references a dropped one, but a table that has since been
+// dropped can have been given a column that did, and a name can have been that of another table when it was
+// referenced, for which the changes stay without need.
 func (tx *Tx) pruneSchema() {
 	// had are the places of the tables that had each name, and parents what the changes of each table
 	// reference.
 	had, parents := map[string][]int{}, map[int][]string{}
 	for _, c := range tx.schema {
 		for _, name := range []string{c.change.GetCreateTable().GetTable(), c.change.GetRenameTable().GetName()} {
-			had[fold(name)] = append(had[fold(name)], c.table)
+			if name != "" {
+				had[fold(name)] = append(had[fold(name)], c.table)
+			}
 		}
 		for _, k := range slices.Concat(c.change.GetCreateTable().GetForeignKeys(), c.change.GetAddColumn().GetForeignKeys()) {
 			parents[c.table] = append(parents[c.table], fold(k.GetParent()))
@@ -565,7 +568,10 @@ func (tx *Tx) pruneSchema() {
 		}
 		stays[place] = true
 		for _, name := range parents[place] {
-			for _, parent := range had[name] {
+			owners := had[name]
+			// Once is enough, also where many tables had the name.
+			delete(had, name)
+			for _, parent := range owners {
 				stay(parent)
 			}
 		}
@@ -575,14 +581,7 @@ func (tx *Tx) pruneSchema() {
 			stay(e.place)
 		}
 	}
-	// A savepoint can hold the slice, so it is not changed in place.
-	var schema []schemaChange
-	for _, c := range tx.schema {
-		if stays[c.table] {
-			schema = append(schema, c)
-		}
-	}
-	tx.schema = schema
+	tx.schema = slices.DeleteFunc(tx.schema, func(c schemaChange) bool { return !stays[c.table] })
 }
 
 // changedSchema records the change of the schema of the table of e, which the transaction has made.
@@ -709,7 +708,9 @@ func (tx *Tx) DropTable(ctx context.Context, name string) error {
 	e.dropped = true
 	delete(tx.tables, e.folded)
 	tx.changedSchema(e, s4qlpb.Change_builder{DropTable: s4qlpb.DropTable_builder{Table: new(t.name)}.Build()}.Build())
-	tx.pruneSchema()
+	if e.created {
+		tx.pruneSchema()
+	}
 	return nil
 }
 

@@ -304,6 +304,8 @@ func TestTx_Rename_limit(t *testing.T) {
 				err := test.rename(tx, strings.Repeat("n", longest+1))
 				is.Error(t, core.ErrInvalid, err, test.name)
 				is.Error(t, core.ErrTooLongForCache, err, test.name)
+				is.Error(t, core.ErrTooLongForCache, test.rename(tx, strings.Repeat("n", limit/2)), test.name)
+				is.Error(t, core.ErrTooLongForCache, test.rename(tx, strings.Repeat("n", limit+1)), test.name)
 				is.NotError(t, test.rename(tx, strings.Repeat("n", longest)), test.name)
 			})
 			want := read(t, d)
