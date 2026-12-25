@@ -222,9 +222,13 @@ A guard whose reason is not written down looks superfluous when the condition ar
 
 The advice of an `on` that names a later table counted conditions as lookups that find no row of a body: a comparison with a correlated subquery, and `is null`. It also ran before the levels were kept for the name of the constant column.
 
+Two reviews of the fixes found that my first fix of that advice was itself wrong for merged bodies: it treated each body as held, so `x.g is null` counted for nothing where the merge finds the rows by the index `l_g`. A flag for "merged" was wrong again, since it knew neither which column of the table leads a key nor which can be NULL. `nestedLoop.source` now follows a column of the body to the column of its table and asks that table.
+
+Foreign keys (#406) came to `main` in the middle of this, so the branch was merged a second time. GitHub showed "no checks reported" until then, which means a conflict and not a pass. I also ran the new tests 50 times under `-race` while I edited the tests, and the run failed on the half-edited tree. The second time I built the test binary first.
+
 ### What warrants review
 
-`level.correlated` and `Query.resolvedLevel` in `/internal/engine/names.go`, and `nestedLoop.pins` in `/internal/engine/join.go`.
+`level.correlated` and `Query.resolvedLevel` in `/internal/engine/names.go`, and `nestedLoop.source`, `nestedLoop.pins`, and `nestedLoop.adviceOn` in `/internal/engine/join.go`.
 
 ### Future work
 
