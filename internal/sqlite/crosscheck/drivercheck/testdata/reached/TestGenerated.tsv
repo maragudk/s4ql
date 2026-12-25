@@ -11403,129 +11403,128 @@ foreignkeys	54	18	write transaction: rows left open
 foreignkeys	34	11	write transaction: rows of RETURNING left open
 foreignkeys	45	15	write transaction: select ok with rows after a write of the transaction
 foreignkeys	8	2	write transaction: select while rows are open
-alterrename	6	2	addcolumn duplicate column name
-alterrename	9	3	addcolumn no such table
-alterrename	9	3	addcolumn ok
-alterrename	610	203	begin ok
+alterrename	613	204	begin ok
 alterrename	6	2	beside a write transaction: select ok with rows
-alterrename	475	158	call begin
-alterrename	29	9	call begin in a transaction
-alterrename	18	6	call begin read-only in a transaction
-alterrename	2403	801	call exec
-alterrename	394	131	call exec with arguments
-alterrename	784	261	call prepare, exec
-alterrename	399	133	call prepare, exec several times
-alterrename	82	27	call prepare, exec several times with arguments
+alterrename	477	159	call begin
+alterrename	28	9	call begin in a transaction
+alterrename	17	5	call begin read-only in a transaction
+alterrename	2417	805	call exec
+alterrename	398	132	call exec with arguments
+alterrename	782	260	call prepare, exec
+alterrename	388	129	call prepare, exec several times
+alterrename	81	27	call prepare, exec several times with arguments
 alterrename	164	54	call prepare, exec with arguments
-alterrename	371	123	call prepare, query
-alterrename	158	52	call prepare, query with arguments
-alterrename	608	202	call query
-alterrename	380	126	call query row
+alterrename	366	122	call prepare, query
+alterrename	153	51	call prepare, query with arguments
+alterrename	618	206	call query
+alterrename	381	127	call query row
 alterrename	159	53	call query row with arguments
-alterrename	289	96	call query with arguments
+alterrename	293	97	call query with arguments
 alterrename	11	3	createindex attempt to write a readonly database
 alterrename	3	1	createindex no such column
-alterrename	27	9	createindex no such table
-alterrename	48	16	createindex ok
-alterrename	13	4	createtable ok
+alterrename	26	8	createindex no such table
+alterrename	49	16	createindex ok
+alterrename	15	5	createtable ok
 alterrename	18	6	dropindex ok
 alterrename	11	3	droptable no such table
 alterrename	4	1	droptable ok
-alterrename	681	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-alterrename	44	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-alterrename	19	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
+alterrename	666	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+alterrename	42	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+alterrename	21	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 alterrename	62	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 alterrename	35	=	excused: a statement refused for a foreign key, checked against s4ql's rule
-alterrename	101	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+alterrename	95	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 alterrename	6	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-alterrename	1	=	excused: a value of another type than its column, checked against s4ql's rule
-alterrename	93	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-alterrename	82	27	insert has no column named
-alterrename	325	108	insert no such table
-alterrename	734	244	insert ok
+alterrename	92	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+alterrename	81	27	insert has no column named
+alterrename	323	107	insert no such table
+alterrename	730	243	insert ok
 alterrename	60	20	insert with a parameter UNIQUE constraint failed
-alterrename	394	131	insert with a parameter no such table
-alterrename	333	111	insert with a parameter ok
+alterrename	393	131	insert with a parameter no such table
+alterrename	334	111	insert with a parameter ok
 alterrename	26	8	reached: <= on another column ok
 alterrename	10	3	reached: <= on the key ok
 alterrename	188	62	reached: = on another column ok
-alterrename	50	16	reached: = on the key ok
+alterrename	51	17	reached: = on the key ok
 alterrename	28	9	reached: > on another column ok
 alterrename	14	4	reached: > on the key ok
-alterrename	34	11	reached: >= on another column ok
-alterrename	8	2	reached: >= on the key ok
+alterrename	35	11	reached: >= on another column ok
+alterrename	10	3	reached: >= on the key ok
 alterrename	6	2	reached: IS NOT NULL on another column ok
 alterrename	8	2	reached: IS NOT NULL on the key ok
 alterrename	8	2	reached: IS NULL on another column ok
+alterrename	3	1	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
 alterrename	9	3	reached: NULL given for a column with a default, which takes NULL ok
+alterrename	3	1	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
 alterrename	3	1	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 alterrename	20	6	reached: NULL literal into a column that takes NULL ok
-alterrename	37	12	reached: ORDER BY that gives two rows or more
+alterrename	38	12	reached: ORDER BY that gives two rows or more
 alterrename	3	1	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
 alterrename	12	4	reached: SET of a column that the table does not have no such column
 alterrename	3	1	reached: SET of the key UNIQUE constraint failed
 alterrename	8	2	reached: SET of the key ok, rows changed
 alterrename	3	1	reached: SET with literal null ok, rows changed
 alterrename	8	2	reached: WHERE that gives every row of a table with rows
-alterrename	38	12	reached: WHERE that gives no row of a table with rows
-alterrename	122	40	reached: WHERE that gives some rows of a table
+alterrename	41	13	reached: WHERE that gives no row of a table with rows
+alterrename	124	41	reached: WHERE that gives some rows of a table
 alterrename	23	7	reached: WHERE that reads a get of one key ok
 alterrename	10	3	reached: WHERE that reads a scan from a lower bound ok
-alterrename	222	74	reached: WHERE that reads a scan of every row ok
+alterrename	223	74	reached: WHERE that reads a scan of every row ok
 alterrename	5	1	reached: WHERE that reads a scan to an upper bound ok
-alterrename	16	5	reached: WHERE that reads no row ok
-alterrename	16	5	reached: WHERE with a column in double quotes that the table does not have no such column
-alterrename	68	22	reached: WHERE with a column that the table does not have in a comparison, alone no such column
-alterrename	29	9	reached: aggregates: max(x) integer
-alterrename	48	16	reached: aggregates: max(x) no rows
+alterrename	17	5	reached: WHERE that reads no row ok
+alterrename	17	5	reached: WHERE with a column in double quotes that the table does not have no such column
+alterrename	70	23	reached: WHERE with a column that the table does not have in a comparison, alone no such column
+alterrename	27	9	reached: aggregates: max(x) integer
+alterrename	49	16	reached: aggregates: max(x) no rows
 alterrename	16	5	reached: aggregates: max(x) text
-alterrename	21	7	reached: aggregates: min/max winner last
-alterrename	15	5	reached: aggregates: ok in a write transaction after its own writes
+alterrename	19	6	reached: aggregates: min/max winner last
+alterrename	13	4	reached: aggregates: ok in a write transaction after its own writes
 alterrename	10	3	reached: argument empty string
-alterrename	849	283	reached: argument int64
-alterrename	366	122	reached: argument string
-alterrename	152	50	reached: comparison with argument int64 ok
-alterrename	43	14	reached: comparison with argument string ok
+alterrename	840	280	reached: argument int64
+alterrename	367	122	reached: argument string
+alterrename	154	51	reached: comparison with argument int64 ok
+alterrename	44	14	reached: comparison with argument string ok
 alterrename	102	34	reached: comparison with literal integer ok
-alterrename	22	7	reached: comparison with literal null ok
+alterrename	23	7	reached: comparison with literal null ok
 alterrename	39	13	reached: comparison with literal text ok
-alterrename	43	14	reached: count(*): by full table scan
+alterrename	42	14	reached: count(*): by full table scan
 alterrename	19	6	reached: count(*): by index range
 alterrename	13	4	reached: count(*): by no-row access
 alterrename	18	6	reached: count(*): by primary key range
 alterrename	20	6	reached: count(*): ok in a read-only transaction
-alterrename	15	5	reached: count(*): ok in a write transaction after its own writes
-alterrename	15	5	reached: count(*): ok in a write transaction before writes
-alterrename	77	25	reached: count(*): ok through Query
+alterrename	13	4	reached: count(*): ok in a write transaction after its own writes
+alterrename	16	5	reached: count(*): ok in a write transaction before writes
+alterrename	76	25	reached: count(*): ok through Query
 alterrename	16	5	reached: count(*): ok through QueryRow
-alterrename	93	31	reached: count(*): ok with multiple count(*) columns
-alterrename	93	31	reached: count(*): ok without alias
-alterrename	23	7	reached: count(*): ok, 0 rows on an empty table
+alterrename	92	30	reached: count(*): ok with multiple count(*) columns
+alterrename	92	30	reached: count(*): ok without alias
+alterrename	24	8	reached: count(*): ok, 0 rows on an empty table
 alterrename	25	8	reached: count(*): ok, 0 rows with WHERE filtering all rows
 alterrename	13	4	reached: count(*): ok, all rows with WHERE
-alterrename	32	10	reached: count(*): ok, some rows
+alterrename	30	10	reached: count(*): ok, some rows
 alterrename	6	2	reached: create index if not exists attempt to write a readonly database
 alterrename	23	7	reached: create index if not exists did its work
-alterrename	15	5	reached: create index if not exists did nothing: an index of the name exists
+alterrename	16	5	reached: create index if not exists did nothing: an index of the name exists
 alterrename	3	1	reached: create index if not exists no such column
-alterrename	22	7	reached: create index if not exists no such table
-alterrename	9	3	reached: create table if not exists did nothing: a table of the name exists
+alterrename	21	7	reached: create index if not exists no such table
+alterrename	11	3	reached: create table if not exists did nothing: a table of the name exists
+alterrename	3	1	reached: create table with a default expression on another column ok
 alterrename	7	2	reached: delete WHERE that reads a get of one key ok, rows changed
 alterrename	16	5	reached: delete with RETURNING * ok
 alterrename	6	2	reached: delete with RETURNING that gives no row
 alterrename	5	1	reached: delete with RETURNING that gives several rows
-alterrename	11	3	reached: delete with RETURNING through prepare, query ok
+alterrename	10	3	reached: delete with RETURNING through prepare, query ok
 alterrename	11	3	reached: delete with RETURNING through query ok
 alterrename	11	3	reached: delete with RETURNING through query, rows left open ok
-alterrename	31	10	reached: delete with WHERE attempt to write a readonly database
+alterrename	32	10	reached: delete with WHERE attempt to write a readonly database
 alterrename	72	24	reached: delete with WHERE ok, no row found
 alterrename	74	24	reached: delete with WHERE ok, rows changed
 alterrename	4	1	reached: drop index if exists did its work
 alterrename	10	3	reached: drop index if exists did nothing: no index of the name exists
-alterrename	44	14	reached: foreign keys: delete from a child
-alterrename	7	2	reached: foreign keys: delete from a child that fails
+alterrename	43	14	reached: foreign keys: delete from a child
+alterrename	8	2	reached: foreign keys: delete from a child that fails
 alterrename	28	9	reached: foreign keys: delete from a parent, with cascade
-alterrename	4	1	reached: foreign keys: delete from a parent, with cascade and set null
+alterrename	5	1	reached: foreign keys: delete from a parent, with cascade and set null
 alterrename	12	4	reached: foreign keys: delete from a parent, with cascade that fails
 alterrename	15	5	reached: foreign keys: delete from a parent, with no action
 alterrename	9	3	reached: foreign keys: delete from a parent, with no action that fails
@@ -11534,34 +11533,34 @@ alterrename	18	6	reached: foreign keys: delete from a parent, with set null
 alterrename	6	2	reached: foreign keys: delete from a parent, with set null that fails
 alterrename	4	1	reached: foreign keys: delete from a parent, with set null that fails: FOREIGN KEY constraint failed
 alterrename	12	4	reached: foreign keys: do nothing into a child
-alterrename	151	50	reached: foreign keys: do nothing into a child and parent of several rows
-alterrename	42	14	reached: foreign keys: do nothing into a child and parent of several rows that fails
+alterrename	153	51	reached: foreign keys: do nothing into a child and parent of several rows
+alterrename	41	13	reached: foreign keys: do nothing into a child and parent of several rows that fails
 alterrename	4	1	reached: foreign keys: do nothing into a child and parent of several rows that fails: FOREIGN KEY constraint failed
 alterrename	125	41	reached: foreign keys: do nothing into a child of several rows
 alterrename	35	11	reached: foreign keys: do nothing into a child of several rows that fails
 alterrename	18	6	reached: foreign keys: do nothing into a child of several rows that fails: FOREIGN KEY constraint failed
 alterrename	7	2	reached: foreign keys: do nothing into a parent
-alterrename	212	70	reached: foreign keys: do nothing into a parent of several rows
+alterrename	209	69	reached: foreign keys: do nothing into a parent of several rows
 alterrename	17	5	reached: foreign keys: insert into a child
 alterrename	29	9	reached: foreign keys: insert into a child and parent
 alterrename	3	1	reached: foreign keys: insert into a child and parent of several rows
-alterrename	15	5	reached: foreign keys: insert into a child and parent of several rows that fails
+alterrename	13	4	reached: foreign keys: insert into a child and parent of several rows that fails
 alterrename	8	2	reached: foreign keys: insert into a child and parent of several rows that fails: FOREIGN KEY constraint failed
-alterrename	19	6	reached: foreign keys: insert into a child and parent that fails
+alterrename	20	6	reached: foreign keys: insert into a child and parent that fails
 alterrename	12	4	reached: foreign keys: insert into a child and parent that fails: FOREIGN KEY constraint failed
 alterrename	5	1	reached: foreign keys: insert into a child of several rows
 alterrename	13	4	reached: foreign keys: insert into a child of several rows that fails
 alterrename	6	2	reached: foreign keys: insert into a child of several rows that fails: FOREIGN KEY constraint failed
-alterrename	17	5	reached: foreign keys: insert into a child that fails
+alterrename	18	6	reached: foreign keys: insert into a child that fails
 alterrename	6	2	reached: foreign keys: insert into a child that fails: FOREIGN KEY constraint failed
-alterrename	17	5	reached: foreign keys: insert into a parent
+alterrename	16	5	reached: foreign keys: insert into a parent
 alterrename	7	2	reached: foreign keys: insert into a parent of several rows
-alterrename	31	10	reached: foreign keys: insert into a parent of several rows that fails
+alterrename	32	10	reached: foreign keys: insert into a parent of several rows that fails
 alterrename	16	5	reached: foreign keys: insert into a parent that fails
 alterrename	4	1	reached: foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
 alterrename	27	9	reached: foreign keys: refused: that are not unique together
 alterrename	3	1	reached: foreign keys: refused: which does not exist; create it first
-alterrename	18	6	reached: foreign keys: update of columns that are referenced
+alterrename	17	5	reached: foreign keys: update of columns that are referenced
 alterrename	8	2	reached: foreign keys: update of columns that are referenced that fails
 alterrename	12	4	reached: foreign keys: update of columns that are referenced that fails: FOREIGN KEY constraint failed
 alterrename	20	6	reached: foreign keys: update of columns that reference
@@ -11569,71 +11568,71 @@ alterrename	9	3	reached: foreign keys: update of columns that reference that fai
 alterrename	6	2	reached: foreign keys: update of columns that reference that fails: FOREIGN KEY constraint failed
 alterrename	43	14	reached: foreign keys: update of no column of a key
 alterrename	26	8	reached: foreign keys: update of no column of a key that fails
-alterrename	42	14	reached: foreign keys: update that SQLite runs with a column of the key set to itself
+alterrename	41	13	reached: foreign keys: update that SQLite runs with a column of the key set to itself
 alterrename	5	1	reached: foreign keys: upsert of columns that reference
 alterrename	5	1	reached: foreign keys: upsert of columns that reference of several rows
 alterrename	4	1	reached: foreign keys: upsert of columns that reference of several rows that fails
 alterrename	6	2	reached: foreign keys: upsert of columns that reference of several rows that fails: FOREIGN KEY constraint failed
-alterrename	6	2	reached: foreign keys: upsert of columns that reference that fails
+alterrename	5	1	reached: foreign keys: upsert of columns that reference that fails
 alterrename	6	2	reached: foreign keys: upsert of columns that reference that fails: FOREIGN KEY constraint failed
 alterrename	13	4	reached: foreign keys: upsert of no column of a key
 alterrename	7	2	reached: foreign keys: upsert of no column of a key of several rows
-alterrename	24	8	reached: foreign keys: upsert of no column of a key of several rows that fails
+alterrename	25	8	reached: foreign keys: upsert of no column of a key of several rows that fails
 alterrename	32	10	reached: insert into INT UNIQUE constraint failed
-alterrename	23	7	reached: insert into INT attempt to write a readonly database
-alterrename	245	81	reached: insert into INT ok
+alterrename	25	8	reached: insert into INT attempt to write a readonly database
+alterrename	244	81	reached: insert into INT ok
 alterrename	4	1	reached: insert into TEXT attempt to write a readonly database
 alterrename	33	11	reached: insert into TEXT ok
 alterrename	14	4	reached: insert that computes a default expression: UNIQUE constraint failed
 alterrename	9	3	reached: insert that computes a default expression: attempt to write a readonly database
-alterrename	42	14	reached: insert that computes a default expression: ok
+alterrename	40	13	reached: insert that computes a default expression: ok
 alterrename	16	5	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
 alterrename	10	3	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
-alterrename	217	72	reached: insert that leaves out a column that takes NULL ok
-alterrename	13	4	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
-alterrename	200	66	reached: insert that leaves out a column with a default of integer ok
-alterrename	35	11	reached: insert that leaves out a column with a default of text ok
-alterrename	38	12	reached: insert that leaves out a column with a default that an index holds ok
+alterrename	214	71	reached: insert that leaves out a column that takes NULL ok
+alterrename	15	5	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
+alterrename	196	65	reached: insert that leaves out a column with a default of integer ok
+alterrename	33	11	reached: insert that leaves out a column with a default of text ok
+alterrename	37	12	reached: insert that leaves out a column with a default that an index holds ok
 alterrename	11	3	reached: insert with RETURNING * UNIQUE constraint failed
-alterrename	134	44	reached: insert with RETURNING * ok
-alterrename	24	8	reached: insert with RETURNING through prepare, query ok
+alterrename	130	43	reached: insert with RETURNING * ok
+alterrename	23	7	reached: insert with RETURNING through prepare, query ok
 alterrename	60	20	reached: insert with RETURNING through query ok
 alterrename	28	9	reached: insert with RETURNING through query row ok
-alterrename	33	11	reached: insert with RETURNING through query, rows left open ok
-alterrename	22	7	reached: insert with a column that the table does not have: has no column named
-alterrename	22	7	reached: insert with a column without a value: NOT NULL constraint failed
+alterrename	32	10	reached: insert with RETURNING through query, rows left open ok
+alterrename	20	6	reached: insert with a column that the table does not have: has no column named
+alterrename	21	7	reached: insert with a column without a value: NOT NULL constraint failed
 alterrename	21	7	reached: insert with a list UNIQUE constraint failed
-alterrename	21	7	reached: insert with a list attempt to write a readonly database
-alterrename	250	83	reached: insert with a list ok
-alterrename	10	3	reached: insert with the wrong number of values: values were supplied
-alterrename	14	4	reached: insert with two faults: has no column named
+alterrename	23	7	reached: insert with a list attempt to write a readonly database
+alterrename	247	82	reached: insert with a list ok
+alterrename	9	3	reached: insert with the wrong number of values: values were supplied
+alterrename	15	5	reached: insert with two faults: has no column named
 alterrename	13	4	reached: insert without a list UNIQUE constraint failed
 alterrename	6	2	reached: insert without a list attempt to write a readonly database
-alterrename	28	9	reached: insert without a list ok
+alterrename	30	10	reached: insert without a list ok
 alterrename	9	3	reached: joins: first row of a join
-alterrename	32	10	reached: joins: inner join
+alterrename	34	11	reached: joins: inner join
 alterrename	3	1	reached: joins: inner join: a NULL that supplies the lookup
-alterrename	17	5	reached: joins: inner join: lookup by an index
+alterrename	19	6	reached: joins: inner join: lookup by an index
 alterrename	15	5	reached: joins: inner join: lookup by the primary key
-alterrename	29	9	reached: joins: left join
+alterrename	26	8	reached: joins: left join
 alterrename	8	2	reached: joins: left join: a NULL that supplies the lookup
-alterrename	14	4	reached: joins: left join: lookup by an index
-alterrename	15	5	reached: joins: left join: lookup by the primary key
-alterrename	23	7	reached: joins: left row with a match
+alterrename	12	4	reached: joins: left join: lookup by an index
+alterrename	14	4	reached: joins: left join: lookup by the primary key
+alterrename	20	6	reached: joins: left row with a match
 alterrename	8	2	reached: joins: left row without a match
-alterrename	3	1	reached: joins: loops backward and backward
-alterrename	18	6	reached: joins: loops backward and forward
+alterrename	4	1	reached: joins: loops backward and backward
+alterrename	16	5	reached: joins: loops backward and forward
 alterrename	14	4	reached: joins: loops forward and backward
 alterrename	13	4	reached: joins: loops forward and forward
 alterrename	4	1	reached: joins: refused by the rules: join without a lookup
-alterrename	186	62	reached: listed: SQLite's error when it prepares the text
-alterrename	56	18	reached: listed: in a read-only transaction
+alterrename	188	62	reached: listed: SQLite's error when it prepares the text
+alterrename	55	18	reached: listed: in a read-only transaction
 alterrename	106	35	reached: listed: in a write transaction
-alterrename	93	31	reached: listed: rows
-alterrename	365	121	reached: literal integer
-alterrename	71	23	reached: literal null
+alterrename	92	30	reached: listed: rows
+alterrename	368	122	reached: literal integer
+alterrename	73	24	reached: literal null
 alterrename	350	116	reached: literal text
-alterrename	16	5	reached: renames: delete that names what a rename named: no such table
+alterrename	15	5	reached: renames: delete that names what a rename named: no such table
 alterrename	13	4	reached: renames: delete that names what a rename named: ok
 alterrename	13	4	reached: renames: insert that names what a rename named: 19/787: FOREIGN KEY constraint failed
 alterrename	7	2	reached: renames: insert that names what a rename named: NOT NULL constraint failed
@@ -11641,53 +11640,53 @@ alterrename	7	2	reached: renames: insert that names what a rename named: ON CONF
 alterrename	9	3	reached: renames: insert that names what a rename named: UNIQUE constraint failed
 alterrename	9	3	reached: renames: insert that names what a rename named: attempt to write a readonly database
 alterrename	24	8	reached: renames: insert that names what a rename named: has no column named
-alterrename	119	39	reached: renames: insert that names what a rename named: no such table
-alterrename	96	32	reached: renames: insert that names what a rename named: ok
-alterrename	24	8	reached: renames: rename of a column: attempt to write a readonly database
-alterrename	38	12	reached: renames: rename of a column: duplicate column name
+alterrename	118	39	reached: renames: insert that names what a rename named: no such table
+alterrename	97	32	reached: renames: insert that names what a rename named: ok
+alterrename	26	8	reached: renames: rename of a column: attempt to write a readonly database
+alterrename	37	12	reached: renames: rename of a column: duplicate column name
 alterrename	41	13	reached: renames: rename of a column: no such column
-alterrename	195	65	reached: renames: rename of a column: no such table
-alterrename	239	79	reached: renames: rename of a column: ok
+alterrename	193	64	reached: renames: rename of a column: no such table
+alterrename	241	80	reached: renames: rename of a column: ok
 alterrename	25	8	reached: renames: rename of a table: attempt to write a readonly database
-alterrename	150	50	reached: renames: rename of a table: no such table
+alterrename	148	49	reached: renames: rename of a table: no such table
 alterrename	140	46	reached: renames: rename of a table: ok
 alterrename	84	28	reached: renames: rename of a table: there is already another table or index with this name
 alterrename	9	3	reached: renames: select that names what a rename named: no rows
-alterrename	60	20	reached: renames: select that names what a rename named: no such column
-alterrename	231	77	reached: renames: select that names what a rename named: no such table
-alterrename	161	53	reached: renames: select that names what a rename named: ok
+alterrename	62	20	reached: renames: select that names what a rename named: no such column
+alterrename	227	75	reached: renames: select that names what a rename named: no such table
+alterrename	163	54	reached: renames: select that names what a rename named: ok
 alterrename	7	2	reached: renames: update that names what a rename named: no such column
 alterrename	22	7	reached: renames: update that names what a rename named: no such table
 alterrename	16	5	reached: renames: update that names what a rename named: ok
 alterrename	20	6	reached: rows: do nothing with RETURNING: fails
 alterrename	7	2	reached: rows: do nothing with RETURNING: ok
-alterrename	579	193	reached: rows: do nothing: fails
-alterrename	747	249	reached: rows: do nothing: ok
-alterrename	33	11	reached: rows: do update with RETURNING: fails
+alterrename	576	192	reached: rows: do nothing: fails
+alterrename	745	248	reached: rows: do nothing: ok
+alterrename	34	11	reached: rows: do update with RETURNING: fails
 alterrename	5	1	reached: rows: do update with RETURNING: ok
 alterrename	57	19	reached: rows: do update: fails
 alterrename	11	3	reached: rows: do update: ok
 alterrename	9	3	reached: rows: fails on a later row: UNIQUE constraint failed
-alterrename	16	5	reached: rows: fails on the first row: NOT NULL constraint failed
+alterrename	14	4	reached: rows: fails on the first row: NOT NULL constraint failed
 alterrename	48	16	reached: rows: insert with RETURNING: fails
 alterrename	7	2	reached: rows: insert with RETURNING: ok
-alterrename	27	9	reached: rows: insert: NOT NULL constraint failed
+alterrename	23	7	reached: rows: insert: NOT NULL constraint failed
 alterrename	26	8	reached: rows: insert: UNIQUE constraint failed
-alterrename	131	43	reached: rows: insert: attempt to write a readonly database
-alterrename	96	32	reached: rows: insert: fails
-alterrename	119	39	reached: rows: insert: has no column named
-alterrename	457	152	reached: rows: insert: no such table
-alterrename	801	267	reached: rows: insert: ok
-alterrename	9	3	reached: rows: insert: values were supplied
-alterrename	326	108	reached: rows: through exec: fails
-alterrename	352	117	reached: rows: through exec: ok
-alterrename	42	14	reached: rows: through prepare outside, exec in the transaction: fails
+alterrename	133	44	reached: rows: insert: attempt to write a readonly database
+alterrename	94	31	reached: rows: insert: fails
+alterrename	118	39	reached: rows: insert: has no column named
+alterrename	455	151	reached: rows: insert: no such table
+alterrename	799	266	reached: rows: insert: ok
+alterrename	11	3	reached: rows: insert: values were supplied
+alterrename	323	107	reached: rows: through exec: fails
+alterrename	354	118	reached: rows: through exec: ok
+alterrename	44	14	reached: rows: through prepare outside, exec in the transaction: fails
 alterrename	3	1	reached: rows: through prepare outside, query in the transaction: fails
-alterrename	219	73	reached: rows: through prepare, exec several times: fails
-alterrename	250	83	reached: rows: through prepare, exec several times: ok
-alterrename	145	48	reached: rows: through prepare, exec: fails
-alterrename	144	48	reached: rows: through prepare, exec: ok
-alterrename	13	4	reached: rows: through prepare, query: fails
+alterrename	213	71	reached: rows: through prepare, exec several times: fails
+alterrename	246	82	reached: rows: through prepare, exec several times: ok
+alterrename	147	49	reached: rows: through prepare, exec: fails
+alterrename	146	48	reached: rows: through prepare, exec: ok
+alterrename	14	4	reached: rows: through prepare, query: fails
 alterrename	7	2	reached: rows: through query beside the transaction: fails
 alterrename	22	7	reached: rows: through query row: fails
 alterrename	3	1	reached: rows: through query row: ok
@@ -11695,111 +11694,111 @@ alterrename	31	10	reached: rows: through query, rows left open: fails
 alterrename	4	1	reached: rows: through query, rows left open: ok
 alterrename	25	8	reached: rows: through query: fails
 alterrename	6	2	reached: rows: through query: ok
-alterrename	117	39	reached: select * with NULL ok
-alterrename	11	3	reached: select of a name that the table does not have no such column
-alterrename	80	26	reached: select of names ok
-alterrename	66	22	reached: several statements through prepare, exec not supported
-alterrename	35	11	reached: several statements through prepare, exec several times not supported
-alterrename	34	11	reached: several statements: 2 statements failed
-alterrename	117	39	reached: several statements: 2 statements ok
+alterrename	119	39	reached: select * with NULL ok
+alterrename	12	4	reached: select of a name that the table does not have no such column
+alterrename	81	27	reached: select of names ok
+alterrename	70	23	reached: several statements through prepare, exec not supported
+alterrename	34	11	reached: several statements through prepare, exec several times not supported
+alterrename	40	13	reached: several statements: 2 statements failed
+alterrename	129	43	reached: several statements: 2 statements ok
 alterrename	43	14	reached: several statements: 3 statements ok
 alterrename	174	58	reached: several statements: 4 statements ok
-alterrename	36	12	reached: several statements: 5 statements failed
-alterrename	213	71	reached: several statements: 5 statements ok
-alterrename	867	289	reached: several statements: createindex that ran
-alterrename	902	300	reached: several statements: createtable that ran
+alterrename	38	12	reached: several statements: 5 statements failed
+alterrename	212	70	reached: several statements: 5 statements ok
+alterrename	865	288	reached: several statements: createindex that ran
+alterrename	903	301	reached: several statements: createtable that ran
 alterrename	326	108	reached: several statements: droptable that ran
-alterrename	169	56	reached: several statements: failed
-alterrename	35	11	reached: several statements: failed after a statement ran: attempt to write a readonly database
+alterrename	176	58	reached: several statements: failed
+alterrename	36	12	reached: several statements: failed after a statement ran: attempt to write a readonly database
 alterrename	4	1	reached: several statements: failed after a statement ran: no such table
 alterrename	28	9	reached: several statements: failed after a statement ran: not supported
 alterrename	4	1	reached: several statements: failed before the last statement: no such table
 alterrename	27	9	reached: several statements: failed before the last statement: not supported
-alterrename	139	46	reached: several statements: insert that ran
-alterrename	547	182	reached: several statements: ok
-alterrename	170	56	reached: several statements: statements that depend on each other in the middle
-alterrename	502	167	reached: table read back after an update or a delete
+alterrename	138	46	reached: several statements: insert that ran
+alterrename	558	186	reached: several statements: ok
+alterrename	171	57	reached: several statements: statements that depend on each other in the middle
+alterrename	501	167	reached: table read back after an update or a delete
 alterrename	6	2	reached: update WHERE that reads a get of one key ok, rows changed
 alterrename	24	8	reached: update WHERE that reads a scan of every row ok, rows changed
 alterrename	10	3	reached: update WHERE that reads no row ok, no row found
-alterrename	24	8	reached: update with RETURNING * ok
-alterrename	17	5	reached: update with RETURNING that gives no row
+alterrename	23	7	reached: update with RETURNING * ok
+alterrename	16	5	reached: update with RETURNING that gives no row
 alterrename	4	1	reached: update with RETURNING through prepare, query ok
-alterrename	20	6	reached: update with RETURNING through query ok
+alterrename	19	6	reached: update with RETURNING through query ok
 alterrename	7	2	reached: update with RETURNING through query row ok
 alterrename	5	1	reached: update with RETURNING through query, rows left open ok
 alterrename	19	6	reached: update with WHERE attempt to write a readonly database
-alterrename	67	22	reached: update with WHERE ok, no row found
+alterrename	66	22	reached: update with WHERE ok, no row found
 alterrename	39	13	reached: update with WHERE ok, rows changed
 alterrename	84	28	reached: upsert do nothing on a conflict ok
-alterrename	15	5	reached: upsert do nothing without a conflict ok
+alterrename	16	5	reached: upsert do nothing without a conflict ok
 alterrename	4	1	reached: upsert do update on a conflict in a write transaction ok
 alterrename	8	2	reached: upsert do update on a conflict ok
 alterrename	15	5	reached: upsert do update without a conflict ok
-alterrename	11	3	reached: upsert in a read-only transaction attempt to write a readonly database
+alterrename	12	4	reached: upsert in a read-only transaction attempt to write a readonly database
 alterrename	4	1	reached: upsert prepared and run again NOT NULL constraint failed
 alterrename	23	7	reached: upsert prepared and run again ok
-alterrename	13	4	reached: upsert that SQLite does not prepare ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
-alterrename	10	3	reached: upsert whose row SQLite refuses NOT NULL constraint failed
-alterrename	59	19	reached: upsert with DO NOTHING that computes a default expression: ok
+alterrename	14	4	reached: upsert that SQLite does not prepare ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+alterrename	9	3	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+alterrename	62	20	reached: upsert with DO NOTHING that computes a default expression: ok
 alterrename	7	2	reached: upsert with DO UPDATE that computes a default expression: ok
 alterrename	9	3	reached: upsert with RETURNING on a conflict ok
-alterrename	11	3	reached: upsert with RETURNING that gives a row
+alterrename	12	4	reached: upsert with RETURNING that gives a row
 alterrename	5	1	reached: upsert with RETURNING that gives no row
 alterrename	200	66	read-only transaction begin ok
 alterrename	65	21	read-only transaction commit ok on a pinned connection
-alterrename	69	23	read-only transaction commit ok through the pool
+alterrename	71	23	read-only transaction commit ok through the pool
 alterrename	27	9	read-only transaction rollback ok on a pinned connection
-alterrename	39	13	read-only transaction rollback ok through the pool
+alterrename	37	12	read-only transaction rollback ok through the pool
 alterrename	71	23	read-only transaction: call prepare outside, exec in the transaction
 alterrename	43	14	read-only transaction: call prepare outside, query in the transaction
-alterrename	16	5	read-only transaction: call prepare, exec several times with arguments
-alterrename	111	37	read-only transaction: insert attempt to write a readonly database
-alterrename	112	37	read-only transaction: insert no such table
-alterrename	47	15	read-only transaction: insert with a parameter attempt to write a readonly database
+alterrename	14	4	read-only transaction: call prepare, exec several times with arguments
+alterrename	112	37	read-only transaction: insert attempt to write a readonly database
+alterrename	108	36	read-only transaction: insert no such table
+alterrename	50	16	read-only transaction: insert with a parameter attempt to write a readonly database
 alterrename	5	1	read-only transaction: insert with a parameter while rows are open
-alterrename	88	29	read-only transaction: reached: several statements: failed
-alterrename	34	11	read-only transaction: rows left open
+alterrename	89	29	read-only transaction: reached: several statements: failed
+alterrename	33	11	read-only transaction: rows left open
 alterrename	52	17	read-only transaction: select ok with rows
 alterrename	35	11	select no rows
-alterrename	423	141	select no such table
-alterrename	569	189	select ok
+alterrename	418	139	select no such table
+alterrename	570	190	select ok
 alterrename	372	124	select ok with rows
-alterrename	410	136	write transaction begin ok
+alterrename	413	137	write transaction begin ok
 alterrename	77	25	write transaction commit ok after a create table
 alterrename	32	10	write transaction commit ok after a drop table
 alterrename	184	61	write transaction commit ok after a failed call
-alterrename	57	19	write transaction commit ok after a statement with RETURNING
-alterrename	118	39	write transaction commit ok after an insert
-alterrename	122	40	write transaction commit ok on a pinned connection
+alterrename	56	18	write transaction commit ok after a statement with RETURNING
+alterrename	117	39	write transaction commit ok after an insert
+alterrename	123	41	write transaction commit ok on a pinned connection
 alterrename	158	52	write transaction commit ok through the pool
-alterrename	21	7	write transaction commit ok while rows are open
+alterrename	22	7	write transaction commit ok while rows are open
 alterrename	45	15	write transaction rollback ok after a create table
-alterrename	18	6	write transaction rollback ok after a drop table
-alterrename	85	28	write transaction rollback ok after a failed call
+alterrename	17	5	write transaction rollback ok after a drop table
+alterrename	86	28	write transaction rollback ok after a failed call
 alterrename	20	6	write transaction rollback ok after a statement with RETURNING
-alterrename	60	20	write transaction rollback ok after an insert
-alterrename	71	23	write transaction rollback ok on a pinned connection
-alterrename	59	19	write transaction rollback ok through the pool
-alterrename	12	4	write transaction rollback ok while rows are open
-alterrename	116	38	write transaction: call exec with arguments
-alterrename	31	10	write transaction: call prepare outside, exec in the transaction with arguments
-alterrename	26	8	write transaction: call prepare outside, query in the transaction with arguments
+alterrename	59	19	write transaction rollback ok after an insert
+alterrename	70	23	write transaction rollback ok on a pinned connection
+alterrename	62	20	write transaction rollback ok through the pool
+alterrename	13	4	write transaction rollback ok while rows are open
+alterrename	119	39	write transaction: call exec with arguments
+alterrename	29	9	write transaction: call prepare outside, exec in the transaction with arguments
+alterrename	27	9	write transaction: call prepare outside, query in the transaction with arguments
 alterrename	24	8	write transaction: call prepare, exec several times with arguments
-alterrename	62	20	write transaction: call prepare, exec with arguments
-alterrename	40	13	write transaction: call prepare, query with arguments
-alterrename	46	15	write transaction: call query beside the transaction
+alterrename	59	19	write transaction: call prepare, exec with arguments
+alterrename	39	13	write transaction: call prepare, query with arguments
+alterrename	45	15	write transaction: call query beside the transaction
 alterrename	30	10	write transaction: call query row with arguments
-alterrename	36	12	write transaction: call query with arguments
-alterrename	396	132	write transaction: call query, rows left open
-alterrename	5	1	write transaction: createtable ok
-alterrename	97	32	write transaction: insert no such table
-alterrename	218	72	write transaction: insert ok
-alterrename	131	43	write transaction: insert with a parameter ok
-alterrename	29	9	write transaction: reached: several statements: failed
+alterrename	35	11	write transaction: call query with arguments
+alterrename	393	131	write transaction: call query, rows left open
+alterrename	7	2	write transaction: createtable ok
+alterrename	98	32	write transaction: insert no such table
+alterrename	208	69	write transaction: insert ok
+alterrename	128	42	write transaction: insert with a parameter ok
+alterrename	34	11	write transaction: reached: several statements: failed
 alterrename	4	1	write transaction: reached: several statements: failed after a statement ran: not supported
 alterrename	167	55	write transaction: reached: several statements: ok
-alterrename	109	36	write transaction: rows left open
-alterrename	39	13	write transaction: rows of RETURNING left open
-alterrename	92	30	write transaction: select ok with rows after a write of the transaction
+alterrename	107	35	write transaction: rows left open
+alterrename	38	12	write transaction: rows of RETURNING left open
+alterrename	91	30	write transaction: select ok with rows after a write of the transaction
 alterrename	21	7	write transaction: select while rows are open

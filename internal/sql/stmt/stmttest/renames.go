@@ -353,7 +353,7 @@ func (s *renameSequence) again(d renameDraw, t *renamedTable) Call {
 }
 
 // schema draws another change of the schema: the setup of the table again, an index under the names that the
-// columns have, its drop, that of the table, or a column that is added.
+// columns have, its drop, that of the table, or two columns that are added.
 func (d renameDraw) schema(t *renamedTable) Call {
 	switch d.r.IntN(7) {
 	case 0:
@@ -367,7 +367,9 @@ func (d renameDraw) schema(t *renamedTable) Call {
 	case 3:
 		return d.call("drop table " + d.of(t))
 	case 4:
-		return d.call("alter table " + d.of(t) + " add column " + d.pick("z", "z", t.columns[0].name) + " int" + d.pick("", " default 3"))
+		// Two columns, so that p, which has four, never has five, whose places have other classes.
+		add := "alter table " + d.of(t) + " add column "
+		return batch([]string{add + d.pick("z", "z", t.columns[0].name) + " int" + d.pick("", " default 3"), add + "zz int"})
 	}
 	c, name := d.column(t)
 	o, last := d.column(t)

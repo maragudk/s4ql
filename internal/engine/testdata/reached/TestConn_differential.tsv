@@ -4698,7 +4698,7 @@ foreignkeys	111	37	update attempt to write a readonly database
 foreignkeys	101	33	update with a parameter attempt to write a readonly database
 alterrename	7	2	addcolumn duplicate column name
 alterrename	8	2	addcolumn no such table
-alterrename	10	3	addcolumn ok
+alterrename	20	6	addcolumn ok
 alterrename	34	11	delete attempt to write a readonly database
 alterrename	41	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
 alterrename	3	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
@@ -4831,16 +4831,16 @@ alterrename	16	5	reached: renames: upsert of no column of a key that changes row
 alterrename	43	14	reached: roll back of a transaction whose statement with RETURNING gave rows
 alterrename	26	8	reached: roll back of a transaction whose update or delete changed rows
 alterrename	4	1	reached: roll back of a transaction with a create index or a drop index
-alterrename	155	51	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+alterrename	158	52	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 alterrename	157	52	reached: several statements: a statement that ran on a table that an earlier statement of the text created
-alterrename	331	110	reached: several statements: a text in a read-only transaction
-alterrename	445	148	reached: several statements: a text in a write transaction
-alterrename	142	47	reached: several statements: a text of 2 statements that ran to its end
+alterrename	337	112	reached: several statements: a text in a read-only transaction
+alterrename	459	153	reached: several statements: a text in a write transaction
+alterrename	152	50	reached: several statements: a text of 2 statements that ran to its end
 alterrename	52	17	reached: several statements: a text of 3 statements that ran to its end
 alterrename	234	78	reached: several statements: a text of 4 statements that ran to its end
 alterrename	29	9	reached: several statements: a text of 5 statements that ran to its end
-alterrename	122	40	reached: several statements: commit of a read-only transaction in which a text failed
-alterrename	36	12	reached: several statements: commit of a write transaction in which a text failed
+alterrename	123	41	reached: several statements: commit of a read-only transaction in which a text failed
+alterrename	41	13	reached: several statements: commit of a write transaction in which a text failed
 alterrename	24	8	reached: several statements: one commit of a text outside a transaction
 alterrename	60	20	reached: several statements: roll back of a read-only transaction in which a text failed
 alterrename	20	6	reached: several statements: roll back of a write transaction in which a text failed
@@ -4848,7 +4848,7 @@ alterrename	108	36	reached: several statements: stopped after a statement ran, i
 alterrename	27	9	reached: several statements: stopped after a statement ran, in a write transaction
 alterrename	97	32	reached: several statements: stopped at a middle statement: SQLite's error
 alterrename	32	10	reached: several statements: stopped at a middle statement: not supported
-alterrename	213	71	reached: several statements: stopped at the first statement: SQLite's error
+alterrename	230	76	reached: several statements: stopped at the first statement: SQLite's error
 alterrename	22	7	reached: several statements: stopped at the last statement: SQLite's error
 alterrename	12	4	update attempt to write a readonly database
 alterrename	37	12	update with a parameter attempt to write a readonly database

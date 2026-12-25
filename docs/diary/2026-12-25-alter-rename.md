@@ -218,6 +218,8 @@ The first codex review found a real difference that no check of mine drew: `alte
 - CI failed on `TestEquivalent` with `no such mutant: internal/core/tx.go Tx.touch condition: e.created != nil => false`, and on `TestHuntLog_contents`, which expected `drop t` alone where the commit now has `add t.a; drop t`.
 - My first bound for names under a lowered length limit counted the text of 3.54.1. A reviewer read the source of 3.55.0, whose one `update` has each name four times beside 698 bytes, and showed that the bound would be wrong after the next move of the pin.
 - The answer to that said `the rename of the table X or of a column of it` where only the first is refused, and forgot the digits of a length in the statement. Both reviewers of the last round saw the first, and codex the second. What followed that round are messages, 20 bytes more in the bound, and tests.
+- The nightly's 400 sequences failed in 2 of 1,200, where the 40 of CI pass: `not supported ("s4ql: not supported: an integer literal for the column E.u of type TEXT" at 0)` against SQLite's `19/3091: cannot store TEXT value in INT column E.n`. s4ql was right. The profile keeps the classes of the places in its tables of five columns the same, so that a value fits also where a name has moved, and `add column` gave `p`, which has four, a fifth. It now adds two.
+- At 1,000 seeds, three planted bugs were found by symptoms that 100 seeds had not shown: a foreign key whose column the replay does not have, a temporary table with another number of columns, and a renamed column of a table that is not there. Each is the bug's own.
 
 ### What I learned
 
