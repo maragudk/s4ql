@@ -11,24 +11,25 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// The parts of the refusals of the schema that follow the statement: the value that a condition compares, the
-// columns in place of a *, the names of the PRAGMAs, and what a name without a table adds.
-var (
-	schemaValue  = regexp.MustCompile(`(?s)(AND (?:tbl_)?name =) (?:'(?:[^']|\'\')*'|\?)`)
-	schemaStar   = regexp.MustCompile(`(?s)^(\* of sqlite_master; write) .* (in its place, since its columns)`)
-	schemaPragma = regexp.MustCompile(`^(?:pragma_|PRAGMA )(table|index)_x?(list|info);`)
-	schemaKey    = regexp.MustCompile(`^(?:oid|_rowid_) of sqlite_master;`)
-)
-
-// schemaRefusal gives the name what of a refusal as the README has it, if it is one of the schema.
+// schemaRefusal gives the name what of a refusal as the README has it, if it is one of the schema: without the
+// name of the statement's table or index, the names before the columns in place of a *, and what a statement adds
+// that has a position in ORDER BY, a common table expression called sqlite_master, or a name without a table.
 func schemaRefusal(what string) string {
-	what = schemaPragma.ReplaceAllString(what, "PRAGMA ${1}_$2;")
-	what = strings.Replace(what, "pragma_foreign_key_list;", "PRAGMA foreign_key_list;", 1)
-	what = schemaKey.ReplaceAllString(what, "rowid of sqlite_master;")
-	if strings.Contains(what, "of sqlite_master;") {
-		what = strings.TrimSuffix(what, "; if it is a column of another table, write the name of that table before it")
+	const value = `(?:'(?:[^']|\'\')*'|\?)`
+	for _, r := range []struct{ form, readme string }{
+		{`(?s)(lower\((?:tbl_)?name\) = lower)\((?:` + value + `|[^'?].*)\)`, "$1(?)"},
+		{`(?s)(lower\(i\.tbl_name\) = lower)\(.*\) in its place`, "$1(m.name) in its place"},
+		{`(?s)^(\* of sqlite_master; write) .* (in its place, since its columns)`, "$1 type, name, tbl_name $2"},
+		{`^(?:pragma_|PRAGMA )(table|index|foreign_key)_x?(list|info);`, "PRAGMA ${1}_$2;"},
+		{`^(?:oid|_rowid_) of sqlite_master;`, "rowid of sqlite_master;"},
+		{`(of sqlite_master;.*); if it is a column of another table, write the name of that table before it$`, "$1"},
+		{`(rootpage are not kept), and count the positions in ORDER BY and GROUP BY anew$`, "$1"},
+		{`(write sqlite_master .*), and give the common table expression of that name another$`, "$1"},
+		{`(sqlite_master, which is the same table), and give the common table expression of that name another$`, "$1"},
+	} {
+		what = regexp.MustCompile(r.form).ReplaceAllString(what, r.readme)
 	}
-	return schemaStar.ReplaceAllString(schemaValue.ReplaceAllString(what, "$1 ?"), "$1 type, name, tbl_name $2")
+	return what
 }
 
 // schemaWord is the name of the table of the tables and the indexes, in any case of its letters.
@@ -38,7 +39,10 @@ var schemaWord = regexp.MustCompile(`(?i)sqlite_master`)
 // text says of an ordinary table with a name as long, whose meaning [checkMeaning] checks.
 func checkSchemaMeaning(t testing.TB, src string, s stmt.Statement) {
 	t.Helper()
-	const plain = "plain_masters"
+	plain := "plain_masters"
+	for i := 0; strings.Contains(strings.ToLower(src), plain); i++ {
+		plain = fmt.Sprintf("plain_%07d", i)
+	}
 	replaced := schemaWord.ReplaceAllString(src, plain)
 	p, err := stmt.Check(replaced)
 	is.NotError(t, err, replaced)
@@ -57,8 +61,11 @@ func TestCheck_schema(t *testing.T) {
 		number = " of sqlite_master; its rows have no number, and name is their key"
 		other  = "; if it is a column of another table, write the name of that table before it"
 		kept   = " in its place, since its columns sql and rootpage are not kept"
+		anew   = ", and count the positions in ORDER BY and GROUP BY anew"
 		tables = "write SELECT name FROM sqlite_master WHERE type = 'table'"
-		exists = "the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = "
+		exists = "the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower("
+		noKey  = ", which leaves out the index of a primary key"
+		temp   = "no table is temporary, and every table and index is in sqlite_master, so read that alone"
 	)
 	for _, test := range []struct{ src, what string }{
 		// What runs: any select, by any spelling of the name, but for the columns that are not kept.
@@ -90,6 +97,24 @@ func TestCheck_schema(t *testing.T) {
 		{"select k from t where exists (select 1 from sqlite_master m where m.sql = t.s)", "column sql of sqlite_master" + text},
 		{"select sqlite_schema.name from sqlite_master", "sqlite_schema before a column of sqlite_master; write sqlite_master"},
 
+		// A name that is of another table, or of a result column.
+		{"select name as sql from sqlite_master order by sql", ""},
+		{"select name as sql from sqlite_master group by sql", "column sql of sqlite_master" + text + other},
+		{"select name as sql, row_number() over (order by sql) from sqlite_master", "column sql of sqlite_master" + text + other},
+		{"select name from sqlite_master m where exists (select 1 from t m where m.sql = 1)", ""},
+		{"select name from sqlite_master where exists (select 1 from t sqlite_schema where sqlite_schema.k = 1)", ""},
+		{"select name from sqlite_master m where exists (select 1 from t where m.sql = 1)", "column sql of sqlite_master" + text},
+		{"select k from t sqlite_schema where exists (select 1 from sqlite_master where name = sqlite_schema.k)", "sqlite_schema before a column of sqlite_master; write sqlite_master"},
+		{"select sqlite_schema.name from sqlite_master join sqlite_master sqlite_schema on sqlite_master.name = 't'", "alias sqlite_schema beside sqlite_master, which has that name too; write another alias"},
+		{"select name from sqlite_master union select name from sqlite_master m order by sqlite_schema.name", "sqlite_schema before a column of sqlite_master; write sqlite_master"},
+		{"select name from sqlite_master union select name from t sqlite_schema order by sqlite_schema.name", "alias sqlite_schema beside sqlite_master, which has that name too; write another alias"},
+		{"select name from sqlite_master m union select name from t sqlite_schema order by sqlite_schema.name", ""},
+
+		// A * that EXISTS counts, and the positions that it moves.
+		{"select exists (select * from sqlite_master order by 4)", "* of sqlite_master; write type, name, tbl_name" + kept + anew},
+		{"select exists (select *, 1 from sqlite_master)", "* of sqlite_master; write type, name, tbl_name" + kept},
+		{"select *, count(*) from sqlite_master group by 1", "* of sqlite_master; write type, name, tbl_name" + kept + anew},
+
 		// Its other names, and the other tables of SQLite about its schema.
 		{"select name from sqlite_schema", "sqlite_schema; write sqlite_master, which is the same table"},
 		{`select name from "SQLITE_SCHEMA"`, "sqlite_schema; write sqlite_master, which is the same table"},
@@ -97,6 +122,10 @@ func TestCheck_schema(t *testing.T) {
 		{"select name from main.sqlite_schema", "schema name before sqlite_schema; write sqlite_master alone"},
 		{"select name from temp.sqlite_master", "schema name before sqlite_master; no table is temporary, and every table and index is in sqlite_master, so read that alone"},
 		{"select name from temp.sqlite_schema", "schema name before sqlite_schema; no table is temporary, and every table and index is in sqlite_master, so read that alone"},
+		{"with sqlite_master as (select 1 as name) select name from main.sqlite_master", "schema name before sqlite_master; write sqlite_master alone, and give the common table expression of that name another"},
+		{"with sqlite_master as (select 1 as name) select name from sqlite_schema", "sqlite_schema; write sqlite_master, which is the same table, and give the common table expression of that name another"},
+		{"with sqlite_schema as (select 1 as name) select name from sqlite_schema", "reserved table name"},
+		{"with pragma_table_info as (select 1 as name) select name from pragma_table_info", "name of a virtual table of SQLite"},
 		{"select name from main.t", "schema name"},
 		{"select name from sqlite_temp_master", "sqlite_temp_master; no table is temporary, and every table and index is in sqlite_master, so read that alone"},
 		{"select name from sqlite_temp_schema", "sqlite_temp_schema; no table is temporary, and every table and index is in sqlite_master, so read that alone"},
@@ -104,20 +133,30 @@ func TestCheck_schema(t *testing.T) {
 		{"select * from sqlite_stat1", "reserved table name"},
 
 		// The PRAGMAs that read the schema, as statements and as tables.
-		{"pragma table_list", "PRAGMA table_list; " + tables},
-		{"pragma main.table_list('t')", "PRAGMA table_list; " + tables},
-		{"select name from pragma_table_list", "pragma_table_list; " + tables},
-		{"pragma table_info(t)", "PRAGMA table_info; " + exists + "'t'"},
-		{`PRAGMA table_xinfo = "it's"`, "PRAGMA table_xinfo; " + exists + "'it''s'"},
-		{"pragma table_info", "PRAGMA table_info; " + exists + "?"},
-		{"pragma table_info(-1)", "PRAGMA table_info; " + exists + "?"},
-		{"select name from pragma_table_info('t')", "pragma_table_info; " + exists + "'t'"},
-		{"select name from pragma_table_info(?)", "pragma_table_info; " + exists + "?"},
-		{"select name from pragma_table_info", "pragma_table_info; " + exists + "?"},
-		{"pragma index_list(t)", "PRAGMA index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 't', which leaves out the index of a primary key; whether an index is unique cannot be read"},
-		{"pragma index_xinfo(i)", "PRAGMA index_xinfo; the columns of an index cannot be read; for whether the index exists, write SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'i'"},
+		{"pragma table_list", "PRAGMA table_list; " + tables + ", which leaves out the tables of SQLite itself"},
+		{"pragma main.table_list('t')", "PRAGMA table_list; " + tables + " AND lower(name) = lower('t')"},
+		{"select name from pragma_table_list", "pragma_table_list; " + tables + ", which leaves out the tables of SQLite itself"},
+		{"pragma table_info(t)", "PRAGMA table_info; " + exists + "'t')"},
+		{`PRAGMA table_xinfo = "it's"`, "PRAGMA table_xinfo; " + exists + "'it''s')"},
+		{"pragma table_info", "PRAGMA table_info; " + exists + "?)"},
+		{"pragma table_info(-1)", "PRAGMA table_info; " + exists + "?)"},
+		{"select name from pragma_table_info('t')", "pragma_table_info; " + exists + "'t')"},
+		{"select name from pragma_table_info(?)", "pragma_table_info; " + exists + "?)"},
+		{"select name from pragma_table_info", "pragma_table_info; " + exists + "?)"},
+		{"pragma index_list(t)", "PRAGMA index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower('t'), which leaves out the index of a primary key; whether an index is unique cannot be read"},
+		{"pragma index_xinfo(i)", "PRAGMA index_xinfo; the columns of an index cannot be read; for whether the index exists, write SELECT count(*) FROM sqlite_master WHERE type = 'index' AND lower(name) = lower('i')" + noKey},
 		{"pragma foreign_key_list(t)", "PRAGMA foreign_key_list; the foreign keys of a table cannot be read"},
 		{"select * from pragma_foreign_key_list('t')", "pragma_foreign_key_list; the foreign keys of a table cannot be read"},
+		{"pragma temp.table_info(t)", "PRAGMA table_info; " + temp},
+		{"pragma temp.foreign_key_list(t)", "PRAGMA foreign_key_list; " + temp},
+		{"pragma other.table_info(t)", "PRAGMA"},
+		{"select name from pragma_table_info('t', 'TEMP')", "pragma_table_info; " + temp},
+		{"select name from pragma_table_info('t', 'main')", "pragma_table_info; " + exists + "'t')"},
+		{"select name from pragma_table_info('t', ?)", "table-valued function"},
+		{"select name from pragma_table_info(lower('T'))", "pragma_table_info; " + exists + "?)"},
+		{"select 1 from sqlite_master m join pragma_table_info(m.name) p", "pragma_table_info; " + exists + "m.name)"},
+		{`select 1 from sqlite_master "M" join pragma_index_list("M".name) p`, "pragma_index_list; join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(\"M\".name) in its place" + noKey + "; whether an index is unique cannot be read"},
+		{"select 1 from sqlite_master join pragma_index_list(name) p", "pragma_index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(?)" + noKey + "; whether an index is unique cannot be read"},
 		{"pragma user_version", "PRAGMA"},
 		{"explain pragma table_list", "EXPLAIN"},
 

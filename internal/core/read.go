@@ -560,8 +560,8 @@ func (r *ReadTx) Tables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
 
 // Objects of the schema: every table, and every index, those of the constraints of uniqueness among
 // them, under the names that SQLite gives the same schema. The index of a primary key is none of
-// them, as SQLite does not list it for a table WITHOUT ROWID. They come in no order that a caller may
-// rely on. RowsRead counts each of them.
+// them, as SQLite does not list it for a table WITHOUT ROWID. Their order is not specified. RowsRead
+// counts each of them.
 func (r *ReadTx) Objects(ctx context.Context) ([]Object, error) {
 	return readObjects(ctx, r)
 }

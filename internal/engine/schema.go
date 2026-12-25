@@ -19,8 +19,7 @@ func isSchema(name string) bool {
 }
 
 // schemaTable is sqlite_master as the operators read it: a table without the columns rootpage and sql,
-// whose key is the name, since a table and an index share their names. No commit object holds it, and
-// nothing writes it.
+// whose key is the name, since no table and index have one name. Nothing writes it.
 var schemaTable = s4qlpb.CreateTable_builder{
 	Table: new(schemaName),
 	Columns: []*s4qlpb.Column{
@@ -31,7 +30,7 @@ var schemaTable = s4qlpb.CreateTable_builder{
 	PrimaryKey: []uint32{1},
 }.Build()
 
-// schemaIndexes of [schemaTable], by which a join looks up a type or the name of a table, as it does by
+// schemaIndexes of [schemaTable], by which a select looks up a type or the name of a table, as it does by
 // the indexes of another table.
 var schemaIndexes = []*s4qlpb.CreateIndex{
 	s4qlpb.CreateIndex_builder{Index: new("sqlite_master_type"), Table: new(schemaName), Columns: []*s4qlpb.IndexColumn{s4qlpb.IndexColumn_builder{Column: new(uint32(0))}.Build()}}.Build(),

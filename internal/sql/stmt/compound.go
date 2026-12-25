@@ -167,6 +167,7 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 		if around.bodyEnd.Present() && !around.inBody && core.Limit == nil && r.isNext(core.OrderBy.Order) {
 			r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY")
 		}
+		r.checkSchemaOrder(sel, core.OrderBy)
 		r.qualified = true
 		s.OrderBy, _ = r.orderBy(core.OrderBy, s, false, "write the position that it has in the first SELECT with it in its list, as in ORDER BY 2, or, where no SELECT has it, read the compound in a subquery in FROM, and give it an alias in the list of the SELECT around that to order by")
 	}

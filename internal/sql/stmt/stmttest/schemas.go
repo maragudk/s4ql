@@ -104,6 +104,13 @@ func (d schemaDraw) with(f func(d schemaDraw) string) Call {
 	return d.call(f(d))
 }
 
+// call of the text src, which gives rows also where a WITH is before its SELECT.
+func (d schemaDraw) call(src string) Call {
+	c := d.timeDraw.call(src)
+	c.Query = c.Query || strings.HasPrefix(src, "with ")
+	return c
+}
+
 // next call of the sequence.
 func (s *schemaSequence) next(r Rand) Call {
 	if len(s.queue) > 0 {
@@ -322,7 +329,7 @@ func (d schemaDraw) listed(ref string) string {
 // read [SchemaTable] in each form in which an application does.
 func (d schemaDraw) read() string {
 	from := d.pick("sqlite_master", "sqlite_master", "sqlite_master", "SQLITE_Master", `"sqlite_master"`)
-	switch d.r.IntN(20) {
+	switch d.r.IntN(22) {
 	case 0:
 		return "select type, name, tbl_name from " + from
 	case 1, 2:
@@ -334,6 +341,10 @@ func (d schemaDraw) read() string {
 			return "select type, name from " + from + " order by " + d.pick("tbl_name", "type", "type desc")
 		}
 		return "select type, name from " + from + " order by " + d.pick("type, name", "type desc, name", "tbl_name, type desc, name desc") + d.pick("", " limit 3")
+	case 19:
+		return "select name as sql, type as rootpage from " + from + d.pick("", " where type = 'index'") + " order by sql" + d.pick("", " desc", ", rootpage")
+	case 20:
+		return "select name from " + from + " m where " + d.pick("", "not ") + "exists (select 1 from names m where m.sql = " + d.param(int64(1+d.r.IntN(7))) + " and m.kind " + d.pick("=", "<>") + " 'table')"
 	case 5:
 		return "select exists (select " + d.pick("1", "*", "name") + " from " + from + " where " + d.where("") + ")"
 	case 6:
@@ -382,10 +393,17 @@ func (d schemaDraw) refused() Call {
 		}
 		return Call{Src: src, Query: !strings.HasPrefix(src, "pragma"), Refusal: why, Advice: advice}
 	}
-	t, i := d.object(d.s.tables, true), d.object(d.s.indexes, true)
-	text := func(o *schemaObject) string { return "'" + strings.ReplaceAll(o.value, "'", "''") + "'" }
+	t, i := *d.object(d.s.tables, true), *d.object(d.s.indexes, true)
+	text := func(o schemaObject) string { return "'" + strings.ReplaceAll(o.value, "'", "''") + "'" }
 	where := " where type = 'table' and name = " + text(t)
-	const tables = "SELECT name FROM sqlite_master WHERE type = 'table'"
+	if d.r.IntN(3) == 0 {
+		// A PRAGMA finds them in any case of their letters.
+		t.name, t.value, i.name, i.value = strings.ToUpper(t.name), strings.ToUpper(t.value), strings.ToUpper(i.name), strings.ToUpper(i.value)
+	}
+	const (
+		tables = "SELECT name FROM sqlite_master WHERE type = 'table'"
+		noKey  = ", which leaves out the index of a primary key"
+	)
 	switch d.r.IntN(12) {
 	case 0:
 		return refuse("select * from sqlite_master"+where, "the columns that are kept", "write type, name, tbl_name in its place", "select type, name, tbl_name from sqlite_master"+where)
@@ -404,15 +422,24 @@ func (d schemaDraw) refused() Call {
 	case 7:
 		return refuse("select name from sqlite_temp_master", "no temporary table", "sqlite_temp_master; no table is temporary")
 	case 8:
-		return refuse(d.pick("pragma table_list", "select name from pragma_table_list"), "the tables", "; write "+tables, tables)
+		if d.r.IntN(2) == 0 {
+			write := tables + " AND lower(name) = lower(" + text(t) + ")"
+			return refuse(d.pick("pragma table_list("+t.name+")", "select name from pragma_table_list("+text(t)+")"), "whether a table exists", "; write "+write, write)
+		}
+		return refuse(d.pick("pragma table_list", "select name from pragma_table_list"), "the tables", "; write "+tables+", which leaves out the tables of SQLite itself", tables)
 	case 9:
-		write := "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = " + text(t)
+		write := "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(" + text(t) + ")"
 		return refuse(d.pick("pragma table_info("+t.name+")", "pragma table_xinfo("+text(t)+")", "select name from pragma_table_info("+text(t)+")"), "whether a table exists", "; the columns of a table cannot be read; for whether the table exists, write "+write, write)
 	case 10:
-		write := "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = " + text(t)
+		if d.r.IntN(3) == 0 {
+			from := "select t.name, i.name from sqlite_master t "
+			join := "join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(t.name)"
+			return refuse(from+"join pragma_index_list(t.name) i where t.type = 'table'", "the indexes of each table", "; "+join+" in its place"+noKey, from+join+" where t.type = 'table'")
+		}
+		write := "SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(" + text(t) + ")"
 		return refuse(d.pick("pragma index_list("+t.name+")", "select name from pragma_index_list("+text(t)+")"), "the indexes of a table", "; write "+write, write)
 	}
-	write := "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = " + text(i)
+	write := "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND lower(name) = lower(" + text(i) + ")"
 	return refuse(d.pick("pragma index_info("+i.name+")", "select name from pragma_index_xinfo("+text(i)+")"), "whether an index exists", "; the columns of an index cannot be read; for whether the index exists, write "+write, write)
 }
 
@@ -433,6 +460,10 @@ func CountSchema(src string, s stmt.Statement, rows int, count func(kind string)
 		form = "union"
 	case sel.Body != nil:
 		form = "subquery in FROM"
+	case strings.Contains(lower, " as sql"):
+		form = "ORDER BY of an alias that is the name of a column that is not kept"
+	case strings.Contains(lower, "from names m where"):
+		form = "EXISTS of a table with the alias of the table"
 	case strings.HasPrefix(lower, "select exists"):
 		form = "EXISTS alone"
 	case strings.Contains(lower, "exists ("):

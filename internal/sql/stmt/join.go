@@ -73,7 +73,11 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 			body = r.bodies[c]
 		}
 		r.accept(source)
-		table = r.readName(source.Name)
+		if c != nil && nameKey(source.Name.Name) != schemaTable {
+			table = r.tableName(source.Name)
+		} else {
+			table = r.readName(source.Name)
+		}
 	case *ast.SubquerySource:
 		alone("subquery in FROM of a subquery; run the outer subquery in a statement of its own, and ")
 		r.accept(source)
