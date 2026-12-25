@@ -453,61 +453,14 @@ func (p *pair) modelAccess(sel *stmt.Select, args []any) (stmttest.WriteAccess, 
 	if !ok {
 		return stmttest.WriteAccess{}, false
 	}
-	guard, ok := rangeOf(columns, indexes, a)
+	guard, ok := stmttest.AccessRange(columns, indexes, a)
 	return stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: a, Range: guard}, ok
-}
-
-// rangeOf the access a of a table of the columns and the indexes: the conditions that hold for a row
-// that it reads, nil for every row, and true; or false for an index that the table does not have.
-func rangeOf(columns []stmttest.TableColumn, indexes []stmttest.TableIndex, a stmttest.Access) ([]stmt.Condition, bool) {
-	primary := stmttest.KeyOf(columns)
-	key := primary
-	if a.Index != "" {
-		i := slices.IndexFunc(indexes, func(i stmttest.TableIndex) bool { return i.Name == a.Index })
-		if i < 0 {
-			return nil, false
-		}
-		key = nil
-		for _, c := range indexes[i].Columns {
-			key = append(key, c.Position)
-		}
-		for _, position := range primary {
-			if !slices.Contains(key, position) {
-				key = append(key, position)
-			}
-		}
-	}
-	name := func(position int) stmt.Name { return stmt.Name{Value: columns[position].Name} }
-	var guard []stmt.Condition
-	switch {
-	case a.None:
-		// The key is never NULL.
-		return []stmt.Condition{{Column: name(primary[0]), Operator: stmt.OpIsNull}}, true
-	case a.Full:
-		return nil, true
-	}
-	for i, pin := range a.Pins {
-		if pin == nil {
-			guard = append(guard, stmt.Condition{Column: name(key[i]), Operator: stmt.OpIsNull})
-			continue
-		}
-		guard = append(guard, stmt.Condition{Column: name(key[i]), Operator: stmt.OpEqual, Value: literalTerm(pin)})
-	}
-	if a.Lower != nil {
-		op := map[bool]stmt.Operator{true: stmt.OpGreater, false: stmt.OpGreaterOrEqual}[a.LowerOpen]
-		guard = append(guard, stmt.Condition{Column: name(key[len(a.Pins)]), Operator: op, Value: literalTerm(a.Lower)})
-	}
-	if a.Upper != nil {
-		op := map[bool]stmt.Operator{true: stmt.OpLess, false: stmt.OpLessOrEqual}[a.UpperOpen]
-		guard = append(guard, stmt.Condition{Column: name(key[len(a.Pins)]), Operator: op, Value: literalTerm(a.Upper)})
-	}
-	return guard, true
 }
 
 // reducedSelect of the select s with arithmetic and without subqueries, with the arguments args: the
 // select of the conditions of s that may serve the access, as the rule of the engine says, those that
-// are not computed for each row and are not IN of a list, in their order, and its ORDER BY and LIMIT, with no parameter: each
-// value a literal, and, if constants, each expression without a column the literal of the value that
+// are not computed for each row, of which IN is one where no element of its list is and NOT IN none, in
+// their order, and its ORDER BY and LIMIT, with no parameter: each value a literal, and, if constants, each expression without a column the literal of the value that
 // SQLite gives it, or without those conditions otherwise. It reports false where SQLite gives an
 // expression no value of one row.
 func (p *pair) reducedSelect(s *stmt.Select, args []any, constants bool) (*stmt.Select, bool) {
@@ -555,8 +508,19 @@ func (p *pair) reducedSelectOf(s *stmt.Select, args []any, keep func(stmt.Expres
 		reduced.Limit = literalTerm(n)
 	}
 	for _, c := range s.Where {
+		if c.Operator == stmt.OpIn && !c.Expression.Present() && !c.TestsValue() && !slices.ContainsFunc(c.List, func(e stmt.Term) bool {
+			return e.Expression.PerRow() || e.Subquery > 0 || e.Expression.Present() && !keep(e.Expression)
+		}) {
+			list, ok := p.reducedList(c.List, args)
+			if !ok {
+				return nil, false
+			}
+			c.List = list
+			reduced.Where = append(reduced.Where, c)
+			continue
+		}
 		if isIn(c) || c.Expression.Present() || c.Value.Expression.PerRow() || c.Value.Expression.Present() && !keep(c.Value.Expression) {
-			// IN and NOT IN of a list serve no access, as a condition computed for each row does not.
+			// NOT IN of a list serves no access, as a condition computed for each row does not.
 			continue
 		}
 		if slices.ContainsFunc(termParameters(c.Value), func(p int) bool { return p < 1 || p > len(args) }) {
@@ -580,6 +544,33 @@ func (p *pair) reducedSelectOf(s *stmt.Select, args []any, keep func(stmt.Expres
 		reduced.Where = append(reduced.Where, c)
 	}
 	return &reduced, true
+}
+
+// reducedList of the list of an IN without a column, with the arguments args: each element the literal of
+// its value, as SQLite computes an expression. It reports false as [pair.reducedSelect] does.
+func (p *pair) reducedList(list []stmt.Term, args []any) ([]stmt.Term, bool) {
+	p.t.Helper()
+	var reduced []stmt.Term
+	for _, e := range list {
+		if slices.ContainsFunc(termParameters(e), func(n int) bool { return n < 1 || n > len(args) }) {
+			return nil, false
+		}
+		if !e.Expression.Present() {
+			reduced = append(reduced, literalTerm(stmttest.BoundValue(e, args)))
+			continue
+		}
+		text, bound := stmttest.ExpressionText(e.Expression, args)
+		a := p.o.run(p.t, "select "+text, bound...)
+		if a.err != "" || len(a.rows) != 1 {
+			return nil, false
+		}
+		v, ok := literalOf(a.rows[0])
+		if !ok {
+			return nil, false
+		}
+		reduced = append(reduced, v)
+	}
+	return reduced, true
 }
 
 // literalTerm of the value v as SQLite binds it, as a literal of the statement pass.

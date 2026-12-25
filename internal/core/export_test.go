@@ -8,6 +8,9 @@ import (
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
+// MaxScanValues is maxScanValues.
+const MaxScanValues = maxScanValues
+
 // Plant the bug with the given name in o, which is a field of [bugs]. It panics for a name that is
 // none.
 func (o *Options) Plant(name string) {

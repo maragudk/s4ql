@@ -902,7 +902,7 @@ func (b keyBugs) checks(key []int, position int) bool {
 // unserved gives the conditions that the filter of the scan s has to test: all of them, or with the planted
 // bug keyRangePast those that its access does not serve.
 func (b keyBugs) unserved(s *scan, conditions []condition) []condition {
-	if !b.keyRangePast || s.join != nil || !partOfKey(s.table, s.access) {
+	if !b.keyRangePast || s.join != nil || s.access.points != nil || !partOfKey(s.table, s.access) {
 		return conditions
 	}
 	key := primaryKey(s.table)

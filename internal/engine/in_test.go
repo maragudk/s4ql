@@ -136,21 +136,31 @@ func TestEngine_in(t *testing.T) {
 		d.run(src+" and k not in (?)", append(args, int64(1))...).is("not supported")
 	})
 
-	t.Run("should read by the access of the other conditions, and leave IN to the filter", func(t *testing.T) {
+	t.Run("should look the values of IN up by the key or an index, and leave an IN that serves neither to the filter", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		for _, src := range inSetUp {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
 		for _, c := range []struct{ src, want string }{
-			{"select k from t where k in (1, 2)", "full_scan reads 5 gives 1 2"},
-			{"select k from t where a in (10, 20)", "full_scan reads 5 gives 1 2 5"},
-			{"select k from t where s in ('x')", "full_scan reads 5 gives 1"},
+			{"select k from t where k in (1, 2)", "primary_key reads 2 gives 1 2"},
+			{"select k from t where k in (2, 9, 1, null, 2, 1 + 1)", "primary_key reads 2 gives 1 2"},
+			{"select k from t where a in (10, 20)", "index t_a reads 3 gives 1 2 5"},
+			{"select k from t where s in ('x')", "index t_s reads 1 gives 1"},
 			{"select k from t where a in (10) and n = 3", "index t_na reads 1 gives 5"},
-			{"select k from t where k in (1, 2, 3) and k > 1", "primary_key reads 4 gives 2 3"},
-			{"select k from t where a in (10, 30) and a >= 20", "index t_a reads 2 gives 3"},
+			{"select k from t where n in (1, 3) and a = 10", "index t_na reads 2 gives 1 5"},
+			{"select k from t where k in (1, 2, 3) and k > 1", "primary_key reads 3 gives 2 3"},
+			{"select k from t where a in (10, 30) and a >= 20", "index t_a reads 3 gives 3"},
 			{"select k from t where k = 2 and a not in (10)", "primary_key reads 1 gives 2"},
-			{"select k from t where k in (null)", "full_scan reads 5 gives "},
+			{"select k from t where k in (null)", "primary_key reads 0 gives "},
+			{"select k from t where r in (null)", "full_scan reads 5 gives "},
+			{"select k from t where r in (1.5, 4.5)", "full_scan reads 5 gives 1 4"},
+			{"select k from t where k not in (1, 2)", "full_scan reads 5 gives 3 4 5"},
+			{"select k from t where k + 0 in (1, 2)", "full_scan reads 5 gives 1 2"},
+			{"select k from t where k in (1, n)", "full_scan reads 5 gives 1"},
+			{"select k from t where k in (1, 2) or k in (3)", "full_scan reads 5 gives 1 2 3"},
+			{"select k from t where k in (1, 2, 4) order by k desc limit 1", "primary_key reads 1 gives 4"},
+			{"select k from t where k in (1, 2, 4) order by a, k limit 1", "primary_key reads 3 gives 4"},
 		} {
 			got := i.query(c.src)
 			is.Equal(t, "", got.err, c.src)
@@ -491,6 +501,210 @@ func TestPair_in(t *testing.T) {
 		} {
 			q := check(t, src).(*stmt.Select).Subqueries[0]
 			is.True(t, !subqueryFound(t, o, src, q, nil).known, src)
+		}
+	})
+}
+
+// lookupSetUp are tables whose rows an IN of a list finds by a key: w, by its key of one column, by an
+// index with a descending second column, by a unique one, and by a descending one, with NULL in each but
+// the last, and m, by a key of three columns and by an index that holds the key in another order.
+var lookupSetUp = []string{
+	"create table w (k int primary key, g int, h text, u int, d int not null, r real, b blob) strict, without rowid",
+	"create index w_gh on w (g, h desc)",
+	"create unique index w_u on w (u)",
+	"create index w_d on w (d desc)",
+	"create index w_r on w (r)",
+	"create index w_b on w (b)",
+	"insert into w values (1, 1, 'a', 10, 3, 0.0, x''), (2, 1, 'b', 20, 1, 1.5, x'00'), (3, 1, 'b', null, 2, null, null), (4, 2, 'a', 40, 3, 1.5, x'01'), " +
+		"(5, 2, null, null, 2, -2.0, x'00'), (6, null, 'a', 60, 1, 1.5, x''), (7, null, null, 70, 3, 0.0, x'ff'), (8, 3, 'c', 80, 2, 1e300, x'0000'), (9, 3, 'a', 90, 1, null, x'')",
+	"create table m (a int, b text, c int, v int, primary key (a, b, c)) strict, without rowid",
+	"create index m_cb on m (c, b desc)",
+	"insert into m values (1, 'x', 1, 5), (1, 'x', 2, 4), (1, 'y', 1, 3), (1, 'z', 3, 2), (2, 'x', 1, 1), (2, 'y', 2, 0), (2, 'z', 1, null), (3, 'x', 3, 7), (3, 'y', 1, 8)",
+}
+
+func TestEngine_inLookups(t *testing.T) {
+	t.Run("should give SQLite's rows in SQLite's order for an IN that a key serves, in every direction and by every path", func(t *testing.T) {
+		d := newDuo(t, 0, lookupSetUp...)
+		for _, c := range []struct {
+			ordered bool
+			src     string
+			args    []any
+		}{
+			// Values twice, NULL, and values that no row has, in no order.
+			{src: "select k from w where k in (3, 1, 3, null, 12, 2)"},
+			{src: "select k from w where k in (?, 4, ?, ?)", args: []any{int64(7), nil, int64(7)}},
+			{src: "select k from w where k in (null)"},
+			{src: "select k from w where k in (null, ?)", args: []any{nil}},
+			{src: "select k from w where g in (2, null, 1)"},
+			{src: "select k from w where r in (1.5, 0.0, -0.0, null)"},
+			{src: "select k from w where r in (?, ?)", args: []any{math.Copysign(0, -1), 1e300}},
+			{src: "select k from w where b in (x'', x'00', ?)", args: []any{[]byte{}}},
+			{src: "select k from w where h in ('a', 'b', 'A') and g = 1"},
+			// The order of the key, forward, backward, and with a limit.
+			{ordered: true, src: "select k from w where k in (5, 2, 9) order by k"},
+			{ordered: true, src: "select k from w where k in (5, 2, 9) order by k desc"},
+			{ordered: true, src: "select k from w where k in (5, 2, 9) order by k desc limit 2"},
+			{ordered: true, src: "select k from w where d in (1, 3) order by d desc, k"},
+			{ordered: true, src: "select k from w where d in (1, 3) order by d, k desc limit 4"},
+			// The column of IN is not fixed: its values order the rows, and the next column does not.
+			{ordered: true, src: "select k from w where g in (1, 2) order by k"},
+			{ordered: true, src: "select k from w where g in (2, 1) order by k limit 3"},
+			{ordered: true, src: "select k from w where g in (2, 1) order by k desc limit 1"},
+			{ordered: true, src: "select h, k from w where g in (2, 1) order by h desc, k"},
+			{ordered: true, src: "select h, k from w where g in (2, 1) order by h desc, k limit 3"},
+			{ordered: true, src: "select g, h, k from w where g in (2, 1) order by g, h desc, k"},
+			{ordered: true, src: "select g, h, k from w where g in (2, 1) order by g desc, h, k desc limit 4"},
+			{ordered: true, src: "select u from w where u in (20, 90, 10) order by u desc, k limit 1"},
+			{ordered: true, src: "select k, d from w where k in (6, 2, 9, 1) order by d, k limit 2"},
+			// A key of several columns, with = before and after the column of IN, and a range after it.
+			{src: "select * from m where a = 1 and b in ('z', 'x')"},
+			{ordered: true, src: "select * from m where a = 1 and b in ('z', 'x') order by b desc, c"},
+			{ordered: true, src: "select * from m where a = 1 and b in ('z', 'x') order by a, b, c limit 2"},
+			{ordered: true, src: "select * from m where a = 1 and b in ('z', 'x') order by c, b"},
+			{src: "select * from m where a in (3, 1) and b = 'x'"},
+			{ordered: true, src: "select * from m where a in (3, 1) and b = 'x' order by a desc, c desc"},
+			{ordered: true, src: "select * from m where a in (3, 1) and b = 'x' order by c, a"},
+			{src: "select * from m where a in (3, 1) and b = 'x' and c > 1"},
+			{ordered: true, src: "select * from m where a in (2, 1) and b >= 'y' order by a, b, c"},
+			{ordered: true, src: "select * from m where a in (2, 1) and b >= 'y' order by a desc, b desc, c desc limit 2"},
+			{src: "select * from m where a = 1 and b in ('x', 'y') and c = 1"},
+			{src: "select * from m where c = 1 and b in ('z', 'x')"},
+			{ordered: true, src: "select * from m where c in (3, 1) and b in ('z', 'x') order by c, b desc, a"},
+			// Two INs, and one beside other conditions on its column.
+			{src: "select * from m where a in (1, 2) and b in ('x', 'z')"},
+			{src: "select k from w where k in (1, 2, 3) and k in (2, 3, 4)"},
+			{src: "select k from w where g in (1, 2, 3) and g > 1 and g <> 3"},
+			{src: "select k from w where g in (1, 2) and g is null"},
+			{src: "select k from w where g in (1, 2) and g = 2"},
+			{src: "select k from w where g in (1, 2) and h is null"},
+			// NOT IN serves nothing, and IN beside it does.
+			{src: "select k from w where k not in (1, 2) and g in (1, 2)"},
+			{src: "select k from w where k not in (1, null)"},
+			// Groups, distinct rows, and aggregates.
+			{ordered: true, src: "select g, count(*), max(h) from w where g in (3, 1) group by g order by g desc"},
+			{src: "select h, count(*) from w where g in (3, 1) group by h"},
+			{src: "select g, h, count(*) from w where g in (3, 1) group by g, h"},
+			{ordered: true, src: "select h, g, count(*) from w where g in (2, 1) group by h, g order by h, g"},
+			{src: "select distinct h from w where g in (1, 2)"},
+			{src: "select distinct g from w where g in (1, 2)"},
+			{ordered: true, src: "select distinct g from w where g in (1, 2, 3) order by g desc limit 2"},
+			{src: "select count(*), sum(k), min(h), count(distinct h) from w where g in (1, 2)"},
+			{src: "select k, row_number() over (partition by g order by k desc) from w where g in (1, 2)"},
+			// Joins, whose first table IN serves, bodies, compounds, and subqueries.
+			{src: "select x.k, y.k from w x join w y on y.k = x.g where x.k in (4, 1, 8)"},
+			{ordered: true, src: "select x.k, y.k from w x left join w y on y.g = x.g and y.k in (2, 5) where x.k in (4, 1, 6) order by x.k desc, y.k"},
+			{src: "select x.k from w x where exists (select 1 from m where m.a = x.k and m.b in (x.h, 'z'))"},
+			{src: "select x.k, (select max(m.v) from m where m.a in (x.g, x.k)) from w x"},
+			{src: "with c as (select k, g from w where k in (1, 5, 8)) select g from c where g in (1, 3)"},
+			{src: "select k from w where k in (1, 2) union select a from m where a in (2, 3)"},
+			{src: "select k from w where k in (1, 2) or g in (3)"},
+			{src: "select k from w where k in (4, 5, 6) and (g = 2 or h = 'a')"},
+			{src: "select k from w where k in (select a from m where a in (3, 1))"},
+		} {
+			d.draws(c.ordered, c.src, c.args...)
+		}
+	})
+
+	t.Run("should give the rows of a list of more values than the cache looks up at once, sorted and not", func(t *testing.T) {
+		d := newDuo(t, 0, lookupSetUp...)
+		args := make([]any, 20000)
+		for i := range args {
+			args[i] = int64(len(args)-i) * 2
+		}
+		in := "(?" + strings.Repeat(", ?", len(args)-1) + ")"
+		for _, src := range []string{"select k from w where k in " + in + " order by k desc", "select k, h from w where k in " + in + " order by h, k", "select u from w where u in " + in + " order by d, k"} {
+			d.ordered(src, args...)
+		}
+	})
+
+	t.Run("should change each row once, and SQLite's rows, for an update or a delete that changes the column that IN looks up", func(t *testing.T) {
+		for _, src := range []string{
+			// The key moves to another value of the list, up and down.
+			"update w set k = k + 10 where k in (1, 11, 21)",
+			"update w set k = k + 1 where k in (9, 10, 11)",
+			"update w set k = k - 1 where k in (1, 0, -1)",
+			"update w set k = -k where k in (2, -2, 1, -1) returning k",
+			"update w set k = case k when 1 then 2 else 1 end where k in (2, 1)",
+			// The column of an index does.
+			"update w set g = g + 1 where g in (1, 2, 3)",
+			"update w set g = g - 1 where g in (3, 1, 2)",
+			"update w set g = 1 where g in (2, 1) returning k, g",
+			"update w set d = d + 1 where d in (1, 2, 3)",
+			"update w set u = u + 10 where u in (10, 80, 90)",
+			"update w set u = 5 where u in (10, 80)",
+			"update w set g = null where g in (null, 2)",
+			"update m set b = 'z', c = c + 5 where a in (1, 2) and b = 'x'",
+			"update m set a = a + 1 where a in (1, 2) and b = 'z'",
+			"update m set a = 2 where a = 1 and b in ('x', 'z')",
+			"update w set g = (select count(*) from w where g in (1, 2)) where k in (3, 4)",
+			"delete from w where k in (3, 1, 3, 77)",
+			"delete from w where g in (1, null, 2) returning k",
+			"delete from m where a = 1 and b in ('z', 'x') and c < 3",
+			"insert into w (k, d) values (1, 7), (2, 7), (30, 7) on conflict (k) do update set d = excluded.d + 1 where k in (2, 5)",
+		} {
+			d := newDuo(t, 0, lookupSetUp...)
+			if strings.Contains(src, "returning") {
+				is.Equal(t, "", d.hunt(huntStep{src: src}, false), src)
+				continue
+			}
+			is.True(t, d.run(src).got.err != "not supported", src)
+			d.same()
+		}
+	})
+
+	t.Run("should refuse a value of another type than the column before it reads a row", func(t *testing.T) {
+		d := newDuo(t, 0, lookupSetUp...)
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			{"select k from w where k in (1, 'a')", nil},
+			{"select k from w where k in (1, 2.0)", nil},
+			{"select k from w where r in (1.5, ?)", []any{int64(1)}},
+			{"select k from w where h in ('a', ?)", []any{[]byte("a")}},
+			{"select k from w where g = 1 and k in (?, ?)", []any{int64(1), "1"}},
+		} {
+			is.Equal(t, "not supported", d.i.queryValues(c.src, values(c.args)).err, c.src)
+		}
+	})
+
+	t.Run("should compute no row outside the values, and fail for the first that fails in the order of the key", func(t *testing.T) {
+		d := newDuo(t, 0, "create table z (k int primary key, n int not null, s text) strict, without rowid", "insert into z values (1, 1, 'x'), (2, 0, 'x'), (3, 2, 'x'), (4, 9223372036854775807, 'x')")
+		d.run("select k from z where 10 / n > 1 and k in (3, 1)").ok()
+		for _, c := range []struct {
+			path engine.Path
+			want string
+		}{{engine.Path{Forward: true}, "division by zero in /"}, {engine.Path{Backward: true}, "integer overflow in +"}} {
+			d.i.e.SetPath(c.path)
+			got := d.i.query("select k from z where k in (4, 2, 3) and (n + 1) / n > 0")
+			is.True(t, strings.Contains(got.message, c.want), got.message)
+		}
+	})
+
+	t.Run("should say in its event how many values it looks up, and only where IN serves the access", func(t *testing.T) {
+		h := &events{}
+		i := newInstance(t, engine.Options{Logger: slog.New(h)})
+		for _, src := range lookupSetUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		for _, c := range []struct{ src, want string }{
+			{"select k from w where k in (3, 1, 3, null, 12)", "primary_key 3 reads 2"},
+			{"select k from w where g in (2, 1)", "index 2 reads 5"},
+			{"select k from w where k in (null)", "primary_key 0 reads 0"},
+			{"select k from w where k = null and k in (1)", "none  reads 0"},
+			{"select k from w where k = 1 and g in (1, 2)", "primary_key  reads 1"},
+			{"select k from w where k + 0 in (1, 2)", "full_scan  reads 9"},
+			{"select k from w where k not in (1, 2)", "full_scan  reads 9"},
+			{"select x.k from w x join w y on y.k = x.g where x.k in (4, 1)", "primary_key 2 reads 4"},
+			{"with c as (select k from w where k in (4, 1) order by k limit 5) select k + 1 from c", "primary_key 2 reads 2"},
+			{"select k from w where k in (1, 2) union all select a from m", "full_scan  reads 11"},
+			{"update w set d = 2 where k in (1, 2)", "primary_key 2 reads 4"},
+			{"delete from w where k in (1, 2)", "primary_key 2 reads 2"},
+		} {
+			got := i.query(c.src)
+			is.Equal(t, "", got.err, c.src)
+			e, _ := h.last(t)
+			is.Equal(t, c.want, fmt.Sprint(e[engine.AttrAccess], " ", e[engine.AttrInLookups], " reads ", e[engine.AttrRowsRead]), c.src)
 		}
 	})
 }

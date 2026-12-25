@@ -887,7 +887,7 @@ func (p *pair) forcedAccess(sel *stmt.Select, args []any, path engine.Path) (stm
 		return stmttest.WriteAccess{}, false
 	}
 	a := accessOf(got)
-	guard, ok := rangeOf(columns, indexes, a)
+	guard, ok := stmttest.AccessRange(columns, indexes, a)
 	return stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: a, Range: guard}, ok
 }
 
@@ -1202,6 +1202,9 @@ func engineAccessOf(m stmttest.Access) engine.Access {
 		access.Point = pins
 	} else {
 		access.Equal = pins
+	}
+	if m.Points != nil {
+		access.Points, access.After = append([]*s4qlpb.Value{}, values(m.Points)...), values(m.After)
 	}
 	return access
 }
@@ -1628,13 +1631,23 @@ func accessRange(a engine.Access, ct *s4qlpb.CreateTable, key []keyColumn) (stri
 	for k, v := range a.Equal {
 		pin(key[k].name, v)
 	}
+	if a.Points != nil {
+		var points []string
+		for _, v := range a.Points {
+			points, bound = append(points, "?"), append(bound, arg(v))
+		}
+		conditions = append(conditions, stmttest.Quote(key[len(a.Equal)].name)+" in ("+strings.Join(points, ", ")+")")
+	}
+	for k, v := range a.After {
+		pin(key[len(a.Equal)+1+k].name, v)
+	}
 	if a.Lower != nil {
 		op := map[bool]string{false: " >= ?", true: " > ?"}[a.LowerOpen]
-		conditions, bound = append(conditions, stmttest.Quote(key[len(a.Equal)].name)+op), append(bound, arg(a.Lower))
+		conditions, bound = append(conditions, stmttest.Quote(key[a.Pinned()].name)+op), append(bound, arg(a.Lower))
 	}
 	if a.Upper != nil {
 		op := map[bool]string{false: " <= ?", true: " < ?"}[a.UpperOpen]
-		conditions, bound = append(conditions, stmttest.Quote(key[len(a.Equal)].name)+op), append(bound, arg(a.Upper))
+		conditions, bound = append(conditions, stmttest.Quote(key[a.Pinned()].name)+op), append(bound, arg(a.Upper))
 	}
 	if conditions == nil {
 		return "", nil

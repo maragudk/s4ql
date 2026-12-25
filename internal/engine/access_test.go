@@ -423,11 +423,10 @@ func checkPlanOf(t *testing.T, i *instance, src string, args []any) {
 	is.NotError(t, r.Close(ctx))
 	a, ok := engine.AccessOf(src, ct, cis, values(args))
 	is.True(t, ok, src)
-	if a.None || a.Point != nil {
-		return
+	for _, scan := range a.Scans {
+		sql, plan := scanPlan(t, i, ct.GetTable(), scan)
+		is.EqualSlice(t, wantPlans(scan, ct, cis), plan, src+", which the cache runs as "+sql)
 	}
-	sql, plan := scanPlan(t, i, ct.GetTable(), a)
-	is.EqualSlice(t, wantPlans(a, ct, cis), plan, src+", which the cache runs as "+sql)
 }
 
 func TestEngine_rowsRead(t *testing.T) {
@@ -512,6 +511,36 @@ func TestEngine_rowsRead(t *testing.T) {
 				access, rowsRead, rows := read(t, i, h, q.src, q.args...)
 				is.Equal(t, pin.want[n], fmt.Sprint(access, " reads ", rowsRead, " gives ", rows), q.name+" with "+pin.indexes)
 			}
+		}
+	})
+
+	t.Run("should read from the cache one row for each value of an IN on the key, and the rows of each value of one on an index", func(t *testing.T) {
+		h := &events{}
+		i := newInstance(t, engine.Options{Logger: slog.New(h)})
+		is.Equal(t, "", i.exec("create table t (k int primary key, a int not null, b int not null, c text) strict, without rowid").err)
+		// 4,000 rows: 40 for each value of a, and b from 0 to 6.
+		fill(t, i, 4000, func(n int) (string, []any) {
+			return "insert into t values (?, ?, ?, ?)", []any{int64(n), int64(n % 100), int64(n % 7), fmt.Sprint("row ", n)}
+		})
+		is.Equal(t, "", i.exec("create index t_a_b on t (a, b)").err)
+		for _, c := range []struct{ src, want string }{
+			{"select * from t where k in (1234, 7, 3999)", "primary_key reads 3 gives 3"},
+			{"select * from t where k in (7, 7, null, 7, 9999)", "primary_key reads 1 gives 1"},
+			{"select * from t where k in (null)", "primary_key reads 0 gives 0"},
+			{"select * from t where a in (42, 7)", "index t_a_b reads 80 gives 80"},
+			{"select * from t where a = 42 and b in (3, 5)", "index t_a_b reads 10 gives 10"},
+			{"select * from t where a in (42, 7) and b = 3", "index t_a_b reads 10 gives 10"},
+			{"select * from t where a in (42, 7) and b >= 5", "index t_a_b reads 22 gives 22"},
+			// The rows of the key, and not those of the index, although = pins as much.
+			{"select * from t where a = 42 and k in (42, 142, 7)", "primary_key reads 3 gives 2"},
+			{"select * from t where k in (1234, 7, 3999) order by k desc limit 1", "primary_key delivered reads 1 gives 1"},
+			{"select * from t where a in (42, 7) order by a, b, k limit 3", "index t_a_b delivered reads 3 gives 3"},
+			// The column of IN is not fixed, so the index does not deliver the order of the next one.
+			{"select * from t where a in (42, 7) order by b, k limit 3", "index t_a_b sorted reads 80 gives 3"},
+			{"select * from t where a in (42, 7) order by k limit 3", "index t_a_b sorted reads 80 gives 3"},
+		} {
+			access, rowsRead, rows := read(t, i, h, c.src)
+			is.Equal(t, c.want, fmt.Sprint(access, " reads ", rowsRead, " gives ", rows), c.src)
 		}
 	})
 
@@ -1008,6 +1037,16 @@ func planAccess(ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, a engine.
 	if len(a.Equal) > 0 {
 		s += ", pins " + pinned(columns, a.Equal)
 	}
+	if a.Points != nil {
+		var points []string
+		for _, v := range a.Points {
+			points = append(points, planValue(v))
+		}
+		s += ", looks up " + column(columns, len(a.Equal)) + " of (" + strings.Join(points, ", ") + ")"
+	}
+	if len(a.After) > 0 {
+		s += ", pins " + pinned(columns[len(a.Equal)+1:], a.After)
+	}
 	if a.Lower == nil && a.Upper == nil {
 		return s
 	}
@@ -1021,7 +1060,7 @@ func planAccess(ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, a engine.
 	if a.Lower != nil {
 		s += planValue(a.Lower) + less(a.LowerOpen)
 	}
-	s += column(columns, len(a.Equal))
+	s += column(columns, a.Pinned())
 	if a.Upper != nil {
 		s += less(a.UpperOpen) + planValue(a.Upper)
 	}

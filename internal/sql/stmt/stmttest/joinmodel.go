@@ -1195,7 +1195,8 @@ func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 	columns := m.tables[0].Columns
 	var terms []stmt.Condition
 	for c := range m.each() {
-		if c.match || c.last > 0 || c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) || c.Value.Expression.PerRow() || m.ofLateral(c.Condition) {
+		in := c.Operator == stmt.OpIn && c.Value.Subquery == 0 && !slices.ContainsFunc(c.List, func(e stmt.Term) bool { return e.Subquery > 0 || e.Expression.PerRow() })
+		if c.match || c.last > 0 || c.Column.Raw == "" || isIn(c.Condition) && !in || isLike(c.Operator) || c.Value.Expression.PerRow() || m.ofLateral(c.Condition) {
 			continue
 		}
 		_, position, err := m.resolve(c.Column)
@@ -1203,7 +1204,20 @@ func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 			return nil, err
 		}
 		term := stmt.Condition{Column: stmt.Name{Raw: Quote(columns[position].Name), Value: columns[position].Name}, Operator: c.Operator}
-		if c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull {
+		for i, e := range c.List {
+			value := LiteralTerm(nil)
+			if c.list[i] != nil {
+				v, err := parseLiteral(*c.list[i])
+				if err != nil {
+					return nil, err
+				}
+				value = LiteralTerm(v)
+			} else {
+				value = LiteralTerm(BoundValue(e, m.args))
+			}
+			term.List = append(term.List, value)
+		}
+		if !in && c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull {
 			switch {
 			case c.value != nil:
 				v, err := parseLiteral(*c.value)
@@ -2069,6 +2083,10 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		want["statement.access"], want["statement.index"] = m.Outer.kind(), ""
 		if m.Outer.kind() == "index" {
 			want["statement.index"] = m.Outer.Index
+		}
+		want["statement.in.lookups"] = ""
+		if m.Outer.Points != nil {
+			want["statement.in.lookups"] = fmt.Sprint(len(m.Outer.Points))
 		}
 	}
 	if m.one && m.sortsValue() {

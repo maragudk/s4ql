@@ -2658,7 +2658,7 @@ func candidates(src string, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex, a
 		if !ok {
 			return a, false
 		}
-		if key := fmt.Sprint(a.String(), a.Index, a.Equal, a.Lower, a.LowerOpen, a.Upper, a.UpperOpen, a.Backward); !seen[key] {
+		if key := fmt.Sprint(a.String(), a.Index, a.Equal, a.Points, a.After, a.Lower, a.LowerOpen, a.Upper, a.UpperOpen, a.Backward); !seen[key] {
 			seen[key] = true
 			cs = append(cs, candidate{path: p, access: a})
 		}
@@ -2684,7 +2684,7 @@ func candidates(src string, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex, a
 				if !ok {
 					continue
 				}
-				for pins := range len(a.Equal) {
+				for pins := range a.Pinned() {
 					p.Limited, p.Pins = true, pins
 					add(p)
 				}
@@ -2762,12 +2762,16 @@ func pathKinds(k candidate, key []keyColumn, ct *s4qlpb.CreateTable) []string {
 	ranged := ""
 	if a.Lower != nil || a.Upper != nil {
 		ranged = " and a range"
-		if key[len(a.Equal)].descending {
+		if key[a.Pinned()].descending {
 			kinds = append(kinds, "path with a range on a descending column")
 		}
 	}
-	kinds = append(kinds, fmt.Sprint("path of ", by, " with ", len(a.Equal), " pinned", ranged))
-	if slices.ContainsFunc(a.Equal, (*s4qlpb.Value).HasNull) {
+	looked := ""
+	if a.Points != nil {
+		looked = " by the values of IN"
+	}
+	kinds = append(kinds, fmt.Sprint("path of ", by, " with ", a.Pinned(), " pinned", looked, ranged))
+	if slices.ContainsFunc(append(slices.Clone(a.Equal), a.After...), (*s4qlpb.Value).HasNull) {
 		kinds = append(kinds, "path with a pin of NULL")
 	}
 	if a.Index != "" {
@@ -2939,35 +2943,44 @@ func (p *pair) checkPlan(src, table string, a engine.Access, ct *s4qlpb.CreateTa
 	if other.d == nil || p.inTx || a.None || a.Point != nil {
 		return ""
 	}
-	sql, plan := scanPlan(p.t, other, table, a)
-	want := wantPlans(a, ct, cis)
-	if !slices.Equal(plan, want) {
-		return fmt.Sprintf("%q: the cache runs %q for the access %v, and SQLite's plan for it is %q, where it must be %q", src, sql, a, plan, want)
+	for _, scan := range a.Scans {
+		sql, plan := scanPlan(p.t, other, table, scan)
+		want := wantPlans(scan, ct, cis)
+		if !slices.Equal(plan, want) {
+			return fmt.Sprintf("%q: the cache runs %q for the access %v, and SQLite's plan for it is %q, where it must be %q", src, sql, a, plan, want)
+		}
 	}
 	p.count("plan of the cache checked")
 	return ""
 }
 
-// wantPlans are the rows of SQLite's plan of the statement of the cache for the scan of the access a
+// wantPlans are the rows of SQLite's plan of the statement of the cache for the scan a
 // on the table ct with the indexes cis: the row of [wantPlan], and then SQLite's sort exactly where a
 // is sorted and can read more than one row. A scan that pins every column of a unique index to a
-// value other than NULL reads one row at most, for which SQLite plans no sort.
-func wantPlans(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) []string {
+// value other than NULL reads one row at most, and so does one of every column of the primary key, for
+// which SQLite plans no sort.
+func wantPlans(a core.IndexScan, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) []string {
 	plan := []string{wantPlan(a, ct, cis)}
 	oneRow := slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
 		n := len(ci.GetColumns())
 		return ci.GetIndex() == a.Index && ci.GetUnique() && len(a.Equal) >= n && !slices.ContainsFunc(a.Equal[:n], (*s4qlpb.Value).HasNull)
 	})
-	if a.Sorted && !oneRow {
+	if held := len(a.Equal) + min(len(a.In), 1); len(a.In) == 1 {
+		oneRow = a.Index == "" && held == len(ct.GetPrimaryKey()) || slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
+			n := len(ci.GetColumns())
+			return ci.GetIndex() == a.Index && ci.GetUnique() && held >= n && a.InAt < n && !slices.ContainsFunc(a.Equal[:n-1], (*s4qlpb.Value).HasNull)
+		})
+	}
+	if len(a.Order) > 0 && !oneRow {
 		plan = append(plan, "USE TEMP B-TREE FOR ORDER BY")
 	}
 	return plan
 }
 
-// scanPlan of the scan of the access a of the table of the name in the instance i, outside a
+// scanPlan of the scan a of the table of the name in the instance i, outside a
 // transaction: the statement that the cache runs, and SQLite's plan for it, as
 // [core.ReadTx.ScanPlan] gives them.
-func scanPlan(t testing.TB, i *instance, table string, a engine.Access) (string, []string) {
+func scanPlan(t testing.TB, i *instance, table string, a core.IndexScan) (string, []string) {
 	t.Helper()
 	ctx := t.Context()
 	rd, err := i.d.Reader(ctx)
@@ -2976,27 +2989,28 @@ func scanPlan(t testing.TB, i *instance, table string, a engine.Access) (string,
 	r, err := rd.Read(ctx)
 	is.NotError(t, err)
 	defer func() { is.NotError(t, r.Close(ctx)) }()
-	sql, plan, err := r.ScanPlan(ctx, table, a.Scan())
+	sql, plan, err := r.ScanPlan(ctx, table, a)
 	is.NotError(t, err)
 	return sql, plan
 }
 
-// wantPlan is the one row of SQLite's plan of the statement of the cache for the scan of the access
+// wantPlan is the one row of SQLite's plan of the statement of the cache for the scan
 // a on the table ct with the indexes cis: a search of the index of a, or of the primary key, with a
 // constraint for each pinned column and for each bound of the next, or a scan of the index or of the
 // table where a pins and bounds nothing, and no sort, since the statement orders by the key that the
 // index holds. An index whose key holds every column of the table covers it.
-func wantPlan(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) string {
-	key := accessKey(a, ct, cis)
+func wantPlan(a core.IndexScan, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) string {
+	key := accessKey(engine.Access{Index: a.Index}, ct, cis)
 	var constraints []string
-	for i := range a.Equal {
+	held := len(a.Equal) + min(len(a.In), 1)
+	for i := range held {
 		constraints = append(constraints, key[i].name+"=?")
 	}
-	if a.Lower != nil {
-		constraints = append(constraints, key[len(a.Equal)].name+">?")
+	if a.Lower.Value != nil {
+		constraints = append(constraints, key[held].name+">?")
 	}
-	if a.Upper != nil {
-		constraints = append(constraints, key[len(a.Equal)].name+"<?")
+	if a.Upper.Value != nil {
+		constraints = append(constraints, key[held].name+"<?")
 	}
 	by := "PRIMARY KEY"
 	if a.Index != "" {
@@ -4132,6 +4146,15 @@ func accessOf(a engine.Access) stmttest.Access {
 	for _, v := range append(slices.Clone(a.Point), a.Equal...) {
 		m.Pins = append(m.Pins, value(v))
 	}
+	if a.Points != nil {
+		m.Points = []any{}
+	}
+	for _, v := range a.Points {
+		m.Points = append(m.Points, value(v))
+	}
+	for _, v := range a.After {
+		m.After = append(m.After, value(v))
+	}
 	m.Lower, m.Upper = value(a.Lower), value(a.Upper)
 	return m
 }
@@ -4169,7 +4192,10 @@ func checkChoice(t testing.TB, o *oracle, s *stmt.Select, args []any, c stmttest
 		if want.Index == "" {
 			kind = "the primary key"
 		}
-		kind += fmt.Sprint(" with ", len(want.Pins), " pinned")
+		kind += fmt.Sprint(" with ", want.Held(), " pinned")
+		if want.Points != nil {
+			kind += " by the values of IN"
+		}
 		if want.Lower != nil || want.Upper != nil {
 			kind += " and a range"
 		}

@@ -317,7 +317,7 @@ func (d *DistinctModel) choose(forced *Access) error {
 		if forced != nil && forced.Full {
 			break
 		}
-		if t.op == stmt.OpIsNull && columns[t.position].PrimaryKey || t.op != stmt.OpIsNull && t.op != stmt.OpIsNotNull && t.value == nil {
+		if t.op == stmt.OpIsNull && columns[t.position].PrimaryKey || t.op != stmt.OpIsNull && t.op != stmt.OpIsNotNull && t.op != stmt.OpIn && t.value == nil {
 			return nil
 		}
 	}
@@ -352,10 +352,10 @@ func (d *DistinctModel) choose(forced *Access) error {
 		if forced == nil || !forced.Full {
 			a = fitAccess(columns, terms, positions)
 			a.Index = index
-			a.Full = index == "" && a.Pins == nil && a.Lower == nil && a.Upper == nil
+			a.Full = index == "" && a.Held() == 0 && a.Lower == nil && a.Upper == nil
 		}
 		delivered, backward, turns := d.delivers(key, pinned)
-		score := 4 * len(a.Pins)
+		score := a.held()
 		ranged := a.Lower != nil || a.Upper != nil
 		for i, holds := range map[bool][2]bool{true: {delivered, ranged}, false: {ranged, delivered}}[d.q.Limited()] {
 			if holds {
@@ -364,6 +364,10 @@ func (d *DistinctModel) choose(forced *Access) error {
 		}
 		if score > best {
 			best, d.access, d.delivered, d.backward, d.turns = score, a, delivered, backward, turns
+		}
+		if index == "" && forced == nil && a.Points != nil && a.Held() == len(key) {
+			// The rows of a primary key, whatever the indexes.
+			break
 		}
 	}
 	return nil

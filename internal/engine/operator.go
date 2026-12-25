@@ -149,17 +149,22 @@ func (s *scan) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 			}
 			return
 		}
-		rows := s.r.scan(ctx, name, a.scan())
-		for row, err := range rows {
-			if err == nil {
-				err = ctx.Err()
-			}
-			if err != nil {
+		for lookup := range a.scans() {
+			if err := ctx.Err(); err != nil {
 				yield(nil, err)
 				return
 			}
-			if !yield(row, nil) {
-				return
+			for row, err := range s.r.scan(ctx, name, lookup) {
+				if err == nil {
+					err = ctx.Err()
+				}
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+				if !yield(row, nil) {
+					return
+				}
 			}
 		}
 	}
@@ -772,6 +777,11 @@ type condition struct {
 	// it computes once for each row. For LIKE and NOT LIKE it holds the pattern and then the escape
 	// character, if there is one, in the same way. Nil for every other operator.
 	list []condition
+	// points holds the values of the list, as [distinctOf] gives them, once [build.constants] has computed
+	// it, where the condition tests a column and no element is computed for each row; nil otherwise.
+	// listNull is whether the list has a NULL then.
+	points   []*s4qlpb.Value
+	listNull bool
 	// set of IN and NOT IN of a subquery, or nil. The list is nil then.
 	set *inSet
 	// not is set for NOT EXISTS.
@@ -798,7 +808,7 @@ type condition struct {
 
 // perRow reports whether the condition has a side that is computed for each row, or compares two
 // columns of the row, or is IN, NOT IN, LIKE, or NOT LIKE, or tests a value without a column, or is an
-// OR, which serves no access.
+// OR. None of these serves an access but IN, as [condition.serves] says.
 func (c condition) perRow() bool {
 	// With the planted bug constantsServeNothing, unserved is set for a constant.
 	return c.fixed || c.test != nil || c.per != nil || c.paired || c.unserved || c.list != nil || c.set != nil || c.sides != nil || c.correlated()
@@ -809,16 +819,28 @@ func (c condition) correlated() bool {
 	return c.lateral != nil || c.testedLateral != nil || c.set != nil && c.set.lateral != nil
 }
 
+// serves reports whether the condition may serve the access: one that is not computed for each row, or
+// an IN of a list as [condition.listed] says.
+func (c condition) serves() bool {
+	return !c.perRow() || c.op == stmt.OpIn && c.listed()
+}
+
+// listed reports whether the condition is IN or NOT IN of a list that tests a column, and of which no
+// element is computed for each row.
+func (c condition) listed() bool {
+	return c.list != nil && !isLike(c.op) && c.position >= 0 && c.test == nil && !slices.ContainsFunc(c.list, condition.perRow)
+}
+
 // bounds of the conditions: those that may serve the access, which are those that compare a column
-// with a value of one run of the statement, or test it for NULL. A condition that is computed for
-// each row is left to the filter.
+// with a value of one run of the statement, or with a list of them, or test it for NULL. A condition
+// that is computed for each row is left to the filter.
 func bounds(conditions []condition) []condition {
-	if !slices.ContainsFunc(conditions, condition.perRow) {
+	if !slices.ContainsFunc(conditions, func(c condition) bool { return !c.serves() }) {
 		return conditions
 	}
 	var bs []condition
 	for _, c := range conditions {
-		if !c.perRow() {
+		if c.serves() {
 			bs = append(bs, c)
 		}
 	}
@@ -1074,7 +1096,21 @@ func (c condition) in(row []*s4qlpb.Value, limit int) (bool, error) {
 		return c.set.holds(tested)
 	}
 	found, null := false, tested.class == classAny
-	for _, e := range c.list {
+	list := c.list
+	if c.points != nil {
+		// The elements are computed, so their order decides nothing, and a long list is searched.
+		if !null {
+			if _, found = slices.BinarySearchFunc(c.points, row[c.position], func(a, b *s4qlpb.Value) int {
+				n, e := compare(a, b)
+				err = cmp.Or(err, e)
+				return n
+			}); err != nil {
+				return false, err
+			}
+		}
+		null, list = null || c.listNull, nil
+	}
+	for _, e := range list {
 		v, err := e.element(row)
 		if err != nil {
 			return false, err
@@ -3535,6 +3571,13 @@ func (b build) constants(conditions []condition) error {
 				if err := c.likeConstants(); err != nil {
 					return err
 				}
+			}
+			if c.listed() {
+				var err error
+				if c.points, err = distinctOf(c.list); err != nil {
+					return err
+				}
+				c.listNull = slices.ContainsFunc(c.list, func(e condition) bool { return e.value.HasNull() })
 			}
 			continue
 		}
