@@ -188,7 +188,7 @@ func (d *DB) beginError(ctx context.Context, err error) error {
 		d.writerLock.Release(ctx)
 	})
 	defer free()
-	if classify(err) == kindBusy {
+	if classify(err) == kindBusy && !mustStop(err) {
 		free()
 	}
 	return d.cacheError(ctx, "begin", err)

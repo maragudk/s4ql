@@ -31,8 +31,8 @@ type transaction struct {
 	span   trace.Span
 	wall   time.Time
 	logged bool
-	// lost is the error of the loss of the lease, if the instance had lost it when the caller rolled the
-	// transaction back.
+	// lost is the error of the loss of the lease, if the instance had lost it just before the transaction
+	// was rolled back, or nil.
 	lost error
 }
 

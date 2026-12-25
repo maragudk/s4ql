@@ -1050,7 +1050,8 @@ type Rows struct {
 	cut error
 	// result of a statement that is not a query.
 	result Result
-	// write is the write transaction that spans statements and in which the query reads, or nil.
+	// write is the write transaction that spans statements and in which the query reads, or in which the
+	// statement of a RETURNING ran, or nil.
 	write writeTx
 	// free is set for the rows of a RETURNING or of a statement that is no query outside a
 	// transaction, whose statement is committed.
@@ -1149,7 +1150,7 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 	}
 }
 
-// aborted is the error with which the rows of a query in a write transaction that spans statements end,
+// aborted is the error with which the rows of a statement in a write transaction that spans statements end,
 // once the instance has ended the transaction or has stopped, and nil otherwise. A scan of the cache looks
 // at it itself, but not a source that has read all its rows before its first one and holds them in memory
 // or in a spool, such as an ORDER BY or a DISTINCT.

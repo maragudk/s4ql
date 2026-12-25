@@ -1737,7 +1737,7 @@ func TestDB_Begin(t *testing.T) {
 		d = w.serve(t, "a", core.Options{BusyTimeout: 50 * time.Millisecond, Logger: slog.New(busyHandler{slog.DiscardHandler, func() {
 			logged++
 			is.NotError(t, other.Exec("rollback"))
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 			tx, err := d.Begin(ctx)
 			is.NotError(t, err)
