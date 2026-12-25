@@ -861,7 +861,10 @@ func TestEngine_groupZeros(t *testing.T) {
 			"select r, min(w) from t where w is null group by r order by r",
 			"select r, min(r) from t group by r order by r",
 			"select r, sum(w) from t group by r order by r",
-			"select r, min(a), min(b), min(k) like max(k) from (select r, k, k + 1 as a, k + 1 as b from t) as x group by r order by r",
+			"select r, min(a), min(b), max(k) from (select r, k, k + 1 as a, k + 1 as b from t) as x group by r order by r",
+			"select r, max(k), min(a), min(b) from (select r, k, k + 1.0 as a, k + 1.00 as b, 1 as c from t) as x group by r order by r",
+			"select r, min(a), max(k), min(b) from (select distinct r, k, k + 1 as a, k + 1 as b from t) as x group by r order by r",
+			"select r, min(a), max(k), min(a) from (select r, k, k + 1 as a, k + 1 as b from t) as x group by r order by r",
 			"select r, max(v) from (select r, nullif(k, k) as v from t) as x group by r order by r",
 			"select t.r, min(u.w) from t join u on u.k = t.k group by t.r order by t.r",
 			"select t.r, max(u.w) from t left join u on u.k = t.k group by t.r order by t.r",
@@ -884,4 +887,40 @@ func TestEngine_groupZeros(t *testing.T) {
 	got := d.i.query(src)
 	is.Equal(t, "", got.err, got.message)
 	is.EqualSlice(t, d.o.run(t, src).rows, got.rows)
+
+	// SQLite takes the calls of two names for one value of a body as one, where it writes the body into the
+	// query, and decides by the text of the values. It then takes the zero from the row of another call.
+	d = newDuo(t, 0, "create table t (k int primary key, r real, s text) strict, without rowid",
+		"insert into t values (1, 0.0, 'a'), (2, -0.0, 'a')")
+	for _, body := range []string{
+		"select r, s, k, k + 1 as a, k + 1 as b from t",
+		"select r, s, k, k + 1 as a, k + 1 as b, 1 as c from t",
+		"select r, s, k, k as a, t.k as b, 1 as c from t",
+		"select r, s, k, k + 1.0 as a, k + 1.00 as b from t",
+		"select * from (select r, s, k, k + 1 as a, k + 1 as b, 1 as c from t)",
+		"select r, s, k, a, a as b from (select distinct r, s, k, k + 1 as a from t)",
+	} {
+		for _, src := range []string{
+			"select r, min(a), max(k), min(x.b) from (" + body + ") as x group by r",
+			"select r, min(b) from (" + body + ") as x group by r having max(k) is not null and min(a) is not null order by min(a)",
+			"select r, max(k) like min(a), min(b) from (" + body + ") as x group by r",
+		} {
+			got := d.i.query(src)
+			if strings.Contains(src, "having") {
+				is.Equal(t, "", got.err, src, got.message)
+				is.EqualSlice(t, d.o.run(t, src).rows, got.rows, src)
+				continue
+			}
+			is.True(t, strings.Contains(got.message, "not supported: MIN or MAX of a column of a subquery with the value of an earlier one and another MIN or MAX between them; name the earlier column"), src, got.message)
+			src = strings.NewReplacer("min(x.b)", "min(a)", "min(b)", "min(a)").Replace(src)
+			got = d.i.query(src)
+			is.Equal(t, "", got.err, src, got.message)
+			is.EqualSlice(t, d.o.run(t, src).rows, got.rows, src)
+		}
+		// The key shows nothing of the row that a call chose.
+		src := "select s, min(a), max(k), min(b) from (" + body + ") as x group by s"
+		got := d.i.query(src)
+		is.Equal(t, "", got.err, src, got.message)
+		is.EqualSlice(t, d.o.run(t, src).rows, got.rows, src)
+	}
 }

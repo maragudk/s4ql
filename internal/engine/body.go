@@ -670,6 +670,36 @@ func (l *level) expanded(bugs nameBugs) *stmt.Select {
 	return &s
 }
 
+// sharedExtremum reports whether the last call of min or max that the level makes is an earlier one under
+// another name for the same value of the body, with another call between them. SQLite then takes the two for
+// one, and another call chooses the row whose keys a group shows, but only where it writes the body into the
+// query and the texts of the two values are the same.
+func (l *level) sharedExtremum() bool {
+	calls := l.query.Select.Extrema()
+	for i, c := range calls {
+		calls[i] = l.written(c)
+	}
+	if len(calls) == 0 {
+		return false
+	}
+	last := calls[len(calls)-1]
+	first := slices.IndexFunc(calls, last.Equal)
+	return slices.ContainsFunc(calls[first:], func(c stmt.Expression) bool { return !c.Equal(last) })
+}
+
+// written is the expression e of the level by the columns of the innermost body that SQLite reads as a table of
+// its own.
+func (l *level) written(e stmt.Expression) stmt.Expression {
+	if l.in == nil || l.compound() {
+		return e
+	}
+	body := l.in[0].query.Select
+	if l.in[0].compound() || !body.HasTable() || body.HasAggregate() || body.GroupBy != nil || body.Having != nil || body.Distinct || body.Limited() || body.HasWindow() {
+		return e
+	}
+	return l.in[0].written(l.in[0].expanded(nameBugs{}).Within(e, l.columnNames()))
+}
+
 // columnNames of the table that the level reads.
 func (l *level) columnNames() []string {
 	var names []string

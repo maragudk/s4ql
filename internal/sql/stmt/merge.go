@@ -14,12 +14,8 @@ import "slices"
 // select, whose joins then have an empty On. The names of the result columns are lost. The last hidden result columns are not of s: they only
 // sort the rows.
 func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int) {
-	m := &merge{body: body, columns: map[string]int{}, groups: map[string]int{}, places: make([]int, len(s.GroupBy))}
-	for i, name := range names {
-		if _, ok := m.columns[asciiLower(name)]; !ok {
-			m.columns[asciiLower(name)] = i
-		}
-	}
+	m := newMerge(body, names)
+	m.places = make([]int, len(s.GroupBy))
 	out := *s
 	out.Table, out.Alias, out.Body, out.Qualified = body.Table, body.Alias, body.Body, body.Qualified
 	out.GroupBy, out.GroupOffsets, out.GroupResults = nil, nil, nil
@@ -114,7 +110,9 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 			out.OrderBy = append(out.OrderBy, c)
 		}
 	}
-	out.GroupExtremum = m.extremum(s, &out)
+	if s.GroupExtremum.Present() {
+		out.GroupExtremum = m.expression(s.GroupExtremum, false)
+	}
 	out.Subqueries = m.subqueries
 	return &out, hidden
 }
@@ -160,6 +158,17 @@ type merge struct {
 	places []int
 	// subqueries of the merged select, each numbered where a value or a condition names it.
 	subqueries []Select
+}
+
+// newMerge of the select body, whose result columns have the names.
+func newMerge(body *Select, names []string) *merge {
+	m := &merge{body: body, columns: map[string]int{}, groups: map[string]int{}}
+	for i, name := range names {
+		if _, ok := m.columns[asciiLower(name)]; !ok {
+			m.columns[asciiLower(name)] = i
+		}
+	}
+	return m
 }
 
 // subquery of the number k of the select s: its number in the merged select, which has one of its own
@@ -381,22 +390,14 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 	return &out
 }
 
-// extremum is the [Select.GroupExtremum] of the merged select out of s: that of s, unless two of its
-// calls of min and max became one.
-func (m *merge) extremum(s, out *Select) Expression {
-	if !s.GroupExtremum.Present() {
-		return Expression{}
-	}
-	before, _ := s.extrema()
-	if after, last := out.extrema(); after < before {
-		return last
-	}
-	return m.expression(s.GroupExtremum, false)
+// Within gives the expression e of a select over the body with the values of the body in place of its
+// columns, which e knows by the names. No part of e is a grouping term. See [Select.Merge] for the body.
+func (body *Select) Within(e Expression, names []string) Expression {
+	return newMerge(body, names).expression(e, true)
 }
 
-// extrema counts the distinct calls of min and max of the select, and gives the last of them that is
-// new in the order in which SQLite looks at them.
-func (s *Select) extrema() (int, Expression) {
+// Extrema are the distinct calls of min and max of the select, in the order in which SQLite looks at them.
+func (s *Select) Extrema() []Expression {
 	var calls []Expression
 	var walk func(Expression)
 	walk = func(e Expression) {
@@ -425,8 +426,5 @@ func (s *Select) extrema() (int, Expression) {
 	for _, e := range s.Having {
 		walk(e)
 	}
-	if calls == nil {
-		return 0, Expression{}
-	}
-	return len(calls), calls[len(calls)-1]
+	return calls
 }
