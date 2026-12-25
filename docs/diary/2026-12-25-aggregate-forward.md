@@ -154,7 +154,7 @@ None.
 
 ### What I did
 
-A column of a body takes the value of the row that the last `min` or `max` selects (`bindAggregate` in `/internal/engine/results.go`). Where s4ql cannot know that row, `resultList.checkZeros` refuses a grouping term that is a computed real, before the statement runs. The models in `/internal/sql/stmt/stmttest` take that error, and ask for it where they know the form. I also merged `main` twice, and used the draft pull request #418 for the whole suites, on the lead's order.
+A column of a body takes the value of the row that the last `min` or `max` selects (`bindAggregate` in `/internal/engine/results.go`). Where s4ql cannot know that row, `resultList.checkZeros` refuses a grouping term that is a computed real, before the statement runs. The models in `/internal/sql/stmt/stmttest` take that error, and ask for it where they know the form. I also merged `main` three times, counted again what the tests reach after the last merge, and used the draft pull request #418 for the whole suites, on the lead's order.
 
 ### Why
 
@@ -173,6 +173,12 @@ The refusal at planning time first took the position of a body's column for one 
 The first advice was to add `0.0` where the body computes the value. Both reviewers found `z * b`, whose zero gets its sign outside the body. The advice names the grouping term now.
 
 CI found what my runs of single shards could not. `TestEngine_aliasSpool`, `TestEngine_aliasSpoolErrors`, and `TestEngine_wideSortLimit` forced a direction under a LIMIT, which now reads forward. `TestPair_joins` waited for a query to fail when it runs again: "no query failed when it ran again". The planted bug `bodyTurned` was dead, since it turned a body only where that drew backward. `joinSecondMatch`, `joinMatchKept`, and `keyLookupUnique` failed with "finds the bug by another violation", because the run of every select in both directions found them first. A planted bug now has that run only if it is there to find it.
+
+The last two reviews found no wrong answer. They found forms refused without need, such as `-(r * 0.0)`, whose zero is never `-0.0`, and gaps in what the model asks for: two terms that become one after a merge were accepted as refused and never asked for.
+
+The recount after the last merge failed at first, with "no run reaches ..., which is required, three times", for 2 kinds of `TestDifferential`, 3 of `TestConn_differential`, 7 of `TestSimulation`, and 4 of the driver's `TestGenerated`. All are kinds of this branch, too rare to be sure of, and the `.kinds` files name each one left out. I wrote a script that made the files of counts from the log of that run, and it pinned two excuses that the test leaves out since they depend on the platform. The files come from `stmttest.Reached` instead, for the two differentials with the counts of that log.
+
+73 rows of the cell `hammer/insubquery` of the simulation moved, which no profile of mine explains. One seed of its 40 does it, 4611686018436988736: a statement under a `limit` drew `backward` and failed with "division by zero" before, reads forward and answers now, and the transactions after it run at other times.
 
 ### What I learned
 

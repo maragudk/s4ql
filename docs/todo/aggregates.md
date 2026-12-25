@@ -288,18 +288,18 @@ Each line has what draws, what takes the rows, and whether their order can chang
 | What | Where in `internal/engine` | What takes the rows | Can their order change a result? |
 | --- | --- | --- | --- |
 | The draw itself | `engine.go:170` | Every level of a query, and `returning`. | See the rest. |
-| One for a `select`, and for the groups of an aggregate | `engine.go:322` | The rows of one table, of a `distinct`, of a `union`, of a window function, and the grouping terms that the `order by` leaves out. | No, where the level is the statement. In a body, see the next lines. |
-| One for each later table of a join | `engine.go:325` | The lookups of the join. | As above. |
-| What takes the draws back | `engine.go:297`, `engine.go:285` | What an aggregate, a `distinct`, a `union`, a `limit`, or a `row_number()` over a `union all` reads, at any depth. | **Yes:** the last bits of a real sum, its infinity, the overflow of an integer sum, the sign of a zero, the number of a row, and whether a row left out by a `limit` fails. Forward since this step. |
-| The scan of one table | `operator.go:3901` | The level that reads it. | No. An aggregate and a sort of a `distinct` never turn it. |
-| The key that delivers a `distinct` | `operator.go:3894` | The `distinct`. | No: rows that are equal have the same bits there, since a key that holds a zero is stored as 0.0. |
+| One for a `select`, and for the groups of an aggregate | `engine.go:325` | The rows of one table, of a `distinct`, of a `union`, of a window function, and the grouping terms that the `order by` leaves out. | No, where the level is the statement. In a body, see the next lines. |
+| One for each later table of a join | `engine.go:328` | The lookups of the join. | As above. |
+| What takes the draws back | `engine.go:300`, `engine.go:288` | What an aggregate, a `distinct`, a `union`, a `limit`, or a `row_number()` over a `union all` reads, at any depth. | **Yes:** the last bits of a real sum, its infinity, the overflow of an integer sum, the sign of a zero, the number of a row, and whether a row left out by a `limit` fails. Forward since this step. |
+| The scan of one table | `operator.go:3931` | The level that reads it. | No. An aggregate and a sort of a `distinct` never turn it. |
+| The key that delivers a `distinct` | `operator.go:3924` | The `distinct`. | No: rows that are equal have the same bits there, since a key that holds a zero is stored as 0.0. |
 | The scan of each table of a join | `join.go:1007`, `join.go:1010` | The rows of the join. An aggregate, a `distinct`, and a window function return before these lines. | No. |
-| The order of groups | `operator.go:3890`, `spool.go:723`, `spool.go:345` | The groups as they are given. Within a group the rows stay forward, so its representative row does too. | No, but for which of two errors comes first. |
+| The order of groups | `operator.go:3920`, `spool.go:723`, `spool.go:345` | The groups as they are given. Within a group the rows stay forward, so its representative row does too. | No, but for which of two errors comes first. |
 | The rows of a sort that tie | `spool.go:47` | The rows as they are given. | No: a `limit` needs a total order. |
 | The columns that the `order by` of a `distinct` or a `union` leaves out | `distinct.go:616` | The rows as they are given. | No: the spool has the rows by then. |
-| The rows of `returning` | `engine.go:903`, `returning.go:438` | The caller. | No: each row is computed as it is changed, forward. |
+| The rows of `returning` | `engine.go:909`, `returning.go:438` | The caller. | No: each row is computed as it is changed, forward. |
 | A scalar subquery, `exists`, and `in` of a subquery | `access.go:592` | The condition or the value around it. | Yes, so nothing is drawn, and a `limit` in one needs a total order. |
-| An `update` and a `delete` | `engine.go:762`, `tx.go:472` | The change. | Yes, the error of an update, so nothing is drawn. |
+| An `update` and a `delete` | `engine.go:765`, `tx.go:473` | The change. | Yes, the error of an update, so nothing is drawn. |
 
 ### Decisions
 
