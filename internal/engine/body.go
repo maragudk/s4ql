@@ -303,6 +303,9 @@ func (l *level) gives(position int) bool {
 // signed reports whether the expression e over the rows that the level reads can be -0.0, as far as its text says: x + y
 // is, of two that are, and x + 0.0 never.
 func (l *level) signed(e stmt.Expression) bool {
+	if e.Chooses() {
+		return slices.ContainsFunc(e.Choices(), func(i int) bool { return l.signed(e.Operands[i]) })
+	}
 	switch e.Kind {
 	case stmt.ExprValue:
 		v, real := e.Value.(stmt.Real)
@@ -313,13 +316,20 @@ func (l *level) signed(e stmt.Expression) bool {
 	case stmt.ExprAdd:
 		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !l.signed(o) })
 	case stmt.ExprAggregate:
-		if e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax || e.Aggregate == stmt.AggSum {
+		switch e.Aggregate {
+		case stmt.AggMin, stmt.AggMax:
 			return l.signed(e.Operands[0])
+		case stmt.AggSum:
+			// It starts at 0.0.
+			return false
 		}
+	case stmt.ExprNegate, stmt.ExprSubtract:
+		// -x is 0 - x, but for a literal.
+		return l.signed(e.Operands[0]) && (e.Kind == stmt.ExprSubtract || e.Operands[0].Kind == stmt.ExprValue)
 	case stmt.ExprCall:
 		switch e.Function {
-		case stmt.FuncCoalesce, stmt.FuncIfnull, stmt.FuncAbs:
-			return slices.ContainsFunc(e.Operands, l.signed)
+		case stmt.FuncAbs:
+			return l.signed(e.Operands[0])
 		case stmt.FuncCastReal:
 			// That of the text -0.0 is.
 			x := e.Operands[0]

@@ -1142,15 +1142,14 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		}
 		if signed != groups[at].signed && extremum {
 			b.signs = true
-			b.refuses = b.refuses || g.merges
-			for i, e := range g.sel.GroupBy {
-				one, _, _ := cutRow(signed+",", i+1)
-				other, _, _ := cutRow(groups[at].signed+",", i+1)
-				// The first term that differs, of an arm whose rows SQLite sorts.
-				if one != other {
-					b.refuses = b.refuses || sorts && e.Kind != stmt.ExprColumn
-					break
-				}
+			b.refuses = b.refuses || g.merges || g.fewer
+			one, other := signed+",", groups[at].signed+","
+			for _, e := range g.sel.GroupBy {
+				var before, after string
+				before, one, _ = cutRow(one, 1)
+				after, other, _ = cutRow(other, 1)
+				// A term of an arm whose rows SQLite sorts.
+				b.refuses = b.refuses || sorts && before != after && e.Kind != stmt.ExprColumn
 			}
 		}
 		groups[at].rows = append(groups[at].rows, row)

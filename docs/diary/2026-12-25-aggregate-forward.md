@@ -162,7 +162,7 @@ The first two designs failed at run time, for a group that had zeros of both sig
 
 ### What worked
 
-A search of 40,000 grouped statements over bodies, arms, and windows, compared with SQLite by their rows with the sign of each zero. It ended with no difference in 23,373 statements that both ran, and a second search over other bodies with none in 14,001. After the last review I widened that one to bodies of groups, of `union all`, and of columns given twice, and it found none in another 28,002.
+A search of 40,000 grouped statements over bodies, arms, and windows, compared with SQLite by their rows with the sign of each zero. It ended with no difference in 23,373 statements that both ran, and a second search over other bodies with none in 14,001. After the last review I widened that one to bodies of groups, of `union all`, and of columns given twice, and it found none in another 42,003.
 
 ### What didn't work
 
