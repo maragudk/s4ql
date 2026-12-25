@@ -1313,6 +1313,11 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 		read := tx.rowsRead()
 		var given int64
 		stopped := false
+		// in is the position of the column of a scan for more values than SQLite looks up.
+		in := -1
+		if len(scan.In) > maxScanValues {
+			in = int(t.scanKey(ix, c.bugs)[scan.InAt].Position)
+		}
 		for row, err := range c.scanIndex(ctx, t, ix, scan, read) {
 			ok, err := c.harmless(ctx, tx.open(), err)
 			if ok {
@@ -1333,7 +1338,7 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 				return
 			}
 			given++
-			if len(scan.In) > maxScanValues && !scan.has(row[t.scanKey(ix, c.bugs)[scan.InAt].Position]) {
+			if in >= 0 && !scan.has(row[in]) {
 				if err := ctx.Err(); err != nil {
 					yield(nil, err)
 					return

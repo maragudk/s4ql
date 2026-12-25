@@ -124,6 +124,12 @@ func (a access) directed(key []core.KeyColumn) access {
 	return a
 }
 
+// wholeKeys reports whether the access is a scan of whole primary keys of the table t, one for each of its
+// points.
+func (a access) wholeKeys(t *s4qlpb.CreateTable) bool {
+	return a.points != nil && a.index == "" && a.pins() == len(t.GetPrimaryKey())
+}
+
 // atMostOne reports whether the access is empty, a get, or a scan
 // pinning the whole primary key. Such an access delivers any order.
 func (a access) atMostOne(t *s4qlpb.CreateTable) bool {
@@ -368,8 +374,9 @@ func chooseAccess(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, conditio
 	if err != nil {
 		return access{}, err
 	}
-	best = o.place(t, core.IndexKey(t, nil), conditions, best)
-	if best.points != nil && best.pins() == len(t.GetPrimaryKey()) {
+	key := core.IndexKey(t, nil)
+	best = o.place(t, key, conditions, best.directed(key))
+	if best.wholeKeys(t) {
 		return best, nil
 	}
 	for _, ix := range indexes {

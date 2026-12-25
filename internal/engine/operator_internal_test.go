@@ -720,16 +720,20 @@ func TestFilter(t *testing.T) {
 
 	// reads checks the calls of the fake f, calls, for the statement src, which read by the access a
 	// that the rules chose: no row and the row of a whole primary key, which do not depend on the
-	// indexes of the table, look none up and scan nothing, and every other access looks them up once,
-	// before its one scan.
+	// indexes of the table, look none up and scan nothing, the rows of several whole primary keys look
+	// none up and scan once for each, and every other access looks them up once, before its one scan.
 	reads := func(t *testing.T, f *fake, src, calls string, a access) {
 		t.Helper()
 		want := 1
 		if a.none || a.point != nil {
 			want = 0
 		}
+		scans := want
+		if a.points != nil && len(a.equal)+1+len(a.after) == len(f.tables["t"].ct.GetPrimaryKey()) {
+			want, scans = 0, len(a.points)
+		}
 		is.Equal(t, want, strings.Count(calls, "indexes "), "the look-ups of the indexes of "+src)
-		is.Equal(t, want, f.scanned, "the scans of "+src)
+		is.Equal(t, scans, f.scanned, "the scans of "+src)
 		is.Equal(t, map[bool]int{true: 1}[a.point != nil], strings.Count(calls, " get "), "the gets of "+src)
 	}
 
@@ -747,6 +751,10 @@ func TestFilter(t *testing.T) {
 			{src: "select * from t where k = 2 and k > 2", rows: "[]", calls: "[table t get t 2]"},
 			{src: "select * from t where k > 3 and k = 2 and k = 4", rows: "[]", calls: "[table t get t 2]"},
 			{src: "select * from t where w = 20 and k = 2", rows: "[20,2]", calls: "[table t get t 2]"},
+			// The rows of several whole keys, by a scan of each, without the indexes.
+			{src: "select * from t where k in (3, 1, 3, null)", rows: "[10,1 30,3]", calls: "[table t range t = 1 range t = 3]"},
+			{src: "select * from t where w = 20 and k in (3, 2)", rows: "[20,2]", calls: "[table t range t = 2 range t = 3]"},
+			{src: "select * from t where k in (null)", rows: "[]", calls: "[table t]"},
 			// The rows within bounds of the key, which the primary key wins for a table without indexes.
 			{src: "select * from t where k > 1", rows: "[20,2 30,3 40,4]", calls: "[table t indexes t range t > 1]"},
 			{src: "select * from t where k >= 2 and k < 4", rows: "[20,2 30,3]", calls: "[table t indexes t range t >= 2 < 4]"},
@@ -793,6 +801,9 @@ func TestFilter(t *testing.T) {
 			{src: "select * from t where k = 3 and w = 30", rows: "[30,3]", calls: "[table t get t 3,30]"},
 			{src: "select * from t where w = 30 and k = 3", rows: "[30,3]", calls: "[table t get t 3,30]"},
 			{src: "select * from t where k = 3 and w = 31", rows: "[]", calls: "[table t get t 3,31]"},
+			// Several whole keys, and one column of several.
+			{src: "select * from t where w in (30, 20) and k = 3", rows: "[30,3]", calls: "[table t range t = 3 = 20 range t = 3 = 30]"},
+			{src: "select * from t where w = 30 and k in (3, 4)", rows: "[30,3]", calls: "[table t range t = 3 = 30 range t = 4 = 30]"},
 			// The first column pinned, without and with bounds on the second.
 			{src: "select * from t where k = 3", rows: "[30,3]", calls: "[table t indexes t range t = 3]"},
 			{src: "select * from t where k = 3 and w > 10 and w <= 30", rows: "[30,3]", calls: "[table t indexes t range t = 3 > 10 <= 30]"},

@@ -1069,10 +1069,11 @@ func (c condition) compares(tested, value scalar) (bool, error) {
 }
 
 // in reports whether the condition of IN or NOT IN is true of the row. It computes the side that it
-// tests, and then every element, in the order of the text, also after one that is equal and beside a
-// NULL, so that the error of any of them comes, as the evaluator computes IN; the first error ends
-// it. Any text or blob element whose 1-column record exceeds limit fails with SQLite's `string or
-// blob too big`. IN is true where the side equals an element, as = compares them, and NOT IN where
+// tests, and then looks its value up in points, where the elements are computed once, or computes
+// every element, in the order of the text, also after one that is equal and beside a NULL, so that
+// the error of any of them comes, as the evaluator computes IN; the first error ends it. Any text or
+// blob element computed here whose 1-column record exceeds limit fails with SQLite's `string or blob
+// too big`. IN is true where the side equals an element, as = compares them, and NOT IN where
 // it equals none and neither it nor an element is NULL. Otherwise IN is false or NULL, and a WHERE
 // leaves the row out for both. The types of the side and of each element are one, which the checks
 // of the statement made sure of.
@@ -3971,7 +3972,7 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 // the build: the one that [chooseAccess] gives, or the one of the path that the tests force, as
 // [forcedAccess] gives it, for those of the conditions that may serve it; or no row, on every path,
 // where [emptied] says so. It reads the indexes of the table only if the access depends on them, so
-// a statement that the rules give no row, or the row of a primary key, reads none.
+// a statement that the rules give no row, or the rows of whole primary keys, reads none.
 func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []condition) (access, error) {
 	if b.how.bugs.accessKept {
 		if _, writing := b.r.(writer); !writing {
@@ -3997,8 +3998,14 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 		a, _, err := forcedAccess(t, nil, conditions, o, p, b.how.bugs)
 		return a, err
 	case pathRules:
-		if a, err := chooseAccess(t, nil, conditions, rules, b.how.bugs); err != nil || a.none || a.point != nil {
-			return o.sort(t, a), err
+		a, err := chooseAccess(t, nil, conditions, rules, b.how.bugs)
+		switch {
+		case err != nil:
+			return access{}, err
+		case a.none, a.point != nil, p.sort && a.wholeKeys(t):
+			return o.sort(t, a), nil
+		case a.wholeKeys(t):
+			return a, nil
 		}
 	}
 	indexes, err := b.r.indexes(ctx, t.GetTable())
