@@ -1819,18 +1819,26 @@ func (p *pair) crossed(s stmt.Statement) {
 	if s == nil {
 		return
 	}
-	outcome := map[string]string{"": "ran", tooBig: "too big", "not supported": "refused"}[p.last.err]
-	switch {
-	case p.last.eval != nil:
-		outcome = p.last.eval.Kind.Error()
-	case outcome == "":
-		outcome = p.last.err
-	case p.last.err == "" && len(p.last.rows) > 0:
-		outcome = "rows"
-	}
 	if form := stmttest.CrossedForm(s); form != "" {
-		p.count("crossed: " + form + ": " + outcome)
+		p.count("crossed: " + form + ": " + crossedOutcome(p.last))
 	}
+}
+
+// crossedOutcome names the outcome a of a statement of [stmttest.Crossed].
+func crossedOutcome(a answer) string {
+	switch {
+	case a.eval != nil:
+		return a.eval.Kind.Error()
+	case a.err == "" && len(a.rows) > 0:
+		return "rows"
+	case a.err == "":
+		return "ran"
+	case a.err == tooBig:
+		return "too big"
+	case a.err == "not supported":
+		return "refused"
+	}
+	return a.err
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.

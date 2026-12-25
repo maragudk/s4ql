@@ -708,7 +708,7 @@ func (b *BodyModel) model(g *bodySegment) (*JoinModel, error) {
 		}
 		m.limit = n
 	}
-	if err := m.holds(); err != nil {
+	if err := m.holdsPlain(); err != nil {
 		return nil, err
 	}
 	if err := m.conditions(); err != nil {

@@ -148,7 +148,7 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 		m.limit = 0
 	}
 	w.visits, w.compute = m, &CountDistinctModel{q: &stmt.Select{Table: q.Table, Joins: q.Joins}, args: args, visits: m}
-	if err := errors.Join(m.holds(), w.holds()); err != nil {
+	if err := errors.Join(m.holdsPlain(), w.holds()); err != nil {
 		return nil, err
 	}
 	if err := errors.Join(w.order(), m.conditions()); err != nil {

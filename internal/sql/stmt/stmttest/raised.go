@@ -196,6 +196,18 @@ func tests(x ast.Expr) bool {
 	return false
 }
 
+// draws reports whether n has a call that gives another value for each row.
+func draws(n ast.Node) bool {
+	found := false
+	ast.Walk(n, func(n ast.Node) bool {
+		if c, ok := n.(*ast.FuncCall); ok && strings.HasPrefix(strings.ToLower(c.Name.Text), "random") {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
 // varies reports whether n has a column or a subquery, or is an aggregate.
 func varies(n ast.Node) bool {
 	found := false
@@ -357,6 +369,55 @@ func (r *Raised) Alone(i int) string {
 	return "select " + r.text(r.Operators[i].whole, RaisedForm{Hard: []int{i}})
 }
 
+// Dues gives the texts of the statement s, that of r, which each fail where the operator at the place i does for a row
+// that s4ql computes it for: in the orders in which s4ql can come to it, in each subquery alone, before a join looks up
+// a row, and once for the statement.
+func (r *Raised) Dues(i int, s stmt.Statement) []string {
+	hard := []int{i}
+	texts := []string{r.Text(RaisedForm{Hard: hard}), r.Text(RaisedForm{Hard: hard, Exhausted: true})}
+	if sel, ok := s.(*stmt.Select); ok && sel.Body != nil && sel.OrderBy != nil {
+		// s4ql sorts what a body gives, also where that is in the order.
+		texts = append(texts, r.Text(RaisedForm{Hard: hard, Sorted: true}))
+	}
+	if !r.Operators[i].Constant {
+		texts = append(texts, r.Text(RaisedForm{Hard: hard, AsPlanned: true}))
+	}
+	texts = append(append(texts, r.Subqueries(i)...), r.Lookups(i)...)
+	if r.Operators[i].Kind == stmt.ExprSubquery {
+		// One that names nothing around it runs before a row is read, whatever stands beside it.
+		texts = append(texts, "select "+r.text(r.Operators[i].node, RaisedForm{Hard: hard}))
+	}
+	if alone := r.Alone(i); alone != "" {
+		texts = append(texts, alone)
+	}
+	return texts
+}
+
+// LikeDues is [Raised.Dues] for the errors of a LIKE, which SQLite gives itself.
+func (r *Raised) LikeDues() []string {
+	return append(append(r.Queries(), r.LikeLookups()...), r.Text(RaisedForm{Hard: []int{}, Likes: true}))
+}
+
+// Used gives those of the arguments args that the text src has a parameter for.
+func Used(src string, args []any) []any {
+	root, _, err := parser.Parse(src)
+	if err != nil {
+		return args
+	}
+	used := 0
+	ast.Walk(root, func(n ast.Node) bool {
+		if v, ok := n.(*ast.Variable); ok {
+			if n, err := strconv.Atoi(v.Name.Text[1:]); err == nil {
+				used = max(used, n)
+			} else {
+				used++
+			}
+		}
+		return true
+	})
+	return args[:min(used, len(args))]
+}
+
 // Subqueries gives the text of every select in parentheses that holds the operator at the place i, each alone,
 // the innermost last. One that names a column of the select around it does not prepare.
 func (r *Raised) Subqueries(i int) []string {
@@ -394,8 +455,46 @@ func (r *Raised) queries(of ast.Node, f RaisedForm) []string {
 // the last that the condition names, with the conditions that name none after it: s4ql tests those before it looks up a
 // row of the next table.
 func (r *Raised) Lookups(i int) []string {
+	return r.lookups(RaisedForm{Hard: []int{i}}, func(x ast.Expr, f RaisedForm) bool { return r.fails(x, f) })
+}
+
+// LikeLookups is [Raised.Lookups] for each LIKE with an ESCAPE, whose own error SQLite gives.
+func (r *Raised) LikeLookups() []string {
 	var texts []string
-	f := RaisedForm{Hard: []int{i}}
+	seen := map[ast.Expr]bool{}
+	for {
+		var found ast.Expr
+		more := r.lookups(RaisedForm{Hard: []int{}, Likes: true}, func(x ast.Expr, _ RaisedForm) bool {
+			if found != nil || seen[x] || !escapes(x) {
+				return false
+			}
+			found = x
+			return true
+		})
+		if found == nil {
+			return texts
+		}
+		seen[found] = true
+		texts = append(texts, more...)
+	}
+}
+
+// escapes reports whether x has a LIKE with an ESCAPE.
+func escapes(x ast.Expr) bool {
+	found := false
+	ast.Walk(x, func(n ast.Node) bool {
+		if l, ok := n.(*ast.Like); ok && l.EscapeX != nil {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// lookups gives, for the first condition of the WHERE of each join that fails is true for, the select that
+// [Raised.Lookups] describes, in the form f.
+func (r *Raised) lookups(f RaisedForm, fails func(ast.Expr, RaisedForm) bool) []string {
+	var texts []string
 	ast.Walk(r.root, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SimpleSelect)
 		if !ok || sel.Where == nil || sel.From == nil || len(sel.From.Items) < 2 {
@@ -426,7 +525,7 @@ func (r *Raised) Lookups(i int) []string {
 			return last
 		}
 		conditions := split(sel.Where.X)
-		at := slices.IndexFunc(conditions, func(x ast.Expr) bool { return r.fails(x, f) })
+		at := slices.IndexFunc(conditions, func(x ast.Expr) bool { return fails(x, f) })
 		if at < 0 || last(conditions[at]) == len(items)-1 {
 			return true
 		}
@@ -575,11 +674,12 @@ func (r *Raised) text(n ast.Node, f RaisedForm) string {
 	}
 	plain := r.splice(n, soft)
 	code := ""
-	if op.Kind == stmt.ExprSubquery {
+	switch op.Kind {
+	case stmt.ExprSubquery:
 		code = fmt.Sprintf("case when (select count(*) from %v) > 1 then %v end", plain, rowsCode)
-	} else if op.Kind == stmt.ExprAggregate {
+	case stmt.ExprAggregate:
 		code = fmt.Sprintf("case when abs(%v) = 9e999 then %v end", plain, aggregateCode)
-	} else {
+	default:
 		w := walk{limit: r.limit}
 		code, _ = w.quirkCode(op, nil)
 		for i, o := range operands {
@@ -679,7 +779,7 @@ func (r *Raised) perRow(x ast.Node, f RaisedForm) bool {
 		case *ast.InSelect:
 		default:
 			if len(ast.Children(n)) == 0 || !varies(n) {
-				found = found || varies(n)
+				found = found || varies(n) || draws(n)
 				return false
 			}
 			if c, ok := n.(*ast.FuncCall); ok {
@@ -853,4 +953,26 @@ func (r *Raised) rank(x ast.Expr, on bool, f RaisedForm) int {
 		return 1
 	}
 	return 2
+}
+
+// WithLeaves is s with the conditions of each OR in its place, whose refusals are those that each has alone.
+func WithLeaves(s stmt.Statement) stmt.Statement {
+	switch s := s.(type) {
+	case *stmt.Select:
+		all := *s
+		all.Where, all.Subqueries = Leaves(s.Where), slices.Clone(s.Subqueries)
+		for i, q := range all.Subqueries {
+			all.Subqueries[i] = *WithLeaves(&q).(*stmt.Select)
+		}
+		return &all
+	case *stmt.Update:
+		all := *s
+		all.Where = Leaves(s.Where)
+		return &all
+	case *stmt.Delete:
+		all := *s
+		all.Where = Leaves(s.Where)
+		return &all
+	}
+	return s
 }

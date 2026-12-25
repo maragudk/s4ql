@@ -35,7 +35,7 @@ func newCrossedSequence(r Rand) *crossedSequence {
 	small := func() string { return pick("0", "1", "1", "2", "3", "null") }
 	for k := range 4 + r.IntN(4) {
 		text := pick("'a'", "'b'", "'A'", "''", "null")
-		if r.IntN(12) == 0 {
+		if r.IntN(8) == 0 {
 			text = "'" + strings.Repeat("l", s.long) + "'"
 		}
 		s.setup = append(s.setup, fmt.Sprintf("insert into goods values (%v, %v, %v, %v, %v, %v) on conflict (k) do nothing", k+1, small(), pick("0", "1", "2", "3"),
@@ -68,7 +68,7 @@ func (s *crossedSequence) next(r Rand) Call {
 		return s.next(r)
 	case n < 3:
 		return Call{Src: fmt.Sprintf("update goods set g = %v where k = %v", d.pick("0", "1", "2", "null"), r.IntN(8)), Supported: true}
-	case n < 6:
+	case n < 8:
 		return d.write()
 	}
 	return d.query()
@@ -265,6 +265,13 @@ func (d *crossedDraw) write() Call {
 		return d.call("delete from goods where k > 2 and "+d.where("goods"), false)
 	}
 	set := d.pick("h = h + 1", "g = h", "r = r * 2.0", "h = 6 / h", "s = s || 'a'", "b = x'01'", "k = k + 100")
+	if d.r.IntN(3) == 0 {
+		// The rows without a long text change before the one that fails.
+		set = "s = s || " + d.arg(strings.Repeat("y", d.s.long)) + ", h = h + 1"
+		if d.r.IntN(2) == 0 {
+			return d.call("update goods set "+set, false)
+		}
+	}
 	return d.call("update goods set "+set+" where "+d.where("goods"), false)
 }
 

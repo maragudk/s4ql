@@ -113,7 +113,7 @@ func planCounts(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 			m.limit = 0
 		}
 	}
-	if err := errors.Join(m.holds(), d.holds()); err != nil {
+	if err := errors.Join(m.holdsPlain(), d.holds()); err != nil {
 		return nil, err
 	}
 	if err := d.order(); err != nil {

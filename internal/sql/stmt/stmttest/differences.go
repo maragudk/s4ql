@@ -262,6 +262,7 @@ func Differences() []Difference {
 				Theirs: "[1; 1; null]",
 				Near:   "select a + 1 from t",
 			},
+			Planted: "refusalShifted",
 		},
 		{
 			ID: "argument-count", Class: ErrorForAnswer,
@@ -538,6 +539,7 @@ func Differences() []Difference {
 				Theirs: "[real 9.223372036854776e+18; real 9.223372036854776e+18; real 9.223372036854776e+18]",
 				Near:   "select k + 1 from t",
 			},
+			Planted: "failedRowGiven",
 		},
 		{
 			ID: "division-by-zero", Class: ErrorForAnswer,
@@ -558,6 +560,7 @@ func Differences() []Difference {
 				Theirs: "[3; 6; null]",
 				Near:   "select 6 / k from t",
 			},
+			Planted: "divisionOverflows failureEnds",
 		},
 		{
 			ID: "literal-zero", Class: ErrorForAnswer,
@@ -748,6 +751,7 @@ func Differences() []Difference {
 				Theirs: "[]",
 				Near:   "select k from t where k > 99 and k in (select 6 / k from u)",
 			},
+			Planted: "conditionsAll",
 		},
 		{
 			ID: "not-null-planned", Class: ErrorForAnswer,
@@ -935,6 +939,7 @@ func Differences() []Difference {
 				Theirs: "18/18: string or blob too big [1,9; 2,9]",
 				Near:   "update l set v = 9 returning s",
 			},
+			Planted: "keepTooBig",
 			Decided: "Markus, 2026-12-25: a statement that fails partway leaves nothing changed in its transaction",
 		},
 		{
@@ -958,6 +963,7 @@ func Differences() []Difference {
 				Near:   "select k from t where k = 99 and s || ? = 'x' and s || ? = 'x'",
 			},
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
+			Planted: "tooLongIsFalse",
 		},
 		{
 			ID: "or-order", Class: AnswerForError,
@@ -977,6 +983,7 @@ func Differences() []Difference {
 				Near:   "select k from t where (select count(*) from u) > 0 or s || ? = 'x' or s || ? = 'x'",
 			},
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
+			Planted: "conditionsTurned longDropsLast",
 		},
 		{
 			ID: "or-equalities", Class: AnswerForError,
@@ -1218,7 +1225,6 @@ func Differences() []Difference {
 			ID: "clock", Class: OtherRows,
 			When:   "a statement reads the clock more than once",
 			Record: "todo/date-functions.md", Words: "SQLite reads its clock at each step",
-			Excuses: []string{"foreign keys: a statement of the fuzzer that reads the clock or draws random bytes"},
 			Test:    "engine.TestDifference_clock",
 			Decided: "the spec",
 		},

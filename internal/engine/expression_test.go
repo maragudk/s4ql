@@ -154,8 +154,9 @@ const (
 // of the engine. A statement that SQLite does not prepare gets SQLite's error, which the caller
 // compares. Otherwise:
 //
-//   - "Not supported" must be the first refusal of [arithmeticRefusals], and it must come if there is
-//     any. A refusal comes before anything is computed or read, so where one is due nothing else may
+//   - "Not supported" must be a refusal of [arithmeticRefusals], and one of them must come if there are
+//     any: the engine may give any of them, since their order is the engine's own, which its own tests
+//     pin. A refusal comes before anything is computed or read, so where one is due nothing else may
 //     come but SQLite's `string or blob too big` of a literal or an argument, which the engine
 //     measures before some of the refusals, as [pair.leafTooLong] says.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
@@ -202,8 +203,8 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 	}
 	switch got.err {
 	case "not supported":
-		if len(refusals) == 0 || got.message != refusals[0] {
-			return excusedArithmeticType, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and the rules the first of %q", c.Src, args, got.message, refusals)
+		if !slices.Contains(refusals, got.message) {
+			return excusedArithmeticType, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and the rules %q", c.Src, args, got.message, refusals)
 		}
 		return excusedArithmeticType, ""
 	case evaluationError:
@@ -329,7 +330,7 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 
 // arithmeticRefusals of the select, the update, or the delete s with arithmetic, which SQLite
 // prepares, with the arguments args as SQLite binds them, on the database of o: every "not supported"
-// that s4ql's rules give for it, the one that the engine gives first, as [stmttest.ArithmeticRefusals] gives them.
+// that s4ql's rules give for it, whatever their order, as [stmttest.ArithmeticRefusals] gives them.
 func arithmeticRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOnly bool) []string {
 	t.Helper()
 	name, columns := o.tableOf(t, s)

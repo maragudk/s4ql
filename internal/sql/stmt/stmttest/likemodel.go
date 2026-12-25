@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -120,6 +121,19 @@ func (m *JoinModel) holdsTypes() error {
 		}
 	}
 	return failed
+}
+
+// holdsPlain is [JoinModel.holds] for a model that compares the values of the select list itself, and so has no
+// table with a column of REAL or BLOB.
+func (m *JoinModel) holdsPlain() error {
+	for _, t := range m.tables {
+		for _, c := range t.Columns {
+			if !plainType(c.Type) {
+				return fmt.Errorf("a column of the type %v", c.Type)
+			}
+		}
+	}
+	return m.holds()
 }
 
 // plainType reports whether the declared type is one of those that the model of joins has everywhere.

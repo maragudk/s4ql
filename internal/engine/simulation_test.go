@@ -666,6 +666,7 @@ func (r *run) open(ctx context.Context, n *node) error {
 	// A crash copies the files of the cache as the operating system holds them, and no sync fails,
 	// so syncs of the cache would check nothing.
 	opts := coretest.SyncOff(core.Options{
+		LengthLimit:   r.lengthLimit(),
 		SpoolLimit:    r.budget.limit(),
 		BusyTimeout:   time.Minute,
 		ObjectTimeout: 10 * time.Second,
@@ -1244,7 +1245,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.modelled(s) || returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries) || r.keyed(s)) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.q.Profile() == stmttest.Crossed || r.modelled(s) || returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries) || r.keyed(s)) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
@@ -3483,12 +3484,14 @@ func (r *run) verify(ctx context.Context) {
 		}
 		if a.state == skipped && (a.answer.err == "not supported" || a.answer.err == evaluationError) {
 			if a.answer.err == "not supported" {
-				// A text of several statements is refused for where it splits, or for one of its statements.
+				// A text of several statements is refused for where it splits, or for one of its statements, and by
+				// a call that runs one statement for the second.
 				parts, why := stmt.Split(a.src)
+				_, alone := stmt.Check(a.src)
 				if why == nil && len(parts) == 1 {
-					_, why = stmt.Check(a.src)
+					why = alone
 				}
-				if why != nil && why.Error() != a.answer.message {
+				if why != nil && why.Error() != a.answer.message && (alone == nil || alone.Error() != a.answer.message) {
 					r.violate(ctx, "the engine refuses the statement %v, %q, with %q, and the pass with %v", a.id, a.src, a.answer.message, why)
 				}
 			}
@@ -4105,6 +4108,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 		if tx.readOnly {
 			o.run(r.t, "pragma query_only = 1")
 		}
+		o.makeAtomic(!tx.readOnly && r.lengthLimit() > 0)
 		o.fill(r.t)
 		before, beforeState := o.tables(r.t), o.state(r.t)
 		for _, a := range tx.stmts {
@@ -5002,8 +5006,12 @@ func (r *run) forcedIndex(o *oracle, a *attempt, s stmt.Statement) *stmttest.Acc
 
 // stray reports whether the statement s, of the attempt a or of the log, is one that [lateral] reports on the
 // tables of o, and of a profile whose judges know no correlated subquery, so that [run.strayed] judges it: but for
-// one that SQLite does not prepare and the engine refuses. One that the engine refuses as correlated always is.
+// one that SQLite does not prepare and the engine refuses. One that the engine refuses as correlated always is, and so
+// is every select, update, and delete of the profile that crosses the forms.
 func (r *run) stray(o *oracle, a *attempt, s stmt.Statement) bool {
+	if r.q.Profile() == stmttest.Crossed {
+		return stmttest.CrossedForm(s) != ""
+	}
 	if r.q.Profile() == stmttest.CorrelatedSubqueries || r.modelled(s) || r.judged(s) || returnsMore(s) {
 		return false
 	}
@@ -5022,6 +5030,15 @@ func (r *run) stray(o *oracle, a *attempt, s stmt.Statement) bool {
 func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool) string {
 	r.t.Helper()
 	sel, isSelect := s.(*stmt.Select)
+	event := func(kind string) { r.event("correlated subqueries of the generators of other profiles, " + kind) }
+	// The models of this package do not hold what [stmttest.Crossed] draws.
+	modelled := r.q.Profile() != stmttest.Crossed
+	if !modelled {
+		event = func(string) {}
+		if a != nil {
+			r.event("crossed: " + stmttest.CrossedForm(s) + ": " + crossedOutcome(a.answer))
+		}
+	}
 	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.typeRefused || a.answer.err == evaluationError)
 	if known && a.answer.err == "not supported" {
 		if len(a.answer.before) > 0 {
@@ -5030,44 +5047,47 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 		if failure := judgeText(r.t, o, a.call, s, a.answer); failure != "" {
 			return failure
 		}
-		r.event("correlated subqueries of the generators of other profiles, refused")
+		event("refused")
 		return ""
 	}
 	if err := o.prepare(r.t, src); !known || err != nil || readOnly && !isSelect {
 		want := o.run(r.t, src, args...)
+		if !known && want.err != "" && err == nil {
+			want = o.unlimited(r.t, raisedText(r.t, src), args...)
+		}
 		if known && a.answer.err != want.err || !known && want.err != "" {
 			return fmt.Sprintf("the engine does not give the answer of SQLite, %v", want)
 		}
 		if want.err != "" {
-			r.event("correlated subqueries of the generators of other profiles, with SQLite's error")
+			event("with SQLite's error")
 		}
 		return ""
 	}
 	r.mu.Lock()
-	call, got, event := a.call, a.answer, a.logged
+	call, got, logged := a.call, a.answer, a.logged
 	r.mu.Unlock()
 	call.Query = a.query && !a.partial
 	if !isSelect {
 		// The model of a write knows no constraint, whose error is SQLite's.
-		if w, err := orWriteOf(r.t, o, src, args, s, r.forcedIndex(o, a, s)); err == nil && !strings.HasPrefix(got.err, "19/") {
-			if failure := judgeOrWrite(w, got, event); failure != "" {
+		if w, err := orWriteOf(r.t, o, src, args, s, r.forcedIndex(o, a, s)); err == nil && modelled && !strings.HasPrefix(got.err, "19/") {
+			if failure := judgeOrWrite(w, got, logged); failure != "" {
 				return failure
 			}
 		}
 		failure := settleText(r.t, &instance{changes: a.changes}, o, call, s, got)
-		r.event("correlated subqueries of the generators of other profiles, in a write compared with SQLite")
+		event("in a write compared with SQLite")
 		return failure
 	}
 	if a.partial {
 		return ""
 	}
-	r.event("correlated subqueries of the generators of other profiles, in a select compared with SQLite")
-	if call.Query && holdsLateral(r.t, o, call, sel) {
-		return judgeJoin(r.t, o, call, sel, got, event, r.forced(a), nil)
+	event("in a select compared with SQLite")
+	if modelled && call.Query && holdsLateral(r.t, o, call, sel) {
+		return judgeJoin(r.t, o, call, sel, got, logged, r.forced(a), nil)
 	}
 	changes, _ := o.changes(r.t)
 	p := &pair{t: r.t, i: &instance{changes: changes}, o: o}
-	return p.unmodelled(call, got, stmttest.TotalJoinOrder(sel, o.joinTables(r.t, sel)))
+	return p.unmodelled(call, got, !sel.Distinct && sel.Body == nil && stmttest.TotalJoinOrder(sel, o.joinTables(r.t, sel)))
 }
 
 // modelNames are what the run calls a statement that [run.model] judges, and what it counts the kinds of
@@ -6141,11 +6161,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Crossed, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Crossed, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 
@@ -6923,6 +6943,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
 	// the generator of the profile changes.
+	const invented = ", which no operator of the text has for a row that SQLite reaches; "
+	const lost = ", and a value of the text has the error "
 	bugs := []struct {
 		name string
 		w    *workload
@@ -7964,6 +7986,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"foreignActionsCounted", defaultWorkload, "default", stmttest.ForeignKeys, []string{toldOther}},
 		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
 		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
+		// The bugs of what fails, and of what SQLite cannot show, in statements that cross the forms.
+		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost}},
+		{"conditionsAll", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
+		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost}},
+		{"failedRowGiven", defaultWorkload, "default", stmttest.Crossed, []string{" before its error, and SQLite no row "}},
+		{"longDropsLast", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite "}},
+		{"divisionOverflows", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
+		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost}},
+		{"refusalShifted", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
+		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds"}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
 	// affect: its form in the statement, or a table that the profile writes with one.
