@@ -36,7 +36,7 @@ type boundValue struct {
 }
 
 // rowShapes of the rows of v, for the order of SQLite's errors of an insert.
-func rowShapes(v *Values) []stmt.RowShape {
+func rowShapes(v *Values, b bugs) []stmt.RowShape {
 	shapes := make([]stmt.RowShape, len(v.Rows))
 	for i, row := range v.Rows {
 		shapes[i] = stmt.ShapeOf(row, func(e Expr) stmt.Expression {
@@ -46,13 +46,21 @@ func rowShapes(v *Values) []stmt.RowShape {
 			return stmt.Expression{}
 		})
 	}
+	b.plantShapes(v, shapes)
 	return shapes
 }
 
 // rowsError of the rows of v: the error that SQLite gives for the numbers of their values before it
 // looks for the table, as [stmt.RowsError] gives it, or nil.
-func rowsError(v *Values) error {
-	if err := stmt.RowsError(rowShapes(v)); err != nil {
+func rowsError(v *Values, b bugs) error {
+	shapes := rowShapes(v, b)
+	if b.insertWidthsFirst {
+		// The planted bug.
+		for i := range shapes {
+			shapes[i].Cast, shapes[i].PerRow = false, false
+		}
+	}
+	if err := stmt.RowsError(shapes); err != nil {
 		return err
 	}
 	return nil
@@ -61,8 +69,8 @@ func rowsError(v *Values) error {
 // valueNames gives SQLite's error for the names in the rows of v, which VALUES never finds, and for the
 // numbers of values that SQLite checks among them, as [stmt.NamesError] says, or nil. The names of a
 // row are looked for in the order of the text, one value at a time.
-func valueNames(v *Values) error {
-	return stmt.NamesError(rowShapes(v), func(row int) error {
+func valueNames(v *Values, b bugs) error {
+	names := func(row int) error {
 		for _, e := range v.Rows[row] {
 			if a, ok := e.(*Arithmetic); ok {
 				n := &resolver{lookup: func(name stmt.Name, _ bool) error { return missingColumn(nil, name) }}
@@ -72,7 +80,16 @@ func valueNames(v *Values) error {
 			}
 		}
 		return nil
-	})
+	}
+	if b.insertFirstRowFirst {
+		// The planted bug.
+		for row := range v.Rows {
+			if err := names(row); err != nil {
+				return err
+			}
+		}
+	}
+	return stmt.NamesError(rowShapes(v, b), names)
 }
 
 // expressions reports whether a value of the insert is an expression.

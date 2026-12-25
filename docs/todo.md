@@ -51,6 +51,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [subquery-rows.md](todo/subquery-rows.md): the piece of work a scalar subquery that finds more than one row, which fails, and reads forward without a drawn direction.
 - [exact-errors.md](todo/exact-errors.md): the piece of work exact errors, which judges which evaluation error a statement gives by the rules of order.
 - [refusals.md](todo/refusals.md): the piece of work a refusal before any value is computed, which no refusal of the engine comes after.
+- [review-fixes-2.md](todo/review-fixes-2.md): the writer lock that nothing gave back, the errors of an insert with a `cast`, and advice whose rewrite differs, from the review by codex.
 - [select-list.md](todo/select-list.md): the piece of work the select list, expressions and `as` aliases as result columns, a select without `from`, and comparisons and `exists` as values.
 - [default-expressions.md](todo/default-expressions.md): the piece of work default expressions, `default (expression)` on a column of `create table`, stored as a tree in the commit format and computed by each `insert` that leaves the column out.
 - [date-functions.md](todo/date-functions.md): the piece of work date functions, `strftime`, `current_timestamp`, `date()`, and the others of the current time, read from the host's clock once for each statement.

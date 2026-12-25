@@ -1557,6 +1557,8 @@ type pair struct {
 	bodies, unions bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
+	// insertErrors is set for a sequence of [stmttest.InsertErrors].
+	insertErrors bool
 	// adds is set for a sequence of [stmttest.AddColumns], whose statements SQLite runs on a twin too, as
 	// [pair.addsColumns] sets it.
 	adds bool
@@ -1659,6 +1661,9 @@ func (p *pair) stepAt(c stmttest.Call) string {
 		if failure == "" && p.adds {
 			addReached(c, p.last.err, func(kind string) { p.count("addcolumn: " + kind) })
 		}
+		if failure == "" && p.insertErrors {
+			stmttest.InsertErrorKinds(c, p.last.err, func(kind string) { p.count("insert errors: " + kind) })
+		}
 		return failure
 	}
 	for _, i := range []*instance{p.i, p.other} {
@@ -1718,6 +1723,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.foreigns = profile == stmttest.ForeignKeys
 	p.keys = profile == stmttest.Keys || p.uniques || p.foreigns
 	p.unions = profile == stmttest.Union
+	p.insertErrors = profile == stmttest.InsertErrors
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1739,6 +1745,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "windows: "
 	case p.exprs:
 		return "values: "
+	case p.insertErrors:
+		return "insert errors: "
 	case p.adds:
 		return "addcolumn: "
 	case !c.At.IsZero():
@@ -5302,8 +5310,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.AddColumns:
 		// Include each form of a column on each table, by each outcome.
 		n *= 3
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries:
-		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.InsertErrors:
+		// Include each error of a join, or each pair of errors of an insert, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
@@ -6399,6 +6407,13 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"update ts set s = 'b' where s = 'a' or k = 2 returning *",
 		"delete from ts where 1 = '1' or 1 = 1",
 		"delete from ts where (k = 1 or (s = 'a' and k + 9223372036854775807 > 0))",
+		// Inserts with several errors in their text, whose order a row with a CAST changes.
+		"insert into nope (nope) values (cast(1 as int)), (2, 3)",
+		"insert into ts (k, nope) values (cast(1 as int), 'a'), (2)",
+		"insert into ts (k, s) values (8, 'a'), (9), (cast(1 as int), 'b')",
+		"insert into ts (k, s) values (8, zz), (cast(9 as int), yy) on conflict (nope) do nothing",
+		"insert into ts (k, s) values (cast(8 as int), 'a', 1), (9, 'b', 2) returning nope",
+		"insert or ignore into ts (k) values (8), (8) on conflict (k) do nothing",
 		// A primary key of several columns.
 		"create table m3 (a int, b int, c text, primary key (c, a)) strict, without rowid",
 		"create table m3 (a int, b int, primary key (a, z)) strict, without rowid",

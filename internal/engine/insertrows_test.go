@@ -91,6 +91,23 @@ func TestEngine_insertRows(t *testing.T) {
 		})
 	})
 
+	t.Run("should give the errors of the names before that of the numbers of values where a row has a cast, as SQLite's compound does", func(t *testing.T) {
+		const width = "1/1: all VALUES must have the same number of terms; 0"
+		checkRowsSteps(t, newInstance(t, forward()), newOracle(t), upsertSetUp, []rowsStep{
+			// The count of changes after an error of a text is that of the statement before.
+			{"insert into t (k, n) values (1, 1)", nil, "19/1555: UNIQUE constraint failed: t.k; 0"},
+			{"insert into t (k, z) values (cast(4 as int), 1), (2)", nil, "1/1: table t has no column named z; 0"},
+			{"insert into nope (k, n) values (cast(4 as int), 1), (2)", nil, "1/1: no such table: nope; 0"},
+			{"insert into t (k, n) values (cast(4 as int), 1), (2)", nil, width},
+			// Only a cast of the first row makes a compound.
+			{"insert into nope (k, n) values (4, 1), (5), (cast(6 as int), 1)", nil, width},
+			{"insert into nope (k, n) values (4, 1), (cast(6 as int), 1), (5)", nil, width},
+			// A cast inside an expression makes no compound.
+			{"insert into nope (k, n) values (cast(4 as int) + 1, 1), (5)", nil, width},
+			{"insert into t (k, n) values (cast(4 as int), 1), (cast('5' as int), 2)", nil, "; 2"},
+		})
+	})
+
 	t.Run("should undo the rows of an insert that fails in a transaction, and keep the transaction and its other rows", func(t *testing.T) {
 		for _, commit := range []bool{true, false} {
 			i := newInstance(t, forward())

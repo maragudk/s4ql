@@ -2504,3 +2504,62 @@
 6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
 2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 11	reached: foreign keys: upsert of no column of a key that changes rows
+# Inserts with errors in their text, of the profile inserterrors: a third of what it reaches.
+83	reached: insert errors: NOT NULL constraint failed, of a text without an error
+16	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
+2	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong name in RETURNING
+74	reached: insert errors: UNIQUE constraint failed, of a text without an error
+16	reached: insert errors: advice followed: leave OR FAIL out beside DO UPDATE
+16	reached: insert errors: advice followed: leave OR IGNORE out beside DO UPDATE
+14	reached: insert errors: advice followed: leave OR IGNORE out for DO NOTHING without columns
+15	reached: insert errors: advice followed: leave OR REPLACE out
+14	reached: insert errors: advice followed: write INSERT for REPLACE
+5	reached: insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
+10	reached: insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
+24	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
+25	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong conflict target
+8	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in DO UPDATE
+26	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in RETURNING
+20	reached: insert errors: all VALUES must have the same number of terms, of a text with another number of values than columns
+172	reached: insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
+247	reached: insert errors: an insert without an error
+121	reached: insert errors: attempt to write a readonly database, of a text without an error
+33	reached: insert errors: has no column named, of a text with a name in VALUES
+173	reached: insert errors: has no column named, of a text with a wrong column in the list
+23	reached: insert errors: has no column named, of a text with a wrong conflict target
+7	reached: insert errors: has no column named, of a text with a wrong name in DO UPDATE
+19	reached: insert errors: has no column named, of a text with a wrong name in RETURNING
+22	reached: insert errors: has no column named, of a text with another number of values than columns
+17	reached: insert errors: has no column named, of a text with rows of other numbers of values
+136	reached: insert errors: no such column, of a text with a name in VALUES
+74	reached: insert errors: no such column, of a text with a wrong conflict target
+29	reached: insert errors: no such column, of a text with a wrong name in DO UPDATE
+66	reached: insert errors: no such column, of a text with a wrong name in RETURNING
+17	reached: insert errors: no such column, of a text with another number of values than columns
+21	reached: insert errors: no such column, of a text with rows of other numbers of values
+57	reached: insert errors: no such table, of a text with a name in VALUES
+147	reached: insert errors: no such table, of a text with a table that is not there
+47	reached: insert errors: no such table, of a text with a wrong column in the list
+39	reached: insert errors: no such table, of a text with a wrong conflict target
+14	reached: insert errors: no such table, of a text with a wrong name in DO UPDATE
+31	reached: insert errors: no such table, of a text with a wrong name in RETURNING
+33	reached: insert errors: no such table, of a text with another number of values than columns
+25	reached: insert errors: no such table, of a text with rows of other numbers of values
+69	reached: insert errors: no such table, of a text without an error
+22	reached: insert errors: refused: leave OR FAIL out beside DO UPDATE
+19	reached: insert errors: refused: leave OR IGNORE out beside DO UPDATE
+18	reached: insert errors: refused: leave OR IGNORE out for DO NOTHING without columns
+19	reached: insert errors: refused: leave OR REPLACE out
+19	reached: insert errors: refused: write INSERT for REPLACE
+19	reached: insert errors: too many columns in result set, of a text with a first row of more than 2000 values
+2	reached: insert errors: too many columns in result set, of a text with a wrong column in the list
+3	reached: insert errors: too many columns in result set, of a text with a wrong conflict target
+19	reached: insert errors: too many columns in result set, of a text with another number of values than columns
+7	reached: insert errors: too many columns in result set, of a text with rows of other numbers of values
+9	reached: insert errors: values for, of a text with a wrong conflict target
+2	reached: insert errors: values for, of a text with a wrong name in DO UPDATE
+5	reached: insert errors: values for, of a text with a wrong name in RETURNING
+52	reached: insert errors: values for, of a text with another number of values than columns
+3	reached: insert errors: values were supplied, of a text with a wrong conflict target
+2	reached: insert errors: values were supplied, of a text with a wrong name in RETURNING
+19	reached: insert errors: values were supplied, of a text with another number of values than columns

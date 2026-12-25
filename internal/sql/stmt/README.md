@@ -397,7 +397,7 @@ An insert has one or more rows. `Insert.Values` holds the values of the first, `
 - `too many columns in result set`, when an insert of several rows has a first row of more than 2,000 values.
 - `all VALUES must have the same number of terms`, when a row has another number of values than the first.
 
-SQLite gives both before it looks the table up, the first before the second. It can give them before it has read the whole text, so a syntax error later in the statement is of the [known gap](#known-gaps): SQLite gives the error of the rows, and the pass the syntax error. `Insert.RowsError()` gives the error, as `CreateTable.ColumnsError()` gives that of a table.
+SQLite gives both before it looks the table up, the first before the second. Where it reads the rows as a compound, it gives them after it has looked up the table and the columns of the list. That is so after a row with a value that it does not take for a constant, and after a first row with a value that is a CAST, outside any other expression. `partsOf` splits the rows as SQLite does, `RowsError` gives the errors that come before the table, and `NamesError` those that come after. It can give them before it has read the whole text, so a syntax error later in the statement is of the [known gap](#known-gaps): SQLite gives the error of the rows, and the pass the syntax error. `Insert.RowsError()` gives the error, as `CreateTable.ColumnsError()` gives that of a table.
 
 Each value is a literal, a parameter, or an expression. A literal is one of five kinds:
 

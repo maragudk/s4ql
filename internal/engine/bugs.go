@@ -754,6 +754,32 @@ type foreignKeyBugs struct {
 	foreignActionsCounted bool
 	// foreignTakenFails fails a delete of a row that an action of the statement deleted first.
 	foreignTakenFails bool
+	// insertCastJoins takes a row after one with a CAST for one that SQLite computes with it, so that its
+	// number of values is checked before the table and the columns of the list.
+	insertCastJoins bool
+	// insertCastInside takes a value with a CAST in it, as cast(1 as int) + 1, for a CAST.
+	insertCastInside bool
+	// insertWidthsFirst checks the number of values of every row before the table.
+	insertWidthsFirst bool
+	// insertWidthsLate checks that of no row before the table.
+	insertWidthsLate bool
+	// insertTableFirst looks the table of an insert up before it checks the numbers of values.
+	insertTableFirst bool
+	// insertListLast names the last column of the list that the table does not have, and not the first.
+	insertListLast bool
+	// insertListLate looks the names of VALUES up before those of the list.
+	insertListLate bool
+	// insertFirstRowFirst looks the names of VALUES up from the first row, and before the numbers of values
+	// that come with them.
+	insertFirstRowFirst bool
+	// insertCountFirst compares the number of values with that of the columns before it looks the names of
+	// VALUES up.
+	insertCountFirst bool
+	// insertTargetFirst looks for the conflict target before it compares the number of values with that of
+	// the columns.
+	insertTargetFirst bool
+	// insertReturningFirst looks the names of RETURNING up before those of ON CONFLICT.
+	insertReturningFirst bool
 }
 
 // keyFaults is the writer of one statement with the planted bugs of a write of [foreignKeyBugs].
@@ -3109,4 +3135,26 @@ func (b bugs) like() expr.LikeFunc {
 		return giving(func(x, pattern, v expr.Value) bool { return !v.Null() && (number(x) || number(pattern)) })
 	}
 	return nil
+}
+
+// plantShapes changes the shapes of the rows of v for the planted bugs of the order of the errors of an insert.
+func (b bugs) plantShapes(v *Values, shapes []stmt.RowShape) {
+	var casts func(e stmt.Expression) bool
+	casts = func(e stmt.Expression) bool {
+		return e.Kind == stmt.ExprCall && e.Function.Cast() != 0 || slices.ContainsFunc(e.Operands, casts)
+	}
+	for i, row := range v.Rows {
+		s := &shapes[i]
+		switch {
+		case b.insertCastJoins:
+			s.Cast = false
+		case b.insertCastInside:
+			s.Cast = slices.ContainsFunc(row, func(e Expr) bool {
+				a, ok := e.(*Arithmetic)
+				return ok && casts(a.Expression)
+			})
+		case b.insertWidthsLate:
+			s.Cast = true
+		}
+	}
 }

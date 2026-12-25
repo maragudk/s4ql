@@ -679,6 +679,27 @@ func TestTx_Commit_unknownOutcome(t *testing.T) {
 		})
 	})
 
+	t.Run("should return that the outcome is unknown while the store applies every swap without an answer and answers reads, and then find the commit applied once", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s, d, tx := committing(t, w, core.Options{})
+			s.on("swap", "", lose, -1)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			is.Error(t, core.ErrOutcomeUnknown, tx.Commit(ctx))
+			is.Equal(t, 2, len(w.commits(t)))
+
+			// Longer than a lease, in which no renewal has an answer either.
+			time.Sleep(2 * time.Minute)
+			s.clear()
+			is.NotError(t, d.Wait(t.Context()))
+			is.Equal(t, with, read(t, d))
+			is.Equal(t, 2, len(w.commits(t)))
+			transact(t, d, create("t3", 1, "k"))
+			is.Equal(t, 3, len(w.commits(t)))
+		})
+	})
+
 	t.Run("should rule out a commit whose swap is stuck with a renewal, and only then serve the state without it", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			s, d, tx := committing(t, w, core.Options{})

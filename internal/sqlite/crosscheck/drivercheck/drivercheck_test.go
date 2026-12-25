@@ -816,6 +816,9 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	if s, _ := stmt.Check(src); p.y != nil && p.uniques && s != nil {
 		p.reachUnique(s, got, o)
 	}
+	if p.y != nil && p.insertErrors && p.join.Src == src && !got.notSupported() {
+		stmttest.InsertErrorKinds(p.join, got.err, func(kind string) { p.y.reached("insert errors: " + kind) })
+	}
 	if s, _ := stmt.Check(src); p.y != nil && p.foreigns && s != nil {
 		p.reachForeign(s, got, o)
 	}
@@ -1770,6 +1773,8 @@ type pair struct {
 	keys, uniques bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
 	correlated bool
+	// insertErrors is set for a sequence of [stmttest.InsertErrors].
+	insertErrors bool
 	// foreigns is set for a sequence of [stmttest.ForeignKeys].
 	foreigns bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
@@ -8116,6 +8121,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
 	p.foreigns = q.Profile() == stmttest.ForeignKeys
+	p.insertErrors = q.Profile() == stmttest.InsertErrors
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8414,7 +8420,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.CorrelatedSubqueries:
+	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.CorrelatedSubqueries, stmttest.InsertErrors:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
