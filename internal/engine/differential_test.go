@@ -1550,6 +1550,8 @@ type pair struct {
 	// foreigns is set for a sequence of [stmttest.ForeignKeys], whose statements other than selects
 	// [pair.checkKeyed] judges.
 	foreigns bool
+	// nested is set for a sequence of [stmttest.Nested], whose statements [pair.checkNested] judges.
+	nested bool
 	// fuzzed is set for the texts of [FuzzSQL], which meet tables with foreign keys in no profile.
 	fuzzed bool
 	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
@@ -1715,7 +1717,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
-	p.foreigns = profile == stmttest.ForeignKeys
+	p.foreigns, p.nested = profile == stmttest.ForeignKeys, profile == stmttest.Nested
 	p.keys = profile == stmttest.Keys || p.uniques || p.foreigns
 	p.unions = profile == stmttest.Union
 }
@@ -1749,6 +1751,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "unique: "
 	case p.foreigns:
 		return "foreign keys: "
+	case p.nested:
+		return "nested: "
 	case p.keys:
 		return "keys: "
 	}
@@ -1772,6 +1776,9 @@ func (p *pair) step(c stmttest.Call) string {
 		if _, ok := s.(*stmt.Select); !ok {
 			return p.checkKeyed(c)
 		}
+	}
+	if p.nested && (c.Query || c.Statements == 0) {
+		return p.checkNested(c)
 	}
 	if p.fuzzed {
 		if failure, held := p.fuzzKeyed(c); held {
@@ -5302,7 +5309,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.AddColumns:
 		// Include each form of a column on each table, by each outcome.
 		n *= 3
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.Nested:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:

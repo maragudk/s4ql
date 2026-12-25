@@ -79,7 +79,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case p.returnings:
 		reached = p.returningReached
-	case p.correlated:
+	case p.correlated, p.nested:
 	case p.filters == "":
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false, p.body, p.union), kind)) }
 	}
@@ -91,6 +91,9 @@ func (p *pair) judgeAdvice(got outcome) string {
 func (p *pair) joinReached(src string) func(string) {
 	if p.correlated {
 		return func(kind string) { p.y.reached("correlated: " + kind) }
+	}
+	if p.nested {
+		return func(kind string) { p.y.reached("nested: " + kind) }
 	}
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)

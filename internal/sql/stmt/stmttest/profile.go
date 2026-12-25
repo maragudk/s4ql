@@ -227,6 +227,9 @@ type Profile struct {
 	// Uniques makes every call one of [uniqueSequence]: a statement on a table with constraints of
 	// uniqueness and unique indexes beside its primary key.
 	Uniques bool
+	// Nested makes every call one of [nestedSequence]: a statement whose subquery, RETURNING, or DISTINCT has names
+	// that SQLite finds in several tables, in the statement around, or nowhere, or a write.
+	Nested bool
 	// ForeignKeys makes every call one of [foreignSequence]: a statement on tables whose foreign keys
 	// reference each other.
 	ForeignKeys bool
@@ -560,6 +563,15 @@ var (
 	// which s4ql refuses; joins of a child and its parent; and the forms of a key that s4ql refuses with
 	// advice, each followed by the statement that the advice leads to.
 	ForeignKeys = &Profile{Name: "foreignkeys", slot: 41, Weights: weights(2, 10, 8, 1, 7, 8, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, ForeignKeys: true}
+	// Nested writes the statements whose names SQLite looks up in several places: IN and NOT IN of a subquery
+	// over a join, of a select, an update, and a delete, with a name in each clause of the subquery that both
+	// its tables have, one, only the statement around, or none; names after a missing one in a test for NULL;
+	// GROUP BY with ORDER BY in a subquery used as a value, also without a table around it; values that no row
+	// computes in RETURNING; DISTINCT over two tables with one alias, and of one expression in two spellings;
+	// and the forms of these that s4ql refuses with advice, each followed by the statement that the advice
+	// leads to. SQLite judges each of its statements itself, and no model does. Its tables are those of Joins and
+	// one more.
+	Nested = &Profile{Name: "nested", slot: 60, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Nested: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -608,7 +620,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, Nested}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -741,6 +753,8 @@ const (
 	areaUniques = "uniques"
 	// areaForeignKeys draws the tables and the calls of [foreignSequence].
 	areaForeignKeys = "foreignkeys"
+	// areaNested draws the tables and the calls of [nestedSequence].
+	areaNested = "nested"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
@@ -831,6 +845,8 @@ func (p *Profile) on(area string) bool {
 		return p.Uniques
 	case areaForeignKeys:
 		return p.ForeignKeys
+	case areaNested:
+		return p.Nested
 	case areaReturningExprs:
 		return p.ReturningExprs
 	case areaValuesExprs:

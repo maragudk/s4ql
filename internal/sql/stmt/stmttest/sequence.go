@@ -187,6 +187,8 @@ type Sequence struct {
 	keys *keySequence
 	// sets draws every call of [InSubquery], on the tables of joins, or is nil.
 	sets *setSequence
+	// nesteds draws every call of [Nested], on the tables of joins, or is nil.
+	nesteds *nestedSequence
 	// correlated draws every call of [CorrelatedSubqueries], on the tables of joins, or is nil.
 	correlated *correlatedSequence
 	// uniques draws the calls of [Profile.Uniques], or is nil.
@@ -548,6 +550,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaForeignKeys) {
 		q.foreigns = newForeignSequence(q.entity(areaForeignKeys, "tables"))
+	}
+	if p.on(areaNested) {
+		q.nesteds = newNestedSequence(q.entity(areaNested, "tables"))
+		q.joins = q.nesteds.tables
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
@@ -2613,6 +2619,8 @@ type Call struct {
 	Names bool
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
+	// Nested names the form of a statement of [nestedSequence], or is "".
+	Nested string
 	// Besides is the statement of the call as [DrawBesides] drew it, whose refusal says what to do instead, or nil.
 	Besides *Besides
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
@@ -2896,6 +2904,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.correlated != nil {
 		return q.correlated.next(q.stream(areaCorrelated))
+	}
+	if q.nesteds != nil {
+		return q.nesteds.next(q.stream(areaNested))
 	}
 	if q.likes != nil {
 		return q.likes.next(q.stream(areaLikes))
