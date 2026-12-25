@@ -267,3 +267,45 @@ Here s4ql gives an error where SQLite gives rows, and never other rows.
 - **Open: a `not null unique` column as the end of the order** of a window and of a `limit`, which ties no two rows either.
 - **Open: `limit` around `where rn = 1` ordered by the terms of the `partition by`,** as `select g, ts from ranked where rn = 1 order by g limit 10`, or around any filter ordered by a number without `partition by`. No two rows tie, but s4ql asks for the primary key too.
 - **Open: a condition around the body on the terms of every `partition by`,** which could choose the access of the body.
+
+## Read forward at every level, 2026-12-25
+
+An aggregate over a body, a `union`, or a `distinct` took its rows in a drawn direction, so one statement on unchanged data could give two sums, or a sum on one run and an overflow on the next. The [study of sums](../research/real-sums-2026-12-25.md) measured three such statements, and the [study of negative zeros](../research/wdoed-negative-zero-2026-12-25.md) a fourth, where the draw decided the sign. The rule of 2026-12-18 above now holds at every level. [The roadmap](../roadmap.md#order-of-rows-and-expressions) has it in full.
+
+### Where a direction is drawn
+
+Each line has what draws, what takes the rows, and whether their order can change more than the order of the result.
+
+| What | Where in `internal/engine` | What takes the rows | Can their order change a result? |
+| --- | --- | --- | --- |
+| The draw itself | `engine.go:170` | Every level of a query, and `returning`. | See the rest. |
+| One for a `select`, and for the groups of an aggregate | `engine.go:306` | The rows of one table, of a `distinct`, of a `union`, of a window function, and the grouping terms that the `order by` leaves out. | No, where the level is the statement. In a body, see the next lines. |
+| One for each later table of a join | `engine.go:309` | The lookups of the join. | As above. |
+| What takes the draws back | `engine.go:281`, `engine.go:269` | What an aggregate, a `distinct`, a `union`, a `limit`, or a `row_number()` over a `union all` reads, at any depth. | **Yes:** the last bits of a real sum, its infinity, the overflow of an integer sum, the sign of a zero, the number of a row, and whether a row left out by a `limit` fails. Forward since this step. |
+| The scan of one table | `operator.go:3898` | The level that reads it. | No. An aggregate and a sort of a `distinct` never turn it. |
+| The key that delivers a `distinct` | `operator.go:3891` | The `distinct`. | No: rows that are equal have the same bits there, since a key that holds a zero is stored as 0.0. |
+| The scan of each table of a join | `join.go:1007`, `join.go:1010` | The rows of the join. An aggregate, a `distinct`, and a window function return before these lines. | No. |
+| The order of groups | `operator.go:3887`, `spool.go:723`, `spool.go:345` | The groups as they are given. Within a group the rows stay forward, so its representative row does too. | No, but for which of two errors comes first. |
+| The rows of a sort that tie | `spool.go:47` | The rows as they are given. | No: a `limit` needs a total order. |
+| The columns that the `order by` of a `distinct` or a `union` leaves out | `distinct.go:616` | The rows as they are given. | No: the spool has the rows by then. |
+| The rows of `returning` | `engine.go:887`, `returning.go:438` | The caller. | No: each row is computed as it is changed, forward. |
+| A scalar subquery, `exists`, and `in` of a subquery | `access.go:592` | The condition or the value around it. | Yes, so nothing is drawn, and a `limit` in one needs a total order. |
+| An `update` and a `delete` | `engine.go:746`, `tx.go:472` | The change. | Yes, the error of an update, so nothing is drawn. |
+
+### Decisions
+
+- **Forward, and not in the order of SQLite's plan.** The order is that of the access that s4ql's fixed rules choose, and of a spool in ascending order. SQLite's planner can choose another path, and then its sum differs in the same way as over a table.
+- **A `limit` reads forward too.** The rows that it leaves out are not computed, so a draw decided whether one of them failed.
+- **The draws are still made** where they decide nothing, so a query takes as many from a seed as before.
+- **Which error comes first is still open** in a plain `select` without a `limit`, and so are the rows before it. That is the order of the rows, which the spec leaves open. No answer changes to an error by it.
+- **No new telemetry.** `statement.direction` and `statement.bodies.direction` tell where a draw decided something, and are empty where the engine reads forward. `TestEngine_forward` checks both.
+
+### Known differences from SQLite
+
+- **A sum over a body with `row_number()`.** `select sum(r) from (select r, row_number() over (order by h) as n from t)`: SQLite gives the rows of the body in the order of the window, and s4ql in that of the table. The last bits can differ, and one of the two can overflow.
+- **A sum over a `distinct`.** `select sum(r) from (select distinct k, r from t)`: SQLite adds the rows in the order of its scan, and s4ql in that of the listed columns, where a spool compares them. With the primary key first in the list the two are the same.
+- **Advice that moves an order.** The refusal of an `order by` without a `limit` in a body says to leave it out where the `select` around it has an aggregate. The sum is then that of the forward order. `order by k desc limit 1000` in the body keeps the order, and gives SQLite's sum for it.
+
+### Open
+
+- The model of windows in a body cannot say which sum SQLite gives, so the checks take any there, and count it.

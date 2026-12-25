@@ -244,8 +244,8 @@ func (q *Query) repeats() bool {
 // those that it gives:
 //
 //   - settles: an aggregate, whose sum can overflow or not, and differ in its last bits, by the order of the
-//     rows; and a DISTINCT, which a UNION is too, which gives the first of the rows that are equal, 0.0 or
-//     -0.0, as GROUP BY does;
+//     rows; and a DISTINCT, which a UNION is too, which gives one of the rows that are equal by their
+//     order, 0.0 or -0.0, as GROUP BY does;
 //   - numbers: a row_number(), which rows that are equal in every column get in the order in which they come;
 //   - limited: a LIMIT, which leaves out rows before their values are computed, or before they are read, and
 //     with them their errors. Its ORDER BY is total, so that no order is left to draw.

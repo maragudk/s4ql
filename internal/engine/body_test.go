@@ -604,6 +604,25 @@ func TestEngine_bodyAccess(t *testing.T) {
 		is.Equal(t, 2, len(seen))
 	})
 
+	t.Run("should say no direction where what reads the rows needs them forward", func(t *testing.T) {
+		for _, tc := range []struct{ q, bodies string }{
+			{"select count(*) from (select a, count(*) as n from t group by a) as x", "streamed"},
+			{"select n, count(*) from (select distinct k, a as n from t) as x group by n order by n", "streamed"},
+			{"select k from (select distinct k, a from t) as x order by k limit 2", "streamed"},
+			{"select sum(k) from (select k from (select distinct k, a from t) where k > 1 union select k from u) as x", "streamed,streamed"},
+			{"select sum(k) from (select k from t union all select k from u) as x", "merged"},
+		} {
+			for seed := range uint64(12) {
+				i.e.SetSeed(seed)
+				is.Equal(t, "", i.query(tc.q).err, tc.q)
+				ev, _ := h.last(t)
+				is.Equal(t, tc.bodies, ev["statement.bodies"], tc.q)
+				is.Equal(t, "", ev["statement.direction"], tc.q)
+				is.Equal(t, "", strings.Trim(ev["statement.bodies.direction"], ","), tc.q)
+			}
+		}
+	})
+
 	t.Run("should have an empty direction for each body that is not run", func(t *testing.T) {
 		const q = "with w as (select distinct a from t), x as (select distinct a from w where a > 0), y as (select a, count(*) as n from x where 2 > 3 group by a) select a from y"
 		seen := map[string]bool{}

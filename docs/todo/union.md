@@ -8,7 +8,7 @@
 
 ### Decisions
 
-- **Each arm runs as the statement that it is.** It chooses its own access and draws its own direction, and every form that runs alone runs as an arm, but for one that calls `randomblob`. So the rules of a `select` hold in an arm without a second set of them.
+- **Each arm runs as the statement that it is.** It chooses its own access and draws its own direction, unless [what reads its rows](aggregates.md#read-forward-at-every-level-2026-12-25) needs them forward, and every form that runs alone runs as an arm, but for one that calls `randomblob`. So the rules of a `select` hold in an arm without a second set of them.
 - **Of equal rows, a `union` shows that of the last arm (Markus, 2026-12-25),** as SQLite does. The rule is in the [roadmap](../roadmap.md#order-of-rows-and-expressions). Only a zero of a real can tell two equal rows apart, so a row with one carries the number of its arm in the spool, and a later arm replaces it there. That takes no more memory than one row for each key.
 - **The arms run one after the other, in the order of the text,** and each starts when its first row is asked for. `union all` without an `order by` stores no row of its own. The rows of an earlier arm come before the error of a later one.
 - **A `union` is a `distinct` of the rows of its arms, and an `order by` is that of a `select` over a body.** Both use the code that was there, and their spools share the statement's `Options.SpoolLimit`. Both read every arm before the first row. A `union` of more than 999 columns is refused, as a `distinct` is.
