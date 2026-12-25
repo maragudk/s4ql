@@ -1515,10 +1515,6 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		}
 	}
 	s = stmttest.Named(s, columns...)
-	if forced != nil && forced.Index != "" && !slices.ContainsFunc(tables[0].Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
-		// A path by the name of an index that the table does not have leaves the rules in place.
-		forced = nil
-	}
 	m, err := stmttest.PlanJoin(s, args, tables, forced, o.joinRows(t))
 	if err != nil {
 		return fail("the model of joins does not hold the statement: %v", err)

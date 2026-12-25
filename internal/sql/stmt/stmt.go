@@ -1438,6 +1438,9 @@ type Select struct {
 	// GroupResults are the numbers, from 1, of the result columns whose positions the terms of GroupBy
 	// are, each 0 for a term that is no position.
 	GroupResults []int
+	// GroupReads are what each term of GroupBy read of the body that [Select.Merge] merged, and nil in every other
+	// select.
+	GroupReads []GroupRead
 	// aliased says how to finish a select whose GROUP BY names an alias of its select list, or is nil.
 	aliased *aliasedGroups
 	// GroupExtremum selects the representative input for expressions

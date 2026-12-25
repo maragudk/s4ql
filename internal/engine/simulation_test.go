@@ -7937,6 +7937,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"zeroSignLost", defaultWorkload, "default", stmttest.Union, compoundFinds("with other rows", "with other rows before its error")},
 		{"zeroSignLost of distinct", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, anyOrder, "with another row of a group", "with other rows")},
 		{"zeroSignLost of aggregates", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order"}},
+		// A group of a body by a column with both zeros, beside a min or max.
+		{"groupColumnFirst", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
 		{"sumPlain of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
 		{"sumReverse of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
 	}

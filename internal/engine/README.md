@@ -2269,6 +2269,7 @@ The layers:
    | `forwardBackward` | Every read that must be forward is backward, on every run. | Default, `forward` |
    | `unionArmDrawn` | Each arm of a UNION is read in the direction that it drew. | Default, `union` |
    | `unionFirstArm` | A UNION shows the first of the rows that it takes for equal, whichever arm holds it. | Default, `union` |
+   | `groupColumnFirst` | A group shows a column of its GROUP BY as its first row has it, also beside a `min` or `max`. | Default, `forward` |
    | `zeroSignLost` | A result has 0.0 for each -0.0. Also planted in `distinct` and `aggregates`. | Default, `union` |
 
    The last four bugs keep the table definition for inserts, the table definition for read paths, the index list, or the result columns until a local statement changes the schema. Failed DDL and DDL that does nothing leave these entries intact. Each bug misses changes by the peer.

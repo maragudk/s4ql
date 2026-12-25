@@ -46,6 +46,8 @@ type BodyModel struct {
 	drawn bool
 	// reals is whether a table is one of [JoinTable.Reals].
 	reals bool
+	// signs is whether a group beside a min or max has a term of both 0.0 and -0.0.
+	signs bool
 }
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
@@ -999,7 +1001,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		}
 	}
 	having = m.formed(m.q, having)
-	calls := g.calls(m)
+	calls, extremum := g.calls(m)
 	// stop is the error that ends the rows of the scan, and whether it is that of the body.
 	stop, ended := "", false
 	if before != nil {
@@ -1080,8 +1082,9 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 	}
 	columns := g.tables[0].Columns
 	type group struct {
-		key  string
-		rows []string
+		// signed is the key of the first row.
+		key, signed string
+		rows        []string
 	}
 	var groups []group
 	for _, text := range rows {
@@ -1089,7 +1092,8 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		if err != nil {
 			return err
 		}
-		// The two zeros are one key, and the group shows that of its first row.
+		// The two zeros are one key.
+		signed := key
 		key = withoutZeroSigns(key)
 		if g.staged >= 0 {
 			// Its number comes anew.
@@ -1100,8 +1104,9 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		at := slices.IndexFunc(groups, func(o group) bool { return o.key == key })
 		if at < 0 {
 			at = len(groups)
-			groups = append(groups, group{key: key})
+			groups = append(groups, group{key: key, signed: signed})
 		}
+		b.signs = b.signs || signed != groups[at].signed && extremum
 		groups[at].rows = append(groups[at].rows, row)
 	}
 	if g.staged >= 0 {
@@ -1158,11 +1163,14 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		}
 		groups = sorted
 	}
-	one := ""
-	if !m.q.HasAggregate() || !strings.Contains(list, "(") {
-		// SQLite takes no HAVING of a select with neither an aggregate in its list nor GROUP BY. The aggregates of the
-		// select can be in its ORDER BY alone.
-		one = " group by null"
+	// Which row's zero SQLite shows of a term depends on the clauses as they are written, so each query for the rows
+	// of one group has both.
+	unordered := *m
+	unordered.q = &stmt.Select{GroupBy: m.q.GroupBy}
+	terms, _ := unordered.groups(false)
+	one, sorted := " group by "+strings.Join(terms, ", "), ""
+	if n := len(m.q.OrderBy); n > 0 && !ranked {
+		sorted = " order by " + strings.Join(by[:n], ", ")
 	}
 	for i, gr := range groups {
 		source, err := literalRows(columns, gr.rows)
@@ -1180,7 +1188,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		if ranked {
 			continue
 		}
-		row, err := b.query("select "+list+" from "+source+one+clause("having", append(slices.Clone(having), "count(*) >= 0")), nil)
+		row, err := b.query("select "+list+" from "+source+one+clause("having", append(slices.Clone(having), "count(*) >= 0"))+sorted, nil)
 		if err != nil {
 			return fail(joinError(err), false)
 		}
@@ -1203,12 +1211,12 @@ func (b *BodyModel) gave(out *bodyRows) error {
 	return nil
 }
 
-// calls of aggregates of the segment, as counts of what they take.
-func (g *bodySegment) calls(m *JoinModel) []string {
-	var calls []string
+// calls of aggregates of the segment, as counts of what they take, and whether one is a min or a max.
+func (g *bodySegment) calls(m *JoinModel) (calls []string, extremum bool) {
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
 		if e.Kind == stmt.ExprAggregate && len(e.Operands) > 0 {
+			extremum = extremum || e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax
 			if text := "count(" + m.expression(e.Operands[0]) + ")"; !slices.Contains(calls, text) {
 				calls = append(calls, text)
 			}
@@ -1227,7 +1235,7 @@ func (g *bodySegment) calls(m *JoinModel) []string {
 	for _, o := range g.sel.OrderBy {
 		walk(g.key(o))
 	}
-	return calls
+	return calls, extremum
 }
 
 // fails gives the error of a call over the rows of from, or "".
@@ -1667,6 +1675,9 @@ func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	b.kinds(want, ran, got.Event != nil, count)
 	if !b.reals {
 		return "", nil
+	}
+	if b.signs {
+		count("group with zeros of both signs beside MIN or MAX: " + b.read())
 	}
 	depends, err := b.depends()
 	if depends {

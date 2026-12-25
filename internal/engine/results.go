@@ -281,7 +281,9 @@ type resultList struct {
 	// holds their values after the aggregate slots.
 	group  []int
 	inputs *groupInputs
-	record *groupResultRecord
+	// extremum is that of the aggregate, one-based, where a grouping term that is a column shows its row, or zero.
+	extremum int
+	record   *groupResultRecord
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
 	predicates []stmt.Expression
@@ -846,11 +848,19 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 				terms[of[e.Column.Fold()]] = i
 			}
 		}
+		// A term that is a column has the value of the row that the last min or max selects, as SQLite reads it.
+		// Of equal values only the two zeros differ, which a real of a body can hold, and one of a table cannot.
+		shown := 0
+		for pos := range terms {
+			if agg.Extremum != 0 && t.GetColumns()[pos].GetType() == s4qlpb.Type_TYPE_REAL && !r.bugs.groupColumnFirst {
+				r.extremum, shown = agg.Extremum, len(agg.GroupBy)
+			}
+		}
 		// A column has a name with its table and one without, and the statement can write either in each place.
 		columns = make(map[string]expr.Column, len(of))
 		for name, pos := range of {
 			if i, ok := terms[pos]; ok && (!r.bugs.nameOneSpelling || name == agg.GroupBy[i].Column.Fold()) {
-				columns[name] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
+				columns[name] = expr.Column{Position: len(agg.Aggregates) + shown + i, Type: t.GetColumns()[pos].GetType()}
 			}
 		}
 	}
@@ -887,10 +897,24 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		}
 		return slots[idx], nil
 	}
+	// listed is whether lookup binds the select list, which a select with a window function computes over the
+	// groups. SQLite computes a term there from the columns that it reads: one of a body that is a term has the value
+	// of the first row, and every other that of the row of the last min or max.
+	listed := true
 	lookup := func(e stmt.Expression) (expr.Slot, error) {
 		if e.Group != 0 {
 			pos := len(agg.Aggregates) + e.Group - 1
-			if r.inputs.extremum != 0 {
+			if r.inputs.extremum == 0 {
+				return r.inputs.bound[e.Group-1].Slot(pos), nil
+			}
+			var reads stmt.GroupRead
+			if listed && r.windowed() && agg.GroupReads != nil {
+				reads = agg.GroupReads[e.Group-1]
+			}
+			if c := expressionClass(e, r.inputs.bound[e.Group-1]); reads == stmt.GroupReadsTerms|stmt.GroupReadsOthers && c != classInteger && c != classText && c != classBlob {
+				return expr.Slot{}, &stmt.NotSupportedError{What: "GROUP BY of a real that is computed from another of its terms and from a column that is none, beside MIN or MAX and a window function; select the groups in a subquery in FROM, and the window function in the SELECT around it", Offset: e.Span.Start}
+			}
+			if reads != stmt.GroupReadsTerms {
 				pos += len(r.group)
 			}
 			return r.inputs.bound[e.Group-1].Slot(pos), nil
@@ -960,6 +984,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		it.bound = bound
 		it.resultClass = expressionClass(e, bound)
 	}
+	listed = false
 	for _, e := range agg.Having {
 		// SQLite moves each deterministic condition on grouping columns
 		// and constants into WHERE, but none with a subquery. Bind it

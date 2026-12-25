@@ -187,7 +187,13 @@ func newJoinModel(q *stmt.Select, tables []JoinTable) *JoinModel {
 // rules choose. It computes the constants and the subqueries of q with query. An error is a statement
 // that it does not model, or one of query.
 func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*JoinModel, error) {
-	return planJoin(q, args, tables, forced, query, HasLike(q))
+	path := forced
+	if forced != nil && forced.Index != "" && !slices.ContainsFunc(tables[0].Indexes, func(ix TableIndex) bool { return ix.Name == forced.Index }) {
+		// A path by the name of an index that the table does not have leaves the rules in place, and a
+		// correlated subquery can be of a table that has it.
+		forced = nil
+	}
+	return planJoinBy(q, args, tables, forced, path, query, HasLike(q))
 }
 
 // planJoin is [PlanJoin] for a statement whose tables can have columns of every type if likes, as one with

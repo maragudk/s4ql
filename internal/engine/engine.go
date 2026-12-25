@@ -214,19 +214,31 @@ func (e *Engine) queryReading(q *Query) reading {
 		how.arms = append(how.arms, e.queryReading(a.Query))
 	}
 	numbers = numbers && q.repeats()
-	if numbers && how.arms != nil {
-		// The rows that tie in the ORDER BY of the query, or all of them without one, turn in place of the
-		// arms, by the first of these that would.
-		for _, arm := range slices.Concat([]reading{*how.body}, how.arms) {
-			if how.backward, how.drawn = arm.backward, arm.drawn; how.drawn || how.backward {
-				break
-			}
-		}
+	if numbers {
+		// The rows that tie in the ORDER BY of the query, or all of them without one, turn in place of what the
+		// query reads.
+		how.backward, how.drawn = how.below()
 	}
 	if (settles || numbers || limited) && !(e.bugs.unionArmDrawn && how.arms != nil) {
 		how.settleBodies()
 	}
 	return how
+}
+
+// below gives the first direction by which something that the query reads turns, at any depth, or no draw.
+func (r *reading) below() (backward, drawn bool) {
+	if r.body == nil {
+		return false, false
+	}
+	for _, in := range slices.Concat([]reading{*r.body}, r.arms) {
+		if in.backward || in.drawn {
+			return in.backward, in.drawn
+		}
+		if backward, drawn = in.below(); backward || drawn {
+			return backward, drawn
+		}
+	}
+	return false, false
 }
 
 // repeats reports whether the query reads rows that can be equal in every column, and so tie in the window of

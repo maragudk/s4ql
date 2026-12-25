@@ -22,7 +22,7 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 	}
 	out := *s
 	out.Table, out.Alias, out.Body, out.Qualified = body.Table, body.Alias, body.Body, body.Qualified
-	out.GroupBy, out.GroupOffsets, out.GroupResults = nil, nil, nil
+	out.GroupBy, out.GroupOffsets, out.GroupResults, out.GroupReads = nil, nil, nil, nil
 	for i, e := range s.GroupBy {
 		key := m.expression(e, true)
 		at := slices.IndexFunc(out.GroupBy, key.Equal)
@@ -39,6 +39,10 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 		if e.Kind == ExprColumn {
 			m.groups[asciiLower(e.Column.Value)] = at + 1
 		}
+	}
+	out.GroupReads = make([]GroupRead, len(out.GroupBy))
+	for i, e := range s.GroupBy {
+		out.GroupReads[m.places[i]-1] |= m.reads(e)
 	}
 
 	out.Results = nil
@@ -160,6 +164,35 @@ type merge struct {
 	places []int
 	// subqueries of the merged select, each numbered where a value or a condition names it.
 	subqueries []Select
+}
+
+// GroupRead is which columns of a body a grouping term of the select around it reads.
+type GroupRead int
+
+const (
+	// GroupReadsTerms is set where the term is, or reads, a computed column of the body that is a grouping term.
+	GroupReadsTerms GroupRead = 1 << iota
+	// GroupReadsOthers is set where it reads a column that is none.
+	GroupReadsOthers
+)
+
+// reads of the grouping term e, or an operand of one, of the select around the body.
+func (m *merge) reads(e Expression) GroupRead {
+	if e.Kind == ExprColumn {
+		switch name := asciiLower(e.Column.Value); {
+		case m.groups[name] == 0:
+			return GroupReadsOthers
+		case m.body.Results[m.columns[name]].Column == (Name{}):
+			return GroupReadsTerms
+		}
+		// A column of the table has one value in all rows of its group.
+		return 0
+	}
+	var all GroupRead
+	for _, o := range e.Operands {
+		all |= m.reads(o)
+	}
+	return all
 }
 
 // subquery of the number k of the select s: its number in the merged select, which has one of its own

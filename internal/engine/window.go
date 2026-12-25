@@ -164,7 +164,7 @@ func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.K
 			return false
 		}
 		w := r.items[r.starts[c.Result-1]].window
-		return w != nil && !slices.ContainsFunc(w.expression.PartitionBy(), func(e stmt.Expression) bool {
+		return w != nil && w.expression.Window.Function == stmt.WindowRowNumber && !slices.ContainsFunc(w.expression.PartitionBy(), func(e stmt.Expression) bool {
 			if e.Kind == stmt.ExprColumn {
 				return !slices.ContainsFunc(total, func(k core.KeyColumn) bool { return k.Position == of[e.Column.Fold()] })
 			}

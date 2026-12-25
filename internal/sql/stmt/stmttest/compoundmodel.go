@@ -851,15 +851,18 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 
 // duplicates counts which rows the UNION c drops.
 func (m *CompoundModel) duplicates(c *stmt.Select, count func(string)) {
-	arms, all := []*stmt.Select{c.Body.Select}, false
+	arms := []*stmt.Select{c.Body.Select}
 	for _, a := range c.Body.Arms {
-		arms, all = append(arms, a.Select), all || !a.Union
+		arms = append(arms, a.Select)
 	}
 	within, across, null := false, false, false
 	// signs has a row of an earlier arm with the signs of its zeros, by the row without them.
 	seen, signs := map[string]bool{}, map[string]string{}
-	inArm, inArms := false, false
-	for _, arm := range arms {
+	merged, after := map[string]bool{}, ""
+	for i, arm := range arms {
+		if i > 0 && !c.Body.Arms[i-1].Union {
+			after = ", after a UNION ALL"
+		}
 		outcomes := m.ran(arm).outcomes
 		if len(outcomes) == 0 {
 			continue
@@ -868,8 +871,12 @@ func (m *CompoundModel) duplicates(c *stmt.Select, count func(string)) {
 		for _, row := range outcomes[0].rows {
 			signed := row
 			row = withoutZeroSigns(row)
-			inArm = inArm || zeros[row] != "" && zeros[row] != signed
-			inArms = inArms || signs[row] != "" && signs[row] != signed
+			if zeros[row] != "" && zeros[row] != signed {
+				merged["within an arm"+after] = true
+			}
+			if signs[row] != "" && signs[row] != signed {
+				merged["across arms"+after] = true
+			}
 			zeros[row] = signed
 			across = across || seen[row]
 			within = within || here[row]
@@ -881,13 +888,8 @@ func (m *CompoundModel) duplicates(c *stmt.Select, count func(string)) {
 			signs[row] = zeros[row]
 		}
 	}
-	for _, z := range []struct {
-		is    bool
-		where string
-	}{{inArm, "within an arm"}, {inArms, "across arms"}} {
-		if z.is {
-			count("zeros of both signs that a UNION merges: " + z.where + map[bool]string{true: ", after a UNION ALL"}[all])
-		}
+	for where := range merged {
+		count("zeros of both signs that a UNION merges: " + where)
 	}
 	what := "none"
 	switch {

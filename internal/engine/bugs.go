@@ -458,6 +458,8 @@ type bugs struct {
 	groupSignedZero bool
 	// groupLastKey shows the last input key instead of the first.
 	groupLastKey bool
+	// groupColumnFirst shows a grouping column as the first row has it, beside a min or max too.
+	groupColumnFirst bool
 	// groupNoWinner keeps the first representative even after a new extremum.
 	groupNoWinner bool
 	// groupUnstable breaks ties in the input spool in reverse arrival order.

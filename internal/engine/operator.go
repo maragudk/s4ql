@@ -316,7 +316,7 @@ type aggregate struct {
 // aggregate detects boundaries before evaluating WHERE so that a LIMIT
 // can stop at the next key without computing anything from the next group.
 func (r *resultList) aggregate(src source, bugs bugs) *aggregate {
-	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, having: r.having, bugs: bugs}
+	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, having: r.having, bugs: bugs}
 	if f, ok := src.(*filter); ok && len(r.group) > 0 {
 		a.src, a.where = f.src, f
 	}
@@ -682,7 +682,10 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 			// The planted bug keeps the first representative of each group.
 			if a.extremum != 0 && (oldBest == nil || oldBest != bests[a.extremum-1]) && (!a.bugs.groupNoWinner || seenRows == 1) {
-				representative = keyRow[a.group[0]:]
+				representative = representative[:0]
+				for _, pos := range a.group {
+					representative = append(representative, cloneValue(keyRow[pos]))
+				}
 			}
 			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
 				// The planted bug: snapshot the first row's aggregate values for outer expressions.

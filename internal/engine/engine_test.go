@@ -1666,6 +1666,8 @@ func TestEngine_forward(t *testing.T) {
 		"insert into t values (1, 1, -1e100, 9223372036854775807, 0, 'a'), (2, 1, -2e10, 1, 1, 'b'), (3, 1, 1.0, -1, 2, 'a'), (4, 1, 0.3, 0, 3, 'c'), (5, 1, 0.1, 0, 1, 'b'), (6, 1, 1e100, 0, 2, 'a')",
 		"create table u (k int primary key, r real, j int) strict, without rowid",
 		"insert into u values (0, 1e308, 1), (1, 1e308, 1), (2, -1e308, 2), (3, 0.0, 3)",
+		"create table z (k int primary key, h int, v int) strict, without rowid",
+		"insert into z values (1, 1, 5), (2, 0, 5)",
 	}
 	// zeros has 0.0 first, and then five rows of -0.0.
 	const zeros = "select (h - 1) * -0.0 as z from t"
@@ -1696,6 +1698,9 @@ func TestEngine_forward(t *testing.T) {
 		{"should keep the first of two equal zeros under a LIMIT of a UNION ALL", zeros + " union all select 5.0 order by 1 limit 1", nil},
 		{"should keep the first of two equal zeros under a LIMIT over a UNION ALL", "select z from (" + zeros + " union all select 5.0) order by z limit 1", nil},
 		{"should number the rows of a UNION ALL that are equal in the order of its arms", "select z, row_number() over (order by z) as n from (" + zeros + " union all select 5.0) order by n", nil},
+		{"should stop a DISTINCT of a constant under a LIMIT at the same row", "select distinct 1 as x from z where 10 / h > 0 limit 1", nil},
+		{"should leave out the same rows of a sorted join of a table to itself under a LIMIT", "select u.k as uk, w.k as wk, u.v + 0 as a, 10 / w.h as q from z u join z w on w.k = u.k order by a, uk, wk limit 1", nil},
+		{"should leave out the same rows of a sorted left join under a LIMIT", "select u.k as uk, w.k as wk, u.v + 0 as a, 10 / w.h as q from z u left join z w on w.k = u.k order by a, uk, wk limit 1", nil},
 		{"should leave out the same rows of a join under a LIMIT", "select t.k, 6 / (t.h - 1) as x from t join u on u.k = t.h order by t.s desc, u.k, t.k limit 1", expr.ErrDivisionByZero},
 		{"should leave out the same rows of a body under a LIMIT", "select k, 6 / (h - 1) as x from (select distinct k, h, s from t) order by s desc, k, h limit 1", expr.ErrDivisionByZero},
 		{"should stop a DISTINCT under a LIMIT at the same row", "select distinct 1 from t where 6 / (k - 6) <> 3 limit 1", nil},
@@ -1764,11 +1769,15 @@ func TestEngine_forward(t *testing.T) {
 		}
 	})
 
-	t.Run("should still draw the order of the rows that a row_number() of a UNION ALL counts, whichever arm draws", func(t *testing.T) {
+	t.Run("should still draw the order of the rows that a row_number() of a UNION ALL counts, whatever draws", func(t *testing.T) {
 		d := newDuo(t, 0, setup...)
 		for src, orders := range map[string][2]string{
-			"select k, row_number() over (order by k, i) as n from (select k, i from t union all select 9, 9)":                                         {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
-			"select k, row_number() over (order by k, i) as n from (select count(*) + 3 as k, 9 as i from t union all select k, i from t where k < 9)": {"9,7 1,1 2,2 3,3 4,4 5,5 6,6", "6,6 5,5 4,4 3,3 2,2 1,1 9,7"},
+			"select k, row_number() over (order by k, i) as n from (select k, i from (select k, i from t group by k, i) union all select 9, 9)":                        {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
+			"select k, row_number() over (order by k, i) as n from (select k, i from (select k, i from t union select k, i from t) union all select 9, 9)":             {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
+			"select k, row_number() over (order by k, i) as n from (select k, i, count(*) over () as c from (select k, i from t union all select 9, 9) as x)":          {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
+			"select k, row_number() over (order by k, i) as n from (select k, i from t union all select 9, 9)":                                                         {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
+			"select k, row_number() over (order by k, i) as n from (select count(*) + 3 as k, 9 as i from t union all select k, i from t where k < 9)":                 {"9,7 1,1 2,2 3,3 4,4 5,5 6,6", "6,6 5,5 4,4 3,3 2,2 1,1 9,7"},
+			"select k, row_number() over (order by k, i) as n from (select count(*) + 3 as k, 9 as i from t union all select k, i from (select distinct k, i from t))": {"9,7 1,1 2,2 3,3 4,4 5,5 6,6", "6,6 5,5 4,4 3,3 2,2 1,1 9,7"},
 		} {
 			seen := map[string]bool{}
 			for seed := range uint64(40) {
