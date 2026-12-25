@@ -9928,42 +9928,42 @@ correlated	14	=	excused: a condition between values that the rule of exact types
 correlated	21	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 correlated	102	34	reached: SET with argument int64 ok, rows changed
 correlated	33	11	reached: SET with argument nil ok, rows changed
-correlated	180	60	reached: WHERE run by a sample of its paths
-correlated	223	74	reached: WHERE run by every path
-correlated	180	60	reached: WHERE run by every path on a table with an index
+correlated	179	59	reached: WHERE run by a sample of its paths
+correlated	222	74	reached: WHERE run by every path
+correlated	179	59	reached: WHERE run by every path on a table with an index
 correlated	10	3	reached: arithmetic with a column in SET of a update, ok
-correlated	410	136	reached: changed both ways
+correlated	409	136	reached: changed both ways
 correlated	86	28	reached: chosen a get
-correlated	137	45	reached: chosen a get of a table of several indexes
-correlated	32	10	reached: correlated: EXISTS in ON of a left join
+correlated	136	45	reached: chosen a get of a table of several indexes
+correlated	30	10	reached: correlated: EXISTS in ON of a left join
 correlated	20	6	reached: correlated: EXISTS in ON of an inner join
-correlated	177	59	reached: correlated: EXISTS in WHERE
+correlated	206	68	reached: correlated: EXISTS in WHERE
 correlated	4	1	reached: correlated: EXISTS in an OR of ON of a left join
 correlated	4	1	reached: correlated: EXISTS in an OR of ON of an inner join
 correlated	51	17	reached: correlated: EXISTS in an OR of WHERE
-correlated	16	5	reached: correlated: IN in ON of a left join
+correlated	14	4	reached: correlated: IN in ON of a left join
 correlated	10	3	reached: correlated: IN in ON of an inner join
-correlated	132	44	reached: correlated: IN in WHERE
+correlated	117	39	reached: correlated: IN in WHERE
 correlated	4	1	reached: correlated: IN in an OR of ON of a left join
 correlated	4	1	reached: correlated: IN in an OR of ON of an inner join
 correlated	41	13	reached: correlated: IN in an OR of WHERE
-correlated	26	8	reached: correlated: NOT EXISTS in ON of a left join
+correlated	25	8	reached: correlated: NOT EXISTS in ON of a left join
 correlated	17	5	reached: correlated: NOT EXISTS in ON of an inner join
-correlated	173	57	reached: correlated: NOT EXISTS in WHERE
+correlated	172	57	reached: correlated: NOT EXISTS in WHERE
 correlated	8	2	reached: correlated: NOT EXISTS in an OR of ON of a left join
 correlated	3	1	reached: correlated: NOT EXISTS in an OR of ON of an inner join
-correlated	49	16	reached: correlated: NOT EXISTS in an OR of WHERE
-correlated	23	7	reached: correlated: NOT IN in ON of a left join
+correlated	48	16	reached: correlated: NOT EXISTS in an OR of WHERE
+correlated	22	7	reached: correlated: NOT IN in ON of a left join
 correlated	19	6	reached: correlated: NOT IN in ON of an inner join
-correlated	109	36	reached: correlated: NOT IN in WHERE
+correlated	119	39	reached: correlated: NOT IN in WHERE
 correlated	4	1	reached: correlated: NOT IN in an OR of ON of a left join
 correlated	7	2	reached: correlated: NOT IN in an OR of ON of an inner join
-correlated	55	18	reached: correlated: NOT IN in an OR of WHERE
-correlated	39	13	reached: correlated: a subquery of an inner join
+correlated	41	13	reached: correlated: NOT IN in an OR of WHERE
 correlated	20	6	reached: correlated: advice followed: compute in the subquery of SET
 correlated	16	5	reached: correlated: advice followed: compute with the alias of a subquery in FROM
-correlated	20	6	reached: correlated: advice followed: leave out a column of the statement in ORDER BY
-correlated	20	6	reached: correlated: advice followed: select the subquery with an alias and order by it
+correlated	19	6	reached: correlated: advice followed: leave out a column of the statement in ORDER BY
+correlated	44	14	reached: correlated: advice followed: run the outer of two levels for each row
+correlated	18	6	reached: correlated: advice followed: select the subquery with an alias and order by it
 correlated	20	6	reached: correlated: advice followed: select the values first and write CASE
 correlated	14	4	reached: correlated: advice followed: write DISTINCT over a subquery in FROM
 correlated	16	5	reached: correlated: advice followed: write EXISTS in HAVING as WHERE over a subquery in FROM
@@ -9973,25 +9973,23 @@ correlated	13	4	reached: correlated: advice followed: write NOT IN for NOT EXIST
 correlated	21	7	reached: correlated: advice followed: write the expression of the alias
 correlated	18	6	reached: correlated: advice followed: write the first row for DISTINCT of a column of the statement
 correlated	11	3	reached: correlated: advice followed: write the groups as a subquery in FROM
-correlated	15	5	reached: correlated: advice followed: write the inner of two levels as IN with a join
 correlated	16	5	reached: correlated: beside an error: s4ql: division by zero
 correlated	20	6	reached: correlated: beside an error: s4ql: integer overflow
 correlated	8	2	reached: correlated: beside an error: s4ql: subquery used as a value gave more than one row
 correlated	117	39	reached: correlated: delete with a correlated subquery
 correlated	31	10	reached: correlated: delete with a correlated subquery and RETURNING
-correlated	138	46	reached: correlated: delete with a correlated subquery that changes no row
+correlated	136	45	reached: correlated: delete with a correlated subquery that changes no row
 correlated	5	1	reached: correlated: delete with a correlated subquery that fails
-correlated	13	4	reached: correlated: in beside or
-correlated	39	13	reached: correlated: in in a select of one table
-correlated	111	37	reached: correlated: order by the value of a correlated subquery
+correlated	108	36	reached: correlated: order by the value of a correlated subquery
 correlated	19	6	reached: correlated: refused by the rules: DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1
-correlated	21	7	reached: correlated: refused by the rules: column outside a subquery in its ORDER BY; leave it out, as it orders nothing
+correlated	20	6	reached: correlated: refused by the rules: column outside a subquery in its ORDER BY; leave it out, as it orders nothing
 correlated	13	4	reached: correlated: refused by the rules: correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM
 correlated	11	3	reached: correlated: refused by the rules: correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it as a subquery in FROM
 correlated	20	6	reached: correlated: refused: compute in the subquery of SET
 correlated	17	5	reached: correlated: refused: compute with the alias of a subquery in FROM
-correlated	21	7	reached: correlated: refused: leave out a column of the statement in ORDER BY
-correlated	20	6	reached: correlated: refused: select the subquery with an alias and order by it
+correlated	20	6	reached: correlated: refused: leave out a column of the statement in ORDER BY
+correlated	15	5	reached: correlated: refused: run the outer of two levels for each row
+correlated	18	6	reached: correlated: refused: select the subquery with an alias and order by it
 correlated	10	3	reached: correlated: refused: select the values first and write CASE
 correlated	14	4	reached: correlated: refused: write DISTINCT over a subquery in FROM
 correlated	18	6	reached: correlated: refused: write EXISTS in HAVING as WHERE over a subquery in FROM
@@ -10000,47 +9998,38 @@ correlated	12	4	reached: correlated: refused: write IN for EXISTS of a join
 correlated	13	4	reached: correlated: refused: write NOT IN for NOT EXISTS of a join
 correlated	19	6	reached: correlated: refused: write the first row for DISTINCT of a column of the statement
 correlated	11	3	reached: correlated: refused: write the groups as a subquery in FROM
-correlated	15	5	reached: correlated: refused: write the inner of two levels as IN with a join
-correlated	4	1	reached: correlated: row that IN beside a NULL leaves out
-correlated	3	1	reached: correlated: row that IN beside a NULL lets through
-correlated	3	1	reached: correlated: row that IN beside no value leaves out
-correlated	19	6	reached: correlated: row that IN beside values leaves out
-correlated	19	6	reached: correlated: row that IN beside values lets through
-correlated	486	162	reached: correlated: row that a correlated subquery leaves out
-correlated	15	5	reached: correlated: rows before an error
-correlated	42	14	reached: correlated: scalar subquery in ON of a left join
+correlated	513	171	reached: correlated: row that a correlated subquery leaves out
+correlated	14	4	reached: correlated: rows before an error
+correlated	40	13	reached: correlated: scalar subquery in ON of a left join
 correlated	32	10	reached: correlated: scalar subquery in ON of an inner join
-correlated	258	86	reached: correlated: scalar subquery in WHERE
+correlated	255	85	reached: correlated: scalar subquery in WHERE
 correlated	8	2	reached: correlated: scalar subquery in an OR of ON of a left join
 correlated	16	5	reached: correlated: scalar subquery in an OR of ON of an inner join
-correlated	77	25	reached: correlated: scalar subquery in an OR of WHERE
-correlated	686	228	reached: correlated: scalar subquery in the select list
-correlated	75	25	reached: correlated: select of a join of three tables
-correlated	210	70	reached: correlated: select of a left join
+correlated	74	24	reached: correlated: scalar subquery in an OR of WHERE
+correlated	676	225	reached: correlated: scalar subquery in the select list
+correlated	73	24	reached: correlated: select of a join of three tables
+correlated	205	68	reached: correlated: select of a left join
 correlated	149	49	reached: correlated: select of an inner join
-correlated	1164	388	reached: correlated: select of one table
-correlated	1403	467	reached: correlated: subquery for a NULL of the statement
-correlated	54	18	reached: correlated: subquery of a join
-correlated	1553	517	reached: correlated: subquery of the table of the statement
-correlated	1240	413	reached: correlated: subquery plain
-correlated	2394	798	reached: correlated: subquery that differs from row to row
-correlated	566	188	reached: correlated: subquery that gives a NULL
-correlated	27	9	reached: correlated: subquery that names columns of two tables
-correlated	589	196	reached: correlated: subquery that names two columns
-correlated	70	23	reached: correlated: subquery with DISTINCT
-correlated	129	43	reached: correlated: subquery with GROUP BY
-correlated	692	230	reached: correlated: subquery with ORDER BY and LIMIT
-correlated	3	1	reached: correlated: subquery with a NULL
-correlated	27	9	reached: correlated: subquery with a value twice
-correlated	900	300	reached: correlated: subquery with an aggregate
-correlated	4	1	reached: correlated: subquery without a row
-correlated	1836	612	reached: correlated: subquery without a row for a row
+correlated	1205	401	reached: correlated: select of one table
+correlated	1415	471	reached: correlated: subquery for a NULL of the statement
+correlated	77	25	reached: correlated: subquery of a join
+correlated	1538	512	reached: correlated: subquery of the table of the statement
+correlated	1257	419	reached: correlated: subquery plain
+correlated	2402	800	reached: correlated: subquery that differs from row to row
+correlated	560	186	reached: correlated: subquery that gives a NULL
+correlated	26	8	reached: correlated: subquery that names columns of two tables
+correlated	577	192	reached: correlated: subquery that names two columns
+correlated	69	23	reached: correlated: subquery with DISTINCT
+correlated	126	42	reached: correlated: subquery with GROUP BY
+correlated	679	226	reached: correlated: subquery with ORDER BY and LIMIT
+correlated	890	296	reached: correlated: subquery with an aggregate
+correlated	1854	618	reached: correlated: subquery without a row for a row
 correlated	45	15	reached: correlated: under LIMIT 0
-correlated	240	80	reached: correlated: update with a correlated subquery
-correlated	79	26	reached: correlated: update with a correlated subquery and RETURNING
-correlated	264	88	reached: correlated: update with a correlated subquery in SET
-correlated	169	56	reached: correlated: update with a correlated subquery that changes no row
-correlated	191	63	reached: correlated: update with a correlated subquery that computes a value
+correlated	239	79	reached: correlated: update with a correlated subquery
+correlated	77	25	reached: correlated: update with a correlated subquery and RETURNING
+correlated	262	87	reached: correlated: update with a correlated subquery in SET
+correlated	168	56	reached: correlated: update with a correlated subquery that changes no row
+correlated	189	63	reached: correlated: update with a correlated subquery that computes a value
 correlated	8	2	reached: correlated: update with a correlated subquery that fails
 correlated	10	3	reached: correlated: update with a correlated subquery that the rules refuse
 correlated	368	122	reached: create index if not exists did its work
@@ -10065,15 +10054,19 @@ correlated	30	10	reached: delete that changes some rows of a table
 correlated	32	10	reached: delete with WHERE ok, no row found
 correlated	30	10	reached: delete with WHERE ok, rows changed
 correlated	395	131	reached: exact write errors: an update or a delete judged by the rules of order
-correlated	448	149	reached: path backward
-correlated	444	148	reached: path forward
+correlated	446	148	reached: path backward
+correlated	442	147	reached: path forward
 correlated	144	48	reached: path of an index of a descending column
-correlated	361	120	reached: path of an index with 0 pinned
-correlated	257	85	reached: path of every row
-correlated	274	91	reached: path of the primary key with 1 pinned
-correlated	224	74	reached: plan of the cache checked
+correlated	360	120	reached: path of an index with 0 pinned
+correlated	256	85	reached: path of every row
+correlated	272	90	reached: path of the primary key with 1 pinned
+correlated	222	74	reached: plan of the cache checked
 correlated	138	46	reached: replay of indexes into an empty cache
 correlated	125	41	reached: restart with indexes in the cache
+correlated	15	5	reached: select of names ok
+correlated	15	5	reached: select read by the access that the model chooses
+correlated	9	3	reached: select without ORDER BY whose rows came in the order of the key of its access
+correlated	6	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 correlated	96	32	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 correlated	2047	682	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 correlated	300	100	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
@@ -10081,9 +10074,9 @@ correlated	41	13	reached: several statements: one commit of a text outside a tra
 correlated	385	128	reached: text without a column in SET of a update, ok
 correlated	25	8	reached: text: a text that runs again, ok
 correlated	91	30	reached: update WHERE that reads a get of one key ok, rows changed
-correlated	68	22	reached: update that changes no row of a table with rows
+correlated	67	22	reached: update that changes no row of a table with rows
 correlated	91	30	reached: update that changes some rows of a table
-correlated	70	23	reached: update with WHERE ok, no row found
+correlated	69	23	reached: update with WHERE ok, no row found
 correlated	91	30	reached: update with WHERE ok, rows changed
-correlated	1776	592	reached: upsert do nothing on a conflict ok
+correlated	1775	591	reached: upsert do nothing on a conflict ok
 correlated	1829	609	reached: upsert do nothing without a conflict ok
