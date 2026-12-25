@@ -407,6 +407,9 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 	if err := d.w.c.RemoveTempFiles(); err != nil {
 		return nil, openError(err)
 	}
+	if err := d.removeSpools(); err != nil {
+		return nil, openError(err)
+	}
 
 	// The task outlives the context of this call, and ends when the instance stops. Its work is
 	// not part of this call, so its context carries no span, also not a remote one: each unit of
