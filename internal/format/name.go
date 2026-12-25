@@ -5,8 +5,8 @@ import (
 	"fmt"
 )
 
-// Name of a commit object: the SHA-256 checksum of all its bytes. It is the type of the manifest's
-// head, of a commit object's parent, and of a commit object's own name. Written as text, it is 64
+// Name of a commit object, or of the head or a part of a snapshot: the SHA-256 checksum of all its
+// bytes. It is the type of the manifest's head, of a commit object's parent, and of an object's own name. Written as text, it is 64
 // lowercase hexadecimal digits.
 type Name [32]byte
 

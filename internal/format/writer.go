@@ -96,6 +96,23 @@ func (b batch) changeSize(extra int) int {
 	return protowire.SizeTag(b.field) + protowire.SizeBytes(len(b.buf)-headroom+extra)
 }
 
+// append the row or key m, which is the given field of the batch and marshals to size bytes.
+func (b *batch) append(field protowire.Number, m proto.Message, size int) error {
+	buf := slices.Grow(b.buf, protowire.SizeTag(field)+protowire.SizeBytes(size))
+	buf = protowire.AppendTag(buf, field, protowire.BytesType)
+	buf = protowire.AppendVarint(buf, uint64(size))
+	start := len(buf)
+	buf, err := marshalOptions.MarshalAppend(buf, m)
+	if err != nil {
+		return err
+	}
+	if len(buf)-start != size {
+		return fmt.Errorf("marshalled %v bytes, and the size was %v", len(buf)-start, size)
+	}
+	b.buf = buf
+	return nil
+}
+
 // NewCommitWriter that writes a commit object to w, and writes its header first: version 0, the name
 // of the parent, the commit time, and the random value. The caller draws the random value once for
 // the commit object, so that its name belongs to it alone, and writes the same one again only to
@@ -236,18 +253,9 @@ func (w *CommitWriter) add(same bool, field protowire.Number, m proto.Message, m
 		w.batch = b
 	}
 
-	buf := slices.Grow(w.batch.buf, encodedSize)
-	buf = protowire.AppendTag(buf, field, protowire.BytesType)
-	buf = protowire.AppendVarint(buf, uint64(size))
-	start := len(buf)
-	buf, err := marshalOptions.MarshalAppend(buf, m)
-	if err != nil {
+	if err := w.batch.append(field, m, size); err != nil {
 		return w.fail(err)
 	}
-	if len(buf)-start != size {
-		return w.fail(fmt.Errorf("marshalled %v bytes, and the size was %v", len(buf)-start, size))
-	}
-	w.batch.buf = buf
 	return nil
 }
 
