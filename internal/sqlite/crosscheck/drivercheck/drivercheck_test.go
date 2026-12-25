@@ -2222,7 +2222,7 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	tb.Helper()
 	t := p.tx
 	got := outcome{call: callQueryOpen}
-	rows, err := s.QueryContext(tb.Context(), src, runs[0]...)
+	rows, err := s.QueryContext(eventContext(tb.Context(), src, &t.openedEvent), src, runs[0]...)
 	var first string
 	if err != nil {
 		got.failed, got.err = "query", s4qlText(tb, err)

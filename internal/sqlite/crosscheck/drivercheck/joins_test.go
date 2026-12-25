@@ -528,8 +528,9 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 		p.y.excused(excusedListedRefusal)
 		return ""
 	}
-	// fails reports whether the run fails with an error of s4ql alone that a row has.
-	fails := (r.failed == at || r.failed == before) && p.textFails(src, s, args, r.err, o)
+	// fails reports whether the run fails with an error of s4ql alone that a row has. A write of a read-only
+	// transaction fails before it reads one, and SQLite does not try its texts there.
+	fails := (r.failed == at || r.failed == before) && (ok || p.tx == nil || !p.tx.readOnly) && p.textFails(src, s, args, r.err, o)
 	if !ok {
 		if _, err := p.filterWrite(src, s, args, o); err == nil || p.tx != nil && p.tx.readOnly {
 			return p.filterOutcome(src, c, s, args, raw, r, o)

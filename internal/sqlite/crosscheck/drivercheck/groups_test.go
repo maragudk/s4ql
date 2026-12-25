@@ -20,10 +20,10 @@ import (
 type eventLog struct{}
 
 // eventContext gives a context whose statement puts the attributes of its event into event, if src is
-// a select, or has a GROUP BY, a DISTINCT, a join, an OR, a LIKE, a subquery, which a select over a body has, or an
-// ORDER BY, whose drawn directions the event names.
+// a select, or has a RETURNING, a GROUP BY, a DISTINCT, a join, an OR, a LIKE, a subquery, which a select over a body
+// has, or an ORDER BY, whose drawn directions the event names.
 func eventContext(ctx context.Context, src string, event *map[string]string) context.Context {
-	if text := strings.ToLower(src); !strings.HasPrefix(text, "select ") && !strings.Contains(text, "group") && !strings.Contains(text, "join") && !strings.Contains(text, "distinct") && !strings.Contains(text, " or ") && !strings.Contains(text, " like ") && !strings.Contains(text, " order ") && !strings.Contains(text, "(select") {
+	if text := strings.ToLower(src); !strings.HasPrefix(text, "select ") && !strings.Contains(text, "group") && !strings.Contains(text, "join") && !strings.Contains(text, "distinct") && !strings.Contains(text, " or ") && !strings.Contains(text, " like ") && !strings.Contains(text, " order ") && !strings.Contains(text, "(select") && !strings.Contains(text, " returning ") {
 		return ctx
 	}
 	*event = map[string]string{}
@@ -102,8 +102,15 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 		want.scans = append(want.scans, got.scans...)
 	}
 	is.Equal(p.tb, result.Rows, len(want.rows), src)
-	if f := result.Failure; f != nil {
-		_, at := stages(c)
+	_, at := stages(c)
+	if result.Failures != nil && (result.MustFail || r.failed == at && r.err != "no rows") {
+		// A limit on groups that an aggregate sorts decides which of the failures the select gives.
+		failure := r
+		failure.before = nil
+		if len(r.before) > 0 || !slices.ContainsFunc(result.Failures, func(f stmttest.Failure) bool { return gaveFailure(failure, at, f) }) {
+			return fmt.Sprintf("backward %v: a result column fails for a group, by one of %v, got %v after %v", back, result.Failures, r.err, r.before)
+		}
+	} else if f := result.Failure; f != nil {
 		failure := r
 		failure.before = nil
 		if !gaveFailure(failure, at, *f) || at == "rows" && !slices.Equal(r.before, want.pairs()) {
@@ -112,7 +119,7 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 	} else if _, why := p.listedGiven(src, c, args, raw, r, nil, nil, want, -1, o); why != "" {
 		return why
 	}
-	if _, at := stages(c); at == "rows" {
+	if at == "rows" {
 		plan.GroupKinds(q, result, back, p.groupWrote(o), p.y.reached)
 	}
 	return ""
