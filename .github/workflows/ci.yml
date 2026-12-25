@@ -495,8 +495,8 @@ jobs:
   # Makefile, so the matrix has one shard more than there are groups, which the Makefile checks.
   # On 2026-12-21 and 2026-12-22, with two shards, the first one's planted bugs and fuzz seeds took
   # up to 895 s, and four times more than the timeout of 900 s. With four shards, the longest go test
-  # took 1,109 s of its 1,200 on 2026-12-24, as the planted bugs had doubled, so there are six: see
-  # docs/todo/ci.md. The job allows for two timeouts of go test.
+  # took 1,109 s of its 1,200 on 2026-12-24, as the planted bugs had doubled, and with six, one passed
+  # them on 2026-12-25, so there are seven: see docs/todo/ci.md. The job allows for two timeouts of go test.
   asan-engine:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -505,7 +505,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7]
 
     steps:
       - uses: actions/checkout@v7

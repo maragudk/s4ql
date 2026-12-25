@@ -297,7 +297,7 @@ No row of another profile moved, but for the renamed refusal in `inserts`. The t
 
 ### What didn't work
 
-Only `TestSimulation.kinds` and `TestSimulation.tsv` conflicted, and nothing failed.
+Only `TestSimulation.kinds` and `TestSimulation.tsv` conflicted. In CI `asan-engine (4)` then failed with `panic: test timed out after 20m0s` in the planted bugs, so that job has a seventh shard.
 
 ### What I learned
 

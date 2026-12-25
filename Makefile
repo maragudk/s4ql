@@ -565,7 +565,7 @@ LINKSCAWK = '$$1 == "cgo" { c[$$2] = 1 } $$1 ~ /\.test$$/ { n++; t[n] = $$0 } \
 # every test, and every subtest of a test in ASANSHARDED once: see internal/testshard.
 #
 # Only the engine has groups, ASANENGINEGROUPS. They were chosen by the times of the tests under the
-# sanitizer on 2026-12-22, and split further on 2026-12-24, beside each shard's part of ASANSHARDED,
+# sanitizer on 2026-12-22, and split further on 2026-12-24 and 25, beside each shard's part of ASANSHARDED,
 # so that each shard takes about as long: see docs/todo/ci.md. A heavy new test may need to move into a group.
 ASANTIMEOUT ?= 10m
 ASANPKGS ?=
@@ -573,11 +573,12 @@ ASANSKIPPKGS ?=
 ASANSHARD ?=
 ASANSHARDED ?= TestSimulation_plantedBugs|FuzzTypes|FuzzTypes_core|FuzzSQL_core
 ASANENGINEGROUPS := \
-	TestDifferential|TestCleanRuns|TestEngine_subquery|TestDifferential_defaults|TestEngine_aggregateSubquery|TestEngine_rowsRead \
+	TestDifferential|TestCleanRuns|TestEngine_subquery \
+	TestDifferential_defaults|TestEngine_aggregateSubquery|TestEngine_rowsRead|TestPair_arithmetic|TestEngine_selectList|TestEngine_wideSortLimit \
 	TestDifferential_plantedBugs|TestEngine_update|TestEngine_where|TestEngine_delete|TestEngine_cancelChange \
 	TestPair_orderBy|FuzzChanges_core|FuzzSQL|TestEngine_namesOfTheCore|TestReturningMemory|TestEngine_valueFirst|FuzzIndexes_core \
-	TestConn_differential|TestEngine_indexes|TestEngine_orderBy_paths|FuzzWhere_core|TestPair_arithmetic|TestEngine_aliasSpoolWide \
-	TestSimulation|TestEngine_paths|TestEngine_selectList|TestEngine_wideSortLimit
+	TestConn_differential|TestEngine_indexes|TestEngine_orderBy_paths|FuzzWhere_core|TestEngine_aliasSpoolWide \
+	TestSimulation|TestEngine_paths
 ASANGROUPS ?= $(if $(filter %/internal/engine,$(ASANPKGS)),$(ASANENGINEGROUPS))
 .PHONY: asan-test
 asan-test:
