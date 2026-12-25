@@ -169,7 +169,7 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 		d := w.serve(t, "a", core.Options{})
 		tables := all()
 		want := map[string][]string{}
-		var lines []string
+		var lines, rows []string
 		write(t, d, func(tx *core.Tx) {
 			for _, ct := range tables {
 				is.NotError(t, tx.CreateTable(t.Context(), ct), ct.GetTable())
@@ -190,10 +190,11 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 				}
 				is.NotError(t, tx.Upsert(t.Context(), ct.GetTable(), values))
 				want[describe(storedTable(ct))] = []string{text(values)}
-				lines = append(lines, "create "+describe(storedTable(ct)), fmt.Sprint("upsert ", ct.GetTable(), " ", columnPositions(len(values)), " ", text(values)))
+				lines = append(lines, "create "+describe(storedTable(ct)))
+				rows = append(rows, fmt.Sprint("upsert ", ct.GetTable(), " ", columnPositions(len(values)), " ", text(values)))
 			}
 		})
-		is.Equal(t, strings.Join(lines, "\n"), strings.Join(w.commits(t)[0], "\n"), "the commit object")
+		is.Equal(t, strings.Join(append(lines, rows...), "\n"), strings.Join(w.commits(t)[0], "\n"), "the commit object")
 		is.Equal(t, show(want), read(t, d), "what the instance serves")
 		r, err := startRead(t, d)
 		is.NotError(t, err)

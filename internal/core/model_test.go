@@ -88,6 +88,52 @@ func (t *mtable) addColumn(c *s4qlpb.Column, keys ...*s4qlpb.ForeignKey) {
 	}
 }
 
+// position of the column of the name in the table, or -1.
+func (t *mtable) position(name string) int {
+	return slices.IndexFunc(t.create.GetColumns(), func(c *s4qlpb.Column) bool { return foldName(c.GetName()) == foldName(name) })
+}
+
+// renameKeys changes each foreign key of every table of the state that references the table t with rename. A
+// create table is shared with other states, so it changes none.
+func (s *mstate) renameKeys(t *mtable, rename func(k *s4qlpb.ForeignKey)) {
+	name := foldName(t.create.GetTable())
+	for _, child := range s.tables {
+		child.create = proto.CloneOf(child.create)
+		for _, k := range child.create.GetForeignKeys() {
+			if foldName(k.GetParent()) == name {
+				rename(k)
+			}
+		}
+	}
+}
+
+// renameColumn at position of the table t of the state, and in each foreign key that references it.
+func (s *mstate) renameColumn(t *mtable, position int, name string) {
+	old := foldName(t.create.GetColumns()[position].GetName())
+	s.renameKeys(t, func(k *s4qlpb.ForeignKey) {
+		columns := slices.Clone(k.GetParentColumns())
+		for i, c := range columns {
+			if foldName(c) == old {
+				columns[i] = name
+			}
+		}
+		k.SetParentColumns(columns)
+	})
+	t.create.GetColumns()[position].SetName(name)
+}
+
+// renameTable t of the state, and in its indexes and in each foreign key that references it.
+func (s *mstate) renameTable(t *mtable, name string) {
+	s.renameKeys(t, func(k *s4qlpb.ForeignKey) { k.SetParent(name) })
+	delete(s.tables, foldName(t.create.GetTable()))
+	t.create.SetTable(name)
+	for i, ci := range t.indexes {
+		t.indexes[i] = proto.CloneOf(ci)
+		t.indexes[i].SetTable(name)
+	}
+	s.tables[foldName(name)] = t
+}
+
 // mkeyColumn is a column of the key of an index or of a primary key in the model.
 type mkeyColumn struct {
 	position   uint32
@@ -295,16 +341,15 @@ type mcommit struct {
 	ids []uint64
 }
 
-// apply the changes of a commit object to the state, strictly: what a net effect never holds is an
-// error. A net effect names a table in at most one drop and at most one create, the drop first; it
-// lists a primary key of a table at most once; it deletes only rows that are there, before it upserts
-// any of their table; it leaves no two rows of a table with the same unique values, and no row without the
-// row that its foreign key references, as [mstate.orphan] says; and it changes no
-// table that it drops and does not create again. It drops indexes before it changes a table,
-// and only indexes that are there; it creates indexes after everything else, on tables and columns
-// that are there, under names that no table and no index has; and it creates no table under the
-// name of an index. It adds a column only to a table that it did not create, before the rows of the
-// table, under a name that the table has not, and one that its rows have a value for.
+// apply the changes of a commit object to the state, strictly: what the core never writes is an
+// error. A commit object drops indexes before it changes a table, and only indexes that are there. It then
+// changes the schema of tables, each change on a table that is there, to names that no table, index, or
+// other column has, and it adds a column only where the rows have a
+// value for it. Then come its rows: it lists a primary key of a table at most once, and deletes only rows that
+// are there, of tables that it did not create, before it upserts
+// any of their table. It leaves no two rows of a table with the same unique values, and no row without the
+// row that its foreign key references, as [mstate.orphan] says. It creates indexes after everything else,
+// on tables and columns that are there, under names that no table and no index has.
 func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 	parent, lines, err := changes(name, data)
 	if err != nil {
@@ -313,17 +358,28 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 	c := &mcommit{name: name, parent: parent, lines: lines}
 
 	type seen struct {
-		dropped, created, upserted bool
-		keys                       map[string]bool
+		created, upserted bool
+		keys              map[string]bool
 	}
-	tables := map[string]*seen{}
-	of := func(name string) *seen {
-		folded := foldName(name)
-		if tables[folded] == nil {
-			tables[folded] = &seen{keys: map[string]bool{}}
+	tables := map[*mtable]*seen{}
+	of := func(t *mtable) *seen {
+		if tables[t] == nil {
+			tables[t] = &seen{keys: map[string]bool{}}
 		}
-		return tables[folded]
+		return tables[t]
 	}
+	// taken reports what has the name.
+	taken := func(name string) string {
+		if s.tables[foldName(name)] != nil {
+			return "table"
+		}
+		if t, _ := s.index(name); t != nil {
+			return "index"
+		}
+		return ""
+	}
+	// changedRow is whether the commit object has changed a row so far.
+	var changedRow bool
 
 	// changedTable is whether the commit object has created or dropped a table or changed a row so
 	// far, and createdIndex whether it has created an index.
@@ -377,39 +433,28 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 				c.ids = append(c.ids, id)
 			}
 
+		case changedRow && !change.HasUpsertRows() && !change.HasDeleteRows():
+			return nil, fmt.Errorf("it changes a schema after it changed a row: %v", change)
+
 		case change.HasDropTable():
 			table := change.GetDropTable().GetTable()
-			seen := of(table)
-			if seen.dropped || seen.created || len(seen.keys) > 0 {
-				return nil, fmt.Errorf("it drops the table %q after it dropped, created, or changed it", table)
-			}
-			seen.dropped = true
-			if s.tables[foldName(table)] == nil {
+			t := s.tables[foldName(table)]
+			if t == nil {
 				return nil, fmt.Errorf("it drops the table %q, which is not there", table)
 			}
 			delete(s.tables, foldName(table))
 
 		case change.HasCreateTable():
 			ct := change.GetCreateTable()
-			seen := of(ct.GetTable())
-			if seen.created || len(seen.keys) > 0 {
-				return nil, fmt.Errorf("it creates the table %q after it created or changed it", ct.GetTable())
+			if what := taken(ct.GetTable()); what != "" {
+				return nil, fmt.Errorf("it creates the table %q, and a %v has the name", ct.GetTable(), what)
 			}
-			seen.created = true
-			if s.tables[foldName(ct.GetTable())] != nil {
-				return nil, fmt.Errorf("it creates the table %q, which is there", ct.GetTable())
-			}
-			if other, _ := s.index(ct.GetTable()); other != nil {
-				return nil, fmt.Errorf("it creates the table %q, and an index has the name", ct.GetTable())
-			}
-			s.tables[foldName(ct.GetTable())] = &mtable{create: ct, rows: map[string][]*s4qlpb.Value{}}
+			t := &mtable{create: ct, rows: map[string][]*s4qlpb.Value{}}
+			of(t).created = true
+			s.tables[foldName(ct.GetTable())] = t
 
 		case change.HasAddColumn():
 			ac := change.GetAddColumn()
-			seen := of(ac.GetTable())
-			if seen.created || seen.dropped || len(seen.keys) > 0 {
-				return nil, fmt.Errorf("it adds a column to the table %q after it dropped, created, or changed it", ac.GetTable())
-			}
 			t := s.tables[foldName(ac.GetTable())]
 			if t == nil {
 				return nil, fmt.Errorf("it adds a column to the table %q, which is not there", ac.GetTable())
@@ -422,6 +467,31 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 			}
 			t.addColumn(ac.GetColumn(), ac.GetForeignKeys()...)
 
+		case change.HasRenameColumn():
+			rc := change.GetRenameColumn()
+			t := s.tables[foldName(rc.GetTable())]
+			if t == nil {
+				return nil, fmt.Errorf("it renames a column of the table %q, which is not there", rc.GetTable())
+			}
+			if int(rc.GetColumn()) >= len(t.create.GetColumns()) {
+				return nil, fmt.Errorf("it renames column %v of the table %q", rc.GetColumn(), rc.GetTable())
+			}
+			if other := t.position(rc.GetName()); other >= 0 && other != int(rc.GetColumn()) {
+				return nil, fmt.Errorf("it renames column %v of the table %q to %q, which column %v has", rc.GetColumn(), rc.GetTable(), rc.GetName(), other)
+			}
+			s.renameColumn(t, int(rc.GetColumn()), rc.GetName())
+
+		case change.HasRenameTable():
+			rt := change.GetRenameTable()
+			t := s.tables[foldName(rt.GetTable())]
+			if t == nil {
+				return nil, fmt.Errorf("it renames the table %q, which is not there", rt.GetTable())
+			}
+			if what := taken(rt.GetName()); what != "" {
+				return nil, fmt.Errorf("it renames the table %q to %q, and a %v has the name", rt.GetTable(), rt.GetName(), what)
+			}
+			s.renameTable(t, rt.GetName())
+
 		case change.HasUpsertRows():
 			ur := change.GetUpsertRows()
 			t := s.tables[foldName(ur.GetTable())]
@@ -431,7 +501,8 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 			if !slices.Equal(ur.GetColumns(), columnPositions(len(t.create.GetColumns()))) {
 				return nil, fmt.Errorf("it upserts the columns %v of the table %q", ur.GetColumns(), ur.GetTable())
 			}
-			seen := of(ur.GetTable())
+			changedRow = true
+			seen := of(t)
 			seen.upserted = true
 			for _, row := range ur.GetRows() {
 				for i, v := range row.GetValues() {
@@ -453,7 +524,8 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 			if t == nil {
 				return nil, fmt.Errorf("it deletes rows of the table %q, which is not there", dr.GetTable())
 			}
-			seen := of(dr.GetTable())
+			changedRow = true
+			seen := of(t)
 			if seen.created {
 				return nil, fmt.Errorf("it deletes rows of the table %q, which it created", dr.GetTable())
 			}
@@ -606,51 +678,101 @@ func columnPositions(n int) []uint32 {
 type mtx struct {
 	// before is the state when the transaction began, and now the state as it sees it.
 	before, now *mstate
-	// order of the folded names of the tables that the transaction changed, by first change.
-	order   []string
-	changed map[string]*mchanged
+	// order of what it has done to each table, by first change, and places the places in order of the tables
+	// that are there, by their folded names.
+	order  []*mchanged
+	places map[string]int
+	// schema holds the changes of the schema of the tables, in their order.
+	schema []mschema
 	// droppedIndexes are the names of the indexes that were there when the transaction began and
 	// that it dropped by their names, in that order, and createdIndexes the folded names of the
 	// indexes that it created and that are there, in the order in which it created them.
 	droppedIndexes, createdIndexes []string
 }
 
+// mschema is a change of the schema of the table at a place in the order of a transaction, as a line of
+// [changes], with the folded name that it gives the table, or "", and those of the tables that it
+// references.
+type mschema struct {
+	table      int
+	line       string
+	name       string
+	references []string
+}
+
 type mchanged struct {
-	// dropped is the name of the table that was there when the transaction began, if it dropped it.
-	dropped string
-	// created is whether the transaction created the table that is there now.
+	place int
+	// was is the folded name that the table had when the transaction began, and now the one that it has, or
+	// "" once it is dropped.
+	was, now string
+	// created is whether the transaction created the table.
 	created bool
-	// added are the columns that the transaction added to a table that was there when it began.
-	added []*s4qlpb.Column
 	// touched are the keys of the rows that the transaction upserted or deleted in a table that was
 	// there when it began.
 	touched map[string][]*s4qlpb.Value
 }
 
 func newTx(before *mstate) *mtx {
-	return &mtx{before: before, now: before.clone(), changed: map[string]*mchanged{}}
+	return &mtx{before: before, now: before.clone(), places: map[string]int{}}
 }
 
 // clone the transaction, as a savepoint keeps it. The state before is shared, because nothing
 // changes it.
 func (m *mtx) clone() *mtx {
-	c := &mtx{before: m.before, now: m.now.clone(), order: slices.Clone(m.order), changed: make(map[string]*mchanged, len(m.changed)),
+	c := &mtx{before: m.before, now: m.now.clone(), places: maps.Clone(m.places), schema: slices.Clone(m.schema),
 		droppedIndexes: slices.Clone(m.droppedIndexes), createdIndexes: slices.Clone(m.createdIndexes)}
-	for folded, ch := range m.changed {
-		c.changed[folded] = &mchanged{dropped: ch.dropped, created: ch.created, added: slices.Clone(ch.added), touched: maps.Clone(ch.touched)}
+	for _, ch := range m.order {
+		clone := *ch
+		clone.touched = maps.Clone(ch.touched)
+		c.order = append(c.order, &clone)
 	}
 	return c
 }
 
+// changed is what the transaction has done to the table of the name, or nil.
+func (m *mtx) changed(name string) *mchanged {
+	place, ok := m.places[foldName(name)]
+	if !ok {
+		return nil
+	}
+	return m.order[place]
+}
+
 func (m *mtx) change(name string) *mchanged {
 	folded := foldName(name)
-	c, ok := m.changed[folded]
+	place, ok := m.places[folded]
 	if !ok {
-		c = &mchanged{touched: map[string][]*s4qlpb.Value{}}
-		m.changed[folded] = c
-		m.order = append(m.order, folded)
+		place = len(m.order)
+		m.places[folded] = place
+		m.order = append(m.order, &mchanged{place: place, was: folded, now: folded, touched: map[string][]*s4qlpb.Value{}})
 	}
-	return c
+	return m.order[place]
+}
+
+// changeSchema of the table of c, as the line says.
+func (m *mtx) changeSchema(c *mchanged, line ...any) {
+	m.schema = append(m.schema, mschema{table: c.place, line: fmt.Sprint(line...)})
+}
+
+// named adds the name and the foreign keys to the last change of the schema.
+func (m *mtx) named(name string, keys []*s4qlpb.ForeignKey) {
+	last := &m.schema[len(m.schema)-1]
+	last.name = foldName(name)
+	for _, k := range keys {
+		last.references = append(last.references, foldName(k.GetParent()))
+	}
+}
+
+// namedByOthers reports whether a change of another table references a name that the table of c had.
+func (m *mtx) namedByOthers(c *mchanged) bool {
+	for _, own := range m.schema {
+		for _, other := range m.schema {
+			if own.table == c.place && other.table != c.place && slices.Contains(other.references, own.name) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // taken is the error of creating a table or an index with the given name, which a table and an
@@ -705,7 +827,10 @@ func (m *mtx) create(ct *s4qlpb.CreateTable) bool {
 		}
 	}
 	m.now.tables[foldName(ct.GetTable())] = &mtable{create: ct, rows: map[string][]*s4qlpb.Value{}}
-	m.change(ct.GetTable()).created = true
+	c := m.change(ct.GetTable())
+	c.created = true
+	m.changeSchema(c, "create ", describe(ct))
+	m.named(ct.GetTable(), ct.GetForeignKeys())
 	return true
 }
 
@@ -716,13 +841,13 @@ func (m *mtx) drop(name string) bool {
 		return false
 	}
 	c := m.change(name)
-	if c.created {
-		c.created = false
+	if c.created && !m.namedByOthers(c) {
+		m.schema = slices.DeleteFunc(m.schema, func(s mschema) bool { return s.table == c.place })
 	} else {
-		c.dropped = t.create.GetTable()
+		m.changeSchema(c, "drop ", t.create.GetTable())
 	}
-	clear(c.touched)
-	c.added = nil
+	c.now = ""
+	delete(m.places, foldName(name))
 	// The indexes of the table go with it.
 	for _, ci := range t.indexes {
 		m.createdIndexes = slices.DeleteFunc(m.createdIndexes, func(folded string) bool { return folded == foldName(ci.GetIndex()) })
@@ -733,7 +858,7 @@ func (m *mtx) drop(name string) bool {
 
 // addColumn c to the table, and return nil, or the error of a table that is not there, of a column
 // that it has, or of one that its rows, or the rows that the transaction deleted, have no value for.
-func (m *mtx) addColumn(name string, c *s4qlpb.Column) error {
+func (m *mtx) addColumn(name string, c *s4qlpb.Column, keys ...*s4qlpb.ForeignKey) error {
 	t := m.now.tables[foldName(name)]
 	switch {
 	case t == nil:
@@ -743,8 +868,7 @@ func (m *mtx) addColumn(name string, c *s4qlpb.Column) error {
 	case !filled(c) && len(t.rows) > 0:
 		return core.ErrTableHasRows
 	}
-	was := m.before.tables[foldName(name)]
-	if ch := m.changed[foldName(name)]; !filled(c) && (ch == nil || !ch.created) && was != nil && len(was.rows) > 0 {
+	if ch := m.changed(name); !filled(c) && ch != nil && !ch.created && len(m.before.tables[ch.was].rows) > 0 {
 		return core.ErrTableEmptied
 	}
 	if d := c.GetDefault().GetLiteral(); d.HasReal() && d.GetReal() == 0 {
@@ -752,10 +876,48 @@ func (m *mtx) addColumn(name string, c *s4qlpb.Column) error {
 		c = proto.CloneOf(c)
 		c.SetDefault(literal(row(0.0)[0]))
 	}
-	t.addColumn(c)
-	if ch := m.change(name); !ch.created {
-		ch.added = append(ch.added, c)
+	t.addColumn(c, keys...)
+	m.changeSchema(m.change(name), "add ", t.create.GetTable(), " ", describeColumn(c), describeKeys(keys))
+	m.named("", keys)
+	return nil
+}
+
+// renameColumn from the one name to the other, and return nil, or the error of a table that is not there
+// or of a name that another column has. The table has the column.
+func (m *mtx) renameColumn(table, from, to string) error {
+	t := m.now.tables[foldName(table)]
+	if t == nil {
+		return core.ErrNoTable
 	}
+	position := t.position(from)
+	if at := t.position(to); at >= 0 && at != position {
+		return core.ErrColumnExists
+	}
+	if t.create.GetColumns()[position].GetName() == to {
+		return nil
+	}
+	m.now.renameColumn(t, position, to)
+	m.changeSchema(m.change(table), "rename ", t.create.GetTable(), " column ", position, " to ", to)
+	return nil
+}
+
+// renameTable from the one name to the other, and return nil, or the error of a table that is not there
+// or of a name that is taken.
+func (m *mtx) renameTable(from, to string) error {
+	t := m.now.tables[foldName(from)]
+	if t == nil {
+		return core.ErrNoTable
+	}
+	if err := m.taken(to); err != nil {
+		return err
+	}
+	c := m.change(from)
+	m.changeSchema(c, "rename ", t.create.GetTable(), " to ", to)
+	m.named(to, nil)
+	m.now.renameTable(t, to)
+	delete(m.places, c.now)
+	c.now = foldName(to)
+	m.places[c.now] = c.place
 	return nil
 }
 
@@ -789,39 +951,34 @@ func (m *mtx) remove(name string, key []*s4qlpb.Value) (table, found bool) {
 	return true, found
 }
 
-// effect is the net effect of the transaction, as the lines of [changes] for its commit object
+// effect is what the transaction did, as the lines of [changes] for its commit object
 // without the annotations.
 func (m *mtx) effect() []string {
 	var lines []string
 	for _, name := range m.droppedIndexes {
 		lines = append(lines, "drop index "+name)
 	}
-	for _, folded := range m.order {
-		c := m.changed[folded]
-		if c.dropped != "" {
-			lines = append(lines, "drop "+c.dropped)
-		}
-		t := m.now.tables[folded]
-		if t == nil {
+	for _, change := range m.schema {
+		lines = append(lines, change.line)
+	}
+	for _, c := range m.order {
+		if c.now == "" {
 			continue
 		}
+		t := m.now.tables[c.now]
 		columns := columnPositions(len(t.create.GetColumns()))
 		if c.created {
-			lines = append(lines, "create "+describe(t.create))
 			for _, row := range t.sorted() {
 				lines = append(lines, fmt.Sprint("upsert ", t.create.GetTable(), " ", columns, " ", text(row)))
 			}
 			continue
-		}
-		for _, added := range c.added {
-			lines = append(lines, "add "+t.create.GetTable()+" "+describeColumn(added))
 		}
 		keys := make([][]*s4qlpb.Value, 0, len(c.touched))
 		for _, key := range c.touched {
 			keys = append(keys, key)
 		}
 		slices.SortFunc(keys, compareKeys)
-		was := m.before.tables[folded]
+		was := m.before.tables[c.was]
 		for _, key := range keys {
 			if t.rows[text(key)] == nil && was != nil && was.rows[text(key)] != nil {
 				lines = append(lines, fmt.Sprint("delete ", t.create.GetTable(), " ", text(key)))

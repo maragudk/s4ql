@@ -1060,7 +1060,7 @@ func (r *run) addColumn(ctx context.Context, n *node, tx *core.Tx, m *mtx, t *mt
 		}
 	}
 	older := len(t.rows)
-	ch := m.changed[foldName(name)]
+	ch := m.changed(name)
 	changed := ch != nil && len(ch.touched) > 0
 	want := m.addColumn(name, c)
 	err := tx.AddColumn(ctx, addColumnOf(strings.ToUpper(name), c))

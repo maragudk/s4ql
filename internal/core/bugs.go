@@ -128,6 +128,26 @@ type bugs struct {
 	// addedReversed makes a commit object list the columns that the transaction added to a table from
 	// the last to the first.
 	addedReversed bool
+	// schemaPerTable makes a commit object hold the changes of the schema of each table together, and not in
+	// the order in which the transaction made them.
+	schemaPerTable bool
+	// renameForgotten makes a commit object leave out the renamed columns.
+	renameForgotten bool
+	// renamesReversed makes a commit object hold the renamed columns of a table from the last to the first.
+	renamesReversed bool
+	// renameUndoneKept makes a roll back to a savepoint keep the renames after it in the commit object.
+	renameUndoneKept bool
+	// renamedEntryKept leaves what the transaction did to a table under the name that it had before a rename.
+	renamedEntryKept bool
+	// renameLegacy renames a table as SQLite's legacy_alter_table does, which leaves the foreign keys of
+	// other tables as they are while they are not enforced, as in replay.
+	renameLegacy bool
+	// parentKept leaves the old name of a renamed table in the cache's record of the foreign keys that
+	// reference it.
+	parentKept bool
+	// renamedTwice makes replay rename each column again at the end of the commit object, by the names that it
+	// had and got.
+	renamedTwice bool
 	// addedNull makes the rows that a table holds when a column with a default is added to it hold NULL
 	// there, if the column takes it.
 	addedNull bool
@@ -350,4 +370,22 @@ func dropByFirstColumn(c *conn, ur *s4qlpb.UpsertRows) error {
 		}
 	}
 	return nil
+}
+
+// renameAgain is the planted bug renamedTwice: the rename of the column that rc renames, which it has not
+// yet, by its name and the new one, which does nothing where the table has no column of the one or has one
+// of the other.
+func renameAgain(c *conn, rc *s4qlpb.RenameColumn) func() error {
+	name := ""
+	if t, err := c.lookUp(rc.GetTable()); err == nil && t != nil && int(rc.GetColumn()) < len(t.columns) {
+		name = t.columns[rc.GetColumn()].name
+	}
+	return func() error {
+		t, err := c.lookUp(rc.GetTable())
+		if err != nil || t == nil || t.position(name) < 0 || t.position(rc.GetName()) >= 0 {
+			return err
+		}
+		_, err = c.renameColumn(t, t.position(name), rc.GetName())
+		return err
+	}
 }
