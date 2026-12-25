@@ -115,8 +115,10 @@
 // DROP INDEX, and a query that is run with Exec set none, and give the count of the statement before
 // them on the same connection. database/sql takes any connection of its pool for a statement, so the
 // count of such a statement means something only on a [database/sql.Conn].
-// [database/sql.Result.LastInsertId] is not supported, because no table has a rowid, and fails with an
-// error that matches [ErrNotSupported]. That error says nothing about the statement, which has run. INSERT with RETURNING gives the key of the new row:
+//
+// [database/sql.Result.LastInsertId] is not supported, because no table has a rowid, and fails with
+// an error that matches [ErrNotSupported]. That error says nothing about the statement, which has
+// run. INSERT with RETURNING gives the key of the new row:
 //
 //	var id string
 //	err := db.QueryRowContext(ctx, "insert into t (v) values (?) returning id", v).Scan(&id)

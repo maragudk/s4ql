@@ -273,65 +273,30 @@ func TestDB_catchUp_spool(t *testing.T) {
 		}
 	})
 
-	t.Run("should give back the space of the spool when the cache finds the disk full, in a change and in a checkpoint, and go on with downloads", func(t *testing.T) {
-		for _, test := range []struct {
-			name  string
-			files faultvfs.File
-			// downloads of the six commit objects: six for the walk, and one for each that the spool
-			// no longer holds.
-			downloads int
-		}{
-			{name: "a change", files: faultvfs.WAL, downloads: 12},
-			{name: "a checkpoint", files: faultvfs.MainDB, downloads: 11},
-		} {
-			bubble(t, func(t *testing.T, w *world) {
-				_, _, state := spoolLog(t, w)
-				vfs, err := faultvfs.New()
-				is.NotError(t, err)
-				t.Cleanup(func() { is.NotError(t, vfs.Close()) })
-				events := &recorder{}
-				s := newScriptStore(w.client())
-				o := core.Options{Logger: events.logger()}
-				o.VFS = vfs.Name()
-				o.CheckpointAfter(1)
-				spools := failSpools(&o)
-				// The disk is full once, for the first write to the cache after the walk.
-				d := w.openOn(t, "a", &moveStore{Store: s, key: "commits/", at: 6, move: func() {
-					vfs.Fail(faultvfs.Fault{Ops: faultvfs.Write, Files: test.files, Times: 1, Code: 13})
-				}}, o)
-				is.NotError(t, d.Wait(t.Context()), test.name)
-				is.Equal(t, 1, vfs.Failures(), test.name)
-				is.Equal(t, state, read(t, d), test.name)
-				is.Equal(t, test.downloads, s.count("get", "commits/"), test.name)
-				is.Equal(t, 0, spools.left("walk"))
-				event := events.with(core.EventCatchUp, core.AttrOutcome, "caught_up")
-				is.Equal(t, 1, len(event))
-				is.Equal(t, "true", at(event[0], "catch_up.disk_full"))
-				is.Equal(t, 0, len(events.with(core.EventCheckpoint, core.AttrOutcome, "failed")), test.name)
-			})
-		}
-	})
-
-	t.Run("should stop with a local failure when the cache finds the disk full and the spool has no space to give back", func(t *testing.T) {
+	t.Run("should stop with a local failure when the cache finds the disk full, in a change and in a checkpoint, although the spool holds space", func(t *testing.T) {
 		for _, files := range []faultvfs.File{faultvfs.WAL, faultvfs.MainDB} {
 			bubble(t, func(t *testing.T, w *world) {
 				spoolLog(t, w)
 				vfs, err := faultvfs.New()
 				is.NotError(t, err)
 				t.Cleanup(func() { is.NotError(t, vfs.Close()) })
-				// The first failure takes the spool, and the second stops the instance.
+				s := newScriptStore(w.client())
 				o := core.Options{}
 				o.VFS = vfs.Name()
 				o.CheckpointAfter(1)
-				d := w.openOn(t, "a", &moveStore{Store: w.client(), key: "commits/", at: 6, move: func() {
-					vfs.Fail(faultvfs.Fault{Ops: faultvfs.Write, Files: files, Code: 13})
+				spools := failSpools(&o)
+				// The disk is full once, for the first write to the cache after the walk.
+				d := w.openOn(t, "a", &moveStore{Store: s, key: "commits/", at: 6, move: func() {
+					vfs.Fail(faultvfs.Fault{Ops: faultvfs.Write, Files: files, Times: 1, Code: 13})
 				}}, o)
 				err = d.Wait(t.Context())
 				is.Error(t, core.ErrStopped, err)
 				is.Error(t, core.ErrLocal, err)
 				is.True(t, !errors.Is(err, core.ErrLogBroken))
+				is.Equal(t, 1, vfs.Failures())
+				is.Equal(t, 6, s.count("get", "commits/"))
 				is.NotError(t, d.Close(t.Context()))
-				vfs.Fail(faultvfs.Fault{})
+				is.Equal(t, 0, spools.left("walk"))
 			})
 		}
 	})

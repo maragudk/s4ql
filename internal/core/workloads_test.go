@@ -771,7 +771,7 @@ var markers = map[string]string{
 	"stops for a failed walk write":               "stopped for the failed walk write",
 	"damaged reads of a catch-up's spool":         "gives a byte that was not written",
 	"writes of a catch-up's spool to a full disk": "finds the disk full",
-	"catch-ups that gave back their spool":        "catch_up.disk_full=true",
+	"catch-ups whose spool found the disk full":   "catch_up.disk_full=true",
 	"failed spool reads":                          "failed a spool read",
 	"failed spool writes":                         "failed a spool write",
 	"stops for a failed read":                     "stopped for the failed read",
@@ -1558,15 +1558,16 @@ var plantedBugs = []plantedBug{
 		// catch-up does after an open and while the instance serves. With SQLite's page cache of 2 MB
 		// a read fails there almost only in a catch-up after a reopen, whose page cache is cold: 4 of
 		// the first 194 seeds found the bug then, and 4 of the first 41 with a small page cache on
-		// half of the nodes. A small page cache spills pages to the write-ahead log inside a replay,
+		// half of the nodes. The instances compete here and are often opened again, so that catch-ups
+		// have many commit objects to apply: the workload disk found the bug in 3 of 200 seeds. A small page cache spills pages to the write-ahead log inside a replay,
 		// and its syncs fail there too: a control that failed syncs found the bug in 10 of 1,000
 		// seeds. The control fails only spool files, which no change of a replay touches. Where the download
-		// of the commit object breaks off too, as in seed 115, the bug takes the failure for one of the
+		// of the commit object breaks off too, the bug takes the failure for one of the
 		// download and reads the commit object again, so the instance goes on.
 		bug:        "localAsBroken",
 		name:       "a local failure in replay that is reported as a broken log",
-		workload:   plant(disking("read", "write", "full-disk write"), "localAsBroken"),
-		control:    new(plant(disking("spool read", "spool write"), "localAsBroken")),
+		workload:   plant(replaying("read", "write", "full-disk write"), "localAsBroken"),
+		control:    new(plant(replaying("spool read", "spool write"), "localAsBroken")),
 		symptoms:   []string{"stopped for a broken log after its disk failed", "and the instance did not stop for it"},
 		smallCache: true,
 	},
@@ -1810,6 +1811,14 @@ func walkDisking(kinds ...string) workload {
 	return walking(func(w *workload) {
 		w.syncs, w.diskFaults, w.diskKinds = true, 8, kinds
 	})
+}
+
+// replaying is [walkDisking] with more catch-ups and faults, and a small page cache on half of the
+// nodes.
+func replaying(kinds ...string) workload {
+	w := walkDisking(kinds...)
+	w.closes, w.diskFaults, w.smallCaches = 8, 12, true
+	return w
 }
 
 // disking is [diskWorkload] whose disk fails only operations of the given kinds of

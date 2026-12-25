@@ -20,20 +20,19 @@ import (
 // the instance holds the lease. After each commit object, the writer checkpoints the cache when the
 // write-ahead log has grown large enough, as after a commit.
 //
-// It stops the instance for what can never be right by trying again: a cache whose position is
-// not in the log, with [ErrCacheNotInLog]; a commit object that needs a newer version of s4ql, is
+// It stops the instance for what can never be right by trying again: a cache whose position is not
+// in the log, with [ErrCacheNotInLog]; a commit object that needs a newer version of s4ql, is
 // malformed, or whose bytes do not match its name after a second download, with the error of the
-// reader; a commit object that is not in the store or does not fit the cache, with
-// [ErrLogBroken]; and a failure of the cache or of the file of the spool, with [ErrLocal], but not a
-// disk that is full while the spool can give back its space. It never
-// skips a commit object and never rebuilds the cache. A download that fails for another reason, such
-// as one of the store, is tried again where it failed, so that a long log is caught up also when not
-// every download of it succeeds in a row. It fails only when
-// the instance stops, loses the lease, or ctx is done, or with an error that wraps
-// [errCacheMoved] when another instance on the same cache commits to it meanwhile, such as a holder
-// that lost its lease while it committed a transaction whose manifest swap was applied: the next
-// catch-up, which can start soon, starts from the position that the cache then records, and trusts
-// it as it trusts any position it starts from, only if the walk from the head finds it.
+// reader; a commit object that is not in the store or does not fit the cache, with [ErrLogBroken];
+// and a failure of the cache or of the file of the spool, with [ErrLocal], but for a full disk, on
+// which the spool holds nothing. It never skips a commit object and never rebuilds
+// the cache. A download that fails for another reason, such as one of the store, is tried again
+// where it failed, so that a long log is caught up also when not every download of it succeeds in a
+// row. It fails only when the instance stops, loses the lease, or ctx is done, or with an error
+// that wraps [errCacheMoved] when another instance on the same cache commits to it meanwhile, such
+// as a holder that lost its lease while it committed a transaction whose manifest swap was applied:
+// the next catch-up, which can start soon, starts from the position that the cache then records,
+// and trusts it as it trusts any position it starts from, only if the walk from the head finds it.
 //
 // When it has caught up, it records the position for [Reader.Read] with [DB.caughtUp].
 func (d *DB) catchUp(ctx context.Context) (err error) {
@@ -136,7 +135,7 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 			return err
 		}
 		applied++
-		if err := d.checkpoint(ctx, spool.giveBack); err != nil {
+		if err := d.checkpoint(ctx); err != nil {
 			return err
 		}
 	}
@@ -145,11 +144,10 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 }
 
 // applyWalked applies the commit object w from the spool through apply, and reports whether that
-// settles it, applied or with an error that no other try can cure. It does not settle it if the spool does not hold the
-// commit object, if the bytes that it gives do not match the name, which only a fault of the disk
-// can cause, since the walk has checked them, and which it counts in damaged, if the cache found the
-// disk full and the spool gave its space back, or if the cache failed in a way that another try can
-// cure. Nothing of the commit object is applied then, and its bytes have to be downloaded.
+// settles it, applied or with an error that no other try can cure. If it does not, nothing of the
+// commit object is applied, and its bytes have to be downloaded: the spool does not hold them; the
+// disk gave back others than were written, which damaged counts; or the cache failed in a way that
+// another try can cure.
 func (d *DB) applyWalked(ctx context.Context, spool *walkSpool, w walked, damaged *int, apply func(body io.Reader) error) (bool, error) {
 	if err := d.keepLease(ctx); err != nil {
 		return true, err
@@ -166,8 +164,6 @@ func (d *DB) applyWalked(ctx context.Context, spool *walkSpool, w walked, damage
 		return false, nil
 	case errors.Is(err, format.ErrNameMismatch):
 		*damaged++
-		return false, nil
-	case isFull(err) && !errors.Is(err, errRollbackOpen) && spool.giveBack():
 		return false, nil
 	case d.bugs.spoolFailureHidden && isWalkSpoolError(err):
 		// The planted bug.

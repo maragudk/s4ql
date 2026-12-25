@@ -102,7 +102,7 @@ const (
 	// objects unless a download failed, the cache was busy, the log did not fit
 	// [Options.CatchUpSpoolLimit], or one of these: attrCatchUpDamaged is the number of commit objects
 	// that the disk gave back with other bytes than were written, and attrCatchUpDiskFull whether the
-	// disk was full, so that the spool gave back its space.
+	// disk was full for the spool, which then holds nothing.
 	attrCatchUpFrom      = "catch_up.from"
 	attrCatchUpTo        = "catch_up.to"
 	attrCatchUpCommits   = "catch_up.commits"

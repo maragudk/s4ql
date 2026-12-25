@@ -321,8 +321,6 @@ type traceHandler struct {
 	releases *atomic.Int64
 	// spoolLimit of the instance, which no catch-up may keep more bytes than.
 	spoolLimit int64
-	// gaveBack counts the catch-ups whose spool gave back its space to a disk that was full, or is nil.
-	gaveBack *atomic.Int64
 }
 
 func (t traceHandler) Enabled(context.Context, slog.Level) bool { return true }
@@ -343,9 +341,6 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 	add := func(a slog.Attr) bool {
 		if a.Key == "catch_up.disk_full" && a.Value.Bool() {
 			full = true
-			if t.gaveBack != nil {
-				t.gaveBack.Add(1)
-			}
 		}
 		if a.Value.Kind() == slog.KindInt64 {
 			ints[a.Key] = a.Value.Int64()
@@ -471,9 +466,6 @@ type node struct {
 	// releases counts the events of the tries to release the lease of the database that is current,
 	// under the scheduler.
 	releases atomic.Int64
-	// gaveBack counts the catch-ups of the database that is current whose spool gave back its space to
-	// a disk that was full, under the scheduler.
-	gaveBack atomic.Int64
 
 	mu sync.Mutex
 	// armed is the kind of the last fault that a task armed on the vfs or the spools, as
@@ -1344,9 +1336,8 @@ func (r *run) read(ctx context.Context, n *node, c *caller, d *core.DB) bool {
 func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 	options := n.options
 	n.releases.Store(0)
-	n.gaveBack.Store(0)
 	if _, ok := r.c.world.(*sim.Scheduler); ok {
-		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases, gaveBack: &n.gaveBack, spoolLimit: options.CatchUpSpoolLimit})
+		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases, spoolLimit: options.CatchUpSpoolLimit})
 	}
 	n.faultsAtOpen.Store(int64(n.faults()))
 	d, err := core.Open(ctx, n.host, n.client, n.path, prefix, options)
@@ -1371,17 +1362,11 @@ func (r *run) close(ctx context.Context, n *node, d *core.DB) {
 	// A read, a write, or a sync of the cache or of a spool file that failed while the database was
 	// open is a local I/O failure, which stops the instance at once, and no task arms a fault while
 	// it is stopped, so one open fails one operation at the most, and the stop is for it. The close
-	// itself may fail an operation too, which is not counted. A write of the cache that found the disk
-	// full in a catch-up whose spool gave back its space stops nothing, and the event of that catch-up,
-	// which the close may end, says so.
-	failed, kind, cause := int64(n.faults())-n.faultsAtOpen.Load(), n.armedKind(), d.Err()
+	// itself may fail an operation too, which is not counted.
+	if failed := int64(n.faults()) - n.faultsAtOpen.Load(); failed > 1 || (failed == 1 && !localFault(n.armedKind(), d.Err())) {
+		r.o.violate(ctx, r.c.world, "the cache of %v failed %v %vs, and the instance did not stop for it: %v", n.name, failed, n.armedKind(), d.Err())
+	}
 	err := d.Close(ctx)
-	if r.w.diskFaults > 0 && r.w.fullSpool == 0 {
-		failed -= n.gaveBack.Load()
-	}
-	if failed > 1 || (failed == 1 && !localFault(kind, cause)) {
-		r.o.violate(ctx, r.c.world, "the cache of %v failed %v %vs, and the instance did not stop for it: %v", n.name, failed, kind, cause)
-	}
 	r.mu.Lock()
 	r.closedAt[d.ID()] = r.c.world.Monotonic()
 	if err != nil {
