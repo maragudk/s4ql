@@ -519,7 +519,7 @@ func (o *oracle) state(t testing.TB) string {
 // and its columns as the parent has them.
 func (o *oracle) foreignKeys(t testing.TB, table string) string {
 	t.Helper()
-	s, err := o.c.Prepare(`select f.id, f."from", p.name, c.name, f.on_delete from pragma_foreign_key_list(?1) f, sqlite_schema p, pragma_table_info(p.name) c
+	s, err := o.c.Prepare(`select f.id, f."from", p.name, c.name, f.on_delete, f.on_update from pragma_foreign_key_list(?1) f, sqlite_schema p, pragma_table_info(p.name) c
 		where p.type = 'table' and p.name = f."table" collate nocase and c.name = f."to" collate nocase order by f.id, f.seq`)
 	is.NotError(t, err)
 	defer func() { is.NotError(t, s.Finalize()) }()
@@ -542,7 +542,11 @@ func (o *oracle) foreignKeys(t testing.TB, table string) string {
 			slices.Sort(lines)
 			return strings.Join(lines, "")
 		}
-		last, end = s.ColumnInt64(0), strings.ReplaceAll(s.ColumnText(2), "%", "%%")+" (%v) "+s.ColumnText(4)+"\n"
+		last, end = s.ColumnInt64(0), strings.ReplaceAll(s.ColumnText(2), "%", "%%")+" (%v) "+s.ColumnText(4)
+		if s.ColumnText(5) != "NO ACTION" {
+			end += " ON UPDATE " + s.ColumnText(5)
+		}
+		end += "\n"
 		from, to = append(from, s.ColumnText(1)), append(to, s.ColumnText(3))
 	}
 }
@@ -1101,7 +1105,9 @@ func (i *instance) execValues(src string, args []*s4qlpb.Value) answer {
 // planted bug, an answer of the internal error that the bug can cause.
 func (i *instance) errAnswer(src string, err error) answer {
 	i.t.Helper()
-	if i.planted && errors.Is(err, engine.ErrInternal) {
+	_, cached := errors.AsType[*sqlite.Error](err)
+	if i.planted && (errors.Is(err, engine.ErrInternal) || cached && i.coreBugs != nil) {
+		// A cache that runs the actions itself can fail for one.
 		return answer{err: "internal error", message: err.Error()}
 	}
 	return errAnswer(i.t, src, err)
@@ -1547,8 +1553,8 @@ type pair struct {
 	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], each select of which a model
 	// judges, and uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite.
 	keys, uniques bool
-	// foreigns is set for a sequence of [stmttest.ForeignKeys], whose statements other than selects
-	// [pair.checkKeyed] judges.
+	// foreigns is set for a sequence of [stmttest.ForeignKeys] or [stmttest.KeyUpdates], whose statements other
+	// than selects [pair.checkKeyed] judges.
 	foreigns bool
 	// fuzzed is set for the texts of [FuzzSQL], which meet tables with foreign keys in no profile.
 	fuzzed bool
@@ -1715,7 +1721,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
-	p.foreigns = profile == stmttest.ForeignKeys
+	p.foreigns = profile.OfForeignKeys()
 	p.keys = profile == stmttest.Keys || p.uniques || p.foreigns
 	p.unions = profile == stmttest.Union
 }
@@ -1748,7 +1754,7 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 	case p.uniques:
 		return "unique: "
 	case p.foreigns:
-		return "foreign keys: "
+		return p.advice
 	case p.keys:
 		return "keys: "
 	}
@@ -5317,7 +5323,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.KeyUpdates:
 		// Include each advice that is followed.
 		n *= 3
 	}
@@ -6265,6 +6271,13 @@ var fuzzSetUp = []string{
 	"create table fc (a int, b int, p int references fp (k) on delete cascade, q int references fp (u) on delete set null, c text, primary key (a, b)) strict, without rowid",
 	"insert into fp values (1, 10, null), (2, 20, 10), (3, 30, 30)",
 	"insert into fc values (1, 1, 1, 10, 'x'), (1, 2, 2, null, 'y'), (2, 1, null, 30, null)",
+	// The newest has the first name, so that SQLite and s4ql cascade to them in one order.
+	"create table mz (k int primary key, u int unique, up int references mz (u) on update cascade, c text not null default 'm') strict, without rowid",
+	"create table my (a int primary key references mz (k) on update cascade, q int not null references mz (u) on update cascade) strict, without rowid",
+	"create table mx (k int primary key, p int references my (a) on update cascade on delete set null, v int) strict, without rowid",
+	"insert into mz values (1, 10, null, 'x'), (2, 20, 10, 'y'), (3, 30, 30, 'z')",
+	"insert into my values (1, 10), (2, 10), (3, 30)",
+	"insert into mx values (1, 1, 1), (2, 1, 2), (3, 2, 3), (4, null, 4)",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -6476,6 +6489,27 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"drop table fp",
 		"drop table fc",
 		"drop index sqlite_autoindex_fp_2",
+		// The cascades of an update.
+		"update mz set k = k + 10",
+		"update mz set k = k - 1 returning k, up",
+		"update mz set u = u * 2, k = 7 - k where k <> 2",
+		"update mz set u = null where k = 1",
+		"update mz set u = null, c = null where k = 3",
+		"update mz set k = 2 where k = 1",
+		"update mz set u = u, k = k, up = u",
+		"update mz set k = k + 10, up = 6 / (k - 2)",
+		"update mz set k = k + 10, c = (select max(v) || '' from mx where p = mz.k)",
+		"insert into mz values (9, 10, 10, 'n') on conflict (u) do update set k = excluded.k, up = excluded.up returning *",
+		"update my set a = a + 5 where a = 2",
+		"update my set q = 30",
+		"delete from mz where k = 1",
+		"drop table mz",
+		"create table d (k int primary key, v int, foreign key (v) references mz (u) on delete set null on update cascade) strict, without rowid",
+		"create table d (k int primary key, v int references mz (u) on update no action references mz (k) on update cascade) strict, without rowid",
+		"create table d (k int primary key, v int references mz (u) on update cascade references mz (k) on update cascade) strict, without rowid",
+		"create table d (k int primary key, v int references mz (u) on update set null) strict, without rowid",
+		"create table d (k int primary key, v int references mz (u) on update restrict on update cascade) strict, without rowid",
+		"alter table ts add column x int references mz (u) on update cascade",
 		"select 0 from t1 a order by a.v1 limit 0",
 		"select a.* from t1 a limit 0",
 		"select count(*) from t1 a group by a.v1",

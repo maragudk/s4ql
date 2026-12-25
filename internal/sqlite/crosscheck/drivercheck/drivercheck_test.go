@@ -1773,8 +1773,10 @@ type pair struct {
 	keys, uniques bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
 	correlated bool
-	// foreigns is set for a sequence of [stmttest.ForeignKeys].
-	foreigns bool
+	// foreigns is set for a sequence of [stmttest.ForeignKeys] or [stmttest.KeyUpdates], and keyPrefix is the
+	// start of the kinds of what it reaches.
+	foreigns  bool
+	keyPrefix string
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -2643,7 +2645,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	tb := p.tb
 	tb.Helper()
 	if s, err := stmt.Check(src); err == nil && s != nil {
-		if failure, decided := p.keyRefused(src, s, got, o); decided {
+		if failure, decided := p.keyRefused(src, c, s, runs, got, o); decided {
 			return failure
 		}
 	}
@@ -5084,6 +5086,25 @@ var sequences = map[string][]step{
 		{callRollback, "", ""},
 		{callExec, "alter table c add column v int references p (k)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into c values (5, 3, null, 4)", "exec: exec failed with 19/787: FOREIGN KEY constraint failed"},
+	},
+	// The cascades of an update change no count and no row of RETURNING either.
+	"foreign keys that cascade an update": {
+		{callExec, "create table p (k int primary key, u int unique) strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "create table c (p int references p (k) on update cascade, k int, u int references p (u) on update cascade on delete set null, primary key (p, k)) strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into p values (1, 10), (2, 20), (3, 30)", "exec: 3 affected, last insert id 0"},
+		{callExec, "insert into c values (1, 1, 10), (1, 2, 20), (2, 1, 20)", "exec: 3 affected, last insert id 0"},
+		{callExec, "update p set k = k + 10, u = u + 1 where k < 3", "exec: 2 affected, last insert id 0"},
+		{callQuery, "select * from c", `query: columns "p,k,u" of types "INT,INT,INT", rows ["int64:11" "int64:1" "int64:11"] ["int64:11" "int64:2" "int64:21"] ["int64:12" "int64:1" "int64:21"]`},
+		{callQuery, "update p set k = 9 where k = 11 returning k, u", `query: columns "k,u" of types "INT,INT", rows ["int64:9" "int64:11"]`},
+		{callPrepareExec, "update p set k = null where k = 9", "prepare, exec: exec failed with 19/1299: NOT NULL constraint failed: p.k"},
+		{callExec, "update p set u = null", "exec: 3 affected, last insert id 0"},
+		{callExec, "insert into p values (4, 1), (9, 2) on conflict (k) do update set u = excluded.u", "exec: 2 affected, last insert id 0"},
+		{callExec, "insert into p values (7, 2) on conflict (u) do update set k = 6", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select * from c", `query: columns "p,k,u" of types "INT,INT,INT", rows ["int64:12" "int64:1" "<nil>:<nil>"] ["int64:6" "int64:1" "<nil>:<nil>"] ["int64:6" "int64:2" "<nil>:<nil>"]`},
+		{callBegin, "", ""},
+		{callExec, "update p set k = k + 20", "exec: 4 affected, last insert id 0"},
+		{callRollback, "", ""},
+		{callQuery, "select p from c where k = 2", `query: columns "p" of types "INT", rows ["int64:6"]`},
 	},
 	"a default that is an expression": {
 		{callExec, "create table d3 (k int primary key, s text default ('a' || lower('B')), n int not null, c text) strict, without rowid", "exec: 0 affected, last insert id 0"},
@@ -8158,7 +8179,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.uniques = q.Profile() == stmttest.Unique
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
-	p.foreigns = q.Profile() == stmttest.ForeignKeys
+	p.foreigns, p.keyPrefix = q.Profile().OfForeignKeys(), q.Profile().AdviceKind()
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8463,7 +8484,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.KeyUpdates:
 		// Include each advice that is followed.
 		return 150
 	case stmttest.CTE, stmttest.Union:

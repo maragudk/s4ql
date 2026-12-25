@@ -1823,6 +1823,9 @@ type update struct {
 	unique []uniqueSet
 	// ret holds the rows of its RETURNING, or is nil for an update without one.
 	ret *returning
+	// cascades runs the actions of the foreign keys that reference the rows, or is nil where none has one for the
+	// columns that the update sets.
+	cascades *cascades
 	// bugs planted in the update, for the tests of this package, and the clock and the binding of the
 	// expression of SET at an index for each row, for timePerRow.
 	bugs   bugs
@@ -1990,7 +1993,10 @@ func (u *update) run(ctx context.Context) (int64, error) {
 	if errors.Is(err, errStopped) {
 		return n, nil
 	}
-	return n, err
+	if err != nil {
+		return n, err
+	}
+	return u.cascades.counted(ctx, n)
 }
 
 func (u *update) mayReplay() bool { return u.changes.by != nil && !u.draws && !u.setsUnique() }
@@ -2025,7 +2031,10 @@ func failsRow(err error) bool {
 // [errStopped] where the planted bug evalStops stops it.
 func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 	name := u.table.GetTable()
-	return changeRows(ctx, u.w, name, u.key, u.src, o, u.bugs, u.setsKey(), func(key []*s4qlpb.Value) error {
+	return changeRows(ctx, u.w, name, u.key, u.src, o, u.bugs, u.setsKey(), func(found keySet, key []*s4qlpb.Value) error {
+		if u.cascades != nil {
+			u.cascades.found, u.cascades.at = found, key
+		}
 		old, err := u.w.get(ctx, name, key)
 		if err != nil {
 			return err
@@ -2057,6 +2066,9 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 			if err := u.w.upsert(ctx, name, row); err != nil {
 				return u.collision(ctx, row, err)
 			}
+			if err := u.cascades.afterRow(ctx, old, row); err != nil {
+				return err
+			}
 			return u.ret.add(ctx, given)
 		}
 		// A row under a new key is the old row deleted and the new one inserted, which the statement's
@@ -2070,6 +2082,9 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 		// Else a planted bug: the row of the old key stays.
 		if _, err := u.w.insertNew(ctx, name, row, core.Conflict{}); err != nil {
 			return u.collision(ctx, row, err)
+		}
+		if err := u.cascades.afterRow(ctx, old, row); err != nil {
+			return err
 		}
 		return u.ret.add(ctx, given)
 	})
@@ -2126,7 +2141,7 @@ func (r *remove) run(ctx context.Context) (int64, error) {
 	// taken counts the rows that the delete found and an action deleted first, which SQLite neither counts
 	// nor gives.
 	var taken int64
-	n, err := changeRows(ctx, r.w, name, r.key, r.src, changeOrder{}, r.bugs, false, func(key []*s4qlpb.Value) error {
+	n, err := changeRows(ctx, r.w, name, r.key, r.src, changeOrder{}, r.bugs, false, func(_ keySet, key []*s4qlpb.Value) error {
 		var old []*s4qlpb.Value
 		if r.ret != nil || r.acts != nil {
 			// The statement gives the values that the row had, and the actions look for them, so it reads them
@@ -2200,7 +2215,7 @@ func finds(ctx context.Context, src source) (bool, error) {
 	return false, nil
 }
 
-// changeRows calls change with the primary key of each row of src, the rows that a statement finds
+// changeRows calls change with the set of the keys and the primary key of each row of src, the rows that a statement finds
 // in the table with the name, whose key is the columns at the positions key, in the order that o
 // says, and gives the number of rows. It adds the key of each row that src gives to a [keySet]
 // first, and then calls change for each key of the set. So no cursor is open on the table while
@@ -2219,13 +2234,13 @@ func finds(ctx context.Context, src source) (bool, error) {
 //
 // Where change fails with an [updateCollision], changeRows looks among the keys that are left for the
 // one of the row that has the values, and gives the error with the advice if it finds it.
-func changeRows(ctx context.Context, w writer, name string, key []int, src source, o changeOrder, b bugs, updatesKey bool, change func(key []*s4qlpb.Value) error) (int64, error) {
+func changeRows(ctx context.Context, w writer, name string, key []int, src source, o changeOrder, b bugs, updatesKey bool, change func(found keySet, key []*s4qlpb.Value) error) (int64, error) {
 	if b.changeNothing {
 		// The planted bug: the statement finds no row.
 		return 0, nil
 	}
 	if f, ok := src.(*filter); ok && f.again != nil {
-		return changedOneByOne(ctx, key, f, updatesKey, change)
+		return changedOneByOne(ctx, key, f, updatesKey, func(key []*s4qlpb.Value) error { return change(nil, key) })
 	}
 	var n int64
 	var failed *updateCollision
@@ -2257,7 +2272,7 @@ func changeRows(ctx context.Context, w writer, name string, key []int, src sourc
 				}
 				continue
 			}
-			if err := change(key); err != nil {
+			if err := change(k, key); err != nil {
 				if errors.As(err, &failed) {
 					continue
 				}
@@ -4393,6 +4408,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			if u.set, u.where, err = (build{r: w, args: args, limit: limit, env: env, how: how, bugs: planted}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, row); err != nil {
 				return nil, err
 			}
+			if u.set.cascades, err = newCascades(ctx, w, t, conflictPositions, b.foreignKeyBugs); err != nil {
+				return nil, err
+			}
 			return u, nil
 		}
 		return u, bind()
@@ -4480,13 +4498,18 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	if err := b.refusedNames(); err != nil {
 		return nil, err
 	}
-	if err := b.subs.ownRows(set, t); err != nil {
+	cascades, err := newCascades(ctx, w, t, positions, b.bugs.foreignKeyBugs)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.subs.ownRows(ctx, set, t, cascades); err != nil {
 		return nil, err
 	}
 	u, err := b.newUpdate(w, t, key, positions, set, ret)
 	if err != nil {
 		return nil, err
 	}
+	u.cascades = cascades
 	u.draws = draws(set, f) || b.subs.draws()
 	// In a read-only transaction the update changes no row, whose unique values could meet another's.
 	_, lookups := w.(readOnly)

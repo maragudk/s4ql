@@ -212,3 +212,33 @@ func TestCheckKnown_beforeForeignKeys(t *testing.T) {
 		})
 	}
 }
+
+// TestCheckKnown_beforeOnUpdate shows that an s4ql from before the action of a foreign key for an update takes
+// a key without one as before, and refuses a key with one as needing a newer version.
+func TestCheckKnown_beforeOnUpdate(t *testing.T) {
+	fd := protodesc.ToFileDescriptorProto(s4qlpb.File_s4ql_v1_commit_proto)
+	for _, m := range fd.GetMessageType() {
+		m.Field = slices.DeleteFunc(m.GetField(), func(f *descriptorpb.FieldDescriptorProto) bool { return f.GetName() == "on_update" })
+	}
+	before, err := protodesc.NewFile(fd, protoregistry.GlobalFiles)
+	is.NotError(t, err)
+	for _, cascades := range []bool{false, true} {
+		k := s4qlpb.ForeignKey_builder{Columns: []uint32{0}, Parent: new("p"), ParentColumns: []string{"x"}, OnDelete: new(s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION)}
+		if cascades {
+			k.OnUpdate = new(s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE)
+		}
+		change := s4qlpb.Change_builder{CreateTable: s4qlpb.CreateTable_builder{Table: new("c"), Columns: []*s4qlpb.Column{s4qlpb.Column_builder{Name: new("a"), Type: new(s4qlpb.Type_TYPE_INT)}.Build()}, PrimaryKey: []uint32{0}, ForeignKeys: []*s4qlpb.ForeignKey{k.Build()}}.Build()}.Build()
+		is.NotError(t, checkChange(change))
+		b, err := marshalOptions.Marshal(change)
+		is.NotError(t, err)
+		old := dynamicpb.NewMessage(before.Messages().ByName("Change"))
+		is.NotError(t, unmarshalOptions.Unmarshal(b, old))
+		err = checkKnown(old)
+		if !cascades {
+			is.NotError(t, err)
+			continue
+		}
+		is.Error(t, ErrNewerVersion, err)
+		is.Equal(t, "needs a newer version of s4ql: create_table.foreign_keys[0] holds field 6, which this version of s4ql does not know", err.Error())
+	}
+}

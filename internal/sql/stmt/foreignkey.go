@@ -3,6 +3,7 @@ package stmt
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"maragu.dev/s4ql/internal/sql/ast"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
@@ -22,6 +23,8 @@ type ForeignKey struct {
 	ParentColumns []Name
 	// OnDelete says what a DELETE of a row of the parent does to the rows that reference it.
 	OnDelete DeleteAction
+	// OnUpdate says what an UPDATE of the parent columns of a row of the parent does to them.
+	OnUpdate UpdateAction
 	// Offset of the constraint in the text: of REFERENCES for that of a column, which OfColumn reports, and
 	// of FOREIGN for that of a table.
 	Offset   int
@@ -48,6 +51,25 @@ func (a DeleteAction) String() string {
 		return "CASCADE"
 	case SetNull:
 		return "SET NULL"
+	}
+	return "NO ACTION"
+}
+
+// UpdateAction of a [ForeignKey].
+type UpdateAction int
+
+const (
+	// UpdateNoAction leaves the rows that reference the values as they are, and the statement fails if they are
+	// still there at its end, and no row of the parent has the values. It is the action where the text names none.
+	UpdateNoAction UpdateAction = iota
+	// UpdateCascade gives their child columns the new values.
+	UpdateCascade
+)
+
+// String of the action in upper case, as after ON UPDATE.
+func (a UpdateAction) String() string {
+	if a == UpdateCascade {
+		return "CASCADE"
 	}
 	return "NO ACTION"
 }
@@ -80,9 +102,9 @@ func (r *recognizer) tableForeignKey(k *ast.TableForeignKey, s *CreateTable) {
 }
 
 // references: REFERENCES, the name of the parent, one or more of its columns in parentheses, and at most one
-// ON DELETE, with NO ACTION, CASCADE, or SET NULL, for the key. SQLite also takes REFERENCES without columns,
-// for the primary key of the parent, any number of actions, of which the last counts, and MATCH and ON INSERT,
-// which change nothing.
+// ON DELETE, with NO ACTION, CASCADE, or SET NULL, and at most one ON UPDATE, with NO ACTION or CASCADE, for
+// the key. SQLite also takes REFERENCES without columns, for the primary key of the parent, any number of
+// actions, of which the last of each kind counts, and MATCH and ON INSERT, which change nothing.
 func (r *recognizer) references(f *ast.References, key *ForeignKey) {
 	r.accept(f)
 	r.take(f.References)
@@ -92,7 +114,7 @@ func (r *recognizer) references(f *ast.References, key *ForeignKey) {
 		r.reject("REFERENCES without the columns of the parent; name them, as in REFERENCES p (id)")
 	}
 	key.ParentColumns = r.foreignKeyColumns(f.Columns)
-	seen := false
+	seen := map[string]bool{}
 	for _, a := range f.Args {
 		if r.isNext(a.Match) {
 			r.reject("MATCH; leave it out, since it changes nothing")
@@ -104,44 +126,41 @@ func (r *recognizer) references(f *ast.References, key *ForeignKey) {
 			}
 			action += asciiLower(t.Text)
 		}
+		event := ""
 		if r.isNext(a.On) {
-			switch event := asciiLower(a.Event.Text); {
+			event = asciiLower(a.Event.Text)
+			switch {
 			case event == "insert":
 				r.reject("ON INSERT of a FOREIGN KEY; leave it out, since it changes nothing")
-			case event == "update":
-				switch action {
-				case "no action":
-					r.reject("ON UPDATE NO ACTION; leave it out, since it changes nothing")
-				case "restrict":
-					r.reject("ON UPDATE RESTRICT; leave it out, since an UPDATE fails without it too if a row references a value that is gone at the end of the statement")
-				case "cascade":
-					r.reject("ON UPDATE CASCADE; leave it out, and to change a value that rows reference, in one transaction read the keys of those rows, set their columns to NULL, UPDATE the value, and set the columns to the new one, where a row that references itself may have a new key by then, and if other rows reference those columns, do the same for them first; where they are NOT NULL and no row references another column of the row, insert a copy of the row with the new value, and with other values in any other unique column, set the columns to the new value, delete the old row, and give the new one its other unique values")
-				case "set null":
-					r.reject("ON UPDATE SET NULL; leave it out, and before the UPDATE, in the same transaction, set the columns of the rows that reference the value to NULL")
-				case "set default":
-					r.reject("ON UPDATE SET DEFAULT; leave it out, and before the UPDATE, in the same transaction, set the columns of the rows that reference the value to their defaults")
-				}
-			case seen:
-				r.reject("second ON DELETE of a FOREIGN KEY; write the last one alone, since it is the one that counts")
+			case seen[event]:
+				r.reject("second ON " + strings.ToUpper(event) + " of a FOREIGN KEY; write the last one alone, since it is the one that counts")
 			}
 		}
 		r.accept(a)
 		start := r.take(a.On).Offset
 		r.take(a.Event)
-		switch action {
-		case "cascade":
+		switch event + " " + action {
+		case "delete cascade":
 			key.OnDelete = Cascade
-		case "set null":
+		case "delete set null":
 			key.OnDelete = SetNull
-		case "restrict":
+		case "delete restrict":
 			r.rejectAt("ON DELETE RESTRICT; write ON DELETE NO ACTION, which also refuses to delete a row that others reference, but looks for them at the end of the statement, so that a DELETE may take a row together with all that reference it", start)
-		case "set default":
+		case "delete set default":
 			r.rejectAt("ON DELETE SET DEFAULT; leave it out, and before the DELETE, in the same transaction, set the columns of the rows that reference the row to their defaults with an UPDATE", start)
+		case "update cascade":
+			key.OnUpdate = UpdateCascade
+		case "update restrict":
+			r.rejectAt("ON UPDATE RESTRICT; leave it out, since an UPDATE fails without it too if a row references a value that is gone at the end of the statement", start)
+		case "update set null":
+			r.rejectAt("ON UPDATE SET NULL; leave it out, and before the UPDATE, in the same transaction, set the columns of the rows that reference the value to NULL", start)
+		case "update set default":
+			r.rejectAt("ON UPDATE SET DEFAULT; leave it out, and before the UPDATE, in the same transaction, set the columns of the rows that reference the value to their defaults", start)
 		}
 		for _, t := range a.Action {
 			r.take(t)
 		}
-		seen = true
+		seen[event] = true
 	}
 }
 

@@ -7240,6 +7240,39 @@ func TestForeignKeys(t *testing.T) {
 	})
 }
 
+func TestForeignKeys_onUpdate(t *testing.T) {
+	t.Run("should change the rows that reference a changed value, for statements that were prepared before the key, in an instance that replays the log too, and count the rows of the statement alone", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, "create table firms (k int primary key, name text unique) strict, without rowid",
+			"create table staff (firm int references firms (k) on update cascade, n int, primary key (firm, n)) strict, without rowid",
+			"insert into firms values (1, 'a'), (2, 'b')", "insert into staff values (1, 7), (1, 8), (2, 7)")
+		move, err := db.PrepareContext(t.Context(), "update firms set k = ?, name = ? where k = ?")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, move.Close()) }()
+		res, err := move.ExecContext(t.Context(), 3, "c", 1)
+		is.Equal(t, int64(1), affected(t, res, err))
+		exec(t, db, "alter table staff add column name text references firms (name) on delete set null on update cascade", "update staff set name = 'c' where n = 7")
+		res, err = move.ExecContext(t.Context(), 4, "d", 3)
+		is.Equal(t, int64(1), affected(t, res, err))
+		is.Equal(t, "firm INT, n INT, name TEXT: 2 7 d; 4 7 d; 4 8 <nil>", rowsText(t, db, "select * from staff"))
+		tx := begin(t, db, nil)
+		res, err = tx.ExecContext(t.Context(), "update firms set k = k + 10")
+		is.Equal(t, int64(2), affected(t, res, err))
+		is.Equal(t, "firm INT, n INT: 12 7; 14 7; 14 8", rowsText(t, tx, "select firm, n from staff"))
+		is.NotError(t, tx.Rollback())
+		is.NotError(t, db.Close())
+
+		b := w.serve(t, "b")
+		is.Equal(t, "firm INT, n INT, name TEXT: 2 7 d; 4 7 d; 4 8 <nil>", rowsText(t, b, "select * from staff"))
+		_, err = b.ExecContext(t.Context(), "update firms set k = 9")
+		sqliteError(t, 19, 1555, "UNIQUE constraint failed: firms.k", err)
+		res, err = b.ExecContext(t.Context(), "update firms set k = 9 where k = 2")
+		is.Equal(t, int64(1), affected(t, res, err))
+		is.Equal(t, "firm INT, n INT, name TEXT: 4 7 d; 4 8 <nil>; 9 7 d", rowsText(t, b, "select * from staff"))
+	})
+}
+
 func TestReadSpoolAlias(t *testing.T) {
 	w := newWorld(t)
 	o := w.options("a")

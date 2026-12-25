@@ -22,7 +22,7 @@ func (p *pair) inOrder(s stmt.Statement, first string, runs [][]any, o runner) s
 	if p.foreigns {
 		// SQLite's count of broken keys is wrong for some updates of a table that references itself.
 		if counted := stmttest.CountedRight(s, first, keyed{p, o}); counted != "" {
-			p.y.reached("foreign keys: update that SQLite runs with a column of the key set to itself")
+			p.y.reached(p.keyPrefix + "update that SQLite runs with a column of the key set to itself")
 			return counted
 		}
 	}

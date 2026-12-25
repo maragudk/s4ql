@@ -893,10 +893,10 @@ func checked(failed Result, err error) Result {
 }
 
 // ran is the result of a statement whose sink's run failed with err, where failed is the result of a
-// statement that fails after it has started to write: failed, but for an evaluation error, which is
-// s4ql's own and not SQLite's, and leaves the count of changes, as "not supported" does.
+// statement that fails after it has started to write: failed, but for an evaluation error and "not
+// supported", which are s4ql's own and not SQLite's, and leave the count of changes.
 func ran(failed Result, err error) Result {
-	if errors.Is(err, expr.ErrEvaluation) {
+	if errors.Is(err, expr.ErrEvaluation) || errors.Is(err, stmt.ErrNotSupported) {
 		return Result{}
 	}
 	return failed
@@ -962,6 +962,9 @@ func (readOnly) keys(context.Context, string, []core.KeyColumn, func(keySet) err
 func (readOnly) references(context.Context, string) ([]core.Reference, error)             { return nil, nil }
 func (readOnly) children(context.Context, core.Reference, []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(func([]*s4qlpb.Value, error) bool) {}
+}
+func (readOnly) childKeys(context.Context, core.Reference, []*s4qlpb.Value, func(keySet) error) error {
+	return nil
 }
 func (readOnly) foreignKeysBroken(context.Context) (bool, error) { return false, nil }
 

@@ -69,8 +69,9 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 39 | `correlated` | [Correlated subqueries](#correlated-subqueries), scalar, of EXISTS, and of IN, in WHERE, ON, the select list, and SET, alone and inside an OR, on the tables of `joins`: selects of one table, of a join, and of a body in FROM, updates, and deletes. Its subqueries find no row, one, and several, meet NULL on either side, and some fail. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `correlated` |
 | 40 | `union` | [UNION ALL and UNION](#compounds) between two to four selects of two tables of its own, with NULL and with rows that repeat within an arm and across arms. An arm is plain or has DISTINCT, GROUP BY, or an aggregate, and reads a table, a join, a body, or nothing. The compound is the statement, a CTE, or a subquery in FROM under a select of any form, with and without ORDER BY and LIMIT. Also errors of an arm behind the rows of another, the errors that SQLite gives for the columns and the ORDER BY, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `union` |
 | 41 | `foreignkeys` | [Foreign keys](#foreign-keys) of three tables that reference each other, themselves, and now and then in a circle, by one column and by several, to the primary key and to other unique columns, with each action of ON DELETE. Inserts, upserts, updates, and deletes that break a key and that do not, chains of rows, and joins of a child and its parent. Also the parents that s4ql refuses, and ten refusals with advice, each followed by the statement that the advice leads to. | `foreignkeys` |
+| 55 | `fkupdate` | The tables and statements of `foreignkeys`, with ON UPDATE CASCADE on most keys, and updates that change a value which a key references: of one row and of many, into chains, circles, swaps, NULL, a value that is taken, and to the same value. Also the declarations of ON UPDATE that s4ql refuses, and the updates that it refuses for a cascade, each followed by the statement that the advice leads to. | `keyupdates` |
 
-No profile has the slot 38, which is kept for a branch to come.
+No profile has the slots 38 and 42 to 54, which are kept for branches to come.
 
 ### The fields of a profile
 
@@ -124,6 +125,7 @@ No profile has the slot 38, which is kept for a branch to come.
 | `CTE` | With `true`, every call of the sequence comes from `cteSequence`, as [A CTE or a subquery in FROM](#a-cte-or-a-subquery-in-from) says, and the sequence draws from the area `cte` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Union` | With `true`, every call of the sequence comes from `unionSequence`, as [Compounds](#compounds) says, and the sequence draws from the area `union` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `ForeignKeys` | With `true`, every call of the sequence comes from `foreignSequence`, as [Foreign keys](#foreign-keys) says, and the sequence draws from the area `foreignkeys` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
+| `KeyUpdates` | As `ForeignKeys`, with the cascades of an update, and with the area `keyupdates`. |
 | `Rows` | One insert in `Rows` has several rows, as [Inserts of several rows](#inserts-of-several-rows) says, and one call in `16*Rows` is a text of `InsertRefused`, which the statement pass refuses. The area `rows` is off with 0, as it is in every profile but `inserts`, `mixed` among them. |
 | `Ors` | With `true`, every call of the sequence comes from `orSequence`, as [OR](#or) says, and the sequence draws from the area `ors` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 | `ReturningExprs` | With `true`, every call of the sequence comes from `returningSequence`, as [Expressions in RETURNING](#expressions-in-returning) says, and the sequence draws from the area `returningexprs` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
@@ -710,7 +712,7 @@ The same four tests use it. `HasLike`, `HasFilter`, and `FilterWord` are the hel
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, `TextFns`, `Windows`, `AddColumns`, `Unique`, `CorrelatedSubqueries`, `Union`, and `ForeignKeys` set their own, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40, and 41, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
+A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, `TextFns`, `Windows`, `AddColumns`, `Unique`, `CorrelatedSubqueries`, `Union`, `ForeignKeys`, and `KeyUpdates` set their own, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40, 41, and 55, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 
@@ -763,6 +765,13 @@ A sequence of `foreignkeys` does not go through the `Generator` either. `foreign
 - **`foreignDraw.refused` draws a form that s4ql refuses** and queues what the message says to write.
 
 `KeyRefusal` is the rule for the statements on the schema. It reads the tables through `ForeignSchema`, which each check implements on SQLite. SQLite judges the writes, but for one fault. It miscounts the broken keys of some updates of a table that references itself, and so refuses a statement that breaks no key or accepts one that does. `CountedRight` writes such an update so that SQLite counts right.
+
+A sequence of `fkupdate` comes from `foreignSequence` too, with `updates` set.
+
+- **The order of the keys is one in s4ql and SQLite.** SQLite takes the newest table first, and s4ql the first by name. So the tables are created in the order `units`, `staff`, `firms`, and `settle` writes the keys of a table in the order in which s4ql takes them. Where the two orders differ, `TestEngine_foreignKeyCascadeOrder` holds the answer of each.
+- **`crossesOther` leaves out a key with which another would give a column the values of two columns,** which s4ql refuses. `foreignDraw.schema` declares such a pair on purpose, and `KeyRefusal` judges it.
+- **`foreignDraw.change` updates a column that a key with ON UPDATE CASCADE references,** in one row, in some, or in all, mostly by a number, so that the new value of one row is often the old value of the next.
+- **`CascadeKinds` names what the cascades of an update can do,** from the keys of the tables. The checks count them only for an update that cascaded.
 
 ### CASE and its functions
 

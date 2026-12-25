@@ -338,6 +338,10 @@ func (x fakeTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, _ []
 // references gives none, since no table of a fake has a foreign key.
 func (x fakeTx) references(context.Context, string) ([]core.Reference, error) { return nil, nil }
 
+func (x fakeTx) childKeys(context.Context, core.Reference, []*s4qlpb.Value, func(keySet) error) error {
+	panic("the keys of the children of a table without a foreign key")
+}
+
 func (x fakeTx) children(context.Context, core.Reference, []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
 	panic("a child of a table without a foreign key")
 }
@@ -452,6 +456,10 @@ func (k *fakeKeys) add(_ context.Context, key []*s4qlpb.Value) error {
 		k.keys = append(k.keys, key[0].GetInteger())
 	}
 	return nil
+}
+
+func (k *fakeKeys) has(_ context.Context, key []*s4qlpb.Value) (bool, error) {
+	return slices.Contains(k.keys, key[0].GetInteger()), nil
 }
 
 func (k *fakeKeys) all(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
@@ -1447,7 +1455,7 @@ func TestChangeRows(t *testing.T) {
 		f := newTable()
 		ctx, cancel := context.WithCancel(t.Context())
 		src := &scan{r: fakeTx{f}, table: f.tables["t"].ct}
-		n, err := changeRows(ctx, fakeTx{f}, "t", []int{1}, src, changeOrder{}, bugs{}, false, func(key []*s4qlpb.Value) error {
+		n, err := changeRows(ctx, fakeTx{f}, "t", []int{1}, src, changeOrder{}, bugs{}, false, func(_ keySet, key []*s4qlpb.Value) error {
 			f.calls = append(f.calls, fmt.Sprint("change ", key[0].GetInteger()))
 			cancel()
 			return nil

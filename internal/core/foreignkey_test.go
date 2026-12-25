@@ -36,6 +36,12 @@ func keyTo(action s4qlpb.DeleteAction, columns []uint32, parent string, parentCo
 	return k
 }
 
+// updating gives the foreign key k the cascade for an update, and returns k.
+func updating(k *s4qlpb.ForeignKey) *s4qlpb.ForeignKey {
+	k.SetOnUpdate(s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE)
+	return k
+}
+
 // asConstraint makes the foreign key k one that was written after the columns, as one of several columns always
 // is, and returns k.
 func asConstraint(k *s4qlpb.ForeignKey) *s4qlpb.ForeignKey {
@@ -83,11 +89,11 @@ func TestTx_CreateTable_foreignKeys(t *testing.T) {
 		transact(t, d, append(family(),
 			createWith(tableOf("q", 2, "x", "y")),
 			createWith(withKeys(withUnique(nullableTable(tableOf("e", 1, "k", "a", "b", "up"), 1, 2, 3), 0, []uint32{1}),
-				keyTo(cascade, []uint32{1, 2}, "Q", "Y", "x"), keyTo(setNull, []uint32{3}, "E", "K"), keyTo(noAction, []uint32{1}, "p", "k"), keyTo(cascade, []uint32{2, 1}, "q", "x", "y"))),
+				updating(keyTo(cascade, []uint32{1, 2}, "Q", "Y", "x")), keyTo(setNull, []uint32{3}, "E", "K"), updating(keyTo(noAction, []uint32{1}, "p", "k")), keyTo(cascade, []uint32{2, 1}, "q", "x", "y"))),
 			upsert("p", 1, 10), upsert("q", 5, 1), upsert("c", 1, 1, 10, nil), upsert("e", 1, 1, 5, 1),
 		)...)
 		const want = "c(k*0,a?,b?,d?) [1]->p(k) cascade [2]->p(u) set null [3]->p(k): 1,1,10,null\n" +
-			"e(k*0,a?,b?,up?) unique[1] [1 2]->q(y,x) cascade [1]->p(k) [2 1]->q(x,y) cascade [3]->e(k) set null: 1,1,5,1\n" +
+			"e(k*0,a?,b?,up?) unique[1] [1 2]->q(y,x) cascade on update cascade [1]->p(k) on update cascade [2 1]->q(x,y) cascade [3]->e(k) set null: 1,1,5,1\n" +
 			"p(k*0,u) unique[1]: 1,10\n" +
 			"q(x*0,y*1): 5,1"
 		is.Equal(t, want, read(t, d))
@@ -100,18 +106,18 @@ func TestTx_CreateTable_foreignKeys(t *testing.T) {
 		is.Equal(t, want, read(t, w.serve(t, "b", core.Options{})), "after a replay into an empty cache")
 	})
 
-	t.Run("should declare each key in the cache deferred and without its action, those of one column with their column", func(t *testing.T) {
+	t.Run("should declare each key in the cache deferred and without its actions, those of one column with their column", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
 		transact(t, d, createWith(tableOf("p", 2, "k", "l")), createWith(withKeys(nullableTable(withUnique(tableOf("c", 1, "k", "a", "b"), 0, []uint32{1}), 1, 2),
-			keyTo(cascade, []uint32{1, 2}, "p", "k", "l"), keyTo(setNull, []uint32{2}, "c", "a"), keyTo(cascade, []uint32{2}, "c", "k"))))
+			keyTo(cascade, []uint32{1, 2}, "p", "k", "l"), updating(keyTo(setNull, []uint32{2}, "c", "a")), keyTo(cascade, []uint32{2}, "c", "k"))))
 		is.NotError(t, d.Close(t.Context()))
 		c, err := sqlite.Open(filepath.Join(w.dir, "a.db"))
 		is.NotError(t, err)
 		defer func() { is.NotError(t, c.Close()) }()
 		is.EqualSlice(t, []string{`CREATE TABLE "c" ("k" int primary key, "a" int, "b" int references "c" ("a") deferrable initially deferred references "c" ("k") deferrable initially deferred` +
 			`, unique ("a"), foreign key ("a", "b") references "p" ("k", "l") deferrable initially deferred) strict, without rowid`}, rowsOf(t, c, "select sql from sqlite_schema where name = 'c'"))
-		is.EqualSlice(t, []string{"c 0 c set null", "c 1 c cascade", "c 2 p cascade"}, rowsOf(t, c, "select child || ' ' || id || ' ' || parent || ' ' || on_delete from s4ql_foreign_keys order by child, id"))
+		is.EqualSlice(t, []string{"c 0 c set null cascade", "c 1 c cascade no action", "c 2 p cascade no action"}, rowsOf(t, c, "select child || ' ' || id || ' ' || parent || ' ' || on_delete || ' ' || on_update from s4ql_foreign_keys order by child, id"))
 	})
 
 	t.Run("should refuse a key whose parent, or whose parent columns, are not there, not unique together, or of other types", func(t *testing.T) {
@@ -169,9 +175,9 @@ func TestTx_AddColumn_foreignKeys(t *testing.T) {
 		transact(t, d, createWith(tableOf("p", 1, "k")), createWith(tableOf("q", 2, "k", "l")), upsert("p", 1), upsert("q", 1, 1),
 			createWith(withKeys(tableOf("c", 1, "k", "a", "b"), keyTo(cascade, []uint32{1, 2}, "q", "k", "l"), keyTo(noAction, []uint32{1}, "p", "k"))), upsert("c", 1, 1, 1))
 		transact(t, d, addKeyed("c", nullColumn("e"), keyTo(setNull, nil, "p", "K"), keyTo(cascade, nil, "C", "k")), upsert("c", 2, 1, 1, 1),
-			create("n", 1, "k"), addKeyed("n", nullColumn("e"), keyTo(cascade, nil, "p", "k")), addColumn("c", nullColumn("f")))
+			create("n", 1, "k"), addKeyed("n", nullColumn("e"), updating(keyTo(cascade, nil, "p", "k"))), addColumn("c", nullColumn("f")))
 		const want = "c(k*0,a,b,e?,f?) [1 2]->q(k,l) cascade [1]->p(k) [3]->c(k) cascade [3]->p(k) set null: 1,1,1,null,null | 2,1,1,1,null\n" +
-			"n(k*0,e?) [1]->p(k) cascade: \np(k*0): 1\nq(k*0,l*1): 1,1"
+			"n(k*0,e?) [1]->p(k) cascade on update cascade: \np(k*0): 1\nq(k*0,l*1): 1,1"
 		is.Equal(t, want, read(t, d))
 		is.Equal(t, want, cacheState(t, filepath.Join(w.dir, "a.db")))
 		is.Equal(t, want, show(modelOf(t, w).dump()))
@@ -420,6 +426,58 @@ func TestTx_Children(t *testing.T) {
 					_, err = children(core.Reference{Child: "zz"}, nil, keep)
 					is.Error(t, core.ErrNoTable, err)
 				})
+			})
+		}
+	})
+
+	t.Run("should give the keys of the children as they are when it is called, in the order of the primary key, with and without an index", func(t *testing.T) {
+		for _, index := range [][]any{nil, {2, 3}, {3, 2, 1}} {
+			w := newWorld(t)
+			d := w.serve(t, "a", core.Options{})
+			transact(t, d, createWith(tableOf("p", 2, "k", "l")), upsert("p", 1, 1), upsert("p", 1, 2),
+				createWith(withKeys(nullableTable(tableOf("c", 2, "a", "b", "x", "y"), 2, 3), updating(keyTo(noAction, []uint32{3, 2}, "p", "k", "l")))),
+				upsert("c", 2, 1, 1, 1), upsert("c", 1, 2, 1, 1), upsert("c", 1, 1, 2, 1), upsert("c", 1, 3, nil, 1), upsert("c", 2, 0, 1, 1))
+			if index != nil {
+				transact(t, d, createIndex("i", "c", index...))
+			}
+			write(t, d, func(tx *core.Tx) {
+				all, err := tx.References(t.Context(), "p")
+				is.NotError(t, err)
+				is.Equal(t, s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE, all[0].OnUpdate)
+				var got []string
+				is.NotError(t, tx.ChildKeys(t.Context(), all[0], row(1, 1), func(k *core.KeySet) error {
+					for key, err := range k.All(t.Context()) {
+						is.NotError(t, err)
+						got = append(got, text(key))
+						// A row that gets the values while the set is read is not in it, and one that goes still is.
+						upsert("c", 9, 9, 1, 1)(t, tx)
+						if text(key) == "1,2" {
+							remove("c", true, 2, 0)(t, tx)
+						}
+					}
+					for _, test := range []struct {
+						key  []*s4qlpb.Value
+						want bool
+					}{{row(2, 0), true}, {row(1, 2), true}, {row(9, 9), false}, {row(1, 1), false}} {
+						has, err := k.Has(t.Context(), test.key)
+						is.NotError(t, err)
+						is.Equal(t, test.want, has, text(test.key))
+					}
+					_, err := k.Has(t.Context(), row(1))
+					is.Error(t, core.ErrInvalid, err)
+					return nil
+				}))
+				is.EqualSlice(t, []string{"1,2", "2,0", "2,1"}, got)
+				for _, of := range [][]*s4qlpb.Value{row(7, 7), row(1, nil)} {
+					is.NotError(t, tx.ChildKeys(t.Context(), all[0], of, func(*core.KeySet) error { t.Fatal("a set without a key"); return nil }))
+				}
+				fault := errors.New("the caller's")
+				is.Error(t, fault, tx.ChildKeys(t.Context(), all[0], row(1, 1), func(*core.KeySet) error { return fault }))
+				is.Error(t, core.ErrInvalid, tx.ChildKeys(t.Context(), all[0], row(1), func(*core.KeySet) error { return nil }))
+				var after *core.KeySet
+				is.NotError(t, tx.ChildKeys(t.Context(), all[0], row(1, 1), func(k *core.KeySet) error { after = k; return nil }))
+				_, err = after.Has(t.Context(), row(1, 1))
+				is.Error(t, core.ErrInvalid, err)
 			})
 		}
 	})
@@ -807,6 +865,8 @@ func randomKeys(t *testing.T, seed uint64, bug string) (fault string, commits in
 	d := w.serve(t, "a", o)
 	m := newState()
 	actions := []s4qlpb.DeleteAction{noAction, cascade, setNull}
+	// updates says which keys have an action for an update, apart from r too.
+	updates := rand.New(rand.NewPCG(seed, 3))
 	names := []string{"p", "q", "s"}
 	// make the table: each has the key k, the unique column u, and the columns a and b, which reference a
 	// table that is there or itself, and k can reference u.
@@ -818,6 +878,9 @@ func randomKeys(t *testing.T, seed uint64, bug string) (fault string, commits in
 				k := keyTo(actions[r.IntN(3)], []uint32{column}, parent, []string{"k", "u"}[r.IntN(2)])
 				if written.IntN(2) == 0 {
 					asConstraint(k)
+				}
+				if updates.IntN(2) == 0 {
+					updating(k)
 				}
 				ct.SetForeignKeys(append(ct.GetForeignKeys(), k))
 			}
@@ -1007,12 +1070,13 @@ func TestOpen_foreignKeys(t *testing.T) {
 	for _, test := range []struct{ name, statement string }{
 		{"has no table of the actions", "drop table s4ql_foreign_keys"},
 		{"lacks the action of a key", "delete from s4ql_foreign_keys where id = 1"},
-		{"has an action too many", "insert into s4ql_foreign_keys values ('c', 3, 'p', 'cascade', 0)"},
+		{"has an action too many", "insert into s4ql_foreign_keys values ('c', 3, 'p', 'cascade', 'cascade', 0)"},
 		{"has an action that is none", "update s4ql_foreign_keys set on_delete = 'restrict' where id = 0"},
+		{"has an action for an update that is none", "update s4ql_foreign_keys set on_update = 'set null' where id = 0"},
 		{"has a key that is written in no way that there is", "update s4ql_foreign_keys set table_constraint = 2 where id = 0"},
 		{"has a key to another parent", "update s4ql_foreign_keys set parent = 'q' where id = 0"},
-		{"has an action before the first", "insert into s4ql_foreign_keys values ('q', -1, 'p', 'cascade', 0)"},
-		{"has a key of a table that is not there", "insert into s4ql_foreign_keys values ('zz', 0, 'p', 'cascade', 0)"},
+		{"has an action before the first", "insert into s4ql_foreign_keys values ('q', -1, 'p', 'cascade', 'cascade', 0)"},
+		{"has a key of a table that is not there", "insert into s4ql_foreign_keys values ('zz', 0, 'p', 'cascade', 'cascade', 0)"},
 		{"declares a key with an action", "update sqlite_schema set sql = replace(sql, '(\"k\") def', '(\"k\") on delete cascade def') where name = 'c'"},
 	} {
 		t.Run("should refuse a cache that "+test.name+", when it opens or when it uses the table", func(t *testing.T) {

@@ -191,7 +191,7 @@ type Sequence struct {
 	correlated *correlatedSequence
 	// uniques draws the calls of [Profile.Uniques], or is nil.
 	uniques *uniqueSequence
-	// foreigns draws the calls of [Profile.ForeignKeys], or is nil.
+	// foreigns draws the calls of [Profile.ForeignKeys] and [Profile.KeyUpdates], or is nil.
 	foreigns *foreignSequence
 	// returnings draws every call of a sequence of [Profile.ReturningExprs], or is nil.
 	returnings *returningSequence
@@ -547,7 +547,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 		q.uniques = newUniqueSequence(q.entity(areaUniques, "tables"))
 	}
 	if p.on(areaForeignKeys) {
-		q.foreigns = newForeignSequence(q.entity(areaForeignKeys, "tables"))
+		q.foreigns = newForeignSequence(q.entity(areaForeignKeys, "tables"), false)
+	}
+	if p.on(areaKeyUpdates) {
+		q.foreigns = newForeignSequence(q.entity(areaKeyUpdates, "tables"), true)
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
@@ -2939,7 +2942,11 @@ func (q *Sequence) next() Call {
 		return q.uniques.next(q.stream(areaUniques))
 	}
 	if q.foreigns != nil {
-		return q.foreigns.next(q.stream(areaForeignKeys))
+		area := areaForeignKeys
+		if q.foreigns.updates {
+			area = areaKeyUpdates
+		}
+		return q.foreigns.next(q.stream(area))
 	}
 	if q.returnings != nil {
 		return q.returnings.next(q.stream(areaReturningExprs))

@@ -70,6 +70,9 @@ type writer interface {
 	// children of the reference r that have the values of in its columns, one row after another, each of
 	// which must be gone, or have the values no more, before the next: see [core.Tx.Children].
 	children(ctx context.Context, r core.Reference, of []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error]
+	// childKeys runs f, as keys does, with the primary keys of the children of the reference r that have the
+	// values of in its columns now, and does not run it if there is none: see [core.Tx.ChildKeys].
+	childKeys(ctx context.Context, r core.Reference, of []*s4qlpb.Value, f func(keySet) error) error
 	// foreignKeysBroken reports whether the changes so far leave a row without the row that its foreign key
 	// references.
 	foreignKeysBroken(ctx context.Context) (bool, error)
@@ -89,6 +92,8 @@ type keySet interface {
 	// in the order of the columns by, all gives the primary keys in that order, the table can change
 	// between two keys, and the set takes no key once all has begun.
 	all(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
+	// has reports whether the set, which is in the order of the key, has the key.
+	has(ctx context.Context, key []*s4qlpb.Value) (bool, error)
 }
 
 // database is what the engine needs of the storage core: write transactions, and readers.
@@ -397,6 +402,10 @@ func (c coreTx) children(ctx context.Context, r core.Reference, of []*s4qlpb.Val
 	return fromCoreSeq(c.tx.Children(ctx, r, of))
 }
 
+func (c coreTx) childKeys(ctx context.Context, r core.Reference, of []*s4qlpb.Value, f func(keySet) error) error {
+	return fromCore(c.tx.ChildKeys(ctx, r, of, func(k *core.KeySet) error { return f(coreKeys{k: k}) }))
+}
+
 func (c coreTx) foreignKeysBroken(ctx context.Context) (bool, error) {
 	broken, err := c.tx.ForeignKeysBroken(ctx)
 	return broken, fromCore(err)
@@ -413,6 +422,11 @@ func (c coreKeys) add(ctx context.Context, key []*s4qlpb.Value) error {
 
 func (c coreKeys) all(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return fromCoreSeq(c.k.All(ctx))
+}
+
+func (c coreKeys) has(ctx context.Context, key []*s4qlpb.Value) (bool, error) {
+	has, err := c.k.Has(ctx, key)
+	return has, fromCore(err)
 }
 
 func (c coreTx) position() format.Name {

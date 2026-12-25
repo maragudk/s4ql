@@ -451,7 +451,7 @@ func columnText(c stmt.Column, keys ...stmt.ForeignKey) string {
 // referencesText is the part of the canonical form of the key from its REFERENCES on. The name of the parent
 // is as it is written, since SQLite's error for a wrong number of columns prints it so.
 func referencesText(k stmt.ForeignKey) string {
-	return fmt.Sprintf(" references %v (%v) on delete %v", k.Parent.Raw, quoteNames(k.ParentColumns), strings.ToLower(k.OnDelete.String()))
+	return fmt.Sprintf(" references %v (%v) on update %v on delete %v", k.Parent.Raw, quoteNames(k.ParentColumns), strings.ToLower(k.OnUpdate.String()), strings.ToLower(k.OnDelete.String()))
 }
 
 // createKeyed is the canonical text of s, as [createColumns] writes one whose key a column says. The names

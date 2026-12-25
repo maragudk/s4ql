@@ -442,6 +442,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		return Result{}, nil, err
 	}
 	kept := false
+	var run sink
 	defer func() {
 		// Also when an operator panics. A rollback to the savepoint that fails leaves a transaction
 		// that the core lets only roll back.
@@ -450,6 +451,9 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		case c.e.bugs.keepFailed:
 			// The planted bug: the statement is kept as if it had succeeded.
 			_ = w.annotate(ctx, sql)
+			_ = w.release(ctx)
+		case c.e.bugs.updateKept && cascadedOf(run) > 0:
+			// The planted bug.
 			_ = w.release(ctx)
 		default:
 			_ = w.rollbackTo(ctx)
@@ -498,6 +502,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	if err != nil {
 		return built(p, err), nil, err
 	}
+	run = s
 	r.reads(w, s)
 	defer func() { r.wrote(s) }()
 	if returns {

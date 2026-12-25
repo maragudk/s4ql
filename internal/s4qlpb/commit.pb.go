@@ -86,6 +86,53 @@ func (x DeleteAction) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
+// What an update of the parent columns of a row of the parent of a foreign key
+// does to the rows of the child that have its values. The commit object of the
+// update has every row that the action changed, and a replay runs no action.
+type UpdateAction int32
+
+const (
+	// Not set: nothing, and the statement fails if a row of the child is left
+	// without its parent at its end.
+	UpdateAction_UPDATE_ACTION_UNSPECIFIED UpdateAction = 0
+	// Gives their child columns the new values.
+	UpdateAction_UPDATE_ACTION_CASCADE UpdateAction = 1
+)
+
+// Enum value maps for UpdateAction.
+var (
+	UpdateAction_name = map[int32]string{
+		0: "UPDATE_ACTION_UNSPECIFIED",
+		1: "UPDATE_ACTION_CASCADE",
+	}
+	UpdateAction_value = map[string]int32{
+		"UPDATE_ACTION_UNSPECIFIED": 0,
+		"UPDATE_ACTION_CASCADE":     1,
+	}
+)
+
+func (x UpdateAction) Enum() *UpdateAction {
+	p := new(UpdateAction)
+	*p = x
+	return p
+}
+
+func (x UpdateAction) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (UpdateAction) Descriptor() protoreflect.EnumDescriptor {
+	return file_s4ql_v1_commit_proto_enumTypes[1].Descriptor()
+}
+
+func (UpdateAction) Type() protoreflect.EnumType {
+	return &file_s4ql_v1_commit_proto_enumTypes[1]
+}
+
+func (x UpdateAction) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
 // An operator of an Expression. Each value means what SQLite 3.54.1 gives
 // for the operator of its comment and operands of the types named there, or
 // an error where s4ql refuses SQLite's answer: an integer result outside 64
@@ -214,11 +261,11 @@ func (x Operator) String() string {
 }
 
 func (Operator) Descriptor() protoreflect.EnumDescriptor {
-	return file_s4ql_v1_commit_proto_enumTypes[1].Descriptor()
+	return file_s4ql_v1_commit_proto_enumTypes[2].Descriptor()
 }
 
 func (Operator) Type() protoreflect.EnumType {
-	return &file_s4ql_v1_commit_proto_enumTypes[1]
+	return &file_s4ql_v1_commit_proto_enumTypes[2]
 }
 
 func (x Operator) Number() protoreflect.EnumNumber {
@@ -480,11 +527,11 @@ func (x Function) String() string {
 }
 
 func (Function) Descriptor() protoreflect.EnumDescriptor {
-	return file_s4ql_v1_commit_proto_enumTypes[2].Descriptor()
+	return file_s4ql_v1_commit_proto_enumTypes[3].Descriptor()
 }
 
 func (Function) Type() protoreflect.EnumType {
-	return &file_s4ql_v1_commit_proto_enumTypes[2]
+	return &file_s4ql_v1_commit_proto_enumTypes[3]
 }
 
 func (x Function) Number() protoreflect.EnumNumber {
@@ -543,11 +590,11 @@ func (x Type) String() string {
 }
 
 func (Type) Descriptor() protoreflect.EnumDescriptor {
-	return file_s4ql_v1_commit_proto_enumTypes[3].Descriptor()
+	return file_s4ql_v1_commit_proto_enumTypes[4].Descriptor()
 }
 
 func (Type) Type() protoreflect.EnumType {
-	return &file_s4ql_v1_commit_proto_enumTypes[3]
+	return &file_s4ql_v1_commit_proto_enumTypes[4]
 }
 
 func (x Type) Number() protoreflect.EnumNumber {
@@ -1523,6 +1570,7 @@ type ForeignKey struct {
 	xxx_hidden_ParentColumns   []string               `protobuf:"bytes,3,rep,name=parent_columns,json=parentColumns"`
 	xxx_hidden_OnDelete        DeleteAction           `protobuf:"varint,4,opt,name=on_delete,json=onDelete,enum=s4ql.v1.DeleteAction"`
 	xxx_hidden_TableConstraint bool                   `protobuf:"varint,5,opt,name=table_constraint,json=tableConstraint"`
+	xxx_hidden_OnUpdate        UpdateAction           `protobuf:"varint,6,opt,name=on_update,json=onUpdate,enum=s4ql.v1.UpdateAction"`
 	XXX_raceDetectHookData     protoimpl.RaceDetectHookData
 	XXX_presence               [1]uint32
 	unknownFields              protoimpl.UnknownFields
@@ -1594,13 +1642,22 @@ func (x *ForeignKey) GetTableConstraint() bool {
 	return false
 }
 
+func (x *ForeignKey) GetOnUpdate() UpdateAction {
+	if x != nil {
+		if protoimpl.X.Present(&(x.XXX_presence[0]), 5) {
+			return x.xxx_hidden_OnUpdate
+		}
+	}
+	return UpdateAction_UPDATE_ACTION_UNSPECIFIED
+}
+
 func (x *ForeignKey) SetColumns(v []uint32) {
 	x.xxx_hidden_Columns = v
 }
 
 func (x *ForeignKey) SetParent(v string) {
 	x.xxx_hidden_Parent = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 5)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 6)
 }
 
 func (x *ForeignKey) SetParentColumns(v []string) {
@@ -1609,12 +1666,17 @@ func (x *ForeignKey) SetParentColumns(v []string) {
 
 func (x *ForeignKey) SetOnDelete(v DeleteAction) {
 	x.xxx_hidden_OnDelete = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 5)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 6)
 }
 
 func (x *ForeignKey) SetTableConstraint(v bool) {
 	x.xxx_hidden_TableConstraint = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 5)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 6)
+}
+
+func (x *ForeignKey) SetOnUpdate(v UpdateAction) {
+	x.xxx_hidden_OnUpdate = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 6)
 }
 
 func (x *ForeignKey) HasParent() bool {
@@ -1638,6 +1700,13 @@ func (x *ForeignKey) HasTableConstraint() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 4)
 }
 
+func (x *ForeignKey) HasOnUpdate() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 5)
+}
+
 func (x *ForeignKey) ClearParent() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
 	x.xxx_hidden_Parent = nil
@@ -1651,6 +1720,11 @@ func (x *ForeignKey) ClearOnDelete() {
 func (x *ForeignKey) ClearTableConstraint() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 4)
 	x.xxx_hidden_TableConstraint = false
+}
+
+func (x *ForeignKey) ClearOnUpdate() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 5)
+	x.xxx_hidden_OnUpdate = UpdateAction_UPDATE_ACTION_UNSPECIFIED
 }
 
 type ForeignKey_builder struct {
@@ -1678,6 +1752,9 @@ type ForeignKey_builder struct {
 	// dropped. A reader refuses a key of several columns without it, and a key of
 	// an added column with it.
 	TableConstraint *bool
+	// What happens to the rows of the child when an update changes the parent
+	// columns of their row of the parent. Only written where it is not nothing.
+	OnUpdate *UpdateAction
 }
 
 func (b0 ForeignKey_builder) Build() *ForeignKey {
@@ -1686,17 +1763,21 @@ func (b0 ForeignKey_builder) Build() *ForeignKey {
 	_, _ = b, x
 	x.xxx_hidden_Columns = b.Columns
 	if b.Parent != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 5)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 6)
 		x.xxx_hidden_Parent = b.Parent
 	}
 	x.xxx_hidden_ParentColumns = b.ParentColumns
 	if b.OnDelete != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 5)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 6)
 		x.xxx_hidden_OnDelete = *b.OnDelete
 	}
 	if b.TableConstraint != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 5)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 6)
 		x.xxx_hidden_TableConstraint = *b.TableConstraint
+	}
+	if b.OnUpdate != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 6)
+		x.xxx_hidden_OnUpdate = *b.OnUpdate
 	}
 	return m0
 }
@@ -3915,14 +3996,15 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\x19unique_before_primary_key\x18\x05 \x01(\rR\x16uniqueBeforePrimaryKey\x126\n" +
 	"\fforeign_keys\x18\x06 \x03(\v2\x13.s4ql.v1.ForeignKeyR\vforeignKeys\",\n" +
 	"\x10UniqueConstraint\x12\x18\n" +
-	"\acolumns\x18\x01 \x03(\rR\acolumns\"\xc4\x01\n" +
+	"\acolumns\x18\x01 \x03(\rR\acolumns\"\xf8\x01\n" +
 	"\n" +
 	"ForeignKey\x12\x18\n" +
 	"\acolumns\x18\x01 \x03(\rR\acolumns\x12\x16\n" +
 	"\x06parent\x18\x02 \x01(\tR\x06parent\x12%\n" +
 	"\x0eparent_columns\x18\x03 \x03(\tR\rparentColumns\x122\n" +
 	"\ton_delete\x18\x04 \x01(\x0e2\x15.s4ql.v1.DeleteActionR\bonDelete\x12)\n" +
-	"\x10table_constraint\x18\x05 \x01(\bR\x0ftableConstraint\"\x90\x01\n" +
+	"\x10table_constraint\x18\x05 \x01(\bR\x0ftableConstraint\x122\n" +
+	"\ton_update\x18\x06 \x01(\x0e2\x15.s4ql.v1.UpdateActionR\bonUpdate\"\x90\x01\n" +
 	"\x06Column\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\x04type\x18\x02 \x01(\x0e2\r.s4ql.v1.TypeR\x04type\x12\x1a\n" +
@@ -3991,7 +4073,10 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\x19DELETE_ACTION_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17DELETE_ACTION_NO_ACTION\x10\x01\x12\x19\n" +
 	"\x15DELETE_ACTION_CASCADE\x10\x02\x12\x1a\n" +
-	"\x16DELETE_ACTION_SET_NULL\x10\x03*\xc9\x03\n" +
+	"\x16DELETE_ACTION_SET_NULL\x10\x03*H\n" +
+	"\fUpdateAction\x12\x1d\n" +
+	"\x19UPDATE_ACTION_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15UPDATE_ACTION_CASCADE\x10\x01*\xc9\x03\n" +
 	"\bOperator\x12\x18\n" +
 	"\x14OPERATOR_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fOPERATOR_NEGATE\x10\x01\x12\x10\n" +
@@ -4060,77 +4145,79 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\tTYPE_TEXT\x10\x04\x12\r\n" +
 	"\tTYPE_BLOB\x10\x05B!Z\x1fmaragu.dev/s4ql/internal/s4qlpbb\beditionsp\xe9\a"
 
-var file_s4ql_v1_commit_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_s4ql_v1_commit_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
 var file_s4ql_v1_commit_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_s4ql_v1_commit_proto_goTypes = []any{
 	(DeleteAction)(0),             // 0: s4ql.v1.DeleteAction
-	(Operator)(0),                 // 1: s4ql.v1.Operator
-	(Function)(0),                 // 2: s4ql.v1.Function
-	(Type)(0),                     // 3: s4ql.v1.Type
-	(*CommitObject)(nil),          // 4: s4ql.v1.CommitObject
-	(*Header)(nil),                // 5: s4ql.v1.Header
-	(*Change)(nil),                // 6: s4ql.v1.Change
-	(*CreateTable)(nil),           // 7: s4ql.v1.CreateTable
-	(*UniqueConstraint)(nil),      // 8: s4ql.v1.UniqueConstraint
-	(*ForeignKey)(nil),            // 9: s4ql.v1.ForeignKey
-	(*Column)(nil),                // 10: s4ql.v1.Column
-	(*Expression)(nil),            // 11: s4ql.v1.Expression
-	(*Operation)(nil),             // 12: s4ql.v1.Operation
-	(*Call)(nil),                  // 13: s4ql.v1.Call
-	(*DropTable)(nil),             // 14: s4ql.v1.DropTable
-	(*AddColumn)(nil),             // 15: s4ql.v1.AddColumn
-	(*CreateIndex)(nil),           // 16: s4ql.v1.CreateIndex
-	(*IndexColumn)(nil),           // 17: s4ql.v1.IndexColumn
-	(*DropIndex)(nil),             // 18: s4ql.v1.DropIndex
-	(*UpsertRows)(nil),            // 19: s4ql.v1.UpsertRows
-	(*DeleteRows)(nil),            // 20: s4ql.v1.DeleteRows
-	(*Row)(nil),                   // 21: s4ql.v1.Row
-	(*PrimaryKey)(nil),            // 22: s4ql.v1.PrimaryKey
-	(*Value)(nil),                 // 23: s4ql.v1.Value
-	(*Null)(nil),                  // 24: s4ql.v1.Null
-	(*Annotation)(nil),            // 25: s4ql.v1.Annotation
-	(*Statement)(nil),             // 26: s4ql.v1.Statement
-	(*timestamppb.Timestamp)(nil), // 27: google.protobuf.Timestamp
+	(UpdateAction)(0),             // 1: s4ql.v1.UpdateAction
+	(Operator)(0),                 // 2: s4ql.v1.Operator
+	(Function)(0),                 // 3: s4ql.v1.Function
+	(Type)(0),                     // 4: s4ql.v1.Type
+	(*CommitObject)(nil),          // 5: s4ql.v1.CommitObject
+	(*Header)(nil),                // 6: s4ql.v1.Header
+	(*Change)(nil),                // 7: s4ql.v1.Change
+	(*CreateTable)(nil),           // 8: s4ql.v1.CreateTable
+	(*UniqueConstraint)(nil),      // 9: s4ql.v1.UniqueConstraint
+	(*ForeignKey)(nil),            // 10: s4ql.v1.ForeignKey
+	(*Column)(nil),                // 11: s4ql.v1.Column
+	(*Expression)(nil),            // 12: s4ql.v1.Expression
+	(*Operation)(nil),             // 13: s4ql.v1.Operation
+	(*Call)(nil),                  // 14: s4ql.v1.Call
+	(*DropTable)(nil),             // 15: s4ql.v1.DropTable
+	(*AddColumn)(nil),             // 16: s4ql.v1.AddColumn
+	(*CreateIndex)(nil),           // 17: s4ql.v1.CreateIndex
+	(*IndexColumn)(nil),           // 18: s4ql.v1.IndexColumn
+	(*DropIndex)(nil),             // 19: s4ql.v1.DropIndex
+	(*UpsertRows)(nil),            // 20: s4ql.v1.UpsertRows
+	(*DeleteRows)(nil),            // 21: s4ql.v1.DeleteRows
+	(*Row)(nil),                   // 22: s4ql.v1.Row
+	(*PrimaryKey)(nil),            // 23: s4ql.v1.PrimaryKey
+	(*Value)(nil),                 // 24: s4ql.v1.Value
+	(*Null)(nil),                  // 25: s4ql.v1.Null
+	(*Annotation)(nil),            // 26: s4ql.v1.Annotation
+	(*Statement)(nil),             // 27: s4ql.v1.Statement
+	(*timestamppb.Timestamp)(nil), // 28: google.protobuf.Timestamp
 }
 var file_s4ql_v1_commit_proto_depIdxs = []int32{
-	5,  // 0: s4ql.v1.CommitObject.header:type_name -> s4ql.v1.Header
-	6,  // 1: s4ql.v1.CommitObject.changes:type_name -> s4ql.v1.Change
-	25, // 2: s4ql.v1.CommitObject.annotations:type_name -> s4ql.v1.Annotation
-	27, // 3: s4ql.v1.Header.commit_time:type_name -> google.protobuf.Timestamp
-	7,  // 4: s4ql.v1.Change.create_table:type_name -> s4ql.v1.CreateTable
-	14, // 5: s4ql.v1.Change.drop_table:type_name -> s4ql.v1.DropTable
-	19, // 6: s4ql.v1.Change.upsert_rows:type_name -> s4ql.v1.UpsertRows
-	20, // 7: s4ql.v1.Change.delete_rows:type_name -> s4ql.v1.DeleteRows
-	16, // 8: s4ql.v1.Change.create_index:type_name -> s4ql.v1.CreateIndex
-	18, // 9: s4ql.v1.Change.drop_index:type_name -> s4ql.v1.DropIndex
-	15, // 10: s4ql.v1.Change.add_column:type_name -> s4ql.v1.AddColumn
-	10, // 11: s4ql.v1.CreateTable.columns:type_name -> s4ql.v1.Column
-	8,  // 12: s4ql.v1.CreateTable.unique:type_name -> s4ql.v1.UniqueConstraint
-	9,  // 13: s4ql.v1.CreateTable.foreign_keys:type_name -> s4ql.v1.ForeignKey
+	6,  // 0: s4ql.v1.CommitObject.header:type_name -> s4ql.v1.Header
+	7,  // 1: s4ql.v1.CommitObject.changes:type_name -> s4ql.v1.Change
+	26, // 2: s4ql.v1.CommitObject.annotations:type_name -> s4ql.v1.Annotation
+	28, // 3: s4ql.v1.Header.commit_time:type_name -> google.protobuf.Timestamp
+	8,  // 4: s4ql.v1.Change.create_table:type_name -> s4ql.v1.CreateTable
+	15, // 5: s4ql.v1.Change.drop_table:type_name -> s4ql.v1.DropTable
+	20, // 6: s4ql.v1.Change.upsert_rows:type_name -> s4ql.v1.UpsertRows
+	21, // 7: s4ql.v1.Change.delete_rows:type_name -> s4ql.v1.DeleteRows
+	17, // 8: s4ql.v1.Change.create_index:type_name -> s4ql.v1.CreateIndex
+	19, // 9: s4ql.v1.Change.drop_index:type_name -> s4ql.v1.DropIndex
+	16, // 10: s4ql.v1.Change.add_column:type_name -> s4ql.v1.AddColumn
+	11, // 11: s4ql.v1.CreateTable.columns:type_name -> s4ql.v1.Column
+	9,  // 12: s4ql.v1.CreateTable.unique:type_name -> s4ql.v1.UniqueConstraint
+	10, // 13: s4ql.v1.CreateTable.foreign_keys:type_name -> s4ql.v1.ForeignKey
 	0,  // 14: s4ql.v1.ForeignKey.on_delete:type_name -> s4ql.v1.DeleteAction
-	3,  // 15: s4ql.v1.Column.type:type_name -> s4ql.v1.Type
-	11, // 16: s4ql.v1.Column.default:type_name -> s4ql.v1.Expression
-	23, // 17: s4ql.v1.Expression.literal:type_name -> s4ql.v1.Value
-	12, // 18: s4ql.v1.Expression.operation:type_name -> s4ql.v1.Operation
-	13, // 19: s4ql.v1.Expression.call:type_name -> s4ql.v1.Call
-	1,  // 20: s4ql.v1.Operation.operator:type_name -> s4ql.v1.Operator
-	11, // 21: s4ql.v1.Operation.operands:type_name -> s4ql.v1.Expression
-	2,  // 22: s4ql.v1.Call.function:type_name -> s4ql.v1.Function
-	11, // 23: s4ql.v1.Call.arguments:type_name -> s4ql.v1.Expression
-	10, // 24: s4ql.v1.AddColumn.column:type_name -> s4ql.v1.Column
-	9,  // 25: s4ql.v1.AddColumn.foreign_keys:type_name -> s4ql.v1.ForeignKey
-	17, // 26: s4ql.v1.CreateIndex.columns:type_name -> s4ql.v1.IndexColumn
-	21, // 27: s4ql.v1.UpsertRows.rows:type_name -> s4ql.v1.Row
-	22, // 28: s4ql.v1.DeleteRows.primary_keys:type_name -> s4ql.v1.PrimaryKey
-	23, // 29: s4ql.v1.Row.values:type_name -> s4ql.v1.Value
-	23, // 30: s4ql.v1.PrimaryKey.values:type_name -> s4ql.v1.Value
-	24, // 31: s4ql.v1.Value.null:type_name -> s4ql.v1.Null
-	26, // 32: s4ql.v1.Annotation.statement:type_name -> s4ql.v1.Statement
-	33, // [33:33] is the sub-list for method output_type
-	33, // [33:33] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	1,  // 15: s4ql.v1.ForeignKey.on_update:type_name -> s4ql.v1.UpdateAction
+	4,  // 16: s4ql.v1.Column.type:type_name -> s4ql.v1.Type
+	12, // 17: s4ql.v1.Column.default:type_name -> s4ql.v1.Expression
+	24, // 18: s4ql.v1.Expression.literal:type_name -> s4ql.v1.Value
+	13, // 19: s4ql.v1.Expression.operation:type_name -> s4ql.v1.Operation
+	14, // 20: s4ql.v1.Expression.call:type_name -> s4ql.v1.Call
+	2,  // 21: s4ql.v1.Operation.operator:type_name -> s4ql.v1.Operator
+	12, // 22: s4ql.v1.Operation.operands:type_name -> s4ql.v1.Expression
+	3,  // 23: s4ql.v1.Call.function:type_name -> s4ql.v1.Function
+	12, // 24: s4ql.v1.Call.arguments:type_name -> s4ql.v1.Expression
+	11, // 25: s4ql.v1.AddColumn.column:type_name -> s4ql.v1.Column
+	10, // 26: s4ql.v1.AddColumn.foreign_keys:type_name -> s4ql.v1.ForeignKey
+	18, // 27: s4ql.v1.CreateIndex.columns:type_name -> s4ql.v1.IndexColumn
+	22, // 28: s4ql.v1.UpsertRows.rows:type_name -> s4ql.v1.Row
+	23, // 29: s4ql.v1.DeleteRows.primary_keys:type_name -> s4ql.v1.PrimaryKey
+	24, // 30: s4ql.v1.Row.values:type_name -> s4ql.v1.Value
+	24, // 31: s4ql.v1.PrimaryKey.values:type_name -> s4ql.v1.Value
+	25, // 32: s4ql.v1.Value.null:type_name -> s4ql.v1.Null
+	27, // 33: s4ql.v1.Annotation.statement:type_name -> s4ql.v1.Statement
+	34, // [34:34] is the sub-list for method output_type
+	34, // [34:34] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_s4ql_v1_commit_proto_init() }
@@ -4167,7 +4254,7 @@ func file_s4ql_v1_commit_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_s4ql_v1_commit_proto_rawDesc), len(file_s4ql_v1_commit_proto_rawDesc)),
-			NumEnums:      4,
+			NumEnums:      5,
 			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   0,

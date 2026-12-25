@@ -233,6 +233,10 @@ const (
 	// that a key with an action references has them.
 	attrDeleteCascaded = "statement.delete.cascaded"
 	attrDeleteNulled   = "statement.delete.nulled"
+	// attrUpdateCascaded is the number of rows that ON UPDATE CASCADE of foreign keys changed for an update, also
+	// one of DO UPDATE, which [attrRows] does not count, a row as often as it changed. It is 0 for one that
+	// failed, as [attrRows] is. Only a statement that sets a column that a key with the action references has it.
+	attrUpdateCascaded = "statement.update.cascaded"
 	// attrPosition is the last commit object of the state that the statement saw: the position of its
 	// read transaction, or the parent of its write transaction.
 	attrPosition = "statement.position"
@@ -360,6 +364,8 @@ type report struct {
 	insert  insertCounts
 	// acts holds what the actions of foreign keys did for a delete, or is nil where none can act.
 	acts *actions
+	// cascades holds what ON UPDATE CASCADE did for an update or an upsert, or is nil where none can act.
+	cascades *cascades
 	// target holds the columns of the conflict target of an insert, as [attrInsertConflict] gives them, and
 	// unique is whether a create index makes a unique one.
 	target string
@@ -696,6 +702,11 @@ func (r *report) wrote(s sink) {
 		r.insert = s.insertCounts
 	case *upsert:
 		r.insert = s.insertCounts
+		if s.set != nil {
+			r.cascades = s.set.cascades
+		}
+	case *update:
+		r.cascades = s.cascades
 	case *remove:
 		r.acts = s.acts
 	}
@@ -937,6 +948,13 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 			cascaded, nulled = 0, 0
 		}
 		attrs = append(attrs, slog.Int64(attrDeleteCascaded, cascaded), slog.Int64(attrDeleteNulled, nulled))
+	}
+	if r.cascades != nil {
+		changed := r.cascades.changed
+		if err != nil {
+			changed = 0
+		}
+		attrs = append(attrs, slog.Int64(attrUpdateCascaded, changed))
 	}
 	if r.looked {
 		attrs = append(attrs, slog.Bool(attrNothing, r.nothing))

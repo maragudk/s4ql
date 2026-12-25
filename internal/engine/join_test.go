@@ -1575,7 +1575,7 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	} else if p.uniques {
 		prefix, what = "unique: ", "select"
 	} else if p.foreigns {
-		prefix, what = "foreign keys: ", "select"
+		prefix, what = p.advice, "select"
 	} else if p.keys {
 		prefix, what = "keys: ", "select"
 	}

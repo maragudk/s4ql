@@ -13,9 +13,17 @@ import (
 // primary key and to other unique columns, with each action of ON DELETE. The columns hold few values and some
 // NULLs, so that many writes find the row that they reference, and many do not. The setup comes again now and
 // then, since a transaction can roll back any part of it, and a table can be dropped.
+//
+// It also draws those of [Profile.KeyUpdates], where most keys say ON UPDATE CASCADE and many statements change
+// a value that a key references. SQLite then runs the cascades of the newest table first, and of one table those
+// of the key declared last first, and s4ql in the order of the names of the tables, and of one table first the
+// keys of several columns, the last declared first, and then those of one column, from its last column to its
+// first. The tables are named and their keys written so that the two orders are one.
 type foreignSequence struct {
 	tables [3]*foreignTable
-	setup  []string
+	// updates is set for the calls of [Profile.KeyUpdates].
+	updates bool
+	setup   []string
 	// queue holds the calls that come next.
 	queue []Call
 }
@@ -40,6 +48,8 @@ type foreignKey struct {
 	parent  *foreignTable
 	to      []string
 	action  stmt.DeleteAction
+	// update is the action of ON UPDATE.
+	update stmt.UpdateAction
 	// added is set for the key of a column that an ALTER TABLE adds.
 	added bool
 }
@@ -79,9 +89,13 @@ func (s *foreignSequence) keysTo(t *foreignTable) []childKey {
 const foreignRows = 6
 
 // newForeignSequence draws the tables, their keys, and their rows.
-func newForeignSequence(r Rand) *foreignSequence {
-	s := &foreignSequence{}
-	for i, name := range []string{"firms", "units", "staff"} {
+func newForeignSequence(r Rand, updates bool) *foreignSequence {
+	s := &foreignSequence{updates: updates}
+	names := []string{"firms", "units", "staff"}
+	if updates {
+		names = []string{"units", "staff", "firms"}
+	}
+	for i, name := range names {
 		t := &foreignTable{name: name, key: []string{"k"}, columns: []string{"k", "a", "b", "c", "d", "n"}, indexed: map[string][]string{}}
 		if r.IntN(3) == 0 {
 			t.key, t.columns = []string{"k", "l"}, append(t.columns, "l")
@@ -99,15 +113,18 @@ func newForeignSequence(r Rand) *foreignSequence {
 		}
 		if i > 0 && len(t.keys) == 0 {
 			firms := s.tables[0]
-			t.keys = append(t.keys, foreignKey{columns: []string{"d", "b"}[:len(firms.key)], parent: firms, to: firms.key, action: stmt.Cascade})
+			t.keys = append(t.keys, foreignKey{columns: []string{"d", "b"}[:len(firms.key)], parent: firms, to: firms.key, action: stmt.Cascade, update: s.update(r)})
 		}
 	}
 	if r.IntN(3) == 0 {
 		// A circle of two tables, whose first key an ALTER TABLE adds once the second table is there.
 		firms, units := s.tables[0], s.tables[1]
 		if len(units.key) == 1 {
-			firms.keys = append(firms.keys, foreignKey{columns: []string{"z"}, parent: units, to: []string{"k"}, action: s.action(r), added: true})
+			firms.keys = append(firms.keys, foreignKey{columns: []string{"z"}, parent: units, to: []string{"k"}, action: s.action(r), update: s.update(r), added: true})
 		}
+	}
+	if updates {
+		s.settle(r)
 	}
 	for _, t := range s.tables {
 		for _, name := range []string{"a", "b", "d"} {
@@ -143,6 +160,100 @@ func (s *foreignSequence) action(r Rand) stmt.DeleteAction {
 	return []stmt.DeleteAction{stmt.NoAction, stmt.Cascade, stmt.Cascade, stmt.SetNull, stmt.SetNull}[r.IntN(5)]
 }
 
+// update draws the action of ON UPDATE, which only the keys of [Profile.KeyUpdates] have.
+func (s *foreignSequence) update(r Rand) stmt.UpdateAction {
+	if s.updates && r.IntN(5) > 0 {
+		return stmt.UpdateCascade
+	}
+	return stmt.UpdateNoAction
+}
+
+// settle the keys of [Profile.KeyUpdates]: those of a table in the order that the comment of [foreignSequence]
+// says, without two that would give a column the values of two columns of a table, which s4ql refuses.
+func (s *foreignSequence) settle(r Rand) {
+	for _, t := range s.tables {
+		slices.SortStableFunc(t.keys, func(a, b foreignKey) int {
+			place := func(k foreignKey) int {
+				if len(k.columns) > 1 {
+					return len(t.columns)
+				}
+				// An added column, which is not among the columns yet, is the last of them.
+				return (slices.Index(t.columns, k.columns[0]) + len(t.columns) + 1) % (len(t.columns) + 1)
+			}
+			return place(a) - place(b)
+		})
+	}
+	for {
+		var all []updatedKey
+		var of []*foreignKey
+		for _, t := range s.tables {
+			for i := range t.keys {
+				k := &t.keys[i]
+				all, of = append(all, updatedKey{t.name, k.columns, k.parent.name, k.to, k.update}), append(of, k)
+			}
+		}
+		crossed := false
+		for n := range all {
+			if crossesOther(all, n) {
+				of[n].update, crossed = stmt.UpdateNoAction, true
+				break
+			}
+		}
+		if !crossed {
+			return
+		}
+	}
+}
+
+// updatedKey is a foreign key of the table child, by the folded names of its columns, and those of its parent.
+type updatedKey struct {
+	child   string
+	columns []string
+	parent  string
+	to      []string
+	update  stmt.UpdateAction
+}
+
+// crossesOther reports whether the key at n of all and another key of its table both cascade an update and have
+// a column in common, which gets its value from two columns of one table over the keys.
+func crossesOther(all []updatedKey, n int) bool {
+	k := all[n]
+	// origins of the column of a table: itself, and all columns that give it a value.
+	origins := func(table, column string) [][2]string {
+		from := [][2]string{{table, column}}
+		for n := 0; n < len(from); n++ {
+			for _, k := range all {
+				if i := slices.Index(k.columns, from[n][1]); k.child == from[n][0] && k.update == stmt.UpdateCascade && i >= 0 {
+					if next := [2]string{k.parent, k.to[i]}; !slices.Contains(from, next) {
+						from = append(from, next)
+					}
+				}
+			}
+		}
+		return from
+	}
+	if k.update != stmt.UpdateCascade {
+		return false
+	}
+	for m, other := range all {
+		if m == n || other.child != k.child || other.update != stmt.UpdateCascade {
+			continue
+		}
+		for i, column := range k.columns {
+			j := slices.Index(other.columns, column)
+			if j < 0 {
+				continue
+			}
+			for _, a := range origins(k.parent, k.to[i]) {
+				if slices.ContainsFunc(origins(other.parent, other.to[j]), func(b [2]string) bool { return a[0] == b[0] && a[1] != b[1] }) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // reference adds a key of the table to the parent, to its key or to a unique set, unless the columns drawn
 // for it have no action that s4ql takes together with those of the other keys.
 func (s *foreignSequence) reference(r Rand, t, parent *foreignTable) {
@@ -153,17 +264,24 @@ func (s *foreignSequence) reference(r Rand, t, parent *foreignTable) {
 			return
 		}
 	}
-	k := foreignKey{parent: parent, to: slices.Clone(to), action: s.action(r)}
+	k := foreignKey{parent: parent, to: slices.Clone(to), action: s.action(r), update: s.update(r)}
 	shuffle(r, k.to)
 	for _, name := range k.to {
 		pool := []string{"a", "b", "d", "d"}
 		if r.IntN(5) == 0 {
 			pool = append(pool, "k")
 		}
+		if s.updates && r.IntN(5) < 2 {
+			// More keys whose cascade gives the row another primary key.
+			pool = slices.Clone(t.key)
+		}
 		if parent.isText(name) {
 			pool = []string{"c"}
 		}
 		pool = slices.DeleteFunc(pool, func(name string) bool { return slices.Contains(k.columns, name) })
+		if len(pool) == 0 {
+			pool = slices.DeleteFunc([]string{"a", "b", "d"}, func(name string) bool { return slices.Contains(k.columns, name) })
+		}
 		k.columns = append(k.columns, pool[r.IntN(len(pool))])
 	}
 	if t == parent && slices.Equal(k.columns, k.to) {
@@ -191,9 +309,9 @@ func (s *foreignSequence) reference(r Rand, t, parent *foreignTable) {
 	t.keys = append(t.keys, k)
 }
 
-// reference is REFERENCES of the key, with its action.
+// reference is REFERENCES of the key, with its actions.
 func (k foreignKey) reference() string {
-	return " references " + k.parent.name + " (" + strings.Join(k.to, ", ") + ")" + map[stmt.DeleteAction]string{stmt.Cascade: " on delete cascade", stmt.SetNull: " on delete set null"}[k.action]
+	return " references " + k.parent.name + " (" + strings.Join(k.to, ", ") + ")" + map[bool]string{true: " on update cascade"}[k.update == stmt.UpdateCascade] + map[stmt.DeleteAction]string{stmt.Cascade: " on delete cascade", stmt.SetNull: " on delete set null"}[k.action]
 }
 
 // create writes the statements that create the table and its unique indexes.
@@ -217,10 +335,15 @@ func (s *foreignSequence) create(r Rand, t *foreignTable) {
 			after = append(after, "unique ("+columns+")")
 		}
 	}
+	// keys are those that stand after the columns, in their order. An added key would stand before them.
+	var keys []string
+	constraints := s.updates && !slices.ContainsFunc(t.keys, func(k foreignKey) bool { return k.added }) && r.IntN(2) == 0
 	for _, k := range t.keys {
 		switch {
 		case k.added:
-		case len(k.columns) == 1 && r.IntN(2) == 0:
+		case s.updates && (len(k.columns) > 1 || constraints):
+			keys = append(keys, "foreign key ("+strings.Join(k.columns, ", ")+")"+k.reference())
+		case len(k.columns) == 1 && (s.updates || r.IntN(2) == 0):
 			own[k.columns[0]] += k.reference()
 		default:
 			after = append(after, "foreign key ("+strings.Join(k.columns, ", ")+")"+k.reference())
@@ -231,6 +354,7 @@ func (s *foreignSequence) create(r Rand, t *foreignTable) {
 		}
 	}
 	shuffle(r, after)
+	after = append(after, keys...)
 	var texts []string
 	for _, name := range t.columns {
 		text := name + map[bool]string{true: " text", false: " int"}[t.isText(name)]
@@ -302,6 +426,9 @@ func (s *foreignSequence) next(r Rand) Call {
 		return c
 	}
 	d := &foreignDraw{r: r, s: s, t: s.tables[r.IntN(3)]}
+	if s.updates && r.IntN(5) < 2 {
+		return d.change()
+	}
 	switch n := r.IntN(46); {
 	case n < 3:
 		return batch(s.setup)
@@ -427,6 +554,11 @@ func (d *foreignDraw) conflict() string {
 		}
 	}
 	names = append(names, "a", "n")
+	if d.s.updates {
+		for _, k := range d.s.keysTo(d.t) {
+			names = append(names, k.to...)
+		}
+	}
 	var sets []string
 	for _, name := range names {
 		if !slices.Contains(target, name) && d.r.IntN(2) == 0 && !slices.Contains(sets, name+" = excluded."+name) {
@@ -476,6 +608,57 @@ func (d *foreignDraw) update() Call {
 		src += "n = n + 1"
 	}
 	src += d.where()
+	return d.returning(d.call(src))
+}
+
+// change draws an update of columns that a key which cascades an update references, those of one key or some of
+// them: of one row to a value that no row has or to one that a row can have, or to NULL, or of several rows in
+// an order that decides whether two meet, and now and then with another column.
+func (d *foreignDraw) change() Call {
+	var keys []childKey
+	d.t = d.s.tables[[]int{0, 0, 1, 2}[d.r.IntN(4)]]
+	for range d.s.tables {
+		if keys = slices.DeleteFunc(d.s.keysTo(d.t), func(k childKey) bool { return k.update != stmt.UpdateCascade }); len(keys) > 0 {
+			break
+		}
+		d.t = d.s.tables[(slices.Index(d.s.tables[:], d.t)+1)%len(d.s.tables)]
+	}
+	if len(keys) == 0 {
+		return d.update()
+	}
+	names := slices.Clone(keys[d.r.IntN(len(keys))].to)
+	shuffle(d.r, names)
+	names = names[:1+d.r.IntN(len(names))]
+	one := d.r.IntN(5) < 3
+	var sets []string
+	n := []int{9 + d.r.IntN(8), 9 + d.r.IntN(8), d.number()}[d.r.IntN(3)]
+	for _, name := range names {
+		var value string
+		switch m := d.r.IntN(12); {
+		case m == 0 && (d.takesNull([]string{name}) || d.r.IntN(3) == 0):
+			value = "null"
+		case one:
+			value = d.written(d.t.value(name, n))
+		case d.t.isText(name):
+			value = d.pick("upper("+name+")", name+" || 'x'", "lower("+name+")", "case "+name+" when 'a' then 'b' when 'b' then 'a' else "+name+" end")
+		default:
+			value = d.pick(name+" + 10", name+" + 1", name+" - 1", name+" - 1", name+" - 1", "7 - "+name, "-"+name, "case "+name+" when 1 then 2 when 2 then 11 else "+name+" end")
+		}
+		sets = append(sets, name+" = "+value)
+	}
+	if name := d.pick("a", "b", "d", "n", "k"); d.r.IntN(4) == 0 && !slices.Contains(names, name) {
+		// Another column, which can reference a row or be referenced by another key.
+		sets = append(sets, name+" = "+d.pick(name+" + 10", name, d.pick("a", "b", "d", "n"), fmt.Sprint(d.number())))
+	}
+	src := "update " + d.t.name + " set " + strings.Join(sets, ", ")
+	switch {
+	case one:
+		src += " where k = " + d.written(int64(d.number()))
+	case d.r.IntN(4) == 0:
+		src += d.where()
+	case d.r.IntN(3) == 0:
+		src += " where k " + d.pick("<", ">", ">=") + " " + d.written(int64(d.number()))
+	}
 	return d.returning(d.call(src))
 }
 
@@ -591,12 +774,19 @@ func (d *foreignDraw) several() Call {
 		}
 		shuffle(d.r, rows)
 		srcs := []string{insert(t, rows...)}
+		if d.s.updates {
+			// A cascade along the chain, which gives its rows another key where the key holds a column of it.
+			srcs = append(srcs, "update "+t.name+" set "+move(k, n+8)+" where k = "+fmt.Sprint(n))
+		}
 		if d.r.IntN(2) == 0 {
 			srcs = append(srcs, fmt.Sprint("update ", t.name, " set n = 0 where k > 20"))
 		}
 		return batch(append(srcs, fmt.Sprint("delete from ", t.name, " where k = ", n+d.r.IntN(2))))
 	}
 	create, child := insert(p, p.row(n, alone(p, parent))), insert(t, t.row(n, alone(t, at(n))), t.row(n+1, alone(t, at(n))))
+	if d.s.updates && d.r.IntN(3) > 0 {
+		return batch([]string{create, child, fmt.Sprint("update ", p.name, " set ", move(k, n+d.r.IntN(3)), " where k = ", n), create})
+	}
 	remove, orphan := fmt.Sprint("delete from ", p.name, " where k = ", n), fmt.Sprint("delete from ", t.name, " where k in (", n, ", ", n+1, ")")
 	switch d.r.IntN(5) {
 	case 0:
@@ -621,6 +811,15 @@ func (d *foreignDraw) several() Call {
 	return batch([]string{create, child, remove})
 }
 
+// move is the SET that gives the parent columns of the key k the value number n.
+func move(k foreignKey, n int) string {
+	var sets []string
+	for _, name := range k.to {
+		sets = append(sets, name+" = "+valueSQL(k.parent.value(name, n)))
+	}
+	return strings.Join(sets, ", ")
+}
+
 // takesNullOf reports whether every column of the names of the table takes NULL.
 func (d *foreignDraw) takesNullOf(t *foreignTable, names []string) bool {
 	return (&foreignDraw{t: t}).takesNull(names)
@@ -632,6 +831,14 @@ func (d *foreignDraw) takesNullOf(t *foreignTable, names []string) bool {
 func (d *foreignDraw) schema() Call {
 	switch d.r.IntN(8) {
 	case 0, 1:
+		if d.s.updates {
+			// The tables after it go first, so that they are the newer ones again.
+			for i := len(d.s.tables) - 1; d.s.tables[i] != d.t; i-- {
+				d.s.queue = append(d.s.queue, d.call("drop table if exists "+d.s.tables[i].name))
+			}
+			d.s.queue = append(d.s.queue, d.call("drop table if exists "+d.t.name), batch(d.s.setup))
+			return d.call("drop table if exists extras")
+		}
 		d.s.queue = append(d.s.queue, batch(d.s.setup))
 		return d.call("drop table " + d.pick("", "if exists ") + d.t.name)
 	case 2, 3:
@@ -643,6 +850,11 @@ func (d *foreignDraw) schema() Call {
 			}
 		}
 	case 4:
+		if d.s.updates {
+			to := d.referenced()
+			d.s.queue = append(d.s.queue, d.call("insert into extras values (1, 1), (2, 7)"), d.call(fmt.Sprintf("update %v set %v = 27 where %v = 1", d.t.name, to, to)), d.call("drop table if exists extras"))
+			return d.call("create table if not exists extras (k int primary key, y int references " + d.t.name + " (" + to + ") on update cascade" + d.pick("", " on delete cascade", " on delete set null") + ") strict, without rowid")
+		}
 		d.s.queue = append(d.s.queue, d.call("insert into extras values (1, 1), (2, 7)"), d.call("delete from extras"), d.call("drop table if exists extras"))
 		return d.call("create table if not exists extras (k int primary key, y int references " + d.t.name + " (" + d.referenced() + ")" + d.pick("", " on delete cascade", " on delete set null") + ") strict, without rowid")
 	case 5:
@@ -651,11 +863,20 @@ func (d *foreignDraw) schema() Call {
 		if d.r.IntN(2) == 0 {
 			d.s.queue = append(d.s.queue, d.call("insert into extras values (1, 1)"))
 		}
-		d.s.queue = append(d.s.queue, d.call("alter table extras add column x int"+d.pick("", "", " default 1", " default null")+" references firms ("+d.pick("k", "k", "n")+")"+d.pick("", " on delete cascade", " on delete set null")),
-			d.call("insert into extras values (2, 1, 3)"), d.call("delete from firms where k = 3"), d.call("drop table if exists extras"))
+		update, then := "", d.call("delete from firms where k = 3")
+		if d.s.updates {
+			update, then = d.pick("", " on update cascade", " on update cascade"), d.call("update firms set k = 23 where k = 3")
+		}
+		d.s.queue = append(d.s.queue, d.call("alter table extras add column x int"+d.pick("", "", " default 1", " default null")+" references firms ("+d.pick("k", "k", "n")+")"+update+d.pick("", " on delete cascade", " on delete set null")),
+			d.call("insert into extras values (2, 1, 3)"), then, d.call("drop table if exists extras"))
 		return d.call("drop table if exists extras")
 	}
 	d.s.queue = append(d.s.queue, d.call("drop table if exists extras"))
+	if d.s.updates && d.r.IntN(3) > 0 {
+		// Two keys that can give a column the values of two columns of the table.
+		key := func() string { return " references " + d.t.name + " (" + d.referenced() + ") on update cascade" }
+		return d.call("create table if not exists extras (k int primary key, y int" + key() + d.pick("", " on delete cascade") + key() + ") strict, without rowid")
+	}
 	return d.call("create table if not exists extras (k int primary key, a int, c text, foreign key (" + d.pick("a", "a", "c") + ") references " + d.pick("firms", "firms", "units", "nobody") + " (" + d.pick("k", "a", "n", "c", "zz") + ")) strict, without rowid")
 }
 
@@ -666,8 +887,8 @@ func (d *foreignDraw) refused() Call {
 	refusals := []refusal{
 		{"write NO ACTION for RESTRICT", "write ON DELETE NO ACTION", "y int references others (k) on delete restrict", "y int references others (k) on delete no action"},
 		{"leave ON DELETE SET DEFAULT out", "ON DELETE SET DEFAULT; leave it out", "y int default 1 references others (k) on delete set default", "y int default 1 references others (k)"},
-		{"leave ON UPDATE CASCADE out", "ON UPDATE CASCADE; leave it out", "y int references others (k) on update cascade", "y int references others (k)"},
-		{"leave ON UPDATE NO ACTION out", "leave it out, since it changes nothing", "y int references others (k) on delete cascade on update no action", "y int references others (k) on delete cascade"},
+		{"leave ON UPDATE SET NULL out", "ON UPDATE SET NULL; leave it out", "y int references others (k) on update set null", "y int references others (k)"},
+		{"leave ON UPDATE RESTRICT out", "ON UPDATE RESTRICT; leave it out", "y int references others (k) on delete cascade on update restrict", "y int references others (k) on delete cascade"},
 		{"leave DEFERRABLE INITIALLY DEFERRED out", "DEFERRABLE INITIALLY DEFERRED; leave it out", "y int references others (k) deferrable initially deferred", "y int references others (k)"},
 		{"leave MATCH out", "MATCH; leave it out", "y int references others (k) match full", "y int references others (k)"},
 		{"leave the name of a FOREIGN KEY out", "leave it out, since a name changes nothing", "y int, constraint one foreign key (y) references others (k)", "y int, foreign key (y) references others (k)"},
@@ -675,10 +896,21 @@ func (d *foreignDraw) refused() Call {
 		{"leave SET NULL out for a NOT NULL column", "leave it out, since a row that others reference then stays too", "y int not null references others (k) on delete set null", "y int not null references others (k)"},
 		{"leave one of two actions on a column out", "leave one action out", "y int references others (k) on delete set null references others (k) on delete cascade", "y int references others (k) on delete set null references others (k)"},
 	}
+	then := []Call{d.call("insert into others values (1, 1), (2, 1), (3, 2)"), d.call("delete from others where k = 1"), d.call("delete from others"), d.call("drop table if exists others")}
+	const tail = ") strict, without rowid"
+	head := "create table if not exists others (k int primary key, "
+	if d.s.updates {
+		refusals = []refusal{
+			{"leave ON UPDATE SET NULL out", "ON UPDATE SET NULL; leave it out", "u int unique, y int references others (u) on update set null", "u int unique, y int references others (u)"},
+			{"leave ON UPDATE SET DEFAULT out", "ON UPDATE SET DEFAULT; leave it out", "u int unique, y int references others (u) on delete cascade on update set default", "u int unique, y int references others (u) on delete cascade"},
+			{"leave ON UPDATE RESTRICT out", "ON UPDATE RESTRICT; leave it out", "u int unique, y int references others (u) on update restrict", "u int unique, y int references others (u)"},
+			{"write the last ON UPDATE alone", "second ON UPDATE of a FOREIGN KEY; write the last one alone", "u int unique, y int references others (u) on update no action on update cascade", "u int unique, y int references others (u) on update cascade"},
+		}
+		then = []Call{d.call("insert into others values (1, 1, 1), (2, 2, 1), (3, 3, 2)"), d.call("update others set u = 7 where u = 1"), d.call("update others set u = u + 1, k = k + 1"),
+			d.call("update others set y = null"), d.call("update others set u = u + 10"), d.call("drop table if exists others")}
+	}
 	f := refusals[d.r.IntN(len(refusals))]
-	const head, tail = "create table if not exists others (k int primary key, ", ") strict, without rowid"
-	d.s.queue = append(d.s.queue, Call{Src: head + f.right + tail, Follows: f.why, Supported: true},
-		d.call("insert into others values (1, 1), (2, 1), (3, 2)"), d.call("delete from others where k = 1"), d.call("delete from others"), d.call("drop table if exists others"))
+	d.s.queue = append(d.s.queue, append([]Call{{Src: head + f.right + tail, Follows: f.why, Supported: true}}, then...)...)
 	return Call{Src: head + f.wrong + tail, Refusal: f.why, Advice: f.advice}
 }
 
@@ -721,6 +953,7 @@ type TableKey struct {
 	Parent        string
 	ParentColumns []int
 	OnDelete      stmt.DeleteAction
+	OnUpdate      stmt.UpdateAction
 	// id is SQLite's number of the key in its table.
 	id int
 }
@@ -741,6 +974,7 @@ func ForeignKeyWrite(s stmt.Statement, table string, columns []TableColumn, keys
 		return ""
 	}
 	sets := func(assignments []stmt.Assignment) string {
+		cascade := map[bool]string{true: ", with a cascade"}[CascadesUpdate(assignments, table, columns, keys)]
 		of := func(keys []TableKey, positions func(TableKey) []int) bool {
 			return slices.ContainsFunc(assignments, func(a stmt.Assignment) bool {
 				return slices.ContainsFunc(keys, func(k TableKey) bool { return slices.Contains(positions(k), ColumnOf(columns, a.Column)) })
@@ -750,11 +984,11 @@ func ForeignKeyWrite(s stmt.Statement, table string, columns []TableColumn, keys
 		referenced := of(parent, func(k TableKey) []int { return k.ParentColumns })
 		switch {
 		case references && referenced:
-			return "of columns that reference and are referenced"
+			return "of columns that reference and are referenced" + cascade
 		case references:
 			return "of columns that reference"
 		case referenced:
-			return "of columns that are referenced"
+			return "of columns that are referenced" + cascade
 		}
 		return "of no column of a key"
 	}
@@ -784,6 +1018,63 @@ func ForeignKeyWrite(s stmt.Statement, table string, columns []TableColumn, keys
 	return ""
 }
 
+// CascadesUpdate reports whether an update of the table of the name and the columns with the assignments set can
+// run a cascade of one of the keys of all tables.
+func CascadesUpdate(set []stmt.Assignment, table string, columns []TableColumn, keys []TableKey) bool {
+	return slices.ContainsFunc(keys, func(k TableKey) bool {
+		return sameName(k.Parent, table) && k.OnUpdate == stmt.UpdateCascade && slices.ContainsFunc(set, func(a stmt.Assignment) bool {
+			return slices.Contains(k.ParentColumns, ColumnOf(columns, a.Column))
+		})
+	})
+}
+
+// CascadeKinds names what the cascades of an update of the table of the name and the columns with the
+// assignments set can do, over the keys of all tables, and moves reports whether one can give a row of the table
+// itself another primary key, where key gives the positions of the primary key of a table.
+func CascadeKinds(set []stmt.Assignment, table string, columns []TableColumn, keys []TableKey, key func(table string) []int) (kinds []string, moves bool) {
+	type change struct {
+		table string
+		sets  []int
+	}
+	first := change{table: table}
+	for _, a := range set {
+		first.sets = append(first.sets, ColumnOf(columns, a.Column))
+	}
+	meet := func(a, b []int) bool {
+		return slices.ContainsFunc(a, func(position int) bool { return slices.Contains(b, position) })
+	}
+	add := func(kind string) {
+		if !slices.Contains(kinds, kind) {
+			kinds = append(kinds, kind)
+		}
+	}
+	seen := map[int]bool{}
+	for next := []change{first}; len(next) > 0; next = next[1:] {
+		for i, k := range keys {
+			if seen[i] || !sameName(k.Parent, next[0].table) || k.OnUpdate != stmt.UpdateCascade || !meet(k.ParentColumns, next[0].sets) {
+				continue
+			}
+			seen[i] = true
+			next = append(next, change{k.Child, k.Columns})
+			if len(k.Columns) > 1 {
+				add("of a key of several columns")
+			}
+			if meet(k.Columns, key(k.Child)) {
+				add("into a primary key")
+				moves = moves || sameName(k.Child, table)
+			}
+			if sameName(k.Child, k.Parent) {
+				add("into the table itself")
+			}
+			if !sameName(next[0].table, table) {
+				add("onward from a child")
+			}
+		}
+	}
+	slices.Sort(kinds)
+	return kinds, moves
+}
+
 // ForeignSchema is a database of SQLite as the rules of foreign keys read it.
 type ForeignSchema interface {
 	// Columns of the table of the name, however it is cased, and its name as it is stored, or "" for none.
@@ -798,13 +1089,13 @@ type ForeignSchema interface {
 
 // KeysQuery gives a row for each column of each foreign key of the database, for [AddKeyColumn]: the names of
 // the two tables, the number of the key in its table, the positions of the column and of the one that it
-// references, and the action of a delete.
-const KeysQuery = `select m.name, f."table", f.id, c.cid, p.cid, f.on_delete
+// references, and the actions of a delete and of an update.
+const KeysQuery = `select m.name, f."table", f.id, c.cid, p.cid, f.on_delete, f.on_update
 	from sqlite_schema m, pragma_foreign_key_list(m.name) f, pragma_table_info(m.name) c, pragma_table_info(f."table") p
 	where m.type = 'table' and c.name = f."from" collate nocase and p.name = f."to" collate nocase order by m.name, f.id, f.seq`
 
 // AddKeyColumn adds a row of [KeysQuery] to the keys of the rows before it.
-func AddKeyColumn(keys []TableKey, child, parent string, id, column, references int, onDelete string) []TableKey {
+func AddKeyColumn(keys []TableKey, child, parent string, id, column, references int, onDelete, onUpdate string) []TableKey {
 	if last := len(keys) - 1; last < 0 || keys[last].Child != child || keys[last].id != id {
 		k := TableKey{Child: child, Parent: parent, id: id}
 		switch onDelete {
@@ -812,6 +1103,9 @@ func AddKeyColumn(keys []TableKey, child, parent string, id, column, references 
 			k.OnDelete = stmt.Cascade
 		case "SET NULL":
 			k.OnDelete = stmt.SetNull
+		}
+		if onUpdate == "CASCADE" {
+			k.OnUpdate = stmt.UpdateCascade
 		}
 		keys = append(keys, k)
 	}
@@ -880,6 +1174,9 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 				}
 			}
 		}
+		if crossing(table.Value, keys, db) {
+			return "ON UPDATE CASCADE of two FOREIGN KEYs that give the column"
+		}
 		return ""
 	}
 	switch s := s.(type) {
@@ -938,6 +1235,36 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 		}
 	}
 	return ""
+}
+
+// crossing reports whether two of the keys that a statement gives the table of the name, which can have others in
+// db, give a column the values of two columns of a table.
+func crossing(table string, keys []stmt.ForeignKey, db ForeignSchema) bool {
+	fold := func(name string) string { return stmt.Name{Value: name}.Fold() }
+	var all []updatedKey
+	for _, k := range keys {
+		made := updatedKey{child: fold(table), parent: k.Parent.Fold(), update: k.OnUpdate}
+		for i := range k.Columns {
+			made.columns, made.to = append(made.columns, k.Columns[i].Fold()), append(made.to, k.ParentColumns[i].Fold())
+		}
+		all = append(all, made)
+	}
+	made := len(all)
+	for _, k := range db.Keys() {
+		_, child := db.Columns(k.Child)
+		_, parent := db.Columns(k.Parent)
+		there := updatedKey{child: fold(k.Child), parent: fold(k.Parent), update: k.OnUpdate}
+		for i := range k.Columns {
+			there.columns, there.to = append(there.columns, fold(child[k.Columns[i]].Name)), append(there.to, fold(parent[k.ParentColumns[i]].Name))
+		}
+		all = append(all, there)
+	}
+	for n := range made {
+		if crossesOther(all, n) {
+			return true
+		}
+	}
+	return false
 }
 
 // CountedRight is the text src of s with an assignment more, of a column of a foreign key of the table to

@@ -556,6 +556,11 @@ func (k *memKeys) all(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	}
 }
 
+func (k *memKeys) has(_ context.Context, key []*s4qlpb.Value) (bool, error) {
+	_, ok := k.keys[memKeyOf(key)]
+	return ok, nil
+}
+
 func (x *memTx) position() format.Name                  { return format.EmptyLog }
 func (x *memTx) annotate(context.Context, string) error { return nil }
 func (x *memTx) rollback(context.Context) error         { return nil }
@@ -653,6 +658,9 @@ func ForeignKeysText(ct *s4qlpb.CreateTable) string {
 			columns = append(columns, ct.GetColumns()[position].GetName())
 		}
 		action := map[s4qlpb.DeleteAction]string{s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION: "NO ACTION", s4qlpb.DeleteAction_DELETE_ACTION_CASCADE: "CASCADE", s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL: "SET NULL"}[k.GetOnDelete()]
+		if k.GetOnUpdate() == s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE {
+			action += " ON UPDATE CASCADE"
+		}
 		lines = append(lines, fmt.Sprintf("%v (%v) references %v (%v) %v\n", ct.GetTable(), strings.Join(columns, ", "), k.GetParent(), strings.Join(k.GetParentColumns(), ", "), action))
 	}
 	slices.Sort(lines)
@@ -669,7 +677,7 @@ func (x *memTx) references(_ context.Context, name string) ([]core.Reference, er
 			if fold(k.GetParent()) != fold(name) {
 				continue
 			}
-			r := core.Reference{Child: ct.GetTable(), OnDelete: k.GetOnDelete()}
+			r := core.Reference{Child: ct.GetTable(), OnDelete: k.GetOnDelete(), OnUpdate: k.GetOnUpdate()}
 			for i, position := range k.GetColumns() {
 				r.Columns = append(r.Columns, int(position))
 				r.Parent = append(r.Parent, columnPositions(parent)[fold(k.GetParentColumns()[i])])
@@ -692,6 +700,26 @@ func (x *memTx) children(_ context.Context, r core.Reference, of []*s4qlpb.Value
 			}
 		}
 	}
+}
+
+// childKeys looks at every row of the child.
+func (x *memTx) childKeys(ctx context.Context, r core.Reference, of []*s4qlpb.Value, f func(keySet) error) error {
+	t := x.tables[fold(r.Child)]
+	return x.keys(ctx, r.Child, nil, func(k keySet) error {
+		found := false
+		for _, row := range t.rows {
+			if sameKey(valuesAt(row, r.Columns), of) {
+				found = true
+				if err := k.add(ctx, valuesAt(row, primaryKey(t.ct))); err != nil {
+					return err
+				}
+			}
+		}
+		if !found {
+			return nil
+		}
+		return f(k)
+	})
 }
 
 // sameKey reports whether a and b are the same values, none of them NULL.

@@ -379,10 +379,11 @@ func TestCommitReader(t *testing.T) {
 		}())},
 		{name: "should refuse a field it does not know in a foreign key as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := foreignKeys(createTable("t", []string{"a", "b"}, []uint32{0}), foreignKey("p", noAction, []uint32{1}, "x"))
-			withUnknown(c.GetCreateTable().GetForeignKeys()[0], 6, protowire.VarintType)
+			withUnknown(c.GetCreateTable().GetForeignKeys()[0], 7, protowire.VarintType)
 			return c
 		}())},
 		{name: "should refuse an action of a foreign key that it does not know as newer", b: changeRecord(foreignKeys(createTable("t", []string{"a", "b"}, []uint32{0}), foreignKey("p", 4, []uint32{1}, "x")))},
+		{name: "should refuse an action for an update of a foreign key that it does not know as newer", b: changeRecord(foreignKeys(createTable("t", []string{"a", "b"}, []uint32{0}), onUpdate(foreignKey("p", noAction, []uint32{1}, "x"), 2)))},
 		{name: "should refuse a field it does not know in a constraint of uniqueness as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := unique(createTable("t", []string{"a", "b"}, []uint32{0}), 0, []uint32{1})
 			withUnknown(c.GetCreateTable().GetUnique()[0], 2, protowire.VarintType)
@@ -1091,6 +1092,8 @@ const (
 	noAction = s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION
 	cascade  = s4qlpb.DeleteAction_DELETE_ACTION_CASCADE
 	setNull  = s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL
+
+	updateCascade = s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE
 )
 
 // foreignKey of the columns at the given positions, which references the parent columns of the table
@@ -1107,6 +1110,19 @@ func foreignKey(parent string, action s4qlpb.DeleteAction, columns []uint32, par
 func tableConstraint(k *s4qlpb.ForeignKey) *s4qlpb.ForeignKey {
 	k.SetTableConstraint(true)
 	return k
+}
+
+// onUpdate gives the foreign key k the action for an update, and returns k.
+func onUpdate(k *s4qlpb.ForeignKey, action s4qlpb.UpdateAction) *s4qlpb.ForeignKey {
+	k.SetOnUpdate(action)
+	return k
+}
+
+// updating is the create table of a table with two foreign keys whose action for an update is a cascade, one
+// of them of two columns and to the table itself, and one key without it.
+func updating() *s4qlpb.Change {
+	return foreignKeys(nullable(createTable("child", []string{"org", "id", "up"}, []uint32{0, 1}), 2),
+		onUpdate(foreignKey("orgs", cascade, []uint32{0}, "id"), updateCascade), onUpdate(foreignKey("child", noAction, []uint32{0, 2}, "org", "id"), updateCascade), foreignKey("n", noAction, []uint32{1}, "id"))
 }
 
 // foreignKeys gives the create table c the foreign keys, and returns c.
@@ -1526,6 +1542,24 @@ func commitSamples() []commitSample {
 				{change: children()},
 				{change: addedKey(foreignKey("users", cascade, nil, "email"), foreignKey("t", setNull, nil, "id"))},
 				{annotation: statement("alter table t add column b int references users (email) on delete cascade references t (id) on delete set null")},
+			},
+		},
+		{
+			file:       "commit-v0-on-update.bin",
+			parent:     format.Name(sha256.Sum256([]byte("commit-v0-foreign-keys.bin"))),
+			commitTime: time.Date(2026, 12, 25, 18, 5, 0, 0, time.UTC),
+			random:     format.Random{0x1c, 0x77, 0xd0, 0x4e, 0x92, 0x05, 0xeb, 0x3f, 0xa8, 0x61, 0x2d, 0xf4, 0x59, 0x86, 0x13, 0xbe},
+			write: func(w *format.CommitWriter) error {
+				return errors.Join(
+					w.CreateTable(updating().GetCreateTable()),
+					w.AddColumn(addedKey(onUpdate(foreignKey("users", noAction, nil, "id"), updateCascade)).GetAddColumn()),
+					w.Annotate(statement("alter table t add column b int references users (id) on update cascade")),
+				)
+			},
+			want: []item{
+				{change: updating()},
+				{change: addedKey(onUpdate(foreignKey("users", noAction, nil, "id"), updateCascade))},
+				{annotation: statement("alter table t add column b int references users (id) on update cascade")},
 			},
 		},
 	}

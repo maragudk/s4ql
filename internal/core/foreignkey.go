@@ -16,11 +16,11 @@ import (
 )
 
 // The foreign keys of the database. The cache declares each one to SQLite, deferred and without an
-// action, and keeps its action in the table s4ql_foreign_keys: SQLite then counts the rows that a write
+// action, and keeps its actions in the table s4ql_foreign_keys: SQLite then counts the rows that a write
 // leaves without a parent, which [Tx.ForeignKeysBroken] reads, and changes no row of its own, so that
 // every change of a row goes through a call of the transaction and into its commit object. [Tx.Commit]
-// refuses to leave a row without its parent. [Tx.References] and [Tx.Children] give what the actions are to
-// change.
+// refuses to leave a row without its parent. [Tx.References], [Tx.Children], and [Tx.ChildKeys] give what the
+// actions are to change.
 
 // foreignKey of a table, the child: a row whose child columns are all other than NULL has those values in
 // the parent columns of a row of the parent.
@@ -32,11 +32,12 @@ type foreignKey struct {
 	parent        string
 	parentColumns []string
 	onDelete      s4qlpb.DeleteAction
+	onUpdate      s4qlpb.UpdateAction
 	// tableConstraint is whether the key was written after the columns, and not with its one column.
 	tableConstraint bool
 }
 
-// foreignKeyTableSQL is the statement that makes the table s4ql_foreign_keys, which holds the action of
+// foreignKeyTableSQL is the statement that makes the table s4ql_foreign_keys, which holds the actions of
 // each foreign key of the database, and whether it was written as a constraint of the table, which the
 // declaration of a key of one column does not show: a key is found by the name of its child and its number in
 // [table.foreignKeys], from 0. The parent finds the keys that reference it.
@@ -45,6 +46,7 @@ const foreignKeyTableSQL = `create table main.s4ql_foreign_keys (
 			id integer not null,
 			parent text not null,
 			on_delete text not null,
+			on_update text not null,
 			table_constraint integer not null,
 			primary key (child, id)
 		) strict, without rowid`
@@ -56,6 +58,12 @@ var deleteActions = map[s4qlpb.DeleteAction]string{
 	s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL:  "set null",
 }
 
+// updateActions are the actions of a foreign key for an update as the table s4ql_foreign_keys holds them.
+var updateActions = map[s4qlpb.UpdateAction]string{
+	s4qlpb.UpdateAction_UPDATE_ACTION_UNSPECIFIED: "no action",
+	s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE:     "cascade",
+}
+
 // newForeignKeys from the data of the keys of a create table, in the order in which the cache declares
 // them: those of one column, in the order of their columns, and then the others.
 func newForeignKeys(keys []*s4qlpb.ForeignKey) []foreignKey {
@@ -65,7 +73,7 @@ func newForeignKeys(keys []*s4qlpb.ForeignKey) []foreignKey {
 		for i, position := range k.GetColumns() {
 			columns[i] = int(position)
 		}
-		made = append(made, foreignKey{columns: columns, parent: k.GetParent(), parentColumns: slices.Clone(k.GetParentColumns()), onDelete: k.GetOnDelete(), tableConstraint: k.GetTableConstraint()})
+		made = append(made, foreignKey{columns: columns, parent: k.GetParent(), parentColumns: slices.Clone(k.GetParentColumns()), onDelete: k.GetOnDelete(), onUpdate: k.GetOnUpdate(), tableConstraint: k.GetTableConstraint()})
 	}
 	slices.SortStableFunc(made, func(a, b foreignKey) int {
 		switch single := len(a.columns) == 1; {
@@ -84,6 +92,9 @@ func newForeignKeys(keys []*s4qlpb.ForeignKey) []foreignKey {
 // data of the key, as a commit object holds it: without the child columns for a key of an added column.
 func (k foreignKey) data(added bool) *s4qlpb.ForeignKey {
 	data := s4qlpb.ForeignKey_builder{Parent: new(k.parent), ParentColumns: slices.Clone(k.parentColumns), OnDelete: new(k.onDelete)}
+	if k.onUpdate != s4qlpb.UpdateAction_UPDATE_ACTION_UNSPECIFIED {
+		data.OnUpdate = new(k.onUpdate)
+	}
 	if k.tableConstraint {
 		data.TableConstraint = new(true)
 	}
@@ -95,7 +106,7 @@ func (k foreignKey) data(added bool) *s4qlpb.ForeignKey {
 	return data.Build()
 }
 
-// referencesSQL is what the cache declares of the key after its child columns, with its action if acts,
+// referencesSQL is what the cache declares of the key after its child columns, with its actions if acts,
 // which only a planted bug sets.
 func (k foreignKey) referencesSQL(acts bool) string {
 	names := make([]string, len(k.parentColumns))
@@ -105,7 +116,7 @@ func (k foreignKey) referencesSQL(acts bool) string {
 	action := ""
 	if acts {
 		// The planted bug.
-		action = " on delete " + deleteActions[k.onDelete]
+		action = " on delete " + deleteActions[k.onDelete] + " on update " + updateActions[k.onUpdate]
 	}
 	return fmt.Sprint(" references ", quote(k.parent), " (", strings.Join(names, ", "), ")", action, " deferrable initially deferred")
 }
@@ -147,7 +158,7 @@ func (c *conn) loadForeignKeys(t *table) error {
 // from the table s4ql_foreign_keys, which must hold one row for each.
 func (c *conn) loadActions(t *table) error {
 	n := 0
-	if err := c.readSchema("select id, parent, on_delete, table_constraint from main.s4ql_foreign_keys where child = ? collate nocase order by id", func(s *sqlite.Stmt) error {
+	if err := c.readSchema("select id, parent, on_delete, table_constraint, on_update from main.s4ql_foreign_keys where child = ? collate nocase order by id", func(s *sqlite.Stmt) error {
 		id := s.ColumnInt64(0)
 		if id != int64(n) || n >= len(t.foreignKeys) || s.ColumnText(1) != t.foreignKeys[n].parent {
 			return foreign("its record of foreign key %v of the table %q is not of a key of the table", id, t.name)
@@ -159,6 +170,15 @@ func (c *conn) loadActions(t *table) error {
 		}
 		if t.foreignKeys[n].onDelete == s4qlpb.DeleteAction_DELETE_ACTION_UNSPECIFIED {
 			return foreign("foreign key %v of its table %q has the action %q", id, t.name, s.ColumnText(2))
+		}
+		known := false
+		for action, name := range updateActions {
+			if name == s.ColumnText(4) {
+				t.foreignKeys[n].onUpdate, known = action, true
+			}
+		}
+		if !known {
+			return foreign("foreign key %v of its table %q has the action %q for an update", id, t.name, s.ColumnText(4))
 		}
 		constraint := s.ColumnInt64(3)
 		if constraint != 0 && constraint != 1 || constraint == 0 && len(t.foreignKeys[n].columns) > 1 {
@@ -186,7 +206,7 @@ func (c *conn) recordForeignKeys(t *table) error {
 		if k.tableConstraint {
 			constraint = 1
 		}
-		if err := c.exec("insert into main.s4ql_foreign_keys (child, id, parent, on_delete, table_constraint) values (?, ?, ?, ?, ?)", t.name, int64(i), k.parent, deleteActions[k.onDelete], constraint); err != nil {
+		if err := c.exec("insert into main.s4ql_foreign_keys (child, id, parent, on_delete, on_update, table_constraint) values (?, ?, ?, ?, ?, ?)", t.name, int64(i), k.parent, deleteActions[k.onDelete], updateActions[k.onUpdate], constraint); err != nil {
 			return err
 		}
 	}
@@ -352,6 +372,8 @@ type Reference struct {
 	// OnDelete says what a delete of a row of the parent does to the rows of the child that have its
 	// values.
 	OnDelete s4qlpb.DeleteAction
+	// OnUpdate says what an update of the parent columns of a row of the parent does to them.
+	OnUpdate s4qlpb.UpdateAction
 }
 
 // References to the table with the given name, in an order that is the same on every instance: that of the
@@ -375,7 +397,7 @@ func (tx *Tx) References(ctx context.Context, name string) ([]Reference, error) 
 	}
 	references := make([]Reference, len(found))
 	for i, r := range found {
-		references[i] = Reference{Child: r.child.name, Columns: slices.Clone(r.key.columns), Parent: slices.Clone(r.columns), OnDelete: r.key.onDelete}
+		references[i] = Reference{Child: r.child.name, Columns: slices.Clone(r.key.columns), Parent: slices.Clone(r.columns), OnDelete: r.key.onDelete, OnUpdate: r.key.onUpdate}
 	}
 	return references, nil
 }
@@ -440,6 +462,23 @@ func (tx *Tx) Children(ctx context.Context, r Reference, of []*s4qlpb.Value) ite
 			yield(nil, err)
 		}
 	}
+}
+
+// ChildKeys runs f, as [Tx.Keys] does, with the set of the primary keys of the children of the reference r that
+// have the given values in the child columns. It does not run f if there is none. The values are as for
+// [Tx.Children], but the caller reads the rows, and the set stays as it was made, also where a row gets the
+// values or another key, or goes, while f runs. The set costs a temporary table, so [Tx.Children] is for rows
+// that each change ends as children.
+func (tx *Tx) ChildKeys(ctx context.Context, r Reference, of []*s4qlpb.Value, f func(*KeySet) error) error {
+	if _, row, err := tx.child(ctx, r, of, nil); err != nil || row == nil {
+		return err
+	}
+	return tx.Keys(ctx, r.Child, func(k *KeySet) error {
+		if err := k.addChildren(ctx, r.Columns, of); err != nil {
+			return err
+		}
+		return f(k)
+	})
 }
 
 // child of [Tx.Children]: the table of the children, and a row that has the values, or the one with the
@@ -544,7 +583,7 @@ func (k *KeySet) addChildren(ctx context.Context, positions []int, of []*s4qlpb.
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := tx.c.queryContext(ctx, fmt.Sprint("select ", strings.Join(key, ", "), " from main.", quote(k.t.name), " as t where ", k.t.equals(positions)), func(s *sqlite.Stmt) error {
+	if err := tx.c.queryContext(ctx, fmt.Sprint("select ", strings.Join(key, ", "), " from main.", quote(k.t.name), " as t", k.t.leadsWith(positions), " where ", k.t.equals(positions)), func(s *sqlite.Stmt) error {
 		row, err := readRow(s, 0, len(key))
 		if err != nil {
 			return err

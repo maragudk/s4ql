@@ -19,12 +19,12 @@ import (
 )
 
 // cacheVersion is the version of the layout of the cache that this package makes and reads: the
-// table s4ql_cache, the table s4ql_foreign_keys, which holds the action of each foreign key, one table
+// table s4ql_cache, the table s4ql_foreign_keys, which holds the actions of each foreign key, one table
 // for each table of the database, in which every column that does not take NULL is declared "not null", a
 // column with a default declares it in the form of [defaultSQL], a literal or the bytes of a tree, each
 // constraint of uniqueness is one of SQLite, and each foreign key is one of SQLite that is deferred and has
 // no action, and one index of SQLite for each index of the database, unique where that is.
-const cacheVersion = 7
+const cacheVersion = 8
 
 // maxLength is SQLite's default limit for the length of a text, a blob, and a row, in bytes, which
 // is also the largest that SQLite takes: SQLITE_MAX_LENGTH.

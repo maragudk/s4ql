@@ -59,7 +59,11 @@ func keyTexts(keys []stmt.ForeignKey) []string {
 		if k.OfColumn {
 			star = "*"
 		}
-		texts = append(texts, fmt.Sprintf("%v%v -> %v(%v) %v", values(k.Columns), star, k.Parent.Value, values(k.ParentColumns), k.OnDelete))
+		text := fmt.Sprintf("%v%v -> %v(%v) %v", values(k.Columns), star, k.Parent.Value, values(k.ParentColumns), k.OnDelete)
+		if k.OnUpdate == stmt.UpdateCascade {
+			text += ", ON UPDATE CASCADE"
+		}
+		texts = append(texts, text)
 	}
 	return texts
 }
@@ -77,6 +81,8 @@ func TestCheck_foreignKeys(t *testing.T) {
 		{"create table c (k int primary key, a int, b int, foreign key (a, B) references p (x, y) on delete cascade, foreign key (b) references c (k)" + tail, []string{"a,B -> p(x,y) CASCADE", "b -> c(k) NO ACTION"}},
 		{"create table c (k int, a int unique references c (k), foreign key (k) references p (x), primary key (k), foreign key (a) references p (y)" + tail, []string{"a* -> c(k) NO ACTION", "k -> p(x) NO ACTION", "a -> p(y) NO ACTION"}},
 		{"create table c (k int primary key, a int, unique (a) foreign key (a) references p (x)" + tail, []string{"a -> p(x) NO ACTION"}},
+		{"create table c (k int primary key references p (x) On Update Cascade, a int not null references c (k) on delete cascade on update no action" + tail, []string{"k* -> p(x) NO ACTION, ON UPDATE CASCADE", "a* -> c(k) CASCADE"}},
+		{"create table c (k int primary key, a int, foreign key (a, k) references p (x, y) on update cascade on delete no action, foreign key (a) references p (x) on update cascade" + tail, []string{"a,k -> p(x,y) NO ACTION, ON UPDATE CASCADE", "a -> p(x) NO ACTION, ON UPDATE CASCADE"}},
 	} {
 		t.Run("should read the keys of "+test.src, func(t *testing.T) {
 			o, s := verify(t, test.src)
@@ -86,9 +92,9 @@ func TestCheck_foreignKeys(t *testing.T) {
 	}
 
 	t.Run("should read the keys of an added column", func(t *testing.T) {
-		o, s := verify(t, "alter table c add a int references p (x) on delete set null references c (k) default null;")
+		o, s := verify(t, "alter table c add a int references p (x) on delete set null references c (k) on update cascade default null;")
 		is.Equal(t, supported, o)
-		is.EqualSlice(t, []string{"a* -> p(x) SET NULL", "a* -> c(k) NO ACTION"}, keyTexts(s.(*stmt.AddColumn).ForeignKeys))
+		is.EqualSlice(t, []string{"a* -> p(x) SET NULL", "a* -> c(k) NO ACTION, ON UPDATE CASCADE"}, keyTexts(s.(*stmt.AddColumn).ForeignKeys))
 	})
 
 	// SQLite's errors of the columns, which verify compares with SQLite, with the canonical text too.
@@ -161,9 +167,8 @@ func TestCheck_foreignKeys(t *testing.T) {
 		{"a int references p on delete cascade", "REFERENCES without the columns of the parent; name them, as in REFERENCES p (id)", "on delete"},
 		{"a int references p (x) on delete restrict", "ON DELETE RESTRICT; ", "on delete"},
 		{"a int references p (x) on delete set default", "ON DELETE SET DEFAULT; ", "on delete"},
-		{"a int references p (x) on update no action", "ON UPDATE NO ACTION; ", "on update"},
 		{"a int references p (x) on update restrict", "ON UPDATE RESTRICT; ", "on update"},
-		{"a int references p (x) on delete cascade on update cascade", "ON UPDATE CASCADE; ", "on update"},
+		{"a int references p (x) on update cascade on delete cascade on UPDATE no action", "second ON UPDATE of a FOREIGN KEY; ", "on UPDATE"},
 		{"a int references p (x) on update set null", "ON UPDATE SET NULL; ", "on update"},
 		{"a int references p (x) on update set default", "ON UPDATE SET DEFAULT; ", "on update"},
 		{"a int references p (x) on insert cascade", "ON INSERT of a FOREIGN KEY; ", "on insert"},
@@ -229,7 +234,7 @@ func TestCheck_foreignKeys(t *testing.T) {
 			return strings.Join(names[:1+r.IntN(2)], ", ")
 		}
 		references := func() string {
-			return fmt.Sprint("references ", pick("p", `"p q"`, "c", "C"), " (", list(), ")", pick("", "", " on delete cascade", " on delete set null", " on delete no action", " on delete restrict", " on update cascade"))
+			return fmt.Sprint("references ", pick("p", `"p q"`, "c", "C"), " (", list(), ")", pick("", "", " on delete cascade", " on delete set null", " on delete no action", " on delete restrict", " on update cascade", " on update no action", " on update set null"))
 		}
 		for range n {
 			var parts []string
