@@ -179,8 +179,8 @@ jobs:
   # assigns planted bugs by index, with the shard count from the matrix. Each shard runs its share
   # of them, and then, in a second go test, its group of the other tests, whole: the first shard
   # every test in no group of RACEGROUPS in the Makefile, and shard k+1 its k-th group, so the
-  # matrix has one shard more than RACEGROUPS has groups, which the Makefile checks. With three
-  # shards, the planted bugs of one took 929 s on 2026-12-24, so there are four: see docs/todo/ci.md.
+  # matrix has one shard more than RACEGROUPS has groups, which the Makefile checks. With four
+  # shards, the planted bugs of one passed 20 minutes on 2026-12-25, so there are five: see docs/todo/ci.md.
   # The job allows for two 20-minute timeouts.
   test-engine:
     needs: changes
@@ -190,7 +190,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
 
     steps:
       - uses: actions/checkout@v7
