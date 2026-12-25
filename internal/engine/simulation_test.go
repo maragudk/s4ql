@@ -7056,7 +7056,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"existsReadsOn", hammerWorkload, "hammer", stmttest.SelectList, existsFinds},
 		// A select of LIMIT 0 that computes its subqueries: 174 seeds, 164 of them by its own violation.
 		{"limitZeroComputes", hammerWorkload, "hammer", stmttest.SelectList, []string{"a select of LIMIT 0 computes nothing", "which is of a select of LIMIT 0, which computes no subquery"}},
-		// Subqueries computed in the reverse of the order of the text: 49 seeds, 34 of them by its own
+		// Subqueries computed in the reverse of the order of the text: 55 seeds, 40 of them by its own
 		// violation, by the error of a later subquery where an earlier one fails too.
 		{"subqueriesReversed", hammerWorkload, "hammer", stmttest.SelectList, []string{"by the rules of order subquery", "by the rules subquery", "the first that finds more than one row"}},
 		// EXISTS in the WHERE of an update or a delete computed again after each row that it changes: 72
@@ -7436,7 +7436,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The clock that RETURNING reads first gives a later time to what the statement stores, which a select of
 		// its transaction reads too.
 		{"returningClock", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", " for its key after the statements of the commit", "the replay of the log holds", `  * from notes", of the transaction `, `  * from tags", of the transaction `}},
-		{"returningDrawsOnce", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "`, "the engine changes the rows, and SQLite gives the error "}},
+		// In the hammer environment, as for turnMixed: in the default one without crashes, as under the address
+		// sanitizer, 50 of 1,000 seeds find it by its own violation, and in this one 179.
+		{"returningDrawsOnce", hammerWorkload, "hammer", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "`, "the engine changes the rows, and SQLite gives the error "}},
 		{"returningErrorKept", hammerWorkload, "hammer", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error "}},
 		// The event names no row that fails, or the error of a later row comes.
 		{"returningErrorLate", defaultWorkload, "default", stmttest.ReturningExprs, []string{"its event has the row ", `the engine gives the error "`}},
@@ -7472,7 +7474,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In this one, 177 of 1000 seeds do.
 		{"chainOnFilters", hammerWorkload, "hammer", stmttest.Joins3, chainFinds("without some rows")},
 		// The row of NULLs that comes instead of a match counts as unmatched, before any row is compared.
-		{"chainOnMatches", defaultWorkload, "default", stmttest.Joins3, append([]string{unmatched}, chainFinds("with rows too many")...)},
+		// In the hammer environment, as for turnMixed: in the default one without crashes 34 of 1,000 seeds find it by
+		// its own violation, and in this one 125.
+		{"chainOnMatches", hammerWorkload, "hammer", stmttest.Joins3, append([]string{unmatched}, chainFinds("with rows too many")...)},
 		// The place and the order of a condition change no row. They change how many rows the next loop looks
 		// up, and which error comes first.
 		{"chainConditionLate", defaultWorkload, "default", stmttest.Joins3, append([]string{`the event of the join has statement.join.table_lookups "`, unmatched}, chainErrors...)},
@@ -7530,11 +7534,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The table can lack the columns, or be missing, or have columns of other types.
 		{"bodyShadowIgnored", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(anyBody, "with another error", "with other rows", "with rows too many", "without some rows", "with its rows in another order"), bodyEvents("bodies", "access"), []string{"the engine gives 1/1: no such column: ", " values for ", ", and SQLite 1/1: no such table: ", "the engine gives columns ", `the engine refuses the select with "`})},
 		// Of rows that tie, another one is under the LIMIT, whose list can fail.
-		{"bodyTurned", defaultWorkload, "default", stmttest.CTE, bodyFinds(running, "with its rows in another order", "with other rows before its error", "with another error")},
+		// It is in the hammer environment as for turnMixed: in the default one without crashes, as under the address
+		// sanitizer, 64 of 1,000 seeds find it by its own violation, and in this one 202.
+		{"bodyTurned", hammerWorkload, "hammer", stmttest.CTE, bodyFinds(running, "with its rows in another order", "with other rows before its error", "with another error")},
 		{"bodyUncharged", hammerWorkload, "hammer", stmttest.CTE, []string{"spools of a body and around it exceeded "}},
 		{"bodyStarts", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with another error"), bodyEvents("access", "bodies"))},
 		// A body that computes a value of its list taken for one that its table can replace.
-		{"adviceComputes", defaultWorkload, "default", stmttest.CTE, []string{" says to write ", `the engine refuses the statement with "s4ql: not supported: CTE or subquery in FROM beside another table; write this statement`}},
+		// In the hammer environment, as for turnMixed: in the default one without crashes 10 of 1,000 seeds find it by
+		// its own violation, and in this one 41.
+		{"adviceComputes", hammerWorkload, "hammer", stmttest.CTE, []string{" says to write ", `the engine refuses the statement with "s4ql: not supported: CTE or subquery in FROM beside another table; write this statement`}},
 		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the advice is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie; `}},
 		{"unionKeeps", defaultWorkload, "default", stmttest.Union, compoundRows},
@@ -7672,9 +7680,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
 	// nameFromZero is found by its own violation in 64 of 1,000, and in one of the first 100.
-	// adviceComputes is found by its own violation in 13 of 1,000.
-	// chainOrderCrossed is found by its own violation in 10 to 22 of each 200 of the first 1,000.
-	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200}
+	// adviceComputes is found by its own violation in 6 to 11 of each 200 of the first 1,000, chainOrderCrossed
+	// in 10 to 22, groupScalarDraw in 5 to 16, and subqueriesReversed in 5 to 15.
+	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200, "groupScalarDraw": 200, "subqueriesReversed": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{

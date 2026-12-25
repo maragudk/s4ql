@@ -361,7 +361,9 @@ I counted the seeds that find `chainOrderCrossed` by its own violation, of 1,000
 | `main` | 47 | 27 | 95 |
 | This branch | 38 | 15 | 89 |
 
-It now runs in the hammer environment, as `chainOnFilters` does, with 200 seeds. In merging `main` at 7030994a, I kept the one message that this branch gives for every body without a rewrite, also for a body with a window function, in place of `run its SELECT and the rest as two statements`. No statement with a window function gets a rewrite, whether the function is in a body or around it.
+It now runs in the hammer environment, as `chainOnFilters` does, with 200 seeds. Then I ran the 151 planted bugs of the six profiles that this branch changes, without crashes. None failed, and seven needed more than half of their seeds. Of those, `returningDrawsOnce`, `bodyTurned`, and `chainOnMatches` moved to the hammer environment, `subqueriesReversed` and `groupScalarDraw`, which run there already, have 200 seeds, and `chainProbeShifted` is found by 112 of 1,000 and `tiesForward` has 200 seeds already, so both stay. `adviceComputes` moved too, from 10 of 1,000 seeds to 41.
+
+In merging `main` at 7030994a, I kept the one message that this branch gives for every body without a rewrite, also for a body with a window function, in place of `run its SELECT and the rest as two statements`. No statement with a window function gets a rewrite, whether the function is in a body or around it.
 
 ### Why
 

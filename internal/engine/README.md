@@ -2076,7 +2076,7 @@ The layers:
    | `returningGone` | RETURNING of a delete computes over the row that is there after the delete, whose values are all NULL. | Hammer, `returningexprs` |
    | `returningNothing` | RETURNING gives a row that DO NOTHING passes over. | Default, `returningexprs` |
    | `returningClock` | RETURNING reads the clock again. | Default, `returningexprs` |
-   | `returningDrawsOnce` | A value with random bytes is computed for the first row and given to every other. | Default, `returningexprs` |
+   | `returningDrawsOnce` | A value with random bytes is computed for the first row and given to every other. | Hammer, as `chainOnFilters`; `returningexprs` |
    | `returningErrorKept` | A row whose RETURNING fails is left out, and the statement succeeds. | Hammer, `returningexprs` |
    | `returningErrorLate` | The error of a row's RETURNING comes once every row is written, so an error of a later row comes first. | Default, `returningexprs` |
    | `returningDivisionNull` | A value of RETURNING that divides by zero is NULL. | Default, `returningexprs` |
@@ -2095,7 +2095,7 @@ The layers:
    | `chainUnmatchedTwice` | A row of NULLs comes twice where the next left join has no match for it either. | Default, `joins3` |
    | `chainMatchShared` | A match of a left join counts as one of the left join after it. | Default, `joins3` |
    | `chainOnFilters` | A condition in the ON of a later left join that names only an earlier inner table filters the rows of that table. | Hammer, which has no crashes for the address sanitizer to leave out; `joins3` |
-   | `chainOnMatches` | A condition in the ON of an inner join on an earlier table of a left join decides what matches there. | Default, `joins3` |
+   | `chainOnMatches` | A condition in the ON of an inner join on an earlier table of a left join decides what matches there. | Hammer, as `chainOnFilters`; `joins3` |
    | `chainConditionLate` | The conditions that filter a table in the middle are tested after the last join. | Default, `joins3` |
    | `chainLaterOnFirst` | The conditions of a later ON are tested before those of WHERE and of an earlier ON. | Default, `joins3` |
    | `nameOnFirst` | The names of ON are looked up before those of WHERE. | Default, `joins` |
@@ -2126,10 +2126,10 @@ The layers:
    | `bodyConditionInGroup` | A condition on a `min`, `max`, or `sum` of a body is tested on each row under the aggregate, as if it were on the column that the aggregate takes. | Default, `cte` |
    | `bodyListByName` | A name of a column list goes to the result column that has the name, if one does. | Default, `cte` |
    | `bodyShadowIgnored` | A select reads the table whose name a CTE has, in place of the CTE. | Default, `cte` |
-   | `bodyTurned` | The rows of a body with ORDER BY are read backward where the draw of the body is. | Default, `cte` |
+   | `bodyTurned` | The rows of a body with ORDER BY are read backward where the draw of the body is. | Hammer, as `chainOnFilters`; `cte` |
    | `bodyUncharged` | The spools of a body are charged to no budget of the statement. | Hammer, `cte` |
    | `bodyStarts` | A streamed body starts before anything asks for its first row. | Default, `cte` |
-   | `adviceComputes` | The refusal of a body beside another table writes a statement for a body that computes a value of its list too, which gives the value in a row without a match, where SQLite gives NULL. | Default, `cte` |
+   | `adviceComputes` | The refusal of a body beside another table writes a statement for a body that computes a value of its list too, which gives the value in a row without a match, where SQLite gives NULL. | Hammer, as `chainOnFilters`; `cte` |
    | `bodyTiesTaken` | A LIMIT over a body whose rows can tie is taken. | Default, `cte` |
    | `unionKeeps` | A UNION gives every row of its arms, in the order that it has without the bug. | Default, `union` |
    | `unionWithinArms` | A UNION compares a row with those of its own arm alone. | Default, `union` |
@@ -2545,7 +2545,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `existsComputesList` | 228 of 1,000, 125 of them by its own violation, "the engine reports no access of a query that failed on no subquery" | none, a bug of the select list | 0 |
 | `existsReadsOn` | 121 of 1,000, 60 of them by its own violation, "the engine reports no access of a query that failed on no subquery" | none, a bug of the select list | 0 |
 | `limitZeroComputes` | 174 of 1,000, 164 of them by its own violation, "a select of LIMIT 0 computes nothing" | none, a bug of the select list | 0 |
-| `subqueriesReversed` | 49 of 1,000, 34 of them by its own violation, "by the rules of order subquery" | none, a bug of the select list | 0 |
+| `subqueriesReversed` | 55 of 1,000, 40 of them by its own violation, "by the rules of order subquery" | none, a bug of the select list | 0 |
 | `existsAgain` | 72 of 1,000, 58 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of the select list | 0 |
 | `noFromTwice` | 755 of 1,000, each by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
 | `aliasLost` | 983 of 1,000, each by its own violation, "and the columns are" | none, a bug of the select list | 0 |
@@ -2689,7 +2689,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `returningGone` | 914 of 1,000, 896 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
 | `returningNothing` | 446 of 1,000, 424 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
 | `returningClock` | 771 of 1,000, 511 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
-| `returningDrawsOnce` | 113 of 1,000, 80 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningDrawsOnce` | 236 of 1,000, 179 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
 | `returningErrorKept` | 897 of 1,000, 895 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
 | `returningErrorLate` | 620 of 1,000, 587 of them by its own violation, "its event has the row" | none, a bug of `returning` | 0 |
 | `returningDivisionNull` | 156 of 1,000, 154 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
@@ -2708,7 +2708,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `chainUnmatchedTwice` | 468 of 1,000, 246 of them by its own violation, "chain of joins in the drawn order with rows too many" | none, a bug of joins | 0 |
 | `chainMatchShared` | 504 of 1,000, 208 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
 | `chainOnFilters` | 545 of 1,000, 177 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
-| `chainOnMatches` | 134 of 1,000, 62 of them by its own violation, "the event of the join has statement.join.unmatched" | none, a bug of joins | 0 |
+| `chainOnMatches` | 274 of 1,000, 125 of them by its own violation, "the event of the join has statement.join.unmatched" | none, a bug of joins | 0 |
 | `chainConditionLate` | 550 of 1,000, 530 of them by its own violation, "the event of the join has statement.join.table_lookups" | none, a bug of joins | 0 |
 | `chainLaterOnFirst` | 100 of 1,000, 89 of them by its own violation, "with another error" | none, a bug of joins | 0 |
 | `nameOnFirst` | 464 of 1,000, 279 of them by its own violation, ", and SQLite 1/1: ambiguous column name: " | none, a bug of names | 0 |
@@ -2777,10 +2777,10 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `bodyConditionInGroup` | 390 of 1,000, 112 of them by its own violation, "a select over a streamed body with rows too many: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyListByName` | 913 of 1,000, 145 of them by its own violation, "a select over a streamed body with other rows: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyShadowIgnored` | 895 of 1,000, 704 of them by its own violation, "a select over a streamed body with another error: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyTurned` | 116 of 1,000, 88 of them by its own violation, "a select over a streamed body with its rows in another order: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyTurned` | 241 of 1,000, 202 of them by its own violation, "a select over a streamed body with its rows in another order: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyUncharged` | 277 of 1,000, 277 of them by its own violation, "spools of a body and around it exceeded" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyStarts` | 699 of 1,000, 151 of them by its own violation, "a select over a streamed body with another error: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
-| `adviceComputes` | 178 of 1,000, 13 of them by its own violation, "says to write" | none, a bug of the refusal of a body beside another table | 0 |
+| `adviceComputes` | 362 of 1,000, 41 of them by its own violation, "says to write" | none, a bug of the refusal of a body beside another table | 0 |
 | `bodyTiesTaken` | 568 of 1,000, 217 of them by its own violation, "the engine refuses the statement" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `unionKeeps` | 791 of 1,000, 760 of them by its own violation, "a compound select with rows too many: the engine gives" | none, a bug of `union` and `union all` | 0 |
 | `unionWithinArms` | 770 of 1,000, 648 of them by its own violation, "a compound select with rows too many: the engine gives" | none, a bug of `union` and `union all` | 0 |
