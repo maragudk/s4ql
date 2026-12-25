@@ -850,6 +850,19 @@ var plantable = map[string]func(b *bugs){
 	"nullArgument": func(b *bugs) { b.nullArgument = true },
 	"extremeNull":  func(b *bugs) { b.extremeNull = true },
 	"roundEven":    func(b *bugs) { b.roundEven = true },
+
+	"jsonComma":         func(b *bugs) { b.jsonComma = true },
+	"jsonFirstName":     func(b *bugs) { b.jsonFirstName = true },
+	"jsonMalformedNull": func(b *bugs) { b.jsonMalformedNull = true },
+	"jsonLastOff":       func(b *bugs) { b.jsonLastOff = true },
+	"jsonSplitName":     func(b *bugs) { b.jsonSplitName = true },
+	"jsonMissingNull":   func(b *bugs) { b.jsonMissingNull = true },
+	"jsonSpace":         func(b *bugs) { b.jsonSpace = true },
+	"jsonCanonical":     func(b *bugs) { b.jsonCanonical = true },
+	"jsonEscaped":       func(b *bugs) { b.jsonEscaped = true },
+	"jsonNullText":      func(b *bugs) { b.jsonNullText = true },
+	"jsonTrueAny":       func(b *bugs) { b.jsonTrueAny = true },
+	"jsonWide":          func(b *bugs) { b.jsonWide = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

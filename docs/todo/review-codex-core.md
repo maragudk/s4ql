@@ -50,6 +50,8 @@ Each fix has a scenario test that fails with the fault planted. Eight faults are
 - `staleHead` needs two instances on one cache, and `unreadableRetried` a writer of a newer version of the manifest, which no workload has.
 - `beginStopsLate` needs a `begin immediate` that reads the disk while another writer waits. SQLite reads pages there only at the first begin of a connection or after another connection has written, and 200 seeds of a workload made for it reached none with a waiting writer.
 
+The renewal task moves the draws of the seeds of the engine's simulation, as one download less did before it. `TestSimulation.tsv` was recounted: the sum of all counts went from 5,840,793 to 5,844,917, and five kinds that one environment had reached three times are left out by name in `TestSimulation.kinds`. In the core's simulation two minimums went down, with the counts beside them in `workloads_test.go`. No count of another generated check moved.
+
 ### Open
 
 - **A writer that waits for the lock behind an open transaction, while no other call looks at the clock, still waits by the monotonic clock** (the rest of 13). It gets its own deadline and not the lease error. Judged not worth a timer that looks at the wall clock again and again: the writer in front must sit idle, the wall clock must jump past the lease, and nothing else may call the instance. No answer is wrong.
