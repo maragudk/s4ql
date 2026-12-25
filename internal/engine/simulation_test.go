@@ -7574,9 +7574,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"bodyTurned", hammerWorkload, "hammer", stmttest.CTE, bodyFinds(running, "with its rows in another order", "with other rows before its error", "with another error")},
 		{"bodyUncharged", hammerWorkload, "hammer", stmttest.CTE, []string{"spools of a body and around it exceeded "}},
 		{"bodyStarts", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with another error"), bodyEvents("access", "bodies"))},
-		// A body that computes a value of its list taken for one that its table can replace.
-		// In the hammer environment, as for turnMixed: in the default one without crashes 10 of 1,000 seeds find it by
-		// its own violation, and in this one 41.
 		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the advice is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie; `}},
 		{"unionKeeps", defaultWorkload, "default", stmttest.Union, compoundRows},

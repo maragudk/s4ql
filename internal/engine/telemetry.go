@@ -84,7 +84,8 @@ const (
 	// each in this attribute and in the other texts beside it here, in the order of the text, joined by
 	// commas. The counts are those of all its joins together.
 	attrJoinKind = "statement.join.kind"
-	// attrJoinTable is the name of the inner table of a join, as it was created. Only a join has it
+	// attrJoinTable is the name of the inner table of a join, as it was created, or the alias or name of a body, which is
+	// empty for a subquery without an alias. Only a join has it
 	// and the attributes beside it here.
 	attrJoinTable = "statement.join.table"
 	// attrJoinAccess is the kind of the access of each lookup in the inner table, as [attrAccess], or
@@ -866,7 +867,11 @@ func (j *nestedLoop) attrs() []slog.Attr {
 		default:
 			direction = "forward"
 		}
-		kinds, tables, accesses = append(kinds, kind), append(tables, l.inner.table.GetTable()), append(accesses, access)
+		table := l.inner.table.GetTable()
+		if strings.HasPrefix(table, unnamed) {
+			table = ""
+		}
+		kinds, tables, accesses = append(kinds, kind), append(tables, table), append(accesses, access)
 		indexes, directions, each = append(indexes, index), append(directions, direction), append(each, fmt.Sprint(l.lookups))
 		lookups, unmatched = lookups+l.lookups, unmatched+l.unmatched
 	}

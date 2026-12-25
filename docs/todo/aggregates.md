@@ -215,7 +215,6 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 | A window function in a scalar subquery, or in the subquery of `in` | A statement of its own, whose value or values are bound |
 | A window function in the list of `exists`, and in a `select` without `from` | 1 in its place; where the subquery is correlated, `in`; and `1 = 1` for an `exists` of an aggregate without `group by` and `having`. With `group by`, a count of the groups that is not null. With an `offset`, a `limit` that can be 0, a compound, or such a `having`, a statement of its own first, or for a correlated subquery the keys of the rows that meet it in the list of an `in` |
 | A `row_number()` around a body whose rows can tie in its window | What tells the rows of the body apart, in the `order by` of the window, and first in the list of the body if it is not there |
-| A body with a window function beside another table | Two statements, whose rows the application puts together, since the window sees the rows of the body and not those of the join |
 | A row over the length limit | The same without a long column |
 
 ### Known differences of window functions from SQLite

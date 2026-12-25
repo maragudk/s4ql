@@ -6580,7 +6580,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"update d1 set r = 2.0 returning case when k > 0 then r + 0.0 end, r",
 		"delete from d1 returning iif(k > 0, r, 0.5)",
 		"delete from ts where k = 9 returning 'a' like 'a' escape 'ab'",
-		// Common table expressions and subqueries in FROM as tables of a join, which the pair judges by [pair.checkBodyJoin].
+		// Common table expressions and subqueries in FROM as tables of a join, which the pair compares with
+		// SQLite by [pair.checkBody].
 		"with x as (select s, count(*) as n from ts group by s) select ts.k, x.n from ts join x on x.s = ts.s order by ts.k, x.s",
 		"with x as (select k, s, row_number() over (partition by s order by k desc) as rn from ts) select t1.v1, x.k from t1 left join x on x.k = t1.v1 and x.rn = 1 order by t1.v1, x.k desc",
 		"with x as (select k, s from ts where k > 1) select x.s, y.k from x left join x as y on y.k = x.k where x.k < ? order by x.k, y.k limit 2",

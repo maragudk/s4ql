@@ -52,7 +52,6 @@ In all but the first and the last, s4ql gives an error where SQLite gives rows. 
 
 - **Conditions around a compound do not reach the arms.** With `x` as `select * from t union all select * from archive`, `select * from x where k = ?` reads both tables whole. Until then, write the condition in each arm.
 - A compound inside `in (...)`, `exists`, or a scalar subquery. Each is refused, with a rewrite or with the advice to run the compound first, and, for a compound that names a column of the statement around it, to run it for each row.
-- A compound in a body beside another table. This waits for the steps of [cte.md](cte.md) on joins.
 - `with recursive`, whose body is a compound; see [cte.md](cte.md).
 - `values` as an arm. Its refusal says to write a `select` without `from` for each row.
 - Mutation testing of the new code, in the workflow in CI.

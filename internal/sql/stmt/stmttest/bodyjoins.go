@@ -54,7 +54,7 @@ func (s *bodyJoinSequence) next(r Rand) Call {
 		s.queue = s.queue[1:]
 		return c
 	}
-	switch r.IntN(24) {
+	switch r.IntN(25) {
 	case 0:
 		batch := Call{Src: strings.Join(s.setup, "; "), Statements: len(s.setup), Each: true}
 		for range s.setup {
@@ -67,6 +67,8 @@ func (s *bodyJoinSequence) next(r Rand) Call {
 		return s.refused(r)
 	case 5, 6, 7:
 		return children(r)
+	case 8:
+		return unread(r)
 	}
 	return (&bodyJoinDraw{r: r}).statement()
 }
@@ -102,6 +104,26 @@ func children(r Rand) Call {
 	return Call{Src: "with x as (" + body + ") select " + list + " from teams" + join + "x." + by + " = teams." + pick("k", "k", "g") + on + order, Query: true, Supported: true}
 }
 
+// unread joins a body whose value fails where lines has an h of 0 in a statement that reads nothing, or that reads it whatever its
+// conditions say: a common table expression that is read twice, or one on the right of a left join.
+func unread(r Rand) Call {
+	pick := func(options ...string) string { return options[r.IntN(len(options))] }
+	by := pick("p", "g")
+	src := "with x as (select " + by + " as c, " + pick("max(6 / h)", "sum(6 / h)", "count(*)") + " as n from lines group by " + by + ") select "
+	src += pick(
+		"teams.k, x.n from teams join x on x.c = teams.k where 1 = 0",
+		"teams.k, x.n from teams join x on x.c = teams.k and 'a' = 'b'",
+		"count(*), max(x.n) from teams join x on x.c = teams.k where 2 < 1",
+		"teams.k, x.n from teams left join x on x.c = teams.k order by teams.k, x.c limit 0",
+		"teams.k, x.n from x join teams on teams.k = x.c where 1 = 0",
+		"teams.k, x.n from teams left join x on x.c = teams.k and 1 = 0",
+		"y.c, x.n from x join x as y on y.c = x.c where 1 = 0",
+		"teams.k, x.n from teams join x on x.c = teams.k join x as y on y.c = teams.g order by teams.k, x.c, y.c limit 0",
+	)
+	return Call{Src: src, Query: true, Supported: true}
+}
+
+// write to one of the tables.
 func (s *bodyJoinSequence) write(r Rand) Call {
 	number := func(null bool) any {
 		if null && r.IntN(4) == 0 {

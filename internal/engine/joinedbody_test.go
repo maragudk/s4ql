@@ -242,6 +242,29 @@ func TestEngine_joinedBodyErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("should give SQLite's error for a star over two bodies of one name, and refuse one over a table and a body", func(t *testing.T) {
+		d := joinedLines(t)
+		for _, src := range []string{
+			"with x as (select g, count(*) as c from l group by g) select * from x join x on x.g = x.g",
+			"select 1, x.* from (select g from l) as x join (select g from l) as x on 1 = 1",
+			"select x.g from l as x join (select g from l) as x on 1 = 1",
+		} {
+			se := d.o.prepare(t, src)
+			is.True(t, se != nil, src)
+			got := d.i.query(src)
+			is.Equal(t, sqliteAnswer(t, se).err, got.err, src)
+			is.Equal(t, se.Offset, got.offset, src)
+		}
+		for _, src := range []string{
+			"select * from g as x join (select k, n from l) as x on 1 = 1",
+			"select g.k, x.* from g join (select k, n from l) as x on 1 = 1 join l as x on 1 = 1",
+		} {
+			is.True(t, d.o.prepare(t, src) == nil, src)
+			fails(d, src, "not supported: * over a table and a CTE or a subquery in FROM that are both named x; give each an alias of its own", "*")
+		}
+		d.draws(false, "select * from g as x join (select k, n from l) as y on y.k = x.k")
+	})
+
 	t.Run("should compute a value of a merged body only where the join names it, after the conditions of the body", func(t *testing.T) {
 		d := joinedLines(t)
 		d.draws(false, "with x as (select k, g, n + "+big+" as m from l) select g.k, x.k from g join x on x.g = g.k")
@@ -261,6 +284,13 @@ func TestEngine_joinedBodyOnce(t *testing.T) {
 		is.Equal(t, "materialized", event["statement.bodies"])
 		is.Equal(t, "2", event["statement.bodies.held_rows"])
 		is.Equal(t, "false", event["statement.bodies.spilled"])
+	})
+
+	t.Run("should leave the name of a materialized subquery without an alias empty in the event", func(t *testing.T) {
+		d, record := joinedEvents(t)
+		const src = "select g.k, m from g join (select g as p, count(*) as m from l group by g) on p = g.k join (select 1 as one) on 1 = 1"
+		d.draws(false, src)
+		is.Equal(t, ",", record(src)["statement.join.table"])
 	})
 
 	t.Run("should not merge a common table expression that several places read and that computes", func(t *testing.T) {

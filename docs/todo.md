@@ -61,7 +61,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [agent-skill.md](todo/agent-skill.md): an agent skill for s4ql's dialect, the forms it supports and the rewrites of those it refuses, agreed and not built.
 - [or.md](todo/or.md): the piece of work `or`, `or` and parentheses around conditions in `where`, `on`, and `having`, a filter that serves no access.
 - [distinct.md](todo/distinct.md): the piece of work `select distinct`, its refusals with their rewrites, its known differences from SQLite, and `count(distinct x)`.
-- [cte.md](todo/cte.md): common table expressions and subqueries in `from`, alone there built, in joins agreed and not built, and `with recursive` refused.
+- [cte.md](todo/cte.md): common table expressions and subqueries in `from`, alone there and as tables of a join, both built, and `with recursive` refused.
 - [union.md](todo/union.md): the piece of work `union all` and `union`, its decisions, its known differences from SQLite, and `intersect` and `except`, refused with a rewrite.
 - [schema.md](todo/schema.md): foreign keys, agreed and not built, and the decisions on primary keys of several columns, on `unique` constraints, and on `alter table ... add column`, all three built.
 - [next-forms.md](todo/next-forms.md): the order of the next forms of queries, and the forms that stay refused, agreed and not built.

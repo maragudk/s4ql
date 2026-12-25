@@ -989,7 +989,11 @@ func (b *BodyJoinModel) kinds(m *JoinModel, o JoinOutcome, outcomes map[*joinedR
 				return err
 			}
 			if n > 0 {
-				count("unmatched rows of a left join of a body that is " + it.how())
+				of := "a body that is " + it.how()
+				if it.body == nil {
+					of = "a table after a body"
+				}
+				count("unmatched rows of a left join of " + of)
 			}
 		}
 		if it.rows == nil {

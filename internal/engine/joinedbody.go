@@ -328,6 +328,30 @@ func itemNames(t *s4qlpb.CreateTable, items []bodyRead) string {
 	return strings.Join(names, "\x00")
 }
 
+// ambiguousStar is the error of a star that gives the column of a name that several items of the level have. SQLite writes such a
+// column with the schema of its item, which is * for a body, so it tells a table and a body of one name apart, which no
+// name in the statement can. The engine refuses those.
+func (l *level) ambiguousStar(column stmt.Name) error {
+	schema := "main"
+	if l != nil && l.items != nil {
+		tables, bodies := false, false
+		for i, name := range strings.Split(itemNames(l.table, l.items), "\x00") {
+			if fold(name) == fold(column.Qualifier) {
+				body := l.items[i].from != nil
+				tables, bodies = tables || !body, bodies || body
+			}
+		}
+		if tables && bodies {
+			return &stmt.NotSupportedError{Offset: column.Offset,
+				What: "* over a table and a CTE or a subquery in FROM that are both named " + identifier(column.Qualifier) + "; give each an alias of its own"}
+		}
+		if bodies {
+			schema = "*"
+		}
+	}
+	return ambiguity(schema+"."+column.Qualifier+"."+column.Value, column.Offset)
+}
+
 // mergeItems gives the level with the bodies that its join holds merged into it, where in are the segments of the
 // levels in it.
 func (l *level) mergeItems(in []*level, bugs bugs) *level {
