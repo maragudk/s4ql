@@ -275,3 +275,47 @@ A part that is full is handed over while the row after it is already read. The w
 ### Future work
 
 The sink gets each part as a reader that gives it once. Step 3 of the plan sends a part again after a failure, and needs one that seeks. A premature end of the spool file is found only by the checksum of the upload, which comes with step 3 too.
+
+## Step 6: The merge, the counts, and the last runs
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Merge origin/main and recount exactly once, as your last step before the final report, one process, nothing else running beside it."
+**Interpretation:** One merge, one recount, and the seeds that find each planted bug over 1,000.
+**Inferred intent:** The machine is shared, and a recount that is repeated costs every other builder.
+
+### What I did
+
+Merged `main` with the profile `json`, recounted the four files in `testdata/reached`, and counted the ten planted bugs of a snapshot. The merge came before the counts were in, since GitHub starts no checks for a pull request that conflicts.
+
+### Why
+
+The profile needs its rows, and a count below 1 in 20 would say that the profile is too weak for the bug.
+
+### What worked
+
+The fewest seeds that find a bug are 524 of 1,000, for `loadCommitsEarly`. A script shows that no row of another profile moved: only the sums of `default` and `hammer` did, each by the new cell.
+
+### What didn't work
+
+Three of the ten failed over 1,000 seeds, where every run with 15 had passed: a seed found the bug by a violation that the table did not accept. `snapshotNoUnique` can give a head that the writer refuses, "snapshot.tables[4].table.unique_before_primary_key is 0 of 2 for a primary key of one INTEGER column". `snapshotSwapped` can break the order of the rows, "row 2 is not after the one before it in the order of the key". `loadPosition` can give the empty log, "it records no commit object, and holds the table \"stock\"". Each is what the bug does, and the table has them now.
+
+In CI, `TestEquivalent` failed with "no such mutant: internal/core/cache.go cacheVersion constant: 7 => 8", since the list of equivalent mutants names the version of the layout.
+
+### What I learned
+
+A pull request without checks can be one with a conflict: `gh pr view --json mergeable` says so.
+
+### What was tricky
+
+The counts took two and a half hours, with a load of 60 to 170 on twelve cores.
+
+### What warrants review
+
+The accepted violations of those three bugs in `/internal/engine/simulation_test.go`.
+
+### Future work
+
+Step 3 of the plan: the holder writes a snapshot and names it in the manifest.
