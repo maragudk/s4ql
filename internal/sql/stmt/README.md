@@ -1863,7 +1863,10 @@ It adds nothing to `name in brackets`, `name in backticks`, `single-quoted name`
 | `NOT operator; leave out both NOTs` | NOT stands before the NOT of a condition. |
 | `NOT operator; compare the value with 0, as in v = 0` | NOT stands before a value, as in `where not v`. |
 | `NOT operator; compare the number at the start of the value with 0, as in CAST(v AS REAL) = 0.0` | NOT stands before a value that is a text or a blob by its text alone, as in `where not trim(s)`, of which SQLite reads a number at the start. |
-| `NOT operator; write CAST(x ->> '$.a' AS INTEGER) = 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) = 0.0 for another number, or x ->> '$.a' IS NULL for whether there is no value` | NOT stands before a `->` or a `->>` alone, as in `where not d ->> '$.done'`. |
+| `NOT operator; write CAST(x ->> '$.a' AS INTEGER) = 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) = 0.0 for another number, or x ->> '$.a' IS NULL for whether there is no value` | NOT stands before a `->>` alone, as in `where not d ->> '$.done'`. |
+| `NOT operator; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value` | NOT stands before the NOT of a `->>` alone. |
+| `NOT operator before ->, whose text SQLite reads as a number, 0 also for 'true'; write CAST(x ->> '$.a' AS INTEGER) = 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) = 0.0 for another number, or x ->> '$.a' IS NULL for whether there is no value` | NOT stands before a `->` alone, as in `where not d -> '$.done'`, which is true for a `true` too. |
+| `NOT operator before ->, whose text SQLite reads as a number, 0 also for 'true'; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value` | NOT stands before the NOT of a `->` alone. |
 | `NOT operator; compare the number at the start of the value with 0, as in CAST(v AS REAL) <> 0.0` | NOT stands before the NOT of a value that is a text or a blob by its text alone, as in `where not not trim(s)`. |
 | `NOT operator; compare the value with 0, as in v <> 0` | NOT stands before the NOT of a value, as in `where not not v`. |
 | `NOT operator; select each condition as a result column of its own` | A result column is NOT of conditions joined by AND or OR. |
@@ -2080,7 +2083,7 @@ It adds nothing to `name in brackets`, `name in backticks`, `single-quoted name`
 | `JSON path with a name that needs quotes; write this path` | A name without quotes has another character than ASCII letters, digits, `_`, and `$`, or starts with a digit. |
 | `JSON path with an index with zeros before it; write this path` | `$[01]`. |
 | `JSON path that is no string in the statement; write the path in its text, such as '$.a', and where the application chooses the name, a statement for each name` | The path is a parameter, a column, an expression, or a literal that is neither a string nor an integer. |
-| `JSON path of more than 100 steps` | SQLite has a limit of its own, 1,000. |
+| `JSON path of more than 100 steps; read a part of the document with a shorter path, and the rest of the way in the application` | SQLite has a limit of its own, 1,000. |
 | `JSON path without $; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | The path has no `$`, and no full path gives the same. |
 | `JSON path with a name that needs quotes; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | The same as above where the name has a `"` or a `\`. |
 | `JSON path with an index with zeros before it; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | The same as above where another step has no other form. |

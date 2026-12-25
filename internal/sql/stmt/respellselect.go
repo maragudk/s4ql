@@ -109,7 +109,7 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 		}
 		c.from = spelled{sql: r.word("from") + " (" + r.word("select") + " 1 " + r.word("as") + " x) " + r.word("as") + " one"}
 	}
-	read, tested := readColumns(s)
+	read, tested := readColumns(s, r.nested)
 	for i, column := range s.Columns {
 		// The select, the compound one, or the one around it compares the value by its collation.
 		if s.Distinct.Kind == token.Distinct || arm || r.nested || read[i] {
@@ -172,8 +172,8 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 }
 
 // readColumns gives the places of the result columns of s that another clause of s can read, by the alias or by the
-// position, and those that a condition can.
-func readColumns(s *ast.SimpleSelect) (read, tested map[int]bool) {
+// position, and those that a condition can. An inner s stands in a query whose columns it can read.
+func readColumns(s *ast.SimpleSelect, inner bool) (read, tested map[int]bool) {
 	read, tested = map[int]bool{}, map[int]bool{}
 	star := slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() })
 	var refs, conditions []*ast.ColumnRef
@@ -213,8 +213,8 @@ func readColumns(s *ast.SimpleSelect) (read, tested map[int]bool) {
 		}
 	}
 	for i, c := range s.Columns {
-		if ref, ok := peeled(c.Expr).(*ast.ColumnRef); ok && c.Alias.Present() && nameKey(ref.Column) == nameKey(c.Alias) {
-			// A condition reads the column of that name.
+		if ref, ok := peeled(c.Expr).(*ast.ColumnRef); ok && c.Alias.Present() && nameKey(ref.Column) == nameKey(c.Alias) && !inner {
+			// A condition reads the column of that name, where none of a query around this one has it.
 			continue
 		}
 		named := func(ref *ast.ColumnRef) bool {

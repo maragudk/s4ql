@@ -142,11 +142,17 @@ func (r *respeller) valueOf(e ast.Expr, top, textual bool) spelled {
 		}
 		return join(e.Op.Text, r.source(e.Op.End(), e.X.Bounds().Start), x)
 	case *ast.Binary:
+		if e.Op.Kind == token.Ptr && readsJSON(withoutParentheses(e.X)) == nil {
+			if p, ok := pathFor(e.Y); ok && len(p) <= maxWrittenPath {
+				return r.copied(e, map[ast.Node]spelled{e.X: r.value(e.X, false, false), e.Y: {sql: quoted(p)}})
+			}
+		}
 		textual := e.Op.Kind == token.Concat
 		return r.copied(e, map[ast.Node]spelled{e.X: r.value(e.X, false, textual), e.Y: r.value(e.Y, false, textual)})
 	case *ast.Collate:
 		if isWord(e.Name, "binary") {
-			return r.value(e.X, top, textual)
+			// It holds over any other within it.
+			return r.value(uncollated(e.X), top, textual)
 		}
 	case *ast.Case:
 		x := r.caseOf(e)
@@ -519,10 +525,27 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 	if _, ok := peeled(e).(*ast.Variable); ok {
 		r.given("where an argument that stands alone as a condition is an integer, a real, or NULL")
 	}
-	if want {
-		return leaf(false, r.value(e, false, false), " <> 0")
+	zero := "0"
+	if givesReal(e) {
+		zero = "0.0"
 	}
-	return leaf(true, r.value(e, false, false), " = 0")
+	if want {
+		return leaf(false, r.value(e, false, false), " <> ", zero)
+	}
+	return leaf(true, r.value(e, false, false), " = ", zero)
+}
+
+// givesReal reports whether the text of e tells that its value is a real, or NULL.
+func givesReal(e ast.Expr) bool {
+	switch e := peeled(e).(type) {
+	case *ast.Literal:
+		return e.Value.Kind == token.Float
+	case *ast.Cast:
+		return affinityOf(e.Type) == "REAL"
+	case *ast.FuncCall:
+		return slices.Contains([]string{"avg", "total", "round", "julianday"}, nameKey(e.Name))
+	}
+	return false
 }
 
 // givesText reports whether the text of e tells that its value is, or for a ->> can be, a text or a blob, or NULL.
@@ -541,11 +564,15 @@ func givesText(e ast.Expr) bool {
 		return e.Op.Kind == token.Concat || e.Op.Kind == token.Ptr
 	case *ast.Case:
 		return slices.ContainsFunc(e.Whens, func(w *ast.When) bool { return givesText(w.Result) }) || e.ElseX != nil && givesText(e.ElseX)
+	case *ast.Subquery:
+		s, ok := e.Select.First.(*ast.SimpleSelect)
+		return ok && slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Expr != nil && givesText(c.Expr) })
 	case *ast.FuncCall:
 		switch nameKey(e.Name) {
 		case "lower", "upper", "trim", "ltrim", "rtrim", "substr", "substring", "replace", "hex", "char", "typeof", "quote", "format", "printf",
 			"date", "time", "datetime", "strftime", "group_concat", "string_agg", "concat", "concat_ws", "timediff",
-			"unhex", "zeroblob", "randomblob":
+			"unhex", "zeroblob", "randomblob", "json", "json_extract", "json_type", "json_quote", "json_array", "json_object", "json_pretty",
+			"json_set", "json_insert", "json_replace", "json_remove", "json_patch", "json_group_array", "json_group_object":
 			return true
 		case "min", "max", "coalesce", "ifnull", "nullif", "iif", "if":
 			return slices.ContainsFunc(e.Args, givesText)
@@ -669,7 +696,7 @@ func (r *respeller) collated(e ast.Expr, collation string) spelled {
 	if ref, ok := peeled(x).(*ast.ColumnRef); ok && !ref.Table.Present() && r.aliases[nameKey(ref.Column)] != nil {
 		named = r.aliases[nameKey(ref.Column)]
 	}
-	if collation != "" && collation != "binary" && (givesNumber(named) || jsonValue(peeled(named)) != nil) {
+	if collation != "" && collation != "binary" && (givesNumber(named) || holdsField(named)) {
 		// A function of text would change the value, which no collation compares.
 		return r.fail()
 	}
@@ -682,6 +709,23 @@ func (r *respeller) collated(e ast.Expr, collation string) spelled {
 		return join("rtrim(", r.value(x, false, false), ")")
 	}
 	return r.fail()
+}
+
+// holdsField reports whether e has a ->> or a json_extract outside a CAST, whose value has the type of the field.
+func holdsField(e ast.Expr) bool {
+	found := false
+	ast.Walk(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Cast:
+			return false
+		case *ast.Binary:
+			found = found || jsonValue(n) != nil
+		case *ast.FuncCall:
+			found = found || nameKey(n.Name) == "json_extract"
+		}
+		return true
+	})
+	return found
 }
 
 // givesNumber reports whether e gives a number, a blob, or, beside one, NULL, which no collation changes.

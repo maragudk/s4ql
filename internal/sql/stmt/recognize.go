@@ -2914,6 +2914,8 @@ func notExistsRefusal(e *ast.Exists) string {
 func notRefusal(x ast.Expr) string {
 	const (
 		name             = "NOT operator"
+		asFalse          = "; write CAST(x ->> '$.a' AS INTEGER) = 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) = 0.0 for another number, or x ->> '$.a' IS NULL for whether there is no value"
+		beforeJSON       = " before ->, whose text SQLite reads as a number, 0 also for 'true'"
 		oppositeOperator = "; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites"
 	)
 	switch x := withoutParentheses(x).(type) {
@@ -2930,8 +2932,10 @@ func notRefusal(x ast.Expr) string {
 			return name + oppositeOperator
 		case x.Op.Kind == token.And || x.Op.Kind == token.Or:
 			return name + "; write the opposite of each condition, with OR for AND and AND for OR"
-		case x.Op.Kind == token.Ptr:
-			return name + "; write CAST(x ->> '$.a' AS INTEGER) = 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) = 0.0 for another number, or x ->> '$.a' IS NULL for whether there is no value"
+		case x.Op.Text == "->>":
+			return name + asFalse
+		case x.Op.Text == "->":
+			return name + beforeJSON + asFalse
 		}
 	case *ast.Exists:
 		// One in DO UPDATE: every other runs, or [notExistsRefusal] refuses it.
@@ -2940,6 +2944,10 @@ func notRefusal(x ast.Expr) string {
 		switch {
 		case x.Op.Kind == token.Not && isCondition(x.X):
 			return name + "; leave out both NOTs"
+		case x.Op.Kind == token.Not && jsonText(x.X) != nil:
+			return name + beforeJSON + "; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value"
+		case x.Op.Kind == token.Not && jsonValue(withoutParentheses(x.X)) != nil:
+			return name + "; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value"
 		case x.Op.Kind == token.Not && givesText(x.X):
 			return name + "; compare the number at the start of the value with 0, as in CAST(v AS REAL) <> 0.0"
 		case x.Op.Kind == token.Not:

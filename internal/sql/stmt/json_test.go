@@ -133,7 +133,7 @@ func TestJSON(t *testing.T) {
 			{"select d -> '$[#]' from t", "JSON path with [#], the place after the last element" + paths, "'$"},
 			{"select d -> '$.' from t", "JSON path with a dot without a name" + paths, "'$"},
 			{"select d -> '' from t", "JSON path without $" + paths, "''"},
-			{"select d -> '$" + strings.Repeat("[0]", 101) + "' from t", "JSON path of more than 100 steps", "'$"},
+			{"select d -> '$" + strings.Repeat("[0]", 101) + "' from t", "JSON path of more than 100 steps; read a part of the document with a shorter path, and the rest of the way in the application", "'$"},
 			{"select d -> '" + strings.Repeat("a", 300) + "' from t", "JSON path without $" + paths, "'a"},
 
 			{"select k from t where d -> '$.a' = 'x'", value, "d ->"},

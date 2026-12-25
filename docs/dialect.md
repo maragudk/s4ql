@@ -486,6 +486,8 @@ select id from posts where parent = ? or parent is null and ? is null;
   `select iif(active, 'x', 'y') as v from users` → `select iif(active <> 0, 'x', 'y') as v from users`
 - **TRUE or FALSE as a condition of CASE or iif**: depends on the statement; here, write 1 = 1 or 1 = 0, or "true" \<> 0 for a column of that name.
   `select iif(true, 'x', 'y') as v from users` → `select iif(1 = 1, 'x', 'y') as v from users`, if no table of it has a column named true or false
+- **NOT operator before ->, whose text SQLite reads as a number, 0 also for 'true'**: depends on the statement; here, write CAST(x ->> '$.a' AS INTEGER) = 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) = 0.0 for another number, or x ->> '$.a' IS NULL for whether there is no value.
+  `select id from events where not doc -> '$.ok'`
 - **NOT operator**: write the opposite of the condition: \<> for =, >= for \<, NOT IN for IN, and for an AND the opposite of each side with OR.
   `select id from posts where not (views = 10 or rating is null)` → `select id from posts where (views <> 10 and rating is not null)`
 - **IS with a value other than NULL**: write = and OR ... IS NULL, as in a = ? OR a IS NULL AND ? IS NULL for a IS ?, and a \<> 1 OR a IS NULL for a IS NOT 1.
@@ -822,7 +824,7 @@ Expressions run in the select list, in conditions, in `VALUES`, `SET`, and `RETU
 - **Numbers and types:** `abs`, `round`, `min` and `max` of several values, `typeof`, and `CAST` to `INTEGER`, `REAL`, `TEXT`, or `BLOB`.
 - **The current time,** in UTC and the same throughout a statement: `CURRENT_TIMESTAMP`, `CURRENT_DATE`, `CURRENT_TIME`, `datetime()`, `date()`, `time()`, `unixepoch()`, `julianday()`, and `strftime(format, 'now')`. Compute any other time in the application.
 - **Random bytes:** `randomblob(n)`.
-- **JSON in a text:** `doc -> '$.path'` gives the JSON text of a value, `CAST(doc ->> '$.path' AS TEXT)`, `AS INTEGER`, or `AS REAL` the value itself, and `doc ->> '$.path' IS NULL` whether there is none. The path is a string in the statement and starts with `$`. A document that is not strict JSON is an error, and so is a value of another type than the `CAST`.
+- **JSON in a text:** `doc -> '$.path'` gives the JSON text of a value, `CAST(doc ->> '$.path' AS TEXT)`, `AS INTEGER`, or `AS REAL` the value itself, and `doc ->> '$.path' IS NULL` whether there is none. The path is a string in the statement and starts with `$`. A document that is not strict JSON is an error, and so is a value of another type than the `CAST`. A JSON `null` in a `CAST` is NULL. What to write instead of a form of JSON depends on what the field holds, so check it for the values that your documents have.
 
 ```sql
 select views * 2 - 1 as a, views / 3 as whole, views / 3.0 as exact, -(views + 1) as b from posts;
@@ -897,10 +899,10 @@ select id, doc -> '$.tags' as tags, cast(doc ->> '$.tags[0]' as text) as first f
 - **-> as a condition, whose text SQLite reads as a number, 0 also for 'true'**: depends on the statement; here, write CAST(x ->> '$.a' AS INTEGER) \<> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) \<> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value.
   `select id from events where doc -> '$.n'` → `select id from events where cast(doc ->> '$.n' as integer) <> 0`
 - **JSON path that is an integer**: depends on the statement; here, write this path: '$\[0]'.
-  `select doc -> 0 as v from events`
+  `select doc -> 0 as v from events` → `select doc -> '$[0]' as v from events`
 - **JSON path that is no string in the statement**: depends on the statement; here, write the path in its text, such as '$.a', and where the application chooses the name, a statement for each name.
   `select doc -> ? as v from events`
-- **JSON …**: shorten the path, or select the document and read it in the application.
+- **JSON …**: depends on the statement; here, write this path: '$.kind'.
   `select doc -> 'kind' as kind from events` → `select doc -> '$.kind' as kind from events`
 - **json**: depends on the statement; here, write x -> '$', which gives the document without the space between its tokens, or build a document in the application and pass it as a ?.
   `select json(doc) as doc from events` → `select doc -> '$' as doc from events`
