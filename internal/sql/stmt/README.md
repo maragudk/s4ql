@@ -2540,9 +2540,9 @@ On the code as it is now, with the default flags:
 
 | Layer | Texts | Rejected before parsing | Syntax error | Syntax error where SQLite does not say | Not supported | Not supported where SQLite does not say | No statement | Supported |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Corpus, and the parts before a byte rejected before parsing | 183,694 | 44,460 | 52,958 | 42 | 51,410 | 184 | 6,437 | 28,203 |
-| One mutant of each corpus entry, and the parts before such a byte | 168,292 | 29,535 | 120,795 | 57 | 9,833 | 169 | 5,995 | 1,908 |
-| 20,000 sentences of the grammar and a mutant of each | 40,000 | 0 | 12,996 | 2,356 | 20,173 | 1,479 | 2,895 | 101 |
+| Corpus, and the parts before a byte rejected before parsing | 183,694 | 44,460 | 52,958 | 42 | 50,175 | 184 | 6,437 | 29,438 |
+| One mutant of each corpus entry, and the parts before such a byte | 168,292 | 29,535 | 120,795 | 57 | 9,709 | 169 | 5,995 | 2,032 |
+| 20,000 sentences of the grammar and a mutant of each | 40,000 | 0 | 12,996 | 2,356 | 20,173 | 1,473 | 2,895 | 107 |
 | Five mutants of each of 20,000 statements of the generator | 100,000 | 0 | 81,639 | 41 | 6,951 | 158 | 0 | 11,211 |
 | Near misses of 2,000 statements of the generator | 149,063 | 0 | 25,689 | 0 | 121,404 | 1,970 | 0 | 0 |
 
@@ -2550,7 +2550,9 @@ The two columns "where SQLite does not say" are the texts that the oracle excuse
 
 Since the last tally, of 24,855 supported texts, ALTER TABLE ADD COLUMN added 1,036 and IN of a subquery the rest, to 26,383.
 
-UNION ALL and UNION, of 2026-12-24, took four texts from the excused, 231 before. They are compounds, where SQLite can stop at an ORDER BY or a LIMIT before an operator while it parses, and the pass gives that error itself. The corpus has 249 different supported texts with a compound that runs. Of its 28,203 supported texts, 14,317 are INSERT and 10,383 are SELECT, and part of the growth since the count below is of the pieces of work before this one, which did not count again.
+INSERT with SELECT, of 2026-12-25, added 1,235 supported texts to the corpus, to 29,438, of which 15,494 are INSERT and 10,435 are SELECT. Six sentences of the grammar have such an insert with two CTEs of one name, which SQLite refuses while it parses. They left the excused texts, 1,479 before: the pass gives that error itself.
+
+UNION ALL and UNION, of 2026-12-24, took four texts from the excused, 231 before. They are compounds, where SQLite can stop at an ORDER BY or a LIMIT before an operator while it parses, and the pass gives that error itself. The corpus has 249 different supported texts with a compound that runs. Of the 28,203 supported texts then, 14,317 were INSERT and 10,383 were SELECT, and part of the growth since the count below is of the pieces of work before this one, which did not count again.
 
 A CTE or a subquery alone in FROM, of 2026-12-23, added 243 supported texts to the corpus, all SELECT, to 24,855, of which 13,697 are INSERT and 8,081 are SELECT. One of them has two CTEs of one name, which SQLite refuses while it parses, so it left the excused texts, 232 before: the pass gives that error itself.
 

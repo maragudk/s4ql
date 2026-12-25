@@ -35,7 +35,7 @@ var allowed = map[string]bool{
 	"TableOption": true, "TableOption.Without": true, "TableOption.Name": true,
 
 	"Insert": true, "Insert.Insert": true, "Insert.Into": true, "Insert.Table": true, "Insert.LParen": true,
-	"Insert.Columns": true, "Insert.RParen": true, "Insert.Select": true,
+	"Insert.Columns": true, "Insert.RParen": true, "Insert.Select": true, "Insert.With": true,
 	"TargetTable": true, "TargetTable.Name.Name": true,
 	"IDList": true, "IDList.Names": true, "IDList.Commas": true,
 	"Select": true, "Select.First": true,

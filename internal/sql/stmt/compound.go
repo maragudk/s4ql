@@ -2,6 +2,7 @@ package stmt
 
 import (
 	"fmt"
+	"slices"
 
 	"maragu.dev/s4ql/internal/sql/ast"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
@@ -84,6 +85,40 @@ func compoundError(sel ast.Node) (*sqlerr.Error, int) {
 		return true
 	})
 	return first, at
+}
+
+// failsBefore reports whether SQLite can give another error while it parses the statement sel, for a part that starts
+// before the offset at: for the names of a common table expression with COLLATE or an order, a join of no known
+// type, an ON or a USING without a join, the frame of a window, and a row of values before IN.
+func failsBefore(sel ast.Node, at int) bool {
+	found := false
+	ast.Walk(sel, func(n ast.Node) bool {
+		if n.Bounds().Start >= at {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.ColumnName:
+			found = found || n.Collate.Present() || n.Order.Present()
+		case *ast.From:
+			found = found || len(n.Items) > 0 && n.Items[0].Constraint != nil
+		case *ast.NestedFrom:
+			found = found || len(n.Items) > 0 && n.Items[0].Constraint != nil
+		case *ast.JoinOp:
+			sided := hasWord(n, "left") || hasWord(n, "right") || hasWord(n, "full")
+			inner := hasWord(n, "inner") || hasWord(n, "cross")
+			unknown := slices.ContainsFunc(n.Words, func(w ast.Token) bool {
+				return !slices.Contains([]string{"natural", "left", "right", "full", "outer", "inner", "cross"}, asciiLower(w.Text))
+			})
+			found = found || unknown || inner && sided || hasWord(n, "outer") && !sided
+		case *ast.Frame:
+			found = true
+		case *ast.InList:
+			_, row := n.X.(*ast.Row)
+			found = found || row
+		}
+		return !found
+	})
+	return found
 }
 
 func operatorName(c *ast.Compound) string {
@@ -247,7 +282,7 @@ func (r *recognizer) rejectCompound(sel *ast.Select, exists bool) {
 // reads before have their own.
 func (r *recognizer) failedCompound(sel *ast.Select) *Select {
 	err, at := compoundError(sel)
-	if err == nil || r.tokens[0].Offset != sel.Bounds().Start {
+	if err == nil || r.tokens[0].Offset != sel.Bounds().Start || failsBefore(sel, at) {
 		return nil
 	}
 	if d, end := duplicateNameAt(sel); d != nil && end < at {

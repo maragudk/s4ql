@@ -405,7 +405,7 @@ func TestCheck_grammar(t *testing.T) {
 		sqls = append(sqls, s)
 		sqls = append(sqls, parsetest.Mutants(s, *seed+uint64(i), 1)...)
 	}
-	excused(t, verifyAll(t, sqls), 2356, 1479)
+	excused(t, verifyAll(t, sqls), 2356, 1473)
 }
 
 // FuzzCheck checks the pass against SQLite on any text.

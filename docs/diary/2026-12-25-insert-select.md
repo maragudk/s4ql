@@ -139,3 +139,52 @@ The CAST that a refusal advises can store what SQLite refuses. `cast('1e3' as in
 ### Future work
 
 `insert ... select` holds every row, also where it could stream.
+
+## Step 4: What the whole suites found
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here, to every builder: the machine load is near 100 on twelve cores, because ten builders run at once, and whole-suite runs now take hours (one verification took six and a half hours). From now on: locally run only the tests your change touches (single tests, your own profile shard, your planted bugs at default size), one process at a time. For everything whole (the -short suites, the full-size differential and simulation, race shards, asan, nightly sizes) use CI instead of this machine: you may now push your branch and open a DRAFT pull request (gh pr create --draft; title starting with "Draft:"), read its 42 checks with gh pr checks, and fix what fails; name the pull request in your report. Do not merge it. Stop any long local run you have going that CI would cover.
+**Interpretation:** Stop the long runs here, and let CI run the whole suites on a draft pull request.
+**Inferred intent:** Ten builders on one machine wait for each other, and CI does not.
+
+### What I did
+
+I stopped the runs that CI covers, merged `main`, and opened the draft pull request #407. Before that I had a fourth review of the last change, the planted bugs at 1,000 seeds, and the short suite.
+
+### Why
+
+The review rounds and the tests of the feature do not see what the feature breaks elsewhere.
+
+### What worked
+
+All jobs but one passed on the first run.
+
+### What didn't work
+
+Four tests outside the feature failed, which I had not run until then:
+
+- `TestExec` of the root package had `insert into t1 (v1) select 1` as its text that is not supported: `conn_test.go:135: Not true`. It has `insert or ignore` now. `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go` had the same.
+- `TestInsert` pins an internal error, `an insert of 1 values from 0 expressions into 1 columns`, whose text I had changed for no reason. It is back.
+- `TestAllowList` in CI's job `sql` lacked `Insert.With`.
+- `TestCheck_grammar` in the same job: `is supported with the error "duplicate WITH table name: indexed" of its rows, SQLite gives {Kind:not said Message:syntax error after column name "''" ...`. The statement pass gave the error of two CTEs of one name before it had read the rest, where SQLite had failed earlier for a column list with COLLATE. `main` has the same fault in a select, for the error of a compound: `with a(x asc) as (select 1) select 1 limit 1 union select 2`. `failsBefore` in `/internal/sql/stmt/compound.go` now looks for the parts for which SQLite can fail first, and the pass refuses such a statement.
+
+Two planted bugs met symptoms that their lists did not have, at seeds beyond the 640th: a wrong row of one statement changes what a later one in the same transaction reads.
+
+### What I learned
+
+SQLite gives some errors in the actions of its parser, in the order of the text. An error that is given early must know every one that can come before it.
+
+### What was tricky
+
+`-short` leaves out nine tenths of the grammar's sentences, so only the full run finds the last fault.
+
+### What warrants review
+
+`failsBefore`, whether it knows every such part. A part that it takes for one without need costs a refusal, and a part that it misses costs a wrong error.
+
+### Future work
+
+None beyond the open points in `/docs/todo/insert-select.md`.

@@ -148,6 +148,35 @@ func TestCompound_refusals(t *testing.T) {
 		checkNotSupported(t, tc.sql, err, refused)
 	}
 
+	t.Run("should not give the error of a compound where SQLite fails before it", func(t *testing.T) {
+		const compound = " select 1 limit 1 union select 2"
+		for src, supports := range map[string]bool{
+			"with a(x collate nocase) as (select 1)" + compound:                                             false,
+			"with a(x asc) as (select 1)" + compound:                                                        false,
+			"with a as (select 1 from b natural outer join c)" + compound:                                   false,
+			"with a as (select 1 from b inner left join c)" + compound:                                      false,
+			"with a as (select 1 from b on 1)" + compound:                                                   false,
+			"with a as (select 1 from (b on 1))" + compound:                                                 false,
+			"with a as (select sum(x) over (rows between current row and 1 preceding) from b)" + compound:   false,
+			"select (1, 2) in ((1), (2)) limit 1 union select 2":                                            false,
+			"with a as (select 1 from b natural left outer join c)" + compound:                              true,
+			"select 1 limit 1 union select 2 from b inner left join c":                                      false,
+			"select 1 where 1 in (select 1 limit 1 union select 2) union select 2 from b inner left join c": true,
+			"with a(x) as (select 1 from b left join c on 1)" + compound:                                    true,
+			"with a(x asc) as (select 1), a as (select 2) insert into t select 1":                           false,
+			"with a as (select 1 from b on 1) insert into t select 1 limit 1 union select 2":                false,
+			"with a as (select 1), a as (select 2), c(x asc) as (select 3) insert into t select 1":          true,
+		} {
+			_, err := stmt.Check(src)
+			if supports {
+				is.NotError(t, err, src)
+			} else {
+				is.True(t, errors.Is(err, stmt.ErrNotSupported), src)
+			}
+			verify(t, src)
+		}
+	})
+
 	t.Run("should refuse more than 1,000 selects, where an arm reads a CTE again", func(t *testing.T) {
 		src := "with x0 as (select 1)"
 		for i := range 10 {

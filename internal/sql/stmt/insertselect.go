@@ -31,9 +31,9 @@ func (r *recognizer) failedInsert(c *ast.Insert) *Insert {
 	}
 	err, at := compoundError(c)
 	if d, end := duplicateNameAt(c); d != nil && (err == nil || end < at) {
-		err = d
+		err, at = d, end
 	}
-	if err == nil || r.tokens[0].Offset != c.Bounds().Start {
+	if err == nil || r.tokens[0].Offset != c.Bounds().Start || failsBefore(c, at) {
 		return nil
 	}
 	s := &Insert{Table: Name{Value: dequote(c.Table.Name.Name), Raw: c.Table.Name.Name.Text, Offset: c.Table.Name.Name.Offset}}
