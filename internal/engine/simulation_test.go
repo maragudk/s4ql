@@ -7982,7 +7982,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The next two write children that SQLite does not, or a second time.
 		{"updateTwice", defaultWorkload, "default", stmttest.KeyUpdates, leftBehind},
 		{"updateCollides", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{childRefused, " fails in SQLite: 19/"}, leftBehind...)},
-		{"updateKept", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{"a commit with a row whose foreign key has no parent"}, leftBehind...)},
+		// A later statement of the transaction can also return the rows that this one keeps, or create a table where
+		// they break a key.
+		{"updateKept", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{"a commit with a row whose foreign key has no parent", `, gives columns "`, "internal error: a statement of type *engine.createTable broke a foreign key"}, leftBehind...)},
 		{"updateLoops", defaultWorkload, "default", stmttest.KeyUpdates, []string{"gives 1/1: triggers nested too deep"}},
 		// An action of a delete can also take a row that the update has yet to come to.
 		{"updateDeletes", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{childRefused, "the row of a key that an update found is gone"}, leftBehind...)},
