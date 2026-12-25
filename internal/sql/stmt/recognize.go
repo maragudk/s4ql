@@ -97,6 +97,8 @@ type reading struct {
 	exists, inResult bool
 	// existsCondition reports whether the subquery of EXISTS that the recognizer is about to read is a condition.
 	existsCondition bool
+	// existsList is the select of EXISTS whose list the recognizer reads, or nil.
+	existsList *ast.SimpleSelect
 	// inReturning reports whether it reads a result column of a RETURNING.
 	inReturning bool
 	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
@@ -1704,7 +1706,11 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			columns = r.resultColumn(rc, sel, columns)
 		}
 	} else {
+		if exists {
+			r.existsList = core
+		}
 		columns, results, height = r.selectList(core, exists)
+		r.existsList = nil
 	}
 	if core.From == nil {
 		if r.inner.Present() {
@@ -2030,7 +2036,7 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 		}
 		c, height, ok := r.conditionValue(e)
 		if !ok {
-			r.reject("HAVING other than a condition")
+			r.reject(r.havingRefusal(e))
 		}
 		if height > maxDepth {
 			r.reject("expression deeper than SQLite's limit")
@@ -2059,6 +2065,47 @@ func (s *Select) namesOutside(n Name) bool {
 		}
 	}
 	return n.Qualifier != "" && !slices.ContainsFunc(tables, func(t Name) bool { return t.Fold() == asciiLower(n.Qualifier) })
+}
+
+// havingRefusal names the value e in HAVING, which SQLite reads as a number that is not zero, with the condition to
+// write instead where it is one that takes a comparison.
+func (r *recognizer) havingRefusal(e ast.Expr) string {
+	const (
+		name    = "HAVING other than a condition"
+		compare = "<> 0 after an integer, or <> 0.0 after a real"
+	)
+	x := withoutParentheses(e)
+	write := "; write " + compare
+	if x != e {
+		write = "; leave out the parentheses, and write " + compare
+	}
+	switch x := x.(type) {
+	case *ast.ColumnRef:
+		switch {
+		case isTrueOrFalse(x):
+			return name + `; write 1 = 1 for TRUE and 1 = 0 for FALSE, or "true" <> 0 for a column of that name`
+		case !x.Table.Present() && slices.ContainsFunc(r.core.Columns, func(c *ast.ResultColumn) bool {
+			return c.Alias.Present() && asciiLower(dequote(c.Alias)) == asciiLower(dequote(x.Column))
+		}):
+			return name + "; write the expression that the alias names, or a column of that name with its table before it, and " + compare
+		}
+		return name + write
+	case *ast.FuncCall, *ast.Case, *ast.Cast:
+		return name + write
+	case *ast.Unary:
+		if x.Op.Kind != token.Not {
+			return name + write
+		}
+	case *ast.Binary:
+		if arithmetic[x.Op.Kind] != 0 {
+			return name + write
+		}
+	case *ast.Literal:
+		if x.Value.Kind == token.Integer || x.Value.Kind == token.Float {
+			return name + write
+		}
+	}
+	return name
 }
 
 // checkGroupColumns checks references outside calls against GROUP BY and
@@ -2908,6 +2955,23 @@ func notExistsRefusal(e *ast.Exists) string {
 		return name + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL"
 	}
 	return ""
+}
+
+// instead says what to write in place of the list of the select core of an EXISTS, or of the EXISTS, where the list
+// has an aggregate or the * of a table: SQLite does not compute the list, but an aggregate in it decides how many rows
+// there are. It is "" for nil.
+func (r *recognizer) instead(core *ast.SimpleSelect) string {
+	switch {
+	case core == nil:
+		return ""
+	case r.inCompound || limitsToNone(core.Limit) || oneRow(core) && core.Having != nil:
+		return "; " + decideFirst + "write ? = 1" + ifItGives
+	case oneRow(core):
+		return "; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless its argument has only columns of the statement around the subquery"
+	case core.GroupBy != nil && core.Having != nil:
+		return "; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS"
+	}
+	return "; write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list"
 }
 
 // notRefusal names NOT of the condition or the value x, and what to write in its place: a condition
@@ -4756,7 +4820,7 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	plain := (!c.Distinct.Present() || distinct) && c.OrderBy == nil && c.Filter == nil && c.Over == nil && (lower == "count" && c.Star.Present() || len(c.Args) == 1 || distinct)
 	if plain {
 		if r.inner.Present() && !r.scalarAggregate {
-			r.reject("aggregate in a subquery")
+			r.reject("aggregate in a subquery" + r.instead(r.existsList))
 		}
 		if lower == "count" || numeric {
 			if what := p.refusal("number"); what != "" {
@@ -5436,7 +5500,7 @@ func (r *recognizer) result(core *ast.SimpleSelect, exists bool, rc *ast.ResultC
 				r.reject("* of a table in RETURNING; write *")
 			}
 			if !r.qualified || r.inner.Present() {
-				r.reject("* of a table")
+				r.reject("* of a table" + r.instead(r.existsList))
 			}
 			table = r.name(rc.Table)
 			r.take(rc.Dot)

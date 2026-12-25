@@ -173,7 +173,7 @@ func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.K
 					return false
 				}
 				a := r.items[r.starts[c.Result-1]].arithmetic
-				return a != nil && a.Expression.Equal(e)
+				return a != nil && resolvedExpression(a.Expression, of).Equal(resolvedExpression(e, of))
 			})
 		})
 	})

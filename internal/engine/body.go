@@ -920,6 +920,12 @@ func (l *level) at(n stmt.Name) int {
 	return columnPositions(l.table)[n.Fold()]
 }
 
+// onlyNull reports whether the column at position of the body that the level reads has no value but NULL, so that
+// it has no type. It is false for a nil level, and for one without a body.
+func (l *level) onlyNull(position int) bool {
+	return l != nil && l.within != nil && l.within[position] == 0
+}
+
 // typesOf the values of the item it of the select list of the level, over the table t, which is nil where the
 // items have places in the row of a group.
 func (l *level) typesOf(it resultItem, t *s4qlpb.CreateTable) columnTypes {

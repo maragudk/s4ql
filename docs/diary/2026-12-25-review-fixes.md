@@ -93,3 +93,47 @@ The order of the refusals must not move: the checks of an operator come on the w
 ### Future work
 
 An upload has `ObjectTimeout` for all of it still. A statement of 4 MB still takes about 1 GB in the check.
+
+## Step 3: The refusals, the types of a null column, and the files of a crash
+
+**Author:** review-fixes builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same brief, items 4 and 5; from the lead while I worked: "three more for your batch, from the aggregates review", "two more for your batch, from the subqueries review", "(11) A commit or annotation spool file (<cache>-spool-*, internal/core/spool.go:36-40) left by a crash between create and unlink is never swept […] Confirm, sweep those files at open as the others are, and test it by leaving one behind.", and "(12) FuzzCommitReader round-trips the defaults of CreateTable only, not of AddColumn: extend it."
+
+**Interpretation:** Give each refusal a rewrite that runs, by a list of the cases where it does, and no advice elsewhere. Refuse a correlated subquery for the column that is wrong with it. Let a column that is only `null` meet every type. Sweep the spool files.
+
+**Inferred intent:** An agent follows the message without a person, so a message that sends it to a second refusal is worse than none.
+
+### What I did
+
+`recognizer.nullsInWindow`, `havingRefusal`, and `instead` in `/internal/sql/stmt/`, and `matchOrder` in `/internal/sql/stmt/names.go`, choose the advice from the tree. In the engine, `build.ungrouped` finds the column outside the groups before the other two refusals of a correlated subquery, `level.onlyNull` gives the check of a correlated subquery a NULL for a column without a type, and `resultList.numbersRows` compares resolved expressions. `DB.removeSpools` in `/internal/core/spool.go` runs at open, beside the sweep of SQLite's files.
+
+### Why
+
+`create index` and an update of a unique column in the roadmap follow what `TestSorterLimit` and `build.changeOrder` do.
+
+### What worked
+
+Every rewrite was run before its message was written. Then a search that is not committed drew about 27,000 statements and followed the advice of each refused one: no result differed from SQLite's. It found what the messages leave open: a rewrite that s4ql's exact types refuse, where the refused statement already compared an integer with a real.
+
+### What didn't work
+
+The first list of tests had wrong offsets and one rewrite with `n > r`, an integer and a real, which gave "s4ql: not supported: an integer compared with a real (at offset 48)". The search first drew `%`, which s4ql does not have. A row in `/internal/sql/stmt/README.md` with `\|\|` failed `TestExpression_Window_refusals` with "is not in the vocabulary of the README", since that table writes `||`.
+
+### What I learned
+
+An `exists` over an aggregate of the outer statement's columns is not always true in place: `select id, exists (select max(t.id) from p) from t` makes the whole statement an aggregate in SQLite, with one row. The message says so.
+
+### What was tricky
+
+`nulls last` on a condition needs a term before it that tells NULL from the other two, and `is null` takes no condition in s4ql. `case when c then 0 when not-c then 0 else 1 end` does, with the opposite operator.
+
+### What warrants review
+
+The allow-lists: that a message with advice never comes where its rewrite gives other rows. The tests are the five new cases of `TestHunt`, the rows of `TestEngine_windowAdvice`, and `TestSpool`. With each fault put back, its test fails.
+
+### Future work
+
+A column that is only `null` still has the type of an integer outside a correlated subquery. `/docs/todo/review-fixes.md` has it with the other known differences.

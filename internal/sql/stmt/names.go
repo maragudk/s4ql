@@ -389,7 +389,14 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 		}
 		group := r.matchGroup(s.GroupBy, key)
 		if group == 0 {
-			panic(stop{&NotSupportedError{What: "ORDER BY other than a GROUP BY column", Offset: at}})
+			what := "ORDER BY other than a GROUP BY column"
+			// An expression of nothing but columns that the select groups by has one value in each group.
+			if _, outside := columnOutside(key, func(n Name) bool {
+				return r.matchGroup(s.GroupBy, Expression{Kind: ExprColumn, Column: n}) > 0
+			}); !outside && key.Kind != ExprColumn && !key.Random() && !s.Distinct {
+				what += "; add the expression to the end of GROUP BY too, which leaves the groups as they are"
+			}
+			panic(stop{&NotSupportedError{What: what, Offset: at}})
 		}
 		if earlier, ok := seen[group]; ok && r.sameKey(key, earlier) {
 			// A term in another spelling is taken here, as [recognizer.checkGroupTerm] says.

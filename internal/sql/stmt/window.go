@@ -497,13 +497,30 @@ func (r *recognizer) window(core *ast.SimpleSelect, exists bool, c *ast.FuncCall
 				r.take(term.Order)
 			}
 			if term.Nulls.Present() && r.isNext(term.Nulls) {
-				r.reject("NULLS FIRST or NULLS LAST in a window; put a term before this one, IS NULL of it for NULLS LAST and IS NOT NULL for NULLS FIRST")
+				r.reject(nullsInWindow(terms[len(terms)-1], term.Order.Kind == token.Desc, isWord(term.Which, "last")))
 			}
 			w.Descending = append(w.Descending, term.Order.Kind == token.Desc)
 		}
 	}
 	r.take(c.Over.RParen)
 	return Expression{Kind: ExprWindow, Window: w, Operands: terms, Span: spanOf(c)}
+}
+
+// nullsInWindow refuses NULLS FIRST, or NULLS LAST if last, after the term e of the ORDER BY of a window, with what
+// to write instead. No condition takes IS NULL after it.
+func nullsInWindow(e Expression, descending, last bool) string {
+	const name = "NULLS FIRST or NULLS LAST in a window; "
+	switch {
+	case descending == last:
+		return name + "leave it out, since NULL sorts first in ascending order and last in descending order without it"
+	case e.Kind == ExprIsNull:
+		return name + "leave it out, since IS NULL and IS NOT NULL never give NULL"
+	case e.Kind == ExprLike:
+		return name + "put a term before this one, (the text || the pattern) IS NULL for NULLS LAST and IS NOT NULL for NULLS FIRST"
+	case e.Kind == ExprCompare || e.Kind == ExprIn:
+		return name + "put a term before this one, CASE WHEN the condition THEN 0 WHEN its opposite THEN 0 ELSE 1 END for NULLS LAST, and with ELSE -1 for NULLS FIRST"
+	}
+	return name + "put a term before this one, IS NULL of it for NULLS LAST and IS NOT NULL for NULLS FIRST"
 }
 
 // aggregateInWindow refuses a window with an aggregate in a select without GROUP BY, which can be its only one.

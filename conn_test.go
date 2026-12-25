@@ -6162,7 +6162,7 @@ func TestCountStar(t *testing.T) {
 			{"select group_concat(name) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select string_agg(name, ',') from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select min(randomblob(4)), min(randomblob(4)) from users", "duplicate aggregate with randomblob (at offset 27)"},
-			{"select id from users where exists (select count(*) from empty)", "aggregate in a subquery (at offset 42)"},
+			{"select id from users where exists (select count(*) from empty)", "aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless its argument has only columns of the statement around the subquery (at offset 42)"},
 			{"select count(*)", "aggregate without FROM (at offset 15)"},
 			{"select count(*) from users order by id", "ORDER BY with an aggregate (at offset 27)"},
 			{"select count(*) from users limit 1", "LIMIT with an aggregate (at offset 27)"},
