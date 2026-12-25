@@ -2288,8 +2288,8 @@
 7	reached: cte: advice followed: order by the key of the body
 11	reached: cte: advice followed: run the subquery alone
 6	reached: cte: advice followed: show the key of the body
-3	reached: cte: advice followed: run a body beside another table apart
-3	reached: cte: advice followed: write the table of a body beside another
+8	reached: cte: advice followed: run a body beside another table apart
+8	reached: cte: advice followed: write the table of a body beside another
 12	reached: cte: bodies of both kinds under DISTINCT
 13	reached: cte: bodies of both kinds under DISTINCT and LIMIT
 28	reached: cte: bodies of both kinds under GROUP BY
@@ -2333,8 +2333,8 @@
 7	reached: cte: refused: run the parts of a compound alone
 11	reached: cte: refused: run the subquery alone
 6	reached: cte: refused: show the key of the body
-3	reached: cte: refused: write the table of a body beside another
-3	reached: cte: refused: run a body beside another table apart
+8	reached: cte: refused: write the table of a body beside another
+8	reached: cte: refused: run a body beside another table apart
 12	reached: cte: rows that tie in the order of a streamed body
 481	reached: cte: selects in a chain: 2
 323	reached: cte: selects in a chain: 3

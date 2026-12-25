@@ -1542,7 +1542,7 @@
 9	cte: advice followed: order by the key of the body
 8	cte: advice followed: run the subquery alone
 8	cte: advice followed: show the key of the body
-3	cte: advice followed: write the table of a body beside another
+25	cte: advice followed: write the table of a body beside another
 10	cte: bodies of both kinds under DISTINCT
 13	cte: bodies of both kinds under DISTINCT and LIMIT
 32	cte: bodies of both kinds under GROUP BY
@@ -1584,8 +1584,8 @@
 17	cte: refused: run the parts of a compound alone
 15	cte: refused: run the subquery alone
 11	cte: refused: show the key of the body
-3	cte: refused: write the table of a body beside another
-3	cte: refused: run a body beside another table apart
+25	cte: refused: write the table of a body beside another
+32	cte: refused: run a body beside another table apart
 12	cte: rows that tie in the order of a streamed body
 487	cte: selects in a chain: 2
 336	cte: selects in a chain: 3

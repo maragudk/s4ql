@@ -1902,8 +1902,8 @@
 8	reached: cte: refused: run the parts of a compound alone
 11	reached: cte: refused: run the subquery alone
 6	reached: cte: refused: show the key of the body
-3	reached: cte: refused: write the table of a body beside another
-3	reached: cte: refused: run a body beside another table apart
+9	reached: cte: refused: write the table of a body beside another
+8	reached: cte: refused: run a body beside another table apart
 7	reached: cte: rows that tie in the order of a streamed body
 395	reached: cte: selects in a chain: 2
 261	reached: cte: selects in a chain: 3

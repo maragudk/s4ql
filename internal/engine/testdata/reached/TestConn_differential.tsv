@@ -2266,154 +2266,132 @@ countdistinct	397	132	reached: upsert in a read-only transaction attempt to writ
 countdistinct	1155	385	reached: upsert on a conflict ok
 countdistinct	1503	501	reached: upsert without a conflict ok
 countdistinct	20	6	update with a parameter attempt to write a readonly database
-cte	210	70	reached: WHERE run by every path on a table with an index
-cte	41	13	reached: arithmetic: table read back after an evaluation error in a write transaction
-cte	237	79	reached: changed both ways
-cte	59	19	reached: changed both ways in a read-only transaction
-cte	31	10	reached: commit of a transaction whose update or delete changed rows
-cte	55	18	reached: commit of a transaction with a create index or a drop index
-cte	56	18	reached: commit of a transaction with an evaluation error
-cte	62	20	reached: create index attempt to write a readonly database
-cte	62	20	reached: create index if not exists attempt to write a readonly database in a read-only transaction
-cte	213	71	reached: create index if not exists did its work in a write transaction
-cte	113	37	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
-cte	193	64	reached: create index if not exists did nothing: an index of the name exists in a write transaction
-cte	63	21	reached: create table if not exists attempt to write a readonly database in a read-only transaction
-cte	84	28	reached: create table if not exists did its work in a write transaction
-cte	101	33	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
-cte	187	62	reached: create table if not exists did nothing: a table of the name exists in a write transaction
-cte	552	184	reached: cte: CTE that shadows a table for a later one
-cte	29	9	reached: cte: a merged body under DISTINCT
-cte	30	10	reached: cte: a merged body under DISTINCT and LIMIT
-cte	84	28	reached: cte: a merged body under GROUP BY
-cte	60	20	reached: cte: a merged body under GROUP BY and LIMIT
-cte	160	53	reached: cte: a merged body under ORDER BY
-cte	205	68	reached: cte: a merged body under ORDER BY and LIMIT
-cte	76	25	reached: cte: a merged body under an aggregate
-cte	131	43	reached: cte: a merged body under no clause
-cte	205	68	reached: cte: a streamed body under DISTINCT
-cte	194	64	reached: cte: a streamed body under DISTINCT and LIMIT
-cte	414	138	reached: cte: a streamed body under GROUP BY
-cte	307	102	reached: cte: a streamed body under GROUP BY and LIMIT
-cte	178	59	reached: cte: a streamed body under LIMIT alone
-cte	404	134	reached: cte: a streamed body under ORDER BY
-cte	598	199	reached: cte: a streamed body under ORDER BY and LIMIT
-cte	186	62	reached: cte: a streamed body under an aggregate
-cte	472	157	reached: cte: a streamed body under no clause
-cte	34	11	reached: cte: advice followed: leave out RECURSIVE
-cte	32	10	reached: cte: advice followed: leave out the hint
-cte	40	13	reached: cte: advice followed: move the order out of the body
-cte	30	10	reached: cte: advice followed: order by the groups of the body
-cte	32	10	reached: cte: advice followed: order by the key of the body
-cte	42	14	reached: cte: advice followed: run the subquery alone
-cte	41	13	reached: cte: advice followed: show the key of the body
-cte	57	19	reached: cte: bodies of both kinds under DISTINCT
-cte	43	14	reached: cte: bodies of both kinds under DISTINCT and LIMIT
-cte	101	33	reached: cte: bodies of both kinds under GROUP BY
-cte	120	40	reached: cte: bodies of both kinds under GROUP BY and LIMIT
-cte	40	13	reached: cte: bodies of both kinds under LIMIT alone
-cte	199	66	reached: cte: bodies of both kinds under ORDER BY
-cte	158	52	reached: cte: bodies of both kinds under ORDER BY and LIMIT
-cte	53	17	reached: cte: bodies of both kinds under an aggregate
-cte	119	39	reached: cte: bodies of both kinds under no clause
-cte	1855	618	reached: cte: body merged
-cte	5501	1833	reached: cte: body streamed
-cte	185	61	reached: cte: condition over a merged body: full scan
-cte	61	20	reached: cte: condition over a merged body: index
-cte	84	28	reached: cte: condition over a merged body: none
-cte	87	29	reached: cte: condition over a merged body: primary key
-cte	6	2	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
-cte	25	8	reached: cte: condition that drops rows of a streamed body with GROUP BY
-cte	96	32	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
-cte	75	25	reached: cte: condition that drops rows of a streamed body with an aggregate
-cte	54	18	reached: cte: condition that drops rows of a streamed body with no table
-cte	21	7	reached: cte: error of a streamed body that is not run
-cte	105	35	reached: cte: error of a streamed body: s4ql: division by zero
-cte	45	15	reached: cte: error of a streamed body: s4ql: integer overflow
-cte	11	3	reached: cte: error over a merged body: s4ql: division by zero
-cte	41	13	reached: cte: error over a streamed body: s4ql: division by zero
-cte	57	19	reached: cte: join of three tables or more in a merged body
-cte	214	71	reached: cte: join of three tables or more in a streamed body
-cte	61	20	reached: cte: join of three tables or more in bodies of both kinds
-cte	645	215	reached: cte: list of names that gives a column the name of another
-cte	104	34	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
-cte	23	7	reached: cte: refused by the rules: join without a lookup in a body
-cte	41	13	reached: cte: refused: join and group
-cte	39	13	reached: cte: refused: leave out RECURSIVE
-cte	47	15	reached: cte: refused: leave out the CTE that nothing reads
-cte	39	13	reached: cte: refused: leave out the hint
-cte	46	15	reached: cte: refused: move the order out of the body
-cte	30	10	reached: cte: refused: order by the groups of the body
-cte	32	10	reached: cte: refused: order by the key of the body
-cte	25	8	reached: cte: refused: run the parts of a compound alone
-cte	49	16	reached: cte: refused: run the subquery alone
-cte	42	14	reached: cte: refused: show the key of the body
-cte	48	16	reached: cte: refused: write the table of the body beside another
-cte	46	15	reached: cte: refused: write the table of the body in a left join
-cte	34	11	reached: cte: rows that tie in the order of a streamed body
-cte	1187	395	reached: cte: select over a body in a read-only transaction
-cte	1249	416	reached: cte: select over a body in a write transaction
-cte	569	189	reached: cte: select over a body in a write transaction after a change of rows
-cte	2433	811	reached: cte: selects in a chain: 2
-cte	1647	549	reached: cte: selects in a chain: 3
-cte	543	181	reached: cte: selects in a chain: 4
-cte	590	196	reached: cte: streamed body in a drawn direction
-cte	652	217	reached: cte: streamed body that is not run
-cte	444	148	reached: cte: streamed body with DISTINCT
-cte	398	132	reached: cte: streamed body with DISTINCT and LIMIT
-cte	1008	336	reached: cte: streamed body with GROUP BY
-cte	697	232	reached: cte: streamed body with GROUP BY and LIMIT
-cte	111	37	reached: cte: streamed body with LIMIT alone
-cte	1667	555	reached: cte: streamed body with ORDER BY and LIMIT
-cte	425	141	reached: cte: streamed body with an aggregate
-cte	375	125	reached: cte: streamed body with no clause
-cte	376	125	reached: cte: streamed body with no table
-cte	9	3	reached: groups: NULL key
-cte	5	1	reached: groups: composite index forward
-cte	11	3	reached: groups: result alias
-cte	11	3	reached: groups: several results
-cte	7	2	reached: groups: shared NULL key
-cte	4	1	reached: groups: sort inside a group
-cte	56	18	reached: joins: inner join
-cte	17	5	reached: joins: inner join with GROUP BY
-cte	38	12	reached: joins: inner join: a NULL that supplies the lookup
-cte	56	18	reached: joins: inner join: lookup by the primary key
-cte	25	8	reached: joins: join in a read-only transaction
-cte	28	9	reached: joins: join in a write transaction
-cte	8	2	reached: joins: join in a write transaction after a change of rows
-cte	29	9	reached: joins: left join
-cte	23	7	reached: joins: left join: a NULL that supplies the lookup
-cte	29	9	reached: joins: left join: lookup by the primary key
-cte	18	6	reached: joins: left row with a match
-cte	29	9	reached: joins: left row without a match
-cte	14	4	reached: joins: loops backward and backward
-cte	12	4	reached: joins: loops backward and forward
-cte	13	4	reached: joins: loops forward and backward
-cte	16	5	reached: joins: loops forward and forward
-cte	6	2	reached: joins: row of NULLs that WHERE keeps
-cte	28	9	reached: read both ways
+cte	156	52	reached: WHERE run by every path on a table with an index
+cte	26	8	reached: arithmetic: table read back after an evaluation error in a write transaction
+cte	191	63	reached: changed both ways
+cte	51	17	reached: changed both ways in a read-only transaction
+cte	29	9	reached: commit of a transaction whose update or delete changed rows
+cte	83	27	reached: commit of a transaction with a create index or a drop index
+cte	42	14	reached: commit of a transaction with an evaluation error
+cte	99	33	reached: create index attempt to write a readonly database
+cte	99	33	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+cte	284	94	reached: create index if not exists did its work in a write transaction
+cte	72	24	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+cte	196	65	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+cte	105	35	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+cte	147	49	reached: create table if not exists did its work in a write transaction
+cte	114	38	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+cte	204	68	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+cte	442	147	reached: cte: CTE that shadows a table for a later one
+cte	23	7	reached: cte: a merged body under DISTINCT
+cte	26	8	reached: cte: a merged body under DISTINCT and LIMIT
+cte	63	21	reached: cte: a merged body under GROUP BY
+cte	41	13	reached: cte: a merged body under GROUP BY and LIMIT
+cte	124	41	reached: cte: a merged body under ORDER BY
+cte	158	52	reached: cte: a merged body under ORDER BY and LIMIT
+cte	61	20	reached: cte: a merged body under an aggregate
+cte	104	34	reached: cte: a merged body under no clause
+cte	162	54	reached: cte: a streamed body under DISTINCT
+cte	155	51	reached: cte: a streamed body under DISTINCT and LIMIT
+cte	335	111	reached: cte: a streamed body under GROUP BY
+cte	242	80	reached: cte: a streamed body under GROUP BY and LIMIT
+cte	144	48	reached: cte: a streamed body under LIMIT alone
+cte	312	104	reached: cte: a streamed body under ORDER BY
+cte	481	160	reached: cte: a streamed body under ORDER BY and LIMIT
+cte	154	51	reached: cte: a streamed body under an aggregate
+cte	379	126	reached: cte: a streamed body under no clause
+cte	26	8	reached: cte: advice followed: leave out RECURSIVE
+cte	25	8	reached: cte: advice followed: leave out the hint
+cte	30	10	reached: cte: advice followed: move the order out of the body
+cte	24	8	reached: cte: advice followed: order by the groups of the body
+cte	22	7	reached: cte: advice followed: order by the key of the body
+cte	60	20	reached: cte: advice followed: run a body beside another table apart
+cte	36	12	reached: cte: advice followed: run the subquery alone
+cte	33	11	reached: cte: advice followed: show the key of the body
+cte	43	14	reached: cte: advice followed: write the table of a body beside another
+cte	45	15	reached: cte: bodies of both kinds under DISTINCT
+cte	32	10	reached: cte: bodies of both kinds under DISTINCT and LIMIT
+cte	79	26	reached: cte: bodies of both kinds under GROUP BY
+cte	100	33	reached: cte: bodies of both kinds under GROUP BY and LIMIT
+cte	28	9	reached: cte: bodies of both kinds under LIMIT alone
+cte	160	53	reached: cte: bodies of both kinds under ORDER BY
+cte	122	40	reached: cte: bodies of both kinds under ORDER BY and LIMIT
+cte	44	14	reached: cte: bodies of both kinds under an aggregate
+cte	96	32	reached: cte: bodies of both kinds under no clause
+cte	1458	486	reached: cte: body merged
+cte	4378	1459	reached: cte: body streamed
+cte	146	48	reached: cte: condition over a merged body: full scan
+cte	44	14	reached: cte: condition over a merged body: index
+cte	77	25	reached: cte: condition over a merged body: none
+cte	77	25	reached: cte: condition over a merged body: primary key
+cte	4	1	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
+cte	18	6	reached: cte: condition that drops rows of a streamed body with GROUP BY
+cte	74	24	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
+cte	58	19	reached: cte: condition that drops rows of a streamed body with an aggregate
+cte	43	14	reached: cte: condition that drops rows of a streamed body with no table
+cte	14	4	reached: cte: error of a streamed body that is not run
+cte	79	26	reached: cte: error of a streamed body: s4ql: division by zero
+cte	29	9	reached: cte: error of a streamed body: s4ql: integer overflow
+cte	5	1	reached: cte: error over a merged body: s4ql: division by zero
+cte	32	10	reached: cte: error over a streamed body: s4ql: division by zero
+cte	38	12	reached: cte: join of three tables or more in a merged body
+cte	174	58	reached: cte: join of three tables or more in a streamed body
+cte	47	15	reached: cte: join of three tables or more in bodies of both kinds
+cte	510	170	reached: cte: list of names that gives a column the name of another
+cte	80	26	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
+cte	34	11	reached: cte: refused by the rules: join without a lookup in a body
+cte	30	10	reached: cte: refused: leave out RECURSIVE
+cte	40	13	reached: cte: refused: leave out the CTE that nothing reads
+cte	29	9	reached: cte: refused: leave out the hint
+cte	37	12	reached: cte: refused: move the order out of the body
+cte	24	8	reached: cte: refused: order by the groups of the body
+cte	22	7	reached: cte: refused: order by the key of the body
+cte	60	20	reached: cte: refused: run a body beside another table apart
+cte	20	6	reached: cte: refused: run the parts of a compound alone
+cte	45	15	reached: cte: refused: run the subquery alone
+cte	34	11	reached: cte: refused: show the key of the body
+cte	43	14	reached: cte: refused: write the table of a body beside another
+cte	22	7	reached: cte: rows that tie in the order of a streamed body
+cte	983	327	reached: cte: select over a body in a read-only transaction
+cte	968	322	reached: cte: select over a body in a write transaction
+cte	491	163	reached: cte: select over a body in a write transaction after a change of rows
+cte	1925	641	reached: cte: selects in a chain: 2
+cte	1324	441	reached: cte: selects in a chain: 3
+cte	421	140	reached: cte: selects in a chain: 4
+cte	432	144	reached: cte: streamed body in a drawn direction
+cte	520	173	reached: cte: streamed body that is not run
+cte	351	117	reached: cte: streamed body with DISTINCT
+cte	323	107	reached: cte: streamed body with DISTINCT and LIMIT
+cte	818	272	reached: cte: streamed body with GROUP BY
+cte	543	181	reached: cte: streamed body with GROUP BY and LIMIT
+cte	83	27	reached: cte: streamed body with LIMIT alone
+cte	1324	441	reached: cte: streamed body with ORDER BY and LIMIT
+cte	336	112	reached: cte: streamed body with an aggregate
+cte	294	98	reached: cte: streamed body with no clause
+cte	306	102	reached: cte: streamed body with no table
+cte	22	7	reached: read both ways
 cte	4	1	reached: read both ways in a read-only transaction
-cte	20	6	reached: roll back of a transaction whose update or delete changed rows
-cte	13	4	reached: roll back of a transaction with a create index or a drop index
-cte	28	9	reached: roll back of a transaction with an evaluation error
-cte	48	16	reached: select read by the access that the model chooses
-cte	19	6	reached: select without ORDER BY whose rows came in the order of the key of its access
-cte	12	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-cte	41	13	reached: several statements: a commit of each of two statements or more of a text outside a transaction
-cte	2682	894	reached: several statements: a statement that ran on a table that an earlier statement of the text created
-cte	824	274	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
-cte	65	21	reached: several statements: a text in a read-only transaction
-cte	105	35	reached: several statements: a text in a write transaction
-cte	35	11	reached: several statements: commit of a read-only transaction in which a text failed
-cte	4	1	reached: several statements: one commit of a text outside a transaction
-cte	22	7	reached: several statements: roll back of a read-only transaction in which a text failed
-cte	52	17	reached: several statements: stopped after a statement ran, in a read-only transaction
-cte	52	17	reached: several statements: stopped at a middle statement: SQLite's error
-cte	13	4	reached: several statements: stopped at the first statement: SQLite's error
-cte	547	182	reached: upsert in a read-only transaction attempt to write a readonly database
-cte	1987	662	reached: upsert on a conflict ok
-cte	2286	762	reached: upsert without a conflict ok
-cte	30	10	update with a parameter attempt to write a readonly database
+cte	16	5	reached: roll back of a transaction whose update or delete changed rows
+cte	30	10	reached: roll back of a transaction with a create index or a drop index
+cte	17	5	reached: roll back of a transaction with an evaluation error
+cte	30	10	reached: select read by the access that the model chooses
+cte	10	3	reached: select without ORDER BY whose rows came in the order of the key of its access
+cte	14	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+cte	38	12	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+cte	2968	989	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+cte	984	328	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+cte	57	19	reached: several statements: a text in a read-only transaction
+cte	80	26	reached: several statements: a text in a write transaction
+cte	32	10	reached: several statements: commit of a read-only transaction in which a text failed
+cte	3	1	reached: several statements: one commit of a text outside a transaction
+cte	17	5	reached: several statements: roll back of a read-only transaction in which a text failed
+cte	42	14	reached: several statements: stopped after a statement ran, in a read-only transaction
+cte	42	14	reached: several statements: stopped at a middle statement: SQLite's error
+cte	15	5	reached: several statements: stopped at the first statement: SQLite's error
+cte	668	222	reached: upsert in a read-only transaction attempt to write a readonly database
+cte	2064	688	reached: upsert on a conflict ok
+cte	3009	1003	reached: upsert without a conflict ok
+cte	24	8	update with a parameter attempt to write a readonly database
 valuesexprs	1	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 valuesexprs	2	=	excused: arithmetic refused by the rule of exact types
 valuesexprs	4	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -2620,22 +2598,22 @@ returningexprs	20	6	reached: returning: advice followed: run an EXISTS of RETURN
 returningexprs	19	6	reached: returning: advice followed: write * for * of a table in RETURNING
 returningexprs	44	14	reached: returning: advice followed: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
 returningexprs	673	224	reached: returning: alias
-returningexprs	101	33	reached: returning: call of coalesce
+returningexprs	97	32	reached: returning: call of coalesce
 returningexprs	20	6	reached: returning: call of date
-returningexprs	58	19	reached: returning: call of datetime
+returningexprs	59	19	reached: returning: call of datetime
 returningexprs	117	39	reached: returning: call of hex
 returningexprs	19	6	reached: returning: call of if
-returningexprs	47	15	reached: returning: call of ifnull
-returningexprs	39	13	reached: returning: call of iif
+returningexprs	46	15	reached: returning: call of ifnull
+returningexprs	40	13	reached: returning: call of iif
 returningexprs	12	4	reached: returning: call of julianday
 returningexprs	203	67	reached: returning: call of lower
-returningexprs	53	17	reached: returning: call of nullif
+returningexprs	57	19	reached: returning: call of nullif
 returningexprs	204	68	reached: returning: call of randomblob
 returningexprs	63	21	reached: returning: call of strftime
 returningexprs	24	8	reached: returning: call of time
-returningexprs	91	30	reached: returning: call of unixepoch
+returningexprs	90	30	reached: returning: call of unixepoch
 returningexprs	624	208	reached: returning: column beside an expression
-returningexprs	384	128	reached: returning: column by the name of its table
+returningexprs	381	127	reached: returning: column by the name of its table
 returningexprs	29	9	reached: returning: delete that fails
 returningexprs	112	37	reached: returning: delete that returns a row
 returningexprs	146	48	reached: returning: delete that returns no row
@@ -2646,7 +2624,7 @@ returningexprs	40	13	reached: returning: error of a row: division by zero
 returningexprs	56	18	reached: returning: error of a row: integer overflow
 returningexprs	17	5	reached: returning: error of a row: length of randomblob that is NULL or below 1
 returningexprs	9	3	reached: returning: error of a row: real result that is not finite
-returningexprs	108	36	reached: returning: expression over a column that the update sets
+returningexprs	106	35	reached: returning: expression over a column that the update sets
 returningexprs	10	3	reached: returning: insert of several rows or nothing that fails
 returningexprs	17	5	reached: returning: insert of several rows or nothing that returns a row
 returningexprs	9	3	reached: returning: insert of several rows or nothing that returns no row
@@ -2664,29 +2642,29 @@ returningexprs	217	72	reached: returning: insert or update that returns a row
 returningexprs	23	7	reached: returning: insert or update that returns no row
 returningexprs	13	4	reached: returning: insert that fails
 returningexprs	138	46	reached: returning: insert that returns a row
-returningexprs	219	73	reached: returning: operator *
-returningexprs	293	97	reached: returning: operator +
-returningexprs	320	106	reached: returning: operator -
+returningexprs	218	72	reached: returning: operator *
+returningexprs	292	97	reached: returning: operator +
+returningexprs	319	106	reached: returning: operator -
 returningexprs	206	68	reached: returning: operator /
 returningexprs	35	11	reached: returning: operator AND
-returningexprs	172	57	reached: returning: operator CASE
-returningexprs	259	86	reached: returning: operator ||
+returningexprs	161	53	reached: returning: operator CASE
+returningexprs	260	86	reached: returning: operator ||
 returningexprs	37	12	reached: returning: refused: add seconds to the time in RETURNING
 returningexprs	70	23	reached: returning: refused: run a subquery of RETURNING after the statement
 returningexprs	29	9	reached: returning: refused: run an EXISTS of RETURNING after the statement
 returningexprs	26	8	reached: returning: refused: write * for * of a table in RETURNING
 returningexprs	44	14	reached: returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
-returningexprs	48	16	reached: returning: result of !=
-returningexprs	42	14	reached: returning: result of <
-returningexprs	28	9	reached: returning: result of <=
-returningexprs	42	14	reached: returning: result of =
+returningexprs	47	15	reached: returning: result of !=
+returningexprs	41	13	reached: returning: result of <
+returningexprs	26	8	reached: returning: result of <=
+returningexprs	41	13	reached: returning: result of =
 returningexprs	31	10	reached: returning: result of >
-returningexprs	30	10	reached: returning: result of >=
-returningexprs	37	12	reached: returning: result of IN
-returningexprs	20	6	reached: returning: result of IS NOT NULL
+returningexprs	32	10	reached: returning: result of >=
+returningexprs	35	11	reached: returning: result of IN
+returningexprs	21	7	reached: returning: result of IS NOT NULL
 returningexprs	14	4	reached: returning: result of IS NULL
 returningexprs	107	35	reached: returning: result of LIKE
-returningexprs	36	12	reached: returning: result of NOT IN
+returningexprs	35	11	reached: returning: result of NOT IN
 returningexprs	42	14	reached: returning: result of NOT LIKE
 returningexprs	55	18	reached: returning: update that fails
 returningexprs	188	62	reached: returning: update that returns a row
@@ -2734,8 +2712,8 @@ returningexprs	6	2	reached: upsert do update on a conflict in a write transactio
 returningexprs	10	3	reached: upsert in a read-only transaction attempt to write a readonly database
 returningexprs	12	4	reached: upsert on a conflict ok
 returningexprs	20	6	reached: upsert without a conflict ok
-returningexprs	60	20	update attempt to write a readonly database
-returningexprs	202	67	update with a parameter attempt to write a readonly database
+returningexprs	63	21	update attempt to write a readonly database
+returningexprs	199	66	update with a parameter attempt to write a readonly database
 like	23	7	delete attempt to write a readonly database
 like	248	82	reached: WHERE run by every path on a table with an index
 like	295	98	reached: changed both ways
