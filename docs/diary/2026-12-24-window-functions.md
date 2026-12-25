@@ -413,3 +413,39 @@ In the fifth round the two reviewers gave opposite answers of SQLite for `exists
 - A condition around the body on the terms of every PARTITION BY could choose the access of the body.
 - A correlated `not exists` names no rewrite that runs. The branch that builds correlated subqueries is on it.
 - A window function in a subquery of `in`, of `exists`, or as a value waits for bodies in subqueries.
+
+## Step 8: The merge with `union`, and windows beside the other new forms
+
+**Author:** window-landing agent
+
+**Verbatim prompt:** none of its own. The lead asked for the merge with `main`, a check of windows beside what `main` had gained, one review by codex, and the final runs.
+
+**Interpretation:** resolve the merge, search for other rows than SQLite's where two features meet, and prove that no other profile moved.
+
+**Inferred intent:** the two window functions land without a wrong answer beside a feature that they never met.
+
+I merged `main` at 51e2c50d, which had gained `union`, more text functions, `cast`, unique constraints, and added columns since the branch was cut, and ran windows together with each of them against SQLite.
+
+### What changed and why
+
+- A row beside a window function is refused where a nested `replace`, a random `min` or `max` of several arguments, or the set of a `trim` could take it over the length limit. SQLite gives `string or blob too big` there, and s4ql gave rows.
+- The message for a window function beside an aggregate now also says to write its value, such as 1 for `count(*) over ()`, where a `union` or a `select` around it needs the column. "Leave it out" gave an arm with a column too few.
+- `statement.windows.rows` counts what the windows in the arms of a compound see. It was 0 there.
+
+### What worked
+
+About 600 statements by hand and 7,500 drawn ones gave no other row, type, or promised order than SQLite. With the form switched off, the counts of all four generated checks are those of `main`, row for row, so the 336 rows of `aggregates` that moved come from `count(*) over ()`, which that profile always drew.
+
+### What didn't work
+
+- The merge dropped the call of `plantWindowBody`, so three planted bugs planted nothing. `make lint` found it as unused code.
+- My first bound for `replace` computed the bound of the third operand up to three times, so 40 nested calls did not finish. Codex found it by reading, and also the set of `trim`.
+- Codex's content filter stopped the first review. A plainer prompt went through.
+
+### What I learned
+
+A `not null unique` column does not end the order of a window, as it does not end that of a `limit`. The refusal asks for the primary key, which changes no number.
+
+### What warrants review
+
+`windowGrowth` and `fixedLength` in `internal/engine/window.go`: a new function that makes a text longer, or that chooses between its arguments, needs a case there, and nothing but the length limit shows that it is missing.
