@@ -7933,8 +7933,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"forwardBackward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
 		// 0.0 and -0.0 in the arms of a UNION, of which one row shows.
 		{"unionArmDrawn", defaultWorkload, "default", stmttest.Union, append(slices.Clone(drawnFinds), compoundRows...)},
-		{"zeroSignLost", defaultWorkload, "default", stmttest.Union, compoundRows},
-		{"zeroSignLost of distinct", defaultWorkload, "default", stmttest.Distinct, distinctFinds(table, anyOrder, "with another row of a group", "with other rows")},
+		{"unionFirstArm", defaultWorkload, "default", stmttest.Union, compoundFinds("with other rows")},
+		{"zeroSignLost", defaultWorkload, "default", stmttest.Union, compoundFinds("with other rows", "with other rows before its error")},
+		{"zeroSignLost of distinct", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, anyOrder, "with another row of a group", "with other rows")},
 		{"zeroSignLost of aggregates", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order"}},
 		{"sumPlain of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
 		{"sumReverse of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},

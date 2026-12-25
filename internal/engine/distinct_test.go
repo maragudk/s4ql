@@ -444,7 +444,7 @@ func TestEngine_distinctAdvice_generated(t *testing.T) {
 				}
 				want := d.o.run(t, src, bound...)
 				is.Equal(t, "", want.err, src)
-				is.Equal(t, unsigned(want), unsigned(got), strings.Join(append(trace, src), "\n"))
+				is.True(t, want.String() == got.String() || otherZero(t, d.o, src, bound, stmtOf(src).(*stmt.Select), got, want), fmt.Sprintf("%v gives %v, and SQLite %v", strings.Join(append(trace, src), "\n"), got, want))
 				if (grouped || dropped == len(list)-listed || by == nil) && !moved && !strings.Contains(first, "limit") {
 					// The rows are those of the first statement, once the added columns are left out.
 					var rows, wanted []string
@@ -747,8 +747,13 @@ func judgeDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		return fail("the model of DISTINCT fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && c.Query && (text.err != "" || unsigned(text) != unsigned(got)):
-		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+	case got.err == "" && c.Query && text.String() != got.String():
+		if !otherZero(t, o, c.Src, args, s, got, text) {
+			return fail("the engine gives %v, and SQLite for the text %v", got, text)
+		}
+		if count != nil {
+			count(otherZeroKind)
+		}
 	}
 	if failure := judgeAdvice(c, got, count); failure != "" {
 		return fail("%v", failure)
@@ -757,17 +762,6 @@ func judgeDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		count("advice followed: " + c.Follows)
 	}
 	return ""
-}
-
-// unsigned gives the text of the answer a with each zero of a real positive, since the first row that a
-// group shows is another one in another direction of a scan.
-func unsigned(a answer) string {
-	b := a
-	b.rows = nil
-	for _, row := range a.rows {
-		b.rows = append(b.rows, strings.ReplaceAll(row+",", "real -0,", "real 0,"))
-	}
-	return b.String()
 }
 
 // checkDistinctModel runs the call c of the SELECT DISTINCT s on both instances of the pair and compares
@@ -837,8 +831,11 @@ func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 			return fail("the engine gives %v, and SQLite %v", a, want)
 		}
 		p.y.excused("SQLite's error in a DISTINCT with several conditions")
-	case c.Query && unsigned(a) != unsigned(want):
-		return fail("the engine gives %v, and SQLite %v", a, want)
+	case c.Query && a.String() != want.String():
+		if !otherZero(t, p.o, c.Src, args, s, a, want) {
+			return fail("the engine gives %v, and SQLite %v", a, want)
+		}
+		p.y.excused(otherZeroKind)
 	}
 	return ""
 }

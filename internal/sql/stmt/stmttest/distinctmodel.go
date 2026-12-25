@@ -543,7 +543,7 @@ func splitRow(row string) ([]any, error) {
 		} else {
 			field, _, _ = strings.Cut(rest, ",")
 			number := strings.TrimPrefix(strings.TrimPrefix(field, "real "), "float64:")
-			if n, err := strconv.ParseInt(field, 10, 64); err == nil {
+			if n, err := strconv.ParseInt(field, 10, 64); err == nil && field != "-0" {
 				value = n
 			} else if f, err := strconv.ParseFloat(number, 64); err == nil {
 				value = f

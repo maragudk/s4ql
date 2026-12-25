@@ -3,6 +3,7 @@ package engine_test
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"maps"
 	"regexp"
@@ -1026,13 +1027,25 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s):
 		// SQLite sums groups that the LIMIT leaves out where it sorts them after it has formed them, also
 		// over a table. The model has the rows.
-	case got.err == "" && text.err == "1/1: integer overflow" && sumsOtherwise(t, o, c.Src, args, innermost, got):
+	case got.err == "" && text.err == "1/1: integer overflow" && sumsOtherwise(t, o, c.Src, args, s, got):
 		// The running total of a sum overflows in one order of the rows and not in another, and the engine
 		// and SQLite may choose two. The model has the rows of the engine's order.
-	case got.err == "" && c.Query && (text.err != "" || unsigned(text) != unsigned(got)):
-		if o.reals && (m.Depends() && strings.Contains(c.Src, "sum(") || ordersOtherwise(t, o, c.Src, args, s, got, text)) {
+	case got.err == "" && c.Query && text.String() != got.String():
+		if otherZero(t, o, c.Src, args, s, got, text) {
 			if count != nil {
-				count("SQLite's sum in another order of the rows")
+				count(otherZeroKind)
+			}
+			break
+		}
+		kind := ""
+		if o.reals {
+			if kind = ordersOtherwise(t, o, c.Src, args, s, got, text); kind == "" && m.Depends() && strings.Contains(c.Src, "sum(") {
+				kind = "a sum that another order of the rows changes in the model"
+			}
+		}
+		if kind != "" {
+			if count != nil {
+				count(kind)
 			}
 			break
 		}
@@ -1046,61 +1059,205 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 
 var joinPattern = regexp.MustCompile(`(left )?join `)
 
-// ordersOtherwise reports whether SQLite's answer text for the select s with the text src is that of one order
-// of its rows, of which the engine's answer got is another: whether s sums, and SQLite gives got, or a third answer,
-// when it reads the tables by another path than the ones that its planner chose, which are the loops of its joins in
-// the order of the text, the primary key, and each index, in either direction. SQLite gives the rows of a body with a
-// row_number in the order of its window, and s4ql in that of its table, which no path changes. The model has the
-// engine's order.
-func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got, text answer) bool {
+// pathAnswers gives SQLite's answers for the select s with the text src when it reads the tables by another path than
+// the ones that its planner chose: each table, also that of a subquery, by its primary key or by one of its indexes,
+// every pair of them, the loops of the inner joins in the order of the text or in its own, what no path orders in
+// either direction, and the rows of a DISTINCT in a body sorted, as s4ql gives them where it sorts, or not. The orders
+// of the engine's rows are among these.
+func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select) iter.Seq[answer] {
 	t.Helper()
-	if !strings.Contains(src, "sum(") && !strings.Contains(src, "avg(") {
-		return false
-	}
-	// at are the ends of the names of the tables with the paths to each, the last first.
+	// at are the ends of the names of the tables with the paths to each, and those of the bodies with a DISTINCT, with
+	// the order that SQLite keeps only with a LIMIT, the last first.
 	type named struct {
 		at    int
 		paths []string
 	}
 	var tables []named
-	for _, arm := range stmttest.Arms(s) {
-		for arm.Body != nil {
-			arm = arm.Body.Select
-			if stmttest.HasWindow(arm) {
-				return true
-			}
+	all := 1
+	sorted := func(body *stmt.Select) {
+		if !body.Distinct || body.Limited() {
+			return
 		}
-		n := named{at: max(arm.Table.Offset+len(arm.Table.Raw), arm.Alias.Offset+len(arm.Alias.Raw)), paths: []string{"", fmt.Sprintf(" indexed by %q", "sqlite_autoindex_"+arm.Table.Value+"_1")}}
-		for _, ix := range o.joinTable(t, arm.Table).Indexes {
+		at := body.Span.End
+		order := func(n int) string {
+			positions := " order by 1"
+			for i := 2; i <= n; i++ {
+				positions += fmt.Sprint(", ", i)
+			}
+			return positions + " limit 1000000"
+		}
+		n := 0
+		for o.prepare(t, src[:at]+order(n+1)+src[at:]) == nil {
+			n++
+		}
+		if n > 0 {
+			tables, all = append(tables, named{at: at, paths: []string{"", order(n)}}), all*2
+		}
+	}
+	add := func(name, alias stmt.Name) {
+		if name.Raw == "" {
+			return
+		}
+		if _, columns := o.columns(t, name.Value); columns == nil {
+			return
+		}
+		at := max(name.Offset+len(name.Raw), alias.Offset+len(alias.Raw))
+		if slices.ContainsFunc(tables, func(n named) bool { return n.at == at }) {
+			return
+		}
+		// SQLite ignores NOT INDEXED for a table without rowids, whose primary key has an index of this name.
+		n := named{at: at, paths: []string{fmt.Sprintf(" indexed by %q", "sqlite_autoindex_"+name.Value+"_1")}}
+		for _, ix := range o.joinTable(t, name).Indexes {
 			n.paths = append(n.paths, fmt.Sprintf(" indexed by %q", ix.Name))
 		}
-		tables = append(tables, n)
+		tables, all = append(tables, n), all*len(n.paths)
 	}
+	var read func(s *stmt.Select)
+	read = func(s *stmt.Select) {
+		for _, arm := range stmttest.Arms(s) {
+			for ; ; arm = arm.Body.Select {
+				for _, inner := range arm.Subqueries {
+					read(&inner)
+				}
+				if arm.Body == nil {
+					break
+				}
+				if !arm.Body.Select.Compound {
+					sorted(arm.Body.Select)
+				}
+			}
+			add(arm.Table, arm.Alias)
+			for _, j := range arm.Joins {
+				add(j.Table, j.Alias)
+			}
+		}
+	}
+	read(s)
 	slices.SortFunc(tables, func(a, b named) int { return b.at - a.at })
-	defer func() { is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = off").err) }()
-	for _, reverse := range []string{"off", "on"} {
-		is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = "+reverse).err)
-		for path := range 5 {
-			for _, crossed := range []bool{false, true} {
+	return func(yield func(answer) bool) {
+		defer func() { is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = off").err) }()
+		for _, reverse := range []string{"off", "on"} {
+			is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = "+reverse).err)
+			for path := range min(all, 200) {
 				varied := src
 				for _, n := range tables {
 					varied = varied[:n.at] + n.paths[path%len(n.paths)] + varied[n.at:]
+					path /= len(n.paths)
 				}
-				if crossed {
-					varied = joinPattern.ReplaceAllStringFunc(varied, func(join string) string {
-						if strings.HasPrefix(join, "left ") {
-							return join
-						}
-						return "cross " + join
-					})
-				}
-				if a := o.run(t, varied, args...); (a.err == "" || a.err == "1/1: integer overflow") && unsigned(a) != unsigned(text) {
-					return true
+				crossed := joinPattern.ReplaceAllStringFunc(varied, func(join string) string {
+					if strings.HasPrefix(join, "left ") {
+						return join
+					}
+					return "cross " + join
+				})
+				if !yield(o.run(t, crossed, args...)) || crossed != varied && !yield(o.run(t, varied, args...)) {
+					return
 				}
 			}
 		}
 	}
+}
+
+// otherZeroKind counts what [otherZero] takes.
+const otherZeroKind = "a zero of the sign that SQLite gives on another path"
+
+// otherZero reports whether SQLite's answer text for the select s with the text src differs from the engine's answer
+// got in the signs of zeros alone, and SQLite gives got to the bit on another path to the tables: of the rows that a
+// DISTINCT, a GROUP BY, an arm of a UNION, a min, or a max takes for equal, the first shows, and a zero can be the
+// other one in another order.
+func otherZero(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got, text answer) bool {
+	t.Helper()
+	if signless(got) != signless(text) {
+		return false
+	}
+	for a := range pathAnswers(t, o, src, args, s) {
+		if a.String() == got.String() {
+			return true
+		}
+	}
 	return false
+}
+
+// signless gives the text of the answer a with 0.0 for each -0.0, to tell a zero of the other sign from another value.
+func signless(a answer) string {
+	b := a
+	b.rows = nil
+	for _, row := range a.rows {
+		b.rows = append(b.rows, strings.ReplaceAll(row+",", "real -0,", "real 0,"))
+	}
+	return b.String()
+}
+
+func TestOtherZero(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{
+		"create table t (k int primary key, g int not null, x real not null) strict, without rowid",
+		"insert into t values (1, 1, -1.0), (2, 1, 1.0), (3, 2, 3.0), (4, 2, 2.0)",
+		"create index t_x on t (x desc)",
+	} {
+		is.Equal(t, "", o.run(t, src).err, src)
+	}
+	zeros := strings.NewReplacer("real -0", "real 0", "real 0", "real -0")
+	for _, test := range []struct {
+		name, src string
+		expected  bool
+	}{
+		{"should take the zero of a DISTINCT that the other end of an index gives", "select distinct x * 0.0 as z from t", true},
+		{"should take the zero of a max that the other end of an index gives", "select max(x * 0.0) as z from t", true},
+		{"should take the zero of a group that the other end of an index gives", "select x * 0.0 as z from t group by x * 0.0", true},
+		{"should take the zero of the last arm of a UNION on another path", "select 0.0 as z union select x * 0.0 from t where g = 1", true},
+		{"should take the zero of a correlated subquery on another path", "select k, (select max(b.x * 0.0) from t as b where b.g = a.g) as z from t as a where a.k = 1", true},
+		{"should take the zero over a DISTINCT that is sorted by its list", "select distinct x * 0.0 as z from (select distinct k * -1 as n, x from t where g = 1)", true},
+		{"should refuse a zero that no row has", "select distinct x * 0.0 as z from t where g = 2", false},
+		{"should refuse the zero of the first of two arms", "select 0.0 as z union select -0.0", false},
+		{"should refuse the zero of the first arm of a UNION where the last has one sign", "select x * 0.0 as z from t where g = 1 union select x * -0.0 from t where g = 2", false},
+		{"should refuse the zero of a plain select", "select x * 0.0 as z from t where k = 1", false},
+		{"should refuse another value than a zero", "select max(x) as z from t", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			text := o.run(t, test.src)
+			is.Equal(t, "", text.err)
+			got := text
+			got.rows = nil
+			for _, row := range text.rows {
+				if other := zeros.Replace(row); other != row {
+					row = other
+				} else {
+					row += "1"
+				}
+				got.rows = append(got.rows, row)
+			}
+			is.Equal(t, test.expected, otherZero(t, o, test.src, nil, stmtOf(test.src).(*stmt.Select), got, text), got.String())
+		})
+	}
+}
+
+// ordersOtherwise gives how SQLite's answer text for the select s with the text src is that of one order of its rows
+// and the engine's answer got that of another, or "" where neither can be told: s sums, and SQLite gives got to the
+// bit, or at least a third answer, on one of [pathAnswers]. SQLite gives the rows of a body with a row_number in the
+// order of its window, and s4ql in that of its table, which no path changes. The model has the engine's order in each.
+func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got, text answer) string {
+	t.Helper()
+	if !strings.Contains(src, "sum(") && !strings.Contains(src, "avg(") {
+		return ""
+	}
+	kind := ""
+	for _, arm := range stmttest.Arms(s) {
+		for arm.Body != nil {
+			if arm = arm.Body.Select; stmttest.HasWindow(arm) {
+				kind = "a sum over a body that SQLite orders by its window"
+			}
+		}
+	}
+	for a := range pathAnswers(t, o, src, args, s) {
+		switch {
+		case a.String() == got.String():
+			return "a sum that SQLite gives on another path"
+		case kind == "" && (a.err == "" || a.err == "1/1: integer overflow") && signless(a) != signless(text):
+			kind = "a sum that SQLite changes on another path"
+		}
+	}
+	return kind
 }
 
 // limitsSums reports whether the select s, or a body in it, has a LIMIT on groups with a sum.
@@ -1116,27 +1273,12 @@ func limitsSums(s *stmt.Select) bool {
 	return false
 }
 
-// sumsOtherwise reports whether SQLite gives the answer got for the text src when it reads the table of the
-// innermost select by another path than the one that its planner chose: by the primary key or by an index,
-// in either direction.
-func sumsOtherwise(t testing.TB, o *oracle, src string, args []any, innermost *stmt.Select, got answer) bool {
+// sumsOtherwise reports whether SQLite gives the answer got for the text src of the select s on one of [pathAnswers].
+func sumsOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) bool {
 	t.Helper()
-	if !innermost.HasTable() {
-		return false
-	}
-	// SQLite ignores NOT INDEXED for a table without rowids, whose primary key has an index of this name.
-	paths := []string{fmt.Sprintf(" indexed by %q", "sqlite_autoindex_"+innermost.Table.Value+"_1")}
-	for _, ix := range o.joinTable(t, innermost.Table).Indexes {
-		paths = append(paths, fmt.Sprintf(" indexed by %q", ix.Name))
-	}
-	at := max(innermost.Table.Offset+len(innermost.Table.Raw), innermost.Alias.Offset+len(innermost.Alias.Raw))
-	defer func() { is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = off").err) }()
-	for _, reverse := range []string{"off", "on"} {
-		is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = "+reverse).err)
-		for _, path := range paths {
-			if a := o.run(t, src[:at]+path+src[at:], args...); a.err == "" && unsigned(a) == unsigned(got) {
-				return true
-			}
+	for a := range pathAnswers(t, o, src, args, s) {
+		if a.String() == got.String() {
+			return true
 		}
 	}
 	return false
@@ -1197,8 +1339,11 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 		return fail("the engine gives %v (%v), and SQLite %v", a, a.message, want)
 	case want.err != "":
 		p.y.excused("SQLite's error in a select over a body outside its profile")
-	case c.Query && unsigned(a) != unsigned(want):
-		return fail("the engine gives %v, and SQLite %v", a, want)
+	case c.Query && a.String() != want.String():
+		if !otherZero(t, p.o, c.Src, oracleArgs(c.Args), s, a, want) {
+			return fail("the engine gives %v, and SQLite %v", a, want)
+		}
+		p.y.excused(otherZeroKind)
 	default:
 		p.count("cte: select over a body outside its profile")
 		if p.correlated && c.Follows != "" {

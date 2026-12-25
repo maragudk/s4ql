@@ -1529,6 +1529,14 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		// [pair.sortTooBig] says, so its rows are those without the length limit.
 		text = o.unlimited(t, c.Src, args...)
 	}
+	sum := ""
+	if o.reals && got.err == "" && text.String() != got.String() {
+		if text.err == "" && otherZero(t, o, c.Src, args, s, got, text) {
+			sum = otherZeroKind
+		} else {
+			sum = ordersOtherwise(t, o, c.Src, args, s, got, text)
+		}
+	}
 	switch {
 	case err != nil:
 		return fail("the model of joins fails: %v", err)
@@ -1537,10 +1545,9 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	case got.err == "" && text.err == "18/18: string or blob too big" && stmttest.HasSetInOr(s):
 		// SQLite tests IN of a subquery after its neighbours in an OR, and so computes a text that the order of
 		// the text leaves out.
-	case o.reals && got.err == "" && text.err == "" && unsigned(text) == unsigned(got):
-	case o.reals && got.err == "" && ordersOtherwise(t, o, c.Src, args, s, got, text):
+	case sum != "":
 		if count != nil {
-			count("SQLite's sum in another order of the rows")
+			count(sum)
 		}
 	case got.err == "" && text.err == "" && text.String() != got.String(), got.err == "" && text.err != "" && stmttest.HasSet(s):
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)

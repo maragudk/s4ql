@@ -226,6 +226,58 @@ func TestReadSpool_Held(t *testing.T) {
 	})
 }
 
+func TestReadSpool_Replace(t *testing.T) {
+	negative := math.Copysign(0, -1)
+	for _, width := range []int{1, 31, 32, core.MaxSpoolKeys} {
+		t.Run(fmt.Sprintf("should replace the row of a key of %v terms in its place, at the same bytes", width), func(t *testing.T) {
+			d := newWorld(t).serve(t, "a", core.Options{})
+			s, err := d.NewReadSpool(t.Context(), make([]bool, width), nil)
+			is.NotError(t, err)
+			defer func() { is.NotError(t, s.Close(t.Context())) }()
+			key := func(last any) []*s4qlpb.Value {
+				args := make([]any, width)
+				args[width-1] = last
+				return row(args...)
+			}
+			for _, v := range []float64{1, 0, -1} {
+				is.NotError(t, s.Put(t.Context(), key(v), row(v, 1)))
+			}
+			bytes := s.Bytes()
+			var held []*s4qlpb.Value
+			is.NotError(t, s.Replace(t.Context(), key(negative), func(row []*s4qlpb.Value) []*s4qlpb.Value {
+				held = row
+				return nil
+			}))
+			is.True(t, len(held) == 2 && !math.Signbit(held[0].GetReal()) && held[1].GetInteger() == 1)
+			is.NotError(t, s.Replace(t.Context(), key(negative), func([]*s4qlpb.Value) []*s4qlpb.Value { return row(negative, 2) }))
+			is.Equal(t, bytes, s.Bytes())
+			is.Equal(t, int64(3), s.Rows())
+			for _, want := range [][2]float64{{-1, 1}, {negative, 2}, {1, 1}} {
+				got, err := s.Next(t.Context())
+				is.NotError(t, err)
+				is.True(t, got[0].GetReal() == want[0] && math.Signbit(got[0].GetReal()) == math.Signbit(want[0]) && got[1].GetInteger() == int64(want[1]))
+			}
+		})
+	}
+
+	t.Run("should refuse a key that it does not hold and a row of other bytes, and close on a fault of the database", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
+		is.NotError(t, err)
+		c, _, _ := s.Handles()
+		is.NotError(t, s.Put(t.Context(), row(1), row(1)))
+		by := func(v any) func([]*s4qlpb.Value) []*s4qlpb.Value {
+			return func([]*s4qlpb.Value) []*s4qlpb.Value { return row(v) }
+		}
+		is.Error(t, core.ErrInvalid, s.Replace(t.Context(), row(2), by(3)))
+		is.Error(t, core.ErrInvalid, s.Replace(t.Context(), row(1), by("long")))
+		is.NotError(t, s.Replace(t.Context(), row(1), by(3)))
+		is.NotError(t, c.Exec("drop table spool"))
+		is.Error(t, core.ErrLocal, s.Replace(t.Context(), row(1), by(4)))
+		checkSpoolClosed(t, c)
+	})
+}
+
 func TestReadSpoolSharedCache(t *testing.T) {
 	w := newWorld(t)
 	a := w.serve(t, "a", core.Options{})

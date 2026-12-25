@@ -3,6 +3,7 @@ package stmttest
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -59,6 +60,8 @@ type compoundRows struct {
 	compared int
 	// none is whether no arm in it was asked for a row.
 	none bool
+	// ends has, while the rows of the arms are put together, how many there are up to the end of each arm.
+	ends []int
 }
 
 // PlanCompound models the select q, which has a compound in it, with the arguments args, as [PlanBody]
@@ -156,7 +159,7 @@ func (m *CompoundModel) of(s *stmt.Select, settled bool) (compoundAnswer, error)
 func (a *compoundAnswer) add(outcomes ...compoundRows) {
 	for _, o := range outcomes {
 		if !slices.ContainsFunc(a.outcomes, func(p compoundRows) bool {
-			return p.err == o.err && p.compared == o.compared && p.none == o.none && slices.Equal(p.rows, o.rows) && slices.Equal(p.given, o.given)
+			return p.err == o.err && p.compared == o.compared && p.none == o.none && slices.Equal(p.rows, o.rows) && slices.Equal(p.given, o.given) && slices.Equal(p.ends, o.ends)
 		}) {
 			a.outcomes = append(a.outcomes, o)
 		}
@@ -265,7 +268,7 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 				continue
 			}
 			for _, p := range next.outcomes {
-				a.add(compoundRows{rows: slices.Concat(o.rows, p.rows), err: p.err, given: slices.Concat(o.given, p.given)})
+				a.add(compoundRows{rows: slices.Concat(o.rows, p.rows), err: p.err, given: slices.Concat(o.given, p.given), ends: append(slices.Clone(o.ends), len(o.rows)+len(p.rows))})
 			}
 		}
 		if len(a.outcomes) > 400 {
@@ -313,14 +316,7 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 		}
 		if s.Distinct {
 			o.compared = len(o.rows)
-			seen := map[string]bool{}
-			o.rows = slices.DeleteFunc(slices.Clone(o.rows), func(row string) bool {
-				row = withoutZeroSigns(row)
-				had := seen[row]
-				seen[row] = true
-				return had
-			})
-			slices.Sort(o.rows)
+			o.rows, o.ends = lastArms(s.Body, o), nil
 		}
 		for _, backward := range []bool{false, true} {
 			if backward && (!s.Distinct || settled || s.Limited() && !m.drawn) {
@@ -346,12 +342,30 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 	return a, nil
 }
 
-// withoutZeroSigns gives the row with 0.0 for -0.0, which are equal, and of which a UNION gives the first.
+// lastArms gives one of the rows of the arms of the UNION b that are equal: that of the last arm after a UNION that
+// has one, and else of the first arm, and in an arm the first.
+func lastArms(b *stmt.Body, o compoundRows) []string {
+	shown, start := map[string]string{}, 0
+	for i, end := range o.ends {
+		here := map[string]bool{}
+		for _, row := range o.rows[start:end] {
+			key := withoutZeroSigns(row)
+			if _, had := shown[key]; !had || !here[key] && i > 0 && b.Arms[i-1].Union {
+				shown[key] = row
+			}
+			here[key] = true
+		}
+		start = end
+	}
+	return slices.Sorted(maps.Values(shown))
+}
+
+// withoutZeroSigns gives the row with 0.0 for -0.0, which are equal.
 func withoutZeroSigns(row string) string {
 	values := strings.Split(row, ",")
 	for i, v := range values {
-		if v == "real -0" {
-			values[i] = "real 0"
+		if v == "real -0" || v == "-0" {
+			values[i] = strings.Replace(v, "-", "", 1)
 		}
 	}
 	return strings.Join(values, ",")

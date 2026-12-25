@@ -776,6 +776,7 @@ var plantable = map[string]func(b *bugs){
 	"forwardBackward":          func(b *bugs) { b.forwardBackward = true },
 	"forwardSubquery":          func(b *bugs) { b.forwardSubquery = true },
 	"unionArmDrawn":            func(b *bugs) { b.unionArmDrawn = true },
+	"unionFirstArm":            func(b *bugs) { b.unionFirstArm = true },
 	"zeroSignLost":             func(b *bugs) { b.zeroSignLost = true },
 	"bodyWindowMerged":         func(b *bugs) { b.bodyWindowMerged = true },
 	"bodyNumberOnce":           func(b *bugs) { b.bodyNumberOnce = true },

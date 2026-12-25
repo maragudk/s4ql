@@ -1548,6 +1548,8 @@ type forwardBugs struct {
 	forwardSubquery bool
 	// unionArmDrawn reads each arm of a UNION in the direction that it draws.
 	unionArmDrawn bool
+	// unionFirstArm shows the first of the rows that a UNION takes for equal, whichever arm holds it.
+	unionFirstArm bool
 	// zeroSignLost gives 0.0 for each -0.0 of a result.
 	zeroSignLost bool
 }

@@ -572,17 +572,8 @@ func (p *pair) unorderedOutcome(src string, c call, args, raw []any, r outcome, 
 	tb.Helper()
 	want, err := p.joinQuery(o)(firstStatement(src), args)
 	is.NotError(tb, err, src)
-	unsigned := func(rows []string) []string {
-		var texts []string
-		for _, row := range rows {
-			// The rows of a group decide the sign of its zero.
-			texts = append(texts, strings.ReplaceAll(row, "real -0", "real 0"))
-		}
-		slices.Sort(texts)
-		return texts
-	}
-	want = unsigned(want)
-	switch got := unsigned(joinTexts(tb, r.rows)); {
+	slices.Sort(want)
+	switch got := slices.Sorted(slices.Values(joinTexts(tb, r.rows))); {
 	case r.failed == "scan" && r.err == "no rows" && c == callQueryRow && len(want) == 0:
 	case r.failed != "":
 		return fmt.Sprintf("SQLite gives the rows %q", want)
