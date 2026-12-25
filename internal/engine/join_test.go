@@ -1534,7 +1534,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		if text.err == "" && otherZero(t, o, c.Src, args, s, got, text) {
 			sum = otherZeroKind
 		} else {
-			sum = ordersOtherwise(t, o, c.Src, args, s, got, text)
+			sum = ordersOtherwise(t, o, c.Src, args, s, got)
 		}
 	}
 	switch {

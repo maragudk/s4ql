@@ -6284,6 +6284,9 @@ var fuzzSetUp = []string{
 	"create table u2 (k int primary key, e text unique, a int, b int, unique (a, b)) strict, without rowid",
 	"create unique index u2k on u2 (b desc, k)",
 	"insert into u2 values (1, 'x', 1, 1), (2, null, 1, 2), (3, 'y', null, 1), (4, 'z', 4, 4)",
+	"create table fw (k int primary key, g int, r real, i int, h int not null) strict, without rowid",
+	"create index fw_g on fw (g, h desc)",
+	"insert into fw values (1, 1, -1e100, 9223372036854775807, 0), (2, 1, -2e10, 1, 1), (3, 2, 1.0, -1, 2), (4, 2, 0.3, 0, -1), (5, null, 0.1, 0, 1), (6, 1, 1e100, 0, 2)",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -6318,8 +6321,8 @@ func FuzzSQL_core(f *testing.F) {
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
 // common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
-// current time, of randomblob, of a primary key of several columns, and of constraints of uniqueness, and with
-// correlated subqueries. The clock of the instance moves
+// current time, of randomblob, of a primary key of several columns, and of constraints of uniqueness, with
+// correlated subqueries, and of rows whose order decides the answer. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6629,6 +6632,18 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k from ts where exists (select k from ts union all select v1 from t1)",
 		"with recursive x(n) as (select 1 union select n + 1 from x where n < 3) select n from x limit 2",
 		"select 0.0 union select -0.0",
+		// Rows whose order decides a sum, an overflow, a zero, a number, or an error, which the pair runs in each
+		// direction by [pair.determined].
+		"select sum(r), avg(r) from (select k, r from fw where g = 1 union select k, r from fw)",
+		"select sum(i) from (select distinct k, i from fw) where k > ?",
+		"select g, sum(i), max(h * -0.0) from (select k, g, i, h from fw union all select k, g, i, h from fw where g = 2) group by g having sum(i) > 0 order by g",
+		"select g, sum(r) from (select distinct k, g, r from fw) group by g order by sum(r) desc, g limit 1",
+		"select h * -0.0 as z from fw where g = 1 union select h * 0.0 from fw order by z",
+		"select distinct z from (select distinct k, h * -0.0 as z from fw)",
+		"select z, row_number() over (order by z) as n from (select h * -0.0 as z from fw union all select h * 0.0 from fw)",
+		"select k, 6 / (h - 1) as n from (select distinct k, h from fw) order by h desc, k limit 1",
+		"select k, (select sum(y.r) from fw y where y.g = x.g) as n from fw x order by k",
+		"select sum(b.r), min(b.h * -0.0) from fw a left join fw b on b.g = a.g",
 		"select ?1 union all select ?1",
 		"select a.k from ts a join (select k from ts) b on b.k = a.k",
 		// Names with the table or the alias of a select of one table.
@@ -6979,7 +6994,11 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 				t.Fatalf("the set-up: %v", failure)
 			}
 		}
-		if failure := p.step(stmttest.Call{Src: src, Query: !exec}); failure != "" {
+		c := stmttest.Call{Src: src, Query: !exec}
+		if failure := p.step(c); failure != "" {
+			t.Fatal(failure)
+		}
+		if failure := p.determined(c); failure != "" {
 			t.Fatal(failure)
 		}
 		if got, want := i.state(), p.o.state(t); got != want {

@@ -1056,13 +1056,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 			}
 			break
 		}
-		kind := ""
-		if o.reals {
-			if kind = ordersOtherwise(t, o, c.Src, args, s, got, text); kind == "" && m.Depends() && strings.Contains(c.Src, "sum(") {
-				kind = "a sum that another order of the rows changes in the model"
-			}
-		}
-		if kind != "" {
+		if kind := ordersOtherwise(t, o, c.Src, args, s, got); o.reals && kind != "" {
 			if count != nil {
 				count(kind)
 			}
@@ -1098,6 +1092,9 @@ func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select
 			return
 		}
 		at := body.Span.End
+		if slices.ContainsFunc(tables, func(n named) bool { return n.at == at }) {
+			return
+		}
 		order := func(n int) string {
 			positions := " order by 1"
 			for i := 2; i <= n; i++ {
@@ -1133,22 +1130,22 @@ func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select
 	}
 	var read func(s *stmt.Select)
 	read = func(s *stmt.Select) {
-		for _, arm := range stmttest.Arms(s) {
-			for ; ; arm = arm.Body.Select {
-				for _, inner := range arm.Subqueries {
-					read(&inner)
-				}
-				if arm.Body == nil {
-					break
-				}
-				if !arm.Body.Select.Compound {
-					sorted(arm.Body.Select)
-				}
-			}
-			add(arm.Table, arm.Alias)
-			for _, j := range arm.Joins {
+		for _, inner := range s.Subqueries {
+			read(&inner)
+		}
+		if s.Body == nil {
+			add(s.Table, s.Alias)
+			for _, j := range s.Joins {
 				add(j.Table, j.Alias)
 			}
+			return
+		}
+		if !s.Compound && !s.Body.Select.Compound {
+			sorted(s.Body.Select)
+		}
+		read(s.Body.Select)
+		for _, arm := range s.Body.Arms {
+			read(arm.Select)
 		}
 	}
 	read(s)
@@ -1227,6 +1224,7 @@ func TestOtherZero(t *testing.T) {
 		{"should take the zero of the last arm of a UNION on another path", "select 0.0 as z union select x * 0.0 from t where g = 1", true},
 		{"should take the zero of a correlated subquery on another path", "select k, (select max(b.x * 0.0) from t as b where b.g = a.g) as z from t as a where a.k = 1", true},
 		{"should take the zero over a DISTINCT that is sorted by its list", "select distinct x * 0.0 as z from (select distinct k * -1 as n, x from t where g = 1)", true},
+		{"should take the zero over a DISTINCT over a UNION ALL that is sorted by its list", "select distinct x from (select distinct 1 as n, x * 0.0 as x, k * -1 as k from (select k, x from t where k = 1 union all select k, x from t where k = 2)) as q", true},
 		{"should refuse a zero that no row has", "select distinct x * 0.0 as z from t where g = 2", false},
 		{"should refuse the zero of the first of two arms", "select 0.0 as z union select -0.0", false},
 		{"should refuse the zero of the first arm of a UNION where the last has one sign", "select x * 0.0 as z from t where g = 1 union select x * -0.0 from t where g = 2", false},
@@ -1251,32 +1249,26 @@ func TestOtherZero(t *testing.T) {
 	}
 }
 
-// ordersOtherwise gives how SQLite's answer text for the select s with the text src is that of one order of its rows
-// and the engine's answer got that of another, or "" where neither can be told: s sums, and SQLite gives got to the
-// bit, or at least a third answer, on one of [pathAnswers]. SQLite gives the rows of a body with a row_number in the
-// order of its window, and s4ql in that of its table, which no path changes. The model has the engine's order in each.
-func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got, text answer) string {
+// ordersOtherwise gives why the engine's answer got for the select s with the text src, which sums, is not SQLite's, or
+// "" where it should be: SQLite gives got to the bit on one of [pathAnswers], or s sums the rows of a body with a
+// window, which SQLite gives in the order of the window, and s4ql in that of the table, which no path changes. The
+// model has the engine's order in both.
+func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) string {
 	t.Helper()
 	if !strings.Contains(src, "sum(") && !strings.Contains(src, "avg(") {
 		return ""
 	}
-	kind := ""
 	for _, arm := range stmttest.Arms(s) {
 		for arm.Body != nil {
 			if arm = arm.Body.Select; stmttest.HasWindow(arm) {
-				kind = "a sum over a body that SQLite orders by its window"
+				return "a sum over a body that SQLite orders by its window"
 			}
 		}
 	}
-	for a := range pathAnswers(t, o, src, args, s) {
-		switch {
-		case a.String() == got.String():
-			return "a sum that SQLite gives on another path"
-		case kind == "" && (a.err == "" || a.err == "1/1: integer overflow") && signless(a) != signless(text):
-			kind = "a sum that SQLite changes on another path"
-		}
+	if sumsOtherwise(t, o, src, args, s, got) {
+		return "a sum that SQLite gives on another path"
 	}
-	return kind
+	return ""
 }
 
 // limitsSums reports whether the select s, or a body in it, has a LIMIT on groups with a sum.
@@ -1359,10 +1351,13 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	case want.err != "":
 		p.y.excused("SQLite's error in a select over a body outside its profile")
 	case c.Query && a.String() != want.String():
+		kind := otherZeroKind
 		if !otherZero(t, p.o, c.Src, oracleArgs(c.Args), s, a, want) {
-			return fail("the engine gives %v, and SQLite %v", a, want)
+			if kind = ordersOtherwise(t, p.o, c.Src, oracleArgs(c.Args), s, a); kind == "" {
+				return fail("the engine gives %v, and SQLite %v", a, want)
+			}
 		}
-		p.y.excused(otherZeroKind)
+		p.y.excused(kind)
 	default:
 		p.count("cte: select over a body outside its profile")
 		if p.correlated && c.Follows != "" {

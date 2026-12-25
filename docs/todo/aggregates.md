@@ -298,12 +298,12 @@ Each line has what draws, what takes the rows, and whether their order can chang
 - **A `limit` reads forward too.** The rows that it leaves out are not computed, so a draw decided whether one of them failed.
 - **The draws are still made** where they decide nothing, so a query takes as many from a seed as before.
 - **Which error comes first is still open** in a plain `select` without a `limit`, and so are the rows before it. That is the order of the rows, which the spec leaves open. No answer changes to an error by it.
-- **No new telemetry.** `statement.direction` and `statement.bodies.direction` tell where a draw decided something, and are empty where the engine reads forward. `TestEngine_forward` checks both.
+- **No new telemetry.** `statement.direction` and `statement.bodies.direction` tell where a draw decided something, and are empty where the engine reads forward. `TestEngine_bodyAccess` checks both.
 
 ### Known differences from SQLite
 
 - **A sum over a body with `row_number()`.** `select sum(r) from (select r, row_number() over (order by h) as n from t)`: SQLite gives the rows of the body in the order of the window, and s4ql in that of the table. The last bits can differ, and one of the two can overflow.
-- **A sum over a `distinct`.** `select sum(r) from (select distinct k, r from t)`: SQLite adds the rows in the order of its scan, and s4ql in that of the listed columns, where a spool compares them. With the primary key first in the list the two are the same.
+- **What reads a `distinct`.** `select sum(r) from (select distinct g, r from t)`: SQLite adds the rows in the order of its scan, and s4ql in that of the listed columns, where a spool compares them. The same holds for the zero that a `distinct`, a `group by`, a `min`, or a `max` over it shows. SQLite gives s4ql's answer for the body with `order by 1, 2 limit 1000000`.
 - **Advice that moves an order.** The refusal of an `order by` without a `limit` in a body says to leave it out where the `select` around it has an aggregate. The sum is then that of the forward order. `order by k desc limit 1000` in the body keeps the order, and gives SQLite's sum for it.
 
 ### Open

@@ -714,7 +714,7 @@ A sequence of `forward` writes each call as text (`forwardSequence` in `forward.
 - **A body** is a DISTINCT, a compound, groups, a window function, a LIMIT, a join, or another body. An aggregate, with and without GROUP BY, a DISTINCT, or a LIMIT reads it. The other statements are compounds of zeros, joins, and correlated subqueries that aggregate.
 - **The sums of one select are all of reals or all of integers.** For an overflow in both, SQLite and s4ql name another one first.
 
-The models of joins, bodies, compounds, and correlated subqueries judge the statements. They take reals for this profile, with every bit of a sum. `BodyModel.Depends` and `kinds` tell whether another order of the rows would give another answer, by giving the model the rows in reverse, and the checks count it: `answer that another order changes: aggregate over UNION`. So the counts say that a form is not only written but would show a wrong order.
+The models of joins, bodies, compounds, and correlated subqueries judge the statements. They take reals for this profile, with every bit of a sum. `BodyModel.depends` and `CompoundModel.kinds` tell whether another order of the rows would give another answer, by giving the model the rows in reverse, and the checks count it: `answer that another order changes: aggregate over UNION`. So the counts say that a form is not only written but would show a wrong order.
 
 `TestSequence_forward` checks that the sequences hold each form. To add one, draw it in `forwardDraw.statement` or `forwardDraw.body`.
 

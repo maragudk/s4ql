@@ -1577,12 +1577,6 @@ func (b *BodyModel) Outcome(event map[string]string) (JoinOutcome, []*bodyRows, 
 	return JoinOutcome{Rows: before.rows, Err: before.err}, ran, nil
 }
 
-// Depends is [BodyModel.depends], for a model that holds the statement.
-func (b *BodyModel) Depends() bool {
-	depends, err := b.depends()
-	return err == nil && depends
-}
-
 // depends reports whether the statement would give other rows, or an error or none, if its bodies ran backward: whether
 // its answer shows that s4ql reads them forward.
 func (b *BodyModel) depends() (bool, error) {
