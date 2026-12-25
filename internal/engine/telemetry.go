@@ -118,8 +118,23 @@ const (
 	attrBodiesRows = "statement.bodies.rows"
 	// attrBodiesDirection is the direction that the engine drew for each streamed body, as
 	// [attrDirection], the innermost first, joined by commas, and empty for one whose order no draw
-	// decides. A statement without a draw for one has none.
+	// decides. A statement without a draw for one has none, and so has one with [attrArms].
 	attrBodiesDirection = "statement.bodies.direction"
+	// attrArms is the number of the arms of a compound select, UNION or UNION ALL, whether it is the
+	// statement or a body of it, where an arm that reads another compound counts as the arms of that.
+	// Only a select with one has it and the attributes beside it here, and not where a condition
+	// without a column is false. It has no [attrIndex] and no attribute of a join, [attrTable] is the
+	// table of the first arm, and [attrAccess] is the widest of the arms: full_scan if one of them reads
+	// its whole table, then index, primary_key, and none. A UNION has [attrDistinctRows] too, the number
+	// of rows that its arms gave, where it is the outermost select.
+	attrArms = "statement.arms"
+	// attrArmsTable, attrArmsAccess, and attrArmsRows have a word for each arm, in the order of the
+	// text, joined by commas: the name of its table, or of the first of a join, how it read that, in the
+	// words of [attrAccess], none for an arm that no row was asked of, and the number of rows that it
+	// gave. The first two are empty for an arm without FROM.
+	attrArmsTable  = "statement.arms.table"
+	attrArmsAccess = "statement.arms.access"
+	attrArmsRows   = "statement.arms.rows"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
 	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
 	// the row that it reads to check a NULL for a column that does not take it, and each row again that
@@ -154,7 +169,8 @@ const (
 	// of LIMIT 0, which reads nothing, and skipped for one in an OR that no row reached, which the
 	// statement did not compute. One in an OR that fails the statement has its access too, or none if it
 	// failed before it read. The subquery of IN can join tables, whose accesses a + joins,
-	// in the order of the text.
+	// in the order of the text. One in a common table expression that several arms of a compound read has a
+	// word for each place that reads it, and [attrSubqueries] counts it once.
 	attrSubqueriesAccess = "statement.subqueries.access"
 	// attrSubqueriesIndex is the name of the index that each subquery of the statement read by,
 	// in the order of the text, joined by commas, empty for one that read by no index. A statement
@@ -386,17 +402,25 @@ func (r *report) of(s stmt.Statement) {
 		r.count(s.Where, nil, s.Subqueries)
 	case *stmt.Select:
 		r.kind, r.grouped = "select", len(s.GroupBy) > 0
-		for {
-			r.subqueries += len(s.Subqueries)
-			r.count(s.On(), nil, nil)
-			r.count(s.Where, s.Having, s.Subqueries)
-			if s.Body == nil {
-				break
-			}
-			s = s.Body.Select
-		}
-		r.table = s.Table.Value
+		r.table = r.ofSelect(s, map[*stmt.Body]bool{})
 	}
+}
+
+// ofSelect counts the clauses of the select s, and those of its bodies, but for those in counted, which another
+// arm reads too, and to which it adds them. It gives the name of the first table.
+func (r *report) ofSelect(s *stmt.Select, counted map[*stmt.Body]bool) string {
+	r.subqueries += len(s.Subqueries)
+	r.count(s.On(), nil, nil)
+	r.count(s.Where, s.Having, s.Subqueries)
+	if s.Body == nil || counted[s.Body] {
+		return s.Table.Value
+	}
+	counted[s.Body] = true
+	table := r.ofSelect(s.Body.Select, counted)
+	for _, a := range s.Body.Arms {
+		r.ofSelect(a.Select, counted)
+	}
+	return table
 }
 
 // count adds the ORs and the LIKEs of the conditions, those inside another OR too, of the expressions of a
@@ -451,13 +475,16 @@ func (r *report) reads(rd reader, built any) {
 // readsBodies records, at the end of a select that streams a body, what the bodies read: how the innermost
 // reads its table, and what the subqueries of each read. It gives the attributes of the bodies.
 func (r *report) readsBodies() []slog.Attr {
-	if r.bodies == nil {
-		return nil
+	var attrs []slog.Attr
+	if r.bodies != nil {
+		attrs = append(attrs, slog.String(attrBodies, strings.Join(r.bodies, ",")))
 	}
-	attrs := []slog.Attr{slog.String(attrBodies, strings.Join(r.bodies, ","))}
 	s := r.source
 	if s == nil || !s.streams {
 		return attrs
+	}
+	if read := (&armsRead{}); read.of(s) {
+		return append(attrs, r.readsArms(read)...)
 	}
 	var rows int64
 	var directions []string
@@ -501,6 +528,73 @@ func (r *report) readsBodies() []slog.Attr {
 		attrs = append(attrs, slog.String(attrBodiesDirection, strings.Join(directions, ",")))
 	}
 	return attrs
+}
+
+// armsRead is what the arms of a compound read, with an entry for each arm in the order of the text.
+type armsRead struct {
+	tables, accesses, rows []string
+	subqueries             []subqueryRead
+}
+
+// of adds what the arms under the scan s, or nil, read, if there are any, and reports whether there are. The
+// subqueries of s itself are not among those that it adds.
+func (a *armsRead) of(s *scan) bool {
+	var around []subqueryRead
+	for s != nil && s.streams {
+		if s.body.arms == nil {
+			if s = s.body.scanned(); s != nil {
+				around = slices.Concat(s.subqueries, around)
+			}
+			continue
+		}
+		for _, arm := range s.body.arms {
+			in := arm.scanned()
+			if a.of(in) {
+				a.subqueries = append(a.subqueries, in.subqueries...)
+				continue
+			}
+			if arm.src == nil || len(arm.tables) > 1 {
+				// It did not start, or a condition without a column is false in one that reads a compound.
+				for _, table := range arm.tables {
+					a.tables, a.accesses, a.rows = append(a.tables, table), append(a.accesses, "none"), append(a.rows, "0")
+				}
+				continue
+			}
+			// An arm without FROM reads nothing, and has no access.
+			access := ""
+			var within []subqueryRead
+			for in != nil && in.streams {
+				within = slices.Concat(in.subqueries, within)
+				if access = "none"; in.body.src != nil && in.body.scanned() == nil {
+					access = ""
+				}
+				in = in.body.scanned()
+			}
+			if in != nil {
+				access, _, _ = in.access.describe()
+			}
+			a.tables, a.accesses, a.rows = append(a.tables, arm.tables...), append(a.accesses, access), append(a.rows, fmt.Sprint(arm.given))
+			if in != nil {
+				within = slices.Concat(in.subqueries, within)
+			}
+			a.subqueries = append(a.subqueries, within...)
+		}
+		a.subqueries = append(a.subqueries, around...)
+		return true
+	}
+	return false
+}
+
+// readsArms records what the arms of a compound read, and gives the attributes of it.
+func (r *report) readsArms(read *armsRead) []slog.Attr {
+	r.read, r.access, r.index, r.join = slices.Concat(read.subqueries, r.read), "none", "", nil
+	for _, access := range []string{"primary_key", "index", "full_scan"} {
+		if slices.Contains(read.accesses, access) {
+			r.access = access
+		}
+	}
+	return []slog.Attr{slog.Int(attrArms, len(read.rows)), slog.String(attrArmsTable, strings.Join(read.tables, ",")),
+		slog.String(attrArmsAccess, strings.Join(read.accesses, ",")), slog.String(attrArmsRows, strings.Join(read.rows, ","))}
 }
 
 // describe the access as the event of a statement names it: its kind as [attrAccess] says, the name

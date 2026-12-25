@@ -96,6 +96,7 @@ var allowed = map[string]bool{
 	"CTE": true, "CTE.Name": true, "CTE.Columns": true, "CTE.As": true, "CTE.LParen": true, "CTE.Select": true, "CTE.RParen": true,
 	"ColumnNames": true, "ColumnNames.LParen": true, "ColumnNames.Columns": true, "ColumnNames.Commas": true, "ColumnNames.RParen": true,
 	"ColumnName": true, "ColumnName.Name": true,
+	"Select.Compounds": true, "Compound": true, "Compound.Op": true, "Compound.All": true, "Compound.Core": true,
 	"SubquerySource": true, "SubquerySource.LParen": true, "SubquerySource.Select": true, "SubquerySource.RParen": true,
 
 	"Paren": true, "Paren.LParen": true, "Paren.X": true, "Paren.RParen": true,
@@ -229,6 +230,10 @@ func TestAllowList(t *testing.T) {
 		f := features(tree, types)
 		maps.Copy(seen, f)
 		if s, err := stmt.Check(sql); err == nil && s != nil {
+			if s, ok := s.(*stmt.Select); ok && s.WithError() != nil {
+				// The pass gives SQLite's error, and reads nothing else of the text.
+				continue
+			}
 			for k := range f {
 				if !allowed[k] {
 					t.Errorf("%q is supported, and has %v, which is absent from the allowlist", sql, k)

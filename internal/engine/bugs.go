@@ -648,6 +648,7 @@ type bugs struct {
 	columnBugs
 	keyBugs
 	bodyBugs
+	compoundBugs
 	setBugs
 	returningBugs
 	valueBugs
@@ -1286,6 +1287,164 @@ type bodyBugs struct {
 	bodyTiesTaken bool
 }
 
+// compoundBugs are the planted bugs of UNION ALL and UNION.
+type compoundBugs struct {
+	// unionKeeps gives every row of the arms of a UNION, sorted as without the bug.
+	unionKeeps bool
+	// unionWithinArms compares the rows of a UNION with those of their own arm alone.
+	unionWithinArms bool
+	// unionNulls has no two rows of a UNION equal that hold a NULL.
+	unionNulls bool
+	// unionAllDrops gives each row of a UNION ALL once.
+	unionAllDrops bool
+	// unionLastNames names the columns after those of the last arm.
+	unionLastNames bool
+	// unionTurned reads the arms from the last to the first.
+	unionTurned bool
+	// unionReadAhead reads every arm to its end before the first row of the first is given.
+	unionReadAhead bool
+	// unionErrorLost ends a compound, with success, at an error of an arm after the first.
+	unionErrorLost bool
+	// unionLimitPerArm takes the rows that the LIMIT says from each arm, and gives them all.
+	unionLimitPerArm bool
+	// unionOrderFirst sorts the rows of the first arm of a UNION ALL alone, and gives the others after them.
+	unionOrderFirst bool
+	// unionUncharged charges the spools of the arms to no budget of the statement.
+	unionUncharged bool
+}
+
+// plantCompounds moves the LIMIT or the ORDER BY of each compound in and around the level root into its arms, for the
+// planted bugs unionLimitPerArm and unionOrderFirst.
+func plantCompounds(root *level, bugs bugs) {
+	for _, l := range root.each() {
+		if !l.compound() {
+			continue
+		}
+		s := *l.query.Select
+		n, ok := s.Limit.Value.(stmt.Integer)
+		switch {
+		case bugs.unionLimitPerArm && s.Limited() && ok && n > 0 && s.Limit.Parameter == 0:
+			s.Limit = stmt.Term{}
+			*l = *l.replanned(&s)
+			l.planted = &plantedArms{n: new(int64(n))}
+		case bugs.unionOrderFirst && s.OrderBy != nil && !s.Distinct:
+			by := s.OrderBy
+			s.OrderBy = nil
+			*l = *l.replanned(&s)
+			l.bugs.bodyTiesTaken = true
+			l.planted = &plantedArms{by: by, of: columnPositions(l.from)}
+		}
+	}
+}
+
+// plantedArms gives the rows of its arms with the planted bugs of a compound.
+type plantedArms struct {
+	arms
+	bugs bugs
+	// union is whether the compound is a UNION.
+	union bool
+	// n is the number of rows of each arm under unionLimitPerArm, or nil, and by the ORDER BY of the first
+	// arm under unionOrderFirst, whose columns are at the positions of.
+	n  *int64
+	by []stmt.OrderColumn
+	of map[string]int
+}
+
+// plant the bugs in the arms of the level l.
+func (l *level) plant(all arms, bugs bugs) source {
+	if bugs.compoundBugs == (compoundBugs{}) {
+		return all
+	}
+	p := plantedArms{}
+	if l.planted != nil {
+		p = *l.planted
+	}
+	p.arms, p.bugs, p.union = all, bugs, l.compound() && l.query.Select.Distinct
+	return &p
+}
+
+func (p *plantedArms) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		order := slices.Clone(p.arms)
+		if p.bugs.unionTurned {
+			slices.Reverse(order)
+		}
+		seen := map[string]bool{}
+		var ahead [][]*s4qlpb.Value
+		for i, arm := range order {
+			if p.bugs.unionWithinArms {
+				clear(seen)
+			}
+			var held [][]*s4qlpb.Value
+			var given int64
+			for row, err := range arm.rows(ctx) {
+				if err != nil {
+					if i == 0 || !p.bugs.unionErrorLost {
+						yield(nil, err)
+					}
+					return
+				}
+				if p.n != nil && given == *p.n {
+					break
+				}
+				given++
+				if p.union && p.bugs.unionWithinArms || !p.union && p.bugs.unionAllDrops {
+					text := fmt.Sprint(row)
+					if seen[text] {
+						continue
+					}
+					seen[text] = true
+				}
+				switch {
+				case p.by != nil && i == 0:
+					held = append(held, slices.Clone(row))
+				case p.bugs.unionReadAhead:
+					ahead = append(ahead, slices.Clone(row))
+				default:
+					if !yield(row, nil) {
+						return
+					}
+				}
+			}
+			slices.SortStableFunc(held, p.compare)
+			for _, row := range held {
+				if !yield(row, nil) {
+					return
+				}
+			}
+		}
+		for _, row := range ahead {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// compare the rows a and b by the ORDER BY.
+func (p *plantedArms) compare(a, b []*s4qlpb.Value) int {
+	for _, o := range p.by {
+		at := p.of[o.Name.Fold()]
+		x, y := a[at], b[at]
+		c := 0
+		switch {
+		case x.HasNull() && !y.HasNull():
+			c = -1
+		case !x.HasNull() && y.HasNull():
+			c = 1
+		case !x.HasNull():
+			c, _ = compare(x, y)
+		}
+		if o.Descending {
+			c = -c
+		}
+		if c != 0 {
+			return c
+		}
+	}
+	return 0
+}
+
 // replanned is the level with the select s in place of its own.
 func (l *level) replanned(s *stmt.Select) *level {
 	q := queryOf(s)
@@ -1295,25 +1454,29 @@ func (l *level) replanned(s *stmt.Select) *level {
 	return &out
 }
 
-// plantBodies moves the LIMIT of a body, or a condition around one, for the planted bugs
+// plantBodies of the segments in and around root moves the LIMIT of a body, or a condition around one, for the planted bugs
 // bodyConditionBeforeLimit, bodyLimitLate, and bodyConditionInGroup.
-func plantBodies(segments []*level, bugs bugs) {
-	for i, l := range segments[1:] {
-		body, around := *segments[i].query.Select, *l.query.Select
+func plantBodies(root *level, bugs bugs) {
+	for _, l := range root.each() {
+		if len(l.in) != 1 {
+			continue
+		}
+		in := l.in[0]
+		body, around := *in.query.Select, *l.query.Select
 		if around.Where == nil {
 			continue
 		}
 		plain := body.GroupBy == nil && !body.Distinct && !body.HasAggregate()
 		if n, ok := body.Limit.Value.(stmt.Integer); ok && body.Limited() && body.Limit.Parameter == 0 && (plain && bugs.bodyConditionBeforeLimit || !plain && bugs.bodyLimitLate) {
 			body.Limit = stmt.Term{}
-			segments[i] = segments[i].replanned(&body)
+			l.in[0] = in.replanned(&body)
 			l.taken = new(int64(n))
 			continue
 		}
 		if !bugs.bodyConditionInGroup || !body.HasAggregate() {
 			continue
 		}
-		results := segments[i].expanded(bugs.nameBugs).Results
+		results := in.expanded(bugs.nameBugs).Results
 		of := columnPositions(l.from)
 		var kept []stmt.Condition
 		where := slices.Clone(body.Where)
@@ -1330,18 +1493,33 @@ func plantBodies(segments []*level, bugs bugs) {
 			kept = append(kept, c)
 		}
 		if body.Where, around.Where = where, kept; len(kept) < len(l.query.Select.Where) {
-			segments[i], segments[i+1] = segments[i].replanned(&body), l.replanned(&around)
+			l.in[0] = in.replanned(&body)
+			*l = *l.replanned(&around)
 		}
 	}
 }
 
-// shadowed reports whether the body has the name of a table, for the planted bug bodyShadowIgnored.
-func (b build) shadowed(ctx context.Context, body *Body) (bool, error) {
-	if !b.how.bugs.bodyShadowIgnored || body.Name.Raw == "" {
-		return false, nil
+// unshadow has each level in and around l whose body has the name of a table read that, for the planted bug
+// bodyShadowIgnored.
+func (b build) unshadow(ctx context.Context, l *level) error {
+	if !b.how.bugs.bodyShadowIgnored {
+		return nil
 	}
-	t, err := b.r.table(ctx, body.Name.Value)
-	return t != nil, err
+	if l.in != nil && l.query.Body.Name.Raw != "" {
+		if t, err := b.r.table(ctx, l.query.Body.Name.Value); err != nil {
+			return err
+		} else if t != nil {
+			l.query = new(*l.query)
+			l.query.Body, l.in = nil, nil
+			return nil
+		}
+	}
+	for _, in := range l.in {
+		if err := b.unshadow(ctx, in); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // turned gives the rows of its source from the last to the first: the planted bug bodyTurned.

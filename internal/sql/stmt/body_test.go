@@ -41,10 +41,18 @@ func checkBodies(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Se
 	var parameters []parameter
 	var tables []string
 	columns := map[string]stmt.Column{}
+	// read are the bodies that were walked: several arms can read one.
+	read := map[*stmt.Body]bool{}
 	var walk func(v reflect.Value)
 	walk = func(v reflect.Value) {
 		switch v.Kind() {
 		case reflect.Pointer:
+			if b, ok := v.Interface().(*stmt.Body); ok {
+				if read[b] {
+					return
+				}
+				read[b] = true
+			}
 			if !v.IsNil() {
 				walk(v.Elem())
 			}
@@ -64,6 +72,11 @@ func checkBodies(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Se
 				x.Qualifier = ""
 				columns[x.Fold()] = stmt.Column{Name: x, Type: stmt.TypeInt}
 				return
+			case stmt.OrderColumn:
+				if at := x.Name.Offset; x.Name.Raw != "" && at < len(src) && '0' <= src[at] && src[at] <= '9' {
+					// The position of a column that the select lists, whose name is there too.
+					return
+				}
 			case stmt.Term:
 				if x.Parameter > 0 {
 					parameters = append(parameters, parameter{x.Parameter, x.Span.Start})
@@ -108,6 +121,8 @@ func checkBodies(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Se
 	c, err := stmt.Check(text)
 	is.NotError(t, err, src)
 	is.Equal(t, text, canonical(c), src)
+	// A common table expression that several arms read is in the text once for each.
+	parametersOfText := c.Parameters()
 
 	all := slices.SortedFunc(maps.Values(columns), func(a, b stmt.Column) int { return strings.Compare(a.Name.Fold(), b.Name.Fold()) })
 	if len(all) == 0 {
@@ -150,7 +165,7 @@ func checkBodies(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Se
 		return
 	}
 	width, rows, message := answer(src, s.Parameters())
-	width2, rows2, message2 := answer(text, s.Parameters()-len(s.Unread))
+	width2, rows2, message2 := answer(text, parametersOfText)
 	if width != width2 || message != message2 || fmt.Sprint(rows) != fmt.Sprint(rows2) {
 		t.Fatalf("%q: gives %v columns, %v, and the error %q, and the canonical text %q gives %v, %v, and %q", src, width, rows, message, text, width2, rows2, message2)
 	}
@@ -308,7 +323,7 @@ func TestBody_refusals(t *testing.T) {
 	const (
 		recursive = "WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"
 		recursion = "CTE that reads itself; read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"
-		compound  = "compound SELECT in a CTE or a subquery in FROM; run each SELECT in a statement of its own, and put the rows together in the application"
+		except    = "EXCEPT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(select_no) = 1, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...); where several SELECTs stand before the EXCEPT, the first of the two is all of them, in a subquery in FROM"
 		values    = "VALUES in a CTE or a subquery in FROM; write SELECT with the values of one row, without FROM"
 		hint      = "MATERIALIZED; leave out the hint, which changes no row"
 		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"
@@ -327,8 +342,7 @@ func TestBody_refusals(t *testing.T) {
 	for _, tc := range []struct{ sql, at, what string }{
 		{"with recursive x as (select k from t) select * from x", "recursive", recursive},
 		{"with x as (select k from t union all select k + 1 from x) select * from x", "union", recursion},
-		{"with x as (select k from t union all select k from u) select * from x", "union", compound},
-		{"select * from (select k from t except select k from u) as x", "except", compound},
+		{"select * from (select k from t except select k from u) as x", "except", except},
 		{"with x as (values (1), (2)) select * from x", "values", values},
 		{"select * from (values (1))", "values", values},
 		{"with x as materialized (select k from t) select * from x", "materialized", hint},
@@ -365,7 +379,7 @@ func TestBody_refusals(t *testing.T) {
 		{"with x as (select k from t order by k) select k from u where k = (select max(k) from x)", "order", order},
 		{"with x as (select k from t order by k) select k from u where k in x", "order", order},
 		{"select * from (select distinct k from t order by v)", "order", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list"},
-		{"with x as (select k from t union select k from u) select k from u where exists (select 1 from X)", "union", compound},
+		{"with x as (select k from t union select k from u) select k from u where exists (select 1 from X)", "X", inCTE},
 		{"with x as (values (1)) select k from u union select * from x", "values", values},
 		{"with x as (select k from t order by k), y as (select k from x) select k from u", "order", order},
 	} {
