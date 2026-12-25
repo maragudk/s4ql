@@ -28,6 +28,8 @@ type DistinctModel struct {
 	// by holds the terms of the ORDER BY that order something, each a column of the result, once.
 	by    []distinctTerm
 	limit int64 // -1 for none
+	// apart is whether the order under the LIMIT is known to leave no two rows tied.
+	apart bool
 
 	refusal string
 	// needs are the names of the unique indexes that tell the rows apart under the LIMIT, as [JoinModel.Needs].
@@ -63,10 +65,16 @@ func (c distinctColumn) varies() bool { return c.side >= 0 || c.expression.PerRo
 // PlanDistinct models the SELECT DISTINCT q of the tables, in the order of the text, as [PlanJoin] models
 // a join. An error is a statement that it does not model, or one of query.
 func PlanDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*DistinctModel, error) {
+	return planDistinct(q, args, tables, forced, query, false)
+}
+
+// planDistinct is [PlanDistinct], with apart for a LIMIT whose order is known to leave no two rows tied, as that of
+// the rows of a body.
+func planDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery, apart bool) (*DistinctModel, error) {
 	q = Named(q, ColumnsOf(tables)...)
 	plain := *q
 	plain.Distinct, plain.OrderBy, plain.Limit = false, nil, stmt.Term{}
-	d := &DistinctModel{q: q, args: args, joined: len(tables) > 1, limit: -1}
+	d := &DistinctModel{q: q, args: args, joined: len(tables) > 1, limit: -1, apart: apart}
 	m := newJoinModel(&plain, tables)
 	d.visits, m.args, m.query, m.forced = m, args, query, forced != nil && forced.Full
 	m.reals = true
@@ -273,7 +281,7 @@ func (d *DistinctModel) rest() []int {
 // every result column, or what tells the rows of the tables apart that the other ones are of, as [TellsApart] says. What a message
 // says to write instead is left out, as in [DistinctModel.result].
 func (d *DistinctModel) refuse() {
-	if d.refusal != "" || d.limit < 0 {
+	if d.refusal != "" || d.limit < 0 || d.apart {
 		return
 	}
 	m := d.visits

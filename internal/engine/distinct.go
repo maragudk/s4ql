@@ -429,12 +429,25 @@ func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit
 		return nil
 	}
 	if !d.union && d.explicit < len(d.keys) {
+		if s.streams {
+			// What tells the rows of a body apart does so for each of its columns.
+			if indexes, ok := b.level.apart(d.orders); ok {
+				b.how.needs(indexes)
+				return nil
+			}
+		}
 		var err error
 		if d.tables, err = b.keysOf(ctx, s); err != nil {
 			return err
 		}
 	}
 	return d.total(b.how, l)
+}
+
+// orders reports whether the ORDER BY of the DISTINCT has the column at position.
+func (d *distinct) orders(position int) bool {
+	at := d.find(position)
+	return at >= 0 && at < d.explicit
 }
 
 // total is the rule of [build.totalDistinct], once the keys of the tables are known.
@@ -447,10 +460,6 @@ func (d *distinct) total(how reading, l *Limit) error {
 		return totalCompound(len(d.items), by, l)
 	}
 	of := columnPositions(d.table)
-	ordered := func(position int) bool {
-		at := d.find(position)
-		return at >= 0 && at < d.explicit
-	}
 	var missing, moved []string
 	add := func(name string) {
 		if !slices.Contains(missing, name) {
@@ -464,10 +473,10 @@ func (d *distinct) total(how reading, l *Limit) error {
 			read = expressionPositions(d.items[k.item].arithmetic.Expression, of)
 		}
 		read = slices.DeleteFunc(read, func(position int) bool {
-			by, held := d.tables.at(position).apart(ordered)
+			by, held := d.tables.at(position).apart(d.orders)
 			for i := 0; how.bugs.orderDistinctAny && !held && i < len(d.tables); i++ {
 				// The planted bug.
-				by, held = d.tables[i : i+1].apart(ordered)
+				by, held = d.tables[i : i+1].apart(d.orders)
 			}
 			indexes = append(indexes, by...)
 			return held
@@ -476,7 +485,7 @@ func (d *distinct) total(how reading, l *Limit) error {
 		listed := !d.unkeyed
 		for _, position := range read {
 			for _, key := range d.primaryOf(position) {
-				if !ordered(key) {
+				if !d.orders(key) {
 					primary, listed = append(primary, key), listed && d.find(key) >= 0
 				}
 			}

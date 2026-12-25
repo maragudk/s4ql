@@ -1068,7 +1068,8 @@ func (l *level) tie(how reading, what, order string, offset int, hides func(name
 		return nil
 	}
 	var rest []string
-	named := ""
+	// aliased are the names with the alias x, which the statement does not have yet.
+	var aliased []string
 	nameOf := func(k int) string {
 		name := identifier(l.from.GetColumns()[k].GetName())
 		if hides(l.from.GetColumns()[k].GetName(), k) {
@@ -1080,20 +1081,25 @@ func (l *level) tie(how reading, what, order string, offset int, hides func(name
 			case scan.Table.Raw != "":
 				name = identifier(scan.Table.Value) + "." + name
 			default:
-				name, named = "x."+name, ", with x as the alias of the subquery"
+				name = "x." + name
+				aliased = append(aliased, name)
 			}
 		}
 		return name
 	}
 	beside := ""
 	if l.keys != nil {
-		_, rest, beside = l.keys.lacking(ordered, nameOf)
+		_, rest, beside = l.keys.lacking(ordered, nameOf, true)
 	} else {
 		for _, k := range slices.Concat(l.shown, l.from.GetPrimaryKey()) {
 			if !ordered(int(k)) {
 				rest = append(rest, nameOf(int(k)))
 			}
 		}
+	}
+	named := ""
+	if slices.ContainsFunc(aliased, func(name string) bool { return slices.Contains(rest, name) || strings.Contains(beside, " "+name) }) {
+		named = ", with x as the alias of the subquery"
 	}
 	switch {
 	case l.unkeyed != nil:

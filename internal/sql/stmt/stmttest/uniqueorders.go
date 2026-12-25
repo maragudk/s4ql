@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -369,7 +370,7 @@ func (d *orderedDraw) ordered(form orderedForm) Call {
 	for _, f := range form.from {
 		var missing []string
 		for _, name := range shownNames([]orderedFrom{f}) {
-			if !slices.Contains(by, name) {
+			if !slices.Contains(held(), name) {
 				missing = append(missing, name)
 			}
 		}
@@ -564,11 +565,13 @@ func (s *uniqueOrderSequence) subquery(d *orderedDraw) orderedForm {
 	return form
 }
 
-// inner draws a common table expression or a subquery in FROM of people, or of a join, with some of its columns,
-// and gives what writes the select with the list around it, with more items in its own, and its rows.
-func (s *uniqueOrderSequence) inner(d *orderedDraw, args *[]any) (write func(list, tail string, more []string) string, rows []orderedFrom) {
+// inner draws a common table expression or a subquery in FROM of people, or, for the form of a body or of a window,
+// of a join, with some of its columns, and gives what writes the select with the list around it, with more items in
+// its own. It gives the form its rows, and says there whether they are those of a SELECT DISTINCT.
+func (s *uniqueOrderSequence) inner(d *orderedDraw, form *orderedForm) (write func(list, tail string, more []string) string) {
 	from, tables, prefixes := "people", []orderedFrom{s.tables[0].all("")}, []string{""}
-	if d.r.IntN(4) == 0 {
+	args, rows := &form.args, []orderedFrom(nil)
+	if form.distinct = d.r.IntN(5) == 0; !form.distinct && form.kind != "distinct" && d.r.IntN(4) == 0 {
 		from, tables = s.joined(d)
 		prefixes = []string{from[strings.Index(from, " as ")+4:][:1] + "_", "p_"}
 		if prefixes[0] == "p_" {
@@ -584,7 +587,9 @@ func (s *uniqueOrderSequence) inner(d *orderedDraw, args *[]any) (write func(lis
 				item = f.names[name] + " as " + prefixes[i] + name
 			}
 			if d.r.IntN(3) == 0 && (i > 0 || len(shown.names) > 0) {
-				shown.hidden[name] = item
+				if !form.distinct {
+					shown.hidden[name] = item
+				}
 				continue
 			}
 			list, shown.names[name] = append(list, item), prefixes[i]+name
@@ -593,11 +598,15 @@ func (s *uniqueOrderSequence) inner(d *orderedDraw, args *[]any) (write func(lis
 	}
 	shuffle(d.r, list)
 	total := []string{", count(*) over () as total", ", 1 as one", "", ""}[d.r.IntN(4)]
+	sel := "select "
+	if form.distinct {
+		sel, total = "select distinct ", ""
+	}
 	where, inside := "", ""
 	if len(tables) == 1 {
 		where = d.where("", args)
 	}
-	if total == "" && d.r.IntN(2) == 0 {
+	if total == "" && !form.distinct && d.r.IntN(2) == 0 {
 		// The body has the first rows by its keys, or by unique sets that no DROP INDEX takes away.
 		var by []string
 		for _, f := range tables {
@@ -609,11 +618,12 @@ func (s *uniqueOrderSequence) inner(d *orderedDraw, args *[]any) (write func(lis
 		}
 		inside = orderBy(by) + d.limit(args)
 	}
-	form := d.pick("select %[1]v from (%[2]v) as x%[3]v", "with x as (%[2]v) select %[1]v from x%[3]v")
-	return func(around, tail string, more []string) string {
-		body := "select " + strings.Join(append(slices.Clone(list), more...), ", ") + total + " from " + from + where + inside
-		return fmt.Sprintf(form, around, body, tail)
-	}, rows
+	form.from = rows
+	around := d.pick("select %[1]v from (%[2]v) as x%[3]v", "with x as (%[2]v) select %[1]v from x%[3]v")
+	return func(outer, tail string, more []string) string {
+		body := sel + strings.Join(append(slices.Clone(list), more...), ", ") + total + " from " + from + where + inside
+		return fmt.Sprintf(around, outer, body, tail)
+	}
 }
 
 // shown gives the names of the columns that the rows show, in an order that a seed repeats.
@@ -632,9 +642,8 @@ func shownNames(rows []orderedFrom) []string {
 // body draws a select over a body under a LIMIT.
 func (s *uniqueOrderSequence) body(d *orderedDraw) orderedForm {
 	form := orderedForm{kind: "body"}
-	write, rows := s.inner(d, &form.args)
-	form.from = rows
-	list, limit := d.list(shownNames(rows), ""), d.limit(&form.args)
+	write := s.inner(d, &form)
+	list, limit := d.list(shownNames(form.from), ""), d.limit(&form.args)
 	form.write = func(by, more []string) string { return write(list, orderBy(by)+limit, more) }
 	return form
 }
@@ -662,9 +671,8 @@ func (s *uniqueOrderSequence) window(d *orderedDraw) orderedForm {
 		form.write = func(by, _ []string) string { return "select p.k, r.k, " + number(by) + " from " + from }
 		return form
 	case 1:
-		write, rows := s.inner(d, &form.args)
-		form.from = rows
-		names := shownNames(rows)
+		write := s.inner(d, &form)
+		names := shownNames(form.from)
 		list := d.list(names, "")
 		part(names[d.r.IntN(len(names))])
 		form.write = func(by, more []string) string { return write(list+", "+number(by), "", more) }
@@ -684,21 +692,32 @@ func (s *uniqueOrderSequence) window(d *orderedDraw) orderedForm {
 	return form
 }
 
-// distinct draws a SELECT DISTINCT of a table or of a join under a LIMIT.
+// distinct draws a SELECT DISTINCT of a table, of a join, or of a body under a LIMIT.
 func (s *uniqueOrderSequence) distinct(d *orderedDraw) orderedForm {
 	form := orderedForm{kind: "distinct"}
 	from, rows := "people", []orderedFrom{s.tables[0].all("")}
-	where := ""
-	if d.r.IntN(4) == 0 {
+	where, test := "", false
+	var write func(list, tail string, more []string) string
+	switch d.r.IntN(5) {
+	case 0:
 		from, rows = s.joined(d)
-	} else {
+	case 1:
+		write = s.inner(d, &form)
+		rows = form.from
+		rows[0].hidden = nil
+		// All columns of a DISTINCT tell its rows apart, also for the test of one of them.
+		test = form.distinct && d.r.IntN(2) == 0
+	default:
 		where = d.where("", &form.args)
 	}
 	for i := range rows {
-		names := slices.Clone(rows[i].table.columns)
+		if test {
+			break
+		}
+		names := shownNames(rows[i : i+1])
 		shuffle(d.r, names)
-		for _, name := range names[2+d.r.IntN(len(names)-2):] {
-			delete(rows[i].names, name)
+		for _, name := range names[min(len(names), 2+d.r.IntN(min(max(len(names)-2, 1), 3))):] {
+			maps.DeleteFunc(rows[i].names, func(_, text string) bool { return text == name })
 		}
 	}
 	form.from = rows
@@ -707,6 +726,13 @@ func (s *uniqueOrderSequence) distinct(d *orderedDraw) orderedForm {
 	form.distinct = true
 	limit := d.limit(&form.args)
 	form.write = func(by, _ []string) string {
+		if write != nil {
+			list := columns
+			if test {
+				list = append(slices.Clone(columns), columns[0]+" is null as z")
+			}
+			return write("distinct "+strings.Join(list, ", "), orderBy(by)+limit, nil)
+		}
 		return "select distinct " + strings.Join(columns, ", ") + " from " + from + where + orderBy(by) + limit
 	}
 	return form

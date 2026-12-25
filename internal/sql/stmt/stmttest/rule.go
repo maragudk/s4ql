@@ -2320,8 +2320,8 @@ func TellsApart(columns []TableColumn, sets []UniqueSet, has func(position int) 
 }
 
 // besideKey is what a refusal says after the primary key of a table: the first unique set without NULL that
-// does in place of what the order lacks of the key, unless it has the key in it, and the first that the order has
-// and that takes NULL. text gives the name of the column at a position.
+// does in place of what the order lacks of the key, unless the order lacks as much of it too, and the first that the
+// order has and that takes NULL. text gives the name of the column at a position.
 func besideKey(columns []TableColumn, sets []UniqueSet, has func(position int) bool, text func(position int) string) string {
 	var does, not string
 	var missing []string
@@ -2331,19 +2331,26 @@ func besideKey(columns []TableColumn, sets []UniqueSet, has func(position int) b
 		}
 	}
 	for _, set := range sets {
-		var names []string
-		holds, null := true, false
+		var names, lacks, with []string
+		null := false
 		for _, position := range set.Columns {
 			names = append(names, text(position))
-			holds, null = holds && has(position), null || takesNull(columns[position])
+			if null = null || takesNull(columns[position]); has(position) {
+				with = append(with, text(position))
+			} else {
+				lacks = append(lacks, text(position))
+			}
 		}
 		are := map[bool]string{true: "are", false: "is"}[len(names) > 1]
-		inKey := !slices.ContainsFunc(KeyOf(columns), func(position int) bool { return !slices.Contains(set.Columns, position) })
 		switch {
-		case null && holds && not == "":
+		case null && lacks == nil && not == "":
 			not = "; " + strings.Join(names, ", ") + " " + are + " unique too, but several rows can have NULL there"
-		case !null && !inKey && does == "":
-			does = "; " + strings.Join(names, ", ") + ", which " + are + " unique and NOT NULL, " + map[bool]string{true: "do", false: "does"}[len(names) > 1] + " in place of " + strings.Join(missing, ", ")
+		case !null && does == "" && slices.ContainsFunc(missing, func(name string) bool { return !slices.Contains(lacks, name) }):
+			if with != nil {
+				with = []string{"with " + strings.Join(with, ", ") + " "}
+			}
+			does = fmt.Sprintf("; %v, which %v%v unique and NOT NULL, %v in place of %v", strings.Join(lacks, ", "), strings.Join(with, ""),
+				map[bool]string{true: "are", false: "is"}[len(lacks) > 1], map[bool]string{true: "do", false: "does"}[len(lacks) > 1], strings.Join(missing, ", "))
 		}
 	}
 	return does + not

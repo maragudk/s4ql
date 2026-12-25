@@ -915,7 +915,7 @@ func TestOrderRule(t *testing.T) {
 	tables := map[string][]stmttest.TableColumn{
 		"t": {{Name: "a", Type: "INT"}, {Name: "K", Type: "INT", PrimaryKey: true}},
 		"u": {{Name: "v", Type: "TEXT", PrimaryKey: true}, {Name: "w", Type: "INT", Nullable: true}},
-		// With the unique sets (n), (e), (s, n), (b, e), and (K, e).
+		// With the unique sets (n), (e), and (s, n).
 		"q": {{Name: "K", Type: "INT", PrimaryKey: true}, {Name: "e", Type: "TEXT"}, {Name: "n", Type: "INT", Nullable: true}, {Name: "s", Type: "INT"}, {Name: "b", Type: "INT"}},
 		"p": {{Name: "K", Type: "INT", PrimaryKey: true}, {Name: "s", Type: "INT"}, {Name: "b", Type: "INT"}},
 		// A key of several columns.
@@ -973,7 +973,7 @@ func TestOrderRule(t *testing.T) {
 		{"select * from q order by n, k limit 1", ""},
 		{"select * from q limit 1", fmt.Sprintf(unordered, "q", "K; e, which is unique and NOT NULL, does in place of K", 22)},
 		{"select * from p order by b, s limit 1", ""},
-		{"select * from p order by s limit 1", fmt.Sprintf(ties, "p", "K; s, b, which are unique and NOT NULL, do in place of K", 33)},
+		{"select * from p order by s limit 1", fmt.Sprintf(ties, "p", "K; b, which with s is unique and NOT NULL, does in place of K", 33)},
 		{"delete from t where k = (select k from q order by e limit 1)", ""},
 		// A DISTINCT compares its one column, whatever the key.
 		{"delete from t where k = (select distinct w from u limit 1)", "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY w (at offset 56)"},

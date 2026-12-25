@@ -197,49 +197,68 @@ func (t tableKeys) shownBy(at func(position int) int, width int, bugs bugs) tabl
 }
 
 // beside is what the advice for an order that can tie, which holds the columns that holds reports, says of the
-// unique columns of the table beside its primary key, whose names name gives: the first set that does in place of
-// missing, the columns of the key that the order lacks, unless the set has the whole key, and why a set that the
-// order has does not.
-func (t tableKeys) beside(holds func(position int) bool, name func(position int) string, missing []string) string {
-	written := func(s uniqueSet) (string, bool) {
+// unique columns of the table beside its primary key, whose names name gives: the first set of which the order lacks
+// other columns than missing, those of the key that it lacks, and does in place of them, and why a set that the
+// order has does not. The rows of a body can repeat or lack a unique value of a table in it, so with body it does
+// not call the columns unique.
+func (t tableKeys) beside(holds func(position int) bool, name func(position int) string, missing []int, body bool) string {
+	written := func(positions []int) (string, bool) {
 		var names []string
-		for _, position := range s.columns {
+		for _, position := range positions {
 			names = append(names, name(position))
 		}
 		return strings.Join(names, ", "), len(names) > 1
 	}
 	text := ""
-	if i := slices.IndexFunc(t.sets, func(s uniqueSet) bool {
-		return s.index != "" && !t.sets[0].held(func(position int) bool { return slices.Contains(s.columns, position) })
-	}); i > 0 {
-		names, several := written(t.sets[i])
-		text = "; " + names + map[bool]string{true: ", which are unique and NOT NULL, do", false: ", which is unique and NOT NULL, does"}[several] + " in place of " + strings.Join(missing, ", ")
+	for _, s := range t.sets[1:] {
+		lacks := slices.DeleteFunc(slices.Clone(s.columns), holds)
+		if !slices.ContainsFunc(missing, func(position int) bool { return !slices.Contains(lacks, position) }) {
+			continue
+		}
+		names, several := written(lacks)
+		text = "; " + names
+		if !body {
+			text += ", which "
+			if len(lacks) < len(s.columns) {
+				with, _ := written(slices.DeleteFunc(slices.Clone(s.columns), func(position int) bool { return !holds(position) }))
+				text += "with " + with + " "
+			}
+			text += map[bool]string{true: "are", false: "is"}[several] + " unique and NOT NULL,"
+		}
+		of, _ := written(missing)
+		text += map[bool]string{true: " do", false: " does"}[several] + " in place of " + of
+		break
 	}
 	if i := slices.IndexFunc(t.nullable, func(s uniqueSet) bool { return s.held(holds) }); i >= 0 {
-		names, several := written(t.nullable[i])
-		text += "; " + names + map[bool]string{true: " are", false: " is"}[several] + " unique too, but several rows can have NULL there"
+		switch names, several := written(t.nullable[i].columns); {
+		case body:
+			text += "; " + names + " alone can tie, since several rows can have NULL there"
+		default:
+			text += "; " + names + map[bool]string{true: " are", false: " is"}[several] + " unique too, but several rows can have NULL there"
+		}
 	}
 	return text
 }
 
 // lacking gives what the advice for an order that can tie, which holds the columns that holds reports, names: the
 // columns of the primary keys, but for those of a table whose rows a unique index tells apart, those of them that
-// the order lacks, and then what [tableKeys.beside] says. name gives the name of the column at a position.
-func (k rowKeys) lacking(holds func(position int) bool, name func(position int) string) (key, missing []string, beside string) {
+// the order lacks, and then what [tableKeys.beside] says, with body for the rows of a body. name gives the name of the
+// column at a position.
+func (k rowKeys) lacking(holds func(position int) bool, name func(position int) string, body bool) (key, missing []string, beside string) {
 	for _, t := range k {
 		set, ok := t.held(holds)
 		if ok && set.index != "" {
 			continue
 		}
-		var of []string
+		var of []int
 		for _, position := range t.sets[0].columns {
 			key = append(key, name(position))
 			if !holds(position) {
-				of = append(of, name(position))
+				of, missing = append(of, position), append(missing, name(position))
 			}
 		}
-		if missing = append(missing, of...); !ok {
-			beside += t.beside(holds, name, of)
+		if !ok {
+			beside += t.beside(holds, name, of, body)
 		}
 	}
 	return key, missing, beside
@@ -279,7 +298,7 @@ func (b build) totalOrder(ctx context.Context, s *scan, by []core.KeyColumn, l *
 		}
 		return strings.Join(words, ".")
 	}
-	key, missing, beside := keys.lacking(holds, name)
+	key, missing, beside := keys.lacking(holds, name, false)
 	named := strings.Join(key, ", ")
 	if joins > 0 {
 		which := "both"

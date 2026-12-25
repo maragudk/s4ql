@@ -73,12 +73,15 @@ func TestJoinModel_Outcome_sets(t *testing.T) {
 	}
 }
 
+// unordered is the refusal of a subquery of the table b with a LIMIT and no ORDER BY.
+const unordered = "LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of b, such as its primary key k (at offset "
+
 func TestJoinModel_Refusal_sets(t *testing.T) {
 	for _, test := range []struct{ name, src, want string }{
 		{"should refuse a correlated subquery", "select k from a where k in (select k from b where b.h = a.h)", "correlated subquery in "},
-		{"should refuse a LIMIT of the subquery without an order", "select k from a where k in (select k from b limit 1)", "LIMIT without ORDER BY; "},
+		{"should refuse a LIMIT of the subquery without an order", "select k from a where k in (select k from b limit 1)", unordered},
 		{"should refuse a join of the subquery without a lookup", "select k from a where k in (select x.k from a x join b y on y.h = x.k)", "join without a lookup on b; "},
-		{"should give the refusal of a subquery before that of the select", "select k from a where k in (select k from b limit 1) order by g limit 1", "LIMIT without ORDER BY; "},
+		{"should give the refusal of a subquery before that of the select", "select k from a where k in (select k from b limit 1) order by g limit 1", unordered},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			is.Equal(t, test.want, planSets(t, test.src).Refusal())
@@ -88,7 +91,7 @@ func TestJoinModel_Refusal_sets(t *testing.T) {
 
 func TestJoinModel_Judge_setRefusals(t *testing.T) {
 	const src = "select k from a where k in (select k from b limit 1) and k in (select x.k from a x join b y on y.h = x.k)"
-	for _, refused := range []string{"LIMIT without ORDER BY; add", "join without a lookup on b; create"} {
+	for _, refused := range []string{unordered + "44)", "join without a lookup on b; create"} {
 		t.Run("should take the refusal of either subquery: "+refused, func(t *testing.T) {
 			got, err := planSets(t, src).Judge(stmttest.JoinOutcome{Refused: refused}, nil)
 			is.NotError(t, err)
@@ -213,8 +216,8 @@ func TestPlanOrWrite_sets(t *testing.T) {
 
 	t.Run("should take the refusal of the subquery alone, with the prefix of the driver or without it", func(t *testing.T) {
 		w := plan(t, "delete from a where k in (select k from b limit 1)")
-		is.Equal(t, "", w.Judge("", "LIMIT without ORDER BY; add an ORDER BY", nil))
-		is.Equal(t, "", w.Judge("", "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY", nil))
+		is.Equal(t, "", w.Judge("", unordered+"45)", nil))
+		is.Equal(t, "", w.Judge("", "s4ql: not supported: "+unordered+"45)", nil))
 		is.True(t, w.Judge("", "", nil) != "")
 		is.True(t, w.Judge("", "correlated subquery in IN", nil) != "")
 		is.True(t, plan(t, "delete from a where k in (select k from b)").Judge("", "LIMIT without ORDER BY; ", nil) != "")

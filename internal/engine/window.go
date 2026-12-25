@@ -153,7 +153,7 @@ func (b build) orderWindows(ctx context.Context, s *scan) error {
 		if err != nil {
 			return err
 		}
-		_, missing, beside := keys.lacking(holds, func(position int) string { return qualifiedColumn(t, position) })
+		_, missing, beside := keys.lacking(holds, func(position int) string { return qualifiedColumn(t, position) }, false)
 		return &stmt.NotSupportedError{Offset: w.expression.Span.Start,
 			What: fmt.Sprintf("row_number under an ORDER BY that can tie; add %v to the ORDER BY of its window", strings.Join(missing, ", ")) + beside}
 	}

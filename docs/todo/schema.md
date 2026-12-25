@@ -55,9 +55,9 @@ Built on 2026-12-25. An order that must tie no two rows, that of a `limit` or of
 - **An expression counts for no column,** also where it has the name of one: `select lower(e) as e, k from t order by e limit 2` orders by the expression, and is refused.
 - **A `distinct` is asked for each column that its `order by` leaves out:** the order must hold the key or a unique set of the table that has the column.
 - **The rule of groups and of a compound is unchanged:** every grouping term, and every column.
-- **A refusal names the primary key first, then the first unique set that would do,** `add u.k, v.k to the ORDER BY of its window; u.email, which is unique and NOT NULL, does in place of u.k`, and says why a set that the order has is not enough: `; u.n is unique too, but several rows can have NULL there`. Each names an order that runs.
+- **A refusal names the primary key first, then the first unique set that would do,** `add u.k, v.k to the ORDER BY of its window; u.email, which is unique and NOT NULL, does in place of u.k`, and says why a set that the order has is not enough: `; u.n is unique too, but several rows can have NULL there`. Of a set that the order has in part it names the rest, `; b, which with a is unique and NOT NULL, does in place of k`, since a column named twice is refused. Over a body it says `; e does in place of k` alone: a join in the body can repeat a unique value or fill it with `null`, and the order with `e` still ties nothing. Each names an order that runs. The refusal of a `distinct` says which columns to add, and that of a body that hides its key says to list the key; neither names another set.
 - **The indexes are those of the transaction.** A `drop index` in a transaction makes the statement refused there, and `rollback` lets it run again. The index of a constraint cannot be dropped.
-- **The event says which unique indexes the statement cannot lose,** in `statement.order.unique`, sorted, also where it reads by another index. So a query over the events finds what a `drop index` would break. An order that holds the primary key, two unique sets, or a `row_number()` needs no index, and neither does one of every column of a `distinct` body.
+- **The event says which unique indexes the statement cannot lose,** in `statement.order.unique`, sorted, also where it reads by another index. So a query over the events finds what a `drop index` would break. An order that holds the primary key, two unique sets, or a `row_number()` needs no index, and neither does one of every column of a `distinct` body, also under a second `distinct`.
 - **No access path changed.** An index that delivers the order was read before, too.
 
 ### Known differences from SQLite
@@ -69,6 +69,7 @@ SQLite runs every one of these, and gives rows by its plan where they tie. With 
 - `select k from t where a = 1 order by b limit 2` is refused, though `a` is pinned and no two rows tie. Write `order by a, b`.
 - `select k from t where n is not null order by n limit 2` is refused, though no `null` is left. Write `order by n, k`.
 - `select y from (select e as x, e as y from t) order by y limit 2` is refused, as it is for the primary key: a body that shows a column twice passes on the first. Write `order by y, x`.
+- `select distinct e, n from (select t.e, t.n, s.k as s from t join s on s.t = t.k) order by e limit 2` is refused, as it is for the primary key, though `e` decides `n`: for a body that is a join, each column counts as one of every table. Write `order by e, n`.
 
 ### Open
 

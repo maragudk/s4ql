@@ -41,6 +41,10 @@ func TestSequence_uniqueOrders(t *testing.T) {
 					forms["a compound"]++
 				case stmttest.HasWindow(sel):
 					forms["a window function"]++
+				case sel.Body != nil && sel.Distinct:
+					forms["a DISTINCT of a body"]++
+				case sel.Body != nil && sel.Body.Select.Distinct:
+					forms["a body with DISTINCT"]++
 				case sel.Body != nil:
 					forms["a body"]++
 				case sel.Distinct:
@@ -52,10 +56,10 @@ func TestSequence_uniqueOrders(t *testing.T) {
 				}
 			}
 		}
-		for _, form := range []string{"a subquery", "a write", "a compound", "a window function", "a body", "a DISTINCT", "a join", "a select"} {
+		for _, form := range []string{"a subquery", "a write", "a compound", "a window function", "a body", "a body with DISTINCT", "a DISTINCT of a body", "a DISTINCT", "a join", "a select"} {
 			is.True(t, forms[form] >= 100, form)
 		}
-		is.Equal(t, 20, len(refused))
+		is.Equal(t, 22, len(refused))
 		is.Equal(t, len(refused), len(followed))
 	})
 }
@@ -140,10 +144,16 @@ func TestModels_uniqueOrders(t *testing.T) {
 		for src, want := range map[string]string{
 			"select a.f from a join b on b.k = a.k order by a.g, b.i limit 1":                                                  "LIMIT on a join without ORDER BY on both primary keys; include a.k, b.k; a.h, which is unique and NOT NULL, does in place of a.k; a.g is unique too, but several rows can have NULL there; b.h, which is unique and NOT NULL, does in place of b.k (at offset ",
 			"select a.f from a join b on b.k = a.k order by a.h limit 1":                                                       "LIMIT on a join without ORDER BY on both primary keys; include b.k; b.h, which is unique and NOT NULL, does in place of b.k (at offset ",
-			"select f from (select * from a) as a order by i, g limit 1":                                                       "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by k too; h, which is unique and NOT NULL, does in place of k; g is unique too, but several rows can have NULL there",
-			"select 1 from (select i, j, g, h from a) as a order by i limit 1":                                                 "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by h too; i, j, which are unique and NOT NULL, do in place of h",
-			"select row_number() over (order by n) from (select a.k, a.h, b.k as m, b.g as n from a join b on b.k = a.k) as a": "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by k, m too; h, which is unique and NOT NULL, does in place of k; n is unique too, but several rows can have NULL there",
+			"select f from (select * from a) as a order by i, g limit 1":                                                       "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by k too; h does in place of k; g alone can tie, since several rows can have NULL there",
+			"select 1 from (select i, j, g, h from a) as a order by i limit 1":                                                 "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by h too; j does in place of h",
+			"select row_number() over (order by n) from (select a.k, a.h, b.k as m, b.g as n from a join b on b.k = a.k) as a": "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by k, m too; h does in place of k; n alone can tie, since several rows can have NULL there",
 			"select h from (select distinct h, f from a) as a order by f limit 1":                                              "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by h too",
+			"select distinct h, f from (select h, f, k from a) as a order by f limit 1":                                        "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ",
+			"select distinct f, f + 1 as g from (select distinct f from a) as a limit 1":                                       "LIMIT on SELECT DISTINCT without ORDER BY; ",
+			"select distinct h, f + 1 as g from (select h, f from a) as a order by h limit 1":                                  "",
+			"select distinct f + 1 as g, f + 1 as h from (select f from a) as a order by g limit 1":                            "",
+			"select distinct f, j from (select h, f, j from a) as a order by j, f limit 1":                                     "",
+			"select distinct f, f + 1 as g from (select distinct f from a) as a order by f limit 1":                            "",
 		} {
 			is.Equal(t, want, refusal(t, src), src)
 		}

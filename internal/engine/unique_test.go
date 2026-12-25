@@ -751,6 +751,8 @@ func TestEngine_uniqueOrder(t *testing.T) {
 		"create table z (x int, y int, s int not null, t int, primary key (x, y)) strict, without rowid",
 		"create unique index z_s on z (y, s)",
 		"insert into z values (1, 1, 1, null), (1, 2, 1, null), (2, 1, 2, 7), (2, 2, 3, 7), (3, 1, 3, 1)",
+		"create table z2 (x int, y int, s int not null, t int not null, primary key (x, y), unique (s, t)) strict, without rowid",
+		"insert into z2 values (1, 1, 1, 3), (1, 2, 1, 2), (2, 1, 2, 7), (1, 3, 1, 1)",
 	}
 
 	t.Run("should take an order as total that holds every column of a unique set without NULL, and give SQLite's rows in SQLite's order", func(t *testing.T) {
@@ -830,8 +832,9 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			number  = "row_number under an ORDER BY that can tie; add "
 			join    = "LIMIT on a join without ORDER BY on both primary keys; include "
 			null    = "; n is unique too, but several rows can have NULL there"
+			tie     = "; n alone can tie, since several rows can have NULL there"
 			email   = "email, which is unique and NOT NULL, does in place of k"
-			setOfZ  = "; y, s, which are unique and NOT NULL, do in place of "
+			setOfZ  = "; y, which with s is unique and NOT NULL, does in place of "
 			columns = "LIMIT under an ORDER BY that can tie; add the columns of a unique key of "
 		)
 		for _, c := range []struct {
@@ -849,31 +852,38 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			// The alias of an expression is no column, also one with the name of a column.
 			{"select lower(email) as email from u order by email limit 3", strings.Replace(tied, "; email", "; u.email", 1), "3", []string{"select lower(email) as email from u order by email, u.email limit 3"}},
 			{"select k from v order by u, w limit 3", columns + "v to the ORDER BY, such as its primary key k; code, which is unique and NOT NULL, does in place of k; u, w are unique too, but several rows can have NULL there", "3", []string{"select k from v order by u, w, code limit 3"}},
-			{"select x from z order by x limit 3", "LIMIT under an ORDER BY that can tie; add y to the ORDER BY, so that it holds the primary key x, y of z" + setOfZ + "y", "3", []string{"select x from z order by x, y limit 3", "select x from z order by x, y, s limit 3"}},
+			{"select x from z order by x limit 3", "LIMIT under an ORDER BY that can tie; add y to the ORDER BY, so that it holds the primary key x, y of z", "3", []string{"select x from z order by x, y limit 3", "select x from z order by x, y, s limit 3"}},
 			{"select x from z order by s limit 3", columns + "z to the ORDER BY, such as its primary key x, y" + setOfZ + "x, y", "3", []string{"select x from z order by s, y limit 3"}},
 			// A set of one table says nothing of the rows of another.
 			{"select v.k from u join v on v.u = u.k order by u.email limit 3", join + "v.k; v.code, which is unique and NOT NULL, does in place of v.k", "3", []string{"select v.k from u join v on v.u = u.k order by u.email, v.k limit 3", "select v.k from u join v on v.u = u.k order by u.email, v.code limit 3"}},
 			{"select v.k from u left join v on v.u = u.k order by v.code limit 3", join + "u.k; u.email, which is unique and NOT NULL, does in place of u.k", "3", []string{"select v.k from u left join v on v.u = u.k order by v.code, u.email limit 3"}},
 			{"select v.k from u join v on v.u = u.k order by v.code, u.n limit 3", join + "u.k; u.email, which is unique and NOT NULL, does in place of u.k; u.n is unique too, but several rows can have NULL there", "3", []string{"select v.k from u join v on v.u = u.k order by v.code, u.n, u.k limit 3"}},
+			// Of a set that the order has a part of, the rest does.
+			{"select x from z order by x, s limit 3", "LIMIT under an ORDER BY that can tie; add y to the ORDER BY, so that it holds the primary key x, y of z", "3", []string{"select x from z order by x, s, y limit 3"}},
+			{"select t from z2 order by x, s limit 3", "LIMIT under an ORDER BY that can tie; add y to the ORDER BY, so that it holds the primary key x, y of z2; t, which with s is unique and NOT NULL, does in place of y", "3", []string{"select t from z2 order by x, s, y limit 3", "select t from z2 order by x, s, t limit 3"}},
+			{"select t from (select x, y, s, t from z2) order by x, s limit 3", bodies + "y too; t does in place of y", "3", []string{"select t from (select x, y, s, t from z2) order by x, s, t limit 3"}},
+			// A name that needs the alias of the body is the only one that asks for it.
+			{"select x as v, w as x from (select x, y, x + y as w from z) order by v limit 2", bodies + "y too", "2", []string{"select x as v, w as x from (select x, y, x + y as w from z) order by v, y limit 2"}},
+			{"select x as v, w as y from (select x, y, x + y as w from z) order by v limit 2", bodies + "x.y too, with x as the alias of the subquery", "2", []string{"select x as v, w as y from (select x, y, x + y as w from z) as x order by v, x.y limit 2"}},
 			// Each table needs a set of its own.
 			{"select u.k from u left join v on v.u = u.k limit 3", join + "u.k, v.k; u.email, which is unique and NOT NULL, does in place of u.k; v.code, which is unique and NOT NULL, does in place of v.k", "3", []string{"select u.k from u left join v on v.u = u.k order by u.k, v.k limit 3", "select u.k from u left join v on v.u = u.k order by u.email, v.k limit 3", "select u.k from u left join v on v.u = u.k order by u.k, v.code limit 3", "select u.k from u left join v on v.u = u.k order by u.email, v.code limit 3"}},
 			{"select row_number() over (order by u.a) from u join v on v.u = u.k", number + "u.k, v.k to the ORDER BY of its window; u.email, which is unique and NOT NULL, does in place of u.k; v.code, which is unique and NOT NULL, does in place of v.k", "row", []string{"select row_number() over (order by u.a, u.email, v.k) from u join v on v.u = u.k", "select row_number() over (order by u.a, u.k, v.code) from u join v on v.u = u.k"}},
-			{"select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a limit 3", bodies + "uk, vk too; e, which is unique and NOT NULL, does in place of uk; c, which is unique and NOT NULL, does in place of vk", "3", []string{"select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a, e, vk limit 3", "select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a, uk, c limit 3"}},
+			{"select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a limit 3", bodies + "uk, vk too; e does in place of uk; c does in place of vk", "3", []string{"select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a, e, vk limit 3", "select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a, uk, c limit 3"}},
 			{"select k from v where u = (select k from u order by n limit 1)", tied + null, "1", []string{"select k from v where u = (select k from u order by n, k limit 1)"}},
 			{"select k from v where u in (select k from u order by n limit 1)", tied + null, "1", []string{"select k from v where u in (select k from u order by n, email limit 1)"}},
 			{"update u set c = 90 where k in (select k from u order by n limit 1)", tied + null, "1", []string{"update u set c = 90 where k in (select k from u order by n, k limit 1)"}},
 			{"delete from v where u = (select k from u order by a limit 1)", tied, "1", []string{"delete from v where u = (select k from u order by a, b limit 1)"}},
 			{"select distinct n, email from u order by n limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add email to the ORDER BY", "2", []string{"select distinct n, email from u order by n, email limit 2"}},
 			{"select distinct n, c from u order by n limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add c to the ORDER BY", "2", []string{"select distinct n, c from u order by n, c limit 2"}},
-			{"select a from (select a, n, email from u) order by n limit 2", bodies + "email too" + null, "2", []string{"select a from (select a, n, email from u) order by n, email limit 2"}},
-			{"select a from (select a, n, k, email from u) order by n limit 2", bodies + "k too; " + email + null, "2", []string{"select a from (select a, n, k, email from u) order by n, k limit 2", "select a from (select a, n, k, email from u) order by email limit 2"}},
+			{"select a from (select a, n, email from u) order by n limit 2", bodies + "email too" + tie, "2", []string{"select a from (select a, n, email from u) order by n, email limit 2"}},
+			{"select a from (select a, n, k, email from u) order by n limit 2", bodies + "k too; email does in place of k" + tie, "2", []string{"select a from (select a, n, k, email from u) order by n, k limit 2", "select a from (select a, n, k, email from u) order by email limit 2"}},
 			{"select a from (select a, b from u) order by a limit 2", bodies + "b too", "2", []string{"select a from (select a, b from u) order by a, b limit 2"}},
 			// The list shows one column of the set alone.
 			{"select a from (select a, c from u) order by a limit 2", strings.TrimSuffix(bodies, "order by ") + "add k to its list, and order by it too", "2", []string{"select a from (select a, c, k from u) order by a, k limit 2"}},
 			{"select n, row_number() over (order by n) from u", number + "k to the ORDER BY of its window; " + email + null, "row", []string{"select n, row_number() over (order by n, k) from u", "select n, row_number() over (order by n, email) from u"}},
 			{"select n, row_number() over (partition by c order by a) from u", number + "k to the ORDER BY of its window; " + email, "row", []string{"select n, row_number() over (partition by c order by a, email) from u"}},
 			{"select row_number() over (order by u.email) from u join v on v.u = u.k", number + "v.k to the ORDER BY of its window; v.code, which is unique and NOT NULL, does in place of v.k", "row", []string{"select row_number() over (order by u.email, v.code) from u join v on v.u = u.k"}},
-			{"select row_number() over (order by n) from (select n, email, count(*) over () as c from u)", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by email too" + null, "row", []string{"select row_number() over (order by n, email) from (select n, email, count(*) over () as c from u)"}},
+			{"select row_number() over (order by n) from (select n, email, count(*) over () as c from u)", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by email too" + tie, "row", []string{"select row_number() over (order by n, email) from (select n, email, count(*) over () as c from u)"}},
 			// The groups of a GROUP BY and the rows of a compound have rules of their own.
 			{"select email, count(*) from u group by email, n order by email limit 2", "LIMIT without ORDER BY on every GROUP BY column", "2", []string{"select email, count(*) from u group by email, n order by email, n limit 2"}},
 		} {
@@ -975,6 +985,10 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			{"select u from (select code, u from (select distinct u, code from v)) order by code, u limit 2", ""},
 			{"select u from (select u, code, count(*) over () as c from (select distinct u, code from v)) order by code, u limit 2", ""},
 			{"select u, row_number() over (order by code, u) from (select distinct u, code from v)", ""},
+			{"select distinct code, u, u + 1 as n from (select distinct code, u from v) order by code, u limit 2", ""},
+			{"select distinct code, u, u + 1 as n from (select distinct code, u from v) order by code limit 2", "v_code"},
+			{"select distinct code, u from (select code, u from v) order by code limit 2", "v_code"},
+			{"select distinct code, u from (select code, u from v) order by u, code limit 2", ""},
 			{"select w from (select w, code from v order by code limit 3) union all select t from (select t, s, y from z order by s, y limit 2) order by 1 limit 4", "v_code,z_s"},
 		} {
 			if strings.HasPrefix(c.src, "select") {

@@ -1777,10 +1777,8 @@ func (m *JoinModel) Refusal() string {
 		return m.refusals[0]
 	case !m.Keyed && m.aggregated():
 		return refusedGroupLimit
-	case !m.Keyed && m.one && m.q.OrderBy == nil:
-		return refusedUnordered
 	case !m.Keyed && m.one:
-		return refusedTie
+		return tieOf(m.q, m.tables[0]) + " (at offset "
 	case !m.Keyed:
 		return map[bool]string{true: refusedLimits, false: refusedLimit}[len(m.tables) > 2] + m.lacks
 	}
@@ -1790,6 +1788,13 @@ func (m *JoinModel) Refusal() string {
 		}
 	}
 	return ""
+}
+
+// tieOf the select q of the table t with a LIMIT, whose rows can tie, is its refusal without the offset.
+func tieOf(q *stmt.Select, t JoinTable) string {
+	rule := orderRuleOf(q.Table.Value, t.Columns, Named(q, t.Columns), func(string, []TableColumn) []UniqueSet { return t.uniqueSets() })
+	rule, _, _ = strings.Cut(strings.TrimPrefix(rule, "s4ql: not supported: "), " (at offset ")
+	return rule
 }
 
 // JoinRefusal reports whether message, of an error of s4ql, is that of a refusal that
@@ -1812,6 +1817,12 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		case count != nil:
 			kind, _, _ := strings.Cut(want, " on ")
 			kind, _, _ = strings.Cut(kind, " (at ")
+			for _, tie := range []string{refusedUnordered, refusedTie} {
+				if strings.HasPrefix(kind, tie) {
+					// What the advice names is not a kind.
+					kind = tie
+				}
+			}
 			count("refused by the rules: " + strings.TrimSuffix(strings.TrimSuffix(kind, " that names "), "; "))
 		}
 		return "", nil

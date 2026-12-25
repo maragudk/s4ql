@@ -165,3 +165,58 @@ The wording of the refusals, in `tableKeys.beside` of `/internal/engine/total.go
 ### Future work
 
 None beyond step 1.
+
+## Step 3: The second review
+
+**Author:** unique-order builder
+
+### Prompt Context
+
+**Verbatim prompt:** none; the brief of step 1 asks to run the panel again if engine code changes after a review.
+
+**Interpretation:** Claude on Opus and codex read the commit 1ba2a824. Fix what is right, and look for the same fault elsewhere.
+
+**Inferred intent:** The same as in step 2.
+
+### What I did
+
+Again neither found an accepted order that can tie, nor a statement that ran before and is refused now. They found faults in what the event and the refusals say:
+
+- **The event of a `distinct` over a `distinct` body named an index that nothing needs** (both). `select distinct u, v, u + 1 as z from (select distinct u, v from t) order by u, v limit 3` runs without the index too. `build.totalDistinct` now asks `level.apart` first.
+- **Over a body, a refusal called a column unique and `NOT NULL` that is neither there** (both): a left join fills it with `null`. It now says `; c does in place of vk`.
+- **An offer could ask for a column that the order has** (codex), and a column named twice in an `order by` is refused. It now names the rest: `; b, which with s is unique and NOT NULL, does in place of k`.
+- **A refusal asked for the alias `x` though nothing that it names needs it** (Claude), since my change had named the columns that the order holds.
+- **The models did not see these** (both). `BodyModel` now decides a `distinct` over a body, refusal and event, and takes the alias clause only beside a name with `x.`. `JoinModel` builds the whole refusal of one table. The generator draws a `distinct` over a body, and a `distinct` body.
+
+Not changed: `distinct` over a body that is a join counts each column as one of every table, so an order that decides the listed columns can be refused. That is so for the primary key on `main` too, and is in `/docs/todo/schema.md`. A comma in the name of an index stays ambiguous in the event.
+
+### Why
+
+Three of the five are texts that an agent would follow or a person would believe.
+
+### What worked
+
+Overlays that change one line of the engine each, against the models. With one that dropped the advice of a single table, `TestDifferential` passed: codex had been right that nothing compared it. After the change to `JoinModel` it fails in 5 sequences.
+
+`TestAdvice` with the new forms, 700 schemas: 6,820 orders from advice ran, 1,582 of them with an alternative, none of which named a column twice, and 15,847 drops agreed with the event.
+
+### What didn't work
+
+- The first version of the `distinct` in `BodyModel` read `s.Results`, which is nil for a list of plain columns: `the engine refuses the select with "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add k, l to the ORDER BY (at offset 140)", and the rules with "" at offset 0`.
+- The whole refusal in `JoinModel` became part of a counted kind: `uniqueorder reaches "reached: uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie" 0 times, and at least 17 were expected`.
+
+### What I learned
+
+The first review had asked whether an advice runs, and my search checked that. `order by x, a, a, b` was not caught, because the search left out a repeated column itself, as the generator does. A check that repairs its input hides the fault.
+
+### What was tricky
+
+`unique` is a property of a table, and a body shows rows of a join. What holds there is weaker, and still enough: with one set of each table in the order, no two rows tie, though no column of the order is unique.
+
+### What warrants review
+
+`distinctApart` in `/internal/sql/stmt/stmttest/bodymodel.go` against `build.totalDistinct` in `/internal/engine/distinct.go`.
+
+### Future work
+
+None beyond step 1.

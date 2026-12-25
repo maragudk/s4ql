@@ -709,7 +709,8 @@ A sequence of `uniqueorder` does not go through the `Generator` either. `uniqueO
 
 - **The values are few, and three in five of a column that takes NULL are NULL,** so an order that holds a unique column with NULL, or the first column of a pair, ties rows in most tables.
 - **`orderedDraw.terms` draws the order of each table:** a whole unique set, its first column, the columns of a set that a body shows where it hides another, the key or a part of it, or any column, with other columns beside it.
-- **`orderedDraw.ordered` follows the advice.** An order that can tie comes as a call with `Refusal` and `Advice`, and then with the key, or with a unique set without NULL that no DROP INDEX takes away.
+- **The bodies are of a table or a join, one in five with DISTINCT,** and a SELECT DISTINCT reads a table, a join, or a body.
+- **`orderedDraw.ordered` follows the advice.** An order that can tie comes as a call with `Refusal`, and then with the key, or with a unique set without NULL that no DROP INDEX takes away.
 - **A unique index is dropped, made again, and made without UNIQUE.** A statement that needs it comes before and after with `adviceDropped`. A roll back can bring the index back, so that one may run as well.
 
 `JoinModel`, `DistinctModel`, `WindowModel`, `BodyModel`, and `CompoundModel` judge the queries. They take the unique indexes from the database of the oracle (`TableIndex.Unique`) and ask `TellsApart` whether an order is total. `JoinModel`, `WindowModel`, and `BodyModel` compare every column and unique set that a refusal names with those of the rules, and the other two models its kind alone. Each gives the indexes that the event must name: those without any one of which the order can tie.
