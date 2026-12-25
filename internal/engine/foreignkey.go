@@ -474,16 +474,17 @@ func cycleOf(ctx context.Context, w writer, t *s4qlpb.CreateTable) ([]tableKey, 
 // breaking says how to break a cycle of foreign keys: by the drop of the column of one of them. There is one,
 // since a CREATE TABLE references only tables that exist, so the last key of a cycle was written in an ALTER
 // TABLE ADD COLUMN, and neither the primary key nor a constraint of the table holds its column. It takes the
-// key that takes the fewest statements.
+// last key where that can go, which references the table that the statement drops and so must go anyway, and
+// otherwise the one that takes the fewest statements.
 func breaking(ctx context.Context, w writer, cycle []tableKey) (string, error) {
 	var fewest []string
-	for _, k := range cycle {
+	for i, k := range cycle {
 		d := drops{w: w, gone: map[string]bool{}}
 		dropped, err := d.column(ctx, k.table, int(k.key.GetColumns()[0]))
 		if err != nil {
 			return "", err
 		}
-		if dropped && (fewest == nil || len(d.statements) < len(fewest)) {
+		if dropped && (fewest == nil || i == len(cycle)-1 || len(d.statements) < len(fewest)) {
 			fewest = d.statements
 		}
 	}

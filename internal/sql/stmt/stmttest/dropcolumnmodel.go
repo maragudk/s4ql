@@ -39,7 +39,8 @@ type DropRule struct {
 
 // RuleOfDrop gives what s does on the state st: the first error in SQLite's order, for the name of the table,
 // that of the column, and the primary key; then s4ql's refusal of a column that a constraint holds, that a
-// foreign key references, or that an index holds, in a read-only transaction only for a UNIQUE; then the error of a read-only transaction; and otherwise the drop, with the foreign keys that are
+// foreign key references, or that an index holds, of which a read-only transaction gives only that for a
+// UNIQUE; then the error of a read-only transaction; and otherwise the drop, with the foreign keys that are
 // written on the column.
 func RuleOfDrop(s *stmt.DropColumn, st DropState) DropRule {
 	if st.Create == nil {
