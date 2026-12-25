@@ -323,9 +323,11 @@ func (l *level) signed(e stmt.Expression) bool {
 			// It starts at 0.0.
 			return false
 		}
-	case stmt.ExprNegate, stmt.ExprSubtract:
-		// -x is 0 - x, but for a literal.
-		return l.signed(e.Operands[0]) && (e.Kind == stmt.ExprSubtract || e.Operands[0].Kind == stmt.ExprValue)
+	case stmt.ExprNegate:
+		// It is 0 - x, and no literal.
+		return false
+	case stmt.ExprSubtract:
+		return l.signed(e.Operands[0])
 	case stmt.ExprCall:
 		switch e.Function {
 		case stmt.FuncAbs:

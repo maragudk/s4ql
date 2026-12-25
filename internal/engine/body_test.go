@@ -1398,7 +1398,7 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"select -(r * 0.0) as x, max(k) from t group by x union select 5.0, 1",
 			"select r - 1.0 as x, max(k) from t group by x union select 5.0, 1",
 			"select case when a > 1 then r else 0.0 end as x, max(k) from t group by x union select 5.0, 1",
-			"select z, max(k) from (select g, max(k) as k, sum(r * -0.0) as z from t group by g) group by z union select 5.0, 1",
+			"select z, max(k) from (select z, k, 1 as one from (select g, max(k) as k, sum(r * -0.0) as z from t group by g)) group by z",
 			"select k = null, max(k) from t group by k = null union select 5, 1",
 			"select g * 2, max(k) from (select g, k, 1 as one from t) group by g * 2 union all select g + 0, min(k) from t group by g + 0",
 		} {

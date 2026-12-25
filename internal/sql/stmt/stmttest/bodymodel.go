@@ -241,7 +241,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 		g := b.segments[len(b.segments)-1]
 		g.extremum = g.extremum || s.GroupExtremum.Present()
 		out, err := g.add(s, from, i == 0 && given == nil)
-		g.fewer = g.fewer || err == nil && len(extrema(g.sel)) < len(extrema(s))
+		g.fewer = g.fewer || err == nil && i > 0 && b.merged[len(b.merged)-1] && len(extrema(g.sel)) < len(extrema(s))
 		if err != nil {
 			return nil, err
 		}
@@ -1142,7 +1142,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		}
 		if signed != groups[at].signed && extremum {
 			b.signs = true
-			b.refuses = b.refuses || g.merges || g.fewer
+			b.refuses = b.refuses || g.merges || g.fewer || g.doubled
 			one, other := signed+",", groups[at].signed+","
 			for _, e := range g.sel.GroupBy {
 				var before, after string
