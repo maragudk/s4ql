@@ -202,7 +202,7 @@ func TestCheck_parameters(t *testing.T) {
 	t.Run("should refuse a mix of kinds, a name or a number that s4ql does not read, and name what to write", func(t *testing.T) {
 		const kinds = "; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name"
 		const outside = "parameter with a number outside 1 to 32766; number the parameters from ?1"
-		const other = "parameter with another name than ASCII letters, digits, and _; write one such as :name, which no other parameter has"
+		const other = "parameter with another name than ASCII letters, digits, and _; write one such as %vname, which no other parameter has"
 		position := func(text string, number int) string {
 			return fmt.Sprintf("parameter %v, which is number %v for SQLite, since it numbers names in the order of the text; write ?1 for the first argument, ?2 for the second, and so on, in place of every parameter", text, number)
 		}
@@ -223,10 +223,15 @@ func TestCheck_parameters(t *testing.T) {
 			{[]string{"?99999999999999999999"}, outside, []string{"?1"}},
 			{[]string{"?1", "?01"}, "parameter with a number that starts with 0; write ?1", []string{"?1", "?1"}},
 			{[]string{"#a"}, "parameter that starts with #; write : in its place, before a name that no other parameter has", []string{":a"}},
-			{[]string{"$a::b"}, other, []string{"$a_b"}},
-			{[]string{"$a(b)"}, other, []string{"$a_b"}},
-			{[]string{":a$b"}, other, []string{":a_b"}},
-			{[]string{"@é"}, other, []string{"@e"}},
+			{[]string{"$a::b"}, fmt.Sprintf(other, "$"), []string{"$name"}},
+			{[]string{"$a(b)"}, fmt.Sprintf(other, "$"), []string{"$name"}},
+			{[]string{":a$b"}, fmt.Sprintf(other, ":"), []string{":name"}},
+			{[]string{"@é"}, fmt.Sprintf(other, "@"), []string{"@name"}},
+			{[]string{"@a", "@é"}, fmt.Sprintf(other, "@"), []string{"@a", "@name"}},
+			// The advice of the first refusal is a kind that the other parameters have.
+			{[]string{"@a", "#b"}, "parameters of two kinds, @a and #b" + kinds, []string{"@a", "@b"}},
+			{[]string{"@a", ":é"}, "parameters of two kinds, @a and :é" + kinds, []string{"@a", "@b"}},
+			{[]string{":a", "?01"}, "parameters of two kinds, :a and ?01" + kinds, []string{":a", ":b"}},
 			{[]string{"$2", "$1"}, position("$2", 1), []string{"?2", "?1"}},
 			{[]string{":1", ":a", ":2"}, position(":2", 3), []string{"?1", "?3", "?2"}},
 			{[]string{"@0"}, position("@0", 1), []string{"?1"}},
@@ -261,6 +266,15 @@ func TestCheck_parameters(t *testing.T) {
 		is.Equal(t, 32766, s.Parameters())
 		_, err = stmt.Check(src + ", :one)")
 		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit; insert the rows in several statements, in one transaction (at offset %v)", len(src)+2), err.Error())
+	})
+
+	t.Run("should not write a number for a ? of its advice where the statement has all", func(t *testing.T) {
+		names := make([]string, 32766)
+		for i := range names {
+			names[i] = fmt.Sprint("?", i+1)
+		}
+		refused := &stmt.NotSupportedError{What: "%; write a ?"}
+		is.Equal(t, refused.Error(), stmt.InKind(refused, names).Error())
 	})
 
 	t.Run("should say how to write a ? of its advice in a statement whose parameters are of another kind", func(t *testing.T) {
@@ -315,6 +329,17 @@ func TestBody_besideNames(t *testing.T) {
 		if s.ParameterNames() != nil {
 			checkParameters(t, sql, s)
 		}
+	}
+}
+
+// TestBody_besideMisnumbered checks that a statement with names of digits that SQLite gives other numbers, some
+// of them after the body, gets no statement to write, which would take its arguments in another order.
+func TestBody_besideMisnumbered(t *testing.T) {
+	const around = "select x.k from u join (select k from t where v > %v) as x on x.k = u.k and u.k2 < %v where u.v > %v"
+	for _, parameters := range [][]any{{"$1", "$3", "$2"}, {"$1", "$3", "$1"}, {"$1", ":1", "$2"}, {"$1", "$02", "$3"}, {"$a", "$3", "$b"}} {
+		src := fmt.Sprintf(around, parameters...)
+		_, err := stmt.Check(src)
+		is.True(t, err != nil && strings.Contains(err.Error(), "; no rewrite as one statement is known"), fmt.Sprint(src, ": ", err))
 	}
 }
 

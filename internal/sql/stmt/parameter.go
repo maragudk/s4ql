@@ -152,6 +152,10 @@ func (r *recognizer) number(text string) int {
 // refuseParameter of the text, the next token, that s4ql does not read, or whose kind is not that of the
 // parameters before it.
 func (r *recognizer) refuseParameter(text string) {
+	// The advice of each refusal after this one is a parameter of the kind of the others.
+	if first := r.numbering.first; first != "" && parameterKind(first) != parameterKind(text) && !r.numbering.takes(first, text) {
+		r.reject(fmt.Sprintf(twoKinds+", %v and %v; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name", first, text))
+	}
 	name := text[1:]
 	switch {
 	case text[0] == '?':
@@ -169,10 +173,7 @@ func (r *recognizer) refuseParameter(text string) {
 	case text[0] == '#':
 		r.reject("parameter that starts with #; write : in its place, before a name that no other parameter has")
 	case strings.ContainsFunc(name, func(c rune) bool { return !isNameCharacter(c) }):
-		r.reject("parameter with another name than ASCII letters, digits, and _; write one such as :name, which no other parameter has")
-	}
-	if first := r.numbering.first; first != "" && parameterKind(first) != parameterKind(text) && !r.numbering.takes(first, text) {
-		r.reject(fmt.Sprintf(twoKinds+", %v and %v; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name", first, text))
+		r.reject(fmt.Sprintf("parameter with another name than ASCII letters, digits, and _; write one such as %vname, which no other parameter has", text[:1]))
 	}
 }
 
@@ -217,7 +218,16 @@ func inKind(refused *NotSupportedError, names []string) *NotSupportedError {
 			}
 		}
 		if free > maxParameters {
-			for free = 1; slices.Contains(names, fmt.Sprint("?", free)); free++ {
+			// The first number that no parameter has, or the largest.
+			has := make([]bool, maxParameters+1)
+			for _, name := range names {
+				if len(name) > 1 {
+					number, _ := strconv.Atoi(name[1:])
+					has[number] = true
+				}
+			}
+			if free = 1 + slices.Index(has[1:], false); free == 0 {
+				return refused
 			}
 		}
 		instead = fmt.Sprintf("a number that it does not have, such as ?%v", free)

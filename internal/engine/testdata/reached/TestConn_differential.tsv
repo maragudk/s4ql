@@ -4523,3 +4523,278 @@ union	425	141	reached: upsert in a read-only transaction attempt to write a read
 union	1689	563	reached: upsert on a conflict ok
 union	1682	560	reached: upsert without a conflict ok
 union	38	12	update with a parameter attempt to write a readonly database
+params	10	=	excused: a condition between values that the rule of exact types refuses
+params	65	=	excused: a refusal of a join, which no rule of the tests predicts
+params	8	=	excused: a refusal of a select over a body outside its profile
+params	7	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+params	4	=	excused: a value of another type than its column, checked against s4ql's rule
+params	1	=	excused: an error of s4ql's own of a statement with a condition between values
+params	1	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+params	1	=	excused: arithmetic refused by the rule of exact types
+params	16	=	excused: evaluation error that SQLite's result of its operator justifies
+params	47	15	reached: LIMIT by an argument ok
+params	6	2	reached: LIMIT that cuts
+params	138	46	reached: ORDER BY that gives rows in a write transaction after a change of rows
+params	63	21	reached: WHERE run by every path on a table with an index
+params	30	10	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+params	12	4	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+params	3	1	reached: arithmetic: constant expression that serves a bound of an index
+params	70	23	reached: arithmetic: constant expression that serves a bound of the key
+params	10	3	reached: arithmetic: evaluation error in a write transaction
+params	88	29	reached: arithmetic: expression compared with a plain value, ok
+params	5	1	reached: arithmetic: s4ql: division by zero in SET
+params	5	1	reached: arithmetic: s4ql: division by zero in SET of an expression with a column
+params	11	3	reached: arithmetic: s4ql: integer overflow in SET
+params	11	3	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
+params	11	3	reached: arithmetic: table read back after an evaluation error in a write transaction
+params	45	15	reached: arithmetic: update that sets a column from itself that changed rows
+params	138	46	reached: changed both ways
+params	37	12	reached: changed both ways in a read-only transaction
+params	62	20	reached: commit of a transaction whose statement with RETURNING gave rows
+params	49	16	reached: commit of a transaction whose update or delete changed rows
+params	60	20	reached: commit of a transaction with a create index or a drop index
+params	5	1	reached: commit of a transaction with an evaluation error
+params	35	11	reached: create index attempt to write a readonly database
+params	35	11	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+params	88	29	reached: create index if not exists did its work in a write transaction
+params	32	10	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+params	37	12	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+params	28	9	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+params	64	21	reached: create table if not exists did its work in a write transaction
+params	18	6	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+params	50	16	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+params	114	38	reached: exact write errors: an update or a delete judged by the rules of order
+params	16	5	reached: exact write errors: the first failure by the rules of order, due and given
+params	89	29	reached: in: IN in WHERE
+params	29	9	reached: in: select in a read-only transaction
+params	21	7	reached: in: select in a write transaction
+params	12	4	reached: in: select in a write transaction after a change of rows
+params	6	2	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+params	4	1	reached: insert with RETURNING through Query ok in a write transaction
+params	84	28	reached: joins: delivered order
+params	96	32	reached: joins: inner join
+params	96	32	reached: joins: inner join: lookup by an index
+params	8	2	reached: joins: inner join: several matches of one row
+params	113	37	reached: joins: join in a read-only transaction
+params	96	32	reached: joins: join in a write transaction
+params	74	24	reached: joins: join in a write transaction after a change of rows
+params	108	36	reached: joins: left join
+params	108	36	reached: joins: left join: lookup by an index
+params	25	8	reached: joins: left row with a match
+params	93	31	reached: joins: left row without a match
+params	204	68	reached: joins: lookup by a constant
+params	108	36	reached: joins: lookup by two columns
+params	27	9	reached: joins: refused by the rules: join without a lookup
+params	36	12	reached: joins: refused by the rules: left join without a lookup
+params	9	3	reached: joins: sorted order
+params	58	19	reached: like: like beside the access full_scan
+params	9	3	reached: like: like beside the access index
+params	7	2	reached: like: like beside the access primary_key
+params	76	25	reached: like: like in WHERE
+params	15	5	reached: like: like in a select of an inner join
+params	61	20	reached: like: like in a select of one table
+params	13	4	reached: like: like in delivered order
+params	4	1	reached: like: like in sorted order
+params	3	1	reached: like: like read backward
+params	5	1	reached: like: like read forward
+params	6	2	reached: like: like with a LIMIT that ends it
+params	76	25	reached: like: pattern that is computed
+params	5	1	reached: like: refused by the rules: join without a lookup
+params	16	5	reached: like: row that like alone leaves out, in WHERE
+params	30	10	reached: like: row that like lets through, in WHERE
+params	29	9	reached: like: select in a read-only transaction
+params	22	7	reached: like: select in a write transaction
+params	9	3	reached: like: select in a write transaction after a change of rows
+params	76	25	reached: like: tested value of a column of text
+params	52	17	reached: or: or beside the access full_scan
+params	7	2	reached: or: or beside the access primary_key
+params	67	22	reached: or: or in WHERE
+params	13	4	reached: or: or in a select of an inner join
+params	49	16	reached: or: or in a select of one table
+params	6	2	reached: or: or in delivered order
+params	14	4	reached: or: row that a later side alone lets through
+params	32	10	reached: or: row that no side lets through, in WHERE
+params	11	3	reached: or: row that the first side lets through
+params	25	8	reached: or: select in a read-only transaction
+params	20	6	reached: or: select in a write transaction
+params	8	2	reached: or: select in a write transaction after a change of rows
+params	54	18	reached: params: advice followed: write : for #
+params	51	17	reached: params: advice followed: write a name of ASCII letters
+params	63	21	reached: params: advice followed: write numbers for names of digits
+params	203	67	reached: params: advice followed: write one kind
+params	64	21	reached: params: advice followed: write the number without 0
+params	19	6	reached: params: delete with a number that no parameter has
+params	79	26	reached: params: delete with a parameter in two places
+params	17	5	reached: params: delete with arguments by name in another order
+params	23	7	reached: params: delete with numbers in another order than the text
+params	20	6	reached: params: delete, named by name: SQLite's error
+params	25	8	reached: params: delete, named by name: ok
+params	19	6	reached: params: delete, named by position: SQLite's error
+params	38	12	reached: params: delete, named by position: ok
+params	18	6	reached: params: delete, numbered: SQLite's error
+params	34	11	reached: params: delete, numbered: ok
+params	26	8	reached: params: insert with a number that no parameter has
+params	176	58	reached: params: insert with a parameter in two places
+params	66	22	reached: params: insert with arguments by name in another order
+params	31	10	reached: params: insert with names that differ in their case
+params	54	18	reached: params: insert with numbers in another order than the text
+params	43	14	reached: params: insert, named by name: SQLite's error
+params	74	24	reached: params: insert, named by name: ok
+params	53	17	reached: params: insert, named by position: SQLite's error
+params	67	22	reached: params: insert, named by position: ok
+params	65	21	reached: params: insert, numbered: SQLite's error
+params	62	20	reached: params: insert, numbered: ok
+params	56	18	reached: params: refused: write : for #
+params	58	19	reached: params: refused: write a name of ASCII letters
+params	72	24	reached: params: refused: write numbers for names of digits
+params	219	73	reached: params: refused: write one kind
+params	70	23	reached: params: refused: write the number without 0
+params	281	93	reached: params: select with a number that no parameter has
+params	1231	410	reached: params: select with a parameter in two places
+params	148	49	reached: params: select with a parameter in two places and a subquery that reads the row around it
+params	340	113	reached: params: select with arguments by name in another order
+params	66	22	reached: params: select with names that differ in their case
+params	380	126	reached: params: select with numbers in another order than the text
+params	140	46	reached: params: select, named by name: SQLite's error
+params	34	11	reached: params: select, named by name: not supported
+params	540	180	reached: params: select, named by name: ok
+params	138	46	reached: params: select, named by position: SQLite's error
+params	28	9	reached: params: select, named by position: not supported
+params	579	193	reached: params: select, named by position: ok
+params	151	50	reached: params: select, numbered: SQLite's error
+params	29	9	reached: params: select, numbered: not supported
+params	555	185	reached: params: select, numbered: ok
+params	56	18	reached: params: several statements, named by name: SQLite's error
+params	27	9	reached: params: several statements, named by name: ok
+params	64	21	reached: params: several statements, named by position: SQLite's error
+params	31	10	reached: params: several statements, named by position: ok
+params	55	18	reached: params: several statements, numbered: SQLite's error
+params	31	10	reached: params: several statements, numbered: ok
+params	458	152	reached: params: terms that are the same by their parameter
+params	40	13	reached: params: update with a number that no parameter has
+params	168	56	reached: params: update with a parameter in two places
+params	45	15	reached: params: update with a parameter in two places and a subquery that reads the row around it
+params	53	17	reached: params: update with arguments by name in another order
+params	14	4	reached: params: update with names that differ in their case
+params	69	23	reached: params: update with numbers in another order than the text
+params	36	12	reached: params: update, named by name: SQLite's error
+params	62	20	reached: params: update, named by name: ok
+params	44	14	reached: params: update, named by position: SQLite's error
+params	77	25	reached: params: update, named by position: ok
+params	35	11	reached: params: update, numbered: SQLite's error
+params	76	25	reached: params: update, numbered: ok
+params	63	21	reached: params: wrong arguments: a name in another case
+params	71	23	reached: params: wrong arguments: a name twice
+params	60	20	reached: params: wrong arguments: an argument of another name
+params	61	20	reached: params: wrong arguments: arguments with and without names
+params	63	21	reached: params: wrong arguments: named arguments for numbers
+params	62	20	reached: params: wrong arguments: no argument of a name
+params	116	38	reached: params: wrong arguments: one argument too many
+params	235	78	reached: params: wrong arguments: too few arguments
+params	195	65	reached: path that delivers the order
+params	689	229	reached: path that sorts
+params	206	68	reached: read both ways
+params	46	15	reached: read both ways in a read-only transaction
+params	12	4	reached: returning: SQLite's error: UNIQUE constraint failed
+params	137	45	reached: returning: column beside an expression
+params	35	11	reached: returning: delete that returns a row
+params	26	8	reached: returning: delete that returns no row
+params	4	1	reached: returning: delete that returns several rows
+params	7	2	reached: returning: error of a row: integer overflow
+params	56	18	reached: returning: expression over a column that the update sets
+params	4	1	reached: returning: insert of several rows or nothing that returns a row
+params	5	1	reached: returning: insert of several rows or update that returns several rows
+params	4	1	reached: returning: insert of several rows that returns several rows
+params	6	2	reached: returning: insert or nothing that returns a row
+params	9	3	reached: returning: insert or nothing that returns no row
+params	17	5	reached: returning: insert or update that returns a row
+params	5	1	reached: returning: insert or update that returns no row
+params	5	1	reached: returning: insert that returns a row
+params	98	32	reached: returning: operator -
+params	8	2	reached: returning: update that fails
+params	24	8	reached: returning: update that returns a row
+params	38	12	reached: returning: update that returns no row
+params	32	10	reached: returning: update that returns several rows
+params	98	32	reached: returning: value
+params	137	45	reached: returning: value alone
+params	31	10	reached: roll back of a transaction whose statement with RETURNING gave rows
+params	29	9	reached: roll back of a transaction whose update or delete changed rows
+params	24	8	reached: roll back of a transaction with a create index or a drop index
+params	10	3	reached: roll back of a transaction with an evaluation error
+params	10	3	reached: rows: RETURNING in the order of the text
+params	8	2	reached: rows: RETURNING in the reverse of the order of the text
+params	5	1	reached: rows: do nothing that writes some of its rows
+params	3	1	reached: rows: do nothing with RETURNING that writes some of its rows
+params	7	2	reached: rows: do nothing with RETURNING with parameters
+params	7	2	reached: rows: do nothing with RETURNING: ok
+params	7	2	reached: rows: do nothing with parameters
+params	7	2	reached: rows: do nothing: ok
+params	4	1	reached: rows: do update that changes a row
+params	5	1	reached: rows: do update with RETURNING that changes a row
+params	4	1	reached: rows: do update with RETURNING that writes some of its rows
+params	15	5	reached: rows: do update with RETURNING with parameters
+params	15	5	reached: rows: do update with RETURNING: ok
+params	10	3	reached: rows: do update with parameters
+params	10	3	reached: rows: do update: ok
+params	24	8	reached: rows: fails before its rows: attempt to write a readonly database
+params	4	1	reached: rows: fails before its rows: no such table
+params	24	8	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+params	7	2	reached: rows: insert in a write transaction: UNIQUE constraint failed
+params	26	8	reached: rows: insert in a write transaction: ok
+params	3	1	reached: rows: insert with RETURNING with parameters
+params	3	1	reached: rows: insert with RETURNING: ok
+params	5	1	reached: rows: insert: fails on the first row
+params	7	2	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+params	536	178	reached: select read by the access that the model chooses
+params	146	48	reached: select with arithmetic read by the access that the model chooses
+params	3	1	reached: select without ORDER BY whose rows came in the order of the key of its access
+params	8	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+params	15	5	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+params	42	14	reached: several statements: a last statement with RETURNING that ran
+params	26	8	reached: several statements: a last statement with RETURNING that ran, after another count of changes
+params	72	24	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+params	69	23	reached: several statements: a text in a read-only transaction
+params	114	38	reached: several statements: a text in a write transaction
+params	54	18	reached: several statements: a text of 2 statements that ran to its end
+params	35	11	reached: several statements: a text of 3 statements that ran to its end
+params	34	11	reached: several statements: commit of a read-only transaction in which a text failed
+params	34	11	reached: several statements: commit of a write transaction in which a text failed
+params	23	7	reached: several statements: one commit of a text outside a transaction
+params	15	5	reached: several statements: roll back of a read-only transaction in which a text failed
+params	21	7	reached: several statements: roll back of a write transaction in which a text failed
+params	11	3	reached: several statements: stopped after a statement ran, in a read-only transaction
+params	34	11	reached: several statements: stopped after a statement ran, in a write transaction
+params	18	6	reached: several statements: stopped at a middle statement: SQLite's error
+params	3	1	reached: several statements: stopped at a middle statement: an evaluation error
+params	3	1	reached: several statements: stopped at a middle statement: not supported
+params	110	36	reached: several statements: stopped at the first statement: SQLite's error
+params	10	3	reached: several statements: stopped at the first statement: a constraint
+params	7	2	reached: several statements: stopped at the first statement: an evaluation error
+params	33	11	reached: several statements: stopped at the last statement: SQLite's error
+params	4	1	reached: several statements: stopped at the last statement: a constraint
+params	7	2	reached: statement that succeeded in a write transaction after an evaluation error in it
+params	4	1	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
+params	6	2	reached: update with RETURNING through Query ok in a write transaction
+params	6	2	reached: update with RETURNING whose rows came in the order of the key
+params	10	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
+params	8	2	reached: upsert do update on a conflict in a write transaction ok
+params	18	6	reached: upsert in a read-only transaction attempt to write a readonly database
+params	36	12	reached: upsert on a conflict ok
+params	21	7	reached: upsert without a conflict ok
+params	32	10	reached: values: a read-only transaction
+params	108	36	reached: values: computed key
+params	108	36	reached: values: computed: +
+params	216	72	reached: values: computed: a parameter in an expression
+params	16	5	reached: values: do nothing of one row: ok
+params	31	10	reached: values: do nothing with RETURNING of one row: ok
+params	18	6	reached: values: do update of one row: ok
+params	3	1	reached: values: do update with RETURNING of one row: NOT NULL constraint failed
+params	19	6	reached: values: do update with RETURNING of one row: ok
+params	13	4	reached: values: insert in a write transaction: fails
+params	58	19	reached: values: insert in a write transaction: ok
+params	5	1	reached: values: insert of one row: UNIQUE constraint failed
+params	6	2	reached: values: insert of one row: ok
+params	12	4	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
+params	18	6	reached: values: insert with RETURNING of one row: ok
+params	11	3	reached: values: names: no such table
+params	95	31	update with a parameter attempt to write a readonly database

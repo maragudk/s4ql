@@ -270,6 +270,7 @@ var parameterParts = []struct {
 	{regexp.MustCompile(`^parameters of two kinds, \S+ and \S+;`), "parameters of two kinds, ? and :a;"},
 	{regexp.MustCompile(`^parameter \S+, which is number \d+ (.*)$`), "parameter $$2, which is number 1 $1"},
 	{regexp.MustCompile(`(starts with 0; write \?)\d+$`), "${1}1"},
+	{regexp.MustCompile(`write one such as [@$]name`), "write one such as :name"},
 }
 
 // inVocabulary reports whether the README has the name what of a refusal, or has it and, after it, what
@@ -785,7 +786,7 @@ var checkCases = []checkCase{
 	{name: "a sign before parentheses", src: "insert into t (v) values (-(1))", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 27)"},
 	{name: "the parameter ?0, which SQLite refuses", src: "insert into t (v) values (?0)", err: "s4ql: not supported: parameter with a number outside 1 to 32766; number the parameters from ?1 (at offset 26)"},
 	{name: "a parameter with a number beyond SQLite's limit", src: "insert into t (v) values (?32767)", err: "s4ql: not supported: parameter with a number outside 1 to 32766; number the parameters from ?1 (at offset 26)"},
-	{name: "a parameter with a dollar sign and a suffix of Tcl", src: "insert into t (v) values ($a::b(c))", err: "s4ql: not supported: parameter with another name than ASCII letters, digits, and _; write one such as :name, which no other parameter has (at offset 26)"},
+	{name: "a parameter with a dollar sign and a suffix of Tcl", src: "insert into t (v) values ($a::b(c))", err: "s4ql: not supported: parameter with another name than ASCII letters, digits, and _; write one such as $name, which no other parameter has (at offset 26)"},
 	{name: "a parameter with a hash and a letter", src: "insert into t (v) values (#a)", err: "s4ql: not supported: parameter that starts with #; write : in its place, before a name that no other parameter has (at offset 26)"},
 	{name: "a parameter with a hash and a digit", src: "insert into t (v) values (#1)", err: `near "#1": syntax error`},
 	{name: "two parameters without a comma", src: "insert into t (v) values (? ?)", err: `near "?": syntax error`},

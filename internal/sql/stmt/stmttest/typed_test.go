@@ -112,7 +112,7 @@ func TestRetype(t *testing.T) {
 	})
 
 	t.Run("should give no text for one without a plain ?, with another, with the name in a literal, with one that ends where a name begins, or that is too long", func(t *testing.T) {
-		for _, src := range []string{"select 1", "select ?, ?1", "select ?, :a", "select ?as x", "select ?é", "select ?$", "select '?1 ?2 ?3 :a', ? where 1 = " + strings.Repeat("1", stmttest.LengthLimit)} {
+		for _, src := range []string{"select 1", "select ?, ?1", "select ?, :a", "select ?as x", "select?", "select ?é", "select ?$", "select '?1 ?2 ?3 :a', ? where 1 = " + strings.Repeat("1", stmttest.LengthLimit)} {
 			_, ok := stmttest.Retype(rand.New(rand.NewPCG(1, 1)), src, strings.Count(src, "?"), func(i, j int) bool { return false }, false)
 			is.True(t, !ok, src)
 		}
@@ -174,6 +174,15 @@ func TestTyped_Message(t *testing.T) {
 			is.Equal(t, stmttest.WrongCount(1, len(names), nil), y.Message(few))
 			wrong := strings.Replace(few, "none for ", "none for "+names[len(names)-1][:1]+"9", 1)
 			is.True(t, y.Message(wrong) != y.Message(few))
+			many := stmttest.WrongCount(len(names)+1, len(names), names)
+			is.Equal(t, many, y.Message(many))
+			unsaidCount := stmttest.WrongCount(1, len(names), nil)
+			is.True(t, y.Message(unsaidCount) != y.Message(few), unsaidCount)
+			unknown := strings.Replace(refused.Error(), "argument "+argument+" for s", "argument 9 for s", 1)
+			is.Equal(t, 1, strings.Count(y.Message(unknown), "argument 9"))
+			is.True(t, strings.Contains(y.Message(unknown), "without"), y.Message(unknown))
+			inside := &stmt.NotSupportedError{What: "s", Offset: second.at + 1}
+			is.Equal(t, "s4ql: not supported: s (at offset -1)", y.Message(inside.Error()))
 		}
 	})
 
@@ -195,6 +204,20 @@ func TestTyped_Message(t *testing.T) {
 				_, err := stmt.Check(y.Src)
 				is.True(t, err != nil, y.Src)
 				is.Equal(t, want.Error(), y.Message(err.Error()), y.Src)
+
+				// What it adds or writes of the parameters and should not does not get lost.
+				at := strings.LastIndex(err.Error(), " (at offset ")
+				if strings.Contains(src, "glob") || strings.Contains(src, ") select") {
+					added := err.Error()[:at] + "; a statement has parameters of one kind, so where this one keeps its own, write for a ? of this advice " +
+						strings.Split(stmt.InKind(&stmt.NotSupportedError{What: "x; ?"}, y.Parameters[0]).Error(), "of this advice ")[1]
+					added = strings.TrimSuffix(added, " (at offset 0)") + err.Error()[at:]
+					is.True(t, want.Error() != y.Message(added), added)
+				}
+				if sql := strings.LastIndex(err.Error(), "\nselect"); sql >= 0 {
+					first := variables(err.Error()[sql:])[0]
+					mixed := err.Error()[:sql+first.at] + "?7" + err.Error()[sql+first.at+len(first.text):]
+					is.True(t, want.Error() != y.Message(mixed), mixed)
+				}
 			}
 		}
 	})

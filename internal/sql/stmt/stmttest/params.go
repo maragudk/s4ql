@@ -308,8 +308,8 @@ func (d *paramDraw) several() Call {
 	for range n {
 		one := &paramDraw{r: d.r, values: d.values, mistyped: maps.Clone(d.mistyped)}
 		src, _ := one.statement()
-		// A generated check judges a query with a table by its name, or with a body, and an insert of several
-		// rows, by more runs than one.
+		// Only statements whose answer one run of SQLite gives: no query with a table by its name, or with a
+		// body, and no insert of several rows.
 		for one.grouped || strings.Contains(src, " q ") || strings.Contains(src, "p.") || strings.HasPrefix(src, "with") || strings.Contains(src, "), (") {
 			*one = paramDraw{r: d.r, values: d.values, mistyped: maps.Clone(d.mistyped)}
 			src, _ = one.statement()
@@ -445,8 +445,9 @@ func (d *paramDraw) refused() (Call, Call) {
 	case 1:
 		return refuse("write : for #", "parameter that starts with #; write : in its place, before a name that no other parameter has", "#a", "#b", ":a", ":b")
 	case 2:
-		return refuse("write a name of ASCII letters", "parameter with another name than ASCII letters, digits, and _; write one such as :name, which no other parameter has",
-			d.pick("$a::x", ":é", "$a(1)"), ":b", ":name", ":b")
+		name := d.pick("$a::x", ":é", "$a(1)")
+		return refuse("write a name of ASCII letters", "parameter with another name than ASCII letters, digits, and _; write one such as "+name[:1]+"name, which no other parameter has",
+			name, name[:1]+"b", name[:1]+"name", name[:1]+"b")
 	case 3:
 		return refuse("write numbers for names of digits", "write ?1 for the first argument, ?2 for the second, and so on", "$2", "$1", "?1", "?2")
 	}

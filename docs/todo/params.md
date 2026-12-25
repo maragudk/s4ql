@@ -35,7 +35,7 @@ Each message starts with `s4ql: not supported: ` and ends with the offset of the
 | `values (?0)`, `values (?32767)` | `variable number must be between ?1 and ?32766` | `parameter with a number outside 1 to 32766; number the parameters from ?1` |
 | `values (?01)` | The same as `?1`, but another term in `group by` | `parameter with a number that starts with 0; write ?1` |
 | `values (#a)` | A parameter named `#a` | `parameter that starts with #; write : in its place, before a name that no other parameter has` |
-| `values (:é)`, `values ($a::b)`, `values ($a(x))`, `values (:a$b)` | A parameter of that name | `parameter with another name than ASCII letters, digits, and _; write one such as :name, which no other parameter has` |
+| `values (:é)`, `values ($a::b)`, `values ($a(x))`, `values (:a$b)` | A parameter of that name | `parameter with another name than ASCII letters, digits, and _; write one such as :name, which no other parameter has` (or `$name`, `@name`) |
 | `values ($2, $1)`, a name of digits that is not its number | `$2` is the first argument, and `$1` the second | `parameter $2, which is number 1 for SQLite, since it numbers names in the order of the text; write ?1 for the first argument, ?2 for the second, and so on, in place of every parameter` |
 | More than 32,766 parameters | `too many SQL variables` | `parameter beyond SQLite's limit`, in an insert followed by the advice to split it |
 

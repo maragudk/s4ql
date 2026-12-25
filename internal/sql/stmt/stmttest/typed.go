@@ -58,8 +58,8 @@ type typedParameter struct {
 
 // Retype gives the text src, whose every parameter is a plain ?, with its parameters written with numbers or
 // with names, drawn from r, and false for a text without a parameter, or one that has another, or that is too
-// long for the longer names under [LengthLimit], or that has such a name elsewhere, as in a literal, or a ? that a
-// name follows without a space.
+// long for the longer names under [LengthLimit], or that has such a name elsewhere, as in a literal, or a ? with
+// a name right before or after it.
 //
 // Of the n arguments, same reports whether two are the same value. Two parameters with the same value can
 // become one that the text repeats, if they stand after the same name, or are the values of one column of an
@@ -94,6 +94,10 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 			}
 			if rest := src[t.Offset+1:]; rest != "" && (isLetter(rest[0]) || strings.Contains("$:(", rest[:1])) {
 				// It would be a part of the longer name.
+				return Typed{}, false
+			}
+			if t.Offset > 0 && (isLetter(src[t.Offset-1]) || isDigit(src[t.Offset-1]) || src[t.Offset-1] == '$') {
+				// The $ of a name would be a part of what is before it.
 				return Typed{}, false
 			}
 			p := plainParameter{at: t.Offset, statement: statement, compared: slices.Contains(compared, c.kind), beside: name}
@@ -224,6 +228,8 @@ type typedClause struct {
 	kind        token.Kind
 	row, commas int
 }
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func isLetter(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' || c == '_' || c >= 0x80 }
 
@@ -389,8 +395,8 @@ func (y Typed) Insert(at int, text string) Typed {
 	return y
 }
 
-// Offset gives the offset at in the typed text as one in the plain text, that of the parameter for an offset
-// in one.
+// Offset gives the offset at in the typed text as one in the plain text, and -1 for one inside a parameter, after
+// its first character.
 func (y Typed) Offset(at int) int {
 	moved := 0
 	for _, s := range y.statements {
@@ -398,7 +404,9 @@ func (y Typed) Offset(at int) int {
 			switch {
 			case at >= p.typedAt+len(p.text):
 				moved = p.typedAt + len(p.text) - p.at - 1
-			case at >= p.typedAt:
+			case at > p.typedAt:
+				return -1
+			case at == p.typedAt:
 				return p.at
 			}
 		}
@@ -416,7 +424,7 @@ var (
 	// typedBody is the statement that the refusal of a body beside another table writes, and what says how.
 	typedBody   = regexp.MustCompile(`(?s)(, with each column named as its table spells it)(.*?:\n)(.*)\n`)
 	typedOffset = regexp.MustCompile(`\bat offset ([0-9]+)`)
-	typedNone   = regexp.MustCompile(`(s4ql: wrong number of arguments: ([0-9]+) for a (?:statement with|text whose statements up to the one at offset [0-9]+ have) ([0-9]+) parameters?), none for [?:@$][0-9A-Za-z_]+(; SQLite counts every number up to the largest, also [0-9]+, which no parameter has)?`)
+	typedNone   = regexp.MustCompile(`(s4ql: wrong number of arguments: ([0-9]+) for a (?:statement with|text whose statements up to the one at offset [0-9]+ have) ([0-9]+) parameters?)(, none for [?:@$][0-9A-Za-z_]+(; SQLite counts every number up to the largest, also [0-9]+, which no parameter has)?)?`)
 	// typedAdvice is what follows the name of a refusal, with a plain ? to write.
 	typedAdvice = regexp.MustCompile(`; .*\?([^0-9]|$)`)
 )
@@ -462,7 +470,9 @@ func (y Typed) Message(m string) string {
 	s, names := y.statements[failed], y.Parameters[failed]
 	body := typedBody.FindStringSubmatchIndex(m)
 	// A statement without a parameter of its own can take a plain ?.
-	if body == nil && !strings.Contains(m, "GLOB") && !strings.Contains(m, "beside another table") && (!plain && typedAdvice.MatchString(typedNote.ReplaceAllString(m, "$2"))) != typedNote.MatchString(m) {
+	// The advice for GLOB has the ? of its patterns, and that for a body beside another table no ? to add.
+	adds := body == nil && !plain && !strings.Contains(m, "GLOB") && !strings.Contains(m, "beside another table") && typedAdvice.MatchString(typedNote.ReplaceAllString(m, "$2"))
+	if adds != strings.Contains(m, "write for a ? of this advice") {
 		return "a ? of the advice without what to write for it, or the other way around: " + m
 	}
 	m = typedNote.ReplaceAllStringFunc(m, func(note string) string {
@@ -477,8 +487,8 @@ func (y Typed) Message(m string) string {
 		parameters, _ := strconv.Atoi(parts[3])
 		// The statements before this one have as many arguments as they have parameters.
 		n -= parameters - len(names)
-		if n < 0 || n >= len(names) || wrong != parts[1]+strings.TrimPrefix(WrongCount(n, len(names), names), WrongCount(n, len(names), nil)) {
-			return wrong
+		if n < 0 || wrong != parts[1]+strings.TrimPrefix(WrongCount(n, len(names), names), WrongCount(n, len(names), nil)) {
+			return "not the parameter that has none: " + wrong
 		}
 		return parts[1]
 	})
@@ -490,6 +500,9 @@ func (y Typed) Message(m string) string {
 			return parts[2]
 		})
 		body = typedBody.FindStringSubmatchIndex(m)
+		if s, err := stmt.Check(m[body[6]:body[7]]); err != nil || s == nil {
+			return fmt.Sprintf("the statement to write fails with %v: %v", err, m)
+		}
 		if want := orderIn(m[body[6]:body[7]], names); order != want {
 			return fmt.Sprintf("the order %q of the arguments, where the statement to write has %q: %v", order, want, m)
 		}
@@ -534,7 +547,7 @@ func (y Typed) Message(m string) string {
 				return fmt.Sprint("argument ", i+1)
 			}
 		}
-		return text
+		return "without a parameter, " + text
 	})
 	m = typedOffset.ReplaceAllStringFunc(m, func(text string) string {
 		offset, _ := strconv.Atoi(strings.TrimPrefix(text, "at offset "))

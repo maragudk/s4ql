@@ -685,11 +685,10 @@ func integers(vs []int64) []*s4qlpb.Value {
 	return values
 }
 
-// values of the arguments args of a call of [stmttest.Sequence], as the engine gets them from the
-// driver: an integer for a Go integer that fits a signed 64-bit integer, and a real for a float32,
-// which the driver converts, the value of a [sql.NamedArg], without its name, text, a real, and a blob as they
-// are, and for every other argument a value that the driver never hands the engine: NULL for nil, and a value of no kind for a type that has no value of the
-// engine and for a nil []byte.
+// values of the arguments args of a call of [stmttest.Sequence] for the engine: an integer for a Go integer
+// that fits a signed 64-bit integer, a real for a float32, the value of a [sql.NamedArg], without its name,
+// text, a real, and a blob as they are, NULL for nil, and a value of no kind for a type that has no value of
+// the engine and for a nil []byte.
 func values(args []any) []*s4qlpb.Value {
 	var vs []*s4qlpb.Value
 	for _, a := range unnamed(args) {

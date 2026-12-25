@@ -71,6 +71,10 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 		return beside + separately
 	}
 	names := variables(tokens)
+	if misnumbered(names) {
+		// Its arguments are in another order than the names say, and the pass has not read those after the body.
+		return beside + separately
+	}
 	digits := len(names) > 0 && !slices.ContainsFunc(names, func(name string) bool { return !isNumber(name[1:]) })
 	if digits && sameParameters(names, arguments) != "" {
 		// SQLite numbers $1 by its place in the text, and ?1 by its number.
@@ -99,6 +103,24 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 		what += "; LIMIT needs the primary key of each table in ORDER BY"
 	}
 	return what + ":\n" + sql + "\n"
+}
+
+// misnumbered reports whether the parameters of the texts names, in the order of the text, are of several kinds,
+// or one is a name of digits that is not its number.
+func misnumbered(names []string) bool {
+	numbers := map[string]int{}
+	for _, name := range names {
+		if parameterKind(name) != parameterKind(names[0]) {
+			return true
+		}
+		if _, ok := numbers[name]; !ok {
+			numbers[name] = len(numbers) + 1
+		}
+		if digits := name[1:]; name[0] != '?' && isNumber(digits) && digits != fmt.Sprint(numbers[name]) {
+			return true
+		}
+	}
+	return false
 }
 
 // asNumbers gives the text sql with ?1 in place of $1, and so on.

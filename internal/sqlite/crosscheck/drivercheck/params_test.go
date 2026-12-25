@@ -183,7 +183,8 @@ func (p *pair) params(c stmttest.Call) (string, bool) {
 		// The NULL of a LIMIT.
 		checked, err := stmt.Check(c.Src)
 		is.NotError(tb, err)
-		if limit := checked.(*stmt.Select).Limit.Parameter; limit == 0 || c.Args[limit-1] != nil || !strings.Contains(got.err, ", which is NULL, for LIMIT,") {
+		limit := checked.(*stmt.Select).Limit.Parameter
+		if limit == 0 || c.Args[limit-1] != nil || !strings.Contains(got.err, fmt.Sprintf(" argument %v, which is NULL, for LIMIT,", strings.TrimPrefix(checked.ParameterNames()[limit-1], "?"))) {
 			return fmt.Sprintf("%q with %#v: s4ql gives %v", c.Src, c.Args, got), true
 		}
 		return "", true

@@ -246,7 +246,7 @@ func (o *oracle) lacksLookup(t testing.TB, message string) bool {
 }
 
 // refusedArgument is what the refusal of an argument says of it.
-var refusedArgument = regexp.MustCompile(`argument ([0-9]+)(?: in [a-z ]+)?, which is (an integer|text|NULL)`)
+var refusedArgument = regexp.MustCompile(`^s4ql: not supported: argument ([0-9]+)(?: in [a-z ]+)?, which is (an integer|text|NULL)`)
 
 // judgeRefusal gives what is wrong with the message of the refusal of the call c, unless the parameters of c
 // are ones that s4ql refuses, or "": s4ql refuses nothing else of [stmttest.Params] than an argument for its
