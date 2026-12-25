@@ -1384,6 +1384,12 @@ type Select struct {
 	// table expression, or the zero Name for a subquery in FROM, and Alias the name after either. A
 	// select with a body has no Join, and is no subquery of a condition or of EXISTS.
 	Body *Body
+	// Compound reports whether the select stands for a compound, UNION or UNION ALL, whose selects are the
+	// arms of its Body. The text has no select list and no FROM for it: it gives every column of the body,
+	// one row of each set of equal ones if it is Distinct, with the name that the first arm has for it.
+	// A name in its OrderBy is that of a result column of the first arm that has it, or of a column that
+	// one of them gives.
+	Compound bool
 	// Unread holds the numbers of the parameters in the common table expressions that nothing reads,
 	// which are else no part of the statement, or of all of them where [Select.WithError] gives an error.
 	// Only the select that is the statement has them.
@@ -2034,8 +2040,14 @@ func (s *Insert) Parameters() int {
 // Parameters of the statement: the number of the parameters of its select list, with those of the
 // subqueries of its EXISTS, then of the values of its conditions that are a parameter, with those of
 // its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter; and
-// those of its [Select.Body] and of the common table expressions that nothing reads.
+// those of its [Select.Body], once for one that several arms read, and of the common table expressions that
+// nothing reads.
 func (s *Select) Parameters() int {
+	return s.parameters(map[*Body]bool{})
+}
+
+// parameters of the select but for those of the bodies in counted, to which it adds its own.
+func (s *Select) parameters(counted map[*Body]bool) int {
 	n := conditionParameters(s.Where, s.Subqueries) + conditionParameters(s.On(), s.Subqueries)
 	for _, c := range s.OrderBy {
 		if c.Expression.Present() {
@@ -2059,8 +2071,12 @@ func (s *Select) Parameters() int {
 		n++
 	}
 	n += len(s.Unread)
-	if s.Body != nil {
-		n += s.Body.Select.Parameters()
+	if s.Body != nil && !counted[s.Body] {
+		counted[s.Body] = true
+		n += s.Body.Select.parameters(counted)
+		for _, a := range s.Body.Arms {
+			n += a.Select.parameters(counted)
+		}
 	}
 	return n
 }

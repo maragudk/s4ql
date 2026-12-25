@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"maragu.dev/s4ql/internal/core"
-	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -48,6 +47,8 @@ type Body struct {
 	// Columns name the result columns of Query by their position, or nil.
 	Columns []stmt.Name
 	Query   *Query
+	// Arms are the other selects of a compound, whose rows come after those of Query, in their order.
+	Arms []Arm
 	// Merged is whether the query around the body holds it, and otherwise it streams the rows of the
 	// body.
 	Merged bool
@@ -69,6 +70,14 @@ func bodyOf(s *stmt.Select) *Body {
 	inner := s.Body.Select
 	b := &Body{Name: s.Body.Name, Offset: inner.Span.Start, Columns: s.Body.Columns, Query: selectOf(inner), weight: 1}
 	b.Query.Select = inner
+	if s.Compound {
+		for _, a := range s.Body.Arms {
+			q := selectOf(a.Select)
+			q.Select = a.Select
+			b.Arms = append(b.Arms, Arm{Operator: a.Operator(), Offset: a.Offset, Query: q})
+		}
+		return b
+	}
 	if in := b.Query.Body; in != nil && in.Merged {
 		b.weight = in.weight
 	}
@@ -288,11 +297,28 @@ type level struct {
 	deep    bool
 	// body gives the rows of from, or nil while the level is checked.
 	body *lazy
+	// in are the levels whose rows the level reads: none for one with a table, that of its body, or, for
+	// a compound, those of its arms in the order of the text. around is the level that reads this one, if
+	// any, and first whether this one is the only one or the first arm there.
+	in     []*level
+	around *level
+	first  bool
+	// next is the arm after this one in the text of a compound, or nil, and operator the one between
+	// them, at the offset.
+	next     *level
+	operator string
+	// types of the result columns, and within those of the columns of from, or nil without a body.
+	types  []columnTypes
+	within []columnTypes
+	// refused is what is not supported in the GROUP BY of the level, or nil.
+	refused *stmt.NotSupportedError
 	// last is whether the rows of the level are those of the statement, and hidden the number of its
 	// last columns that only sort its rows.
 	last   bool
 	hidden int
 	bugs   bugs
+	// planted are the arms with a planted bug of a compound, or nil.
+	planted *plantedArms
 	// taken is the LIMIT of its body that the planted bugs move to the level, or nil.
 	taken *int64
 
@@ -329,38 +355,32 @@ func (b build) check(ctx context.Context, l *level, at stage) error {
 	case nil:
 		return internalError("a level that was built at the stage %v", at)
 	}
-	return err
+	return l.adviceOfArms(err)
 }
 
 // buildBodies builds the query q with a body, as the comment above says, with the reading of the query
 // itself, which holds those of the bodies that it streams.
 func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
-	levels := []*level{{query: q, last: true}}
-	for in := q.Body; in != nil; in = in.Query.Body {
-		if shadowed, err := b.shadowed(ctx, in); err != nil {
-			return nil, err
-		} else if shadowed {
-			l := levels[len(levels)-1]
-			l.query = new(*l.query)
-			l.query.Body = nil
-			break
-		}
-		levels = append(levels, &level{query: in.Query})
+	root := levelsOf(q)
+	if err := b.unshadow(ctx, root); err != nil {
+		return nil, err
 	}
-	slices.Reverse(levels)
-	for i, l := range levels {
+	levels := root.each()
+	for _, l := range levels {
 		if err := b.check(ctx, l, stageTables); err != nil {
 			return nil, err
 		}
-		if l.last {
-			break
-		}
-		levels[i+1].bugs = b.how.bugs
-		if err := l.show(levels[i+1]); err != nil {
-			return nil, err
+		if l.first {
+			l.around.bugs = b.how.bugs
+			if err := l.show(l.around); err != nil {
+				return nil, err
+			}
 		}
 	}
-	for i, l := range levels {
+	for _, l := range levels {
+		if err := l.orderCompound(); err != nil {
+			return nil, err
+		}
 		if err := b.check(ctx, l, stageNames); err != nil {
 			return nil, err
 		}
@@ -369,10 +389,16 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 			l.columns[c].DeclType = ""
 			if at := l.list.items[c].position; at >= 0 {
 				l.columns[c].DeclType = typeName(l.table.GetColumns()[at].GetType())
-				if i > 0 {
-					l.columns[c].DeclType = levels[i-1].columns[at].DeclType
+				if l.in != nil {
+					l.columns[c].DeclType = l.in[0].declaringArm().columns[at].DeclType
 				}
 			}
+		}
+		if l.compound() {
+			l.columns = l.namedArm().columns
+		}
+		if err := l.sameWidth(); err != nil {
+			return nil, err
 		}
 	}
 	for _, l := range levels {
@@ -384,24 +410,35 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 		return nil, err
 	}
 	b.unread = nil
-	for i, l := range levels {
+	for _, l := range levels {
 		if err := b.check(ctx, l, stageChecks); err != nil {
 			return nil, err
 		}
-		if !l.last {
-			l.describe(levels[i+1])
+		if l.around == nil {
+			continue
+		}
+		l.describe(l.around)
+		if l.first && l.around.compound() {
+			if err := l.around.joinArms(); err != nil {
+				return nil, err
+			}
 		}
 	}
-	segments := mergeLevels(levels, b.how.bugs)
+	bodies := root.bodies()
+	segments := mergeLevels(root, b.how.bugs)
 	plantBodies(segments, b.how.bugs)
-	for _, l := range segments {
+	plantCompounds(segments, b.how.bugs)
+	for _, l := range segments.each() {
 		// A merged segment is planned again from its text.
 		var err error
 		if l.query.Subqueries, err = resolvedSubqueries(ctx, b.r, l.query.Subqueries, b.how.bugs.nameBugs); err != nil {
 			return nil, err
 		}
 	}
-	for _, l := range segments[:len(segments)-1] {
+	for _, l := range segments.each() {
+		if l.last {
+			break
+		}
 		if err := b.check(ctx, l, stagePlanned); err != nil {
 			return nil, err
 		}
@@ -410,62 +447,125 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &named{source: src, as: levels[len(levels)-1].columns}
-	for _, l := range levels[1:] {
-		how := "streamed"
-		if l.query.Body.Merged {
-			how = "merged"
-		}
-		n.bodies = append(n.bodies, how)
-	}
-	return n, nil
+	return &named{source: src, as: root.columns, bodies: bodies}, nil
 }
 
-// mergeLevels gives the segments of the levels: each level that streams its body, with the levels
-// that hold it merged into it.
-func mergeLevels(levels []*level, bugs bugs) []*level {
-	var segments []*level
-	for _, l := range levels {
-		if l.query.Body == nil || !l.query.Body.Merged {
-			segments = append(segments, l)
-			continue
-		}
-		in := segments[len(segments)-1]
-		body := in.expanded(bugs.nameBugs)
-		// An inner join that was merged before has its ON there, and no join is without a condition.
-		if bugs.bodyConditionDropped && !slices.ContainsFunc(body.Joins, func(j stmt.Join) bool { return len(j.On) == 0 }) {
-			body.Where = nil
-		}
-		s, hidden := l.expanded(bugs.nameBugs).Merge(body, l.columnNames())
-		if n := len(s.Where) - len(l.query.Select.Where); bugs.bodyConditionLast {
-			s.Where = slices.Concat(s.Where[n:], s.Where[:n])
-		}
-		q := queryOf(s)
-		q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
-		// The merged level has the table of the level that it holds, by whose names it is written.
-		segments[len(segments)-1] = &level{query: q, from: in.from, unkeyed: in.unkeyed, bugs: in.bugs, table: in.table, last: l.last, hidden: hidden}
+// bodies says how each body of the level and of those in it runs, the innermost first, and those of each arm of
+// a compound after those of the arm before it.
+func (l *level) bodies() []string {
+	var how []string
+	for _, in := range l.in {
+		how = append(how, in.bodies()...)
 	}
-	return segments
+	switch {
+	case l.in == nil || l.compound():
+		return how
+	case l.query.Body.Merged:
+		return append(how, "merged")
+	}
+	return append(how, "streamed")
 }
 
-// stream the rows of the last of the segments, which reads those of the one before it as they come.
-func (b build) stream(ctx context.Context, segments []*level) (source, error) {
-	l := segments[len(segments)-1]
-	if before := segments[:len(segments)-1]; len(before) > 0 {
+// levelsOf the query q, which is the statement: its level, with those of its body in it.
+func levelsOf(q *Query) *level {
+	var next *level
+	var of func(q *Query) *level
+	of = func(q *Query) *level {
+		l := &level{query: q}
+		if q.Body == nil {
+			return l
+		}
+		l.in = make([]*level, 1+len(q.Body.Arms))
+		for i := len(q.Body.Arms); i >= 0; i-- {
+			query := q.Body.Query
+			if i > 0 {
+				query = q.Body.Arms[i-1].Query
+			}
+			if !l.compound() {
+				// The arms of a compound in it are none of the one that q is in.
+				outer := next
+				next = nil
+				l.in[i] = of(query)
+				next = outer
+			} else if l.in[i] = of(query); !l.in[i].compound() {
+				l.in[i].next, next = next, l.in[i]
+			}
+			if i > 0 {
+				next.operator = q.Body.Arms[i-1].Operator
+			}
+			l.in[i].around, l.in[i].first = l, i == 0
+		}
+		return l
+	}
+	root := of(q)
+	root.last = true
+	return root
+}
+
+// each level in and around l, each after those in it, and the arms of a compound from the last to the first,
+// which is the order in which SQLite looks up the names of a statement.
+func (l *level) each() []*level {
+	var levels []*level
+	for _, in := range slices.Backward(l.in) {
+		levels = append(levels, in.each()...)
+	}
+	return append(levels, l)
+}
+
+// mergeLevels gives the segments of the level l and those in it: each level that streams its body, with the
+// levels that hold it merged into it.
+func mergeLevels(l *level, bugs bugs) *level {
+	in := make([]*level, len(l.in))
+	for i := range l.in {
+		in[i] = mergeLevels(l.in[i], bugs)
+	}
+	if l.query.Body == nil || !l.query.Body.Merged {
+		if l.in != nil {
+			l.in = in
+		}
+		return l
+	}
+	inner := in[0]
+	body := inner.expanded(bugs.nameBugs)
+	// An inner join that was merged before has its ON there, and no join is without a condition.
+	if bugs.bodyConditionDropped && !slices.ContainsFunc(body.Joins, func(j stmt.Join) bool { return len(j.On) == 0 }) {
+		body.Where = nil
+	}
+	s, hidden := l.expanded(bugs.nameBugs).Merge(body, l.columnNames())
+	if n := len(s.Where) - len(l.query.Select.Where); bugs.bodyConditionLast {
+		s.Where = slices.Concat(s.Where[n:], s.Where[:n])
+	}
+	q := queryOf(s)
+	q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
+	// The merged level has the table of the level that it holds, by whose names it is written.
+	return &level{query: q, from: inner.from, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden}
+}
+
+// stream the rows of the segment l, which reads those of the segments in it as they come.
+func (b build) stream(ctx context.Context, l *level) (source, error) {
+	var bodies []*lazy
+	for i, before := range l.in {
 		inner := b
-		inner.how = b.how.ofBody()
-		l.body = &lazy{how: inner.how, grouped: before[len(before)-1].query.Select.GroupBy != nil, build: func(ctx context.Context) (source, error) { return inner.stream(ctx, before) }}
-		if bugs := b.how.bugs; bugs.bodyTurned && inner.how.backward && before[len(before)-1].query.Select.OrderBy != nil {
-			l.body.build = func(ctx context.Context) (source, error) {
+		inner.how = b.how.ofBody(i)
+		body := &lazy{how: inner.how, tables: before.textTables(), grouped: before.query.Select.GroupBy != nil, build: func(ctx context.Context) (source, error) { return inner.stream(ctx, before) }}
+		if bugs := b.how.bugs; bugs.bodyTurned && inner.how.backward && before.query.Select.OrderBy != nil {
+			body.build = func(ctx context.Context) (source, error) {
 				src, err := inner.stream(ctx, before)
 				return &turned{source: src}, err
 			}
 		}
 		if b.how.bugs.bodyStarts {
-			if err := l.body.start(ctx); err != nil {
+			if err := body.start(ctx); err != nil {
 				return nil, err
 			}
 		}
+		bodies = append(bodies, body)
+	}
+	switch {
+	case len(bodies) > 1:
+		l.body = &lazy{how: b.how, arms: bodies, build: func(context.Context) (source, error) { return l.plant(bodies, b.how.bugs), nil }}
+	case bodies != nil:
+		l.body = bodies[0]
 	}
 	b.level, b.subs = l, newSubqueries(l.query.Subqueries)
 	b.env.Set = b.boundSet
@@ -476,14 +576,18 @@ func (b build) stream(ctx context.Context, segments []*level) (source, error) {
 	return &shortened{source: src, n: len(src.columns()) - l.hidden}, nil
 }
 
-// ofBody is the reading of the body that the query streams, or one forward where r has none for it.
-func (r reading) ofBody() reading {
+// ofBody is the reading of the body that the query streams, or of the arm i of a compound, or one forward where
+// r has none for it.
+func (r reading) ofBody(i int) reading {
 	in := reading{path: r.path, bugs: r.bugs, e: r.e, observe: r.observe}
-	if r.body != nil {
+	switch {
+	case i == 0 && r.body != nil:
 		in = *r.body
+	case i > 0 && i <= len(r.arms):
+		in = r.arms[i-1]
 	}
 	in.usage, in.sets, in.outside, in.aggSubOutside = r.usage, r.sets, r.outside, r.aggSubOutside
-	if r.bugs.bodyUncharged {
+	if r.bugs.bodyUncharged || r.bugs.unionUncharged && r.arms != nil {
 		in.usage = &core.SpoolUsage{}
 	}
 	return in
@@ -587,6 +691,7 @@ func (l *level) show(around *level) error {
 // has its table. SQLite takes an alias, and the name of a column as the text or its table has it, and
 // else the text of the expression.
 func (l *level) resultNames() []string {
+	l = l.namedArm()
 	var names []string
 	star := func(table stmt.Name) {
 		for _, c := range l.table.GetColumns() {
@@ -642,7 +747,7 @@ func bodyTable(q *Query, names []string) (*s4qlpb.CreateTable, error) {
 			name = fmt.Sprintf("column%d", i+1)
 		}
 		for n := 1; taken[fold(name)]; n++ {
-			if n > 4 {
+			if n > 4 && !q.Select.Compound {
 				// SQLite goes on with a random number.
 				return nil, &stmt.NotSupportedError{What: "more than five columns of one name in a CTE or a subquery in FROM; give each an alias of its own", Offset: q.Body.Offset}
 			}
@@ -722,8 +827,17 @@ func (l *level) describe(around *level) {
 		// The items have places in the row of a group.
 		of = nil
 	}
+	l.types = make([]columnTypes, len(r.items))
+	for i := range r.items {
+		l.types[i] = l.typesOf(r.items[i], of)
+	}
+	if around.compound() {
+		// The types and the key are those of all arms.
+		return
+	}
+	around.within = l.types
 	for i, c := range t.GetColumns() {
-		c.SetType(typeOf(r.items[i], of))
+		c.SetType(l.types[i].column())
 	}
 	var key []uint32
 	var hidden []keyName
@@ -794,8 +908,9 @@ func (l *level) at(n stmt.Name) int {
 	return columnPositions(l.table)[n.Fold()]
 }
 
-// typeOf the values of the item it of a select list over the table t, as the type of a column.
-func typeOf(it resultItem, t *s4qlpb.CreateTable) s4qlpb.Type {
+// typesOf the values of the item it of the select list of the level, over the table t, which is nil where the
+// items have places in the row of a group.
+func (l *level) typesOf(it resultItem, t *s4qlpb.CreateTable) columnTypes {
 	c := classInteger
 	switch {
 	case it.resultClass != classAny:
@@ -806,22 +921,26 @@ func typeOf(it resultItem, t *s4qlpb.CreateTable) s4qlpb.Type {
 	case it.bound != nil:
 		c = expressionClass(it.arithmetic.Expression, it.bound)
 	case it.position >= 0 && it.position < len(t.GetColumns()):
-		return t.GetColumns()[it.position].GetType()
+		if l.within != nil {
+			return l.within[it.position]
+		}
+		c = columnClass(t.GetColumns()[it.position].GetType())
 	}
 	switch c {
+	case classInteger:
+		return integers
 	case classReal:
-		return s4qlpb.Type_TYPE_REAL
+		return reals
 	case classText:
-		return s4qlpb.Type_TYPE_TEXT
+		return texts
 	case classBlob:
-		return s4qlpb.Type_TYPE_BLOB
+		return blobs
 	case classNumbers:
-		return expr.ColumnNumber
+		return integers | reals
 	case classMixed:
-		return expr.ColumnMixed
+		return integers | reals | texts | blobs
 	}
-	// NULL alone has no type, and takes that of an integer.
-	return s4qlpb.Type_TYPE_INTEGER
+	return 0
 }
 
 // oneType refuses values of several types in a column of the table t of a body that the DISTINCT d compares, or
@@ -865,6 +984,16 @@ func oneType(t *s4qlpb.CreateTable, list *resultList, d *distinct, o *Order) err
 // them apart. It names the columns to order by as the body shows them, or else what the body has to
 // show.
 func (l *level) total(by []core.KeyColumn, limit *Limit) error {
+	if l.compound() {
+		var positions []int
+		for _, c := range by {
+			positions = append(positions, c.Position)
+		}
+		if limit == nil || l.bugs.bodyTiesTaken {
+			return nil
+		}
+		return totalCompound(len(l.from.GetColumns()), positions, limit)
+	}
 	const what = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "
 	if limit == nil || l.bugs.bodyTiesTaken {
 		return nil
@@ -942,6 +1071,10 @@ type lazy struct {
 	how   reading
 	build func(context.Context) (source, error)
 	src   source
+	// arms are the sources of the arms of a compound, whose rows are its own, or nil.
+	arms []*lazy
+	// tables are those of the arms in the text of the select, as [level.textTables] gives them.
+	tables []string
 	// grouped is whether the body has GROUP BY.
 	grouped bool
 	// given counts the rows, for the event of the statement.

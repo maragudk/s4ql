@@ -189,7 +189,8 @@ func (e *Engine) reading(query bool) reading {
 // terms. Only distinct grouping terms count, including their aliases.
 // An ungrouped aggregate also reads forward without a draw. A query that streams a body takes its
 // rows as they come, and draws only for the order of the groups or of the distinct rows that it
-// leaves open; the body draws after it, as the same select does as a statement.
+// leaves open; the body draws after it, as the same select does as a statement, and each arm of a compound
+// after the one before it.
 func (e *Engine) queryReading(q *Query) reading {
 	base := q
 	for base.Body != nil && base.Body.Merged {
@@ -198,6 +199,9 @@ func (e *Engine) queryReading(q *Query) reading {
 	how := e.levelReading(q, base.Joins, base.Body != nil)
 	if base.Body != nil {
 		how.body = new(e.queryReading(base.Body.Query))
+		for _, a := range base.Body.Arms {
+			how.arms = append(how.arms, e.queryReading(a.Query))
+		}
 	}
 	return how
 }

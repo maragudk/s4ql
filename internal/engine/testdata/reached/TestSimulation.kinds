@@ -2171,3 +2171,93 @@
 35	unique: update of the key that changes rows
 18	unique: update of the key that fails: UNIQUE constraint failed of the key
 16	unique: update of the key that fails: attempt to write a readonly database
+# Compounds with UNION ALL and UNION, of the profile union: a third of what it reaches.
+6	budget: UNION ALL that keeps nothing
+6	budget: distinct rows of a UNION
+6	budget: input spool of an arm
+6	budget: rows of a UNION
+6	budget: sort around the arms
+6	budget: sort of the rows of two arms
+6	budget: spools of an arm and around it
+6	budget: winners of the rows of two arms
+349	compound selects in a read-only transaction compared with SQLite
+907	compound selects in a write transaction compared with SQLite
+973	compound selects of their own compared with SQLite
+95	compound selects of their own refused or failed, checked by the rules
+8	distinct: advice followed: write IN for INTERSECT
+9	distinct: advice followed: write NOT IN for EXCEPT
+118	union: LIMIT that cuts a compound
+33	union: ORDER BY of a name of a later arm
+53	union: ORDER BY of a name with its table
+27	union: SQLite's error of a compound: do not have the same number of result columns
+13	union: SQLite's error of a compound: does not match any column
+827	union: SQLite's error of a compound: no such
+10	union: SQLite's error of a compound: term out of range
+27	union: UNION ALL and UNION as a body
+28	union: UNION ALL and UNION as a statement
+404	union: UNION ALL as a body
+383	union: UNION ALL as a statement
+239	union: UNION as a body
+223	union: UNION as a statement
+9	union: advice followed: group for EXCEPT
+8	union: advice followed: group for INTERSECT
+8	union: advice followed: move the order out of the compound
+9	union: advice followed: order by every column for a LIMIT
+11	union: advice followed: order the compound for a LIMIT
+11	union: advice followed: write a select for the row of VALUES
+8	union: advice followed: write an EXISTS for each select
+10	union: advice followed: write one type for ORDER BY
+7	union: advice followed: write one type for UNION
+3	union: advice followed: write one type in a body
+4	union: advice followed: write one type in an arm of a body
+297	union: arm with DISTINCT
+370	union: arm with GROUP BY
+447	union: arm with a body
+208	union: arm with a join
+110	union: arm with a join of three tables
+180	union: arm with an aggregate
+1553	union: arm with no clause
+195	union: arm with no table
+162	union: common table expression that several arms read
+127	union: compound in an arm of another
+845	union: compound of 2 arms
+325	union: compound of 3 arms
+136	union: compound of 4 arms
+90	union: compound that is not run
+405	union: compound whose rows can come in several orders
+176	union: compound with ORDER BY
+301	union: compound with ORDER BY and LIMIT
+829	union: compound with no ORDER BY
+386	union: condition over a compound
+47	union: duplicates that a UNION drops: across arms
+12	union: duplicates that a UNION drops: across arms, with NULL
+284	union: duplicates that a UNION drops: none
+53	union: duplicates that a UNION drops: within an arm
+31	union: duplicates that a UNION drops: within an arm and across arms
+27	union: duplicates that a UNION drops: within an arm and across arms, with NULL
+36	union: duplicates that a UNION drops: within an arm, with NULL
+108	union: error in a compound: s4ql: division by zero
+22	union: error of the last arm of a UNION
+58	union: integers and reals in a column of a compound
+10	union: refused by the rules: join without a lookup on notes
+9	union: refused by the rules: left join without a lookup on notes
+10	union: refused by the rules: left join without a lookup on tags
+19	union: refused: group for EXCEPT
+21	union: refused: group for INTERSECT
+17	union: refused: move the order out of the compound
+12	union: refused: order by every column for a LIMIT
+14	union: refused: order the compound for a LIMIT
+21	union: refused: write IN for INTERSECT
+21	union: refused: write NOT IN for EXCEPT
+21	union: refused: write a select for the row of VALUES
+20	union: refused: write an EXISTS for each select
+14	union: refused: write one type for ORDER BY
+10	union: refused: write one type for UNION
+5	union: refused: write one type in a body
+5	union: refused: write one type in an arm of a body
+59	union: rows before the error of a compound
+67	union: select over a compound with DISTINCT
+143	union: select over a compound with GROUP BY
+57	union: select over a compound with ORDER BY and LIMIT
+90	union: select over a compound with an aggregate
+313	union: select over a compound with no clause

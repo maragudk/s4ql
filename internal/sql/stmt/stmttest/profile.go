@@ -196,6 +196,9 @@ type Profile struct {
 	// Time makes every call one of [timeSequence]: a statement that reads the time of the statement, at
 	// the time [Call.At]. The area of the time is off without it.
 	Time bool
+	// Union makes every call one of [unionSequence]: a compound of selects with UNION ALL and UNION, alone and in
+	// a common table expression or a subquery in FROM, and what stands around it.
+	Union bool
 	// CTE makes every call one of [cteSequence]: a select over a common table expression or a subquery in
 	// FROM, or a write to its tables. The area of the two is off without it.
 	CTE bool
@@ -516,6 +519,13 @@ var (
 	// the unique indexes; with the forms that s4ql refuses with advice, each followed by the statement that
 	// the advice leads to.
 	Unique = &Profile{Name: "unique", slot: 37, Weights: weights(1, 12, 9, 0, 11, 2, 2, 1), Indexes: 1, Transactions: 3, Parameters: 1, Uniques: true}
+	// Union writes selects joined by UNION ALL and UNION, two to four of them, of two tables of its own: each
+	// plain, with DISTINCT, an aggregate, or GROUP BY, of a join, over a body, without FROM, or a compound of
+	// its own, with NULL, duplicates, and errors; as a statement, as a common table expression, also one that
+	// two arms read, and as a subquery in FROM, under a select of every form; with an ORDER BY of names and
+	// positions and a LIMIT; the errors of the numbers of columns and of the ORDER BY; and the forms that s4ql
+	// refuses with advice, each followed by the statement that the advice leads to.
+	Union = &Profile{Name: "union", slot: 40, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Union: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -558,11 +568,11 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 35 and 38 to 40 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 35, 38, and 39 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, AddColumns, Unique}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, AddColumns, Unique, Union}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -685,6 +695,8 @@ const (
 	areaKeys = "keys"
 	// areaCTE draws the calls of [cteSequence].
 	areaCTE = "cte"
+	// areaUnion draws the tables and the calls of [unionSequence].
+	areaUnion = "union"
 	// areaSets draws the tables and the calls of [setSequence].
 	areaSets = "sets"
 	// areaUniques draws the tables and the calls of [uniqueSequence].
@@ -755,6 +767,8 @@ func (p *Profile) on(area string) bool {
 		return p.CountDistinct
 	case areaCTE:
 		return p.CTE
+	case areaUnion:
+		return p.Union
 	case areaTime:
 		return p.Time
 	case areaRows:

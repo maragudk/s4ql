@@ -260,7 +260,8 @@ func (m *JoinModel) holds() error {
 		case stmt.ExprParameter:
 			return value(stmt.Term{Parameter: e.Parameter})
 		case stmt.ExprCall:
-			if !e.Chooses() && !cannotFail(e.Function) && !slices.Contains([]stmt.Function{stmt.FuncHex, stmt.FuncLower}, e.Function) {
+			// The profiles that this model judges write CAST AS REAL for integers alone, for which it is finite.
+			if !e.Chooses() && !cannotFail(e.Function) && !slices.Contains([]stmt.Function{stmt.FuncHex, stmt.FuncLower, stmt.FuncCastReal}, e.Function) {
 				return fmt.Errorf("the function %v", e.Function)
 			}
 		case stmt.ExprExists, stmt.ExprExcluded:

@@ -340,9 +340,9 @@ func TestEngine_besidesForms(t *testing.T) {
 			"select p.k, x.m from p join (select p, coalesce(v, '') as g, max(k) as m from c group by p, lower(v)) as x on x.p = p.k where x.g = 'x'": "column outside GROUP BY",
 			"select p.k, x.latest from p join (select p, v, max(k) as latest from c group by p) as x on x.p = p.k":                                    "column outside GROUP BY",
 			"select p.k from p join (select p, k from c order by k) as x on x.p = p.k":                                                                "ORDER BY without LIMIT in a CTE or a subquery in FROM; ",
-			"select x.k from (select k from p) as x join (select p from c union select k from c) as y on y.p = x.k":                                   "compound SELECT in a CTE or a subquery in FROM; ",
+			"select x.k from (select k from p) as x join (values (1)) as y on y.column1 = x.k":                                                        "VALUES in a CTE or a subquery in FROM; ",
 			"with x as (select k from p) select x.k from x join (select p from c where exists (select 1 from x)) as y on y.p = x.k":                   "CTE in a subquery; ",
-			"select p.k from p join (select p from c union select k from c) as x on x.p = p.k":                                                        "compound SELECT in a CTE or a subquery in FROM; ",
+			"select p.k from p join (values (1)) as x on x.column1 = p.k":                                                                             "VALUES in a CTE or a subquery in FROM; ",
 		} {
 			got := d.i.query(refused)
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+what), got.message)
@@ -371,6 +371,8 @@ func TestEngine_besidesForms(t *testing.T) {
 			"select p.k from p join (select p, v = 'x' as big from c) as x on x.p = p.k where x.big = 1",
 			"select p.k, x.v from p join (select p, v from c) as x on x.p = p.k order by p.k + 1, x.v",
 			"with x as (select p, count(*) as n from c group by p) select x.n, max(x.p) from x join p on p.k = x.p group by x.n having x.n > 1",
+			"select p.k from p join (select p from c union select k from c) as x on x.p = p.k",
+			"with x as (select k, p from c union all select k, a from p) select p.k, x.p from p left join x on x.k = p.k",
 			// The ON and the WHERE would fail for a row that the body leaves out.
 			"with x as (select k, p from c where k < 3) select x.k from p join x on x.p = p.k where 9223372036854775805 + x.k > 0",
 			"select p.k, x.k from p left join (select k, p from c where k < 3) as x on x.p = p.k where x.p > 0 and 9223372036854775805 + x.k > 0",

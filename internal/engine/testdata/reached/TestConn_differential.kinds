@@ -2064,3 +2064,84 @@
 35	reached: unique: update that fails for its own order of rows, with the advice
 7	reached: unique: update that the order of an index decides, which fails
 6	reached: unique: update that the order of an index decides, which succeeds
+# Compounds with UNION ALL and UNION, of the profile union: a third of what it reaches.
+11	reached: distinct: advice followed: write IN for INTERSECT
+13	reached: distinct: advice followed: write NOT IN for EXCEPT
+13	reached: or: advice followed: write an EXISTS for each select
+179	reached: union: LIMIT that cuts a compound
+51	reached: union: ORDER BY of a name of a later arm
+59	reached: union: ORDER BY of a name with its table
+27	reached: union: SQLite's error of a compound: do not have the same number of result columns
+11	reached: union: SQLite's error of a compound: does not match any column
+238	reached: union: SQLite's error of a compound: no such
+10	reached: union: SQLite's error of a compound: term out of range
+42	reached: union: UNION ALL and UNION as a body
+37	reached: union: UNION ALL and UNION as a statement
+484	reached: union: UNION ALL as a body
+452	reached: union: UNION ALL as a statement
+308	reached: union: UNION as a body
+302	reached: union: UNION as a statement
+16	reached: union: advice followed: group for EXCEPT
+11	reached: union: advice followed: group for INTERSECT
+10	reached: union: advice followed: move the order out of the compound
+14	reached: union: advice followed: order by every column for a LIMIT
+17	reached: union: advice followed: order the compound for a LIMIT
+13	reached: union: advice followed: write a select for the row of VALUES
+7	reached: union: advice followed: write one type for ORDER BY
+10	reached: union: advice followed: write one type for UNION
+7	reached: union: advice followed: write one type in a body
+7	reached: union: advice followed: write one type in an arm of a body
+364	reached: union: arm with DISTINCT
+487	reached: union: arm with GROUP BY
+537	reached: union: arm with a body
+271	reached: union: arm with a join
+166	reached: union: arm with a join of three tables
+240	reached: union: arm with an aggregate
+1894	reached: union: arm with no clause
+239	reached: union: arm with no table
+189	reached: union: common table expression that several arms read
+165	reached: union: compound in an arm of another
+1039	reached: union: compound of 2 arms
+416	reached: union: compound of 3 arms
+171	reached: union: compound of 4 arms
+395	reached: union: compound select in a read-only transaction
+399	reached: union: compound select in a write transaction
+176	reached: union: compound select in a write transaction after a change of rows
+107	reached: union: compound that is not run
+526	reached: union: compound whose rows can come in several orders
+198	reached: union: compound with ORDER BY
+395	reached: union: compound with ORDER BY and LIMIT
+1033	reached: union: compound with no ORDER BY
+491	reached: union: condition over a compound
+54	reached: union: duplicates that a UNION drops: across arms
+21	reached: union: duplicates that a UNION drops: across arms, with NULL
+370	reached: union: duplicates that a UNION drops: none
+79	reached: union: duplicates that a UNION drops: within an arm
+50	reached: union: duplicates that a UNION drops: within an arm and across arms
+28	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
+48	reached: union: duplicates that a UNION drops: within an arm, with NULL
+136	reached: union: error in a compound: s4ql: division by zero
+34	reached: union: error of the last arm of a UNION
+65	reached: union: integers and reals in a column of a compound
+3	reached: union: refused by the rules: join without a lookup on notes
+2	reached: union: refused by the rules: left join without a lookup on notes
+9	reached: union: refused by the rules: left join without a lookup on tags
+18	reached: union: refused: group for EXCEPT
+14	reached: union: refused: group for INTERSECT
+11	reached: union: refused: move the order out of the compound
+15	reached: union: refused: order by every column for a LIMIT
+18	reached: union: refused: order the compound for a LIMIT
+13	reached: union: refused: write IN for INTERSECT
+16	reached: union: refused: write NOT IN for EXCEPT
+14	reached: union: refused: write a select for the row of VALUES
+15	reached: union: refused: write an EXISTS for each select
+7	reached: union: refused: write one type for ORDER BY
+10	reached: union: refused: write one type for UNION
+7	reached: union: refused: write one type in a body
+7	reached: union: refused: write one type in an arm of a body
+71	reached: union: rows before the error of a compound
+79	reached: union: select over a compound with DISTINCT
+192	reached: union: select over a compound with GROUP BY
+76	reached: union: select over a compound with ORDER BY and LIMIT
+109	reached: union: select over a compound with an aggregate
+378	reached: union: select over a compound with no clause

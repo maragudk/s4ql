@@ -605,7 +605,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns {
 		event = map[string]string{}
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -2550,7 +2550,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.Union:
 		// The probes of these have no use for the sample of the sorter. A sort of their rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
@@ -2666,7 +2666,7 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options
 	options.Seed(r.seed)
-	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged"} {
+	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged", "unionUncharged"} {
 		// The planted bugs of the engine that break nothing but the budget.
 		if slices.Contains(r.w.bugs, bug) {
 			options.Plant(bug)
@@ -2789,6 +2789,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		checkCountDistinctSpools(check)
 	} else if r.q.Profile() == stmttest.CTE {
 		checkBodySpools(check)
+	} else if r.q.Profile() == stmttest.Union {
+		checkCompoundSpools(check)
 	} else if s.sorter {
 		// The cache sorts g while the rank spool keeps one copy
 		// of g as a tie-breaker. An index removes only the sort.
@@ -2944,6 +2946,20 @@ func checkBodySpools(check func(src, kind string, refuse bool)) {
 	check("select n from "+groups+" order by m", "spools of a body and around it", true)
 	check("select n from "+groups+" order by m, n limit 2", "spool of a body and winners around it", false)
 	check("with x as (select k, g from spool_probe order by k limit 100) select k from x order by g, k", "sort of the rows of a body", false)
+}
+
+// checkCompoundSpools probes the spools of a compound, which count with those of its arms.
+func checkCompoundSpools(check func(src, kind string, refuse bool)) {
+	const all = "select k, g from spool_probe union all select k + 1000, g from spool_probe"
+	const groups = "select k, g from spool_probe where k < 0 union all select k + 1, max(g) from spool_probe group by k + 1"
+	check("select count(*) from ("+all+")", "UNION ALL that keeps nothing", false)
+	check(all+" order by g, k", "sort of the rows of two arms", true)
+	check(all+" order by g, k limit 2", "winners of the rows of two arms", false)
+	check("select k from spool_probe union select k from spool_probe order by k", "distinct rows of a UNION", false)
+	check("select k, g from spool_probe union select k + 1000, g from spool_probe order by g, k", "rows of a UNION", true)
+	check("select count(*) from ("+groups+")", "input spool of an arm", false)
+	check("select k from (select k, g from spool_probe union all select k + 1, g from spool_probe where k < 0) order by g, k", "sort around the arms", false)
+	check("select k from ("+groups+") order by g, k", "spools of an arm and around it", true)
 }
 
 // readsFree requires of each live instance that no statement of the workload left a read
@@ -4569,6 +4585,9 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return ok && sel.HasTable()
 	case stmttest.CTE:
 		return ok && (sel.Body != nil || joins(s))
+	case stmttest.Union:
+		// Its advice leads to a SELECT DISTINCT with IN and to an OR.
+		return ok && (sel.Body != nil || sel.Distinct || stmttest.FormOf(sel) != "")
 	}
 	return false
 }
@@ -4834,6 +4853,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"select", "selects", r.q.Profile().AdviceKind()}
 	case stmttest.CTE:
 		return modelNames{"select over a body", "selects over a body", "cte: "}
+	case stmttest.Union:
+		return modelNames{"compound select", "compound selects", "union: "}
 	case stmttest.InSubquery:
 		return modelNames{"join", "joins", "in: "}
 	case stmttest.ReturningExprs:
@@ -4876,7 +4897,7 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 		judge = judgeBody
 	case s.Distinct:
 		judge = judgeDistinct
-		if r.q.Profile() == stmttest.InSubquery {
+		if r.q.Profile() == stmttest.InSubquery || r.q.Profile() == stmttest.Union {
 			prefix = "distinct: "
 		}
 	case r.q.Profile() == stmttest.Joins, r.q.Profile() == stmttest.Joins3:
@@ -5852,11 +5873,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 
@@ -6412,6 +6433,19 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		}
 		return finds
 	}
+	// compoundFinds are the differences of a compound from its model, and compoundRows those that other rows of the arms
+	// cause, also through a select around the compound, with the counts of the rows that a compound inside another gives and
+	// compares.
+	compoundFinds := func(differences ...string) []string {
+		var finds []string
+		for _, difference := range differences {
+			finds = append(finds, "a compound select "+difference+": the engine gives")
+		}
+		return finds
+	}
+	const armRows = `the event of the compound select has statement.arms.rows "`
+	compoundRows := append(compoundFinds("with rows too many", "with other rows", "with other rows before its error", "without some rows", "with another error"),
+		armRows, `the event of the compound select has statement.distinct.rows "`)
 	const merged, streamed, mixed = "a merged body", "a streamed body", "bodies of both kinds"
 	holding, running, anyBody := []string{merged, mixed}, []string{streamed, mixed}, []string{streamed, merged, mixed}
 	anywhere, joinsAlone, table := []string{"a table", "a left join", "an inner join"}, []string{"a left join", "an inner join"}, []string{"a table"}
@@ -7429,6 +7463,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"adviceComputes", defaultWorkload, "default", stmttest.CTE, []string{" says to write ", `the engine refuses the statement with "s4ql: not supported: CTE or subquery in FROM beside another table; write this statement`}},
 		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the advice is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie; `}},
+		{"unionKeeps", defaultWorkload, "default", stmttest.Union, compoundRows},
+		{"unionWithinArms", defaultWorkload, "default", stmttest.Union, compoundRows},
+		{"unionNulls", defaultWorkload, "default", stmttest.Union, compoundRows},
+		{"unionAllDrops", defaultWorkload, "default", stmttest.Union, append(compoundFinds("without some rows"), compoundRows...)},
+		{"unionLastNames", defaultWorkload, "default", stmttest.Union, append([]string{"the engine gives columns "}, compoundFinds("with another error")...)},
+		{"unionTurned", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order", "with other rows before its error", "with another error"), armRows)},
+		{"unionReadAhead", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with other rows before its error"), armRows)},
+		{"unionErrorLost", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with another error"), compoundRows...)},
+		{"unionLimitPerArm", defaultWorkload, "default", stmttest.Union, compoundRows},
+		{"unionOrderFirst", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order"), compoundRows...)},
+		{"unionUncharged", hammerWorkload, "hammer", stmttest.Union, []string{"spools of an arm and around it exceeded "}},
 		// The bugs of the expressions of VALUES, on the profile whose inserts have them. Each is found by
 		// the insert itself first, and then by what a later statement or the replay of the log makes of its
 		// rows. The first two shift a time, as [shiftOf] says: a value of the shift can also be a key or
@@ -7600,6 +7645,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"returningLikeEarly":      " escape ",
 		"nameValuePosition":       " 2 as n, v, k, i from batches order by n",
 		"bodyListByName":          "with /*",
+		"unionKeeps":              " union select ",
+		"unionWithinArms":         " union select ",
+		"unionNulls":              " union select ",
+		"unionAllDrops":           " union all select ",
+		"unionLastNames":          " union ",
+		"unionLimitPerArm":        " limit ",
+		"unionOrderFirst":         " order by ",
 		"bodyShadowIgnored":       "with /*",
 		"likeCase":                " like ",
 		"likeFoldsAll":            " like ",

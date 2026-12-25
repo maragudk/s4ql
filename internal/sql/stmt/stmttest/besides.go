@@ -344,7 +344,7 @@ func (d *besidesDraw) other(it *besidesItem) (joinTerm, string) {
 	it.listed = true
 	show := func(columns ...besidesColumn) { it.columns = columns }
 	column := func(name string, isText bool) besidesColumn { return besidesColumn{name: name, text: isText} }
-	switch d.r.IntN(12) {
+	switch d.r.IntN(13) {
 	case 0, 1:
 		// A value under a name of its own, or under that of a column of the table.
 		name, isText := d.pick("v", word.name), true
@@ -381,6 +381,11 @@ func (d *besidesDraw) other(it *besidesItem) (joinTerm, string) {
 		show(key, by)
 		it.listed = true
 		return joinAll("", text("select ", key.name, ", ", by.name, " from (select ", key.name, ", ", by.name, " from ", t.name), where, text(") as inside")), "a body in the body"
+	}
+	if d.one(2) {
+		// Two rows can have one key, so it has another name.
+		show(column("p", false), by)
+		return joinAll("", text("select ", key.name, " as p, ", by.name, " from ", t.name), where, text(d.pick(" union all ", " union "), "select k, g from owners")), "a compound"
 	}
 	show(column("v", false), column("w", true))
 	return text("select ", d.pick("1", "2"), " as v, 'a' as w"), "no table"
