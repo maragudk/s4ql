@@ -25,7 +25,7 @@ import (
 // select around it each time, and so does [buildBodies]: the tables of every level, then the names of
 // every level, and then the lengths, the types, and the orders of every level.
 //
-// Then the levels run in one of two ways, which [merges] decides from the text alone:
+// Then the levels run in one of two ways, which [Body.merges] decides from the text, and [Query.streamed] from the columns that a subquery names:
 //
 //   - A plain body is merged into the select around it. The conditions of the body come first, then
 //     those of the select, and the columns and the expressions of the body stand where the select names

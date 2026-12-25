@@ -548,6 +548,12 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		{src: "select g.k as one, x.s from g join (select distinct s from l) as x on x.s is null and y.k > 0 join g as y on y.k = g.k",
 			what: "ON that names y, a table after its join; find the rows of x by an equality of one of its columns with a column of an earlier table or a constant, which can give other rows, and where none holds for every pair, by a result column one1 of the value 1, and x.one1 = 1 in the ON", at: "select distinct s",
 			rewrite: "select g.k as one, x.s from g join (select distinct s, 1 as one1 from l) as x on x.one1 = 1 and x.s is null join g as y on y.k = g.k where y.k > 0", apply: whole},
+		// A body that is merged has the keys and the indexes of its table.
+		{src: "select g.k, x.k from g join (select k, g from l) as x on x.g is null and y.k > 0 join g as y on y.k = g.k",
+			what: "ON that names y, a table after its join; move the condition into WHERE for the same rows", at: "select k, g",
+			rewrite: "select g.k, x.k from g join (select k, g from l) as x on x.g is null join g as y on y.k = g.k where y.k > 0", apply: whole},
+		{src: "select g.k, x.k from g join (select k, n from l) as x on x.n > y.k join g as y on y.k = g.k",
+			what: "ON that names y, a table after its join; find the rows of x by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", at: "select k, n"},
 		// A merged body has the names of its table then, and no star.
 		{src: "select distinct x.* from (select k from g) as y left join (select distinct s from l) as x on x.s is null and y.k = 1", what: "left join without a lookup on x" + starred, at: "select distinct s",
 			rewrite: "select distinct x.s from (select k from g) as y left join (select distinct s, 1 as one from l) as x on x.one = 1 and x.s is null and y.k = 1", apply: whole},
@@ -609,6 +615,11 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			event := run("with y as (select k from (select g as k from l " + y + ") where k > 0) select a.k from (select k from y where k = 1) as a join (select k from y where k = 1) as b on b.k = a.k")
 			is.Equal(t, "5", event["statement.rows_read"], y)
 		}
+	})
+
+	t.Run("should follow the advice to find the rows of a merged body by a key, which gives other rows", func(t *testing.T) {
+		d := joinedLines(t)
+		d.draws(false, "select g.k, x.k from g join (select k, n from l) as x on x.k = g.k join g as y on y.k = g.k where x.n > y.k")
 	})
 
 	t.Run("should follow the advice to create an index for a table after a body", func(t *testing.T) {

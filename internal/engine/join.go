@@ -50,6 +50,7 @@ func (b build) scope(ctx context.Context, n *Scan, s *scan) error {
 		if b.level != nil && b.level.items != nil {
 			s.join.one, s.join.alike = b.level.items[b.item].one, b.level.items[b.item].alike
 			s.join.written = b.written
+			s.join.merged = b.level.query.Items[b.item] != nil && b.level.query.Items[b.item].Merged
 			if in.Table.Raw == "" && s.join.inner.streams {
 				s.join.offset = b.level.query.Items[b.item].Offset
 			}
@@ -214,6 +215,9 @@ type nestedLoop struct {
 	alike bool
 	// written are the levels of the statement as the text has them, for the advice on how to write the join.
 	written []*level
+	// merged is whether the inner table is a body that the select becomes one with once the conditions are
+	// checked, so that the keys and the indexes of its table find the rows.
+	merged bool
 	// match holds the conditions of ON of a left join. left holds those of the outer row alone, which only
 	// the first loop has, and right the others.
 	match filter
@@ -427,8 +431,8 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	}
 	find := func(l *nestedLoop, in string) string {
 		column, constant := "the first column of a key or index", ""
-		if l.inner.streams {
-			// Every column of a body finds its rows.
+		if l.inner.streams && !l.merged {
+			// Every column of a body that is not merged finds its rows.
 			column, constant = "one of its columns", ", and where none holds for every pair, by "+j.constant(l.name(together))
 		}
 		return fmt.Sprintf("find the rows of %s by an equality%s of %s with a column of an earlier table or a constant, which can give other rows%s", l.name(together), in, column, constant)
@@ -514,8 +518,8 @@ func (j *nestedLoop) pins(fc Condition, of map[string]int, c condition, others f
 		return 0, false
 	}
 	position := c.position - j.width()
-	// A test for NULL finds no row of a body.
-	return position, c.op == stmt.OpEqual || columns[position].GetNullable() && !j.inner.streams
+	// A test for NULL finds no row of a body that is not merged.
+	return position, c.op == stmt.OpEqual || columns[position].GetNullable() && (j.merged || !j.inner.streams)
 }
 
 // name of the inner table as the statement can write it.
