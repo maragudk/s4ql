@@ -89,6 +89,11 @@ type Options struct {
 	// together per statement. The default is 1 GiB.
 	SpoolLimit int64
 
+	// CatchUpSpoolLimit bounds the bytes of commit objects that a catch-up keeps in a file next to the
+	// cache from when it walks the log to when it applies them. It downloads those beyond the limit
+	// twice. The default is 256 MiB.
+	CatchUpSpoolLimit int64
+
 	// syncs says how SQLite syncs the cache to disk, which tests change: see [SyncOff].
 	syncs syncs
 	// checkpointAfter is the number of frames in the write-ahead log from which the writer
@@ -127,7 +132,7 @@ func SyncOff(o Options, _ testonly.Key) Options {
 // local is how an instance reaches its spool files. The zero value is the files of the operating
 // system. A value is a field of [Options] that is not exported.
 type local struct {
-	// spool wraps each spool file of the given kind, "commit" or "annotations", when it is
+	// spool wraps each spool file of the given kind, "commit", "annotations", or "walk", when it is
 	// created, if it is not nil. It is a pointer, so that [Options] stays comparable.
 	spool *func(kind string, f *os.File) spoolFile
 }
@@ -170,6 +175,9 @@ func (o Options) withDefaults() (Options, error) {
 	if o.SpoolLimit == 0 {
 		o.SpoolLimit = 1 << 30
 	}
+	if o.CatchUpSpoolLimit == 0 {
+		o.CatchUpSpoolLimit = 256 << 20
+	}
 	if o.LengthLimit == 0 {
 		o.LengthLimit = maxLength
 	}
@@ -192,6 +200,8 @@ func (o Options) withDefaults() (Options, error) {
 		return o, errors.New("a timeout or an interval below zero")
 	case o.SpoolLimit < 0:
 		return o, fmt.Errorf("the spool limit %v is negative", o.SpoolLimit)
+	case o.CatchUpSpoolLimit < 0:
+		return o, fmt.Errorf("the catch-up spool limit %v is negative", o.CatchUpSpoolLimit)
 	case o.LengthLimit < 1000 || o.LengthLimit > maxLength:
 		return o, fmt.Errorf("the length limit %v is not from 1000 to %v", o.LengthLimit, maxLength)
 	}
@@ -462,7 +472,8 @@ func (d *DB) commitKey(name format.Name) string {
 	return key(d.prefix, "commits/"+s[:2]+"/"+s)
 }
 
-// spoolDir and spoolPattern say where a transaction keeps its files: next to the cache.
+// spoolDir and spoolPattern say where a transaction and a catch-up keep their files: next to the
+// cache.
 func (d *DB) spoolDir() string {
 	return filepath.Dir(d.path)
 }

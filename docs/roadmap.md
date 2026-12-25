@@ -451,6 +451,7 @@ The refusal of each of these forms of `insert` names the statement to write inst
 - `create index` sorts the rows of the table, and the temporary files of that sort count against `SpoolLimit`. On a large table it fails with `s4ql.ErrSpoolLimit`. Raise `Options.SpoolLimit` on the instance that runs it, or create the index while the table is small. An instance that applies the commit builds the index without this limit.
 - When no index gives the requested order of columns of a single table, the cache's SQLite sorts the rows and can spill to disk ([research/memory-bounds.md](research/memory-bounds.md)). Reads and writes keep all temporary files in the cache's directory. A local I/O failure there stops the instance (2026-12-20).
 - The rows of a `returning` stay in memory up to 64 KiB. A larger result goes to a spool, which can spill to disk. Both count against `SpoolLimit` (2026-12-22, [todo/operators.md](todo/operators.md#spooling-the-rows-of-returning)).
+- A catch-up downloads the commit objects that the cache lacks one after another, each once while they fit in a local file of `s4ql.Options.CatchUpSpoolLimit` bytes, by default 256 MiB, and twice beyond it. An open of an empty cache therefore takes at least one round trip to the store for each commit of the log. How to shorten it is open (2026-12-25, [todo/storage-core.md](todo/storage-core.md#the-time-of-a-cold-open)).
 - A stop of the instance does not stop a sort that runs ([todo/storage-core.md](todo/storage-core.md)), and the first phase of `db.Close()` has no bound ([todo/driver.md](todo/driver.md)).
 - The core runs the cache's checkpoints itself, a failed sync or checkpoint stops the instance, which then closes without SQLite's checkpoint, and production runs `synchronous = full` (2026-11-26, [todo/cache-checkpoints.md](todo/cache-checkpoints.md)).
 
@@ -747,6 +748,7 @@ Included:
 - An `update` can change the primary key, as in SQLite. If a key then exists twice, the statement gets SQLite's error of a key that exists, and it changes nothing.
 - An unknown column in `set` gets SQLite's error.
 - `RowsAffected` gives the number of rows that SQLite reports as changed. That is every row that the `where` matches, also when an `update` sets a value that the row already has.
+- `LastInsertId` is not supported for any statement, since no table has a rowid; its error says to write `insert ... returning <key>` (2026-12-25, [todo/driver.md](todo/driver.md#the-result-of-a-statement)).
 - The commit format does not change: it already has rows to write and keys to delete.
 - Everything of slices 1 to 7 with `update` and `delete`: arguments, prepared statements, transactions, and a restart with an empty cache.
 
