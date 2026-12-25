@@ -322,46 +322,6 @@ func (n Name) span() Span { return Span{Start: n.Offset, End: n.Offset + len(n.R
 // column that stays. The names of the result columns are lost with those of the list that are parameters. No
 // column that is a term of the ORDER BY or the GROUP BY alone may become a parameter.
 func (s *Select) WithArguments(number func(Name) int) *Select {
-	return s.withArguments(number, func(Expression) int { return 0 })
-}
-
-// WithOuterArguments is [Select.WithArguments], but a parameter also stands for each aggregate that is one of the
-// statement around s, with one value for s: that of the first of its columns outside s. Its names are such
-// columns and values alone, with a column among them, where value reports whether a name with a number is a
-// value, such as an alias of an expression without a column. An aggregate stays where none may stand: in WHERE,
-// in ON, and in another aggregate, and one that SQLite does not take, with several arguments after DISTINCT.
-func (s *Select) WithOuterArguments(number func(Name) int, value func(Name) bool) *Select {
-	// outer gives the parameter of the first column outside s in e, or 0, and whether s has a column in e.
-	var outer func(e Expression) (first int, local bool)
-	outer = func(e Expression) (first int, local bool) {
-		if e.Kind == ExprColumn {
-			if n := number(e.Column); n == 0 || !value(e.Column) {
-				return n, n == 0
-			}
-			return 0, false
-		}
-		for _, o := range e.Operands {
-			n, has := outer(o)
-			if first == 0 {
-				first = n
-			}
-			local = local || has
-		}
-		return first, local
-	}
-	return s.withArguments(number, func(e Expression) int {
-		// SQLite has no aggregate of several arguments for a DISTINCT.
-		if first, local := outer(e); !local && !slices.ContainsFunc(e.Operands, Expression.HasAggregate) && (e.Aggregate != AggCountDistinct || len(e.Operands) == 1) {
-			return first
-		}
-		return 0
-	})
-}
-
-// withArguments is [Select.WithArguments], where aggregate gives the number of the parameter in place of an
-// aggregate that is not in WHERE, ON, or another aggregate, or 0.
-func (s *Select) withArguments(number func(Name) int, aggregate func(Expression) int) *Select {
-	misplaced := true
 	var expression func(e Expression) Expression
 	expression = func(e Expression) Expression {
 		if e.Kind == ExprColumn {
@@ -369,13 +329,6 @@ func (s *Select) withArguments(number func(Name) int, aggregate func(Expression)
 				return Expression{Kind: ExprParameter, Parameter: n, Span: e.Span}
 			}
 			return e
-		}
-		if e.Kind == ExprAggregate && !misplaced {
-			if n := aggregate(e); n > 0 {
-				return Expression{Kind: ExprParameter, Parameter: n, Span: e.Span}
-			}
-			misplaced = true
-			defer func() { misplaced = false }()
 		}
 		e.Operands = slices.Clone(e.Operands)
 		for i, o := range e.Operands {
@@ -401,13 +354,6 @@ func (s *Select) withArguments(number func(Name) int, aggregate func(Expression)
 	}
 
 	out := *s
-	out.Where = conditions(s.Where)
-	out.Joins = slices.Clone(s.Joins)
-	for i, j := range s.Joins {
-		out.Joins[i].On = conditions(j.On)
-	}
-	misplaced = false
-	out.GroupBy = expressions(s.GroupBy)
 	if slices.ContainsFunc(s.Columns, func(n Name) bool { return number(n) > 0 }) {
 		out.Columns, out.Results = nil, nil
 		for _, n := range s.Columns {
@@ -424,10 +370,13 @@ func (s *Select) withArguments(number func(Name) int, aggregate func(Expression)
 			out.Results[i] = ResultColumn{Alias: r.Alias, Text: r.Column.Value, Value: Term{Parameter: number(r.Column), Span: r.Column.span()}}
 		}
 	}
-	out.Having = expressions(s.Having)
-	if out.GroupExtremum = expression(s.GroupExtremum); out.GroupExtremum.Kind != ExprAggregate {
-		out.GroupExtremum = Expression{}
+	out.Where = conditions(s.Where)
+	out.Joins = slices.Clone(s.Joins)
+	for i, j := range s.Joins {
+		out.Joins[i].On = conditions(j.On)
 	}
+	out.GroupBy, out.Having = expressions(s.GroupBy), expressions(s.Having)
+	out.GroupExtremum = expression(s.GroupExtremum)
 	out.OrderBy = slices.Clone(s.OrderBy)
 	for i, c := range s.OrderBy {
 		out.OrderBy[i].Expression = expression(c.Expression)

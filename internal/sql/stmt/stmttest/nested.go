@@ -240,8 +240,6 @@ func (d *nestedDraw) pending() Call {
 			"q.k from "+q.from()+" where abs(nope) in ("+d.pick("abs(", "coalesce(1, ")+o.column("k")+")) and "+second+" is null",
 			"q.k from "+q.from()+" where nope is null and "+second+" like "+d.pick(o.column("k"), "'1%'"),
 			"max(q.k) from "+q.from()+" group by coalesce(abs(nope), "+d.pick(o.column("k"), "1")+", "+second+")",
-			// An aggregate of the statement alone, beside a missing name, which SQLite does not reach under HAVING.
-			d.pick("max", "count")+"("+o.column("k")+") from "+q.from()+d.pick(" where nada = 1", " having count("+second+") > 0", " where count(q.k) > 0 and nada = 1", " group by q.k having count(nada) > 1"),
 		) + ")"
 	})
 }
@@ -373,12 +371,12 @@ func (d *nestedDraw) distinct() Call {
 // refused draws a statement that s4ql refuses with advice, and puts the one that follows it in the queue.
 func (d *nestedDraw) refused() Call {
 	refuse := func(why, advice, src, instead string) Call {
-		query := strings.HasPrefix(src, "select")
-		d.s.queue = append(d.s.queue, Call{Src: instead, Query: query, Supported: true, Follows: why, Nested: "advice followed"})
-		return Call{Src: src, Query: query, Refusal: why, Advice: advice}
+		query := func(src string) bool { return strings.HasPrefix(src, "select") }
+		d.s.queue = append(d.s.queue, Call{Src: instead, Query: query(instead), Supported: true, Follows: why, Nested: "advice followed"})
+		return Call{Src: src, Query: query(src), Refusal: why, Advice: advice}
 	}
 	o, not := d.pick("authors", "posts"), d.pick("", "not ")
-	switch d.r.IntN(8) {
+	switch d.r.IntN(9) {
 	case 0:
 		return refuse("write 1 = 0 for a test for NULL of a literal", "literal before IS in HAVING; write 1 = 1 if it is true, or, if it is false, 1 = 0 in place of it and of each condition that AND joins with it",
 			"select g, count(*) from "+o+" group by g having "+d.pick("1 is null", "count(*) > 1 and 'a' is null", "-1 is null and max(k) > 2"), "select g, count(*) from "+o+" group by g having 1 = 0")
@@ -412,6 +410,11 @@ func (d *nestedDraw) refused() Call {
 		}
 		return Call{Src: "select k from " + o + " where k " + not + "in (select distinct 2 * " + x + " - " + o + ".k + k from posts as q order by 2 * " + y + " - " + o + ".k + k" + d.down() + " limit 1)", Query: true,
 			Refusal: "two terms that differ in the table of a column", Advice: "ORDER BY outside the list of SELECT DISTINCT; "}
+	case 7:
+		// The refusal comes before the errors of the missing names in and after the subquery.
+		in := " " + not + "in (select " + d.pick("max", "count") + "(" + o + ".k) from tags as q" + d.pick("", " where nada = 1", " having count(q.n) > 0", " having count(nada) > 0", " group by q.n having count(nada) > 1") + ")" + d.pick("", " and nope = 1")
+		return refuse("select an aggregate of the statement in a statement of its own", "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application",
+			d.pick("select k from "+o+" where g"+in, "delete from "+o+" where g"+in), "select max(k), count(k) from "+o)
 	}
 	return refuse("group by a condition for a column of the statement", "column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery",
 		"select k from "+o+" as x where g "+not+"in (select count(*) from posts as q join authors as r on r.k = q.p group by x.h)", "select k from "+o+" as x where g "+not+"in (select count(*) from posts as q join authors as r on r.k = q.p group by q.k = q.k)")

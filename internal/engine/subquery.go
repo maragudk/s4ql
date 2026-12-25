@@ -490,6 +490,11 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 func (s *subqueries) itsNames(ctx context.Context, b build, in *inner) error {
 	t := in.s.table
 	of := columnPositions(t)
+	if names, _ := s.outside(in, of); names != nil {
+		if err := s.unordered(in, of, names); err != nil {
+			return err
+		}
+	}
 	in.order = resolvedOrder(in.project, in.order, t, false, b.how.bugs.nameBugs)
 	// Resolve the inner SELECT and WHERE with their own aliases and aggregate
 	// scope. Only an unresolved name can refer to the outer query.

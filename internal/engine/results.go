@@ -371,8 +371,6 @@ type resultItem struct {
 // take them there. For an aggregate scalar subquery, a name missing from t
 // can refer to outer. [build.refusedNames] rejects such correlations.
 func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.CreateTable) (*resultList, error) {
-	// owned is the scope of the list where an alias that stands for a value of the outer query is no outer column.
-	var owned expressionScope
 	of := columnPositions(t)
 	columns := tableColumns(t)
 	values := b.subs.values(outer)
@@ -485,7 +483,6 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			r.columns = append(r.columns, Column{Name: name, DeclType: declared})
 		}
 		r.scope.include(scope)
-		owned.include(aliased)
 		if c.Alias != (stmt.Name{}) {
 			fold := c.Alias.Fold()
 			if _, ok := r.aliases[fold]; !ok {
@@ -495,7 +492,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	}
 	if a := b.agg; a != nil {
 		r.predicates = a.Having
-		if a.InvalidHaving || a.GroupBy == nil && len(a.Having) > 0 && owned.outerAgg && !owned.agg {
+		if a.InvalidHaving {
 			return nil, &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "HAVING clause on a non-aggregate query", Offset: -1}
 		}
 		if outer == nil {

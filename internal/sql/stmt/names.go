@@ -391,7 +391,7 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 		if group == 0 {
 			what := "ORDER BY other than a GROUP BY column"
 			if advice := r.spelledApart(s.GroupBy, key); advice != "" {
-				what += "; " + advice
+				what += "; " + advice + "; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms"
 			}
 			panic(stop{&NotSupportedError{What: what, Offset: at}})
 		}
