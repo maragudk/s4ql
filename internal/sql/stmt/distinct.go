@@ -121,7 +121,7 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		case *ast.Unary:
 			_, _, literal = integerLiteral(x.X)
 			literal = literal && x.Op.Kind == token.Minus
-		case *ast.ColumnRef, *ast.Collate, *ast.Paren, *ast.Literal, *ast.Variable:
+		case *ast.ColumnRef, *ast.Collate, *ast.Paren, *ast.Literal, *ast.Variable, *ast.Subquery, *ast.Exists:
 			literal = true
 		}
 		if literal || positionInDisguise(term.X) {

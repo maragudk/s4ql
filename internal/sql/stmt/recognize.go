@@ -2335,7 +2335,7 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 			if r.inner.Present() {
 				r.nested(nestedSubquery)
 			}
-			if s.Distinct {
+			if s.Distinct && !s.Compound {
 				r.reject("subquery in ORDER BY of a SELECT DISTINCT; leave out the term, or, if the subquery names a column of the statement, select without LIMIT, run it for each row with the values of the row as arguments, and sort and limit the rows in the application")
 			}
 			r.reject("subquery in ORDER BY; leave out the term, or, if the subquery names a column of the statement, select it with an alias, and order by the alias")
@@ -3446,7 +3446,7 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		// stands alone; here it is an operand.
 		r.reject("IN as an operand")
 	case *ast.Subquery:
-		if r.choosing > 0 {
+		if r.choosing > 0 || r.doUpdate {
 			r.noSubquery()
 		}
 		if advice := r.computedSubquery(); advice != "" {

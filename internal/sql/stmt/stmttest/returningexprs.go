@@ -492,7 +492,7 @@ func (s *returningSequence) refused(d *returningDraw) Call {
 		}
 		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
 	}
-	const after = "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction"
+	const after = "subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction"
 	switch d.r.IntN(6) {
 	case 0, 1:
 		q := d.pick("select max(n) from notes", "select count(*) from notes", "select n from tags where name = 'a'")
