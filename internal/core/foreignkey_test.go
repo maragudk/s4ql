@@ -734,6 +734,35 @@ func TestReplay_foreignKeys(t *testing.T) {
 }
 
 func TestReplay_foreignKeys_enforced(t *testing.T) {
+	// A transaction that makes the parent, a unique index on it, the child, and a row of each: the index comes
+	// last in the commit object, so with the enforcement on SQLite refuses the row of the child before it.
+	t.Run("should serve a commit object whose parent gets its unique index last, and not with the planted bug keysInReplay", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, createWith(tableOf("p", 1, "k", "u")),
+			func(t *testing.T, tx *core.Tx) {
+				t.Helper()
+				is.NotError(t, tx.CreateIndex(t.Context(), uniqueOf("pu", "p", 1)))
+			},
+			createWith(withKeys(tableOf("c", 1, "k", "a"), keyTo(noAction, []uint32{1}, "p", "u"))), upsert("p", 1, 7), upsert("c", 1, 7))
+		is.NotError(t, d.Close(t.Context()))
+		for _, bug := range []string{"", "keysInReplay"} {
+			o := core.Options{}
+			if bug != "" {
+				o = options(bug)
+			}
+			d := w.open(t, "b"+bug, o)
+			err := d.Wait(t.Context())
+			_ = d.Close(t.Context())
+			if bug == "" {
+				is.NotError(t, err)
+				continue
+			}
+			is.Error(t, core.ErrLogBroken, err)
+			is.True(t, strings.Contains(err.Error(), "foreign key mismatch"), err.Error())
+		}
+	})
+
 	t.Run("should not serve a commit object that creates a child before its parent, with the planted bug keysInReplay", func(t *testing.T) {
 		for _, bug := range []string{"", "keysInReplay"} {
 			w := newWorld(t)

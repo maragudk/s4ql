@@ -148,7 +148,7 @@ Decided by the lead: the three actions of this step; a parent that is missing, o
 
 With `p (id int primary key, u int unique)`:
 
-- **SQLite's own count is wrong for some updates of a table that references itself,** which set a referenced column and no column of the key. s4ql follows the rule in both directions.
+- **SQLite 3.54.1, the pinned version, counts wrongly for some updates of a table that references itself,** which set a referenced column and no column of the key. s4ql follows the rule in both directions. The shell of macOS, 3.54.0, does the same, and SQLite 3.55.0 gives s4ql's answer in each case below, though its release notes do not name the fix. When the pin moves to 3.55.0, `TestEngine_foreignKeyMiscounted` fails, and the excuse of the checks (`stmttest.CountedRight`) and the whole write of a row go.
   - It refuses a statement that breaks nothing. With `t (k int primary key, a int, b int unique, d int references t (b))` and the rows `(1, 1, 1, 1)` and `(2, 2, 2, 1)`, `update t set b = a` changes no value, and SQLite gives `FOREIGN KEY constraint failed`. `update t set b = a, d = d` runs there.
   - It takes one that breaks a key. With `t (k int primary key, u int, a int, unique (k, u), foreign key (a, k) references t (u, k))` and the rows `(3, 1, 1)` and `(4, 0, 0)`, `update t set u = 0` leaves the row of 3 without its parent, as `pragma foreign_key_check` then says.
 - `create table c (k int primary key, a int references nosuch (id))` is refused, as are a key to columns that are not unique together, to a column that the parent does not have, and to one of another type, such as `a text references p (id)`. SQLite takes them all.
@@ -158,6 +158,15 @@ With `p (id int primary key, u int unique)`:
 - `drop table t` of a table whose rows reference each other over more than 1,000 levels by `on delete cascade` runs. SQLite gives `triggers nested too deep`.
 - Where two ways lead to the same row, of which only one is deeper than 1,000 rows, whether a `delete` gives `triggers nested too deep` depends on which way comes first, and the orders of the two differ. So one can delete the rows where the other fails and keeps them. SQLite takes the key declared last first, those of several tables in the order in which it read the tables, which changes when the database is opened again, and the rows of a key by their primary key.
 - `on delete set null` on a `not null` column is refused. SQLite takes the declaration, and gives `NOT NULL constraint failed` for each `delete` of a referenced row.
+
+### Why replay runs without SQLite's enforcement
+
+The product owner asked on 2026-12-25 that SQLite is never used with its enforcement off. Every live write runs with it on, with deferred keys. Replay runs with it off, and with it on it is not sound:
+
+- **It refuses commits that are right, and the instance then never starts again.** SQLite gives `foreign key mismatch` for the statement that writes a row of a child, deferred or not, while no unique index is on the parent's columns, and a commit object holds its new indexes last. Three transactions that s4ql runs stopped a replay: one that makes the parent, its unique index, the child, and a row of each; one that makes a unique index again under another name and writes a row of the child; and one that sets the values of a column apart, makes them unique, and adds a column that references them. For the third no order of the net changes works, since the index cannot be built before the rows are written, and the rows hold the reference already.
+- **It costs far more than now.** Into an empty cache, with 20,000 parents and 20,000 children and no index on the child's column: an update of another column of 2,000 parents took 6.6 seconds in place of under 0.1, since replay replaces the row, and a tree of 20,000 rows in one commit, whose parents have the higher keys, 16 seconds in place of under one, since the rows come in the order of the key and SQLite then looks for the children of each.
+
+So a commit object that leaves a row without its parent, which only a fault of the writer makes, is applied without an error. **Open, for the lead:** a check of s4ql's own at the end of each replayed commit, in the same transaction of the cache: for each row of a child that the commit wrote, that its parent is there, and for each value that went from a parent, that no child has it. It would stop the instance with the name of the commit. It costs a lookup for each such row, and one read of the child for each commit that takes values from a parent without an index on the key.
 
 ### Open for foreign keys
 

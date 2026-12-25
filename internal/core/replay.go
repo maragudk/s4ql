@@ -75,7 +75,9 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 
 	// SQLite enforces no foreign key while it applies the commit object, whose changes are in an order in
 	// which a key can be broken between two of them, or have no parent yet: the writer has checked them.
-	// The planted bug keysInReplay leaves it on.
+	// A deferred key does not help. SQLite refuses the statement that writes a row of a child, and not the
+	// commit, while the parent or the unique index of its columns is not there, and a commit object holds its
+	// new indexes last. The planted bug keysInReplay leaves it on.
 	if err := c.enforce(bugs.keysInReplay); err != nil {
 		return done, err
 	}
