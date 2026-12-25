@@ -136,6 +136,8 @@ The counts prove that the profile `schema` moved no other one. A script compares
 
 The first CI run failed in one of 42 checks, `asan-engine (5)`: `6 of 100 seeds of the profile schema find the bug, 1 of them by "select of one table in the drawn order without some rows: the engine gives"`, for `schemaBoundOpen`. Two are needed, and on the Mac the second is seed 91. Under the sanitizer the simulation runs no crashes, so a seed is another run there. The bug now gets up to 300 seeds.
 
+Foreign keys came to `main` meanwhile (#406), and the pull request had conflicts in twenty files, so CI did not run on it. I merged `main`. The count files were not recounted after that: a script put the rows of `schema` beside those of `foreignkeys`, and added what `schema` had added to the sums of `default`, `hammer`, and `turns`. A run of each of the two profiles in `TestDifferential` gave exactly the rows in the file. The comparison of `sqlite_master` did not reach the changes of the profile `foreignkeys`, which `pair.checkKeyed` runs, so I put it there too. It first failed in 21 sequences, because the second instance runs a text of several statements only after the first has run them one by one.
+
 ### What I learned
 
 The four recounts took 56 minutes, with one process beside them for most of that time.
