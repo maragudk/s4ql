@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -81,12 +82,16 @@ type holders struct {
 	constraint string
 	// indexes holds the names of the indexes that hold the column, in the order in which they were created.
 	indexes []string
+	// child is a table with a foreign key that references the column, which is then in one of the indexes if
+	// no constraint holds it, or "".
+	child string
 }
 
 // columnHolders gives what holds the column at the position of the table t. A foreign key that is written
-// with its column holds nothing, since it goes with the column. A column that a foreign key of another table
-// references is in the primary key, in a UNIQUE, or in a unique index.
-func columnHolders(ctx context.Context, r reader, t *s4qlpb.CreateTable, position int) (holders, error) {
+// with its column holds nothing, since it goes with the column. A column that a foreign key references is in
+// the primary key, in a UNIQUE, or in a unique index, which cannot be dropped while the key is there. In a
+// read-only transaction, which drops neither, w gives no references.
+func columnHolders(ctx context.Context, w writer, t *s4qlpb.CreateTable, position int) (holders, error) {
 	var held holders
 	at := uint32(position)
 	switch {
@@ -97,7 +102,7 @@ func columnHolders(ctx context.Context, r reader, t *s4qlpb.CreateTable, positio
 	case slices.ContainsFunc(t.GetForeignKeys(), func(k *s4qlpb.ForeignKey) bool { return k.GetTableConstraint() && slices.Contains(k.GetColumns(), at) }):
 		held.constraint = "FOREIGN KEY"
 	}
-	indexes, err := r.indexes(ctx, t.GetTable())
+	indexes, err := w.indexes(ctx, t.GetTable())
 	if err != nil {
 		return holders{}, err
 	}
@@ -107,7 +112,20 @@ func columnHolders(ctx context.Context, r reader, t *s4qlpb.CreateTable, positio
 			held.indexes = append(held.indexes, ix.GetIndex())
 		}
 	}
+	keys, err := keysOn(ctx, w, t, position)
+	if err != nil {
+		return holders{}, err
+	}
+	if len(keys) > 0 {
+		held.child = keys[0].Child
+	}
 	return held, nil
+}
+
+// keysOn gives the foreign keys that reference the column at the position of the table t.
+func keysOn(ctx context.Context, w writer, t *s4qlpb.CreateTable, position int) ([]core.Reference, error) {
+	references, err := w.references(ctx, t.GetTable())
+	return slices.DeleteFunc(references, func(r core.Reference) bool { return !slices.Contains(r.Parent, position) }), err
 }
 
 // heldColumn is s4ql's "not supported" for a DROP COLUMN of the column at the position of the table t, which
@@ -118,14 +136,19 @@ func columnHolders(ctx context.Context, r reader, t *s4qlpb.CreateTable, positio
 // CREATE statement writes it. The storage holds neither where a UNIQUE was written nor that spelling.
 func heldColumn(t *s4qlpb.CreateTable, position int, held holders, name stmt.Name) error {
 	column := t.GetColumns()[position].GetName()
+	by := ""
 	switch {
 	case held.constraint != "":
-		return &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("ALTER TABLE DROP COLUMN of the column %v, which a %v of the table holds; in one transaction, read all rows, drop the table, create it without the column and the constraints that hold it, insert the rows without its value, and create its indexes again"+
-			", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT", column, held.constraint)}
+		by = fmt.Sprintf("a %v of the table holds", held.constraint)
+	case held.child != "":
+		by = fmt.Sprintf("a FOREIGN KEY of %v references", held.child)
 	case held.indexes != nil:
 		return &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("ALTER TABLE DROP COLUMN of the column %v, which an index holds; first write %v", column, dropIndexes(held.indexes))}
+	default:
+		return nil
 	}
-	return nil
+	return &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("ALTER TABLE DROP COLUMN of the column %v, which %v; in one transaction, read all rows, drop the table, create it without the column and the constraints that hold or reference it, insert the rows without its value, and create its indexes again"+
+		", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and without the FOREIGN KEY if it references the column, and if one references the table itself, insert all rows in one INSERT", column, by)}
 }
 
 // dropIndexes gives the statements that drop the indexes with the names, for an advice.

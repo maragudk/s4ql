@@ -128,4 +128,24 @@ func TestRuleOfDrop(t *testing.T) {
 			is.Equal(t, want, stmttest.RuleOfDrop(drop.(*stmt.DropColumn), st).Refusal, src)
 		}
 	})
+
+	t.Run("should refuse a column that a foreign key references by an index with the way to make the table again, and not in a read-only transaction", func(t *testing.T) {
+		check := func(src string) stmt.Statement {
+			s, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			return s
+		}
+		st := stmttest.DropState{Create: check("create table T (k int primary key, a int, b int) strict, without rowid").(*stmt.CreateTable),
+			Indexes: []*stmt.CreateIndex{check("create unique index u on t (a, b)").(*stmt.CreateIndex)}}
+		for _, src := range []string{"create table c (k int primary key, x int references t (b)) strict, without rowid", "create table e (k int primary key, x int, y int, foreign key (x, y) references t (b, A)) strict, without rowid",
+			"create table D (k int primary key, x int references t (a)) strict, without rowid"} {
+			st.Children = append(st.Children, check(src).(*stmt.CreateTable))
+		}
+		drop := check("alter table t drop a").(*stmt.DropColumn)
+		r := stmttest.RuleOfDrop(drop, st)
+		is.Equal(t, "ALTER TABLE DROP COLUMN of the column a, which a FOREIGN KEY of D references; in one transaction, read all rows, drop the table, create it without the column", r.Refusal)
+		is.Equal(t, "1: error in index u after drop column: no such column: a", r.Held)
+		st.ReadOnly = true
+		is.Equal(t, "ALTER TABLE DROP COLUMN of the column a, which an index holds; first write DROP INDEX u", stmttest.RuleOfDrop(drop, st).Refusal)
+	})
 }

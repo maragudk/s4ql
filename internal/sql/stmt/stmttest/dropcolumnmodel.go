@@ -16,6 +16,8 @@ type DropState struct {
 	// Indexes are the statements of its indexes, in the order in which they were created, without those of
 	// its constraints.
 	Indexes []*stmt.CreateIndex
+	// Children are the statements of the tables with a foreign key that references it, among them its own.
+	Children []*stmt.CreateTable
 	// Rows is whether it holds a row.
 	Rows bool
 	// ReadOnly is whether the transaction of the statement is read-only.
@@ -36,8 +38,8 @@ type DropRule struct {
 }
 
 // RuleOfDrop gives what s does on the state st: the first error in SQLite's order, for the name of the table,
-// that of the column, and the primary key; then s4ql's refusal of a column that a constraint holds, or an
-// index; then the error of a read-only transaction; and otherwise the drop, with the foreign keys that are
+// that of the column, and the primary key; then s4ql's refusal of a column that a constraint holds, that a
+// foreign key references, or that an index holds; then the error of a read-only transaction; and otherwise the drop, with the foreign keys that are
 // written on the column.
 func RuleOfDrop(s *stmt.DropColumn, st DropState) DropRule {
 	if st.Create == nil {
@@ -108,6 +110,11 @@ func RuleOfDrop(s *stmt.DropColumn, st DropState) DropRule {
 	if constraint == "" && len(indexes) > 0 {
 		r.Refusal = "ALTER TABLE DROP COLUMN of the column " + column.Value + ", which an index holds; first write DROP INDEX " + strings.Join(indexes, " and DROP INDEX ")
 		r.kind = "column that " + map[bool]string{true: "one index holds", false: "several indexes hold"}[len(indexes) == 1]
+		// A read-only transaction drops no index, and is not told that a foreign key needs it.
+		if child := childOn(st.Children, create, is); child != "" && !st.ReadOnly {
+			r.Refusal = "ALTER TABLE DROP COLUMN of the column " + column.Value + ", which a FOREIGN KEY of " + child + " references; in one transaction, read all rows, drop the table, create it without the column"
+			r.kind = "column with an index that a FOREIGN KEY references"
+		}
 	}
 	if r.Refusal != "" {
 		if st.ReadOnly && !inline {
@@ -134,6 +141,21 @@ func RuleOfDrop(s *stmt.DropColumn, st DropState) DropRule {
 	}
 	r.kind += map[bool]string{true: ", on a table with rows", false: ", on a table without rows"}[st.Rows]
 	return r
+}
+
+// childOn gives the first of the children, in the order of their names in lower case, with a foreign key that
+// references the column of the table create for which is reports true, or "".
+func childOn(children []*stmt.CreateTable, create *stmt.CreateTable, is func(stmt.Name) bool) string {
+	first := ""
+	for _, c := range children {
+		on := slices.ContainsFunc(c.ForeignKeys, func(k stmt.ForeignKey) bool {
+			return k.Parent.Fold() == create.Table.Fold() && slices.ContainsFunc(k.ParentColumns, is)
+		})
+		if on && (first == "" || strings.ToLower(c.Table.Value) < strings.ToLower(first)) {
+			first = c.Table.Value
+		}
+	}
+	return first
 }
 
 // Kinds counts with count what the statement reached.

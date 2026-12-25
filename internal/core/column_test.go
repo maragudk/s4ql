@@ -660,8 +660,7 @@ func TestReplay_addColumn(t *testing.T) {
 
 func TestTx_DropColumn(t *testing.T) {
 	// Each test starts from the table t1 with two rows, an index on its last column, and a column that was
-	// added after the first row, from t2 with a primary key of its second and its last column, and from the
-	// table p with a child of it, c, that has a foreign key of each kind.
+	// added after the first row, and from t2 with a primary key of its last and its second column.
 	start := []step{
 		create("t1", 1, "k", "a", "b"), upsert("t1", 1, 10, 100), addColumn("t1", intColumn("d", 7)), upsert("t1", 2, 20, 200, 8), createIndex("i1", "t1", desc(3)),
 		createWith(s4qlpb.CreateTable_builder{Table: new("t2"), Columns: []*s4qlpb.Column{bareColumn("x"), bareColumn("m"), bareColumn("y"), bareColumn("n")}, PrimaryKey: []uint32{3, 1}}.Build()),

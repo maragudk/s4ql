@@ -3379,18 +3379,25 @@ func dropOf(s stmt.Statement) *stmt.DropColumn {
 func (p *pair) dropRefusal(s *stmt.DropColumn, o runner) string {
 	tb := p.tb
 	tb.Helper()
-	var st stmttest.DropState
-	rows, err := o.QueryContext(tb.Context(), "select sql from sqlite_schema where tbl_name = ? collate nocase and sql is not null order by type = 'index', rowid", s.Table.Value)
+	st := stmttest.DropState{ReadOnly: p.tx != nil && p.tx.readOnly}
+	rows, err := o.QueryContext(tb.Context(), `select sql, tbl_name <> ?1 collate nocase or type = 'table' and exists (select 1 from pragma_foreign_key_list(m.name) where "table" = ?1 collate nocase) from sqlite_schema m
+		where tbl_name = ?1 collate nocase and sql is not null or type = 'table' and exists (select 1 from pragma_foreign_key_list(m.name) where "table" = ?1 collate nocase) order by type = 'index', rowid`, s.Table.Value)
 	is.NotError(tb, err)
 	defer func() { is.NotError(tb, rows.Close()) }()
 	for rows.Next() {
 		var text string
-		is.NotError(tb, rows.Scan(&text))
+		var child bool
+		is.NotError(tb, rows.Scan(&text, &child))
 		held, err := stmt.Check(text)
 		is.NotError(tb, err, text)
 		switch held := held.(type) {
 		case *stmt.CreateTable:
-			st.Create = held
+			if held.Table.Fold() == s.Table.Fold() {
+				st.Create = held
+			}
+			if child {
+				st.Children = append(st.Children, held)
+			}
 		case *stmt.CreateIndex:
 			st.Indexes = append(st.Indexes, held)
 		}

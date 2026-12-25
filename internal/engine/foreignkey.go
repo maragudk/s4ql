@@ -427,7 +427,7 @@ func referencedByOthers(ctx context.Context, w writer, t *s4qlpb.CreateTable, na
 		if err != nil {
 			return err
 		}
-		advice = ", as %v does, while this table references that one too; first " + strings.ReplaceAll(first, "%", "%%")
+		advice = ", as %v " + map[bool]string{true: "does", false: "do"}[len(children) == 1] + ", while this table references that one too; first " + strings.ReplaceAll(first, "%", "%%")
 	}
 	return &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("DROP TABLE of a table that a FOREIGN KEY references"+advice, strings.Join(children, " and "))}
 }
@@ -473,29 +473,64 @@ func cycleOf(ctx context.Context, w writer, t *s4qlpb.CreateTable) ([]tableKey, 
 
 // breaking says how to break a cycle of foreign keys: by the drop of the column of one of them. There is one,
 // since a CREATE TABLE references only tables that exist, so the last key of a cycle was written in an ALTER
-// TABLE ADD COLUMN, and neither the primary key nor a constraint of the table holds its column.
+// TABLE ADD COLUMN, and neither the primary key nor a constraint of the table holds its column. It takes the
+// key that takes the fewest statements.
 func breaking(ctx context.Context, w writer, cycle []tableKey) (string, error) {
-	advice := ""
+	var fewest []string
 	for _, k := range cycle {
-		held, err := columnHolders(ctx, w, k.table, int(k.key.GetColumns()[0]))
+		statements, err := freeing(ctx, w, k.table, int(k.key.GetColumns()[0]))
 		if err != nil {
 			return "", err
 		}
-		if held.constraint != "" {
-			continue
-		}
-		drop := fmt.Sprint("ALTER TABLE ", identifier(k.table.GetTable()), " DROP COLUMN ", identifier(k.table.GetColumns()[k.key.GetColumns()[0]].GetName()))
-		if len(held.indexes) == 0 {
-			return "break the cycle with " + drop, nil
-		}
-		if advice == "" {
-			advice = "break the cycle with " + dropIndexes(held.indexes) + " and then " + drop
+		if statements != nil && (fewest == nil || len(statements) < len(fewest)) {
+			fewest = statements
 		}
 	}
-	if advice == "" {
+	if fewest == nil {
 		return "", internalError("a cycle of foreign keys of which none is of a column that can be dropped")
 	}
-	return advice, nil
+	return "break the cycle with " + strings.Join(fewest, " and then "), nil
+}
+
+// freeing gives the statements that drop the column at the position of the table t, or nil if a constraint
+// holds it: first the same for the column of each foreign key that references it, or the drop of its table
+// where a constraint holds that one, and then the drop of the indexes. It ends, since a key is younger than the
+// column that it references.
+func freeing(ctx context.Context, w writer, t *s4qlpb.CreateTable, position int) ([]string, error) {
+	held, err := columnHolders(ctx, w, t, position)
+	if err != nil || held.constraint != "" {
+		return nil, err
+	}
+	keys, err := keysOn(ctx, w, t, position)
+	if err != nil {
+		return nil, err
+	}
+	var statements []string
+	for _, k := range keys {
+		child, err := w.table(ctx, k.Child)
+		if err != nil {
+			return nil, err
+		}
+		if child == nil {
+			return nil, internalError("the table %v that references %v is gone", k.Child, t.GetTable())
+		}
+		first, err := freeing(ctx, w, child, k.Columns[0])
+		if err != nil {
+			return nil, err
+		}
+		if first == nil {
+			first = []string{"DROP TABLE " + identifier(child.GetTable())}
+		}
+		for _, s := range first {
+			if !slices.Contains(statements, s) {
+				statements = append(statements, s)
+			}
+		}
+	}
+	if len(held.indexes) > 0 {
+		statements = append(statements, dropIndexes(held.indexes))
+	}
+	return append(statements, fmt.Sprint("ALTER TABLE ", identifier(t.GetTable()), " DROP COLUMN ", identifier(t.GetColumns()[position].GetName()))), nil
 }
 
 // indexReferenced is s4ql's "not supported" for a DROP INDEX of the unique index ix whose columns a foreign

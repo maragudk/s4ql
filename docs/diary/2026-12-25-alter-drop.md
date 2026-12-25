@@ -65,3 +65,126 @@ While I read the code, the lead added: "the machine is overloaded (load near 80 
 
 **Interpretation:** Build the form end to end by the design study, check the study's claims about SQLite by running them, keep what the branch `alter-rename` also changes small, and leave the long runs to CI.
 **Inferred intent:** Applications drop columns in their migrations, and a drop that replays wrongly would give the values of one column under the name of another without an error. So most of the work is in what checks it.
+
+### What I did
+
+I read the design study, then ran each of its claims about `drop column` in SQLite 3.54.1 before relying on it. The commit object got the change `drop_column` with the table and the position of the column, in `/proto/s4ql/v1/commit.proto`. Its schema changes are now written in the order in which they were made, before all rows, in `/internal/core/tx.go`. This is the part that `alter-rename` needs too, so it is a commit of its own, `b51cf3a7`. The core runs SQLite's own `alter table ... drop column` on the cache, live and in a replay (`/internal/core/column.go`).
+
+### Why
+
+The rows of a commit object are the final rows of the transaction and carry positions of columns. If a drop came after them, the positions would mean other columns. With the drops first, every row is read by the final schema.
+
+### What worked
+
+Leaving the rewrite of the rows to SQLite. The live writer and the replay then cannot disagree on what a drop does, and the core only moves its own records: the key numbers in `s4ql_foreign_keys`, the positions of changed rows, and the columns of indexes.
+
+### What didn't work
+
+Nothing in the design had to be taken back.
+
+### What I learned
+
+SQLite takes a column with its own `references` along, and refuses one of a `foreign key (...)`. The cache already kept that difference in `table_constraint`, for this step.
+
+### What was tricky
+
+The error of SQLite for a held column depends on how the `create` statement spelled the name, which s4ql does not store. So these are refusals with a rewrite, and not SQLite's errors.
+
+### What warrants review
+
+`core.Tx.DropColumn` in `/internal/core/column.go`, `replay` for a drop beside rows of its table, and `checkOrder` in `/internal/format/check.go`.
+
+### Future work
+
+`rename column` and `rename to`, on the branch `alter-rename`.
+
+## Step 2: The statement and the engine
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1.
+**Interpretation:** Recognize the form, plan it, give SQLite's errors in SQLite's order, and refuse what is held, with a rewrite that runs.
+**Inferred intent:** A migration written for SQLite runs here, or says what to write.
+
+### What I did
+
+The statement pass recognizes `alter table t drop [column] c`. The sink in `/internal/engine/dropcolumn.go` gives `no such table`, `no such column`, and `cannot drop PRIMARY KEY column`, and refuses a column that a `unique`, a `foreign key (...)`, or an index holds. The refusal for an index names each `drop index`. `drop table` of two tables that reference each other names the drop that breaks the cycle, which closes an open item in `/docs/todo/schema.md`.
+
+### Why
+
+Every refused statement fails in SQLite too, so a caller loses nothing but the wording.
+
+### What worked
+
+Hand-written tests that follow each advice and compare the result with SQLite's.
+
+### What didn't work
+
+Nothing beyond ordinary slips that the tests caught.
+
+### What I learned
+
+In a read-only transaction SQLite gives its prepare errors first, and `attempt to write a readonly database` for a held column, since it finds the holder only when it steps.
+
+### What was tricky
+
+The rewrite of a table that references itself needs all rows in one `insert`, and one that others reference has to be made again after them. The message says both.
+
+### What warrants review
+
+The order of the errors in `buildDropColumn`, and the text of `heldColumn`.
+
+### Future work
+
+None.
+
+## Step 3: The generated checks
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1, and later from the lead: "do NOT merge main or recount now unless you are about to report. Merge origin/main and recount exactly once, as your last step before the final report".
+**Interpretation:** A profile `alterdrop` in slot 57 for all four generated checks, planted bugs that they find, and proof that the oracle sees a fault.
+**Inferred intent:** Trust in the drop comes from checks that would notice if it went wrong.
+
+### What I did
+
+`stmttest.RuleOfDrop` says in Go what SQLite and s4ql give for each drop, and `TestRuleOfDrop` holds it against SQLite. The profile `alterdrop` draws drops, adds of the same names, rows between them, indexes, and foreign keys. Ten planted bugs stand behind the structs in `/internal/engine/bugs.go` and `/internal/core/bugs.go`, and an eleventh, which no generated run reaches, has a test of its own in `/internal/core/column_test.go`. The profile `addcolumn` had followed the advice of the refused drop, and now runs the drop.
+
+Then I wrote a second generator that shares nothing with `stmttest` and ran it from outside the tree: 3,000 sequences with 76,024 drops, without a difference from SQLite. With an engine that ignored the drop, with a SQLite that failed on every drop, and with a model that saw only the first column of an index, `TestDifferential` stopped after its limit of ten failed sequences each time.
+
+### Why
+
+The comparison with SQLite alone does not see a wrong commit object, so the simulation replays the log and compares the state.
+
+### What worked
+
+The 3,000 sequences of `TestDifferential` and the search found no fault in the engine.
+
+### What didn't work
+
+Every failure was in the checks, not in the engine:
+
+- `dropIndexStale` was found by violations that its row did not name, first `the log is broken: it drops the column ... which the index ... holds`, and then a refusal: `the engine gives not supported ("s4ql: not supported: ALTER TABLE DROP COLUMN of the column c, which an index holds; first write DROP INDEX Crates_0 (at offset 44)"), and the rules 8/8: attempt to write a readonly database`. An index restored at the wrong column causes both, so both are named now.
+- The first run of the driver's check failed 64 times, all from its own expectations: a pattern that did not allow the name `"f ""g"` in the advice on a foreign key, a missing entry for `cannot drop PRIMARY KEY column` among SQLite's errors at prepare, and the count of changes after a `drop table` of a table that references itself, a difference that is recorded.
+- `dropNotRolledBack` panicked nothing and was found by 0 of 200 seeds, since no generated run rolls back to a savepoint over a drop.
+- `loseDefault` in `/internal/core/bugs.go` panicked on a position below zero.
+
+### What I learned
+
+The merge of `main` (#414) moves the draws of the simulation with the engine unchanged. So counts of single kinds near three seeds come and go, and two kinds of `addcolumn` left the list.
+
+### What was tricky
+
+Waiting for another run with `pgrep -f` on this machine matched the runs of other builders, and once the waiting shell itself. Both waits would never have ended.
+
+### What warrants review
+
+The symptoms of the ten bugs in `/internal/engine/simulation_test.go`, and the kinds of `alterdrop` in `/internal/engine/testdata/reached/`.
+
+### Future work
+
+Mutation testing of the new code, in the workflow in CI.

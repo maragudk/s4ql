@@ -1401,7 +1401,7 @@ func (tx *Tx) end(ctx context.Context) {
 type spooled struct {
 	spool *spool
 	name  format.Name
-	// changes is the number of tables and indexes created and dropped, of columns added, and of rows
+	// changes is the number of tables and indexes created and dropped, of columns added and dropped, and of rows
 	// upserted and deleted.
 	changes int
 }
@@ -1415,7 +1415,7 @@ type spooled struct {
 //
 // Then come the changes of the tables themselves, across all tables, in the order in which the
 // transaction made them: each table that it created, as it was created, each that was there when the
-// transaction began and that it dropped, and each column that it added. A table that it
+// transaction began and that it dropped, and each column that it added or dropped. A table that it
 // created and dropped leaves nothing, nor does what it did to a table that it dropped.
 //
 // Then come the rows, of each table that is there and that the transaction changed, in the order in which
