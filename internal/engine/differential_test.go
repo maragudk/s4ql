@@ -1445,6 +1445,30 @@ func differentAnswers(answers []answer, promises bool) string {
 	return ""
 }
 
+func TestDifferentAnswers(t *testing.T) {
+	value, overflow := answer{rows: []string{"9223372036854775807"}}, answer{err: "1/1: integer overflow", message: "integer overflow"}
+	for _, test := range []struct {
+		name     string
+		answers  []answer
+		promises bool
+		differ   bool
+	}{
+		{"should refuse a value in one direction and an overflow in the other", []answer{value, value, overflow}, true, true},
+		{"should refuse an overflow in one direction and a value in the other", []answer{overflow, value}, true, true},
+		{"should refuse them where the order of the rows is open too", []answer{value, overflow}, false, true},
+		{"should refuse a zero of the other sign", []answer{{rows: []string{"real 0"}}, {rows: []string{"real -0"}}}, false, true},
+		{"should refuse another order of the rows of a LIMIT", []answer{{rows: []string{"1", "2"}}, {rows: []string{"2", "1"}}}, true, true},
+		{"should refuse other rows before the error under a LIMIT", []answer{{err: "e", before: []string{"1"}}, {err: "e"}}, true, true},
+		{"should take one overflow", []answer{overflow, overflow}, true, false},
+		{"should take another order of the rows that is open", []answer{{rows: []string{"1", "2"}}, {rows: []string{"2", "1"}}}, false, false},
+		{"should take other rows before an error where the order is open", []answer{{err: "e", before: []string{"1"}}, {err: "e"}}, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			is.Equal(t, test.differ, differentAnswers(test.answers, test.promises) != "")
+		})
+	}
+}
+
 // isForward reports whether s is a select of [stmttest.Forward] that [pair.checkBodyModel] judges without a body.
 func isForward(t testing.TB, o *oracle, s stmt.Statement) bool {
 	t.Helper()

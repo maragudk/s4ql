@@ -103,7 +103,7 @@ All of these need a text or a record near the limit, a billion bytes by default.
 | 49 | `select distinct x * 0.0 from t` with an index on `x desc` gives -0.0, SQLite 0.0 (M). Also a term of `group by` | R | `distinct.md:62`, no decider named | As 48, uncounted (M). Windows: only the columns that the model names, and counted | `DistinctModel` | as 48 |
 | 50 | Which of 0.0 and -0.0 `min` and `max` keep follows the access | R | `aggregates.md:10`, Markus 2026-12-18 | SQLite runs in s4ql's order | exact for that order | as 48 |
 | 51 | The last bits of a real `sum` or `avg` follow the access, or the direction drawn for a body | R | `aggregates.md:10`, `union.md:43`, `cte.md:49` | SQLite runs in s4ql's order | exact for that order | see the study of sums |
-| 52 | So two runs of one statement over a streamed body can give another sum or sign | R | `cte.md:49` | The direction is read from the engine's event | exact for that direction | refuse the draw: read such a body forward |
+| 52 | So two runs of one statement over a streamed body can give another sum or sign, and an integer `sum` a value on one run and `integer overflow` on the next. Closed on 2026-12-25: such a body [reads forward](../todo/aggregates.md#read-forward-at-every-level-2026-12-25) | R | `cte.md:49` | The direction is read from the engine's event | exact for that direction | refuse the draw: read such a body forward |
 | 53 | The clock: SQLite reads it once for each step, s4ql once for each statement | R | `date-functions.md:29`, spec | None needed: SQLite's clock stands still in the tests, and `FuzzSQL` moves the engine's alone | `FuzzSQL` | keep |
 
 ### Orders, messages, and times

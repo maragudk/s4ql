@@ -1724,6 +1724,34 @@ func TestEngine_forward(t *testing.T) {
 		})
 	}
 
+	// The running total passes the largest integer in the order of the primary key, as in SQLite, and does not where
+	// a spool sorts the rows of the body by i. ordered is the text that gives SQLite that order, or that of the key.
+	for _, tc := range []struct{ body, ordered string }{
+		{"select k, i, count(*) over () as n from f", "select i from f order by k limit 100"},
+		{"select i, row_number() over (order by k desc) as n from f", "select i from f order by k limit 100"},
+		{"select distinct i from f", "select i from f order by i limit 100"},
+		{"select i from f union select i from f", "select i from f order by i limit 100"},
+		{"select i, count(*) as n from f group by i", "select i from f order by i limit 100"},
+		{"select a.i, count(*) over () as n from f a join f b on b.k = a.k", "select i from f order by k limit 100"},
+		{"select distinct a.i from f a join f b on b.k = a.k", "select i from f order by i limit 100"},
+		{"select a.i from f a join f b on b.k = a.k union select i from f", "select i from f order by i limit 100"},
+		{"select a.i, count(*) as n from f a join f b on b.k = a.k group by a.i", "select i from f order by i limit 100"},
+	} {
+		t.Run("should give an integer overflow in the sum of "+tc.body+" on every run or on none", func(t *testing.T) {
+			d := newDuo(t, 0, "create table f (k int primary key, i int, r real) strict, without rowid",
+				"insert into f values (1, 9223372036854775807, 0.0), (2, 1, -0.0), (3, -1, 1.0)")
+			want := d.o.run(t, "select sum(i) from ("+tc.ordered+")")
+			for _, src := range []string{"select sum(i) from (" + tc.body + ") as x", "with x as (" + tc.body + ") select sum(i) from x"} {
+				for seed := range uint64(40) {
+					d.i.e.SetSeed(seed)
+					got := d.i.queryValues(src, nil)
+					is.Equal(t, want.err, got.err, src)
+					is.EqualSlice(t, want.rows, got.rows, src)
+				}
+			}
+		})
+	}
+
 	t.Run("should add the rows of a body in another order for an ORDER BY with a LIMIT of more rows than there are", func(t *testing.T) {
 		d := newDuo(t, 0, setup...)
 		const ordered = "select sum(r) from (select k, r from t order by k desc"
