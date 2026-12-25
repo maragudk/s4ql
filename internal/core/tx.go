@@ -430,7 +430,10 @@ func (tx *Tx) RollbackTo(ctx context.Context) error {
 		e := sp.tables[i]
 		tx.tables[e.folded], tx.order[i] = &e, &e
 	}
-	tx.schema = sp.schema
+	if !tx.d.bugs.dropNotRolledBack || !hasDrop(tx.schema[min(len(sp.schema), len(tx.schema)):]) {
+		// The planted bug keeps the changes.
+		tx.schema = sp.schema
+	}
 	tx.restoreIndexes(sp)
 	return nil
 }
@@ -1432,7 +1435,8 @@ type spooled struct {
 // tables as the transaction left them before it, since replay makes the same changes in the same order; and the table and the
 // columns of a created index are there, with all their rows, so that the index is built once. An
 // added column finds the rows that its table held when the transaction began, and [Tx.AddColumn]
-// refuses one that such rows do not take. The deleted rows of a table come before its upserted ones,
+// refuses one that such rows do not take. A dropped column leaves those rows and the later ones with the
+// same columns. The deleted rows of a table come before its upserted ones,
 // since a new row can have the unique values of a deleted one. An upserted row can have those that
 // another row has until a later one changes it, which [displaced] takes care of.
 func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
@@ -1514,6 +1518,10 @@ func (tx *Tx) spoolSchema(w *format.CommitWriter, out *spooled) error {
 	if bugs.addedReversed {
 		// The planted bug.
 		changes = addedReversed(changes)
+	}
+	if bugs.dropsReversed {
+		// The planted bug.
+		changes = dropsReversed(changes)
 	}
 	for _, c := range changes {
 		if err := w.Change(bugs.forgetSchema(c.change)); err != nil {

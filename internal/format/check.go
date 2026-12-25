@@ -297,10 +297,29 @@ func checkChange(c *s4qlpb.Change) error {
 		}
 		return nil
 
+	case s4qlpb.Change_DropColumn_case:
+		if err := checkIdentifier(c.GetDropColumn().GetTable()); err != nil {
+			return in(err, "drop_column.table")
+		}
+		if !c.GetDropColumn().HasColumn() {
+			return in(refuse(ErrMalformed, "has no column"), "drop_column")
+		}
+		return nil
+
 	default:
 		// checkKnown found no field it does not know, so the change holds nothing.
 		return refuse(ErrMalformed, "has no kind")
 	}
+}
+
+// checkOrder of the change c in its commit object, where rows is whether a change before it holds rows: a
+// column is dropped before all rows, whose positions would otherwise count with it. It gives rows for the
+// next change.
+func checkOrder(c *s4qlpb.Change, rows bool) (bool, error) {
+	if rows && c.HasDropColumn() {
+		return rows, refuse(ErrMalformed, "drop_column comes after a change of rows")
+	}
+	return rows || c.HasUpsertRows() || c.HasDeleteRows(), nil
 }
 
 // checkCreateTable has a name, at least one column, columns with names and types, a primary key of

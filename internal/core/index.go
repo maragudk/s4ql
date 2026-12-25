@@ -507,6 +507,10 @@ func (tx *Tx) spoolCreatedIndexes(w *format.CommitWriter) (int, error) {
 			// The planted bug.
 			created.ClearUnique()
 		}
+		if tx.d.bugs.dropIndexStale {
+			// The planted bug.
+			staleIndex(created, tx.schema, len(t.columns))
+		}
 		if err := w.CreateIndex(created); err != nil {
 			return 0, err
 		}

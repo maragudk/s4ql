@@ -80,6 +80,8 @@ message Change {
     DropIndex drop_index = 6;
     // Adds a column to a table that is there.
     AddColumn add_column = 7;
+    // Drops a column of a table.
+    DropColumn drop_column = 10;
   }
 }
 
@@ -144,8 +146,8 @@ message ForeignKey {
   // Whether the key was written after the columns, as FOREIGN KEY (a) ..., and
   // not with its one column, as a INT REFERENCES .... The two mean the same for
   // the rows, but only the second kind goes with its column when the column is
-  // dropped. A reader refuses a key of several columns without it, and a key of
-  // an added column with it.
+  // dropped: see DropColumn. A reader refuses a key of several columns without
+  // it, and a key of an added column with it.
   bool table_constraint = 5;
 }
 
@@ -554,8 +556,8 @@ message DropTable {
 // NULL, are only for a table that holds no row at this point; a commit object
 // that adds one to a table with rows does not fit its log.
 //
-// Within a commit object, the changes of tables, CreateTable, DropTable, and
-// AddColumn, come before all rows, in the order in which the transaction made
+// Within a commit object, the changes of tables, CreateTable, DropTable,
+// AddColumn, and DropColumn, come before all rows, in the order in which the transaction made
 // them, so that each batch of rows is of its table as the commit leaves it.
 message AddColumn {
   // The name of the table.
@@ -567,6 +569,31 @@ message AddColumn {
   // alone, so that none lists columns of the child. A reader refuses one that
   // does.
   repeated ForeignKey foreign_keys = 3;
+}
+
+// Drops a column of a table that is there, with its values and its default.
+// No row is listed for that. The values stay in the commit objects that wrote
+// them.
+//
+// Every column after it moves one position forward. From this change on, the
+// log lists the columns of the table without it, and every position in the
+// table, also in its primary key, its constraints, and its indexes, counts
+// without it. What the log holds before this change counts with it.
+//
+// The column is not in the primary key, in a constraint of uniqueness, or in
+// an index, and so no foreign key references it. The foreign keys of the
+// column alone that were written with it, without `table_constraint`, go with
+// it, and it is in no other. A commit object that drops another column does
+// not fit its log.
+//
+// Within a commit object, no row comes before it: a reader refuses one that
+// does, since the positions of the row would count with the column.
+message DropColumn {
+  // The name of the table.
+  string table = 1;
+  // The column, as a position in the table's columns, starting at 0. A reader
+  // refuses the change without it.
+  uint32 column = 2;
 }
 
 // Creates an index on a table that is there. The commit object holds the

@@ -31,7 +31,7 @@ func TestCommitWriter(t *testing.T) {
 
 		var whole s4qlpb.CommitObject
 		is.NotError(t, proto.Unmarshal(b.Bytes(), &whole))
-		is.Equal(t, 9, len(whole.GetChanges()))
+		is.Equal(t, 10, len(whole.GetChanges()))
 		is.Equal(t, 2, len(whole.GetAnnotations()))
 
 		again, err := proto.MarshalOptions{Deterministic: true}.Marshal(&whole)
@@ -61,18 +61,19 @@ func TestCommitWriter(t *testing.T) {
 		is.True(t, bytes.Equal(parent[:], h.GetParent()), "parent differs")
 		is.True(t, bytes.Equal(testRandom[:], h.GetRandom()), "random value differs")
 
-		is.Equal(t, 11, len(items))
+		is.Equal(t, 12, len(items))
 		is.True(t, proto.Equal(exampleCreateTable(), items[0].change.GetCreateTable()), "create table differs")
-		is.True(t, proto.Equal(upsertRows("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1), text("a")}, []*s4qlpb.Value{integer(2), null()}), items[1].change), "first upsert differs")
-		is.True(t, proto.Equal(upsertRows("t", []uint32{1, 0}, []*s4qlpb.Value{blob([]byte{1}), integer(3)}), items[2].change), "upsert with other columns differs")
-		is.True(t, proto.Equal(deleteRows("t", []*s4qlpb.Value{integer(1)}, []*s4qlpb.Value{integer(2)}), items[3].change), "delete differs")
-		is.True(t, proto.Equal(upsertRows("t", []uint32{0}, []*s4qlpb.Value{integer(4)}), items[4].change), "upsert after delete differs")
-		is.True(t, proto.Equal(dropTable("t"), items[5].change), "drop differs")
-		is.True(t, proto.Equal(createIndex("u_v", "u", descending(1), ascending(0)), items[6].change), "create index differs")
-		is.True(t, proto.Equal(dropIndex("u_w"), items[7].change), "drop index differs")
-		is.True(t, proto.Equal(addColumn("u", "w", s4qlpb.Type_TYPE_INT, literal(integer(1))), items[8].change), "add column differs")
-		is.True(t, proto.Equal(statement("insert into t values (?, ?)"), items[9].annotation), "first annotation differs")
-		is.True(t, proto.Equal(statement("drop table t"), items[10].annotation), "second annotation differs")
+		is.True(t, proto.Equal(dropColumn("u", 2), items[1].change), "drop column differs")
+		is.True(t, proto.Equal(upsertRows("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1), text("a")}, []*s4qlpb.Value{integer(2), null()}), items[2].change), "first upsert differs")
+		is.True(t, proto.Equal(upsertRows("t", []uint32{1, 0}, []*s4qlpb.Value{blob([]byte{1}), integer(3)}), items[3].change), "upsert with other columns differs")
+		is.True(t, proto.Equal(deleteRows("t", []*s4qlpb.Value{integer(1)}, []*s4qlpb.Value{integer(2)}), items[4].change), "delete differs")
+		is.True(t, proto.Equal(upsertRows("t", []uint32{0}, []*s4qlpb.Value{integer(4)}), items[5].change), "upsert after delete differs")
+		is.True(t, proto.Equal(dropTable("t"), items[6].change), "drop differs")
+		is.True(t, proto.Equal(createIndex("u_v", "u", descending(1), ascending(0)), items[7].change), "create index differs")
+		is.True(t, proto.Equal(dropIndex("u_w"), items[8].change), "drop index differs")
+		is.True(t, proto.Equal(addColumn("u", "w", s4qlpb.Type_TYPE_INT, literal(integer(1))), items[9].change), "add column differs")
+		is.True(t, proto.Equal(statement("insert into t values (?, ?)"), items[10].annotation), "first annotation differs")
+		is.True(t, proto.Equal(statement("drop table t"), items[11].annotation), "second annotation differs")
 	})
 
 	t.Run("should write other bytes and another name for another random value, and nothing else different", func(t *testing.T) {
@@ -313,7 +314,7 @@ func TestCommitWriter(t *testing.T) {
 	t.Run("should make one call of Write for the header and for each change and annotation", func(t *testing.T) {
 		var cw countingWriter
 		writeExample(t, &cw)
-		is.Equal(t, 12, cw.writes)
+		is.Equal(t, 13, cw.writes)
 	})
 
 	t.Run("should refuse a change after an annotation", func(t *testing.T) {
@@ -478,6 +479,17 @@ func TestCommitWriter(t *testing.T) {
 		{name: "should refuse an add column with a field it does not know", write: func(w *format.CommitWriter) error {
 			return w.AddColumn(withUnknown(addColumn("t", "b", s4qlpb.Type_TYPE_INT, nil).GetAddColumn(), 9, protowire.VarintType))
 		}, cause: format.ErrNewerVersion, why: "add_column holds field 9, which this version of s4ql does not know"},
+		{name: "should refuse a drop column without a table name", write: func(w *format.CommitWriter) error {
+			return w.DropColumn("", 1)
+		}, cause: format.ErrMalformed, why: "drop_column.table is empty"},
+		{name: "should refuse a drop column after a deleted row", write: func(w *format.CommitWriter) error {
+			_ = w.DeleteRow("u", []*s4qlpb.Value{integer(1)})
+			return w.DropColumn("t", 1)
+		}, cause: format.ErrMalformed, why: "change drop_column comes after a change of rows"},
+		{name: "should refuse a drop column after an upserted row", write: func(w *format.CommitWriter) error {
+			_ = w.UpsertRow("u", []uint32{0}, []*s4qlpb.Value{integer(1)})
+			return w.DropColumn("t", 1)
+		}, cause: format.ErrMalformed, why: "change drop_column comes after a change of rows"},
 		{name: "should refuse a drop index without a name", write: func(w *format.CommitWriter) error {
 			return w.DropIndex("")
 		}, cause: format.ErrMalformed, why: "drop_index.index is empty"},
@@ -959,6 +971,7 @@ func writeExample(t *testing.T, w interface{ Write([]byte) (int, error) }) forma
 	cw, err := format.NewCommitWriter(w, format.Name(sha256.Sum256([]byte("parent"))), testCommitTime, testRandom)
 	is.NotError(t, err)
 	is.NotError(t, cw.CreateTable(exampleCreateTable()))
+	is.NotError(t, cw.DropColumn("u", 2))
 	is.NotError(t, cw.UpsertRow("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1), text("a")}))
 	is.NotError(t, cw.UpsertRow("t", []uint32{0, 1}, []*s4qlpb.Value{integer(2), null()}))
 	is.NotError(t, cw.UpsertRow("t", []uint32{1, 0}, []*s4qlpb.Value{blob([]byte{1}), integer(3)}))

@@ -88,6 +88,67 @@ func (t *mtable) addColumn(c *s4qlpb.Column, keys ...*s4qlpb.ForeignKey) {
 	}
 }
 
+// holds reports whether the column at position is in the primary key, in a constraint of uniqueness, in an
+// index, or in a foreign key that is a constraint of the table, any of which keeps it in the table.
+func (t *mtable) holds(position uint32) bool {
+	held := slices.Contains(t.create.GetPrimaryKey(), position)
+	for _, u := range t.create.GetUnique() {
+		held = held || slices.Contains(u.GetColumns(), position)
+	}
+	for _, k := range t.create.GetForeignKeys() {
+		held = held || k.GetTableConstraint() && slices.Contains(k.GetColumns(), position)
+	}
+	for _, ci := range t.indexes {
+		for _, c := range ci.GetColumns() {
+			held = held || c.GetColumn() == position
+		}
+	}
+	return held
+}
+
+// dropColumn at position, which nothing holds, from the table, with the foreign keys of it and its value in
+// every row. It makes the create table, the indexes, and the rows again, since other states share them.
+func (t *mtable) dropColumn(position uint32) {
+	moved := func(positions []uint32) []uint32 {
+		var to []uint32
+		for _, p := range positions {
+			switch {
+			case p < position:
+				to = append(to, p)
+			case p > position:
+				to = append(to, p-1)
+			}
+		}
+		return to
+	}
+	was := t.create
+	t.create = proto.CloneOf(was)
+	t.create.SetColumns(slices.Delete(t.create.GetColumns(), int(position), int(position)+1))
+	t.create.SetPrimaryKey(moved(was.GetPrimaryKey()))
+	for i, u := range was.GetUnique() {
+		t.create.GetUnique()[i].SetColumns(moved(u.GetColumns()))
+	}
+	var keys []*s4qlpb.ForeignKey
+	for _, k := range t.create.GetForeignKeys() {
+		if !slices.Contains(k.GetColumns(), position) {
+			k.SetColumns(moved(k.GetColumns()))
+			keys = append(keys, k)
+		}
+	}
+	t.create.SetForeignKeys(keys)
+	indexes := make([]*s4qlpb.CreateIndex, len(t.indexes))
+	for i, ci := range t.indexes {
+		indexes[i] = proto.CloneOf(ci)
+		for _, c := range indexes[i].GetColumns() {
+			c.SetColumn(moved([]uint32{c.GetColumn()})[0])
+		}
+	}
+	t.indexes = indexes
+	for key, row := range t.rows {
+		t.rows[key] = slices.Delete(slices.Clone(row), int(position), int(position)+1)
+	}
+}
+
 // mkeyColumn is a column of the key of an index or of a primary key in the model.
 type mkeyColumn struct {
 	position   uint32
@@ -305,7 +366,7 @@ type mcommit struct {
 // and only indexes that are there; it creates indexes after everything else, on tables and columns
 // that are there, under names that no table and no index has; and it creates no table under the
 // name of an index. It adds a column under a name that the table has not, and one that the rows of the
-// table have a value for.
+// table have a value for, and drops a column that nothing holds, as [mtable.holds] says.
 func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 	parent, lines, err := changes(name, data)
 	if err != nil {
@@ -425,6 +486,18 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 				return nil, fmt.Errorf("it adds the column %q to the table %q, whose rows have no value for it", ac.GetColumn().GetName(), ac.GetTable())
 			}
 			t.addColumn(ac.GetColumn(), ac.GetForeignKeys()...)
+
+		case change.HasDropColumn():
+			dc := change.GetDropColumn()
+			of(dc.GetTable()).altered = true
+			t := s.tables[foldName(dc.GetTable())]
+			if t == nil {
+				return nil, fmt.Errorf("it drops a column of the table %q, which is not there", dc.GetTable())
+			}
+			if int(dc.GetColumn()) >= len(t.create.GetColumns()) || t.holds(dc.GetColumn()) {
+				return nil, fmt.Errorf("it drops column %v of the table %q, which is not one that can go", dc.GetColumn(), dc.GetTable())
+			}
+			t.dropColumn(dc.GetColumn())
 
 		case change.HasUpsertRows():
 			ur := change.GetUpsertRows()
@@ -776,6 +849,19 @@ func (m *mtx) addColumn(name string, c *s4qlpb.Column) error {
 	t.addColumn(c)
 	m.change(name)
 	m.changeSchema(name, "add "+t.create.GetTable()+" "+describeColumn(c))
+	return nil
+}
+
+// dropColumn at position from the table, which it is in, and return nil, or the error of one that something
+// holds.
+func (m *mtx) dropColumn(name string, position uint32) error {
+	t := m.now.tables[foldName(name)]
+	if t.holds(position) {
+		return core.ErrColumnHeld
+	}
+	t.dropColumn(position)
+	m.change(name)
+	m.changeSchema(name, fmt.Sprint("drop column ", position, " of ", t.create.GetTable()))
 	return nil
 }
 

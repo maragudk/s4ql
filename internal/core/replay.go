@@ -73,6 +73,11 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		next = recomputed(r, *bugs.recompute)
 	}
 
+	if bugs.dropAfterRows {
+		// The planted bug.
+		next = dropsLast(next)
+	}
+
 	// SQLite enforces no foreign key while it applies the commit object, whose changes are in an order in
 	// which a key can be broken between two of them, or have no parent yet: the writer has checked them.
 	// A deferred key does not help. SQLite refuses the statement that writes a row of a child, and not the
@@ -391,6 +396,9 @@ func apply(c *conn, change *s4qlpb.Change, out *displaced) (int, error) {
 
 	case s4qlpb.Change_AddColumn_case:
 		return applyAddColumn(c, change.GetAddColumn())
+
+	case s4qlpb.Change_DropColumn_case:
+		return applyDropColumn(c, change.GetDropColumn())
 
 	case s4qlpb.Change_UpsertRows_case:
 		return applyUpsertRows(c, change.GetUpsertRows(), out)

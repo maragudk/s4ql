@@ -463,7 +463,12 @@ func readTable(ctx context.Context, tx readTx, name string) (*s4qlpb.CreateTable
 	if err != nil {
 		return nil, err
 	}
-	return t.createTable(), nil
+	ct := t.createTable()
+	if at := t.position(tx.conn().lost[fold(name)]); at >= 0 {
+		// The planted bug dropDefaultLost.
+		ct.GetColumns()[at].ClearDefault()
+	}
+	return ct, nil
 }
 
 // readTables returns the tables of the database, in the order of their names as bytes.

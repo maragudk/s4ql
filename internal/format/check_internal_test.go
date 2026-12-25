@@ -135,14 +135,16 @@ func TestCheckExpression(t *testing.T) {
 	})
 }
 
-// TestCheckKnown_beforeAddColumn shows what an s4ql from before the change that adds a column makes of
-// one: it decodes the change by the schema of its time, the present one without that member, and
+// TestCheckKnown_beforeAddColumn shows what an s4ql from before the changes that add and drop a column makes of
+// one of each: it decodes the change by the schema of its time, the present one without those members, and
 // refuses it as needing a newer version, as it refuses every kind that it does not know.
 func TestCheckKnown_beforeAddColumn(t *testing.T) {
 	fd := protodesc.ToFileDescriptorProto(s4qlpb.File_s4ql_v1_commit_proto)
 	for _, m := range fd.GetMessageType() {
 		if m.GetName() == "Change" {
-			m.Field = slices.DeleteFunc(m.GetField(), func(f *descriptorpb.FieldDescriptorProto) bool { return f.GetName() == "add_column" })
+			m.Field = slices.DeleteFunc(m.GetField(), func(f *descriptorpb.FieldDescriptorProto) bool {
+				return f.GetName() == "add_column" || f.GetName() == "drop_column"
+			})
 		}
 	}
 	before, err := protodesc.NewFile(fd, protoregistry.GlobalFiles)
@@ -150,6 +152,7 @@ func TestCheckKnown_beforeAddColumn(t *testing.T) {
 
 	for _, change := range []*s4qlpb.Change{
 		s4qlpb.Change_builder{AddColumn: s4qlpb.AddColumn_builder{Table: new("t"), Column: s4qlpb.Column_builder{Name: new("c"), Type: new(s4qlpb.Type_TYPE_INT), Nullable: new(true)}.Build()}.Build()}.Build(),
+		s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: new("t"), Column: new(uint32(1))}.Build()}.Build(),
 		s4qlpb.Change_builder{DropTable: s4qlpb.DropTable_builder{Table: new("t")}.Build()}.Build(),
 	} {
 		is.NotError(t, checkChange(change))
@@ -163,7 +166,11 @@ func TestCheckKnown_beforeAddColumn(t *testing.T) {
 			continue
 		}
 		is.Error(t, ErrNewerVersion, err)
-		is.Equal(t, "needs a newer version of s4ql: holds field 7, which this version of s4ql does not know", err.Error())
+		field := 7
+		if change.HasDropColumn() {
+			field = 10
+		}
+		is.Equal(t, fmt.Sprintf("needs a newer version of s4ql: holds field %v, which this version of s4ql does not know", field), err.Error())
 	}
 }
 

@@ -105,6 +105,10 @@ var (
 	// key unique and that no other index or key of the table does it with.
 	ErrReferenced = errors.New("a foreign key references it")
 
+	// ErrColumnHeld is wrapped by the error of [Tx.DropColumn] for a column of the primary key, of a
+	// constraint of uniqueness, of an index, or of a foreign key that was not written with the column alone.
+	ErrColumnHeld = errors.New("a key, a constraint, or an index holds the column")
+
 	// ErrNoTable is wrapped by the error of a call that names a table that does not exist.
 	ErrNoTable = errors.New("no such table")
 

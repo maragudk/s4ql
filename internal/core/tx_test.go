@@ -90,6 +90,8 @@ func changes(name format.Name, data []byte) (format.Name, []string, error) {
 			lines = append(lines, "drop index "+change.GetDropIndex().GetIndex())
 		case change.HasAddColumn():
 			lines = append(lines, "add "+change.GetAddColumn().GetTable()+" "+describeColumn(change.GetAddColumn().GetColumn()))
+		case change.HasDropColumn():
+			lines = append(lines, fmt.Sprint("drop column ", change.GetDropColumn().GetColumn(), " of ", change.GetDropColumn().GetTable()))
 		case change.HasUpsertRows():
 			for _, row := range change.GetUpsertRows().GetRows() {
 				lines = append(lines, fmt.Sprint("upsert ", change.GetUpsertRows().GetTable(), " ", change.GetUpsertRows().GetColumns(), " ", text(row.GetValues())))
