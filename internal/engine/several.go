@@ -38,17 +38,25 @@ import (
 // that Split read have run, the text fails with the error of the first statement that Split refused,
 // SQLite's syntax error or "not supported", if there is one. The offsets of all errors are in src.
 func (c *Conn) ExecAll(ctx context.Context, src string, args ...*s4qlpb.Value) (Result, error) {
-	if c.e.bugs.oneCommit && c.tx == nil {
-		return c.inOneCommit(ctx, src, args)
-	}
-	return c.execAll(ctx, src, args)
+	return c.ExecAllNamed(ctx, src, nil, args...)
 }
 
-// execAll is [Conn.ExecAll] of src with args.
-func (c *Conn) execAll(ctx context.Context, src string, args []*s4qlpb.Value) (Result, error) {
+// ExecAllNamed is [Conn.ExecAll] with args for the parameters of the names, as [Conn.ExecNamed] takes them, or
+// by position for nil names. Every statement takes each argument that a parameter of it has the name of. An
+// argument whose name no statement of the text has runs none of them, where Split read every one; a parameter
+// that no argument has the name of fails its statement, as too few arguments by position do.
+func (c *Conn) ExecAllNamed(ctx context.Context, src string, names []string, args ...*s4qlpb.Value) (Result, error) {
+	if c.e.bugs.oneCommit && c.tx == nil {
+		return c.inOneCommit(ctx, src, names, args)
+	}
+	return c.execAll(ctx, src, names, args)
+}
+
+// execAll is [Conn.ExecAllNamed] of src with args of the names.
+func (c *Conn) execAll(ctx context.Context, src string, names []string, args []*s4qlpb.Value) (Result, error) {
 	start := c.e.host.Monotonic()
 	parts, failed := c.split(ctx, src, start)
-	if err := before(parts, failed, len(args)); err != nil {
+	if err := before(parts, failed, names, len(args)); err != nil {
 		c.refuse(ctx, src, start, err)
 		return Result{}, err
 	}
@@ -72,17 +80,22 @@ func (c *Conn) execAll(ctx context.Context, src string, args []*s4qlpb.Value) (R
 			text.follows = i < len(parts)-1
 		}
 		n := p.Statement.Parameters()
-		take := args[used:min(len(args), used+n)]
+		var take []*s4qlpb.Value
 		var count error
 		switch {
 		case one:
-			count = countArguments(n, len(args))
-		case len(take) < n:
-			count = fmt.Errorf("%w: %v for a text whose statements up to the one at offset %v have %v %v", ErrArguments, len(args),
-				p.Statement.Bounds().Start, used+n, parameterNoun(used+n))
+			take, count = placed(p.Statement, names, args)
+		case names != nil:
+			take, count = byName(p.Statement, names, args)
+		default:
+			take = args[used:min(len(args), used+n)]
+			if len(take) < n {
+				count = fmt.Errorf("%w: %v for a text whose statements up to the one at offset %v have %v %v%v", ErrArguments, len(args),
+					p.Statement.Bounds().Start, used+n, parameterNoun(used+n), without(p.Statement, len(take)))
+			}
+			used += len(take)
 		}
 		r, err := c.execPart(ctx, src, p, take, count, start)
-		used += len(take)
 		// The planted bug firstResult keeps the result of the first statement that sets one.
 		if r.SetsChanges && (!c.e.bugs.firstResult || !res.SetsChanges) {
 			res = r
@@ -131,20 +144,27 @@ func (c *Conn) split(ctx context.Context, src string, start time.Duration) ([]st
 // every statement of the text is one that s4ql supports, the error of ErrArguments for more
 // arguments than the statements have parameters. It does not check what the arguments are.
 func CheckAll(src string, n int) error {
+	return CheckAllNamed(src, nil, n)
+}
+
+// CheckAllNamed is [CheckAll] for n arguments of the names, or by position for nil names, as
+// [Conn.ExecAllNamed] takes them.
+func CheckAllNamed(src string, names []string, n int) error {
 	parts, failed := stmt.Split(src)
-	if err := before(parts, failed, n); err != nil {
+	if err := before(parts, failed, names, n); err != nil {
 		return err
 	}
 	if len(parts) == 1 && failed == nil {
-		return countArguments(parts[0].Statement.Parameters(), n)
+		_, err := placed(parts[0].Statement, names, make([]*s4qlpb.Value, n))
+		return err
 	}
 	return nil
 }
 
 // before is the error that comes before any statement runs of the text whose parts [stmt.Split]
-// gave with the error failed, with n arguments, but the count of the arguments of a text of one
-// statement, which its statement makes: as [CheckAll] says, or nil.
-func before(parts []stmt.Part, failed error, n int) error {
+// gave with the error failed, with n arguments of the names, or by position for nil names, but the check of the
+// arguments of a text of one statement, which its statement makes: as [CheckAllNamed] says, or nil.
+func before(parts []stmt.Part, failed error, names []string, n int) error {
 	switch {
 	case len(parts) == 0 && failed != nil:
 		return failed
@@ -153,8 +173,15 @@ func before(parts []stmt.Part, failed error, n int) error {
 	case len(parts) == 1 && failed == nil:
 		return nil
 	case failed != nil:
-		// The statements before one that failed to check leave the arguments after theirs to it.
-		return nil
+		// The statements before one that failed to check leave the arguments after theirs to it, and the names
+		// that none of them has.
+		return checkNames(names, n, nil)
+	case names != nil:
+		var ss []stmt.Statement
+		for _, p := range parts {
+			ss = append(ss, p.Statement)
+		}
+		return checkNames(names, n, ss)
 	}
 	if total := parameters(parts); n > total {
 		return fmt.Errorf("%w: %v for a text whose %v statements have %v %v", ErrArguments, n, len(parts), total, parameterNoun(total))
@@ -196,7 +223,7 @@ func (c *Conn) execPart(ctx context.Context, src string, p stmt.Part, args []*s4
 	r.of(p.Statement)
 	err := count
 	if err == nil {
-		err = checkValues(args)
+		err = ofNames(checkValues(args), r.names)
 	}
 	if err != nil {
 		r.end(ctx, err)

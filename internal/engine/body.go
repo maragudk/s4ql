@@ -605,8 +605,8 @@ func (r reading) ofBody(i int) reading {
 	return in
 }
 
-// unreadLengths gives SQLite's `string or blob too big` for an argument of a common table expression
-// that nothing reads, which SQLite binds as any other.
+// unreadLengths gives SQLite's `string or blob too big` for an argument of [build.unread], which
+// SQLite binds as any other.
 func (b build) unreadLengths() error {
 	for _, n := range b.unread {
 		if n < 1 || n > len(b.args) {

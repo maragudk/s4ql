@@ -17,6 +17,7 @@ import (
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // bugs that the tests of this package plant in it, to show that their checks find them. Each field
@@ -675,6 +676,7 @@ type bugs struct {
 	keyBugs
 	bodyBugs
 	compoundBugs
+	parameterBugs
 	setBugs
 	lateralBugs
 	returningBugs
@@ -1523,6 +1525,127 @@ type compoundBugs struct {
 	unionUncharged bool
 }
 
+// parameterBugs are the planted bugs of numbered and named parameters, and of their arguments.
+type parameterBugs struct {
+	// paramRepeated counts every place of a parameter, so that the arguments after a repeated one are those of
+	// the places.
+	paramRepeated bool
+	// paramAppearance gives the arguments by position to the numbers in the order of the text.
+	paramAppearance bool
+	// paramFolded compares the names of parameters and arguments without case.
+	paramFolded bool
+	// paramPacked gives the arguments by position to the numbers that the statement has, without those between
+	// them.
+	paramPacked bool
+	// paramNamesUnread takes arguments by name by their position.
+	paramNamesUnread bool
+	// paramMissingNull gives a parameter whose name no argument has NULL.
+	paramMissingNull bool
+	// paramUnknownTaken drops an argument whose name no parameter has.
+	paramUnknownTaken bool
+	// paramTwiceLast takes the last of the arguments of one name.
+	paramTwiceLast bool
+	// paramMixed takes a statement with parameters of several kinds, with SQLite's numbers.
+	paramMixed bool
+	// paramPrefixes takes names that start with different characters, with :a and @a as one parameter.
+	paramPrefixes bool
+	// paramOuterCollides puts the values of the row around a subquery over the last arguments of the statement too.
+	paramOuterCollides bool
+}
+
+// place gives the arguments args of the names for the parameters of the statement s of the text src with a
+// planted bug of parameters, and false for one that places them as [placed] does.
+func (b *parameterBugs) place(src string, s stmt.Statement, names []string, args []*s4qlpb.Value) ([]*s4qlpb.Value, bool) {
+	if *b == (parameterBugs{}) {
+		return nil, false
+	}
+	parameters := s.ParameterNames()
+	if parameters == nil {
+		return nil, false
+	}
+	var texts []string
+	if b.paramRepeated || b.paramAppearance {
+		for _, t := range token.Tokens(src) {
+			if t.Kind == token.Variable {
+				texts = append(texts, src[t.Offset:t.Offset+t.Len])
+			}
+		}
+	}
+	// at gives the argument of each number from 0, or -1 for the one that it has.
+	place := func(at func(number int) int) ([]*s4qlpb.Value, bool) {
+		if len(args) != len(parameters) {
+			return nil, false
+		}
+		values := slices.Clone(args)
+		for i := range values {
+			if k := at(i); k >= 0 {
+				values[i] = args[min(k, len(args)-1)]
+			}
+		}
+		return values, true
+	}
+	switch {
+	case names == nil && b.paramRepeated:
+		return place(func(i int) int {
+			if parameters[i] == "" || parameters[i][0] == '?' {
+				return -1
+			}
+			return slices.Index(texts, parameters[i])
+		})
+	case names == nil && b.paramAppearance:
+		var seen []string
+		for _, text := range texts {
+			if !slices.Contains(seen, text) {
+				seen = append(seen, text)
+			}
+		}
+		return place(func(i int) int { return slices.Index(seen, parameters[i]) })
+	case names == nil && b.paramPacked:
+		return place(func(i int) int {
+			if parameters[i] == "" {
+				return -1
+			}
+			return i - len(gaps(parameters[:i]))
+		})
+	case names != nil && b.paramNamesUnread:
+		return place(func(int) int { return -1 })
+	case names == nil || !b.paramFolded && !b.paramMissingNull && !b.paramUnknownTaken && !b.paramTwiceLast:
+		return nil, false
+	}
+	same := func(a, b string) bool { return a == b }
+	if b.paramFolded {
+		same = strings.EqualFold
+	}
+	taken := make([]bool, len(args))
+	values := make([]*s4qlpb.Value, len(parameters))
+	for i, p := range parameters {
+		if !isName(p) {
+			return nil, false
+		}
+		for k, name := range names {
+			if !same(name, p[1:]) {
+				continue
+			}
+			taken[k] = true
+			if values[i] == nil || b.paramTwiceLast {
+				values[i] = args[k]
+			}
+		}
+		if values[i] == nil {
+			if !b.paramMissingNull {
+				return nil, false
+			}
+			values[i] = null()
+		}
+	}
+	for i, name := range names {
+		if name == "" || !taken[i] && !b.paramUnknownTaken || slices.Contains(names[:i], name) && !b.paramTwiceLast {
+			return nil, false
+		}
+	}
+	return values, true
+}
+
 // plantCompounds moves the LIMIT or the ORDER BY of each compound in and around the level root into its arms, for the
 // planted bugs unionLimitPerArm and unionOrderFirst.
 func plantCompounds(root *level, bugs bugs) {
@@ -1909,14 +2032,14 @@ func (c *Conn) commitFailed(ctx context.Context, tx writeTx, sql string) bool {
 	return true
 }
 
-// inOneCommit runs the text src with args as [Conn.execAll] does, in a write transaction of its own
+// inOneCommit runs the text src with args of the names as [Conn.execAll] does, in a write transaction of its own
 // that commits when the text ends, if the text holds several statements: the planted bug oneCommit.
 // A begin that fails leaves the text to run as without the bug.
-func (c *Conn) inOneCommit(ctx context.Context, src string, args []*s4qlpb.Value) (Result, error) {
+func (c *Conn) inOneCommit(ctx context.Context, src string, names []string, args []*s4qlpb.Value) (Result, error) {
 	if parts, _ := stmt.Split(src); len(parts) < 2 || c.Begin(ctx) != nil {
-		return c.execAll(ctx, src, args)
+		return c.execAll(ctx, src, names, args)
 	}
-	res, err := c.execAll(ctx, src, args)
+	res, err := c.execAll(ctx, src, names, args)
 	if c.tx == nil {
 		return res, err
 	}

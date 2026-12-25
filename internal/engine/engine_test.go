@@ -424,7 +424,7 @@ func TestEngine_parameters(t *testing.T) {
 		is.Equal(t, "", i.exec(t1).err)
 		text := map[string]string{
 			"insert into t1 (v1) values (? ?)":          `near "?": syntax error`,
-			"insert into t1 (v1) values (?1)":           "s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)",
+			"insert into t1 (v1) values (?1), (:a)":     "s4ql: not supported: parameters of two kinds, ?1 and :a; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 34)",
 			"select * from t1 where v1 between ? and ?": "s4ql: not supported: BETWEEN (at offset 23)",
 			" ; ": "s4ql: the text holds no statement",
 		}
@@ -1158,6 +1158,21 @@ func TestEngine_annotations(t *testing.T) {
 			{"insert into t1 (v1) values ( ? )"},
 		}), fmt.Sprint(logAnnotations(t, i.store)))
 		is.Equal(t, "t1 (v1 INT): -9223372036854775808 1 9223372036854775807\n", i.state(), "the arguments are in the rows")
+	})
+
+	t.Run("should annotate each commit with the numbers and the names of its parameters as the text writes them, and not their arguments", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		is.Equal(t, "", i.exec(t1).err)
+		_, err := i.c.ExecNamed(t.Context(), "insert into t1 (v1) values (?2), (?1)", nil, values([]any{7, 8})...)
+		is.NotError(t, err)
+		_, err = i.c.ExecNamed(t.Context(), "delete from t1 where v1 = :a or v1 = :b", []string{"b", "a"}, values([]any{7, 9})...)
+		is.NotError(t, err)
+		is.Equal(t, fmt.Sprint([][]string{
+			{"create table t1 (v1 int primary key) strict, without rowid"},
+			{"insert into t1 (v1) values (?2), (?1)"},
+			{"delete from t1 where v1 = :a or v1 = :b"},
+		}), fmt.Sprint(logAnnotations(t, i.store)))
+		is.Equal(t, "t1 (v1 INT): 8\n", i.state())
 	})
 
 	t.Run("should annotate an insert of several values with its text, whose arguments are in its row and not in the annotation", func(t *testing.T) {

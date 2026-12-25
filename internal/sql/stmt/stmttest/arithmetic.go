@@ -301,7 +301,7 @@ func whereOf(s stmt.Statement) ([]stmt.Condition, []stmt.Select) {
 // subqueries are subs, with the arguments args, as [ArithmeticRefusals] gives them.
 func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, subs []stmt.Select, args []any, columnsOf func(string) (string, []TableColumn)) []string {
 	var refusals []string
-	for _, c := range inComparisons(where) {
+	for _, c := range inComparisons(Leaves(where)) {
 		if c.Operator == stmt.OpExists {
 			continue
 		}
@@ -332,6 +332,12 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 			tested, testedName = ColumnClass(columns[position].Type), columnNamed(name, columns[position])
 		}
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
+			continue
+		}
+		if isLike(c.Operator) {
+			for _, v := range c.List {
+				refusals = append(refusals, termSide(v, columns, subs, args, columnsOf).refusals...)
+			}
 			continue
 		}
 		var value, valueName string

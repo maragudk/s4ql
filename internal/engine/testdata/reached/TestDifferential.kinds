@@ -3121,3 +3121,69 @@
 63	reached: correlated: update with a correlated subquery that computes a value
 2	reached: correlated: update with a correlated subquery that fails
 3	reached: correlated: update with a correlated subquery that the rules refuse
+15	reached: params: advice followed: write : for #
+17	reached: params: advice followed: write a name of ASCII letters
+19	reached: params: advice followed: write numbers for names of digits
+50	reached: params: advice followed: write one kind
+17	reached: params: advice followed: write the number without 0
+5	reached: params: delete with a number that no parameter has
+28	reached: params: delete with a parameter in two places
+12	reached: params: delete with arguments by name in another order
+8	reached: params: delete with numbers in another order than the text
+17	reached: params: delete, named by name: ok
+10	reached: params: delete, named by position: ok
+12	reached: params: delete, numbered: ok
+6	reached: params: insert with a number that no parameter has
+50	reached: params: insert with a parameter in two places
+15	reached: params: insert with arguments by name in another order
+9	reached: params: insert with names that differ in their case
+15	reached: params: insert with numbers in another order than the text
+7	reached: params: insert, named by name: SQLite's error
+18	reached: params: insert, named by name: ok
+6	reached: params: insert, named by position: SQLite's error
+21	reached: params: insert, named by position: ok
+6	reached: params: insert, numbered: SQLite's error
+18	reached: params: insert, numbered: ok
+15	reached: params: refused: write : for #
+18	reached: params: refused: write a name of ASCII letters
+19	reached: params: refused: write numbers for names of digits
+53	reached: params: refused: write one kind
+17	reached: params: refused: write the number without 0
+68	reached: params: select with a number that no parameter has
+343	reached: params: select with a parameter in two places
+48	reached: params: select with a parameter in two places and a subquery that reads the row around it
+99	reached: params: select with arguments by name in another order
+20	reached: params: select with names that differ in their case
+101	reached: params: select with numbers in another order than the text
+14	reached: params: select, named by name: SQLite's error
+3	reached: params: select, named by name: not supported
+160	reached: params: select, named by name: ok
+11	reached: params: select, named by position: SQLite's error
+164	reached: params: select, named by position: ok
+15	reached: params: select, numbered: SQLite's error
+152	reached: params: select, numbered: ok
+9	reached: params: several statements, named by name: SQLite's error
+9	reached: params: several statements, named by name: ok
+9	reached: params: several statements, named by position: SQLite's error
+9	reached: params: several statements, named by position: ok
+8	reached: params: several statements, numbered: SQLite's error
+10	reached: params: several statements, numbered: ok
+109	reached: params: terms that are the same by their parameter
+14	reached: params: update with a number that no parameter has
+49	reached: params: update with a parameter in two places
+18	reached: params: update with a parameter in two places and a subquery that reads the row around it
+19	reached: params: update with arguments by name in another order
+5	reached: params: update with names that differ in their case
+22	reached: params: update with numbers in another order than the text
+3	reached: params: update, named by name: evaluation error
+21	reached: params: update, named by name: ok
+22	reached: params: update, named by position: ok
+26	reached: params: update, numbered: ok
+13	reached: params: wrong arguments: a name in another case
+16	reached: params: wrong arguments: a name twice
+19	reached: params: wrong arguments: an argument of another name
+16	reached: params: wrong arguments: arguments with and without names
+17	reached: params: wrong arguments: named arguments for numbers
+15	reached: params: wrong arguments: no argument of a name
+33	reached: params: wrong arguments: one argument too many
+59	reached: params: wrong arguments: too few arguments

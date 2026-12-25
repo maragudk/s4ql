@@ -2364,3 +2364,76 @@
 40	reached: correlated: update with a correlated subquery that computes a value
 2	reached: correlated: update with a correlated subquery that fails
 4	reached: correlated: update with a correlated subquery that the rules refuse
+18	reached: params: advice followed: write : for #
+17	reached: params: advice followed: write a name of ASCII letters
+21	reached: params: advice followed: write numbers for names of digits
+67	reached: params: advice followed: write one kind
+21	reached: params: advice followed: write the number without 0
+6	reached: params: delete with a number that no parameter has
+26	reached: params: delete with a parameter in two places
+5	reached: params: delete with arguments by name in another order
+7	reached: params: delete with numbers in another order than the text
+6	reached: params: delete, named by name: SQLite's error
+8	reached: params: delete, named by name: ok
+6	reached: params: delete, named by position: SQLite's error
+12	reached: params: delete, named by position: ok
+6	reached: params: delete, numbered: SQLite's error
+11	reached: params: delete, numbered: ok
+8	reached: params: insert with a number that no parameter has
+58	reached: params: insert with a parameter in two places
+22	reached: params: insert with arguments by name in another order
+10	reached: params: insert with names that differ in their case
+18	reached: params: insert with numbers in another order than the text
+14	reached: params: insert, named by name: SQLite's error
+24	reached: params: insert, named by name: ok
+17	reached: params: insert, named by position: SQLite's error
+22	reached: params: insert, named by position: ok
+21	reached: params: insert, numbered: SQLite's error
+20	reached: params: insert, numbered: ok
+18	reached: params: refused: write : for #
+19	reached: params: refused: write a name of ASCII letters
+24	reached: params: refused: write numbers for names of digits
+73	reached: params: refused: write one kind
+23	reached: params: refused: write the number without 0
+93	reached: params: select with a number that no parameter has
+410	reached: params: select with a parameter in two places
+49	reached: params: select with a parameter in two places and a subquery that reads the row around it
+113	reached: params: select with arguments by name in another order
+23	reached: params: select with names that differ in their case
+128	reached: params: select with numbers in another order than the text
+46	reached: params: select, named by name: SQLite's error
+11	reached: params: select, named by name: not supported
+180	reached: params: select, named by name: ok
+46	reached: params: select, named by position: SQLite's error
+9	reached: params: select, named by position: not supported
+193	reached: params: select, named by position: ok
+50	reached: params: select, numbered: SQLite's error
+9	reached: params: select, numbered: not supported
+185	reached: params: select, numbered: ok
+18	reached: params: several statements, named by name: SQLite's error
+9	reached: params: several statements, named by name: ok
+21	reached: params: several statements, named by position: SQLite's error
+10	reached: params: several statements, named by position: ok
+18	reached: params: several statements, numbered: SQLite's error
+10	reached: params: several statements, numbered: ok
+152	reached: params: terms that are the same by their parameter
+13	reached: params: update with a number that no parameter has
+56	reached: params: update with a parameter in two places
+15	reached: params: update with a parameter in two places and a subquery that reads the row around it
+17	reached: params: update with arguments by name in another order
+4	reached: params: update with names that differ in their case
+23	reached: params: update with numbers in another order than the text
+12	reached: params: update, named by name: SQLite's error
+20	reached: params: update, named by name: ok
+14	reached: params: update, named by position: SQLite's error
+25	reached: params: update, named by position: ok
+11	reached: params: update, numbered: SQLite's error
+25	reached: params: update, numbered: ok
+20	reached: params: wrong arguments: a name in another case
+23	reached: params: wrong arguments: a name twice
+18	reached: params: wrong arguments: an argument of another name
+21	reached: params: wrong arguments: arguments with and without names
+20	reached: params: wrong arguments: named arguments for numbers
+21	reached: params: wrong arguments: no argument of a name
+40	reached: params: wrong arguments: one argument too many
+78	reached: params: wrong arguments: too few arguments

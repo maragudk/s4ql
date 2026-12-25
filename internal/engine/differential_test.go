@@ -687,9 +687,8 @@ func integers(vs []int64) []*s4qlpb.Value {
 
 // values of the arguments args of a call of [stmttest.Sequence], as the engine gets them from the
 // driver: an integer for a Go integer that fits a signed 64-bit integer, and a real for a float32,
-// which the driver converts, the value of a [sql.NamedArg], whose name the driver refuses before the
-// engine, text, a real, and a blob as they are, and for every other argument a value that the driver
-// never hands the engine: NULL for nil, and a value of no kind for a type that has no value of the
+// which the driver converts, the value of a [sql.NamedArg], without its name, text, a real, and a blob as they
+// are, and for every other argument a value that the driver never hands the engine: NULL for nil, and a value of no kind for a type that has no value of the
 // engine and for a nil []byte.
 func values(args []any) []*s4qlpb.Value {
 	var vs []*s4qlpb.Value
@@ -822,6 +821,12 @@ type instance struct {
 	opens uint64
 	// planted is set for an instance whose engine has a planted bug, which can cause an internal error.
 	planted bool
+	// force is the typed text that the instance runs for its plain one, or nil.
+	force *stmttest.Typed
+	// salt draws the kinds of the parameters of the statements, with their text, and names is SQLite with the
+	// tables of the instance, which gives the names of the parameters, or nil.
+	salt  uint64
+	names *oracle
 	// events records the events of the statements of the engines of the instance whose options have
 	// no logger of their own, while it is on, or is nil before the first such engine.
 	events *recorder
@@ -991,7 +996,8 @@ func (i *instance) query(src string, args ...int64) answer {
 // queryValues is [instance.query] with values of the engine.
 func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 	i.t.Helper()
-	rows, err := i.c.Query(i.t.Context(), src, args...)
+	call := i.typed(src, args)
+	rows, err := i.c.QueryNamed(i.t.Context(), call.src, call.names, call.args...)
 	var res engine.Result
 	if rows != nil {
 		res = rows.Result()
@@ -1000,7 +1006,7 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 		}
 	}
 	if err != nil {
-		a := i.errAnswer(src, err)
+		a := i.errAnswer(src, call.err(err))
 		a.result = res
 		return a
 	}
@@ -1010,6 +1016,9 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 		columns = append(columns, c.Name+" "+c.DeclType)
 	}
 	a.columns = strings.Join(columns, ", ")
+	if call.typed != nil {
+		a.columns = call.typed.Text(a.columns)
+	}
 	if access, ok := rows.Access(); ok {
 		a.access = &access
 	}
@@ -1018,7 +1027,7 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 	}
 	for row, err := range rows.All() {
 		if err != nil {
-			failed := i.errAnswer(src, err)
+			failed := i.errAnswer(src, call.err(err))
 			failed.direction = a.direction
 			failed.result, failed.access, failed.backward, failed.before = res, a.access, a.backward, a.rows
 			return failed
@@ -1043,17 +1052,33 @@ func (i *instance) exec(src string, args ...int64) answer {
 // execValues is [instance.exec] with values of the engine.
 func (i *instance) execValues(src string, args []*s4qlpb.Value) answer {
 	i.t.Helper()
-	res, err := i.c.Exec(i.t.Context(), src, args...)
+	call := i.typed(src, args)
+	res, err := i.c.ExecNamed(i.t.Context(), call.src, call.names, call.args...)
 	if res.SetsChanges {
 		i.changes = res.Changes
 		i.sets++
 	}
 	if err != nil {
-		a := i.errAnswer(src, err)
+		a := i.errAnswer(src, call.err(err))
 		a.result = res
 		return a
 	}
 	return answer{result: res}
+}
+
+// typed is the call of src with args as the instance runs it, as [typedOf] says, by the salt of the instance.
+func (i *instance) typed(src string, args []*s4qlpb.Value) typedCall {
+	i.t.Helper()
+	call := typedOf(src, args, i.salt)
+	if i.force != nil && src == i.force.Plain && len(args) == i.force.Arguments() {
+		call = forcedCall(*i.force, args)
+	}
+	if call.typed != nil && i.names != nil {
+		if failure := i.names.checkTyped(i.t, call.typed); failure != "" {
+			i.t.Fatal(failure)
+		}
+	}
+	return call
 }
 
 // errAnswer of the engine's error err for src, as [errAnswer] gives it, or, for an instance with a
@@ -1507,6 +1532,8 @@ type pair struct {
 	bodies, unions bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
+	// params is set for a sequence of [stmttest.Params], each call of which [pair.checkParams] judges.
+	params bool
 	// adds is set for a sequence of [stmttest.AddColumns], whose statements SQLite runs on a twin too, as
 	// [pair.addsColumns] sets it.
 	adds bool
@@ -1534,6 +1561,7 @@ func newPairWith(t testing.TB, i *instance, y tally, options engine.Options) *pa
 		p.other = newInstanceSeeded(t, options, nil, i.limit, ^i.seed)
 		p.other.planted = i.planted
 	}
+	p.i.names, p.other.names, p.other.salt = p.o, p.o, 1
 	t.Cleanup(p.o.close)
 	t.Cleanup(p.empty.close)
 	if i.limit > 0 {
@@ -1604,6 +1632,9 @@ func atTime(c stmttest.Call) string {
 // [clock] says. It counts what the call reached of the time.
 func (p *pair) stepAt(c stmttest.Call) string {
 	p.t.Helper()
+	if p.params {
+		return p.checkParams(c)
+	}
 	if c.At.IsZero() {
 		failure := p.step(c)
 		if failure == "" && p.adds {
@@ -1667,6 +1698,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
 	p.keys = profile == stmttest.Keys || p.uniques
 	p.unions = profile == stmttest.Union
+	p.params = profile == stmttest.Params
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1688,6 +1720,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "windows: "
 	case p.exprs:
 		return "values: "
+	case p.params:
+		return "params: "
 	case p.adds:
 		return "addcolumn: "
 	case !c.At.IsZero():
@@ -1787,7 +1821,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		return p.checkCountDistinctModel(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && distincts(s) {
-		if p.distinct || p.keys {
+		if p.distinct || p.keys || p.params {
 			return p.checkDistinctModel(c, s.(*stmt.Select))
 		}
 		return p.checkDistinct(c, s.(*stmt.Select))
@@ -4473,10 +4507,7 @@ func checkArguments(c stmttest.Call, got answer) (kind, failure string) {
 	}
 	args := unnamed(c.Args)
 	if n := s.Parameters(); len(args) != n {
-		want := fmt.Sprintf("s4ql: wrong number of arguments: %v for a statement with %v parameter", len(args), n)
-		if n != 1 {
-			want += "s"
-		}
+		want := stmttest.WrongCount(len(args), n, s.ParameterNames())
 		if got.err != wrongArguments || got.message != want {
 			return excusedArguments, fmt.Sprintf("%q with %v arguments: the engine gives %v (%q), and the rule %q", c.Src, len(args), got, got.message, want)
 		}
@@ -5253,7 +5284,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique:
+	case stmttest.Keys, stmttest.Unique, stmttest.Params:
 		// Include each advice that is followed.
 		n *= 3
 	}
@@ -6231,8 +6262,8 @@ func FuzzSQL_core(f *testing.F) {
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
 // common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
-// current time, of randomblob, of a primary key of several columns, and of constraints of uniqueness, and with
-// correlated subqueries. The clock of the instance moves
+// current time, of randomblob, of a primary key of several columns, and of constraints of uniqueness, with
+// correlated subqueries, and with parameters that are numbers or names. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6879,6 +6910,24 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select s, (select count(*) from t1 where v1 = max(ts.k)) from ts group by s",
 		"select k as n from ts where exists (select 1 from t1 where v1 = n)",
 		"select k, (select ts.s from t1 where v1 = 1) from ts",
+	} {
+		add(src, false)
+		add(src, true)
+	}
+	// Numbered and named parameters, and mixes of them, which have no arguments here.
+	for _, src := range []string{
+		"select k from ts where k = ?1 or k = ?1 + 1",
+		"insert into t1 (v1) values (?3), (?1)",
+		"update ts set s = :s where k = :k and s <> :s returning *",
+		"select k + @a as n, count(*) from ts group by k + @a order by k + @a",
+		"select k from ts where exists (select 1 from m2 where a = ts.k and v > $low) limit $n",
+		"select k from ts where k = ?1 and s = ?",
+		"select k from ts where k = :a and s = @a",
+		"select k from ts where k = $2 and k = $1",
+		"select ?32766",
+		"select ?0",
+		"select k from ts where k = #a or k = $a::b(c)",
+		"delete from ts where k = :é",
 	} {
 		add(src, false)
 		add(src, true)

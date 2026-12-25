@@ -66,24 +66,36 @@
 //
 // A text of several statements, separated by semicolons, runs through [database/sql.DB.ExecContext]
 // as the statements would one after another, as mattn/go-sqlite3 runs it: each takes as many of the
-// arguments as it has parameters, in order, and is a transaction of its own, or a statement of the
-// transaction that the text runs in. Nothing is wrapped around them: a statement that fails ends
+// arguments as it has parameters, in order, or of arguments by name those of its parameters, and is a
+// transaction of its own, or a statement of the transaction that the text runs in. Nothing is wrapped around them: a statement that fails ends
 // the call with its error, those before it stay, and none after it runs. The result is SQLite's
 // count of changes after the last statement that ran, also where mattn/go-sqlite3 gives another
 // count: after a text that ends in an empty statement, such as a comment after the last semicolon,
 // and after a last statement with RETURNING. More arguments than the statements have parameters are
 // refused before any statement runs, if every statement is one that s4ql supports, and fewer at the
 // statement that lacks them. An argument of a Go type that s4ql does not support runs no statement,
-// and its error names it by its number in the call; an argument whose value a statement refuses
-// fails that statement, and its error names it by its number among the arguments of the statement.
+// and its error names it by its name or, without one, by its number in the call; an argument whose value a
+// statement refuses fails that statement, and its error names it by the name of its parameter or, without one,
+// by its number among the arguments of the statement.
 // Query, QueryRow, and Prepare take a text of one statement. A space after a semicolon or at the
 // end of the text that Go's strings.TrimSpace removes and SQLite does not read as a space, such as
 // a no-break space, is not supported, because mattn/go-sqlite3 and SQLite read such a text
 // differently.
 //
-// A parameter is a plain ?, and its argument is given by position:
+// A parameter is a plain ?, a number such as ?1, or a name such as :v1, @v1, or $v1, of ASCII letters,
+// digits, and _. Every parameter of a statement is of one of these kinds; a mix, also of :v1 and @v2, is not
+// supported. An argument is given by position, or for a named parameter with [database/sql.Named]:
 //
 //	_, err = db.ExecContext(ctx, "insert into t1 (v1) values (?)", 1)
+//	_, err = db.ExecContext(ctx, "insert into t1 (v1, v2) values (?2, ?1)", "a", 1)
+//	_, err = db.ExecContext(ctx, "update t1 set v2 = :v2 where v1 = :v1", sql.Named("v1", 1), sql.Named("v2", "b"))
+//
+// A number or a name can stand in several places, which all have the value of its one argument. By position,
+// the arguments are those of SQLite's numbers: a ? and a name that is not in the statement before it are the
+// next one in the order of the text, and ?3 is the third, so that ?1 and ?3 take three arguments. The arguments
+// of a statement are all by position or all by name, and a name is that of the parameter without its first
+// character, in the same case. database/sql takes no name of an argument that does not begin with a letter, so
+// a statement with a parameter such as :_v1 or $1 takes its arguments by position.
 //
 // An argument is, after database/sql's conversion, which also takes the value of a
 // [database/sql/driver.Valuer]: a Go integer that fits a signed 64-bit integer, a float64 or a
@@ -91,10 +103,10 @@
 // is not nil, which can be empty, or nil for NULL. database/sql gives nil for a nil pointer and for a
 // [database/sql.NullString] or another value of [database/sql.Null] that is not valid. A []byte
 // that is nil is not supported: it does not say whether it means NULL or the empty blob. A statement
-// is given exactly one argument for each parameter, and another number fails with an error that
-// says both numbers, which is not SQLite's error: SQLite would take a missing argument for NULL.
-// Another form of a parameter, such as ?1 or :name, an argument of another type or value, such as a
-// bool or a time.Time, and a named argument of [database/sql.Named] are not supported. The text of
+// is given exactly one argument for each parameter. Another number fails with an error that
+// says both numbers, and a name that no parameter has, that two arguments have, or that no argument has with
+// one that says the name. Neither is SQLite's error: SQLite would take a missing argument for NULL.
+// An argument of another type or value, such as a bool or a time.Time, is not supported. The text of
 // a statement is judged before its arguments, and both before the instance, so a syntax error is
 // SQLite's whatever the arguments are, and an error of the arguments does not depend on whether the
 // instance serves. A statement with an error of its text or of its arguments does not run.

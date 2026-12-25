@@ -2466,3 +2466,70 @@
 7	correlated: write of its own that fails
 129	correlated: write of the log
 935	correlated: write of the log before a transaction
+8	params: advice followed: write : for #
+7	params: advice followed: write a name of ASCII letters
+9	params: advice followed: write numbers for names of digits
+28	params: advice followed: write one kind
+9	params: advice followed: write the number without 0
+5	params: delete with a number that no parameter has
+13	params: delete with a parameter in two places
+4	params: delete with arguments by name in another order
+7	params: delete with numbers in another order than the text
+6	params: delete, named by name: SQLite's error
+5	params: delete, named by name: ok
+8	params: delete, named by position: SQLite's error
+6	params: delete, named by position: ok
+10	params: delete, numbered: SQLite's error
+9	params: delete, numbered: ok
+3	params: insert with a number that no parameter has
+16	params: insert with a parameter in two places
+3	params: insert with arguments by name in another order
+6	params: insert with numbers in another order than the text
+20	params: insert, named by name: SQLite's error
+4	params: insert, named by name: ok
+18	params: insert, named by position: SQLite's error
+8	params: insert, named by position: ok
+21	params: insert, numbered: SQLite's error
+6	params: insert, numbered: ok
+20	params: refused: write : for #
+20	params: refused: write a name of ASCII letters
+21	params: refused: write numbers for names of digits
+67	params: refused: write one kind
+20	params: refused: write the number without 0
+33	params: select with a number that no parameter has
+157	params: select with a parameter in two places
+19	params: select with a parameter in two places and a subquery that reads the row around it
+47	params: select with arguments by name in another order
+6	params: select with names that differ in their case
+43	params: select with numbers in another order than the text
+131	params: select, named by name: SQLite's error
+6	params: select, named by name: not supported
+74	params: select, named by name: ok
+137	params: select, named by position: SQLite's error
+4	params: select, named by position: not supported
+66	params: select, named by position: ok
+142	params: select, numbered: SQLite's error
+3	params: select, numbered: not supported
+62	params: select, numbered: ok
+3	params: several statements, named by name: ok
+69	params: terms that are the same by their parameter
+5	params: update with a number that no parameter has
+19	params: update with a parameter in two places
+3	params: update with a parameter in two places and a subquery that reads the row around it
+6	params: update with arguments by name in another order
+3	params: update with names that differ in their case
+7	params: update with numbers in another order than the text
+18	params: update, named by name: SQLite's error
+7	params: update, named by name: ok
+21	params: update, named by position: SQLite's error
+9	params: update, named by position: ok
+22	params: update, numbered: SQLite's error
+8	params: update, numbered: ok
+21	params: wrong arguments: a name in another case
+19	params: wrong arguments: a name twice
+19	params: wrong arguments: an argument of another name
+16	params: wrong arguments: arguments with and without names
+21	params: wrong arguments: named arguments for numbers
+14	params: wrong arguments: no argument of a name
+36	params: wrong arguments: one argument too many
+68	params: wrong arguments: too few arguments

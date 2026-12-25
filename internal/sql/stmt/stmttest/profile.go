@@ -231,6 +231,8 @@ type Profile struct {
 	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
 	// RETURNING is off without it.
 	ReturningExprs bool
+	// Params makes every call one of [paramSequence]: a statement whose parameters are numbers or names.
+	Params bool
 	// ValuesExprs makes every call one of [valuesSequence]: an insert with expressions in VALUES, or a
 	// statement on its tables. The area of VALUES is off without it.
 	ValuesExprs bool
@@ -549,6 +551,14 @@ var (
 	// GROUP BY, ORDER BY, and LIMIT 1, and with errors; and it writes the forms that s4ql refuses with advice,
 	// each followed by the statement that the advice leads to. Its tables are those of Joins.
 	CorrelatedSubqueries = &Profile{Name: "correlated", slot: 39, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Correlated: true}
+	// Params writes every kind of statement on two tables of its own with parameters as numbers and as names,
+	// by position and by name: a parameter in several places, in the clauses, the subqueries that read the row
+	// around them, the bodies, and the arms of a compound, numbers in any order and with one that no parameter
+	// has, names that differ only in their case, terms that are the same because their parameter is one, texts
+	// of several statements, errors of SQLite and of the evaluation, arguments that are not one for each
+	// parameter, and the parameters that s4ql refuses with advice, each followed by the statement that the
+	// advice leads to.
+	Params = &Profile{Name: "params", slot: 46, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Params: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -571,6 +581,8 @@ func (p *Profile) AdviceKind() string {
 		return "functions: "
 	case p.Uniques:
 		return "unique: "
+	case p.Params:
+		return "params: "
 	}
 	return "joins: "
 }
@@ -591,11 +603,11 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slot 38 is reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 38 and 41 to 45 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, Params}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -728,6 +740,8 @@ const (
 	areaUniques = "uniques"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
+	// areaParams draws the tables and the calls of [paramSequence].
+	areaParams = "params"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
 	areaValuesExprs = "valuesexprs"
 	// areaLikes draws the tables and the calls of [likeSequence].
@@ -816,6 +830,8 @@ func (p *Profile) on(area string) bool {
 		return p.Uniques
 	case areaReturningExprs:
 		return p.ReturningExprs
+	case areaParams:
+		return p.Params
 	case areaValuesExprs:
 		return p.ValuesExprs
 	case areaLikes:

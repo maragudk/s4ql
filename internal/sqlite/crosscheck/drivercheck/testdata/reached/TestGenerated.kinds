@@ -2612,3 +2612,67 @@
 62	reached: correlated: update with a correlated subquery that computes a value
 3	reached: correlated: update with a correlated subquery that fails
 30	reached: correlated: write in a read-only transaction
+5	reached: params: delete with a number that no parameter has
+17	reached: params: delete with a parameter in two places
+9	reached: params: delete with arguments by name in another order
+5	reached: params: delete with numbers in another order than the text
+3	reached: params: delete, named by name: SQLite's error
+14	reached: params: delete, named by name: ok
+4	reached: params: delete, named by position: SQLite's error
+4	reached: params: delete, named by position: ok
+7	reached: params: delete, numbered: ok
+3	reached: params: insert with a number that no parameter has
+38	reached: params: insert with a parameter in two places
+12	reached: params: insert with arguments by name in another order
+7	reached: params: insert with names that differ in their case
+12	reached: params: insert with numbers in another order than the text
+9	reached: params: insert, named by name: SQLite's error
+14	reached: params: insert, named by name: ok
+8	reached: params: insert, named by position: SQLite's error
+18	reached: params: insert, named by position: ok
+9	reached: params: insert, numbered: SQLite's error
+13	reached: params: insert, numbered: ok
+39	reached: params: select with a number that no parameter has
+172	reached: params: select with a parameter in two places
+36	reached: params: select with a parameter in two places and a subquery that reads the row around it
+64	reached: params: select with arguments by name in another order
+11	reached: params: select with names that differ in their case
+50	reached: params: select with numbers in another order than the text
+41	reached: params: select, named by name: SQLite's error
+5	reached: params: select, named by name: not supported
+99	reached: params: select, named by name: ok
+44	reached: params: select, named by position: SQLite's error
+5	reached: params: select, named by position: not supported
+88	reached: params: select, named by position: ok
+46	reached: params: select, numbered: SQLite's error
+7	reached: params: select, numbered: not supported
+88	reached: params: select, numbered: ok
+10	reached: params: several statements, named by name: SQLite's error
+6	reached: params: several statements, named by name: ok
+6	reached: params: several statements, named by position: SQLite's error
+3	reached: params: several statements, named by position: not supported
+6	reached: params: several statements, named by position: ok
+7	reached: params: several statements, numbered: SQLite's error
+3	reached: params: several statements, numbered: not supported
+8	reached: params: several statements, numbered: ok
+144	reached: params: terms that are the same by their parameter
+10	reached: params: update with a number that no parameter has
+33	reached: params: update with a parameter in two places
+12	reached: params: update with a parameter in two places and a subquery that reads the row around it
+16	reached: params: update with arguments by name in another order
+4	reached: params: update with names that differ in their case
+14	reached: params: update with numbers in another order than the text
+7	reached: params: update, named by name: SQLite's error
+17	reached: params: update, named by name: ok
+7	reached: params: update, named by position: SQLite's error
+14	reached: params: update, named by position: ok
+7	reached: params: update, numbered: SQLite's error
+16	reached: params: update, numbered: ok
+17	reached: params: wrong arguments: a name in another case
+19	reached: params: wrong arguments: a name twice
+22	reached: params: wrong arguments: an argument of another name
+19	reached: params: wrong arguments: arguments with and without names
+20	reached: params: wrong arguments: named arguments for numbers
+19	reached: params: wrong arguments: no argument of a name
+40	reached: params: wrong arguments: one argument too many
+78	reached: params: wrong arguments: too few arguments

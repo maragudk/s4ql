@@ -4071,13 +4071,13 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if err != nil {
 			return nil, err
 		}
-		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(subqueries).plant(how.bugs)}.change(ctx, w, p.Source, p.Set, p.Returning, true)
+		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(subqueries).plant(how.bugs), unread: p.Unread}.change(ctx, w, p.Source, p.Set, p.Returning, true)
 	case *Delete:
 		subqueries, err := resolvedSubqueries(ctx, w, p.Subqueries, b.nameBugs)
 		if err != nil {
 			return nil, err
 		}
-		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(subqueries).plant(how.bugs)}.change(ctx, w, p.Source, nil, p.Returning, false)
+		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(subqueries).plant(how.bugs), unread: p.Unread}.change(ctx, w, p.Source, nil, p.Returning, false)
 	case *CreateIndex:
 		return buildCreateIndex(ctx, w, p, limit, b)
 	case *DropIndex:
@@ -4245,7 +4245,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				return nil, err
 			}
 		}
-		rb := build{r: w, args: args, limit: limit, env: env, how: how, bugs: b}
+		rb := build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, unread: p.Unread}
 		ret, err := buildReturning(ctx, rb, t, p.Returning)
 		if err != nil {
 			return nil, err
@@ -4302,6 +4302,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			}
 		}
 		if err := ret.lengths(rb); err != nil {
+			return nil, err
+		}
+		if err := rb.unreadLengths(); err != nil {
 			return nil, err
 		}
 		// The defaults that are expressions, of the columns that still have no value: the insert
@@ -4469,6 +4472,9 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		}
 	}
 	if err := ret.lengths(b); err != nil {
+		return nil, err
+	}
+	if err := b.unreadLengths(); err != nil {
 		return nil, err
 	}
 	// The expressions of SET, in the order of the text, after the lengths of the statement, and then

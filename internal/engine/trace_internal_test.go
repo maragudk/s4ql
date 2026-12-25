@@ -456,6 +456,36 @@ func TestReport_span(t *testing.T) {
 		is.True(t, spans[1].StartTime().Equal(wall.Add(-time.Second)), fmt.Sprint(spans[1].StartTime()))
 	})
 
+	t.Run("should keep the numbers and the names of parameters in the text of a span, and put neither their count nor the names of arguments in it", func(t *testing.T) {
+		text := func(src string, names []string, args ...int64) (string, int) {
+			tr := newTraced(t, newTable())
+			values := make([]*s4qlpb.Value, len(args))
+			for i, a := range args {
+				values[i] = s4qlpb.Value_builder{Integer: new(a)}.Build()
+			}
+			_, _ = tr.conn.ExecNamed(t.Context(), src, names, values...)
+			spans := tr.statements()
+			is.Equal(t, 1, len(spans))
+			attributes := map[string]string{}
+			for _, kv := range spans[0].Attributes() {
+				attributes[string(kv.Key)] = kv.Value.String()
+			}
+			return attributes["db.query.text"], len(attributes)
+		}
+		plain, count := text("insert into t values (?, ?)", nil, 1, 2)
+		is.Equal(t, "insert into t values (?, ?)", plain)
+		for _, src := range []string{"insert into t values (?2, ?1)", "insert into t values (:a, :b)", "insert into t values (@a, @b)", "insert into t values ($a, $b)"} {
+			got, n := text(src, nil, 1, 2)
+			is.Equal(t, src, got)
+			is.Equal(t, count, n)
+			if !strings.Contains(src, "?") {
+				got, n = text(src, []string{"b", "a"}, 2, 1)
+				is.Equal(t, src, got)
+				is.Equal(t, count, n)
+			}
+		}
+	})
+
 	t.Run("should put no argument and no literal of a statement in its span, also when the statement fails", func(t *testing.T) {
 		secret := "hunter2"
 		for _, src := range []string{

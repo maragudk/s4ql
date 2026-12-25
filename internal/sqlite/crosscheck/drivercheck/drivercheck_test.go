@@ -217,9 +217,10 @@ func (o outcome) runs() []outcome {
 	return append([]outcome{o}, o.next...)
 }
 
-// notSupported reports whether the outcome is s4ql's "not supported".
+// notSupported reports whether the outcome is s4ql's "not supported", or its error of an argument with a name
+// where the parameters have none, which [argumentRefusal] gives too.
 func (o outcome) notSupported() bool {
-	return strings.HasPrefix(o.err, "s4ql: not supported: ")
+	return strings.HasPrefix(o.err, "s4ql: not supported: ") || strings.HasPrefix(o.err, wrongNames)
 }
 
 // runner is what [sql.DB], [sql.Conn], and [sql.Tx] have in common: where a text runs.
@@ -372,14 +373,15 @@ func queryRow(tb testing.TB, r runner, src string, args []any, width int, errTex
 func (p *pair) runS4QL(s, o runner, c call, src string, runs [][]any) outcome {
 	tb := p.tb
 	tb.Helper()
+	typed := p.typed(src, runs)
 	if st, _ := stmt.Check(src); c == callQueryRow && returns(st) {
 		var args []any
-		if len(runs) > 0 {
-			args = runs[0]
+		if len(typed.runs) > 0 {
+			args = typed.runs[0]
 		}
-		return queryRow(tb, s, src, args, p.returningWidth(st, o), s4qlText)
+		return typed.plain(queryRow(tb, s, typed.src, args, p.returningWidth(st, o), s4qlText))
 	}
-	return run(tb, s, c, src, runs, s4qlText)
+	return typed.plain(run(tb, s, c, typed.src, typed.runs, s4qlText))
 }
 
 // returningWidth is the number of the columns of the RETURNING of s, an insert, an update, or a
@@ -613,9 +615,9 @@ func s4qlText(tb testing.TB, err error) string {
 		}
 		return err.Error()
 	}
-	if strings.HasPrefix(err.Error(), wrongArguments) {
-		// Another number of arguments than the statement has parameters, which is an error of s4ql's
-		// own and matches none of its sentinels.
+	if strings.HasPrefix(err.Error(), wrongArguments) || strings.HasPrefix(err.Error(), wrongNames) {
+		// Another number of arguments than the statement has parameters, or other names, which is an error of
+		// s4ql's own and matches none of its sentinels.
 		noSentinel(tb, err)
 		return err.Error()
 	}
@@ -752,7 +754,7 @@ func (y tally) add(scope, src string, got outcome, runs [][]any) {
 			if len(o.rows) > 0 && o.columns != "" {
 				count(kind + " ok with rows")
 			}
-		case strings.HasPrefix(o.err, "s4ql: not supported: the named argument "):
+		case strings.HasPrefix(o.err, wrongNames):
 			count(kind + " named argument")
 		case strings.HasPrefix(o.err, "s4ql: not supported: argument "):
 			count(kind + " argument of a type not supported")
@@ -1566,6 +1568,9 @@ func (y tally) excused(kind string) {
 // statement has parameters.
 const wrongArguments = "s4ql: wrong number of arguments: "
 
+// wrongNames starts the message of s4ql's error of the names of arguments.
+const wrongNames = "s4ql: wrong arguments: "
+
 // messageKind of an error's text: its message without the names, and for an evaluation error of
 // arithmetic its kind, without the operator and the offset.
 func messageKind(err string) string {
@@ -1769,6 +1774,11 @@ type pair struct {
 	correlated bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
+	// retypes is set for a generated sequence, whose texts s4ql's side runs with numbers and names, as
+	// [pair.typed] says.
+	retypes bool
+	// asDrawn reports whether the last text ran with the parameters that the generated call says.
+	asDrawn bool
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -3390,16 +3400,28 @@ func (p *pair) hasRows(o runner, name string) bool {
 	return found
 }
 
-// argumentRefusal is the "not supported" of the first argument of args that s4ql does not support,
-// in order, its name before its type: one with a name, an unsigned integer above the largest int64,
-// a real that is not a number or is infinite, text that is not valid UTF-8 or holds the character
-// NUL, a []byte that is nil, and one of a type that no column holds, by its type as database/sql
-// converts it. It is "" if s4ql supports every argument, nil for NULL among them.
+// named is the index of the first argument with a name, or -1.
+func named(args []any) int {
+	return slices.IndexFunc(args, func(a any) bool {
+		_, ok := a.(sql.NamedArg)
+		return ok
+	})
+}
+
+// argumentRefusal is the error of the arguments args of a statement whose parameters are all a plain ?: that
+// of one with a name, [wrongNames], or the "not supported" of the first that s4ql does not support, in order:
+// an unsigned integer above the largest int64, a real that is not a number or is infinite, text that is not
+// valid UTF-8 or holds the character NUL, a []byte that is nil, and one of a type that no column holds, by its
+// type as database/sql converts it. It is "" if s4ql supports every argument, nil for NULL among them.
 func argumentRefusal(args []any) string {
-	for i, a := range args {
-		if n, ok := a.(sql.NamedArg); ok {
-			return fmt.Sprintf("s4ql: not supported: the named argument %q", n.Name)
+	if at := named(args); at >= 0 {
+		name := args[at].(sql.NamedArg).Name
+		if first := slices.IndexFunc(args, func(a any) bool { return named([]any{a}) < 0 }); first >= 0 {
+			return fmt.Sprintf("%vargument %v has no name, and argument %v is named %q; pass every argument by name, or every one by position", wrongNames, first+1, at+1, name)
 		}
+		return fmt.Sprintf("%vthe argument named %q for parameters without names; pass the arguments by position, or write :name for each ? of the statement", wrongNames, name)
+	}
+	for i, a := range args {
 		if _, ok := stmttest.Integers([]any{a}); ok {
 			continue
 		}
@@ -4893,7 +4915,11 @@ func (p *pair) checkArguments(src string, runs [][]any, got outcome, o runner) s
 		if known {
 			want = nil
 			if n != parameters {
-				want = fmt.Errorf("%v: %v for a statement with %v %v", wrongArguments[:len(wrongArguments)-2], n, parameters, parameterNoun(parameters))
+				var names []string
+				if s, _ := stmt.Check(src); s != nil {
+					names = s.ParameterNames()
+				}
+				want = errors.New(stmttest.WrongCount(n, parameters, names))
 			}
 		}
 		if want == nil || !strings.HasPrefix(want.Error(), wrongArguments) || r.err != want.Error() || r.failed == "prepare" || r.failed == "" {
@@ -5429,8 +5455,8 @@ var sequences = map[string][]step{
 		{callExec, "", "exec: exec failed with s4ql: not supported: a text that holds no statement"},
 		{callPrepareQuery, " ; -- nothing", "prepare, query: prepare failed with s4ql: not supported: a text that holds no statement"},
 		{callExecArgument, "insert into t1 (v1) values (1)", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
-		{callExec, "insert into t1 (v1) values (?1)", "exec: exec failed with s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
-		{callExecArgument, "insert into t1 (v1) values (:v)", "exec with an argument: exec failed with s4ql: not supported: named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
+		{callExec, "insert into t1 (v1) values (?1)", "exec: exec failed with s4ql: wrong number of arguments: 0 for a statement with 1 parameter, none for ?1"},
+		{callExecArgument, "insert into t1 (v1) values (:v), (@v)", "exec with an argument: exec failed with s4ql: not supported: parameters of two kinds, :v and @v; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 34)"},
 		{callExecArgument, "insert into t1 (v1) values (+?)", "exec with an argument: exec failed with s4ql: not supported: + sign; leave it out, which gives the same value (at offset 28)"},
 		{callBegin, "", "begin"},
 		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows `},
@@ -5538,7 +5564,7 @@ var sequences = map[string][]step{
 		{callPrepareExecRuns, "insert into t1 (v1) values (3)", "prepare, exec several times: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters; then: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters; then: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		// SQLite gives the error when it prepares the text, and s4ql in each run of the statement.
 		{callPrepareExecRuns, "insert into t9 (v1) values (?)", "prepare, exec several times: exec failed with 1/1: no such table: t9; then: exec failed with 1/1: no such table: t9; then: exec failed with 1/1: no such table: t9"},
-		{callPrepareExecRuns, "insert into t1 (v1) values (?1)", "prepare, exec several times: prepare failed with s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
+		{callPrepareExecRuns, "insert into t1 (v1) values (?1)", "prepare, exec several times: exec failed with 19/1555: UNIQUE constraint failed: t1.v1; then: exec failed with 19/1555: UNIQUE constraint failed: t1.v1; then: exec failed with 19/1555: UNIQUE constraint failed: t1.v1"},
 		{callPrepareExecRuns, "insert into t1 (v1) values (? ?)", `prepare, exec several times: prepare failed with 1/1: near "?": syntax error`},
 		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 	},
@@ -8085,9 +8111,21 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.uniques = q.Profile() == stmttest.Unique
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
+	p.retypes = true
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
+		if len(next.Mistyped) > 0 && (next.Typed == nil || !next.Typed.Direct) {
+			// The models here do not hold each refusal of such an argument.
+			continue
+		}
+		if failure, ok := p.params(next); ok {
+			log = append(log, fmt.Sprintf("%v -- with %#v of the names %q", next.Src, next.Args, next.Named))
+			if failure != "" {
+				fail(failure)
+			}
+			continue
+		}
 		c := pick(r, next.Query, p.tx != nil, p.tx != nil && p.tx.sRows != nil, begins)
 		if next.Statements > 0 && (c == callPrepareExec || c == callPrepareExecRuns || c == callStmtExec) && r.IntN(3) != 0 {
 			// A text of several statements runs through Exec, as glue's migrations do, two times in three of
@@ -8109,6 +8147,11 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 			src, supported, runs = "", false, nil
 		case callPrepareExecRuns:
 			for range 1 + r.IntN(3) {
+				if q.Profile() == stmttest.Params {
+					// A parameter in two places has one value in each run.
+					runs = append(runs, next.Args)
+					continue
+				}
 				runs = append(runs, again(q, next.Src, next.Args))
 			}
 		}
@@ -8119,7 +8162,11 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		if src == next.Src {
 			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
 		}
-		_, failure := p.stepRuns(src, c, supported, runs)
+		p.asDrawn = false
+		got, failure := p.stepRuns(src, c, supported, runs)
+		if q.Profile() == stmttest.Params && src == next.Src {
+			p.countParams(next, got)
+		}
 		p.supports, p.join, p.distinct, p.body, p.union = nil, stmttest.Call{}, false, false, false
 		if failure != "" {
 			fail(failure)
@@ -8275,6 +8322,11 @@ func TestGenerated(t *testing.T) {
 			t.Errorf("no profile reaches %q", kind)
 		}
 	}
+	// Every profile runs its texts with numbers and names in place of a plain ?, by [pair.typed], and none has a
+	// row for it.
+	for _, kind := range stmttest.TypedKinds {
+		is.True(t, total["reached: typed: "+kind] >= 5000, fmt.Sprint("too few texts have parameters written as ", kind, ": ", total["reached: typed: "+kind]))
+	}
 	failures, err := reached.Check(names, runs)
 	is.NotError(t, err)
 	for _, failure := range failures {
@@ -8389,7 +8441,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
-	case stmttest.Keys, stmttest.Unique:
+	case stmttest.Keys, stmttest.Unique, stmttest.Params:
 		// Include each advice that is followed.
 		return 150
 	case stmttest.CTE, stmttest.Union:
@@ -8516,8 +8568,15 @@ func (p *pair) several(src string, c call, supported bool, runs [][]any) (outcom
 	if len(runs) > 0 {
 		args = runs[0]
 	}
+	if n := named(args); n >= 0 && len(args) == 1 && failed != nil {
+		// Which statement fails for the name depends on which have parameters, so the argument has none here.
+		args = []any{args[n].(sql.NamedArg).Value}
+		runs = [][]any{args}
+	}
 	s, o, scope := p.where(c, src)
-	got := run(tb, s, c, src, runs, s4qlText)
+	typed := p.typed(src, runs)
+	written := run(tb, s, c, typed.src, typed.runs, s4qlText)
+	got := typed.plain(written)
 	p.y.add(scope, src, got, runs)
 	switch {
 	case rule != "":
@@ -8539,6 +8598,16 @@ func (p *pair) several(src string, c call, supported bool, runs [][]any) (outcom
 	var failure string
 	var stopped int
 	switch total := parameters(parts); {
+	case named(args) >= 0:
+		want := argumentRefusal(args)
+		if len(args) == 1 && total == 0 {
+			want = fmt.Sprintf("%vthe argument named %q, and no parameter", wrongNames, args[0].(sql.NamedArg).Name)
+		}
+		if got.failed != "exec" || got.err != want {
+			failure = fmt.Sprintf("s4ql gives %v, where the rule gives %q", got, want)
+		}
+		p.y.excused(excusedArgument)
+		stopped = -1
 	case failed == nil && len(args) > total:
 		failure = p.severalArguments(src, got, fmt.Sprintf("%v%v for a text whose %v statements have %v %v", wrongArguments, len(args), len(parts), total, parameterNoun(total)))
 		stopped = -1
@@ -8555,8 +8624,11 @@ func (p *pair) several(src string, c call, supported bool, runs [][]any) (outcom
 		}
 		savepoint("savepoint several")
 		var at outcome
-		ordered := &orderedText{src: src, parts: slices.Clone(parts)}
+		ordered := &orderedText{src: src, parts: slices.Clone(parts), failedAt: typed.failedAt(written)}
 		stopped, at, failure = p.severalWalk(src, supported, parts, failed, args, got, o, ordered)
+		if ordered.failedAt != nil {
+			got = ordered.failedAt(stopped)
+		}
 		savepoint("rollback to several")
 		savepoint("release several")
 		var beforeChanges, afterChanges int64
@@ -8634,6 +8706,9 @@ func (p *pair) severalArguments(src string, got outcome, want string) string {
 // type that no column holds. It is "" if there is none. An argument whose value no column holds, a
 // real that is not finite or text that is no valid UTF-8 or holds NUL, is its statement's to refuse.
 func driverRefusal(args []any) string {
+	if named(args) >= 0 {
+		return argumentRefusal(args)
+	}
 	for i, a := range args {
 		switch v := converted(a).(type) {
 		case int64, float64, string, nil:
@@ -8840,6 +8915,9 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 	}
 	used := 0
 	for i, span := range spans {
+		if ordered != nil && ordered.failedAt != nil {
+			got = ordered.failedAt(i)
+		}
 		n := 0
 		if i < len(parts) {
 			n = parts[i].Statement.Parameters()
