@@ -292,6 +292,9 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 		d.run("insert into p values (1, 1, 'a', 1, 1, 1.0)").ok()
 		d.run("alter table p add column a int default 1 references p (id)").is("1/1: Cannot add a REFERENCES column with non-NULL default value")
 		d.run("alter table p add column a int not null references p (id)").is("1/1: Cannot add a NOT NULL column with default value NULL")
+		// The first of the three errors that a column has, in this order.
+		d.run("alter table p add column a int not null default (unixepoch()) references p (id)").is("1/1: Cannot add a column with non-constant default")
+		d.run("alter table p add column a int not null default (null) references p (id)").is("1/1: Cannot add a NOT NULL column with default value NULL")
 		d.run("alter table p add column a int default null references p (id)").ok()
 		d.run("update p set a = 2").is(keyFailed)
 		d.run("update p set a = 1").ok()
