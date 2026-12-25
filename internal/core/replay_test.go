@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -892,24 +891,15 @@ func TestReplay(t *testing.T) {
 	})
 }
 
-// slowReplay is a host on which each change that a replay applies takes 10 seconds: a replay looks at the
-// monotonic clock before each change, to see whether a renewal of the lease is due.
+// slowReplay is a host on which each change that a replay applies takes 10 seconds: a replay yields
+// before each change, so that a renewal of the lease can run.
 type slowReplay struct {
 	host.Host
 }
 
-func (h slowReplay) Monotonic() time.Duration {
-	pc := make([]uintptr, 16)
-	frames := runtime.CallersFrames(pc[:runtime.Callers(1, pc)])
-	for {
-		frame, more := frames.Next()
-		if strings.HasSuffix(frame.Function, "internal/core.replay") {
-			time.Sleep(10 * time.Second)
-			break
-		}
-		if !more {
-			break
-		}
+func (h slowReplay) Yield(ctx context.Context, site string) {
+	if site == "core: a replay between two changes" {
+		time.Sleep(10 * time.Second)
 	}
-	return h.Host.Monotonic()
+	h.Host.Yield(ctx, site)
 }

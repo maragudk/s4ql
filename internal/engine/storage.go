@@ -143,6 +143,9 @@ type writeTx interface {
 	// error that every call of the transaction gives, which matches [core.ErrTxLeaseLost]. The roll
 	// back of such a transaction returns nil, unless the instance has stopped.
 	lost() error
+	// aborted is nil while the rows that a statement of the transaction read can still be given, and
+	// otherwise the error with which they end, as [core.Tx.Aborted] says.
+	aborted() error
 }
 
 // bound of a scan on a column of a key: value is the smallest value that a lower bound lets through
@@ -451,4 +454,8 @@ func (c coreTx) rollback(ctx context.Context) error {
 
 func (c coreTx) lost() error {
 	return c.tx.Lost()
+}
+
+func (c coreTx) aborted() error {
+	return c.tx.Aborted()
 }

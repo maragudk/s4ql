@@ -307,6 +307,9 @@ type DB struct {
 	writing *Tx
 	// sent is when the last renewal that is known to have happened was first sent.
 	sent sentAt
+	// expired is why the lease was found to have run out by a clock since that renewal, in a word, or
+	// empty: see [DB.refusalLocked].
+	expired string
 	// cache is what the write connection has made of the position of the cache, which [Reader.Read]
 	// checks the state that a read fixes against.
 	cache cachePosition
@@ -377,6 +380,7 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 		done:        make(chan struct{}),
 		waiters:     map[uint64]context.CancelFunc{},
 	}
+
 	d.log = options.Logger.With(attrPrefix, prefix, attrInstance, d.id)
 	_, untraced := options.Tracer.(noop.Tracer)
 	d.tracing = !untraced
@@ -645,6 +649,11 @@ func (d *DB) endError(err error) error {
 
 // refusalLocked is why the instance serves nothing now, in a word, or empty if it serves. It
 // requires mu.
+//
+// A lease that a call has found to have run out by a clock counts as run out until a renewal is known to
+// have happened, also if the clock is set back meanwhile: only a renewal shows that no other instance has
+// taken the lease. The call that finds it wakes every wait, so that each looks again, and the lease task
+// renews the lease at once.
 func (d *DB) refusalLocked() string {
 	switch {
 	case !d.holder:
@@ -653,6 +662,9 @@ func (d *DB) refusalLocked() string {
 		return "outcome_unknown"
 	case !d.serving:
 		return "not_caught_up"
+	case d.expired != "" && !d.bugs.expiryForgotten:
+		// (With expiryForgotten, the planted bug.)
+		return d.expired
 	}
 	// Each clock is compared only with itself. The wall clock catches a monotonic clock that stood
 	// still, as Go's does on Linux while the machine is suspended, and the monotonic clock catches a
@@ -668,13 +680,18 @@ func (d *DB) refusalLocked() string {
 		// The planted bug.
 		wall = true
 	}
+	reason := ""
 	switch {
 	case !monotonic:
-		return "lease_expired_monotonic"
+		reason = "lease_expired_monotonic"
 	case !wall:
-		return "lease_expired_wall"
+		reason = "lease_expired_wall"
 	}
-	return ""
+	if reason != "" && !d.bugs.expiryForgotten {
+		d.expired = reason
+		d.wakeLocked()
+	}
+	return reason
 }
 
 // servingLocked returns nil if the instance serves and less than the duration of its lease has

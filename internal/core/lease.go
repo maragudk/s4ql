@@ -157,7 +157,7 @@ func (d *DB) adopt(f *flight, version store.Version) {
 	}
 	d.mu.Lock()
 	expired := d.holder && d.serving && d.refusalLocked() != ""
-	d.holder, d.sent = true, sent
+	d.holder, d.sent, d.expired = true, sent, ""
 	if expired && d.refusalLocked() == "" {
 		// The lease had run out by a clock, and is valid again.
 		d.wakeLocked()
@@ -170,10 +170,15 @@ func (d *DB) adopt(f *flight, version store.Version) {
 // is malformed.
 func (d *DB) readManifest(ctx context.Context) (m format.Manifest, version store.Version, found bool, err error) {
 	m, version, found, err = d.fetchManifest(ctx)
-	if errors.Is(err, format.ErrNewerVersion) || errors.Is(err, format.ErrMalformed) {
+	if manifestUnreadable(err) {
 		err = d.stop(ctx, err)
 	}
 	return m, version, found, err
+}
+
+// manifestUnreadable reports whether err says that this version can never read the manifest.
+func manifestUnreadable(err error) bool {
+	return errors.Is(err, format.ErrNewerVersion) || errors.Is(err, format.ErrMalformed)
 }
 
 // fetchManifest of the database and its version, or found false if there is none. Its error wraps
@@ -221,13 +226,20 @@ const (
 	// manifest is gone. The instance no longer holds the lease, and no swap in flight can be applied
 	// any more, though one may have been applied before the lease was taken.
 	observedLost
+	// observedUnreadable: the manifest is one that this version can never read, for which the instance
+	// has stopped. Whether a swap in flight has been applied, the instance can never tell.
+	observedUnreadable
 )
 
 // observe the manifest. It requires the manifest lock, and that the instance holds the lease as
-// far as it knows.
+// far as it knows. Its error is why the manifest was not read.
 func (d *DB) observe(ctx context.Context) (observed, *flight, format.Manifest, error) {
-	m, version, found, err := d.readManifest(ctx)
-	if err != nil {
+	m, version, found, err := d.fetchManifest(ctx)
+	switch {
+	case manifestUnreadable(err):
+		_ = d.stop(ctx, err)
+		return observedUnreadable, nil, m, err
+	case err != nil:
 		return observedNothing, nil, m, err
 	}
 	if found && version == d.version {
@@ -556,7 +568,7 @@ func (d *DB) resumeLocked(ctx context.Context) time.Duration {
 		sctx := clock.trace(ctx, spanSettle, true)
 		o, landed, _, err := d.observe(sctx)
 		switch o {
-		case observedNothing:
+		case observedNothing, observedUnreadable:
 			clock.endSpan(clock.failedLevel(), err, slog.String(attrOutcome, "failed"))
 			return backOff
 		case observedLost:
@@ -584,7 +596,10 @@ func (d *DB) resumeLocked(ctx context.Context) time.Duration {
 			}
 		}
 	}
-	if err := d.keepLease(ctx); err != nil {
+	if d.renewalDue() <= d.host.Monotonic() {
+		d.renewLocked(ctx, nil)
+	}
+	if d.stillHolds() != nil {
 		return retrySoon
 	}
 	if err := d.catchUp(ctx); errors.Is(err, errCacheMoved) {
@@ -678,6 +693,12 @@ func (d *DB) renewalDue() time.Duration {
 // the manifest lock only, so it runs while a write transaction is open.
 func (d *DB) renew(ctx context.Context) time.Duration {
 	early := d.host.Buggify(ctx, "core: the lease is renewed early")
+	d.mu.Lock()
+	if d.expired != "" {
+		// Nothing is served until a renewal, whatever the clocks say meanwhile.
+		early = true
+	}
+	d.mu.Unlock()
 	if wait := d.renewalDue() - d.host.Monotonic(); wait > 0 && !early {
 		return wait
 	}
@@ -711,12 +732,9 @@ func (d *DB) renew(ctx context.Context) time.Duration {
 	return d.renewLocked(ctx, nil)
 }
 
-// keepLease renews the lease if a renewal is due, for a holder that is busy with something long.
-// It fails if the instance no longer holds the lease. It requires the manifest lock.
-func (d *DB) keepLease(ctx context.Context) error {
-	if d.renewalDue() <= d.host.Monotonic() {
-		d.renewLocked(ctx, nil)
-	}
+// stillHolds returns nil while the instance has not stopped and holds the lease, as far as it knows, for a
+// holder that is busy with something long.
+func (d *DB) stillHolds() error {
 	if err := d.stoppedError(); err != nil {
 		return err
 	}
@@ -770,7 +788,7 @@ func (d *DB) renewLocked(ctx context.Context, outside *locks) time.Duration {
 	case sendRefused:
 		o, landed, _, observeErr := d.observe(ctx)
 		switch o {
-		case observedNothing:
+		case observedNothing, observedUnreadable:
 			outcome, wait, err = "unknown", backOff, observeErr
 		case observedUnchanged:
 			outcome, wait = "conflict", retrySoon
@@ -802,17 +820,30 @@ func (d *DB) renewLocked(ctx context.Context, outside *locks) time.Duration {
 	return wait
 }
 
-// releaseOnce tries once to release the lease, if the instance holds it: it swaps the manifest for
-// one without a lease entry. If the try fails, the lease times out, as after a crash.
+// releaseOnce tries once to release the lease, if the instance holds it or may hold it: it swaps the
+// manifest for one without a lease entry. After a request with an unknown outcome, which can have made
+// the manifest another than the one that the instance knows, it reads the manifest first. If the try
+// fails, the lease times out, as after a crash.
 func (d *DB) releaseOnce(ctx context.Context) {
 	held := locks{d: d}
 	defer held.release(ctx)
-	if held.acquireManifest(ctx) != nil || d.version == "" {
+	if held.acquireManifest(ctx) != nil || (d.version == "" && (!d.unsure || d.bugs.releaseUnaware)) {
+		// (With releaseUnaware, the planted bug.)
 		return
 	}
 	clock := d.stopwatch()
 	sctx := clock.trace(ctx, spanLease, true)
-	err := d.releaseFrom(sctx, d.man, d.version)
+	var err error
+	if (d.unsure || len(d.flights) > 0) && !d.bugs.releaseUnaware {
+		var named bool
+		if named, err = d.releaseRead(sctx); err == nil && !named {
+			// Nothing to release, which has no event.
+			clock.endSpan(slog.LevelInfo, nil, slog.String(attrTransition, "released"), slog.String(attrOutcome, "not_holder"), slog.Int(attrAttempts, 1))
+			return
+		}
+	} else {
+		err = d.releaseFrom(sctx, d.man, d.version)
+	}
 	outcome, level := "released", slog.LevelInfo
 	if err != nil {
 		// The manifest may have no lease entry all the same, and may still name this instance.
@@ -842,6 +873,23 @@ func (d *DB) releaseFrom(ctx context.Context, m format.Manifest, version store.V
 	return nil
 }
 
+// releaseRead reads the manifest and releases the lease, as [DB.releaseFrom] does, if the manifest names
+// this instance as the holder, which it reports. It requires the manifest lock.
+func (d *DB) releaseRead(ctx context.Context) (named bool, err error) {
+	m, version, found, err := d.fetchManifest(ctx)
+	if err != nil {
+		return false, err
+	}
+	if found && m.Lease != nil && m.Lease.Holder == d.id {
+		return true, d.releaseFrom(ctx, m, version)
+	}
+	d.version, d.flights, d.unsure = "", nil, false
+	d.mu.Lock()
+	d.holder = false
+	d.mu.Unlock()
+	return false, nil
+}
+
 // release the lease when the instance is closed, until the manifest does not name this instance,
 // ctx is done, or it has tried for as long as the lease lasts. Unlike [DB.releaseOnce], it reads
 // the manifest first, so it also releases a lease that the instance holds without knowing it.
@@ -868,20 +916,16 @@ func (d *DB) release(ctx context.Context) (err error) {
 	for d.version != "" || d.unsure {
 		sctx = clock.trace(sctx, spanLease, false)
 		attempts++
-		m, version, found, err := d.fetchManifest(sctx)
-		if errors.Is(err, format.ErrNewerVersion) || errors.Is(err, format.ErrMalformed) {
+		named, err := d.releaseRead(sctx)
+		if manifestUnreadable(err) {
 			// The manifest cannot be read, so the lease cannot be released.
 			return err
 		}
-		if err == nil {
-			if !found || m.Lease == nil || m.Lease.Holder != d.id {
-				d.version, d.flights, d.unsure = "", nil, false
-				// Nothing to release, which has no event.
-				clock.endSpan(slog.LevelInfo, nil, slog.String(attrTransition, "released"), slog.String(attrOutcome, "not_holder"),
-					slog.Int(attrAttempts, attempts))
-				return nil
-			}
-			err = d.releaseFrom(sctx, m, version)
+		if err == nil && !named {
+			// Nothing to release, which has no event.
+			clock.endSpan(slog.LevelInfo, nil, slog.String(attrTransition, "released"), slog.String(attrOutcome, "not_holder"),
+				slog.Int(attrAttempts, attempts))
+			return nil
 		}
 		if err == nil {
 			d.finish(sctx, &clock, slog.LevelInfo, eventLease, nil, slog.String(attrTransition, "released"), slog.String(attrOutcome, "released"), slog.Int(attrAttempts, attempts), clock.total())

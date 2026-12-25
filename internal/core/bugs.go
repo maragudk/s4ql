@@ -148,6 +148,35 @@ type bugs struct {
 	// renewWaitsForWriter makes the renewal wait for the writer lock, so that the lease is not
 	// renewed while a write transaction is open.
 	renewWaitsForWriter bool
+	// walkWithoutRenewal makes a catch-up renew the lease no more once it walks the log.
+	walkWithoutRenewal bool
+	// lostWhileCaughtUp makes a catch-up that loses the lease at its very end count as done.
+	lostWhileCaughtUp bool
+	// staleHead makes a catch-up that does not find the position of the cache in the log stop the
+	// instance without another read of the manifest.
+	staleHead bool
+	// commitNeverReads makes a commit whose swap gets no answer read the manifest only after a refusal.
+	commitNeverReads bool
+	// unreadableRetried makes a commit of unknown outcome go on after it has read a manifest that this
+	// version can never read.
+	unreadableRetried bool
+	// releaseUnaware makes the one try to release the lease after a stop trust the manifest that the
+	// instance knows, also after a request with an unknown outcome.
+	releaseUnaware bool
+	// expiryForgotten makes a lease that has run out by a clock valid again when the clock is set back,
+	// before a renewal.
+	expiryForgotten bool
+	// rowsUntilMarked makes the rows of a write transaction go on after the instance has lost the lease
+	// until the lease task has ended the transaction.
+	rowsUntilMarked bool
+	// servingInTwoLooks makes [Tx.Serving] look at the transaction in one critical section and at the
+	// instance in another.
+	servingInTwoLooks bool
+	// beginStopsLate makes a [DB.Begin] that meets a local failure free the writer lock before it stops
+	// the instance.
+	beginStopsLate bool
+	// checkpointStopsLate makes a checkpoint that fails log its event before it stops the instance.
+	checkpointStopsLate bool
 	// keepIdleTx makes the lease task leave a write transaction that is open and idle alone when the
 	// instance has lost its lease, and wait for its end before it takes the lease again.
 	keepIdleTx bool

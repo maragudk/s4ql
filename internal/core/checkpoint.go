@@ -88,9 +88,23 @@ func (d *DB) checkpoint(ctx context.Context) error {
 			attrs = append(attrs, slog.Int(attrCheckpointLog, after.log), slog.Int(attrCheckpointMoved, max(0, after.checkpointed-before.checkpointed)))
 		}
 	}
-	d.finish(ctx, &clock, level, eventCheckpoint, err, attrs...)
-	if err != nil {
-		return d.stop(unit, fmt.Errorf("%w: a checkpoint of the cache: %w", ErrLocal, err))
+	if err == nil {
+		d.finish(ctx, &clock, level, eventCheckpoint, nil, attrs...)
+		return nil
 	}
-	return nil
+	cause := fmt.Errorf("%w: a checkpoint of the cache: %w", ErrLocal, err)
+	if d.bugs.checkpointStopsLate {
+		// The planted bug.
+		d.finish(ctx, &clock, level, eventCheckpoint, err, attrs...)
+		return d.stop(unit, cause)
+	}
+	// The instance stops before the event of the checkpoint, so that nothing is served while it is logged.
+	d.mu.Lock()
+	first, stopped := d.stopLocked(cause)
+	d.mu.Unlock()
+	d.finish(ctx, &clock, level, eventCheckpoint, err, attrs...)
+	if first {
+		d.stopEvent(unit, cause)
+	}
+	return stopped
 }

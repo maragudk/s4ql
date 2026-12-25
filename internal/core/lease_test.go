@@ -824,6 +824,140 @@ func TestLease_unsure(t *testing.T) {
 	})
 }
 
+func TestLease_releaseUnsure(t *testing.T) {
+	t.Run("should release after a stop a lease that it holds without knowing it", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			// The create of the manifest that takes the lease is applied, and its answer is lost.
+			s := newScriptStore(w.client())
+			s.on("create", "manifest", lose, 1)
+			vfs, options := checkpointFaults(t, 1000)
+			d := w.openOn(t, "a", s, options)
+			synctest.Wait()
+			is.Equal(t, d.ID(), w.manifest(t).Lease.Holder)
+			stopLocally(t, vfs, d)
+			is.NotError(t, d.WaitLeaseTask(t.Context()))
+			is.True(t, w.manifest(t).Lease == nil, "the lease is not released")
+			// It reads the manifest once, and swaps it once.
+			is.Equal(t, 1, s.count("swap", "manifest"))
+		})
+	})
+
+	t.Run("should release after a stop the lease from the manifest of a renewal whose answer was lost", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s := newScriptStore(w.client())
+			vfs, options := checkpointFaults(t, 1000)
+			options.RenewAfter = 10 * time.Second
+			d := w.openOn(t, "a", s, options)
+			is.NotError(t, d.Wait(t.Context()))
+			s.on("swap", "manifest", lose, 1)
+			time.Sleep(10*time.Second + time.Millisecond)
+			is.Equal(t, 1, s.count("swap", "manifest"))
+			stopLocally(t, vfs, d)
+			is.NotError(t, d.WaitLeaseTask(t.Context()))
+			is.True(t, w.manifest(t).Lease == nil, "the lease is not released")
+		})
+	})
+
+	t.Run("should not release after a stop the lease of another instance, when it was unsure whether it held it", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s := newScriptStore(w.client())
+			s.on("create", "manifest", drop, 1)
+			s.on("get", "manifest", pass, 1)
+			s.on("get", "manifest", drop, -1)
+			vfs, options := checkpointFaults(t, 1000)
+			d := w.openOn(t, "a", s, options)
+			synctest.Wait()
+			b := w.serve(t, "b", core.Options{})
+			s.clear()
+			stopLocally(t, vfs, d)
+			is.NotError(t, d.WaitLeaseTask(t.Context()))
+			is.Equal(t, b.ID(), w.manifest(t).Lease.Holder)
+			is.Equal(t, 0, s.count("swap", "manifest"))
+		})
+	})
+}
+
+// stopLocally stops d with a local failure: the open of a reader's connection through vfs fails.
+func stopLocally(t *testing.T, vfs *faultvfs.VFS, d *core.DB) {
+	t.Helper()
+	vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
+	_, err := d.Reader(t.Context())
+	is.Error(t, core.ErrLocal, err)
+	is.Error(t, core.ErrLocal, d.Err())
+}
+
+func TestLease_clockSetBack(t *testing.T) {
+	// ahead sets the wall clock of h a minute ahead, which is longer than the lease lasts.
+	ahead := func(h *hookHost) { h.ahead.Store(int64(time.Minute)) }
+
+	t.Run("should refuse after it has found that the lease ran out by the clocks, also once the clock is set back, until the lease is renewed", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s, h := newScriptStore(w.client()), &hookHost{Host: w.host}
+			d := w.openWith(t, "a", h, s, core.Options{})
+			is.NotError(t, d.Wait(t.Context()))
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			s.on("swap", "", drop, -1)
+			s.on("get", "", drop, -1)
+
+			time.Sleep(time.Second)
+			ahead(h)
+			is.Error(t, core.ErrNoLease, tx.Serving(t.Context()))
+			h.ahead.Store(0)
+			err = tx.Serving(t.Context())
+			is.Error(t, core.ErrNoLease, err)
+			is.True(t, strings.Contains(fmt.Sprint(err), "lease_expired_wall"), fmt.Sprint(err))
+			is.Error(t, core.ErrNoLease, readErr(t, d))
+
+			s.clear()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			is.NotError(t, d.Wait(ctx))
+			is.NotError(t, tx.Serving(t.Context()))
+			is.NotError(t, tx.Rollback(t.Context()))
+		})
+	})
+
+	t.Run("should let Wait return soon after a clock that jumped ahead is set back", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			h := &hookHost{Host: w.host}
+			d := w.openWith(t, "a", h, w.client(), core.Options{})
+			is.NotError(t, d.Wait(t.Context()))
+			time.Sleep(time.Second)
+			ahead(h)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			waited := make(chan error, 1)
+			go func() { waited <- d.Wait(ctx) }()
+			synctest.Wait()
+			h.ahead.Store(0)
+			is.NotError(t, <-waited)
+		})
+	})
+
+	t.Run("should fail a begin that waits as soon as another call finds that the lease ran out by the wall clock", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s, h := newScriptStore(w.client()), &hookHost{Host: w.host}
+			d := w.openWith(t, "a", h, s, core.Options{})
+			is.NotError(t, d.Wait(t.Context()))
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			s.on("swap", "", drop, -1)
+			s.on("get", "", drop, -1)
+			waiter := make(chan error, 1)
+			go func() { waiter <- beginErr(t, d) }()
+			synctest.Wait()
+			ahead(h)
+			is.Equal(t, 0, len(waiter))
+			is.Error(t, core.ErrNoLease, readErr(t, d))
+			synctest.Wait()
+			is.Equal(t, 1, len(waiter))
+			is.Error(t, core.ErrNoLease, <-waiter)
+			is.NotError(t, tx.Rollback(t.Context()))
+		})
+	})
+}
+
 func TestLease_waiting(t *testing.T) {
 	// waiting starts a write transaction on d and a call that waits for it.
 	waiting := func(t *testing.T, d *core.DB) (*core.Tx, chan error) {

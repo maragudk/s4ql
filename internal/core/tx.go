@@ -141,9 +141,19 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 		return nil, err
 	}
 	if err := d.w.c.Exec("begin immediate"); err != nil {
+		if d.bugs.beginStopsLate {
+			// The planted bug.
+			d.unuse(d.w)
+			d.writerLock.Release(ctx)
+			d.host.Yield(ctx, "core: a begin between the writer lock and the stop")
+			return nil, d.cacheError(ctx, "begin", err)
+		}
+		// The stop for a local failure comes before the lock is free, so that no other writer begins, and
+		// commits, on a cache that has failed.
+		err = d.cacheError(ctx, "begin", err)
 		d.unuse(d.w)
 		d.writerLock.Release(ctx)
-		return nil, d.cacheError(ctx, "begin", err)
+		return nil, err
 	}
 	parent, err := d.w.position()
 	if err != nil {
@@ -205,12 +215,17 @@ func (tx *Tx) check(ctx context.Context, operation string) error {
 // or nil. The stop comes before the rest, so that every call after it carries its cause, but for the
 // error after which the transaction can only be rolled back if that error carries the stop itself.
 func (tx *Tx) state() error {
+	tx.d.mu.Lock()
+	defer tx.d.mu.Unlock()
+	return tx.stateLocked()
+}
+
+// stateLocked is [Tx.state] with [DB.mu] held.
+func (tx *Tx) stateLocked() error {
 	if tx.done {
 		return ErrTxDone
 	}
-	tx.d.mu.Lock()
 	stopped, lease := tx.d.stopped, tx.lease
-	tx.d.mu.Unlock()
 	switch {
 	case stopped != nil && errors.Is(tx.failed, stopped):
 		return tx.failed
@@ -333,13 +348,24 @@ func (tx *Tx) endForLease(ctx context.Context) {
 // calls of a transaction that is open do not look at the clocks, because its commit is judged by its
 // manifest swap. It also fails with [ErrTxDone] on a transaction that has ended, and with the error
 // after which the transaction can only be rolled back.
+//
+// It looks at the transaction and at the instance at one moment: an instance that has ended the
+// transaction can serve again by the next.
 func (tx *Tx) Serving(ctx context.Context) error {
-	if err := tx.state(); err != nil {
+	d := tx.d
+	d.mu.Lock()
+	if err := tx.stateLocked(); err != nil {
+		d.mu.Unlock()
 		return err
 	}
-	tx.d.mu.Lock()
-	err := tx.d.servingLocked()
-	tx.d.mu.Unlock()
+	if d.bugs.servingInTwoLooks {
+		// The planted bug.
+		d.mu.Unlock()
+		d.host.Yield(ctx, "core: the check of a statement between its two looks")
+		d.mu.Lock()
+	}
+	err := d.servingLocked()
+	d.mu.Unlock()
 	if err != nil {
 		return tx.d.refused(ctx, "statement", err)
 	}
@@ -473,9 +499,18 @@ func (tx *Tx) conn() *conn      { return tx.c }
 func (tx *Tx) open() bool       { return !tx.done }
 func (tx *Tx) rowsRead() *int64 { return &tx.read }
 
+// Aborted is nil while rows that a statement of the transaction read can still be given, also rows that
+// it holds outside the cache, such as those of a [ReadSpool]. Otherwise it is the error with which they
+// end: [ErrTxDone] once the transaction has ended, the error of the stop once the instance has stopped, or
+// an error that wraps [ErrTxLeaseLost] once the instance has lost its lease. A lease that has only run out
+// by the clocks ends no rows.
+func (tx *Tx) Aborted() error {
+	return tx.aborted()
+}
+
 // aborted reports whether a scan must stop: because the transaction has ended, because the
-// instance has stopped, or because the lease task has ended the transaction. The stop comes before
-// the lease, as in [Tx.state].
+// instance has stopped, or because it has lost the lease and has ended the transaction or is about to.
+// The stop comes before the lease, as in [Tx.state].
 func (tx *Tx) aborted() error {
 	if tx.done {
 		return ErrTxDone
@@ -484,14 +519,19 @@ func (tx *Tx) aborted() error {
 		// The planted bug.
 		return tx.Lost()
 	}
-	// A scan that is running when the instance stops is aborted, as one of a read is.
-	if err := tx.d.stoppedError(); err != nil {
-		return err
-	}
-	// A scan is a call that the caller can keep running for long, so it looks at each row
-	// whether the lease task has ended the transaction.
-	if tx.marked.Load() {
-		return tx.Lost()
+	// A scan is a call that the caller can keep running for long, so it looks at each row. One that is
+	// running when the instance stops is aborted, as one of a read is.
+	tx.d.mu.Lock()
+	defer tx.d.mu.Unlock()
+	switch {
+	case tx.d.stopped != nil:
+		return tx.d.stopped
+	case tx.lease != nil:
+		return tx.lease.err
+	case !tx.d.holder && !tx.d.bugs.rowsUntilMarked:
+		// (With rowsUntilMarked, the planted bug.) The lease task logs the loss before it ends the
+		// transaction, which takes as long as the logger does.
+		return fmt.Errorf("%w: %v", ErrTxLeaseLost, "not_holder")
 	}
 	return nil
 }
@@ -1715,12 +1755,14 @@ func zeroValue(typ s4qlpb.Type) *s4qlpb.Value {
 // and commits if the lease is valid by the clocks, as a read does.
 //
 // If the swap ends without an answer, the instance asks the store until it knows: it sends the
-// same swap again, and after a refusal it reads the manifest, and looks for the commit object in
-// the log if another instance has taken the lease. It goes on with that when the instance stops
-// meanwhile. It returns an error that wraps [ErrOutcomeUnknown], and no other error, only if ctx
-// is done before it knows, or if it has to look for the commit object in a log that holds a commit
-// object that can never be read. The instance then serves nothing until it has found out, and
-// finds out without the caller: see [DB.resumeLocked]. Every other error means that the
+// same swap again, and after a refusal, or a second attempt without an answer, it reads the manifest,
+// and looks for the commit object in the log if another instance has taken the lease. While the store
+// answers no write and the manifest that it reads is the one from before the swap, it goes on: a swap
+// that is on its way can still be applied, and only another write rules that out. It goes on with all
+// that when the instance stops meanwhile. It returns an error that wraps [ErrOutcomeUnknown], and no
+// other error, only if ctx is done before it knows, or if it can never read what would tell: the
+// manifest, or a commit object of the log. The instance then serves nothing until it has found out,
+// and finds out without the caller: see [DB.resumeLocked]. Every other error means that the
 // transaction is not committed: it wraps [ErrNoLease] if the instance did not hold the lease any
 // more, [ErrStopped] if the instance has stopped, and [ErrTooLarge] if the store refuses the commit
 // object as too large, which it does at once, without trying again.
@@ -2068,6 +2110,7 @@ func (tx *Tx) publish(ctx context.Context, name format.Name, attempts *int) (pub
 
 		*attempts++
 		result, err := d.send(ctx, f, nil)
+		read := false
 		switch result {
 		case sendApplied:
 			return published, nil
@@ -2075,15 +2118,29 @@ func (tx *Tx) publish(ctx context.Context, name format.Name, attempts *int) (pub
 			// The same swap is sent again. If that is applied, the transaction is committed,
 			// whether the first attempt arrived or not.
 			last = err
+			if f.attempts > 1 && !d.bugs.commitNeverReads {
+				// (With commitNeverReads, the planted bug.) The store may answer reads alone for as long
+				// as the caller waits, so the manifest is read too.
+				read = true
+			}
 		case sendRefused:
 			// A refusal does not say that an earlier attempt was applied: the store may refuse a
 			// swap from the right version while another write to the manifest is on its way. So
 			// the manifest is read.
+			read = true
+		}
+		if read {
 			*attempts++
 			o, landed, m, err := d.observe(ctx)
 			switch o {
 			case observedNothing:
 				last = err
+			case observedUnreadable:
+				last = err
+				if f.unknown && !d.bugs.unreadableRetried {
+					// (With unreadableRetried, the planted bug.) No later read can tell more.
+					return unknown, err
+				}
 			case observedUnchanged:
 				// Nothing was applied. The same swap is sent again.
 			case observedLanded:

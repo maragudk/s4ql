@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"log/slog"
 	"math"
 	"math/rand/v2"
@@ -1370,6 +1371,47 @@ func TestTx_Commit_large(t *testing.T) {
 	})
 }
 
+func TestTx_Commit_readsAlone(t *testing.T) {
+	t.Run("should find that a commit whose answer was lost is in the log while the store answers reads alone", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s, d, tx := committing(t, w, core.Options{})
+			s.on("swap", "manifest", lose, 1)
+			s.on("swap", "manifest", drop, -1)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			is.NotError(t, tx.Commit(ctx))
+			is.Equal(t, 2, len(w.commits(t)))
+			is.Equal(t, "t1(k*0): \nt2(k*0): ", read(t, d))
+			// The first attempt without an answer is followed by another, and only then by a read.
+			is.Equal(t, 1, s.count("get", "manifest")-1)
+		})
+	})
+
+	t.Run("should give an unknown outcome at once when the manifest that would tell needs a newer version", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s, d, tx := committing(t, w, core.Options{})
+			s.on("swap", "manifest", lose, 1)
+			s.on("swap", "", drop, -1)
+			s.on("get", "", drop, -1)
+			done := make(chan error, 1)
+			go func() { done <- tx.Commit(t.Context()) }()
+			time.Sleep(time.Second)
+			data, _, ok := w.store.Object("db/manifest.json")
+			is.True(t, ok)
+			newer := bytes.Replace(data, []byte(`"version": 0`), []byte(`"version": 1`), 1)
+			is.True(t, !bytes.Equal(newer, data), string(data))
+			newHandLog(t, w).publishBytes(newer)
+			s.clear()
+			<-d.Done()
+			is.Error(t, format.ErrNewerVersion, d.Err())
+			start := time.Now()
+			err := <-done
+			is.Error(t, core.ErrOutcomeUnknown, err)
+			is.True(t, time.Since(start) < time.Minute, fmt.Sprint(time.Since(start)))
+		})
+	})
+}
+
 func TestTx_Commit_settling(t *testing.T) {
 	const without, with = "t1(k*0): ", "t1(k*0): \nt2(k*0): "
 
@@ -1400,9 +1442,11 @@ func TestTx_Commit_settling(t *testing.T) {
 	t.Run("should settle a commit of unknown outcome as soon as the caller has its answer, and not at the next renewal", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			s, d, tx := committing(t, w, core.Options{})
-			// The swap is applied, its answer is lost, and the attempt after it is lost too.
+			// The swap is applied, its answer is lost, and the attempt after it and the read of the manifest
+			// are lost too.
 			s.on("swap", "manifest", lose, 1)
 			s.on("swap", "", drop, 1)
+			s.on("get", "manifest", drop, 1)
 			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 			defer cancel()
 			is.Error(t, core.ErrOutcomeUnknown, tx.Commit(ctx))
@@ -4313,4 +4357,123 @@ func (s *armingSpool) Seek(offset int64, whence int) (int64, error) {
 
 func (s *armingSpool) Close() error {
 	return s.f.Close()
+}
+
+func TestTx_Serving_lost(t *testing.T) {
+	for _, planted := range []bool{false, true} {
+		name := "should not pass the check of a statement in a transaction that has ended for the lease"
+		if planted {
+			name = "should pass it under the planted bug, by which the check looks at the transaction and at the instance at two moments"
+		}
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world) {
+				var options core.Options
+				if planted {
+					options.Plant("servingInTwoLooks")
+				}
+				resume := make(chan struct{})
+				h := &hookHost{Host: w.host, yielding: func(site string) {
+					if site == "core: the check of a statement between its two looks" {
+						<-resume
+					}
+				}}
+				s := newScriptStore(w.client())
+				a := w.openWith(t, "a", h, s, options)
+				is.NotError(t, a.Wait(t.Context()))
+				tx, err := a.Begin(t.Context())
+				is.NotError(t, err)
+				// The answer of the check, and whether the transaction had ended when it was given.
+				type answer struct{ err, lost error }
+				checked := make(chan answer, 1)
+				go func() {
+					err := tx.Serving(t.Context())
+					checked <- answer{err: err, lost: tx.Lost()}
+				}()
+				synctest.Wait()
+				s.on("swap", "", drop, -1)
+				s.on("get", "", drop, -1)
+				b := w.serve(t, "b", core.Options{})
+				s.clear()
+				time.Sleep(6 * time.Second)
+				is.Error(t, core.ErrTxLeaseLost, tx.Lost())
+				is.NotError(t, b.Close(t.Context()))
+				waitServes(t, a)
+				close(resume)
+				got := <-checked
+				is.NotError(t, got.err)
+				is.Equal(t, planted, got.lost != nil)
+				is.Error(t, core.ErrTxLeaseLost, tx.Serving(t.Context()))
+				is.NotError(t, tx.Rollback(t.Context()))
+			})
+		})
+	}
+}
+
+func TestTx_Scan_lost(t *testing.T) {
+	t.Run("should give no row of a scan once the instance has lost the lease, also while the loss is logged", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			h := &lossHandler{lost: make(chan struct{}), resume: make(chan struct{})}
+			s := newScriptStore(w.client())
+			a := w.openOn(t, "a", s, core.Options{Logger: slog.New(h)})
+			is.NotError(t, a.Wait(t.Context()))
+			transact(t, a, create("t1", 1, "k"), upsert("t1", 1), upsert("t1", 2))
+			tx, err := a.Begin(t.Context())
+			is.NotError(t, err)
+			next, stop := iter.Pull2(tx.Scan(t.Context(), "t1"))
+			defer stop()
+			_, err, ok := next()
+			is.True(t, ok)
+			is.NotError(t, err)
+
+			s.on("swap", "", drop, -1)
+			s.on("get", "", drop, -1)
+			w.serve(t, "b", core.Options{})
+			s.clear()
+			<-h.lost
+			_, err, ok = next()
+			is.True(t, ok)
+			is.Error(t, core.ErrTxLeaseLost, err)
+			close(h.resume)
+			_, _, ok = next()
+			is.True(t, !ok)
+			is.NotError(t, tx.Rollback(t.Context()))
+		})
+	})
+}
+
+func TestDB_Begin_localFailure(t *testing.T) {
+	for _, planted := range []bool{false, true} {
+		name := "should let no other writer in after a begin that a local failure ended"
+		if planted {
+			name = "should let another writer commit under the planted bug, by which the lock is free before the instance stops"
+		}
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			vfs, options := checkpointFaults(t, 1000)
+			if planted {
+				options.Plant("beginStopsLate")
+			}
+			between := 0
+			var d *core.DB
+			h := &hookHost{Host: w.host, yielding: func(site string) {
+				if site == "core: a begin between the writer lock and the stop" {
+					between++
+					transact(t, d, upsert("t1", 1))
+				}
+			}}
+			d = w.openWith(t, "a", h, w.client(), options)
+			is.NotError(t, d.Wait(t.Context()))
+			transact(t, d, create("t1", 1, "k"))
+			// Another connection changes the position and changes it back, so that the next begin reads the file.
+			for _, position := range []string{strings.Repeat("ab", 32), w.manifest(t).Head.String()} {
+				setCachePosition(t, filepath.Join(w.dir, "a.db"), position)
+			}
+			commits := len(w.commits(t))
+			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, Times: 1})
+			is.Error(t, core.ErrLocal, beginErr(t, d))
+			is.Error(t, core.ErrLocal, beginErr(t, d))
+			is.Equal(t, planted, between == 1)
+			is.Equal(t, commits+between, len(w.commits(t)))
+		})
+	}
 }
