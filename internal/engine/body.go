@@ -724,7 +724,7 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *group
 			if computed < 0 {
 				computed = i
 			}
-			if moved < 0 && l.query.Select.HasWindow() && w.computedIn(l, e) {
+			if moved < 0 && l.query.Select.HasWindow() && e.Kind == stmt.ExprColumn {
 				moved = i
 			}
 		}
@@ -858,7 +858,8 @@ func (w *written) computed(l *level, e stmt.Expression) bool {
 }
 
 // text is one for two expressions, e of the level l and another, that are the same but for the text of a literal,
-// and for two copies of a subquery. It is empty for an expression of more than 1,000 parts or 64 KiB.
+// and for two copies of a subquery. It is empty for an expression of more than 1,000 parts, or of more than 64 KiB as
+// it is written here.
 func (w *written) text(l *level, e stmt.Expression) string {
 	var b strings.Builder
 	left := 1000
@@ -908,11 +909,6 @@ func (w *written) text(l *level, e stmt.Expression) string {
 	}
 	sum := sha256.Sum256([]byte(b.String()))
 	return string(sum[:])
-}
-
-// computedIn reports whether a column in the expression e of the level l is a computed value of a body.
-func (w *written) computedIn(l *level, e stmt.Expression) bool {
-	return e.Kind == stmt.ExprColumn && w.computed(l, e) || slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.computedIn(l, o) })
 }
 
 // hasSubquery reports whether a value in the expression e of the level l is a subquery or has one. It reports so,

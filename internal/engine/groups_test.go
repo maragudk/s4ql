@@ -949,6 +949,7 @@ func TestEngine_groupZeros(t *testing.T) {
 		{"select r, k = 1 as f, case when k = 1 then 0 else 1 end as a, case when k = 1 then 0 else 1 end as b from t where k < 3", "select r, min(a), min(case f when 0 then 1 end), min(b) from x group by r", true},
 		{"select case k when 10 then 0.0" + strings.Repeat(" when 11 then 1.0", 600) + " else q end as r, w from (select k, w, (select t2.r from t as t2 where t2.k = t.k) as q from t)", "select r, min(w) from x group by r order by r", true},
 		{"select r, w from t", "select r * 1.0, min(w), count(*) over () from x group by r * 1.0", false},
+		{"select r * 1.0 as a, w from t", "select a * 1.0, min(w), count(*) over () from x group by a * 1.0", false},
 		{"select distinct r, w from t", "select r * 1.0, min(w), count(*) over () from x group by r * 1.0", false},
 		// The keys show nothing of the row.
 		{"select r, s, k, k as a, k as b from t", "select s || s, min(a), max(k), min(b) from x group by s || s", false},
@@ -988,7 +989,7 @@ func TestEngine_groupZeros(t *testing.T) {
 	is.Equal(t, "", got.err, got.message)
 	is.EqualSlice(t, d.o.run(t, windowed).rows, got.rows)
 	// The refusal names the key that has to change.
-	for _, keys := range []string{"r, a", "r * 1.0, a"} {
+	for _, keys := range []string{"r, a", "r * 1.0, a", "a * 1.0, a"} {
 		src := "with x as (select r, r * 1.0 as a, w from t) select " + keys + ", min(w), count(*) over () from x group by " + keys
 		got := d.i.query(src)
 		is.True(t, strings.HasSuffix(got.message, fmt.Sprintf("(at offset %v)", len(src)-1)), src, got.message)
@@ -999,6 +1000,8 @@ func TestEngine_groupZeros(t *testing.T) {
 		wide = "select r, k, a || a as a from (" + wide + ")"
 	}
 	got = d.i.query("select r, min(a), max(k), min(a || 'b') from (" + wide + ") where k < 0 group by r")
+	is.True(t, strings.Contains(got.message, "real key of GROUP BY beside MIN or MAX over a CTE"), got.message)
+	got = d.i.query("select r, min(a), max(k), min(k + 1) from (select r, k, s || '" + strings.Repeat(`\`, 33_000) + "' as a from t) where k < 0 group by r")
 	is.True(t, strings.Contains(got.message, "real key of GROUP BY beside MIN or MAX over a CTE"), got.message)
 	// The values are longer than any statement when they are written out.
 	long := "select r, k, k as a from t"
