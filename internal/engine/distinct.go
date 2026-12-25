@@ -268,7 +268,7 @@ func (d *distinct) order(o *Order, columns []core.KeyColumn, keys []sortKey) err
 			continue
 		}
 		key := d.keys[at]
-		key.descending = k.descending && !(d.ascending && !d.limited)
+		key.descending = k.descending && (!d.ascending || d.limited)
 		d.keys = slices.Insert(slices.Delete(d.keys, at, at+1), d.explicit, key)
 		d.explicit++
 	}

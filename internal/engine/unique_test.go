@@ -271,7 +271,7 @@ func TestEngine_updateUniqueForeignKey(t *testing.T) {
 	const (
 		tail  = ") strict, without rowid"
 		start = "UNIQUE constraint failed: p.n; the UPDATE changes the row that has these values after this one, and a foreign key holds for them at the end of each statement; "
-		write = "write INSERT with every column of each row and its new values, ON CONFLICT (k) DO UPDATE SET n = excluded.n, and put a row that gives values up before the one that takes them; where rows exchange values, put one of them before the others too, with values that no row has"
+		write = "write INSERT with every column of each row and its new values, ON CONFLICT (k) DO UPDATE SET n = excluded.n, and put a row that gives values up before the one that takes them; where rows exchange values, put each of them first once more, with values that no row has"
 		key   = "no rewrite as one statement is known, as the table has no other primary key or unique NOT NULL column by which an INSERT with ON CONFLICT finds the row"
 	)
 	for _, c := range []struct {
@@ -315,6 +315,9 @@ func TestEngine_updateUniqueForeignKey(t *testing.T) {
 		d.run("insert into p values (2, 3, 3), (1, 2, 2) on conflict (k) do update set n = excluded.n, v = excluded.v").ok()
 		d.run("insert into p values (1, 99, 99), (2, 2, 2), (1, 3, 3) on conflict (k) do update set n = excluded.n, v = excluded.v").ok()
 		is.EqualSlice(t, []string{"1,3,3", "2,2,2"}, d.i.query("select * from p order by k").rows)
+		// Three rows that exchange the values of the two columns the other way round.
+		d.run("insert into p values (3, 1, 1), (1, 97, 97), (2, 98, 98), (3, 99, 99), (1, 2, 1), (2, 1, 3), (3, 3, 2) on conflict (k) do update set n = excluded.n, v = excluded.v").ok()
+		is.EqualSlice(t, []string{"1,2,1", "2,1,3", "3,3,2"}, d.i.query("select * from p order by k").rows)
 		d.same()
 	})
 

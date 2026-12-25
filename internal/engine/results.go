@@ -492,7 +492,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	}
 	if a := b.agg; a != nil {
 		r.predicates = a.Having
-		if a.InvalidHaving {
+		if a.InvalidHaving || a.GroupBy == nil && len(a.Having) > 0 && r.scope.outerAgg && !r.scope.agg {
 			return nil, &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "HAVING clause on a non-aggregate query", Offset: -1}
 		}
 		if outer == nil {

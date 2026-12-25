@@ -134,8 +134,15 @@ func (s *subqueries) listedAggregate() error {
 // outerAggregate reports whether the subquery, whose table has the columns of, has an aggregate of columns of the
 // statement around it alone, but for one in its WHERE.
 func (in *inner) outerAggregate(of map[string]int) bool {
+	outer, _ := in.aggregateScopes(of)
+	return outer
+}
+
+// aggregateScopes reports what [inner.outerAggregate] does, and whether a term of GROUP BY has an aggregate of the
+// subquery itself, unless the list is resolved.
+func (in *inner) aggregateScopes(of map[string]int) (outer, grouped bool) {
 	if in.list != nil {
-		return in.list.scope.outerAgg
+		return in.list.scope.outerAgg, false
 	}
 	aliases := map[string]resultAlias{}
 	var scope expressionScope
@@ -151,7 +158,12 @@ func (in *inner) outerAggregate(of map[string]int) bool {
 			aliases[c.Alias.Fold()] = resultAlias{expressionScope: item}
 		}
 	}
-	for _, e := range slices.Concat(in.agg.GroupBy, in.agg.Having) {
+	for _, e := range in.agg.GroupBy {
+		term := aliasScope(e, of, aliases)
+		grouped = grouped || e.HasAggregate() && term.agg
+		scope.include(term)
+	}
+	for _, e := range in.agg.Having {
 		scope.include(aliasScope(e, of, aliases))
 	}
 	if in.order != nil {
@@ -159,7 +171,7 @@ func (in *inner) outerAggregate(of map[string]int) bool {
 			scope.include(aliasScope(c.Expression, of, aliases))
 		}
 	}
-	return scope.outerAgg
+	return scope.outerAgg, grouped
 }
 
 // draws reports whether a subquery that runs for each row of the statement around it calls randomblob.
@@ -223,7 +235,10 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 			}
 		}
 	}
-	aggregated := false
+	if n, ok := sharedName(in, of, outside); ok {
+		l.refuse("column of a table outside a subquery that has the name of a table in it, beside a column in the subquery of the same name; give the table in the subquery another alias", n.Offset)
+	}
+	var aggregated, grouped bool
 	if in.agg != nil {
 		// A name that neither the subquery nor the statement has makes no aggregate one of the statement.
 		found := maps.Clone(of)
@@ -232,7 +247,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 				found[n.Fold()] = -1
 			}
 		})
-		aggregated = in.outerAggregate(found)
+		aggregated, grouped = in.aggregateScopes(found)
 		for _, e := range in.agg.GroupBy {
 			if e.Kind == stmt.ExprColumn && outside(e.Column) {
 				l.refuse("column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", e.Column.Offset)
@@ -314,10 +329,12 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 		if _, ok := errors.AsType[*stmt.NotSupportedError](err); ok {
 			return nil
 		}
-		if failed, ok := errors.AsType[*sqlerr.Error](err); ok && aggregated && !strings.HasPrefix(failed.Message, "no such column: ") && !strings.HasPrefix(failed.Message, "ambiguous column name: ") {
-			// With parameters in it, an aggregate of the statement is taken for one of the subquery, so an error of
-			// an aggregate says nothing.
-			return nil
+		if aggregated && !grouped && slices.ContainsFunc(l.in.agg.GroupBy, stmt.Expression.HasAggregate) {
+			// SQLite takes an aggregate of the statement in GROUP BY, also one of an alias, which the parameters do
+			// not show. The statement pass checks no column against such terms, so one can be missing.
+			if se, ok := errors.AsType[*sqlerr.Error](err); !ok || se.Error() == aggregateInGroupBy().Error() {
+				return nil
+			}
 		}
 		return err
 	}
@@ -334,6 +351,48 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 		set.misuse, set.long, set.refused = in.set.misuse, in.set.long, l.named(b, s.outer, in.set.refused)
 	}
 	return nil
+}
+
+// sharedName gives the first name of a repeated term of the subquery in that has a table before it which the
+// subquery has too, but without the column, so that it is one of the statement, where the subquery names a
+// column of its own by the same name without a table. The statement pass takes the two for one column.
+func sharedName(in *inner, of map[string]int, outside func(stmt.Name) bool) (stmt.Name, bool) {
+	shares := func(n stmt.Name) bool {
+		table := stmt.Name{Value: n.Qualifier}.Fold() + "\x00"
+		for name := range of {
+			if n.Qualifier != "" && strings.HasPrefix(name, table) {
+				return true
+			}
+		}
+		return false
+	}
+	var names []stmt.Name
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprColumn {
+			names = append(names, e.Column)
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	s := in.query.Select
+	for _, c := range s.Results {
+		walk(c.Value.Expression)
+	}
+	for _, e := range slices.Concat(s.GroupBy, s.Having) {
+		walk(e)
+	}
+	for _, c := range s.OrderBy {
+		walk(c.Expression)
+	}
+	for _, n := range names {
+		bare := stmt.Name{Value: n.Value, Raw: n.Raw}
+		if _, local := of[bare.Fold()]; local && outside(n) && shares(n) && slices.ContainsFunc(names, func(o stmt.Name) bool { return o.Qualifier == "" && o.Fold() == bare.Fold() }) {
+			return n, true
+		}
+	}
+	return stmt.Name{}, false
 }
 
 // localTerms gives the select s of a refused subquery, whose table is t, with a column of the table in place of

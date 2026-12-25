@@ -104,6 +104,8 @@ type reading struct {
 	inGroupBy, inHaving bool
 	// core is that of the select that it reads, the inner one in a subquery, or nil outside a select.
 	core *ast.SimpleSelect
+	// tables are the names of the tables in the FROM of core, in ASCII lower case.
+	tables []string
 	// inCompound reports whether it is one of the selects of a compound.
 	inCompound bool
 	// inSort reports whether it reads a term of GROUP BY or ORDER BY.
@@ -1670,8 +1672,12 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	r.exists, r.existsCondition = false, false
 	outer := r.core
 	around := r.inCompound
-	r.core, r.inCompound = core, len(sel.Compounds) > 0
-	defer func() { r.core, r.inCompound = outer, around }()
+	tables := r.tables
+	r.core, r.tables, r.inCompound = core, nil, len(sel.Compounds) > 0
+	if core.From != nil {
+		r.tables = tableNames(core.From)
+	}
+	defer func() { r.core, r.tables, r.inCompound = outer, tables, around }()
 	distinct, distinctAt := r.distinct(core, exists)
 	if r.inner.Present() {
 		// A subquery of several columns has a refusal of its own.
@@ -1890,32 +1896,38 @@ func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
 // writtenAs gives e with each column that one of e and other names with its table, and the other
 // without it, as other writes it. The two are one column where SQLite finds both: a name without a table is
 // that of the only table of the statement that has it. Whether the tables have both is not checked here. In a
-// subquery, a name with a table that is not in its FROM is a column of the statement around it, and stays.
-func (r *recognizer) writtenAs(e, other Expression) Expression {
-	if a, b := e.Column, other.Column; (a.Qualifier == "") != (b.Qualifier == "") && asciiLower(a.Value) == asciiLower(b.Value) && !r.outside(a) && !r.outside(b) {
+// subquery, a name with a table that is not in its FROM is a column of the statement around it, and stays,
+// unless loose is set.
+func (r *recognizer) writtenAs(e, other Expression, loose bool) Expression {
+	if a, b := e.Column, other.Column; (a.Qualifier == "") != (b.Qualifier == "") && asciiLower(a.Value) == asciiLower(b.Value) && (loose || !r.outside(a) && !r.outside(b)) {
 		e.Column = b
 	}
 	e.Operands = slices.Clone(e.Operands)
 	for i := range min(len(e.Operands), len(other.Operands)) {
-		e.Operands[i] = r.writtenAs(e.Operands[i], other.Operands[i])
+		e.Operands[i] = r.writtenAs(e.Operands[i], other.Operands[i], loose)
 	}
 	return e
 }
 
 // outside reports whether the column n names a table that the subquery that the recognizer reads does not have.
 func (r *recognizer) outside(n Name) bool {
-	return n.Qualifier != "" && r.inSubquery() && r.core != nil && !slices.Contains(tableNames(r.core), asciiLower(n.Qualifier))
+	return n.Qualifier != "" && r.inSubquery() && r.core != nil && !slices.Contains(r.tables, asciiLower(n.Qualifier))
 }
 
 // matchGroup gives the number, from 1, of the first of keys that is e for SQLite, which compares what
 // the names stand for, or 0.
 func (r *recognizer) matchGroup(keys []Expression, e Expression) int {
-	for i, key := range keys {
-		if r.sameKey(r.writtenAs(e, key), key) {
-			return i + 1
-		}
+	return slices.IndexFunc(keys, func(key Expression) bool { return r.sameKey(r.writtenAs(e, key, false), key) }) + 1
+}
+
+// spelledApart says what to write where one of keys is e but for the table of a column outside the subquery, which
+// one of the two leaves out, or gives "". Where no table of the subquery has the column, the two are one term for
+// SQLite, and otherwise they are two.
+func (r *recognizer) spelledApart(keys []Expression, e Expression) string {
+	if !slices.ContainsFunc(keys, func(key Expression) bool { return r.sameKey(r.writtenAs(e, key, true), key) }) {
+		return ""
 	}
-	return 0
+	return "write each column in both terms with its table before it, as in t.c"
 }
 
 // sameKey reports whether a and b, which write each column in one way, are one expression for SQLite.
@@ -1945,7 +1957,7 @@ func (r *recognizer) negatesKey(e ast.Expr) bool {
 }
 
 // sameTokens reports whether a and b, as [recognizer.tokensOf] gives them, are equal but for a column that
-// one of them names with its table, and the other without, as [writtenAs] reads it.
+// one of them names with its table, and the other without.
 func sameTokens(a, b []string) bool {
 	qualified := func(ts []string) bool { return len(ts) > 2 && ts[1] == "." }
 	for len(a) > 0 && len(b) > 0 {
@@ -4684,7 +4696,7 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 }
 
 // testsLiteral reports whether e tests a literal for NULL. SQLite's parser reads one that is false as 0, and
-// drops the conditions that AND joins with it, so that no name in them is looked up. CURRENT_TIMESTAMP and the like
+// drops the conditions without a call that AND joins with it, so that no name in them is looked up. CURRENT_TIMESTAMP and the like
 // are calls to it.
 func testsLiteral(e *ast.Is) bool {
 	tested := e.X
@@ -5369,7 +5381,7 @@ func (r *recognizer) duplicateRandomAggregate(e Expression, seen *[]Expression) 
 			return 0, false
 		}
 		for _, prev := range *seen {
-			if prev.Equal(r.writtenAs(e, prev)) {
+			if prev.Equal(r.writtenAs(e, prev, false)) {
 				return e.Span.Start, true
 			}
 		}

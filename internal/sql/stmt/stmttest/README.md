@@ -774,8 +774,8 @@ A sequence of `nested` does not go through the `Generator` either. `nestedSequen
 - **`nestedDraw.pending` puts a missing name in a test for NULL,** after which SQLite goes on to some of the names behind it: in NOT EXISTS, EXISTS, IN, values, and, beside a column of the statement, LIKE and GROUP BY.
 - **`nestedDraw.grouped` draws a scalar subquery with GROUP BY and ORDER BY,** most often in a statement without FROM.
 - **`nestedDraw.returned` draws a RETURNING with a branch that fails and that no row takes.**
-- **`nestedDraw.distinct` draws the two forms of DISTINCT,** and one in a subquery of IN whose list and ORDER BY repeat an expression with a column of the statement. `nestedDraw.refused` draws two such expressions that differ in the table of one name.
-- **`nestedDraw.refused` draws a form that s4ql refuses** and queues what the message says to write.
+- **`nestedDraw.distinct` draws the two forms of DISTINCT,** and one in a subquery of IN whose list and ORDER BY repeat an expression with a column of the statement. `nestedDraw.refused` draws two such expressions that differ in the table of one name, which are one term where the subquery has no such column.
+- **`nestedDraw.refused` draws a form that s4ql refuses** and queues what the message says to write, where that is one statement.
 
 There is no model. No statement of the profile fails for a row, and an ORDER BY of a statement leaves only equal rows in any order. So SQLite's answer is the only right one, and the checks compare the error with its offset, the rows, the count of changes, and the event. `Call.NestedKind` names what a statement reached, by its form and its end.
 

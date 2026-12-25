@@ -320,8 +320,11 @@ func (n Name) span() Span { return Span{Start: n.Offset, End: n.Offset + len(n.R
 // WithArguments gives the select s, a subquery, with a parameter in place of each column that number gives
 // the number of one for. The conditions are then those of the text with a ? there, and number gives 0 for a
 // column that stays. The names of the result columns are lost with those of the list that are parameters. No
-// column that is a term of the ORDER BY or the GROUP BY alone may become a parameter.
+// column that is a term of the ORDER BY or the GROUP BY alone may become a parameter. An aggregate that has no
+// other columns is one of the statement around s, with one value for s, and becomes the parameter of its first,
+// except in WHERE and ON, where none may stand.
 func (s *Select) WithArguments(number func(Name) int) *Select {
+	misplaced := true
 	var expression func(e Expression) Expression
 	expression = func(e Expression) Expression {
 		if e.Kind == ExprColumn {
@@ -330,9 +333,13 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 			}
 			return e
 		}
+		written := e
 		e.Operands = slices.Clone(e.Operands)
 		for i, o := range e.Operands {
 			e.Operands[i] = expression(o)
+		}
+		if !misplaced && e.Kind == ExprAggregate && written.HasColumn() && !e.HasColumn() {
+			return Expression{Kind: ExprParameter, Parameter: number(written.firstColumn()), Span: e.Span}
 		}
 		return e
 	}
@@ -354,6 +361,13 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 	}
 
 	out := *s
+	out.Where = conditions(s.Where)
+	out.Joins = slices.Clone(s.Joins)
+	for i, j := range s.Joins {
+		out.Joins[i].On = conditions(j.On)
+	}
+	misplaced = false
+	out.GroupBy = expressions(s.GroupBy)
 	if slices.ContainsFunc(s.Columns, func(n Name) bool { return number(n) > 0 }) {
 		out.Columns, out.Results = nil, nil
 		for _, n := range s.Columns {
@@ -370,18 +384,28 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 			out.Results[i] = ResultColumn{Alias: r.Alias, Text: r.Column.Value, Value: Term{Parameter: number(r.Column), Span: r.Column.span()}}
 		}
 	}
-	out.Where = conditions(s.Where)
-	out.Joins = slices.Clone(s.Joins)
-	for i, j := range s.Joins {
-		out.Joins[i].On = conditions(j.On)
+	out.Having = expressions(s.Having)
+	if out.GroupExtremum = expression(s.GroupExtremum); out.GroupExtremum.Kind != ExprAggregate {
+		out.GroupExtremum = Expression{}
 	}
-	out.GroupBy, out.Having = expressions(s.GroupBy), expressions(s.Having)
-	out.GroupExtremum = expression(s.GroupExtremum)
 	out.OrderBy = slices.Clone(s.OrderBy)
 	for i, c := range s.OrderBy {
 		out.OrderBy[i].Expression = expression(c.Expression)
 	}
 	return &out
+}
+
+// firstColumn in the text of e, or the zero Name.
+func (e Expression) firstColumn() Name {
+	if e.Kind == ExprColumn {
+		return e.Column
+	}
+	for _, o := range e.Operands {
+		if n := o.firstColumn(); n != (Name{}) {
+			return n
+		}
+	}
+	return Name{}
 }
 
 // extremum is the [Select.GroupExtremum] of the merged select out of s: that of s, unless two of its

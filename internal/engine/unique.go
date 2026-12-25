@@ -194,7 +194,7 @@ func (u *update) keyedAdvice() string {
 		name := identifier(u.table.GetColumns()[position].GetName())
 		set = append(set, name+" = excluded."+name)
 	}
-	return fmt.Sprintf("write INSERT with every column of each row and its new values, ON CONFLICT (%v) DO UPDATE SET %v, and put a row that gives values up before the one that takes them; where rows exchange values, put one of them before the others too, with values that no row has", names(u.unique[target].columns), strings.Join(set, ", "))
+	return fmt.Sprintf("write INSERT with every column of each row and its new values, ON CONFLICT (%v) DO UPDATE SET %v, and put a row that gives values up before the one that takes them; where rows exchange values, put each of them first once more, with values that no row has", names(u.unique[target].columns), strings.Join(set, ", "))
 }
 
 // setsUnique reports whether the update sets a column of a set of unique columns, so that whether it

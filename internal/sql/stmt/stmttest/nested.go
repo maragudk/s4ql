@@ -240,6 +240,8 @@ func (d *nestedDraw) pending() Call {
 			"q.k from "+q.from()+" where abs(nope) in ("+d.pick("abs(", "coalesce(1, ")+o.column("k")+")) and "+second+" is null",
 			"q.k from "+q.from()+" where nope is null and "+second+" like "+d.pick(o.column("k"), "'1%'"),
 			"max(q.k) from "+q.from()+" group by coalesce(abs(nope), "+d.pick(o.column("k"), "1")+", "+second+")",
+			// An aggregate of the statement alone, beside a missing name, which SQLite does not reach under HAVING.
+			d.pick("max", "count")+"("+o.column("k")+") from "+q.from()+d.pick(" where nada = 1", " having count("+second+") > 0", " where count(q.k) > 0 and nada = 1", " group by q.k having count(nada) > 1"),
 		) + ")"
 	})
 }
@@ -376,7 +378,7 @@ func (d *nestedDraw) refused() Call {
 		return Call{Src: src, Query: query, Refusal: why, Advice: advice}
 	}
 	o, not := d.pick("authors", "posts"), d.pick("", "not ")
-	switch d.r.IntN(7) {
+	switch d.r.IntN(8) {
 	case 0:
 		return refuse("write 1 = 0 for a test for NULL of a literal", "literal before IS in HAVING; write 1 = 1 if it is true, or, if it is false, 1 = 0 in place of it and of each condition that AND joins with it",
 			"select g, count(*) from "+o+" group by g having "+d.pick("1 is null", "count(*) > 1 and 'a' is null", "-1 is null and max(k) > 2"), "select g, count(*) from "+o+" group by g having 1 = 0")
@@ -393,14 +395,23 @@ func (d *nestedDraw) refused() Call {
 		return refuse("leave out a column of the statement in ORDER BY of a join in IN", "column outside a subquery in its ORDER BY; leave it out, as it orders nothing",
 			"select k from "+o+" as x where g "+not+"in (select r.k from posts as q join authors as r on r.k = q.p order by x.h, q.k, r.k limit 2)", "select k from "+o+" as x where g "+not+"in (select r.k from posts as q join authors as r on r.k = q.p order by q.k, r.k limit 2)")
 	case 5:
-		// The two terms differ in the table of one k alone, and both rise with the k of posts.
+		// tags has no k, so the two terms are one, and SQLite takes them.
 		x, y, down := o+".k", "k", d.down()
 		if d.r.IntN(2) == 0 {
 			x, y = y, x
 		}
-		from := " - " + o + ".k + k from posts as q order by "
-		return refuse("order by the key in place of a term with a column of another table", "ORDER BY outside the list of SELECT DISTINCT; ",
-			"select k from "+o+" where k "+not+"in (select distinct 2 * "+x+from+"2 * "+y+" - "+o+".k + k"+down+" limit 1)", "select k from "+o+" where k "+not+"in (select 2 * "+x+from+"k"+down+" limit 1)")
+		in := func(x, y string) string {
+			return "select k from " + o + " where k " + not + "in (select distinct 2 * " + x + " - tags.n from tags order by 2 * " + y + " - tags.n" + down + " limit 1)"
+		}
+		return refuse("write the table of a column outside the subquery in both terms", "ORDER BY outside the list of SELECT DISTINCT; write each column in both terms with its table before it, as in t.c", in(x, y), in(o+".k", o+".k"))
+	case 6:
+		// The two terms are two, which differ in the table of k. No advice makes them one.
+		x, y := o+".k", "k"
+		if d.r.IntN(2) == 0 {
+			x, y = y, x
+		}
+		return Call{Src: "select k from " + o + " where k " + not + "in (select distinct 2 * " + x + " - " + o + ".k + k from posts as q order by 2 * " + y + " - " + o + ".k + k" + d.down() + " limit 1)", Query: true,
+			Refusal: "two terms that differ in the table of a column", Advice: "ORDER BY outside the list of SELECT DISTINCT; "}
 	}
 	return refuse("group by a condition for a column of the statement", "column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery",
 		"select k from "+o+" as x where g "+not+"in (select count(*) from posts as q join authors as r on r.k = q.p group by x.h)", "select k from "+o+" as x where g "+not+"in (select count(*) from posts as q join authors as r on r.k = q.p group by q.k = q.k)")

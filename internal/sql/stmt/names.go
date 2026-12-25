@@ -389,7 +389,11 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 		}
 		group := r.matchGroup(s.GroupBy, key)
 		if group == 0 {
-			panic(stop{&NotSupportedError{What: "ORDER BY other than a GROUP BY column", Offset: at}})
+			what := "ORDER BY other than a GROUP BY column"
+			if advice := r.spelledApart(s.GroupBy, key); advice != "" {
+				what += "; " + advice
+			}
+			panic(stop{&NotSupportedError{What: what, Offset: at}})
 		}
 		if earlier, ok := seen[group]; ok && r.sameKey(key, earlier) {
 			// A term in another spelling is taken here, as [recognizer.checkGroupTerm] says.
