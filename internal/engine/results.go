@@ -283,7 +283,10 @@ type resultList struct {
 	inputs *groupInputs
 	// extremum is that of the aggregate, one-based, where a grouping term that is a column shows its row, or zero.
 	extremum int
-	record   *groupResultRecord
+	// signed are the offsets of the grouping terms if SQLite can show the zero of another row than that of the
+	// last min or max, by how it merges the bodies and computes the terms, or nil.
+	signed []int
+	record *groupResultRecord
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
 	predicates []stmt.Expression
@@ -851,9 +854,12 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		// A term that is a column has the value of the row that the last min or max selects, as SQLite reads it.
 		// Of equal values only the two zeros differ, which a real of a body can hold, and one of a table cannot.
 		shown := 0
-		for pos := range terms {
-			if agg.Extremum != 0 && t.GetColumns()[pos].GetType() == s4qlpb.Type_TYPE_REAL && !r.bugs.groupColumnFirst {
+		for pos, i := range terms {
+			if agg.Extremum != 0 && b.level != nil && b.level.from != nil && t.GetColumns()[pos].GetType() == s4qlpb.Type_TYPE_REAL && !r.bugs.groupColumnFirst {
 				r.extremum, shown = agg.Extremum, len(agg.GroupBy)
+				if agg.GroupComputed[i] {
+					r.signed = agg.GroupOffsets
+				}
 			}
 		}
 		// A column has a name with its table and one without, and the statement can write either in each place.
@@ -880,6 +886,11 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		}
 		if err := r.inputs.bind(b, t, agg, of, r); err != nil {
 			return err
+		}
+		// SQLite can sort the rows of an arm, and then computes its terms again. It also shows both of two equal
+		// terms as the first row has them.
+		if r.inputs.extremum != 0 && (b.level != nil && b.level.arm || slices.ContainsFunc(agg.GroupReads, func(g stmt.GroupRead) bool { return g&stmt.GroupReadsTwice != 0 })) {
+			r.signed = agg.GroupOffsets
 		}
 	}
 	terms := make([]aggInput, len(agg.Aggregates))
@@ -909,12 +920,15 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			}
 			var reads stmt.GroupRead
 			if listed && r.windowed() && agg.GroupReads != nil {
-				reads = agg.GroupReads[e.Group-1]
+				reads = agg.GroupReads[e.Group-1] &^ stmt.GroupReadsTwice
 			}
-			if c := expressionClass(e, r.inputs.bound[e.Group-1]); reads == stmt.GroupReadsTerms|stmt.GroupReadsOthers && c != classInteger && c != classText && c != classBlob {
-				return expr.Slot{}, &stmt.NotSupportedError{What: "GROUP BY of a real that is computed from another of its terms and from a column that is none, beside MIN or MAX and a window function; select the groups in a subquery in FROM, and the window function in the SELECT around it", Offset: e.Span.Start}
-			}
-			if reads != stmt.GroupReadsTerms {
+			switch reads {
+			case stmt.GroupReadsTerms | stmt.GroupReadsOthers:
+				// The value is of two rows, which are equal but for the signs of the zeros in the terms.
+				r.signed = agg.GroupOffsets
+				pos += len(r.group)
+			case stmt.GroupReadsTerms:
+			default:
 				pos += len(r.group)
 			}
 			return r.inputs.bound[e.Group-1].Slot(pos), nil

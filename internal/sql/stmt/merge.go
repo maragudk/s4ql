@@ -42,6 +42,9 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 	}
 	out.GroupReads = make([]GroupRead, len(out.GroupBy))
 	for i, e := range s.GroupBy {
+		if slices.Contains(m.places[:i], m.places[i]) {
+			out.GroupReads[m.places[i]-1] |= GroupReadsTwice
+		}
 		out.GroupReads[m.places[i]-1] |= m.reads(e)
 	}
 
@@ -172,8 +175,10 @@ type GroupRead int
 const (
 	// GroupReadsTerms is set where the term is, or reads, a computed column of the body that is a grouping term.
 	GroupReadsTerms GroupRead = 1 << iota
-	// GroupReadsOthers is set where it reads a column that is none.
+	// GroupReadsOthers is set where it reads a column that is none, or one of a body inside.
 	GroupReadsOthers
+	// GroupReadsTwice is set where two terms are one after the merge.
+	GroupReadsTwice
 )
 
 // reads of the grouping term e, or an operand of one, of the select around the body.
@@ -184,6 +189,10 @@ func (m *merge) reads(e Expression) GroupRead {
 			return GroupReadsOthers
 		case m.body.Results[m.columns[name]].Column == (Name{}):
 			return GroupReadsTerms
+		}
+		if m.body.Body != nil {
+			// The body inside can give both 0.0 and -0.0 for it.
+			return GroupReadsOthers
 		}
 		// A column of the table has one value in all rows of its group.
 		return 0

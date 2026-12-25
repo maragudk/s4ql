@@ -2605,7 +2605,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	// Some live instance must run a write transaction soon: the store is calm, and nothing crashes.
 	// A drop of a table that does not exist runs one and changes nothing.
 	served, determined := false, false
-	for ended := world.Monotonic(); !(served && determined) && world.Monotonic()-ended < 10*time.Minute; {
+	for ended := world.Monotonic(); (!served || !determined) && world.Monotonic()-ended < 10*time.Minute; {
 		for _, n := range live {
 			n.do(ctx, "end", func(ctx context.Context) {
 				whole := ctx

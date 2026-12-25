@@ -260,6 +260,38 @@ func (b *Body) merges(s *stmt.Select) bool {
 	return !slices.ContainsFunc(slices.Concat(s.GroupBy, s.Having), in)
 }
 
+// computes reports whether the column of the body can be an expression of a select that SQLite merges into the one
+// around it, whether [Body.merges] does or not. It is so too if the text alone does not tell.
+func computes(b *stmt.Body, column string) bool {
+	s := b.Select
+	if len(b.Arms) > 0 || !s.HasTable() || s.HasAggregate() || s.GroupBy != nil || s.Having != nil || s.Distinct || s.Limited() || s.HasWindow() {
+		return false
+	}
+	var found []stmt.ResultColumn
+	for i, r := range listOf(s) {
+		if r.Star && b.Columns != nil {
+			return true
+		}
+		name := r.Alias.Value
+		switch {
+		case r.Star:
+			r.Column = stmt.Name{Raw: column, Value: column}
+			name = column
+		case i < len(b.Columns):
+			name = b.Columns[i].Value
+		case r.Alias == (stmt.Name{}):
+			name = r.Text + r.Column.Value
+		}
+		if fold(name) == fold(column) {
+			found = append(found, r)
+		}
+	}
+	if len(found) != 1 || found[0].Column == (stmt.Name{}) {
+		return true
+	}
+	return s.Body != nil && computes(s.Body, found[0].Column.Value)
+}
+
 // oneOf reports whether the column n of a body can be one of the names. Every name with a colon can,
 // since a name that the body has twice gets a number after one.
 func oneOf(n stmt.Name, names map[string]bool) bool {
@@ -304,6 +336,8 @@ type level struct {
 	in     []*level
 	around *level
 	first  bool
+	// arm is whether the level is one of a compound.
+	arm bool
 	// next is the arm after this one in the text of a compound, or nil, and operator the one between
 	// them, at the offset.
 	next     *level
@@ -505,7 +539,7 @@ func levelsOf(q *Query) *level {
 			if i > 0 {
 				next.operator = q.Body.Arms[i-1].Operator
 			}
-			l.in[i].around, l.in[i].first = l, i == 0
+			l.in[i].around, l.in[i].first, l.in[i].arm = l, i == 0, l.compound()
 		}
 		return l
 	}
@@ -550,7 +584,7 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q := queryOf(s)
 	q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
 	// The merged level has the table of the level that it holds, by whose names it is written.
-	return &level{query: q, from: inner.from, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden}
+	return &level{query: q, from: inner.from, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden, arm: l.arm}
 }
 
 // stream the rows of the segment l, which reads those of the segments in it as they come.

@@ -217,9 +217,12 @@ func (e *Engine) queryReading(q *Query) reading {
 	if numbers {
 		// The rows that tie in the ORDER BY of the query, or all of them without one, turn in place of what the
 		// query reads.
-		how.backward, how.drawn = how.below()
+		if how.backward, how.drawn = how.below(); !how.backward && !how.drawn {
+			turn := e.reading(true)
+			how.backward, how.drawn = turn.backward, turn.drawn
+		}
 	}
-	if (settles || numbers || limited) && !(e.bugs.unionArmDrawn && how.arms != nil) {
+	if (settles || numbers || limited) && (!e.bugs.unionArmDrawn || how.arms == nil) {
 		how.settleBodies()
 	}
 	return how
@@ -271,7 +274,7 @@ func (q *Query) settles(bugs bugs) (settles, numbers, limited bool) {
 		return false, false, false
 	}
 	a, _ := q.aggregate()
-	aggregates := a != nil && !bugs.forwardAggregate && !(bugs.forwardGroup && a.GroupBy != nil)
+	aggregates := a != nil && !bugs.forwardAggregate && (!bugs.forwardGroup || a.GroupBy == nil)
 	_, limited = p.Source.(*Limit)
 	limited = limited && !bugs.forwardLimit
 	numbers = !bugs.forwardNumber && slices.ContainsFunc(p.Results, func(c ResultColumn) bool {

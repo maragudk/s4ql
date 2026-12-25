@@ -257,7 +257,7 @@ func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Ac
 func (m *JoinModel) holds() error {
 	for _, t := range m.tables {
 		for _, c := range t.Columns {
-			if !plainType(c.Type) && !m.likes && !(t.Reals && c.Type == "REAL") {
+			if !plainType(c.Type) && !m.likes && (!t.Reals || c.Type != "REAL") {
 				return fmt.Errorf("a column of the type %v", c.Type)
 			}
 		}

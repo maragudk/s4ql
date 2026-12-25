@@ -305,8 +305,11 @@ type aggregate struct {
 	terms    []aggInput
 	group    []int
 	extremum int // one-based min/max selecting the representative row, or zero
-	having   havingConditions
-	where    *filter
+	// signed are the offsets of the terms of a group that fails where the first row and the representative
+	// one differ in the sign of a zero, or nil.
+	signed []int
+	having havingConditions
+	where  *filter
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
 	firstRow bool
 	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
@@ -318,7 +321,7 @@ type aggregate struct {
 // aggregate detects boundaries before evaluating WHERE so that a LIMIT
 // can stop at the next key without computing anything from the next group.
 func (r *resultList) aggregate(src source, bugs bugs) *aggregate {
-	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, having: r.having, bugs: bugs}
+	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, signed: r.signed, having: r.having, bugs: bugs}
 	if f, ok := src.(*filter); ok && len(r.group) > 0 {
 		a.src, a.where = f.src, f
 	}
@@ -493,6 +496,12 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				out = append(out, firstOut...)
 			}
 
+			for i, offset := range a.signed {
+				if v, w := key[i].GetReal(), representative[i].GetReal(); v == 0 && w == 0 && math.Signbit(v) != math.Signbit(w) {
+					yield(nil, &stmt.NotSupportedError{What: "a group with both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the value where a subquery or a common table expression computes it, and each is 0.0", Offset: offset})
+					return false
+				}
+			}
 			out = append(out, key...)
 			out = append(out, representative...)
 			ok, err := a.passesHaving(a.having.group, out)
