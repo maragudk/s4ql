@@ -567,8 +567,7 @@ var (
 	// value: keys of several columns, constraints of uniqueness before and after the key, indexes whose order
 	// is not that of their names, defaults that are constants and that are computed, columns that are added to
 	// tables with rows, foreign keys on a column and after the columns, tables without rows, a table with many,
-	// and drops of all these. What runs a sequence of it writes snapshots of the database, and goes on from a
-	// cache that one was loaded into.
+	// and drops of all these.
 	Snapshots = &Profile{Name: "snapshots", slot: 62, Weights: weights(2, 12, 8, 1, 4, 4, 2, 1), Indexes: 1, Transactions: 3, Parameters: 1, Snapshots: true}
 )
 

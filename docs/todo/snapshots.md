@@ -211,7 +211,10 @@ Formats still break freely, but no step needs it: every step reads the log and t
 - **A damaged part is told from a broken snapshot.** When a row of a part is refused, the load reads the part to its end first. If the bytes do not match the name, that is the error. Only a snapshot whose objects are whole and that does not fit together gives `ErrSnapshotBroken`.
 - **The load is one transaction of the cache,** and it refuses a cache that is not at the empty log. So a missing, short, or damaged object, a canceled context, and a crash all leave the cache empty, and a later load into it works. Rows go in by a plain `insert`, so one that is there twice fails. The indexes are built after the rows. SQLite does not enforce the foreign keys meanwhile, and they are resolved at the end.
 - **There is no second download, no savepoint per part, and no renewal of the lease during a load.** They come with opening, in step 5, where an instance waits for the load.
-- **The writer checks the context before each table,** since a scan of a few rows ends before it would.
+- **Both look at the context themselves:** the write before each row and before the head, and the load before each batch and index and before its commit. A scan looks at it only at its first row, and a build of an index not at all.
+- **A full disk costs the snapshot,** as the plan says, and any other failure of the spool file stops the instance, also a read that fails while the sink reads the part.
+- **The load does not check that the rows come in the order of their keys.** The cache holds them in that order anyway, so such a snapshot, which no writer makes, loads and is written again under another name.
+- **What the sink is given can be read once.** Step 3 sends a part again after a failure, so it needs a reader that seeks.
 - **Layout 8** adds `commits` and `log_bytes` to `s4ql_cache`. Whatever moves the position counts the commit object in the same statement. A cache of layout 7 is refused with `ErrCacheVersion`, whose message says to open with a new cache or to delete this one. The next open then walks the whole log.
 - **No telemetry.** Nothing in production writes or loads a snapshot, so an event would never be sent. The events of the plan come with steps 3 and 5.
 

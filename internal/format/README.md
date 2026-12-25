@@ -1,12 +1,12 @@
 # Storage formats
 
-`internal/format` reads and writes the two storage formats of s4ql: the manifest, which is JSON, and the commit object, which is Protocol Buffers. The schema of the commit object is [proto/s4ql/v1/commit.proto](../../proto/s4ql/v1/commit.proto), and `internal/s4qlpb` holds the Go code that `make generate` makes from it.
+`internal/format` reads and writes the three storage formats of s4ql: the manifest, which is JSON, and the commit object and the snapshot, which are Protocol Buffers. Their schemas are [proto/s4ql/v1/commit.proto](../../proto/s4ql/v1/commit.proto) and [proto/s4ql/v1/snapshot.proto](../../proto/s4ql/v1/snapshot.proto), and `internal/s4qlpb` holds the Go code that `make generate` makes from them. The design of the snapshot, which nothing outside the tests writes yet, is in [docs/todo/snapshots.md](../../docs/todo/snapshots.md).
 
 What the formats hold, and what a reader refuses, is in the code:
 
 - the comments of the schema
 - the package comment in `format.go`, with the three kinds of refusal
-- the doc comments of `Manifest`, `Lease`, `Name`, `CommitReader`, and `CommitWriter`
+- the doc comments of `Manifest`, `Lease`, `Name`, `CommitReader`, `CommitWriter`, `ReadSnapshot`, `WriteSnapshot`, `SnapshotPartReader`, and `SnapshotPartWriter`
 
 This file holds the reasons behind the design. Markus agreed the design on 2026-11-11 and 2026-11-12, and he reviewed the schema line by line in pull request #4 on 2026-11-12.
 
@@ -20,7 +20,7 @@ The research behind it is in three notes: [change-file-encodings.md](../../docs/
 
 ## Drafts and version 0
 
-Both formats are drafts until we settle on version 1. Markus: "while we're developing, this is all still a draft, so breaking changes are fine until we're settling on a v1." A draft commit object and a draft manifest carry version 0, so that a later release can refuse them cleanly. The rule that field numbers and types never change holds from version 1 on, and so does the check of it with `buf breaking`, which is not set up yet.
+The formats are drafts until we settle on version 1. Markus: "while we're developing, this is all still a draft, so breaking changes are fine until we're settling on a v1." A draft commit object, a draft manifest, and a draft snapshot carry version 0, so that a later release can refuse them cleanly. The rule that field numbers and types never change holds from version 1 on, and so does the check of it with `buf breaking`, which is not set up yet.
 
 ## What the format is optimised for
 
@@ -167,6 +167,6 @@ The agreement was that a commit object is checked against its SHA-256 name befor
 
 ## Tests
 
-`testdata/` holds sample commit objects and manifests of version 0, and the tests read them. `TestCommitSamples` fails if no sample sets some field of the schema. Since slice 9 the samples hold a create index of an ascending column, one of a descending and an ascending column, and a drop index, and since slice 11 a default of every type but the blob and a default of NULL, on a column that takes NULL and on one that does not, since 2026-12-03 a table whose defaults hold every kind of node, every operator, and every function of an `Expression`, since 2026-12-04 goqite's table, whose defaults call `strftime` and `randomblob`, and since 2026-12-23 the table `times`, whose defaults call the five functions of the current time, and a table whose defaults hold each operator and function that chooses one of its operands, and each operator of a condition, and since 2026-12-24 the table `functions`, whose defaults hold each function from `FUNCTION_LENGTH` to `FUNCTION_MAX`. While the format is a draft, a change to it writes the samples again with `go test ./internal/format -run 'TestCommitSamples|TestManifestSamples' -update`. `manifest-v0-unknown.json` is written by hand, with fields of a pretended newer version at every level.
+`testdata/` holds sample commit objects, manifests, and the objects of a snapshot, all of version 0, and the tests read them. `TestCommitSamples` and `TestSnapshotSamples` fail if no sample sets some field of the schema. Since slice 9 the samples hold a create index of an ascending column, one of a descending and an ascending column, and a drop index, and since slice 11 a default of every type but the blob and a default of NULL, on a column that takes NULL and on one that does not, since 2026-12-03 a table whose defaults hold every kind of node, every operator, and every function of an `Expression`, since 2026-12-04 goqite's table, whose defaults call `strftime` and `randomblob`, and since 2026-12-23 the table `times`, whose defaults call the five functions of the current time, and a table whose defaults hold each operator and function that chooses one of its operands, and each operator of a condition, and since 2026-12-24 the table `functions`, whose defaults hold each function from `FUNCTION_LENGTH` to `FUNCTION_MAX`. While the format is a draft, a change to it writes the samples again with `go test ./internal/format -run 'TestCommitSamples|TestManifestSamples' -update`. `manifest-v0-unknown.json` is written by hand, with fields of a pretended newer version at every level.
 
-`make fuzz` runs `FuzzParseManifest`, `FuzzCommitReader`, and `FuzzCommitWriter`. `FuzzCommitWriter` writes creates and drops of indexes among its changes, and columns with defaults of every type, of NULL, and of valid trees, and `FuzzCommitReader` checks that a default that it accepts reads back from its own bytes. CI runs `make lint-proto`, which is `buf lint` with the `STANDARD` and `COMMENTS` rules and `buf format`, and checks that the committed generated code is what `make generate` makes.
+`make fuzz` runs `FuzzParseManifest`, `FuzzCommitReader`, `FuzzCommitWriter`, `FuzzReadSnapshot`, and `FuzzSnapshotPartWriter`. `FuzzCommitWriter` writes creates and drops of indexes among its changes, and columns with defaults of every type, of NULL, and of valid trees, and `FuzzCommitReader` checks that a default that it accepts reads back from its own bytes. CI runs `make lint-proto`, which is `buf lint` with the `STANDARD` and `COMMENTS` rules and `buf format`, and checks that the committed generated code is what `make generate` makes.

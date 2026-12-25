@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"syscall"
 
 	"google.golang.org/protobuf/proto"
 
@@ -61,10 +62,10 @@ func LoadSnapshot(ctx context.Context, path string, options Options, name format
 // writeSnapshot of the state that the transaction sees: a head and its parts, handed to put, the head last,
 // after put has returned for every part. It returns the name of the head. The snapshot is of the commit
 // that is the position of the transaction, and there is none of an empty log, which it refuses with
-// [ErrInvalid]. A part ends with the batch that takes it to partSize bytes, which is
-// [format.SnapshotPartSize] but in tests.
+// [ErrInvalid]. A part ends with the batch that takes it to partSize bytes.
 //
-// The bytes depend on the log up to the commit alone, and on this version of s4ql: every cache at one
+// The bytes depend on the log up to the commit and on partSize alone, and on this version of s4ql: with
+// [format.SnapshotPartSize], every cache at one
 // commit gives the same names, whether an instance has written it, has replayed the log, or has started
 // from a snapshot.
 //
@@ -88,10 +89,6 @@ func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject)
 		cts = cts[:len(cts)-1]
 	}
 	for _, ct := range cts {
-		// A scan of a few rows does not see that the context has ended.
-		if err := ctx.Err(); err != nil {
-			return format.Name{}, err
-		}
 		cis, err := r.Indexes(ctx, ct.GetTable())
 		if err != nil {
 			return format.Name{}, err
@@ -104,13 +101,19 @@ func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject)
 		}
 		s.SetTables(append(s.GetTables(), st))
 	}
+	if err := ctx.Err(); err != nil {
+		return format.Name{}, err
+	}
 
 	var b bytes.Buffer
 	name, err := format.WriteSnapshot(&b, s)
 	if err != nil {
 		return format.Name{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	return name, put(name, int64(b.Len()), &b)
+	if err := put(name, int64(b.Len()), &b); err != nil {
+		return format.Name{}, err
+	}
+	return name, nil
 }
 
 // snapshotHeader for the state that the transaction sees.
@@ -128,7 +131,7 @@ func (r *ReadTx) snapshotHeader(ctx context.Context) (*s4qlpb.SnapshotHeader, er
 		// The planted bug.
 		position = (*bugs.position)(position)
 	}
-	h := s4qlpb.SnapshotHeader_builder{Version: new(uint32(0)), Commit: position[:]}
+	h := s4qlpb.SnapshotHeader_builder{Version: new(uint32(format.SnapshotVersion)), Commit: position[:]}
 	err := r.c.query("select commits, log_bytes from main.s4ql_cache", func(s *sqlite.Stmt) error {
 		h.Commits, h.LogBytes = new(uint64(s.ColumnInt64(0))), new(uint64(s.ColumnInt64(1)))
 		return nil
@@ -144,10 +147,14 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 	defer func() { sp.close() }()
 	var w *format.SnapshotPartWriter
 
-	// fail tells a refusal of the writer of the part from an error of the spool file.
+	// fail tells a refusal of the writer of the part from an error of the spool file. A disk that is full
+	// costs the snapshot, and any other error of the file stops the instance.
 	fail := func(err error) error {
-		if errors.Is(err, format.ErrMalformed) {
+		switch {
+		case errors.Is(err, format.ErrMalformed):
 			return fmt.Errorf("%w: a row of the table %q: %w", ErrInvalid, table, err)
+		case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+			return fmt.Errorf("no room for the spool file of the snapshot: %w", err)
 		}
 		return d.spoolError(ctx, err)
 	}
@@ -161,9 +168,12 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 			return fail(err)
 		}
 		if err := sp.rewind(); err != nil {
-			return d.spoolError(ctx, err)
+			return fail(err)
 		}
-		if err := put(format.Name(ref.GetName()), sp.size, sp.f); err != nil {
+		body := &spoolReader{s: sp}
+		if err := put(format.Name(ref.GetName()), sp.size, body); body.err != nil {
+			return fail(body.err)
+		} else if err != nil {
 			return err
 		}
 		sp.close()
@@ -177,13 +187,17 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 		if err != nil {
 			return err
 		}
+		// The scan does not look at the context after its first row.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if change != nil {
 			row = change(row)
 		}
 		for taken := false; !taken; {
 			if sp == nil {
 				if sp, err = d.newSpool("snapshot"); err != nil {
-					return d.spoolError(ctx, err)
+					return fail(err)
 				}
 				w = format.NewSnapshotPartWriter(sp, table, columns, partSize)
 			}
@@ -230,7 +244,8 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 //
 // The load checks what the cache can: the values against the types and the NULL of their columns, that no
 // key is there twice, the unique sets and the unique indexes, and that each foreign key finds the unique
-// columns that it references. As replay, it does not check that the rows satisfy the foreign keys.
+// columns that it references. As replay, it does not check that the rows satisfy the foreign keys, and it
+// does not check that they come in the order of their keys: the cache holds them in that order anyway.
 func loadSnapshot(ctx context.Context, c *conn, name format.Name, get getObject) (err error) {
 	s, err := getHead(ctx, name, get)
 	if err != nil {
@@ -268,6 +283,9 @@ func loadSnapshot(ctx context.Context, c *conn, name format.Name, get getObject)
 	}
 	if err := c.loadTables(ctx, s, get); err != nil {
 		return fmt.Errorf("load the snapshot %v: %w", name, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	c.forget()
 	return c.c.Exec("commit")
@@ -315,6 +333,9 @@ func (c *conn) loadTables(ctx context.Context, s *s4qlpb.Snapshot, get getObject
 	}
 	for _, st := range s.GetTables() {
 		for _, ci := range st.GetIndexes() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if err := c.loadChange(s4qlpb.Change_builder{CreateIndex: ci}.Build()); err != nil {
 				return err
 			}

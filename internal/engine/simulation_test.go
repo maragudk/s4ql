@@ -3928,6 +3928,7 @@ func (r *run) verify(ctx context.Context) {
 		if r.snaps == nil || len(log) == 0 {
 			return
 		}
+		r.snaps.checked = len(r.snaps.taken)
 		if replayed, err = r.snaps.write(ctx, d, "the replay"); err != nil {
 			r.violate(ctx, "the snapshot of the replay: %v", err)
 			return

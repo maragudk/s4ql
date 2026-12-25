@@ -36,9 +36,6 @@ type snapshotTable struct {
 // snapshotTypes of the columns of the table stock, by their names. The key is of the first four.
 var snapshotTypes = map[string]string{"k": "int", "l": "text", "m": "blob", "o": "integer", "a": "int", "b": "integer", "c": "real", "d": "text", "e": "blob", "f": "text"}
 
-// snapshotAdded are the types of the columns that an ALTER TABLE can add to it.
-var snapshotAdded = []string{"int", "real", "text", "blob", "integer"}
-
 // keyed reports whether the column of the name is in the key or in a set of unique columns.
 func (t *snapshotTable) keyed(name string) bool {
 	return slices.Contains(t.key, name) || slices.ContainsFunc(t.unique, func(set []string) bool { return slices.Contains(set, name) })
@@ -316,7 +313,10 @@ func (d *snapshotDraw) delete() Call {
 }
 
 // addedType is the type of an added column, which its name says.
-func addedType(name string) string { return snapshotAdded[(name[1]-'0')%byte(len(snapshotAdded))] }
+func addedType(name string) string {
+	types := []string{"int", "real", "text", "blob", "integer"}
+	return types[(name[1]-'0')%byte(len(types))]
+}
 
 // addColumn to stock or to blank, mostly with a default, which the rows that are there have from then on.
 func (d *snapshotDraw) addColumn() Call {
@@ -364,7 +364,7 @@ func (d *snapshotDraw) query() Call {
 	case 2:
 		c = d.call("select h, g, s from bulk where w = " + d.written(int64(d.r.IntN(5))) + " order by h, g limit " + fmt.Sprint(1+d.r.IntN(9)))
 	case 3:
-		// Its rows tie, and come in the order of the index that the model of the plan chooses.
+		// Its rows tie.
 		c = d.call("select w, h, g from bulk order by w" + d.pick("", " desc"))
 	case 4:
 		c = d.call("select count(*) from " + d.pick("stock", "bins", "moves", "bulk", "blank"))

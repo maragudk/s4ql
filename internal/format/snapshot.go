@@ -18,19 +18,16 @@ import (
 // is part of what makes two snapshots of one commit the same bytes.
 const SnapshotPartSize = 64 << 20
 
-// snapshotVersion is the version of the snapshot format that this package reads and writes.
-const snapshotVersion = 0
+// SnapshotVersion is the version of the snapshot format that this package reads and writes, which the header of
+// every snapshot holds.
+const SnapshotVersion = 0
 
-// Field numbers of the schema of a snapshot, which its reader and its writer use below the generated code.
-var (
-	snapshotHeaderField = fieldNumber(&s4qlpb.Snapshot{}, "header")
-	snapshotTablesField = fieldNumber(&s4qlpb.Snapshot{}, "tables")
-	batchesField        = fieldNumber(&s4qlpb.SnapshotPart{}, "batches")
-)
+// batchesField is the number of the field of a [s4qlpb.SnapshotPart] that holds its batches.
+var batchesField = fieldNumber(&s4qlpb.SnapshotPart{}, "batches")
 
 // WriteSnapshot writes the head s of a snapshot to w, in one call of Write, and gives its name. It refuses
 // what [ReadSnapshot] refuses. The same head is the same bytes with the same version of the Protocol
-// Buffers library. The version of the format is s's to give.
+// Buffers library.
 func WriteSnapshot(w io.Writer, s *s4qlpb.Snapshot) (Name, error) {
 	if err := checkSnapshot(s); err != nil {
 		return Name{}, in(err, "snapshot")
@@ -66,8 +63,9 @@ func WriteSnapshot(w io.Writer, s *s4qlpb.Snapshot) (Name, error) {
 //
 // Bytes that do not match the name are reported as that, before any other refusal.
 func ReadSnapshot(r io.Reader, name Name) (*s4qlpb.Snapshot, error) {
-	rr := newRecordReader(r, name, "snapshot", snapshotHeaderField, snapshotTablesField)
 	s := &s4qlpb.Snapshot{}
+	headerField := fieldNumber(s, "header")
+	rr := newRecordReader(r, name, "snapshot", headerField, fieldNumber(s, "tables"))
 	for {
 		num, b, err := rr.readRecord()
 		if errors.Is(err, io.EOF) {
@@ -77,10 +75,10 @@ func ReadSnapshot(r io.Reader, name Name) (*s4qlpb.Snapshot, error) {
 			return nil, rr.fail(err)
 		}
 		path := fmt.Sprintf("record %v", rr.records)
-		if (num == snapshotHeaderField) != (rr.records == 1) {
+		if (num == headerField) != (rr.records == 1) {
 			return nil, rr.fail(fmt.Errorf("%w: %v is not where a snapshot has it: its one header comes first", ErrMalformed, path))
 		}
-		if num == snapshotHeaderField {
+		if num == headerField {
 			h := &s4qlpb.SnapshotHeader{}
 			if err := unmarshalOptions.Unmarshal(b, h); err != nil {
 				return nil, rr.fail(fmt.Errorf("%w: %v: %v", ErrMalformed, path, err))
@@ -133,8 +131,8 @@ func checkSnapshotHeader(h *s4qlpb.SnapshotHeader) error {
 	switch {
 	case h == nil:
 		return refuse(ErrMalformed, "is missing")
-	case h.HasVersion() && h.GetVersion() != snapshotVersion:
-		return refuse(ErrNewerVersion, "has version %v, and this version of s4ql reads version %v", h.GetVersion(), snapshotVersion)
+	case h.HasVersion() && h.GetVersion() != SnapshotVersion:
+		return refuse(ErrNewerVersion, "has version %v, and this version of s4ql reads version %v", h.GetVersion(), SnapshotVersion)
 	}
 	if err := checkKnown(h.ProtoReflect()); err != nil {
 		return err
@@ -223,19 +221,27 @@ type SnapshotPartWriter struct {
 }
 
 // NewSnapshotPartWriter that writes a part with rows of the table, which has the given number of columns, to
-// w. The part is full, as [SnapshotPartWriter.Row] says, once its batches reach partSize bytes, which is
-// [SnapshotPartSize] but in tests; a batch is no larger than that unless it is of one row.
+// w. The part is full, as [SnapshotPartWriter.Row] says, once its batches reach partSize bytes, and a batch is
+// no larger than that unless it is of one row. Snapshots with parts of [SnapshotPartSize] are the same for the
+// same rows. A name that no table can have, no columns, and a partSize below 1 are refused by every call.
 func NewSnapshotPartWriter(w io.Writer, table string, columns, partSize int) *SnapshotPartWriter {
 	pw := &SnapshotPartWriter{w: w, hash: sha256.New(), table: table, partSize: partSize}
 	for i := range columns {
 		pw.columns = append(pw.columns, uint32(i))
 	}
+	if err := checkIdentifier(table); err != nil {
+		pw.err = in(err, "table")
+	} else if err := checkColumnPositions(pw.columns); err != nil {
+		pw.err = err
+	} else if partSize < 1 {
+		pw.err = refuse(ErrMalformed, "a part of a snapshot cannot be of %v bytes", partSize)
+	}
 	return pw
 }
 
 // Row of the table: a value for each column, in the order of the table. It reports false, and has not
-// taken the row, if the part is full: the caller closes it, and gives the row to the writer of the next
-// part. The first row of a part is always taken. The writer copies the values before it returns.
+// taken the row, if the part is full: the part can then only be closed, and the row begins the next one. The
+// first row of a part is always taken. The writer copies the values before it returns.
 //
 // It refuses what a [SnapshotPartReader] refuses. After an error, every call returns the same error, and
 // what was written is no part.

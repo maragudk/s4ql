@@ -17,12 +17,13 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
-// batchSize is the size in bytes above which [CommitWriter] starts a new batch of rows or keys. A
-// batch is larger only if it holds a single row or key that is larger.
+// batchSize is the size in bytes above which [CommitWriter] and [SnapshotPartWriter] start a new batch of
+// rows or keys. A batch is larger only if it holds a single row or key that is larger. It decides the bytes of
+// every part of a snapshot, and so the names of the parts.
 const batchSize = 1 << 20
 
 // headroom is the room that a batch keeps before its bytes for the tag and length of its record and
-// of its change, which are known only when it is written: two tags of at most five bytes, and two
+// of what holds it, which are known only when it is written: two tags of at most five bytes, and two
 // lengths of at most ten.
 const headroom = 2 * (5 + binary.MaxVarintLen64)
 
@@ -59,9 +60,9 @@ type CommitWriter struct {
 	batch batch
 }
 
-// batch of rows to upsert or of keys to delete, which [CommitWriter] has not written yet.
+// batch of rows to upsert or of keys to delete, which its writer has not written yet.
 type batch struct {
-	// field of [s4qlpb.Change] that the batch is, or 0 if there is no batch.
+	// field of the [s4qlpb.Change] or the [s4qlpb.SnapshotPart] that the batch is, or 0 if there is no batch.
 	field   protowire.Number
 	table   string
 	columns []uint32
@@ -77,7 +78,7 @@ type batch struct {
 	buf []byte
 }
 
-// newBatch of the given field of [s4qlpb.Change], for m, the message without its rows or keys.
+// newBatch of the given field of a [s4qlpb.Change] or a [s4qlpb.SnapshotPart], for m, the message without its rows or keys.
 func newBatch(field protowire.Number, m proto.Message) (batch, error) {
 	buf, err := marshalOptions.MarshalAppend(make([]byte, headroom, headroom+256), m)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -129,6 +131,7 @@ func TestWriteSnapshot(t *testing.T) {
 			if n < 3 {
 				is.Error(t, full, err)
 				is.Equal(t, n+1, len(names))
+				is.Equal(t, format.Name{}, name)
 				continue
 			}
 			is.NotError(t, err)
@@ -153,6 +156,51 @@ func TestWriteSnapshot(t *testing.T) {
 		is.NotError(t, d.Err())
 	})
 
+	t.Run("should stop within a batch when the context ends during a table, and hand over no head after its last part", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, create("t", 1, "k"), upsert("t", 1), upsert("t", 2), upsert("t", 3))
+		for at := range 3 {
+			r, err := startRead(t, d)
+			is.NotError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			puts := 0
+			name, err := coretest.WriteSnapshot(ctx, r, 1, func(format.Name, int64, io.Reader) error {
+				if puts++; puts == at+1 {
+					cancel()
+				}
+				return nil
+			})
+			cancel()
+			is.Error(t, context.Canceled, err)
+			is.Equal(t, format.Name{}, name)
+			// The row that ends a part is drawn before the part is handed over, and begins the next.
+			is.True(t, puts <= min(at+2, 3), fmt.Sprint(puts, " objects after the context ended in ", at+1))
+			is.NotError(t, r.Close(t.Context()))
+		}
+		is.NotError(t, d.Err())
+	})
+
+	t.Run("should fail without a stop when there is no room for its spool file", func(t *testing.T) {
+		for _, full := range []error{syscall.ENOSPC, syscall.EDQUOT} {
+			w := newWorld(t)
+			o := core.Options{}
+			o.WrapSpools(func(kind string, f *os.File) core.SpoolFile {
+				if kind != "snapshot" {
+					return f
+				}
+				return &brokenFile{SpoolFile: f, failing: "write", err: full}
+			})
+			d := w.serve(t, "a", o)
+			transact(t, d, create("t", 1, "k"), upsert("t", 1))
+			_, err := snapshotOf(t, d, coretest.SnapshotObjects{}, 100)
+			is.Error(t, full, err)
+			is.True(t, !errors.Is(err, core.ErrLocal), err.Error())
+			is.NotError(t, d.Err())
+			transact(t, d, upsert("t", 2))
+		}
+	})
+
 	t.Run("should stop the instance when its spool file fails", func(t *testing.T) {
 		for _, failing := range []string{"write", "read"} {
 			w := newWorld(t)
@@ -161,38 +209,34 @@ func TestWriteSnapshot(t *testing.T) {
 				if kind != "snapshot" {
 					return f
 				}
-				return &brokenFile{SpoolFile: f, failing: failing}
+				return &brokenFile{SpoolFile: f, failing: failing, err: errScripted}
 			})
 			d := w.serve(t, "a", o)
 			transact(t, d, create("t", 1, "k"), upsert("t", 1))
 			_, err := snapshotOf(t, d, coretest.SnapshotObjects{}, 100)
-			if failing == "write" {
-				is.Error(t, core.ErrLocal, err)
-				is.Error(t, core.ErrLocal, d.Err())
-				continue
-			}
-			// The sink reads the file, so it is the sink's to say what a read that fails means.
-			is.Error(t, errScripted, err)
+			is.Error(t, core.ErrLocal, err, failing)
+			is.Error(t, core.ErrLocal, d.Err(), failing)
 		}
 	})
 }
 
-// brokenFile is a spool file whose reads or writes fail.
+// brokenFile is a spool file whose reads or writes fail with err.
 type brokenFile struct {
 	core.SpoolFile
 	failing string
+	err     error
 }
 
 func (f *brokenFile) Read(p []byte) (int, error) {
 	if f.failing == "read" {
-		return 0, errScripted
+		return 0, f.err
 	}
 	return f.SpoolFile.Read(p)
 }
 
 func (f *brokenFile) Write(p []byte) (int, error) {
 	if f.failing == "write" {
-		return 0, errScripted
+		return 0, f.err
 	}
 	return f.SpoolFile.Write(p)
 }
@@ -360,6 +404,10 @@ func TestLoadSnapshot(t *testing.T) {
 				vfs, err := faultvfs.New()
 				is.NotError(t, err)
 				cache := fmt.Sprint("v", op, n)
+				// The empty cache is there before, so that a fault only hits the load.
+				err = w.loadInto(t, cache, core.Options{}, name, func(context.Context, format.Name) (io.ReadCloser, error) { return nil, errScripted })
+				is.Error(t, errScripted, err)
+				is.NotError(t, w.emptied(cache))
 				o := core.Options{VFS: vfs.Name()}
 				o.SyncOn()
 				vfs.Fail(faultvfs.Fault{Ops: op, Files: faultvfs.AnyFile, After: n, Times: 1})
@@ -371,18 +419,11 @@ func TestLoadSnapshot(t *testing.T) {
 					break
 				}
 				failed++
-				if _, statErr := os.Stat(filepath.Join(w.dir, cache+".db")); statErr != nil {
-					continue
-				}
-				if made, _ := hasCache(filepath.Join(w.dir, cache+".db")); !made {
-					// The fault hit the making of the empty cache.
-					is.True(t, err != nil)
-					continue
-				}
-				_, state, dumpErr := cacheDump(filepath.Join(w.dir, cache+".db"))
+				position, state, dumpErr := cacheDump(filepath.Join(w.dir, cache+".db"))
 				is.NotError(t, dumpErr)
-				if err == nil || len(state) > 0 {
+				if err == nil || position != format.EmptyLog {
 					is.Equal(t, want, show(state), "after the fault ", n, " of ", op)
+					is.Equal(t, w.manifest(t).Head, position)
 				} else {
 					is.NotError(t, w.emptied(cache))
 				}
@@ -417,6 +458,56 @@ func TestLoadSnapshot(t *testing.T) {
 		})
 		is.Error(t, context.Canceled, err)
 		is.NotError(t, w.emptied("b"))
+	})
+
+	t.Run("should load the sample objects of the format", func(t *testing.T) {
+		objects := coretest.SnapshotObjects{}
+		var name format.Name
+		for _, file := range []string{"part-1", "part-2", "head"} {
+			b, err := os.ReadFile("../format/testdata/snapshot-v0-" + file + ".bin")
+			is.NotError(t, err)
+			name = sha256.Sum256(b)
+			objects[name] = b
+		}
+		_, want, err := decodedState(objects, name)
+		is.NotError(t, err)
+		w := newWorld(t)
+		is.NotError(t, w.loadInto(t, "a", core.Options{}, name, objects.Get))
+		_, state, err := cacheDump(filepath.Join(w.dir, "a.db"))
+		is.NotError(t, err)
+		is.Equal(t, want.text(), show(state))
+	})
+
+	t.Run("should not commit when the context ends in the last object, or was over before, also without a row", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		load := func(cache string, last int) {
+			t.Helper()
+			objects := coretest.SnapshotObjects{}
+			name, err := snapshotOf(t, d, objects, 1)
+			is.NotError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if last == 0 {
+				cancel()
+			}
+			o := core.Options{}
+			o.SyncOffByDefault()
+			gets := 0
+			err = coretest.LoadSnapshot(ctx, filepath.Join(w.dir, cache+".db"), o, name, func(_ context.Context, n format.Name) (io.ReadCloser, error) {
+				if gets++; gets == last {
+					cancel()
+				}
+				return objects.Get(t.Context(), n)
+			})
+			is.Error(t, context.Canceled, err)
+			is.NotError(t, w.emptied(cache))
+		}
+		transact(t, d, create("t", 1, "k"))
+		load("b", 0)
+		load("b", 1)
+		transact(t, d, upsert("t", 1), upsert("t", 2))
+		load("c", 3)
 	})
 
 	// The objects here are whole, and no writer makes them: what they say does not fit together.
@@ -476,12 +567,6 @@ func TestLoadSnapshot(t *testing.T) {
 			is.NotError(t, w.emptied("a"))
 		})
 	}
-}
-
-// hasCache reports whether the file at path is a cache with its own table.
-func hasCache(path string) (bool, error) {
-	_, _, err := cacheDump(path)
-	return err == nil, err
 }
 
 // TestSnapshot_memory writes and loads a table that is far larger than what either may hold.

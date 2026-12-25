@@ -31,6 +31,8 @@ type snapshots struct {
 	partSize int
 	// taken are the snapshots in the order of their writes.
 	taken []takenSnapshot
+	// checked is how many of taken a pass over the log has compared with SQLite and counted.
+	checked int
 }
 
 // takenSnapshot is a snapshot and the cache that it was written from.
@@ -348,19 +350,23 @@ func (r *run) commitBefore(name format.Name) format.Name {
 	return format.EmptyLog
 }
 
-// checkSnapshots of the first commits of log, commits of them, against want, SQLite's state after them.
+// checkSnapshots of the first commits of log, commits of them, against want, SQLite's state after them. It
+// neither checks nor counts again what [snapshots.checked] covers.
 func (r *run) checkSnapshots(ctx context.Context, log []logCommit, commits int, want func() string) {
 	if r.snaps == nil || commits == 0 {
 		return
 	}
 	at := log[commits-1].name
 	var first *takenSnapshot
-	for _, taken := range r.snaps.taken {
+	for i, taken := range r.snaps.taken {
 		if taken.at != at {
 			continue
 		}
 		if first == nil {
 			first = &taken
+			if i < r.snaps.checked {
+				continue
+			}
 			if failure := r.snaps.check(taken, at, commits, logBytes(log[:commits]), want(), r.event); failure != "" {
 				r.violate(ctx, "commit %v: %v", commits, failure)
 			}
@@ -369,7 +375,7 @@ func (r *run) checkSnapshots(ctx context.Context, log []logCommit, commits int, 
 		if taken.name != first.name {
 			r.violate(ctx, "commit %v: %v and %v wrote other snapshots of it, %v and %v", commits, first.by, taken.by, first.name, taken.name)
 		}
-		if taken.by != first.by {
+		if taken.by != first.by && i >= r.snaps.checked {
 			r.event("snapshots: a commit whose snapshot two caches gave")
 		}
 	}

@@ -19,7 +19,7 @@ import (
 
 // MaxRecordSize is the largest record of a commit object that [CommitReader] reads and
 // [CommitWriter] writes, in bytes: one header, one change, or one annotation, without its tag and
-// length. It is 2 GiB less one byte, the limit of Protocol Buffers for one message. It is above
+// length. It is also that of a snapshot: its header, one of its tables, or one batch of a part. It is 2 GiB less one byte, the limit of Protocol Buffers for one message. It is above
 // SQLite's limit of 1,000,000,000 bytes for one value and for one row, plus what the encoding adds
 // to a row, so that any row SQLite can hold fits in one change.
 //

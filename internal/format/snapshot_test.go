@@ -89,6 +89,24 @@ func TestSnapshotPartWriter(t *testing.T) {
 		}
 	})
 
+	t.Run("should refuse a table and a part size that no part can have, from the first call on", func(t *testing.T) {
+		for name, w := range map[string]*format.SnapshotPartWriter{
+			"no table":              format.NewSnapshotPartWriter(io.Discard, "", 1, 100),
+			"a table name with NUL": format.NewSnapshotPartWriter(io.Discard, "a\x00b", 1, 100),
+			"no columns":            format.NewSnapshotPartWriter(io.Discard, "t", 0, 100),
+			"a part size of 0":      format.NewSnapshotPartWriter(io.Discard, "t", 1, 0),
+		} {
+			var row []*s4qlpb.Value
+			if name != "no columns" {
+				row = append(row, integer(1))
+			}
+			taken, err := w.Row(row)
+			is.True(t, !taken && errors.Is(err, format.ErrMalformed), name, ": ", err)
+			_, err = w.Close()
+			is.True(t, errors.Is(err, format.ErrMalformed), name)
+		}
+	})
+
 	t.Run("should refuse to close a part without rows, and to write after the close", func(t *testing.T) {
 		_, err := format.NewSnapshotPartWriter(io.Discard, "t", 1, 100).Close()
 		is.True(t, errors.Is(err, format.ErrMalformed))
@@ -276,7 +294,8 @@ func TestSnapshotSamples(t *testing.T) {
 	s := exampleSnapshot()
 	s.GetTables()[0].SetRows(4)
 	s.GetTables()[0].SetParts(refs)
-	s.SetTables([]*s4qlpb.SnapshotTable{snapshotTable(unique(children(), 0, []uint32{1}), nil), s.GetTables()[0]})
+	// The tables that children references are there too, so that a cache takes the sample.
+	s.SetTables([]*s4qlpb.SnapshotTable{snapshotTable(unique(children(), 0, []uint32{1, 0}), nil), s.GetTables()[0], snapshotTable(createTable("n", []string{"id"}, []uint32{0}), nil), snapshotTable(createTable("users", []string{"email"}, []uint32{0}), nil)})
 	var head bytes.Buffer
 	_, err := format.WriteSnapshot(&head, s)
 	is.NotError(t, err)
