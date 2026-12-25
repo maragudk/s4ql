@@ -364,8 +364,8 @@ func (tx *Tx) References(ctx context.Context, name string) ([]Reference, error) 
 }
 
 // Children of the reference r that have the given values in the child columns, one row after another. The
-// table can change between two rows, since no cursor is open then, but the transaction must not be rolled
-// back to a savepoint that was set in between. Each row must be gone, or have the values
+// table can change between two rows, since no cursor is open then, but the transaction must not end or
+// be rolled back to a savepoint in between. Each row must be gone, or have the values
 // no more, before the next is asked for, and a row that lost the values earlier is left out. The rows come in
 // the order of an index of the child, or its primary key, that finds them alone, as [table.leadsWith] says,
 // and in the order of the primary key where there is none. The values are one for each column, and one that is NULL
@@ -447,6 +447,9 @@ func (tx *Tx) child(ctx context.Context, r Reference, of, at []*s4qlpb.Value) (*
 			return nil, nil, err
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	var row []*s4qlpb.Value
 	if err := tx.c.queryContext(ctx, t.childSQL(r.Columns, at != nil), func(s *sqlite.Stmt) error {
 		var err error
@@ -476,6 +479,9 @@ func (k *KeySet) addChildren(ctx context.Context, positions []int, of []*s4qlpb.
 	for i, position := range k.t.key {
 		key[i] = "t." + quote(k.t.columns[position].name)
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := tx.c.queryContext(ctx, fmt.Sprint("select ", strings.Join(key, ", "), " from main.", quote(k.t.name), " as t where ", k.t.equals(positions)), func(s *sqlite.Stmt) error {
 		row, err := readRow(s, 0, len(key))
 		if err != nil {
@@ -496,22 +502,23 @@ func (k *KeySet) addChildren(ctx context.Context, positions []int, of []*s4qlpb.
 // in any order, and reads no other row: that of the primary key of the table or of one of its indexes whose
 // first columns they are, or which is unique and has no other column. It gives "" if there is none.
 func (t *table) leadsWith(positions []int) string {
-	leads := func(key []KeyColumn, unique bool) bool {
+	// unique is the number of the first columns of the key that are unique, or 0.
+	leads := func(key []KeyColumn, unique int) bool {
 		n := slices.IndexFunc(key, func(c KeyColumn) bool { return !slices.Contains(positions, c.Position) })
 		if n < 0 {
 			n = len(key)
 		}
-		return n == len(positions) || unique && n == len(key)
+		return n == len(positions) || unique > 0 && n >= unique
 	}
-	key := make([]KeyColumn, len(t.key))
-	for i, position := range t.key {
-		key[i] = KeyColumn{Position: position}
-	}
-	if leads(key, true) {
-		return " not indexed"
+	if leads(t.scanKey(nil, bugs{}), len(t.key)) {
+		return " indexed by " + quote(t.primary)
 	}
 	for _, ix := range t.indexes {
-		if leads(ix.columns, ix.unique) {
+		unique := 0
+		if ix.unique {
+			unique = len(ix.columns)
+		}
+		if leads(t.scanKey(ix, bugs{}), unique) {
 			return " indexed by " + quote(ix.name)
 		}
 	}
@@ -524,7 +531,7 @@ func (t *table) leadsWith(positions []int) string {
 func (t *table) childSQL(positions []int, at bool) string {
 	by := t.leadsWith(positions)
 	if at {
-		by, positions = " not indexed", slices.Concat(positions, t.key)
+		by, positions = " indexed by "+quote(t.primary), slices.Concat(positions, t.key)
 	}
 	return fmt.Sprint("select * from main.", quote(t.name), " as t", by, " where ", t.equals(positions), " limit 1")
 }

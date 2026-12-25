@@ -369,6 +369,7 @@ func TestTx_Children(t *testing.T) {
 			// Many rows can have the same value in the first column of the primary key, and in those of i.
 			{"no index of the foreign key", [][]any{{2, 3}}, byKey},
 			{"an index of the foreign key", [][]any{{2, 0}}, "SEARCH t USING INDEX i (l=? AND k=?)"},
+			{"an index that goes on with the primary key", [][]any{{2}}, "SEARCH t USING INDEX i (l=? AND k=?)"},
 			{"an index of the foreign key and another that has all columns", [][]any{{0, 3, 2}, {0, 2}}, "SEARCH t USING INDEX j (k=? AND l=?)"},
 		} {
 			t.Run(test.name, func(t *testing.T) {
