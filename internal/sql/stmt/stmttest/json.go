@@ -478,9 +478,7 @@ func (d *jsonDraw) write() Call {
 		d.doc, d.columns = []string{doc, quoteText(d.document())}, nil
 		return d.call("insert into docs (k, d, s, n) values ("+key()+", "+d.pick(doc+" -> '$'", doc)+", "+d.read("text")+", "+d.pick("1", "2")+") on conflict (k) do nothing", false)
 	case 4:
-		for i, c := range []string{"excluded.d", "excluded.d", "excluded.d"} {
-			d.doc[i] = c
-		}
+		copy(d.doc, []string{"excluded.d", "excluded.d", "excluded.d"})
 		d.doc = d.doc[:6]
 		src := "insert into docs values (" + key() + ", " + quoteText(d.document()) + ", null, 2, 'x', 1.5) on conflict (k) do update set " + assignment()
 		if d.r.IntN(3) == 0 {
@@ -530,16 +528,19 @@ func (d *jsonDraw) refused() Call {
 		{"->> without a CAST", "select k, d ->> '$.a' from docs where k = 1", "write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field", "select k, cast(d ->> '$.a' as text) from docs where k = 1"},
 		{"->> without a CAST in WHERE", "select k from docs where k = 2 and d ->> '$.n' = 1", "AS INTEGER", "select k from docs where k = 2 and cast(d ->> '$.n' as integer) = 1"},
 		{"->> without a CAST in SET", "update docs set s = d ->> '$.a' where k = 3", "write CAST(x ->> '$.a' AS TEXT)", "update docs set s = cast(d ->> '$.a' as text) where k = 3"},
-		{"a CAST of ->> to BLOB", "select cast(d ->> '$.a' as blob) from docs where k = 1", "write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB)", "select cast(cast(d ->> '$.a' as text) as blob) from docs where k = 1"},
+		{"a CAST of ->> to BLOB", "select cast(d ->> '$.a' as blob) from docs where k = 1", "write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB) for a string", "select cast(cast(d ->> '$.a' as text) as blob) from docs where k = 1"},
 		{"a CAST of -> to INTEGER", "select cast(d -> '$.n' as integer) from docs where k = 1", number, "select cast(d ->> '$.n' as integer) from docs where k = 1"},
 		{"a CAST of -> to TEXT", "select cast(d -> '$.l' as text) from docs where k = 1", "leave out the CAST for the text of JSON", "select d -> '$.l' from docs where k = 1"},
 		{"a CAST of ->> tested for NULL", "select k from docs where k = 4 and cast(d ->> '$.a' as text) is null", "write x ->> '$.a' IS NULL", "select k from docs where k = 4 and d ->> '$.a' is null"},
-		{"-> in arithmetic", "select (d -> '$.n') + 1 from docs where k = 1", number, "select cast(d ->> '$.n' as integer) - 1 from docs where k = 1"},
+		{"-> in arithmetic", "select (d -> '$.n') + 1 from docs where k = 1", number, "select cast(d ->> '$.n' as integer) + 1 from docs where k = 1"},
 		{"-> compared by its order", "select k from docs where k = 5 and d -> '$.n' > '1'", "write CAST(x ->> '$.a' AS INTEGER), AS REAL, or AS TEXT", "select k from docs where k = 5 and cast(d ->> '$.n' as integer) > 1"},
 		{"-> compared with a value that is no JSON", "select k from docs where k = 5 and d -> '$.a' = 'x'", compare, "select k from docs where k = 5 and cast(d ->> '$.a' as text) = 'x'"},
 		{"-> compared with a number", "select k from docs where k = 5 and d -> '$.n' = 1", compare, "select k from docs where k = 5 and cast(d ->> '$.n' as integer) = 1"},
 		{"-> after ->", "select d -> '$.o' -> '$.p' from docs", "write one with this path: '$.o.p'", "select d -> '$.o.p' from docs"},
 		{"->> after ->", "select cast(d -> '$.l' ->> '$[#-1]' as integer) from docs where k = 6", "write one with this path: '$.l[#-1]'", "select cast(d ->> '$.l[#-1]' as integer) from docs where k = 6"},
+		{"-> after ->>", "select j ->> '$.in' -> '$.a' from docs", "write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document", "select cast(j ->> '$.in' as text) -> '$.a' from docs"},
+		{"->> as a condition", "select k from docs where d ->> '$.b' and k = 1", "write CAST(x ->> '$.a' AS INTEGER) <> 0", "select k from docs where cast(d ->> '$.b' as integer) <> 0 and k = 1"},
+		{"-> as a condition", "delete from docs where k = 8 and d -> '$.n'", "or x ->> '$.a' IS NOT NULL", "delete from docs where k = 8 and d ->> '$.n' is not null"},
 		{"a path without $", "select d -> 'a b' from docs", `write this path: '$."a b"'`, `select d -> '$."a b"' from docs`},
 		{"a path that is an index", "select '[1,2]' -> 1", "write this path: '$[1]'", "select '[1,2]' -> '$[1]'"},
 		{"a path with a name that needs quotes", "select d -> '$.a b' from docs", `write this path: '$."a b"'`, `select d -> '$."a b"' from docs`},

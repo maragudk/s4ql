@@ -2467,54 +2467,57 @@
 129	correlated: write of the log
 935	correlated: write of the log before a transaction
 # -> and ->> of JSON, of the profile json: a third of what it reaches.
-1001	json: ->
-625	json: ->> in a cast as INTEGER
-320	json: ->> in a cast as REAL
-732	json: ->> in a cast as TEXT
-191	json: ->> tested for NULL
-191	json: a document within a string of another
-41	json: an operator in DO UPDATE
-41	json: an operator in GROUP BY
-7	json: an operator in HAVING
-73	json: an operator in ON
-176	json: an operator in ORDER BY
-154	json: an operator in SET
-49	json: an operator in VALUES
-737	json: an operator in WHERE
-138	json: an operator in an aggregate
-1451	json: an operator in the select list
-88	json: error of ->
-15	json: error of ->> in a cast as INTEGER
-14	json: error of ->> in a cast as REAL
-39	json: error of ->> in a cast as TEXT
-135	json: error of the document of ->>
-55	json: error: JSON value of another type than its CAST
-77	json: error: document that is JSON5 and no JSON
-63	json: error: document with a name twice in one object
-30	json: error: document with an unpaired surrogate
-37	json: error: document with the character NUL in a name
-3	json: error: text that is not valid UTF-8 or has the character NUL
+1005	json: ->
+617	json: ->> in a cast as INTEGER
+317	json: ->> in a cast as REAL
+738	json: ->> in a cast as TEXT
+206	json: ->> tested for NULL
+203	json: a document within a string of another
+36	json: an operator in DO UPDATE
+36	json: an operator in GROUP BY
+6	json: an operator in HAVING
+80	json: an operator in ON
+174	json: an operator in ORDER BY
+145	json: an operator in SET
+50	json: an operator in VALUES
+757	json: an operator in WHERE
+131	json: an operator in an aggregate
+1465	json: an operator in the select list
+85	json: error of ->
+12	json: error of ->> in a cast as INTEGER
+11	json: error of ->> in a cast as REAL
+38	json: error of ->> in a cast as TEXT
+125	json: error of the document of ->>
+48	json: error: JSON value of another type than its CAST
+76	json: error: document that is JSON5 and no JSON
+57	json: error: document with a name twice in one object
+28	json: error: document with an unpaired surrogate
+35	json: error: document with the character NUL in a name
+2	json: error: text that is not valid UTF-8 or has the character NUL
 16	json: refused: -> after ->
-16	json: refused: -> compared by its order
-16	json: refused: -> compared with a number
-15	json: refused: -> compared with a value that is no JSON
-17	json: refused: -> in arithmetic
-16	json: refused: ->> after ->
-12	json: refused: ->> without a CAST
-18	json: refused: ->> without a CAST in SET
-17	json: refused: ->> without a CAST in WHERE
-20	json: refused: a CAST of -> to INTEGER
-18	json: refused: a CAST of -> to TEXT
+15	json: refused: -> after ->>
+16	json: refused: -> as a condition
+14	json: refused: -> compared by its order
+11	json: refused: -> compared with a number
+14	json: refused: -> compared with a value that is no JSON
+14	json: refused: -> in arithmetic
+12	json: refused: ->> after ->
+12	json: refused: ->> as a condition
+9	json: refused: ->> without a CAST
+14	json: refused: ->> without a CAST in SET
+15	json: refused: ->> without a CAST in WHERE
+13	json: refused: a CAST of -> to INTEGER
+17	json: refused: a CAST of -> to TEXT
 15	json: refused: a CAST of ->> tested for NULL
-15	json: refused: a CAST of ->> to BLOB
-18	json: refused: a path that is a parameter
-16	json: refused: a path that is an index
-16	json: refused: a path with a name that needs quotes
-16	json: refused: a path without $
-15	json: refused: json
-16	json: refused: json_array_length
-14	json: refused: json_each
-20	json: refused: json_extract
+13	json: refused: a CAST of ->> to BLOB
+19	json: refused: a path that is a parameter
+12	json: refused: a path that is an index
+15	json: refused: a path with a name that needs quotes
+14	json: refused: a path without $
+13	json: refused: json
+14	json: refused: json_array_length
+12	json: refused: json_each
+12	json: refused: json_extract
 14	json: refused: json_extract tested for NULL
 14	json: refused: json_set
-15	json: refused: json_type
+13	json: refused: json_type

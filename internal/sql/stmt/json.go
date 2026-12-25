@@ -68,8 +68,14 @@ func (r *recognizer) json(b *ast.Binary, deep string) (Expression, int) {
 }
 
 // chain refuses the operator b whose document is what another gives, with the one path of all of them where
-// each has one.
+// each has one. The text of a -> is JSON of the same document, and a ->> takes the quotes off a string, which
+// SQLite then reads as a document, so only operators -> before the last make one path.
 func chain(b *ast.Binary) string {
+	for inner := readsJSON(withoutParentheses(b.X)); inner != nil; inner = readsJSON(withoutParentheses(inner.X)) {
+		if inner.Op.Text == "->>" {
+			return "-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document, and one path, as in x -> '$.a.b', where it is an object or an array"
+		}
+	}
 	const what = "-> or ->> after another, which reads JSON within the same document; write one with "
 	path, ok := pathFor(b.Y)
 	for inner := readsJSON(withoutParentheses(b.X)); ok && inner != nil; inner = readsJSON(withoutParentheses(inner.X)) {
@@ -191,7 +197,7 @@ func (r *recognizer) castOfJSON(b *ast.Binary, f Function, deep string) (Express
 	case 0:
 		r.reject("type of CAST around ->> other than TEXT, INTEGER, and REAL; write TEXT for a string, INTEGER for a number without a fraction or a boolean, or REAL for any number")
 	case FuncCastBlob:
-		r.reject("CAST of ->> to BLOB; write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB)")
+		r.reject("CAST of ->> to BLOB; write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB) for a string")
 	}
 	return r.json(b, deep)
 }
@@ -204,6 +210,19 @@ func (r *recognizer) castOfJSONText(f Function) {
 	case FuncCastInteger, FuncCastReal:
 		r.reject("CAST of -> to a number; write CAST(x ->> '$.a' AS INTEGER), or AS REAL")
 	}
+}
+
+// jsonCondition refuses e, a condition of WHERE, ON, HAVING, or a CASE, where it is a -> or ->> alone, in parentheses or not.
+func (r *recognizer) jsonCondition(e ast.Expr) {
+	b := readsJSON(withoutParentheses(e))
+	if b == nil {
+		return
+	}
+	what := "->> as a condition"
+	if b.Op.Text == "->" {
+		what = "-> as a condition, whose text SQLite reads as a number, 0 also for 'true'"
+	}
+	r.reject(what + "; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, or x ->> '$.a' IS NOT NULL for whether there is a value")
 }
 
 // jsonCompared refuses a comparison by op, or by equality where op is 0, of the operands, the next of which is
@@ -247,7 +266,7 @@ func jsonFunction(name string, args int) string {
 		if args > 2 {
 			return "json_extract of several paths; write an expression for each of them, such as CAST(x ->> '$.a' AS TEXT)"
 		}
-		return "json_extract; " + castJSON + ", x -> '$.a' for the text of an object or an array, or x ->> '$.a' IS NULL"
+		return "json_extract; " + castJSON + ", nullif(x -> '$.a', 'null') for the text of an object or an array, or x ->> '$.a' IS NULL"
 	case "_type":
 		return `json_type; write x -> '$.a' = 'null', x -> '$.a' IN ('true', 'false'), or substr(x -> '$.a', 1, 1) = '[' for an array, '{' for an object, and '"' for a string`
 	case "_array_length":

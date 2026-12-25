@@ -170,7 +170,7 @@ func (d draw) digits() string {
 	var s strings.Builder
 	s.WriteString(d.pick([]string{"", "-"}) + fmt.Sprint(1+d.r.IntN(9)))
 	for range d.r.IntN(25) {
-		s.WriteString(fmt.Sprint(d.r.IntN(10)))
+		_, _ = fmt.Fprint(&s, d.r.IntN(10))
 	}
 	if d.r.IntN(3) == 0 {
 		s.WriteString("." + fmt.Sprint(d.r.IntN(1000000)))

@@ -1687,9 +1687,9 @@ const (
 	// real, NULL, or an infinity: it is checked by [pair.checkEvaluation] against SQLite's own result
 	// of the operator that failed, as [stmttest.Justify] says, and not run in SQLite.
 	excusedEvaluation = "an evaluation error of arithmetic, which SQLite's result of its operator justifies"
-	// excusedJSON is a statement of the profile of JSON that no rule of the tests holds, and that fails for a document
-	// where SQLite does not, by [pair.compareBeyond] and [pair.timeJoinOutcome].
-	excusedJSON = "an error of a document in a change, or in a join that SQLite runs in another order, for a value that is not sound"
+	// excusedJSON is a join of the profile of JSON that fails for a text that is no JSON, in a row that the plan of
+	// SQLite leaves out, by [pair.timeJoinOutcome].
+	excusedJSON = "a join that fails for a text that is no JSON, in a row that SQLite's plan leaves out"
 	// excusedSubqueryRows is a statement whose scalar subquery finds a second row, which fails with
 	// [s4ql.ErrSubqueryRows] where SQLite gives the value of the first row: it is checked by
 	// [pair.subqueryRowsWrong] against the rows that SQLite finds for each subquery alone, and not run

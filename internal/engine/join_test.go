@@ -1464,6 +1464,18 @@ func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
 		fails = false
 	case a.eval != nil && slices.Contains(stmttest.JSONKinds, a.eval.Kind):
 		fails = strings.Contains(c.Src, "->")
+		if s, _ := stmt.Check(c.Src); fails && s != nil {
+			sel := s.(*stmt.Select)
+			why := ""
+			if joins(sel) {
+				why = p.joinFailure(c, sel, a)
+			} else if sel.Body == nil {
+				why = stmttest.RowFailure(sel, oracleArgs(c.Args), a.eval, p.rows)
+			}
+			if why != "" {
+				return fmt.Sprintf("%q with %#v: the engine gives %v (%v), which is %v", c.Src, c.Args, a, a.message, why)
+			}
+		}
 	case a.err == "" && c.Query && total:
 		if want := p.o.run(p.t, c.Src, oracleArgs(c.Args)...); want.err == "" && !slices.Equal(a.rows, want.rows) {
 			return fmt.Sprintf("%q with %#v: the engine gives the rows %q in order, and SQLite %q", c.Src, c.Args, a.rows, want.rows)

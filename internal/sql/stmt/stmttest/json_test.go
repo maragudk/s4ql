@@ -73,6 +73,6 @@ func TestSequence_json(t *testing.T) {
 				}
 			}
 		}
-		is.Equal(t, 24, len(refusals))
+		is.Equal(t, 27, len(refusals))
 	})
 }

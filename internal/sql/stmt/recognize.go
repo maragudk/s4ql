@@ -2008,6 +2008,7 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 		}
 		c, height, ok := r.conditionValue(e)
 		if !ok {
+			r.jsonCondition(e)
 			r.reject("HAVING other than a condition")
 		}
 		if height > maxDepth {
@@ -3010,6 +3011,7 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		op = comparisons[b.Op.Kind]
 	}
 	if op == 0 {
+		r.jsonCondition(e)
 		r.unexpected()
 	}
 	r.accept(b)
@@ -4698,6 +4700,7 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 		if ref, ok := e.(*ast.ColumnRef); ok && isTrueOrFalse(ref) {
 			r.reject(`TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0, or "true" <> 0 for a column of that name`)
 		}
+		r.jsonCondition(e)
 		r.reject("condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real")
 	}
 	return c, height
@@ -5036,7 +5039,9 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 			r.reject("WHERE deeper than SQLite's limit")
 		}
 	} else {
-		r.needlessAroundJSON(e.X)
+		if readsJSON(withoutParentheses(e.X)) != nil {
+			r.reject("parentheses" + leaveOut)
+		}
 		x := e.X
 		if like, ok := withoutParentheses(x).(*ast.Like); ok {
 			for p, ok := x.(*ast.Paren); ok; p, ok = p.X.(*ast.Paren) {
@@ -5060,7 +5065,7 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 			r.noWindow(x)
 			r.rejectJSONFunction(x)
 		case *ast.Cast:
-			if jsonValue(x.X) != nil {
+			if jsonValue(x.X) != nil && isNull(e.Y) {
 				r.reject("CAST of ->> tested for NULL; write x ->> '$.a' IS NULL, or IS NOT NULL")
 			}
 		}

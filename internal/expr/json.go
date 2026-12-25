@@ -10,8 +10,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// pathOf the call e of a function that [stmt.Function.ReadsJSON], whose second operand the pass gives as a
-// literal that is a path.
+// pathOf the call e of a function that [stmt.Function.ReadsJSON], whose second operand must be a literal that is
+// a path.
 func pathOf(e stmt.Expression) (*jsondoc.Path, error) {
 	s, ok := e.Operands[1].Value.(stmt.Text)
 	if !ok {

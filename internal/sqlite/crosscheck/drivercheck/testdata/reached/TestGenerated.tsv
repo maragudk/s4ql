@@ -11031,22 +11031,22 @@ union	28	9	write transaction: reached: several statements: ok
 union	222	74	write transaction: rows left open
 union	89	29	write transaction: select ok with rows after a write of the transaction
 union	83	27	write transaction: select while rows are open
-json	304	101	begin ok
-json	13	4	beside a write transaction: select ok with rows
-json	227	75	call begin
-json	14	4	call begin in a transaction
-json	6	2	call begin read-only in a transaction
-json	754	251	call exec
-json	148	49	call exec with arguments
-json	287	95	call prepare, exec
-json	140	46	call prepare, exec several times
-json	31	10	call prepare, exec several times with arguments
-json	61	20	call prepare, exec with arguments
+json	299	99	begin ok
+json	15	5	beside a write transaction: select ok with rows
+json	224	74	call begin
+json	15	5	call begin in a transaction
+json	5	1	call begin read-only in a transaction
+json	763	254	call exec
+json	146	48	call exec with arguments
+json	290	96	call prepare, exec
+json	146	48	call prepare, exec several times
+json	33	11	call prepare, exec several times with arguments
+json	63	21	call prepare, exec with arguments
 json	579	193	call prepare, query
-json	79	26	call prepare, query with arguments
-json	1103	367	call query
-json	533	177	call query row
-json	75	25	call query row with arguments
+json	81	27	call prepare, query with arguments
+json	1107	369	call query
+json	541	180	call query row
+json	74	24	call query row with arguments
 json	168	56	call query with arguments
 json	6	2	createindex attempt to write a readonly database
 json	20	6	createindex no such table
@@ -11054,147 +11054,153 @@ json	146	48	createindex ok
 json	229	76	createtable ok
 json	38	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 json	17	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+json	2	=	excused: a join that fails for a text that is no JSON, in a row that SQLite's plan leaves out
 json	2	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-json	106	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-json	3	=	excused: an error of a document in a change, or in a join that SQLite runs in another order, for a value that is not sound
-json	441	147	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+json	105	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+json	439	146	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 json	46	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 json	30	10	insert no such table
 json	242	80	insert ok
 json	22	7	insert with a parameter no such table
-json	191	63	insert with a parameter ok
-json	389	129	other not supported
-json	17	5	reached: correlated: select beyond the model
-json	1223	407	reached: json: ->
-json	707	235	reached: json: ->> in a cast as INTEGER
-json	357	119	reached: json: ->> in a cast as REAL
-json	852	284	reached: json: ->> in a cast as TEXT
+json	190	63	insert with a parameter ok
+json	387	129	other not supported
+json	18	6	reached: correlated: select beyond the model
+json	1224	408	reached: json: ->
+json	724	241	reached: json: ->> in a cast as INTEGER
+json	359	119	reached: json: ->> in a cast as REAL
+json	849	283	reached: json: ->> in a cast as TEXT
 json	229	76	reached: json: ->> tested for NULL
-json	234	78	reached: json: a document within a string of another
-json	7	2	reached: json: advice followed: -> after ->
-json	7	2	reached: json: advice followed: -> compared by its order
-json	10	3	reached: json: advice followed: -> compared with a number
-json	7	2	reached: json: advice followed: -> compared with a value that is no JSON
-json	11	3	reached: json: advice followed: -> in arithmetic
+json	240	80	reached: json: a document within a string of another
+json	10	3	reached: json: advice followed: -> after ->
+json	7	2	reached: json: advice followed: -> after ->>
+json	12	4	reached: json: advice followed: -> as a condition
+json	9	3	reached: json: advice followed: -> compared by its order
+json	7	2	reached: json: advice followed: -> compared with a number
+json	6	2	reached: json: advice followed: -> compared with a value that is no JSON
+json	16	5	reached: json: advice followed: -> in arithmetic
 json	11	3	reached: json: advice followed: ->> after ->
-json	16	5	reached: json: advice followed: ->> without a CAST
-json	15	5	reached: json: advice followed: ->> without a CAST in SET
-json	10	3	reached: json: advice followed: ->> without a CAST in WHERE
-json	12	4	reached: json: advice followed: a CAST of -> to INTEGER
+json	5	1	reached: json: advice followed: ->> as a condition
+json	12	4	reached: json: advice followed: ->> without a CAST
+json	9	3	reached: json: advice followed: ->> without a CAST in SET
+json	12	4	reached: json: advice followed: ->> without a CAST in WHERE
+json	13	4	reached: json: advice followed: a CAST of -> to INTEGER
 json	10	3	reached: json: advice followed: a CAST of -> to TEXT
-json	16	5	reached: json: advice followed: a CAST of ->> tested for NULL
+json	8	2	reached: json: advice followed: a CAST of ->> tested for NULL
 json	15	5	reached: json: advice followed: a CAST of ->> to BLOB
-json	12	4	reached: json: advice followed: a path that is a parameter
+json	8	2	reached: json: advice followed: a path that is a parameter
 json	15	5	reached: json: advice followed: a path that is an index
 json	11	3	reached: json: advice followed: a path with a name that needs quotes
-json	9	3	reached: json: advice followed: a path without $
+json	12	4	reached: json: advice followed: a path without $
 json	12	4	reached: json: advice followed: json
-json	15	5	reached: json: advice followed: json_array_length
-json	13	4	reached: json: advice followed: json_each
-json	10	3	reached: json: advice followed: json_extract
-json	10	3	reached: json: advice followed: json_extract tested for NULL
-json	13	4	reached: json: advice followed: json_set
-json	14	4	reached: json: advice followed: json_type
+json	13	4	reached: json: advice followed: json_array_length
+json	12	4	reached: json: advice followed: json_each
+json	12	4	reached: json: advice followed: json_extract
+json	8	2	reached: json: advice followed: json_extract tested for NULL
+json	12	4	reached: json: advice followed: json_set
+json	11	3	reached: json: advice followed: json_type
 json	72	24	reached: json: an operator in DO UPDATE
 json	37	12	reached: json: an operator in GROUP BY
 json	6	2	reached: json: an operator in HAVING
-json	124	41	reached: json: an operator in ON
-json	196	65	reached: json: an operator in ORDER BY
-json	197	65	reached: json: an operator in SET
+json	122	40	reached: json: an operator in ON
+json	195	65	reached: json: an operator in ORDER BY
+json	190	63	reached: json: an operator in SET
 json	85	28	reached: json: an operator in VALUES
-json	829	276	reached: json: an operator in WHERE
-json	175	58	reached: json: an operator in an aggregate
-json	1647	549	reached: json: an operator in the select list
-json	11	3	reached: json: refused: -> after ->
-json	12	4	reached: json: refused: -> compared by its order
-json	16	5	reached: json: refused: -> compared with a number
-json	14	4	reached: json: refused: -> compared with a value that is no JSON
-json	18	6	reached: json: refused: -> in arithmetic
-json	14	4	reached: json: refused: ->> after ->
-json	17	5	reached: json: refused: ->> without a CAST
-json	21	7	reached: json: refused: ->> without a CAST in SET
-json	15	5	reached: json: refused: ->> without a CAST in WHERE
-json	12	4	reached: json: refused: a CAST of -> to INTEGER
-json	12	4	reached: json: refused: a CAST of -> to TEXT
-json	18	6	reached: json: refused: a CAST of ->> tested for NULL
-json	21	7	reached: json: refused: a CAST of ->> to BLOB
-json	15	5	reached: json: refused: a path that is a parameter
-json	13	4	reached: json: refused: a path that is an index
-json	18	6	reached: json: refused: a path with a name that needs quotes
-json	14	4	reached: json: refused: a path without $
-json	20	6	reached: json: refused: json
-json	17	5	reached: json: refused: json_array_length
-json	16	5	reached: json: refused: json_each
-json	14	4	reached: json: refused: json_extract
-json	11	3	reached: json: refused: json_extract tested for NULL
-json	15	5	reached: json: refused: json_set
+json	836	278	reached: json: an operator in WHERE
+json	171	57	reached: json: an operator in an aggregate
+json	1671	557	reached: json: an operator in the select list
+json	17	5	reached: json: refused: -> after ->
+json	9	3	reached: json: refused: -> after ->>
+json	12	4	reached: json: refused: -> as a condition
+json	17	5	reached: json: refused: -> compared by its order
+json	11	3	reached: json: refused: -> compared with a number
+json	11	3	reached: json: refused: -> compared with a value that is no JSON
+json	17	5	reached: json: refused: -> in arithmetic
+json	13	4	reached: json: refused: ->> after ->
+json	11	3	reached: json: refused: ->> as a condition
+json	14	4	reached: json: refused: ->> without a CAST
+json	17	5	reached: json: refused: ->> without a CAST in SET
+json	13	4	reached: json: refused: ->> without a CAST in WHERE
+json	19	6	reached: json: refused: a CAST of -> to INTEGER
+json	10	3	reached: json: refused: a CAST of -> to TEXT
+json	9	3	reached: json: refused: a CAST of ->> tested for NULL
+json	18	6	reached: json: refused: a CAST of ->> to BLOB
+json	13	4	reached: json: refused: a path that is a parameter
+json	17	5	reached: json: refused: a path that is an index
+json	14	4	reached: json: refused: a path with a name that needs quotes
+json	10	3	reached: json: refused: a path without $
+json	12	4	reached: json: refused: json
+json	16	5	reached: json: refused: json_array_length
+json	13	4	reached: json: refused: json_each
+json	12	4	reached: json: refused: json_extract
+json	14	4	reached: json: refused: json_extract tested for NULL
+json	14	4	reached: json: refused: json_set
 json	16	5	reached: json: refused: json_type
-json	256	85	reached: listed: SQLite's error when it prepares the text
+json	254	84	reached: listed: SQLite's error when it prepares the text
 json	38	12	reached: listed: a failure at the first row
-json	19	6	reached: listed: a prepared statement run again
-json	204	68	reached: listed: a select without FROM
+json	20	6	reached: listed: a prepared statement run again
+json	202	67	reached: listed: a select without FROM
 json	264	88	reached: listed: in a read-only transaction
-json	570	190	reached: listed: in a write transaction
+json	564	188	reached: listed: in a write transaction
 json	14	4	reached: several statements: 5 statements failed
-json	66	22	reached: several statements: 5 statements ok
-json	120	40	reached: several statements: createindex that ran
-json	155	51	reached: several statements: createtable that ran
+json	65	21	reached: several statements: 5 statements ok
+json	119	39	reached: several statements: createindex that ran
+json	153	51	reached: several statements: createtable that ran
 json	14	4	reached: several statements: failed
 json	12	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
-json	132	44	reached: several statements: insert that ran
-json	66	22	reached: several statements: ok
-json	80	26	reached: several statements: statements that depend on each other first
+json	130	43	reached: several statements: insert that ran
+json	65	21	reached: several statements: ok
+json	79	26	reached: several statements: statements that depend on each other first
 json	9	3	reached: table read back after an evaluation error of an update or a delete, in a transaction
-json	18	6	reached: table read back after an evaluation error of an update or a delete, outside a transaction
-json	328	109	reached: table read back after an update or a delete
+json	19	6	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+json	338	112	reached: table read back after an update or a delete
 json	29	9	reached: values: NULL of an expression for a column without a default
 json	11	3	reached: values: a read-only transaction
 json	65	21	reached: values: computed: a parameter in an expression
-json	38	12	reached: values: do nothing of one row: evaluation error
+json	39	13	reached: values: do nothing of one row: evaluation error
 json	66	22	reached: values: do nothing of one row: ok
-json	104	34	read-only transaction begin ok
+json	102	34	read-only transaction begin ok
 json	23	7	read-only transaction commit ok on a pinned connection
-json	45	15	read-only transaction commit ok through the pool
-json	21	7	read-only transaction rollback ok on a pinned connection
-json	15	5	read-only transaction rollback ok through the pool
-json	18	6	read-only transaction: call prepare outside, exec in the transaction
-json	42	14	read-only transaction: call prepare outside, query in the transaction
+json	42	14	read-only transaction commit ok through the pool
+json	20	6	read-only transaction rollback ok on a pinned connection
+json	17	5	read-only transaction rollback ok through the pool
+json	17	5	read-only transaction: call prepare outside, exec in the transaction
+json	40	13	read-only transaction: call prepare outside, query in the transaction
 json	3	1	read-only transaction: call prepare, exec several times with arguments
 json	4	1	read-only transaction: createtable attempt to write a readonly database
 json	17	5	read-only transaction: insert attempt to write a readonly database
 json	9	3	read-only transaction: insert no such table
-json	31	10	read-only transaction: insert with a parameter attempt to write a readonly database
+json	33	11	read-only transaction: insert with a parameter attempt to write a readonly database
 json	14	4	read-only transaction: reached: several statements: failed
-json	59	19	read-only transaction: rows left open
+json	56	18	read-only transaction: rows left open
 json	75	25	read-only transaction: select ok with rows
-json	81	27	select no rows
-json	225	75	select no such table
-json	1287	429	select ok
-json	705	235	select ok with rows
-json	200	66	write transaction begin ok
+json	84	28	select no rows
+json	223	74	select no such table
+json	1289	429	select ok
+json	709	236	select ok with rows
+json	197	65	write transaction begin ok
 json	13	4	write transaction commit ok after a create table
-json	87	29	write transaction commit ok after a failed call
+json	84	28	write transaction commit ok after a failed call
 json	6	2	write transaction commit ok after a statement with RETURNING
-json	44	14	write transaction commit ok after an insert
-json	60	20	write transaction commit ok on a pinned connection
-json	76	25	write transaction commit ok through the pool
+json	45	15	write transaction commit ok after an insert
+json	59	19	write transaction commit ok on a pinned connection
+json	77	25	write transaction commit ok through the pool
 json	12	4	write transaction commit ok while rows are open
 json	6	2	write transaction rollback ok after a create table
-json	34	11	write transaction rollback ok after a failed call
-json	17	5	write transaction rollback ok after an insert
-json	26	8	write transaction rollback ok on a pinned connection
-json	38	12	write transaction rollback ok through the pool
-json	11	3	write transaction rollback ok while rows are open
-json	37	12	write transaction: call exec with arguments
+json	33	11	write transaction rollback ok after a failed call
+json	16	5	write transaction rollback ok after an insert
+json	25	8	write transaction rollback ok on a pinned connection
+json	36	12	write transaction rollback ok through the pool
+json	10	3	write transaction rollback ok while rows are open
+json	36	12	write transaction: call exec with arguments
 json	7	2	write transaction: call prepare outside, exec in the transaction with arguments
 json	8	2	write transaction: call prepare outside, query in the transaction with arguments
-json	11	3	write transaction: call prepare, exec several times with arguments
+json	12	4	write transaction: call prepare, exec several times with arguments
 json	14	4	write transaction: call prepare, exec with arguments
-json	10	3	write transaction: call prepare, query with arguments
-json	35	11	write transaction: call query beside the transaction
+json	11	3	write transaction: call prepare, query with arguments
+json	32	10	write transaction: call query beside the transaction
 json	10	3	write transaction: call query row with arguments
-json	14	4	write transaction: call query with arguments
-json	368	122	write transaction: call query, rows left open
+json	15	5	write transaction: call query with arguments
+json	361	120	write transaction: call query, rows left open
 json	6	2	write transaction: createtable ok
 json	11	3	write transaction: insert no such table
 json	38	12	write transaction: insert ok
@@ -11203,5 +11209,5 @@ json	61	20	write transaction: insert with a parameter ok
 json	14	4	write transaction: reached: several statements: ok
 json	114	38	write transaction: rows left open
 json	3	1	write transaction: rows of RETURNING left open
-json	63	21	write transaction: select ok with rows after a write of the transaction
-json	39	13	write transaction: select while rows are open
+json	61	20	write transaction: select ok with rows after a write of the transaction
+json	40	13	write transaction: select while rows are open

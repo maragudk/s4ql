@@ -2365,78 +2365,84 @@
 2	reached: correlated: update with a correlated subquery that fails
 4	reached: correlated: update with a correlated subquery that the rules refuse
 # -> and ->> of JSON, of the profile json: a third of what it reaches.
-799	reached: json: ->
-459	reached: json: ->> in a cast as INTEGER
+793	reached: json: ->
+465	reached: json: ->> in a cast as INTEGER
 250	reached: json: ->> in a cast as REAL
-547	reached: json: ->> in a cast as TEXT
-133	reached: json: ->> tested for NULL
-141	reached: json: a document within a string of another
-6	reached: json: advice followed: -> after ->
+548	reached: json: ->> in a cast as TEXT
+143	reached: json: ->> tested for NULL
+146	reached: json: a document within a string of another
+5	reached: json: advice followed: -> after ->
+5	reached: json: advice followed: -> after ->>
+7	reached: json: advice followed: -> as a condition
 8	reached: json: advice followed: -> compared by its order
-4	reached: json: advice followed: -> compared with a number
+6	reached: json: advice followed: -> compared with a number
 7	reached: json: advice followed: -> compared with a value that is no JSON
-10	reached: json: advice followed: -> in arithmetic
-9	reached: json: advice followed: ->> after ->
-6	reached: json: advice followed: ->> without a CAST
-5	reached: json: advice followed: ->> without a CAST in SET
-9	reached: json: advice followed: ->> without a CAST in WHERE
-9	reached: json: advice followed: a CAST of -> to INTEGER
-9	reached: json: advice followed: a CAST of -> to TEXT
-8	reached: json: advice followed: a CAST of ->> tested for NULL
-9	reached: json: advice followed: a CAST of ->> to BLOB
-6	reached: json: advice followed: a path that is a parameter
-10	reached: json: advice followed: a path that is an index
-6	reached: json: advice followed: a path with a name that needs quotes
-8	reached: json: advice followed: a path without $
+7	reached: json: advice followed: -> in arithmetic
+6	reached: json: advice followed: ->> after ->
+9	reached: json: advice followed: ->> as a condition
+5	reached: json: advice followed: ->> without a CAST
+3	reached: json: advice followed: ->> without a CAST in SET
+8	reached: json: advice followed: ->> without a CAST in WHERE
+10	reached: json: advice followed: a CAST of -> to INTEGER
+6	reached: json: advice followed: a CAST of -> to TEXT
+9	reached: json: advice followed: a CAST of ->> tested for NULL
+7	reached: json: advice followed: a CAST of ->> to BLOB
+5	reached: json: advice followed: a path that is a parameter
+11	reached: json: advice followed: a path that is an index
+5	reached: json: advice followed: a path with a name that needs quotes
+6	reached: json: advice followed: a path without $
 6	reached: json: advice followed: json
 6	reached: json: advice followed: json_array_length
-9	reached: json: advice followed: json_each
+7	reached: json: advice followed: json_each
 6	reached: json: advice followed: json_extract
-6	reached: json: advice followed: json_extract tested for NULL
+8	reached: json: advice followed: json_extract tested for NULL
 5	reached: json: advice followed: json_set
-9	reached: json: advice followed: json_type
+6	reached: json: advice followed: json_type
 35	reached: json: an operator in DO UPDATE
 26	reached: json: an operator in GROUP BY
 6	reached: json: an operator in HAVING
 82	reached: json: an operator in ON
 127	reached: json: an operator in ORDER BY
-110	reached: json: an operator in SET
+109	reached: json: an operator in SET
 35	reached: json: an operator in VALUES
-586	reached: json: an operator in WHERE
+603	reached: json: an operator in WHERE
 115	reached: json: an operator in an aggregate
-1063	reached: json: an operator in the select list
-78	reached: json: error of ->
+1058	reached: json: an operator in the select list
+72	reached: json: error of ->
 24	reached: json: error of ->> in a cast as INTEGER
-15	reached: json: error of ->> in a cast as REAL
-63	reached: json: error of ->> in a cast as TEXT
-116	reached: json: error of the document of ->>
+14	reached: json: error of ->> in a cast as REAL
+65	reached: json: error of ->> in a cast as TEXT
+119	reached: json: error of the document of ->>
 73	reached: json: error: JSON value of another type than its CAST
-55	reached: json: error: document that is JSON5 and no JSON
-50	reached: json: error: document with a name twice in one object
-31	reached: json: error: document with an unpaired surrogate
-45	reached: json: error: document with the character NUL in a name
+54	reached: json: error: document that is JSON5 and no JSON
+49	reached: json: error: document with a name twice in one object
+33	reached: json: error: document with an unpaired surrogate
+43	reached: json: error: document with the character NUL in a name
 2	reached: json: error: real result that is not finite
-10	reached: json: refused: -> after ->
+6	reached: json: refused: -> after ->
+7	reached: json: refused: -> after ->>
+9	reached: json: refused: -> as a condition
 10	reached: json: refused: -> compared by its order
-6	reached: json: refused: -> compared with a number
-8	reached: json: refused: -> compared with a value that is no JSON
-12	reached: json: refused: -> in arithmetic
-10	reached: json: refused: ->> after ->
-8	reached: json: refused: ->> without a CAST
-8	reached: json: refused: ->> without a CAST in SET
-10	reached: json: refused: ->> without a CAST in WHERE
-9	reached: json: refused: a CAST of -> to INTEGER
-10	reached: json: refused: a CAST of -> to TEXT
+7	reached: json: refused: -> compared with a number
+9	reached: json: refused: -> compared with a value that is no JSON
+8	reached: json: refused: -> in arithmetic
+8	reached: json: refused: ->> after ->
+10	reached: json: refused: ->> as a condition
+7	reached: json: refused: ->> without a CAST
+7	reached: json: refused: ->> without a CAST in SET
+9	reached: json: refused: ->> without a CAST in WHERE
+12	reached: json: refused: a CAST of -> to INTEGER
+8	reached: json: refused: a CAST of -> to TEXT
 10	reached: json: refused: a CAST of ->> tested for NULL
-12	reached: json: refused: a CAST of ->> to BLOB
-8	reached: json: refused: a path that is a parameter
-10	reached: json: refused: a path that is an index
-12	reached: json: refused: a path with a name that needs quotes
-12	reached: json: refused: a path without $
+9	reached: json: refused: a CAST of ->> to BLOB
+7	reached: json: refused: a path that is a parameter
+12	reached: json: refused: a path that is an index
+6	reached: json: refused: a path with a name that needs quotes
+9	reached: json: refused: a path without $
 10	reached: json: refused: json
-8	reached: json: refused: json_array_length
-9	reached: json: refused: json_each
-7	reached: json: refused: json_extract
-10	reached: json: refused: json_extract tested for NULL
+9	reached: json: refused: json_array_length
+7	reached: json: refused: json_each
+9	reached: json: refused: json_extract
+11	reached: json: refused: json_extract tested for NULL
 7	reached: json: refused: json_set
-12	reached: json: refused: json_type
+7	reached: json: refused: json_type

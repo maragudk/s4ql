@@ -55,20 +55,19 @@ func ParsePath(s string) (Path, error) {
 		return Path{}, &PathError{Reason: "path without $", Instead: fullPath(s)}
 	}
 	p := Path{text: s}
-	// written is s as far as it is read, with each step in a form that is taken, or "" once one has none.
-	written := "$"
+	// written has the steps of s, each in a form that is taken, and whole is false once one has none.
+	written, whole := []string{"$"}, true
 	var refused *PathError
 	refuse := func(reason, instead string) {
 		if refused == nil {
 			refused = &PathError{Reason: reason}
 		}
-		if written != "" && instead != "" {
-			written += instead
-			return
-		}
-		written = ""
+		written, whole = append(written, instead), whole && instead != ""
 	}
 	for i := 1; i < len(s); {
+		if len(p.steps) == maxSteps {
+			return Path{}, &PathError{Reason: "path of more than 100 steps"}
+		}
 		start := i
 		switch {
 		case strings.HasPrefix(s[i:], `."`):
@@ -135,15 +134,12 @@ func ParsePath(s string) (Path, error) {
 		default:
 			return Path{}, &PathError{Reason: "path with a step other than .name, .\"name\", [n], or [#-n]"}
 		}
-		if written != "" {
-			written += s[start:i]
-		}
+		written = append(written, s[start:i])
 	}
-	switch {
-	case len(p.steps) > maxSteps:
-		return Path{}, &PathError{Reason: "path of more than 100 steps"}
-	case refused != nil:
-		refused.Instead = written
+	if refused != nil {
+		if whole {
+			refused.Instead = strings.Join(written, "")
+		}
 		return Path{}, refused
 	}
 	return p, nil
@@ -176,7 +172,11 @@ func quotedStep(name string) string {
 	if strings.ContainsAny(name, `"\`) {
 		return ""
 	}
-	return `."` + name + `"`
+	quoted, err := jsontext.AppendQuote([]byte("."), name)
+	if err != nil {
+		return ""
+	}
+	return string(quoted)
 }
 
 // isPlain reports whether the name needs no quotes in a [Path]: ASCII letters, digits, _, and $, and no

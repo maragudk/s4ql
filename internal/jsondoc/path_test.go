@@ -2,6 +2,7 @@ package jsondoc_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -26,6 +27,9 @@ func TestParsePath(t *testing.T) {
 			{path: `$.a-b.x y`, reason: "path with a name that needs quotes", instead: `$."a-b"."x y"`},
 			{path: `$.1`, reason: "path with a name that needs quotes", instead: `$."1"`},
 			{path: `$.a\b`, reason: "path with a name that needs quotes"},
+			{path: "$.a\tb", reason: "path with a name that needs quotes", instead: `$."a\tb"`},
+			{path: "a\xffb", reason: "path without $"},
+			{path: "$.a\xffb", reason: "path with a name that needs quotes"},
 			{path: `$."a`, reason: "path with a name that does not end"},
 			{path: `$."a\`, reason: "path with a name that does not end"},
 			{path: `$."\q"`, reason: "path with a name in quotes that is no JSON string or has the character NUL"},
@@ -67,7 +71,7 @@ func TestParsePath(t *testing.T) {
 				defer func() { _ = s.Finalize() }()
 				// Each path of the test finds one of these.
 				found := false
-				for _, d := range []string{`{"a":1,"b":2}`, `{"a.b":1,"a":{"b":2}}`, `{"1":5}`, `[7,8,9]`, `{"a b":[{"c":1}],"é":2,"a-b":{"x y":3}}`, `[{"a":4}]`, `{"a":[1,2,3]}`} {
+				for _, d := range []string{`{"a":1,"b":2}`, `{"a.b":1,"a":{"b":2}}`, `{"1":5}`, `[7,8,9]`, `{"a b":[{"c":1}],"é":2,"a-b":{"x y":3}}`, `[{"a":4}]`, `{"a":[1,2,3]}`, `{"a\tb":1}`} {
 					is.NotError(t, s.Reset())
 					is.NotError(t, s.BindText(1, test.path))
 					is.NotError(t, s.BindText(2, test.instead))
@@ -89,6 +93,9 @@ func TestParsePath(t *testing.T) {
 		_, err := jsondoc.ParsePath(path)
 		is.NotError(t, err)
 		_, err = jsondoc.ParsePath(path + ".a")
+		is.Equal(t, "path of more than 100 steps", err.Error())
+		// Without reading the rest of it, which is no path either.
+		_, err = jsondoc.ParsePath("$" + strings.Repeat(".a b", 101) + "..")
 		is.Equal(t, "path of more than 100 steps", err.Error())
 	})
 }

@@ -54,21 +54,24 @@ func TestJSON(t *testing.T) {
 
 	t.Run("should refuse every other form, and say what to write", func(t *testing.T) {
 		const (
-			bare     = "->> without a CAST directly around it; write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field"
-			number   = "-> as a number, which gives the text of JSON; write CAST(x ->> '$.a' AS INTEGER), or AS REAL"
-			chain    = "-> or ->> after another, which reads JSON within the same document; write one with "
-			value    = "-> compared with another value than a text of JSON in the statement; write CAST(x ->> '$.a' AS TEXT) = 'x', AS INTEGER, or AS REAL, or, for an object, an array, a boolean, or null, its text, as in x -> '$.a' = '[]' or x -> '$.a' = 'true'"
-			order    = "-> compared by its order, which is that of the text of JSON, where '10' is below '9'; write CAST(x ->> '$.a' AS INTEGER), AS REAL, or AS TEXT"
-			noString = "JSON path that is no string in the statement; write the path in its text, such as '$.a', and where the application chooses the name, a statement for each name"
-			paths    = `; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element`
-			extract  = "json_extract; write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field, x -> '$.a' for the text of an object or an array, or x ->> '$.a' IS NULL"
-			each     = "json_each or json_tree, for which SQL has nothing else; write x IN (?, ?) for a list of values that the application has, or select the document and walk it in the application"
-			change   = "json_set, json_insert, json_replace, json_remove, json_patch, or json_array_insert, for which SQL has nothing else; select the document, change it in the application, and write it whole as a ?, in one transaction"
-			build    = "json_array, json_object, json_quote, or json_pretty, for which SQL has nothing else; select the values, and build the JSON in the application"
-			valid    = "json_valid or json_error_position, for which SQL has nothing else; check the document in the application before it is written"
-			group    = "json_group_array or json_group_object, for which SQL has nothing else; select the rows, and build the JSON in the application"
-			needless = "parentheses; leave them out, which gives the same value"
-			inDef    = "-> or ->> in a DEFAULT; leave the DEFAULT out, read the document in the application, and pass the value as a ? in each INSERT"
+			bare      = "->> without a CAST directly around it; write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field"
+			number    = "-> as a number, which gives the text of JSON; write CAST(x ->> '$.a' AS INTEGER), or AS REAL"
+			chain     = "-> or ->> after another, which reads JSON within the same document; write one with "
+			inString  = "-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document, and one path, as in x -> '$.a.b', where it is an object or an array"
+			value     = "-> compared with another value than a text of JSON in the statement; write CAST(x ->> '$.a' AS TEXT) = 'x', AS INTEGER, or AS REAL, or, for an object, an array, a boolean, or null, its text, as in x -> '$.a' = '[]' or x -> '$.a' = 'true'"
+			condition = "->> as a condition; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, or x ->> '$.a' IS NOT NULL for whether there is a value"
+			ofText    = "-> as a condition, whose text SQLite reads as a number, 0 also for 'true'; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, or x ->> '$.a' IS NOT NULL for whether there is a value"
+			order     = "-> compared by its order, which is that of the text of JSON, where '10' is below '9'; write CAST(x ->> '$.a' AS INTEGER), AS REAL, or AS TEXT"
+			noString  = "JSON path that is no string in the statement; write the path in its text, such as '$.a', and where the application chooses the name, a statement for each name"
+			paths     = `; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element`
+			extract   = "json_extract; write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field, nullif(x -> '$.a', 'null') for the text of an object or an array, or x ->> '$.a' IS NULL"
+			each      = "json_each or json_tree, for which SQL has nothing else; write x IN (?, ?) for a list of values that the application has, or select the document and walk it in the application"
+			change    = "json_set, json_insert, json_replace, json_remove, json_patch, or json_array_insert, for which SQL has nothing else; select the document, change it in the application, and write it whole as a ?, in one transaction"
+			build     = "json_array, json_object, json_quote, or json_pretty, for which SQL has nothing else; select the values, and build the JSON in the application"
+			valid     = "json_valid or json_error_position, for which SQL has nothing else; check the document in the application before it is written"
+			group     = "json_group_array or json_group_object, for which SQL has nothing else; select the rows, and build the JSON in the application"
+			needless  = "parentheses; leave them out, which gives the same value"
+			inDef     = "-> or ->> in a DEFAULT; leave the DEFAULT out, read the document in the application, and pass the value as a ? in each INSERT"
 		)
 		for _, test := range []struct{ src, what, at string }{
 			{"select d ->> '$.a' from t", bare, "d ->>"},
@@ -81,7 +84,7 @@ func TestJSON(t *testing.T) {
 			{"select cast((d ->> '$.a') as text) from t", needless, "(d"},
 			{"select (d ->> '$.a') is null from t", needless, "(d"},
 			{"select k from t where (d ->> '$.a') is null", needless, "(d"},
-			{"select cast(d ->> '$.a' as blob) from t", "CAST of ->> to BLOB; write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB)", "d ->>"},
+			{"select cast(d ->> '$.a' as blob) from t", "CAST of ->> to BLOB; write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB) for a string", "d ->>"},
 			{"select cast(d ->> '$.a' as any) from t", "type of CAST around ->> other than TEXT, INTEGER, and REAL; write TEXT for a string, INTEGER for a number without a fraction or a boolean, or REAL for any number", "d ->>"},
 			{"select cast(d -> '$.a' as text) from t", "CAST of -> to TEXT; write CAST(x ->> '$.a' AS TEXT) for a string, or leave out the CAST for the text of JSON", "d ->"},
 			{"select cast(d -> '$.a' as integer) from t", "CAST of -> to a number; write CAST(x ->> '$.a' AS INTEGER), or AS REAL", "d ->"},
@@ -98,6 +101,24 @@ func TestJSON(t *testing.T) {
 			{"select d -> s -> '$.b' from t", chain + "one path, such as '$.a.b'", "d ->"},
 			{`select (d -> '$."a''b"') -> '$.b' from t`, chain + `this path: '$."a''b".b'`, "(d"},
 			{"select d ->> 'a' ->> 'b' from t", bare, "d ->>"},
+			{"select d ->> '$.a' -> '$.b' from t", inString, "d ->>"},
+			{"select cast((d ->> '$.a') ->> '$.b' as text) from t", inString, "(d"},
+			{"select k from t where d ->> '$.a' ->> '$.b' is null", inString, "d ->>"},
+			{"select d ->> '$.a' -> '$.b' -> '$.c' from t", inString, "d ->>"},
+			{"select d -> '$.a' ->> '$.b' -> '$.c' from t", inString, "d ->"},
+			{"select k from t where d ->> '$.a'", condition, "d ->>"},
+			{"select k from t where k = 1 and (d ->> '$.a')", condition, "(d"},
+			{"select k from t left join u on u.d ->> '$.a' where k = 1", condition, "u.d"},
+			{"select k from t where k = 1 or d -> '$.a'", ofText, "d ->"},
+			{"delete from t where d -> '$.a'", ofText, "d ->"},
+			{"select count(*) from t having max(d) ->> '$.a'", condition, "max("},
+			{"select count(*) from t having count(*) > 1 and max(d) -> '$.a'", ofText, "max(d)"},
+			{"select case when d ->> '$.a' then 1 end from t", condition, "d ->>"},
+			{"select iif(d -> '$.a', 1, 2) from t", ofText, "d ->"},
+			{"select k from t where cast(d ->> '$.a' as integer) is 1", "CAST", "cast"},
+			{"select k from t where cast(d ->> '$.a' as integer) is not ?", "CAST", "cast"},
+			{"select k from t where (d -> '$.a') is null", needless, "(d"},
+			{"select k from t where ((d -> '$.a')) is not null", needless, "((d"},
 			{"select 'a' || d -> '$.a' from t", "concatenation before -> or ->>, which reads the whole of it as the document; write parentheses around the operator and its document, or around the concatenation if it gives the document", "'a'"},
 
 			{"select d -> 'a' from t", "JSON path without $; write this path: '$.a'", "'a'"},

@@ -54,24 +54,79 @@ func jsonQuirks(n stmt.Expression, args []any) []quirk {
 		stmt.TypeReal:    typ + " not in ('integer', 'real', 'null')",
 		stmt.TypeText:    typ + " not in ('text', 'null')",
 	}[n.Function.Cast()]
-	bound := slices.Concat(docArgs, pathArgs)
+	bound := slices.Concat(docArgs, docArgs, pathArgs)
 	if n.Function == stmt.FuncCastInteger {
 		bound = slices.Concat(bound, valueArgs)
 	}
-	quirks := []quirk{{other, bound, expr.ErrJSONType}}
-	switch n.Function {
+	// SQLite fails for a text that is no JSON, which another row than the one of the error can have.
+	of := func(condition string) string {
+		return "case when json_valid(" + doc + ", 2) then " + condition + " end"
+	}
+	quirks := []quirk{{of(other), bound, expr.ErrJSONType}}
+	switch bound := slices.Concat(docArgs, valueArgs); n.Function {
 	case stmt.FuncCastReal:
-		quirks = append(quirks, quirk{value + " in (9e999, -9e999)", valueArgs, expr.ErrNotFinite})
+		quirks = append(quirks, quirk{of(value + " in (9e999, -9e999)"), bound, expr.ErrNotFinite})
 	case stmt.FuncCastText:
-		quirks = append(quirks, quirk{"instr(cast(" + value + " as blob), x'00') > 0", valueArgs, expr.ErrInvalidText})
+		quirks = append(quirks, quirk{of("instr(cast(" + value + " as blob), x'00') > 0"), bound, expr.ErrInvalidText})
 	}
 	return quirks
 }
 
+// RowFailure judges the evaluation error got of the select, the update, or the delete s of one table, with the
+// arguments args, by its operator, as [JoinFailure] does: SQLite's result of it must show the error for some row
+// of the table, whatever the other conditions say of that row, or, without a column, for its one value. It
+// gives what is wrong, or "". An operator of RETURNING or of a subquery is none that it takes.
+func RowFailure(s stmt.Statement, args []any, got *expr.Error, rows func(src string, args []any) bool) string {
+	var roots []stmt.Expression
+	switch s := s.(type) {
+	case *stmt.Select:
+		for _, r := range s.Results {
+			roots = append(roots, r.Value.Expression)
+		}
+	case *stmt.Update:
+		for _, a := range s.Set {
+			roots = append(roots, a.Value.Expression)
+		}
+	}
+	var walk func(where []stmt.Condition)
+	walk = func(where []stmt.Condition) {
+		for _, c := range where {
+			roots = append(append(roots, sidesOf(c)...), c.Tested.Expression)
+			for _, side := range c.Sides {
+				walk(side)
+			}
+		}
+	}
+	where, _ := whereOf(s)
+	walk(where)
+	at := false
+	for _, root := range roots {
+		for _, n := range Operators(root) {
+			if n.Span.Start != got.Span.Start || n.Kind != got.Op || n.Function != got.Function {
+				continue
+			}
+			at = true
+			condition, bound := Quirk(n, got.Kind, args)
+			reached, reachedArgs := ComputedWhere(root, n, args)
+			from := ""
+			if root.PerRow() {
+				from = " from " + Quote(tableOf(s).Value)
+			}
+			if rows("select 1"+from+" where "+condition+reached+" limit 1", slices.Concat(bound, reachedArgs)) {
+				return ""
+			}
+		}
+	}
+	if !at {
+		return "an error at no operator of the statement"
+	}
+	return "an error that SQLite's result of its operator shows for no row"
+}
+
 // JoinFailure judges by the operators and the calls of the join s, of two tables of the columns of tables, whether the
 // answer to it with the arguments args can have the evaluation error got, or, for nil, none, and gives what is
-// wrong, or "". SQLite's result of the operator of an error must show it for some pair of rows, or a row
-// alone. Without an error, unless a LIMIT ends the rows, no such operator may show one of the select list for a
+// wrong, or "". SQLite's result of the operator of an error must show it for a row of the join in the select
+// list, and in a condition for some pair of rows, or a row alone. Without an error, unless a LIMIT ends the rows, no such operator may show one of the select list for a
 // row of the join, of the first condition of WHERE for a pair that ON takes, or of the second of ON
 // for a pair that the first takes and WHERE keeps. rows reports whether SQLite gives a row for a query.
 func JoinFailure(s *stmt.Select, tables []JoinTable, args []any, got *expr.Error, rows func(src string, args []any) bool) string {
@@ -96,23 +151,25 @@ func JoinFailure(s *stmt.Select, tables []JoinTable, args []any, got *expr.Error
 		from  string
 		where string
 		args  []any
+		// result is set for one of the select list.
+		result bool
 	}
 	var sites []site
 	for _, r := range s.Results {
-		sites = append(sites, site{r.Value.Expression, joined, where, slices.Concat(onArgs, whereArgs)})
+		sites = append(sites, site{r.Value.Expression, joined, where, slices.Concat(onArgs, whereArgs), true})
 	}
 	sides := func(c stmt.Condition) []stmt.Expression { return append(sidesOf(c), c.Tested.Expression) }
 	for i, c := range s.Where {
 		for _, e := range sides(c) {
 			if i == 0 || got != nil {
-				sites = append(sites, site{e, joined, "", onArgs})
+				sites = append(sites, site{e, joined, "", onArgs, false})
 			}
 		}
 	}
 	for i, c := range s.Joins[0].On {
 		for _, e := range sides(c) {
 			if i == 1 || got != nil {
-				sites = append(sites, site{e, pairs, where, slices.Concat(keyArgs, whereArgs)})
+				sites = append(sites, site{e, pairs, where, slices.Concat(keyArgs, whereArgs), false})
 			}
 		}
 	}
@@ -135,11 +192,20 @@ func JoinFailure(s *stmt.Select, tables []JoinTable, args []any, got *expr.Error
 				reached, reachedArgs := ComputedWhere(root, n, args)
 				if got != nil {
 					from := ""
-					if root.PerRow() {
+					siteArgs := []any(nil)
+					switch {
+					case !root.PerRow():
 						// An expression without a column is computed before any row.
-						from = " from (" + left + ") join (" + orNone + ")"
+						from = " where "
+					case site.result:
+						from, siteArgs = site.from+site.where+" and ", site.args
+						if site.where == "" {
+							from = site.from + " where "
+						}
+					default:
+						from = " from (" + left + ") join (" + orNone + ") where "
 					}
-					if rows("select 1"+from+" where "+condition+reached+" limit 1", slices.Concat(bound, reachedArgs)) {
+					if rows("select 1"+from+condition+reached+" limit 1", slices.Concat(siteArgs, bound, reachedArgs)) {
 						return ""
 					}
 					continue

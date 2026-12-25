@@ -193,7 +193,8 @@ func (p *pair) beyondRules(s stmt.Statement) bool {
 }
 
 // compareBeyond is [pair.compare] for a change s of [pair.beyondRules]: SQLite gives the same outcome of each run, but
-// for one with an evaluation error, which changes nothing, does not run in SQLite, and is none of a sound call.
+// for one with an evaluation error, which changes nothing, does not run in SQLite, is none of a sound call, and is
+// one that [stmttest.RowFailure] takes.
 func (p *pair) compareBeyond(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
 	p.tb.Helper()
 	first := firstStatement(src)
@@ -210,7 +211,12 @@ func (p *pair) compareBeyond(src string, c call, s stmt.Statement, runs [][]any,
 			if p.join.Sound && i == 0 {
 				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and no value of the sequence fails it", src, runs[i], r)
 			}
-			p.y.excused(excusedJSON)
+			e, ok := stmttest.EvaluationOf(r.err)
+			is.True(p.tb, ok, r.err)
+			if why := stmttest.RowFailure(s, boundArgs(runs[i]), e, p.finds(o)); why != "" {
+				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, which is %v", src, runs[i], r, why)
+			}
+			p.y.excused(excusedEvaluation)
 			continue
 		}
 		want := run(p.tb, o, callPrepareExec, first, runs[i:i+1], mattnText)

@@ -214,7 +214,8 @@ func TestDifferential_json(t *testing.T) {
 				of, _ := ask("typeof(s ->> '" + path + "')").Text()
 				infinite, _ := ask("coalesce(s ->> '" + path + "' in (9e999, -9e999), 0)").Integer()
 				nul, _ := ask("coalesce(instr(cast(s ->> '" + path + "' as blob), x'00'), 0)").Integer()
-				dropped := strings.Contains(strings.ToLower(doc), `\udd99`)
+				text, _ := ask("s -> '" + path + "'").Text()
+				dropped := strings.Contains(strings.ToLower(text), `\udd99`)
 				switch {
 				case typ == "" || typ == "null":
 				case to == "text" && typ == "text":
@@ -242,10 +243,6 @@ func TestDifferential_json(t *testing.T) {
 				is.Equal(t, want, ee.Kind.Error(), src+" of "+doc)
 				tally[want]++
 				continue
-			}
-			if want == expr.ErrInvalidText.Error() && strings.Contains(strings.ToLower(doc), `\udd99`) {
-				// The document has the escape elsewhere.
-				want = ""
 			}
 			is.NotError(t, err)
 			is.Equal(t, want, "", src+" of "+doc)

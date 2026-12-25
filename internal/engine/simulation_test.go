@@ -4282,6 +4282,10 @@ func (r *run) arithmetic(o *oracle, a *attempt, readOnly bool) string {
 		if a.answer.err == "not supported" {
 			return fmt.Sprintf("is refused with %q", a.answer.message)
 		}
+		p := &pair{t: r.t, o: o}
+		if why := stmttest.RowFailure(s, args, a.answer.eval, p.rows); why != "" {
+			return fmt.Sprintf("gives %q, which is %v", a.answer.message, why)
+		}
 		return ""
 	}
 	if err := o.prepare(r.t, a.src); err != nil {
@@ -4364,8 +4368,8 @@ func (r *run) subqueryRows(o *oracle, a *attempt, readOnly bool) string {
 }
 
 // beyondRules reports whether s, of the profile of JSON, has a condition between values, or an OR or a LIKE,
-// which the rules of the types and of arithmetic do not hold. Its generator draws none that s4ql refuses, and
-// [judgeJSON] judges an evaluation error.
+// which the rules of the types and of arithmetic do not hold. Its generator draws none that s4ql refuses.
+// [stmttest.RowFailure] judges an evaluation error of one, but for an upsert, for which only [judgeJSON] does.
 func (r *run) beyondRules(s stmt.Statement) bool {
 	return r.q.Profile() == stmttest.JSON && s != nil && (testsValue(s) || stmttest.FormOf(s) != "")
 }
