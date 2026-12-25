@@ -4959,8 +4959,8 @@ func buildRenameColumn(ctx context.Context, w writer, p *RenameColumn, limit int
 	if err := s.ColumnError(names); err != nil {
 		return nil, err
 	}
-	if renameTooBig(t.GetTable(), p.New.Value, limit) {
-		return nil, renameTooLong("column", p.New.Value)
+	if err := renameTooBig("column", t.GetTable(), p.New.Value, limit); err != nil {
+		return nil, err
 	}
 	r := &renameColumn{w: w, table: t.GetTable(), position: positionsOf(names)[p.Column.Fold()], to: p.New.Value}
 	if err := s.NameError(t.GetTable(), names); err != nil {
@@ -4971,7 +4971,7 @@ func buildRenameColumn(ctx context.Context, w writer, p *RenameColumn, limit int
 
 // buildRenameTable is the sink of the plan p of an ALTER TABLE RENAME TO, in the transaction of w. It fails
 // with SQLite's errors in SQLite's order: for a table that does not exist, and for a new name that a table,
-// the renamed one too, or an index has.
+// the renamed one too, or an index has. Between them comes [renameTooBig].
 func buildRenameTable(ctx context.Context, w writer, p *RenameTable, limit int) (sink, error) {
 	t, err := w.table(ctx, p.Table.Value)
 	if err != nil {
@@ -4980,8 +4980,8 @@ func buildRenameTable(ctx context.Context, w writer, p *RenameTable, limit int) 
 	if t == nil {
 		return nil, noSuchTable(p.Table.Value)
 	}
-	if renameTooBig(t.GetTable(), p.New.Value, limit) {
-		return nil, renameTooLong("table", p.New.Value)
+	if err := renameTooBig("table", t.GetTable(), p.New.Value, limit); err != nil {
+		return nil, err
 	}
 	named, err := w.table(ctx, p.New.Value)
 	if err != nil {

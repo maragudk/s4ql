@@ -147,26 +147,51 @@ func TestConn_Exec_rename(t *testing.T) {
 		is.Equal(t, before+1, len(logAnnotations(t, p.i.store)))
 	})
 
-	t.Run("should not support a new name with which a statement of the cache is too long, and go on", func(t *testing.T) {
-		const limit = 1000
-		i := newInstanceLimited(t, engine.Options{}, nil, limit)
-		is.Equal(t, "", i.exec("create table t (k int primary key"+tail).err)
-		is.Equal(t, "", i.exec("create table "+strings.Repeat("c", 200)+" (k int primary key references t (k)"+tail).err)
-		is.Equal(t, "", i.exec("insert into t values (1)").err)
-		for src, what := range map[string]string{
-			"alter table t rename column k to %v": "column",
-			"alter table t rename to %v":          "table",
+	t.Run("should not support a new name with which a statement of the cache or of SQLite is too long, and go on", func(t *testing.T) {
+		long := func(n int) string { return strings.Repeat("n", n) }
+		const shorter = " with which a statement in the cache or one of SQLite's may be longer than the length limit; choose a shorter one"
+		const table = " for whose name a statement of SQLite's may be longer than the length limit"
+		// A child with a long name, and a table with nothing beside it.
+		child, alone := "create table "+strings.Repeat("c", 200)+" (k int primary key references t (k)"+tail, ""
+		for _, c := range []struct{ setup, src, want string }{
+			{child, "alter table t rename column k to " + long(400), "the name " + long(400) + " of the column," + shorter},
+			{alone, "alter table t rename column k to " + long(800), "the name " + long(800) + " of the column," + shorter},
+			{alone, "alter table t rename column k to " + long(1001), "the name " + long(1001) + " of the column," + shorter},
+			{alone, "alter table t rename to " + long(120), "the name " + long(120) + " of the table," + shorter},
+			{alone, "alter table t rename to " + long(1001), "the name " + long(1001) + " of the table," + shorter},
+			{"create table " + long(80) + " (k int primary key" + tail, "alter table " + long(80) + " rename to u", "the rename of the table " + long(80) + " or of a column of it," + table},
 		} {
-			// With the first, one that SQLite writes is too long, and not one of the cache.
-			for _, n := range []int{295, 400, 900} {
-				name := strings.Repeat("n", n)
-				_, err := i.c.Exec(t.Context(), fmt.Sprintf(src, name))
-				is.Error(t, stmt.ErrNotSupported, err)
-				is.True(t, strings.Contains(err.Error(), "the name "+name+" of the "+what+", with which a statement in the cache or one of SQLite's may be longer than the length limit; choose a shorter one"), err.Error())
+			i := newInstanceLimited(t, engine.Options{}, nil, 1000)
+			is.Equal(t, "", i.exec("create table t (k int primary key"+tail).err)
+			if c.setup != "" {
+				is.Equal(t, "", i.exec(c.setup).err)
+			}
+			is.NotError(t, i.c.Begin(t.Context()))
+			is.Equal(t, "", i.exec("insert into t values (1)").err)
+			_, err := i.c.Exec(t.Context(), c.src)
+			is.Error(t, stmt.ErrNotSupported, err)
+			is.True(t, strings.Contains(err.Error(), c.want), err.Error())
+			is.Equal(t, "", i.exec("alter table t rename column k to id").err)
+			is.Equal(t, "", i.exec("insert into t (id) values (2)").err)
+			is.NotError(t, i.c.Commit(t.Context()))
+		}
+	})
+
+	t.Run("should run what SQLite runs under a lowered length limit, up to its longest names, or refuse it", func(t *testing.T) {
+		for n := 1; n < 1000; n += 7 {
+			for _, src := range []string{"alter table t rename to ", "alter table t rename column k to "} {
+				i, o := newInstanceLimited(t, engine.Options{}, nil, 1000), newOracleLimited(t, 1000)
+				create := "create table t (k int primary key" + tail
+				is.Equal(t, "", i.exec(create).err)
+				is.Equal(t, "", o.run(t, create).err)
+				src += strings.Repeat("n", n)
+				if got := i.exec(src).err; got == "" {
+					is.Equal(t, "", o.run(t, src).err, src)
+				} else {
+					is.Equal(t, "not supported", got, src)
+				}
 			}
 		}
-		is.Equal(t, "", i.exec("alter table t rename column k to id").err)
-		is.Equal(t, "", i.exec("insert into t (id) values (2)").err)
 	})
 
 	t.Run("should log each rename with its table, its new name, and its outcome", func(t *testing.T) {

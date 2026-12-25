@@ -461,19 +461,36 @@ func tooLongForCache(what, name string) error {
 
 // renameTooLong is s4ql's "not supported" for the new name of a table or a column, what, with which a
 // statement of the cache is longer than the length limit, that of the table, of one of its indexes, or of a
-// table that references it, or with which one that SQLite writes to rename it may be, as [renameTooBig] says.
+// table that references it, or with which one that SQLite writes to rename it may be.
 func renameTooLong(what, name string) error {
 	return fmt.Errorf("%w: the name %v of the %v, with which a statement in the cache or one of SQLite's may be longer than the length limit; choose a shorter one", stmt.ErrNotSupported, name, what)
 }
 
-// renameTooBig reports whether SQLite may refuse a rename in the table as too big under the length limit.
-// It renames with UPDATE statements of sqlite_schema whose text it formats under the limit, with the name
-// of the table and the new name to up to three times each, in single quotes and with every single quote
-// doubled, and it gives `string or blob too big` if such a text is limit bytes or longer. What else each of
-// them has is shorter than 500 bytes.
-func renameTooBig(table, to string, limit int) bool {
+// renameTooBig is the error of a rename of a table to the name to, or of one of its columns, what, for which
+// SQLite may write a statement that is too long under the length limit, or nil. SQLite renames with UPDATE
+// statements of sqlite_schema whose text it formats under the limit, with the name of the table and the new
+// name in single quotes and with every single quote doubled, and it can give `string or blob too big` if such
+// a text is limit bytes or longer. For a table, both names are there up to four times beside at most 700
+// bytes, and for a column, the table is there twice and the new name once beside at most 300.
+//
+// SQLite also refuses a rename after which the statement of the table as it was written is too long, which
+// only SQLite knows.
+func renameTooBig(what, table, to string, limit int) error {
 	quoted := func(s string) int { return len(s) + strings.Count(s, "'") + 2 }
-	return 500+3*quoted(table)+3*quoted(to) >= limit
+	size := func(to string) int {
+		if what == "column" {
+			return 300 + 2*quoted(table) + quoted(to)
+		}
+		return 700 + 4*quoted(table) + 4*quoted(to)
+	}
+	switch {
+	case size(to) < limit:
+		return nil
+	case size("x") >= limit:
+		// No other name helps.
+		return fmt.Errorf("%w: the rename of the table %v or of a column of it, for whose name a statement of SQLite's may be longer than the length limit", stmt.ErrNotSupported, table)
+	}
+	return renameTooLong(what, to)
 }
 
 // columnOfCast is s4ql's "not supported" for a column whose default is a CAST of a literal, on a table
