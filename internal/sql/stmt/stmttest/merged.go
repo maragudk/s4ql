@@ -83,7 +83,7 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 			t := scopeOf(table, alias, columnsOf)
 			if body != nil {
 				// A common table expression has its own name in a refusal, and a subquery its alias.
-				t = scoped{name: alias.Value, shown: table.Value, columns: bodyColumns(body, columnsOf)}
+				t = scoped{name: alias.Value, shown: table.Value, columns: bodyColumns(body, args, columnsOf)}
 				if table.Raw == "" {
 					t.shown = alias.Value
 				} else if alias.Raw == "" {
@@ -204,13 +204,13 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 	})
 }
 
-// bodyColumns gives the columns that the body b has, but for those whose type its arms or its select do not say: each
+// bodyColumns gives the columns that the body b of a statement with the arguments args has, but for those whose type its arms or its select do not say: each
 // of the class of its values, and those of a * of its table.
-func bodyColumns(b *stmt.Body, columnsOf func(name string) (string, []TableColumn)) []TableColumn {
+func bodyColumns(b *stmt.Body, args []any, columnsOf func(name string) (string, []TableColumn)) []TableColumn {
 	q := b.Select
 	var from []TableColumn
 	if q.Body != nil {
-		from = bodyColumns(q.Body, columnsOf)
+		from = bodyColumns(q.Body, args, columnsOf)
 	} else {
 		_, from = columnsOf(q.Table.Value)
 	}
@@ -243,7 +243,7 @@ func bodyColumns(b *stmt.Body, columnsOf func(name string) (string, []TableColum
 				class = ColumnClass(from[at].Type)
 			}
 		} else if e.Present() && !slices.ContainsFunc(expressionNames(e), func(n stmt.Name) bool { return n.Qualifier != "" }) {
-			class, _ = expressionClass(e, from, nil)
+			class, _ = expressionClass(e, from, args)
 		}
 		add(name, class)
 	}

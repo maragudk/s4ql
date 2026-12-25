@@ -150,6 +150,9 @@ func TestPair_sqliteAnswer(t *testing.T) {
 		{name: "a division by zero before a condition behind an equality of two columns", src: "select k, r from i where ? = ? and h / g > 0 and g = k and h = 2", args: []any{int64(1), int64(1)}},
 		{name: "a division by zero in a body before a condition behind an equality of two columns", src: "select x.k, x.r from (select k, g, h, r from i) as x where x.h / x.g > 0 and x.g = x.k and x.h = 2"},
 		{name: "a division by zero before a condition behind an equality of another select", src: "select k, r from i where h / g > 0 and h = 2 and k in (select k from i as y where y.g = 1)"},
+		{name: "a document that is JSON5 of a join", src: "select d.k, d.j -> '$.a', d.r from d join t on t.k = d.k where t.s || d.k <> 'z'"},
+		{name: "a document that is JSON5 of a condition of an ON", src: "select t.k from t join d on d.k = t.k and d.j -> '$.a' <> '2' where t.s || d.r <> 'z'"},
+		{name: "a boolean in a CAST to TEXT", src: "select d.k, cast(d.j ->> '$.a' as text), d.r from d join t on t.k = d.k where t.s || d.k <> 'z' and d.k = 2"},
 		{name: "a division by zero in an ON", src: "select t.k from t join u on u.k = t.k and 1 / (t.k - 1) > 0 where t.s || t.s <> 'z' and t.k < (select sum(k) from u)"},
 		{name: "a division by zero without a column under a LIMIT of 0", src: "select k, r from r where ? = ? and 1 / ? = k order by k limit 0", args: []any{int64(1), int64(1), int64(0)}},
 		{name: "a division by zero of a body without a column under a LIMIT of 0", src: "select x.k, x.r from (select k, r from r) as x where 1 / ? = x.k order by x.k limit 0", args: []any{int64(0)}},
@@ -192,6 +195,7 @@ func TestPair_sqliteAnswer(t *testing.T) {
 func TestPair_ownAnswer(t *testing.T) {
 	for _, test := range []struct{ name, src string }{
 		{"rows under a LIMIT that stops before a row that fails", "select k, r from i where h / g > 0 order by k desc limit 1"},
+		{"the error of a document in the WHERE of a join, of a row that the ON drops", "select t.k from t join d on d.k = t.k and d.r + t.k > 5.0 where d.j -> '$.a' <> '2'"},
 		{"a delete whose subquery reads by an index", "delete from r where k in (select k from i where g = 0 and 1 / (k - 1) > 0 and h = 5)"},
 	} {
 		t.Run("should take "+test.name, func(t *testing.T) {
@@ -244,6 +248,7 @@ func newInventedPair(t *testing.T) *pair {
 		"create table r (k int primary key, r real) strict, without rowid", "insert into r values (1, 1.5), (2, 2.5)",
 		"create table i (k int primary key, g int, h int, r real) strict, without rowid", "create index i_g_h on i (g, h)", "insert into i values (1, 0, 1, 1.5), (2, 1, 2, 2.5)",
 		"create table j (k int primary key, h int, r real) strict, without rowid", "insert into j values (1, 5, 1.0), (2, 4, 1.0), (3, 4, 2.0)",
+		"create table d (k int primary key, j text, r real) strict, without rowid", `insert into d values (1, '{"a":1,}', 1.0), (2, '{"a":true}', 1.0), (3, '{"a":"b"}', 1.0)`,
 	} {
 		is.Equal(t, "", p.step(stmttest.Call{Src: src}))
 	}
@@ -277,7 +282,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			return fail("the engine refuses it after the rows %q", got.before)
 		}
 		if rules := ruledRefusals(t, o, s, args, readOnly); !slices.Contains(rules, got.message) {
-			model := modelRefuses(t, o, c, s, got)
+			model := modelRefuses(t, o, c, got)
 			if model != "" {
 				return fail("the engine refuses it with %q, and the rules with %q, and %v", got.message, rules, model)
 			}
@@ -296,7 +301,9 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	if err != nil {
 		return fail("%v", err)
 	}
-	ofValue := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" || likeFailed(err) }
+	ofValue := func(err string) bool {
+		return err == tooBig || err == "1/1: integer overflow" || err == malformedJSON || likeFailed(err)
+	}
 	form := o.guards(t)
 	want := o.trial(t, c.Src, args, false)
 	theirs := want
@@ -504,9 +511,10 @@ func (o *oracle) guards(t testing.TB) stmttest.RaisedForm {
 // dueAlone reports whether an expression without a column has the error of message.
 func (o *oracle) dueAlone(t testing.TB, r *stmttest.Raised, args []any, message string) bool {
 	t.Helper()
+	r = r.Only(message)
 	for i := range r.Operators {
 		if alone := r.Alone(i); alone != "" {
-			if a := o.trial(t, alone, args, false); a.err != "" && (a.err == message || r.Raised(a.err) == message) {
+			if a := o.trial(t, alone, args, false); r.Raises(a.err) {
 				return true
 			}
 		}
@@ -532,6 +540,7 @@ func (o *oracle) due(t testing.TB, r *stmttest.Raised, s stmt.Statement, args []
 			}
 		}
 	}
+	r = r.Only(message)
 	for i := range r.Operators {
 		if slices.ContainsFunc(r.Dues(i, s), func(text string) bool {
 			a := o.trial(t, text, args, false)
@@ -539,7 +548,7 @@ func (o *oracle) due(t testing.TB, r *stmttest.Raised, s stmt.Statement, args []
 				// The engine can have read another row before the one with the error of the LIKE.
 				a = o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{i}, Quiet: fails}), args, false)
 			}
-			return a.err != "" && (a.err == message || r.Raised(a.err) == message)
+			return r.Raises(a.err)
 		}) {
 			return true
 		}
@@ -615,17 +624,27 @@ func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOn
 	return append(rules, stmttest.MergedRefusals(s, args, readOnly, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })...)
 }
 
-// modelRefuses judges the refusal got of the statement s of c by the model of its form, and gives what is wrong
+// modelRefuses judges the refusal got of the statement of c by the model of its form, and gives what is wrong
 // with it, or "".
 //
 // The models hold no REAL and no BLOB column. Their refusals of a form follow the names and the keys, so a column of
-// such a type stands for one of integers here.
-func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got answer) string {
+// such a type stands for one of integers here, and so does a real, and [stmttest.StandIn] puts another expression for
+// an operator of JSON.
+func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, got answer) string {
 	t.Helper()
 	// A model counts nothing here: the statement is one of [judgeText].
 	y, unknown := o.y, o.unknown
 	o.asIntegers, o.y = true, nil
 	defer func() { o.asIntegers, o.y, o.unknown = false, y, unknown }()
+	s, err := stmt.Check(c.Src)
+	is.NotError(t, err)
+	stmttest.StandIn(s)
+	c.Args = slices.Clone(c.Args)
+	for i, a := range c.Args {
+		if _, ok := a.(float64); ok {
+			c.Args[i] = int64(1)
+		}
+	}
 	sel, ok := s.(*stmt.Select)
 	if !ok {
 		w, err := orWriteOf(t, o, c.Src, oracleArgs(c.Args), s, nil)

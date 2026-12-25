@@ -117,6 +117,9 @@ func (r *recognizer) join(core *ast.SimpleSelect, i int) (Join, int) {
 		r.unexpected()
 	}
 	if op.Comma.Present() {
+		if f, ok := item.Source.(*ast.TableFunction); ok && nodeName(f) != nodeNames["TableFunction"] {
+			r.reject(nodeName(f))
+		}
 		r.reject("comma join")
 	}
 	// SQLite takes 64 tables. A join of that many is more likely a mistake than a question.

@@ -17,6 +17,8 @@ What judges an answer of s4ql in the generated checks, since 2026-12-25. The aud
 - **An excuse must be a known difference.** Where a model or the text allows another answer than SQLite's, that answer must be what one of the differences of its excuse says, or the check fails (`oracle.disagrees`).
 - **Rows are compared with SQLite also where a limit made SQLite fail.** This holds for every model too (`textAnswer`). The model of the limit says alone where s4ql has that error.
 - **What s4ql tests first guards the rest.** The text of a statement has three ranks of conditions: one with a value for the whole statement, one on a column of a key or an index, and every other in the written order. The first two around a merged body go before the conditions in it, and the first alone around a streamed one.
+- **The operators of JSON are judged so too.** SQLite says of the document why s4ql refuses it, and of the value that a `cast` takes whether it has its type (`json-document` and `json-type` in the registry). A text of an error raises that one alone (`Raised.Only`): one operator can fail for one reason in one row and for another in the next, and the direction of a read says which comes first.
+- **A join tests its `where` before the `on` of an inner join,** as the [roadmap](../roadmap.md#order-of-rows-and-expressions) says, so an error in the `where` is due for a row that a condition of the `on` drops (`RaisedForm.WhereFirst`).
 - **The models that came before still judge what they hold:** they know the access, the directions, and the first error, which the text does not. The text says that an error is due for some row, and not that it is due first.
 
 ## The registry of known differences (2026-12-25)

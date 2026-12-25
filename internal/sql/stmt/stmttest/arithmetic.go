@@ -790,10 +790,19 @@ func Operators(e stmt.Expression) []stmt.Expression {
 }
 
 // EvaluationKinds are the kinds of an evaluation error of the evaluator, but for abs of the smallest
-// integer, which fails in SQLite as in s4ql, and so in every query that computes it.
+// integer, which fails in SQLite as in s4ql, and so in every query that computes it, and those of [JSONKinds].
 var EvaluationKinds = []error{expr.ErrOverflow, expr.ErrDivisionByZero, expr.ErrNotFinite, expr.ErrRandomLength, expr.ErrInvalidText}
 
-// Quirk of the operator n of arithmetic, of the kind of evaluation error, one of [EvaluationKinds],
+// KindsOf the node n of an expression, one of [Operators]: the kinds of evaluation errors that it may give, and
+// others that [Quirk] shows for none: those of [JSONKinds] too for one that reads JSON, and [EvaluationKinds].
+func KindsOf(n stmt.Expression) []error {
+	if readsJSON(n) {
+		return slices.Concat(JSONKinds, EvaluationKinds)
+	}
+	return EvaluationKinds
+}
+
+// Quirk of the operator n of arithmetic, of the kind of evaluation error, one of [KindsOf],
 // with the arguments args: a condition that SQLite makes true where its own result of n alone, on its
 // operands, is the quirk that s4ql refuses with the error: a real from two integers for an overflow,
 // NULL from two operands that are not NULL for a division by zero, and an infinity for a real result
@@ -808,8 +817,10 @@ func Quirk(n stmt.Expression, kind error, args []any) (string, []any) {
 		return "((" + length + ") is null or (" + length + ") < 1)", slices.Concat(lengthArgs, lengthArgs)
 	}
 	if n.Kind == stmt.ExprCall {
-		if quirk, bound, own := functionQuirk(n, args); own == kind && own != nil {
-			return "(" + quirk + ") is 1", bound
+		for _, q := range functionQuirks(n, args) {
+			if q.kind == kind {
+				return "(" + q.condition + ") is 1", q.bound
+			}
 		}
 		return "0", nil
 	}
@@ -993,14 +1004,16 @@ type Failure struct {
 }
 
 // Own is the error of SQLite's own that the failure f of an expression gives, with its codes, such as
-// "1/1: integer overflow", since SQLite fails there too: of a text or a blob that is too long, and of
-// abs of the smallest integer. It is "" for one that is an evaluation error of s4ql alone.
+// "1/1: integer overflow", since SQLite fails there too: of a text or a blob that is too long, of
+// abs of the smallest integer, and of a document that is no JSON. It is "" for one that is an evaluation error of s4ql alone.
 func (f Failure) Own() string {
 	switch f.Kind {
 	case expr.ErrTooLong:
 		return "18/18: string or blob too big"
 	case expr.ErrAbsolute:
 		return "1/1: integer overflow"
+	case expr.ErrJSONMalformed:
+		return "1/1: malformed JSON"
 	}
 	return ""
 }
@@ -1348,14 +1361,46 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 // [EvaluationKinds].
 const absoluteCode = 7
 
+// jsonCode is the code of the first of [JSONKinds], and that of each of the others is one more than that before.
+const jsonCode = 8
+
+// malformedCode is the code of a document that is no JSON, for which SQLite fails too.
+const malformedCode = 15
+
+// stepCodes is the number of codes that a step of a [walk] has.
+const stepCodes = 16
+
+// kindCode is the code of the kind, from 1.
+func kindCode(kind error) int {
+	if i := slices.Index(EvaluationKinds, kind); i >= 0 {
+		return i + 1
+	}
+	if kind == expr.ErrJSONMalformed {
+		return malformedCode
+	}
+	return jsonCode + slices.Index(JSONKinds, kind)
+}
+
+// codeKind is the kind of the code, one that [kindCode] gives, or [absoluteCode].
+func codeKind(code int) error {
+	switch {
+	case code == absoluteCode:
+		return expr.ErrAbsolute
+	case code == malformedCode:
+		return expr.ErrJSONMalformed
+	case code >= jsonCode:
+		return JSONKinds[code-jsonCode]
+	}
+	return EvaluationKinds[code-1]
+}
+
 // ErrNoAccess is the error of [FirstFailure] for a statement without an access whose expressions
 // without a column do not fail.
 var ErrNoAccess = errors.New("no access to walk the rows by")
 
 // walk of [FirstFailure], under the length limit of limit bytes, or none where it is 0: the steps of
-// its queries, each an operator, or a check of NOT NULL of a column, which a query gives as eight
-// times its number from 1, plus the number from 1 of the kind of its quirk in [EvaluationKinds], as
-// [walk.quirkCode] gives it, 0 for a text that is too long or for NOT NULL, and [absoluteCode].
+// its queries, each an operator, or a check of NOT NULL of a column, which a query gives as [stepCodes]
+// times its number from 1, plus the [kindCode] of the kind of its quirk, as [walk.quirkCode] gives it, 0 for a text that is too long or for NOT NULL, and [absoluteCode].
 type walk struct {
 	limit int
 	steps []walkStep
@@ -1368,17 +1413,14 @@ type walkStep struct {
 
 // failure of the code of a step that a query of the walk gave.
 func (w *walk) failure(code int) Failure {
-	s := w.steps[code/8-1]
+	s := w.steps[code/stepCodes-1]
 	switch {
 	case s.notNull != "":
 		return Failure{NotNull: s.notNull}
-	case code%8 == 0:
+	case code%stepCodes == 0:
 		return Failure{Kind: expr.ErrTooLong, Op: s.op.Kind, Function: s.op.Function, Offset: s.op.Span.Start}
 	}
-	if code%8 == absoluteCode {
-		return Failure{Kind: expr.ErrAbsolute, Op: s.op.Kind, Function: s.op.Function, Offset: s.op.Span.Start}
-	}
-	return Failure{Kind: EvaluationKinds[code%8-1], Op: s.op.Kind, Function: s.op.Function, Offset: s.op.Span.Start}
+	return Failure{Kind: codeKind(code % stepCodes), Op: s.op.Kind, Function: s.op.Function, Offset: s.op.Span.Start}
 }
 
 // operators adds a step for each operator of the expression e that may fail, in the order in which
@@ -1415,7 +1457,7 @@ func (w *walk) operators(e stmt.Expression, args []any, text *strings.Builder, b
 		return
 	}
 	w.steps = append(w.steps, walkStep{op: e})
-	step := fmt.Sprintf("(%v + %v)", 8*len(w.steps), code)
+	step := fmt.Sprintf("(%v + %v)", stepCodes*len(w.steps), code)
 	text.WriteString(" when " + step + " is not null then " + step)
 	*bound = slices.Concat(*bound, codeArgs, codeArgs)
 }
@@ -1425,7 +1467,7 @@ func (w *walk) operators(e stmt.Expression, args []any, text *strings.Builder, b
 func (w *walk) addInRecord(exprText string, exprArgs []any, span stmt.Span, text *strings.Builder, bound *[]any) {
 	pred, predArgs := w.inElementTooLong(exprText, exprArgs)
 	w.steps = append(w.steps, walkStep{op: stmt.Expression{Kind: stmt.ExprIn, Span: span}})
-	fmt.Fprintf(text, " when %v then %v", pred, 8*len(w.steps))
+	fmt.Fprintf(text, " when %v then %v", pred, stepCodes*len(w.steps))
 	*bound = append(*bound, predArgs...)
 }
 
@@ -1603,7 +1645,7 @@ func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int
 		}
 		value, valueArgs := TermText(set[i].Value, nil, args)
 		w.steps = append(w.steps, walkStep{notNull: c.Name})
-		fmt.Fprintf(&text, " when (%v) is null then %v", value, 8*len(w.steps))
+		fmt.Fprintf(&text, " when (%v) is null then %v", value, stepCodes*len(w.steps))
 		bound = append(bound, valueArgs...)
 	}
 	if text.Len() == 0 {
@@ -1656,8 +1698,11 @@ func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
 		return fmt.Sprintf("case when typeof(%[1]v) = 'integer' and %[1]v < -9223372036854775807 then %[2]v end", text, absoluteCode), slices.Concat(bound, bound)
 	}
 	if n.Kind == stmt.ExprCall {
-		if quirk, bound, kind := functionQuirk(n, args); kind != nil {
-			text := fmt.Sprintf("case when (%v) then %v", quirk, 1+slices.Index(EvaluationKinds, kind))
+		if quirks := functionQuirks(n, args); quirks != nil {
+			text, bound := "case", []any(nil)
+			for _, q := range quirks {
+				text, bound = text+fmt.Sprintf(" when (%v) then %v", q.condition, kindCode(q.kind)), slices.Concat(bound, q.bound)
+			}
 			if long, longArgs := w.tooLong(n, args); long != "" {
 				text, bound = text+" when "+long+" then 0", slices.Concat(bound, longArgs)
 			}
@@ -1859,13 +1904,16 @@ var ErrSubqueryRows = errors.New("s4ql: subquery used as a value gave more than 
 var evaluationPattern = regexp.MustCompile(`^s4ql: (?:(integer overflow|division by zero|real result that is not finite|length of randomblob that is NULL or below 1|text that is not valid UTF-8 or has the character NUL) in ([-+*/]|randomblob|cast|char|sum|avg)|(subquery used as a value gave more than one row)) \(at offset (\d+)\)$`)
 
 // EvaluationOf the message of an evaluation error, as [expr.Error] writes it, such as "s4ql: integer
-// overflow in + (at offset 17)": the error with its kind, of [EvaluationKinds], its operator, and
+// overflow in + (at offset 17)": the error with its kind, of [EvaluationKinds] or [JSONKinds], its operator, and
 // the start of the span of the node of its operator, which the message gives, and true; or nil and
 // false for another message. A - is a subtraction or a negation, which the message does not tell
 // apart, and is given as [stmt.ExprSubtract]. The message of a subquery that finds a second row,
 // such as "s4ql: subquery used as a value gave more than one row (at offset 84)", gives the kind
 // [ErrSubqueryRows], no operator, and the offset of the subquery's opening parenthesis.
 func EvaluationOf(message string) (*expr.Error, bool) {
+	if e, ok := jsonErrorOf(message); ok {
+		return e, true
+	}
 	m := evaluationPattern.FindStringSubmatch(message)
 	if m == nil {
 		return nil, false
