@@ -284,6 +284,11 @@ func TestCheck_parameters(t *testing.T) {
 			{"insert into t values (7 % 4)", ""},
 			{"insert into t values (?4, 7 % 4)", note + "a number that it does not have, such as ?5"},
 			{"insert into t values (?32766, ?1, 7 % 4)", note + "a number that it does not have, such as ?2"},
+			// A parameter after the refusal can be one that s4ql refuses.
+			{"insert into t values (7 % 4, ?32767)", note + "a number that it does not have, such as ?1"},
+			{"insert into t values (7 % 4, ?3, :40000)", note + "a number that it does not have, such as ?4"},
+			{"insert into t values (7 % 4, ?99999999999999999999, ?32766)", note + "a number that it does not have, such as ?1"},
+			{"insert into t values (7 % 4, #a)", note + "a name that it does not have, such as :value"},
 			{"insert into t values (7 % 4, :a)", note + "a name that it does not have, such as :value"},
 			{"insert into t values (7 % 4, @value, @value2)", note + "a name that it does not have, such as @value3"},
 			{"insert into t values ($1, 7 % 4)", note + "?1, ?2, and so on, also in place of every parameter of the statement"},

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("insert into t values (7 % 4, ?32767)")

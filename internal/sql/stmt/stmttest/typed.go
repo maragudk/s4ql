@@ -64,7 +64,7 @@ type typedParameter struct {
 // Of the n arguments, same reports whether two are the same value. Two parameters with the same value can
 // become one that the text repeats, if they stand after the same name, or are the values of one column of an
 // insert, so that a refusal of the argument for its type says the same of both, which it does not for a value of
-// SET and one of WHERE, or an operand of an arithmetic operator and one of a comparison; and not if both are in terms
+// SET and one of WHERE, or an operand of an arithmetic operator; and not if both are in terms
 // that SQLite compares as expressions, as those of GROUP BY and of the select list are, since no plain ? is
 // the same expression as another, and not in a text with a common table expression or a subquery in FROM,
 // whose refusal can say in which order another statement takes the arguments. A number below the
@@ -106,12 +106,17 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 			switch {
 			case c.row > 0:
 				p.beside = fmt.Sprint("value ", c.commas)
+				if c.row > 1 {
+					// An argument of a function.
+					p.beside += " " + name
+				}
 			case c.kind == token.Set:
 				p.beside = "set " + name
 			}
 			p.beside += " " + after
 			if operand(tokens, i) {
-				p.beside += " computed"
+				// Each operator takes other types.
+				p.beside = fmt.Sprint("computed ", t.Offset)
 			}
 			plain = append(plain, p)
 		case token.LP:

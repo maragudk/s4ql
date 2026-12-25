@@ -152,7 +152,7 @@ func (r *recognizer) number(text string) int {
 // refuseParameter of the text, the next token, that s4ql does not read, or whose kind is not that of the
 // parameters before it.
 func (r *recognizer) refuseParameter(text string) {
-	// The advice of each refusal after this one is a parameter of the kind of the others.
+	// The advice of each refusal after this one is a parameter of the kind of those before it.
 	if first := r.numbering.first; first != "" && parameterKind(first) != parameterKind(text) && !r.numbering.takes(first, text) {
 		r.reject(fmt.Sprintf(twoKinds+", %v and %v; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name", first, text))
 	}
@@ -207,25 +207,22 @@ func inKind(refused *NotSupportedError, names []string) *NotSupportedError {
 		return refused
 	}
 	first := names[at]
+	if first[0] == '#' {
+		first = ":" + first[1:]
+	}
 	instead := ""
 	switch {
 	case first[0] == '?':
-		free := 0
+		// The parameters after the refusal can be ones that s4ql refuses too.
+		has, most := make([]bool, maxParameters+1), 0
 		for _, name := range names {
-			if len(name) > 1 {
-				number, _ := strconv.Atoi(name[1:])
-				free = max(free, number+1)
+			if number, err := strconv.Atoi(strings.TrimPrefix(name, "?")); err == nil && name[0] == '?' && number >= 1 && number <= maxParameters {
+				has[number], most = true, max(most, number)
 			}
 		}
+		free := most + 1
 		if free > maxParameters {
-			// The first number that no parameter has, or the largest.
-			has := make([]bool, maxParameters+1)
-			for _, name := range names {
-				if len(name) > 1 {
-					number, _ := strconv.Atoi(name[1:])
-					has[number] = true
-				}
-			}
+			// The first number that no parameter has, or none.
 			if free = 1 + slices.Index(has[1:], false); free == 0 {
 				return refused
 			}
