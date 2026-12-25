@@ -156,6 +156,8 @@ type respeller struct {
 	aliases map[string]ast.Expr
 	// inner is that the select list being read is one whose names nothing reads.
 	inner bool
+	// nested is that a subquery or a common table expression is being read.
+	nested bool
 
 	bug         RewriteBug
 	conditions  []string
@@ -504,7 +506,12 @@ func (r *respeller) resultColumn(c *ast.ResultColumn) spelled {
 	if c.Alias.Present() {
 		return join(value, " ", cmp.Or(c.As.Text, r.word("as")), " ", r.name(c.Alias))
 	}
-	if _, column := withoutParentheses(c.Expr).(*ast.ColumnRef); column && !isTrueOrFalse(withoutParentheses(c.Expr).(*ast.ColumnRef)) || r.inner {
+	named := withoutParentheses(c.Expr)
+	if r.nested {
+		// A column of a subquery has the name of its column with a COLLATE too.
+		named = collationless(named)
+	}
+	if ref, ok := named.(*ast.ColumnRef); ok && !isTrueOrFalse(ref) || r.inner {
 		return value
 	}
 	name := r.textName(c)

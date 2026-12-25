@@ -2,6 +2,7 @@ package stmt
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -119,7 +120,13 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 				r.arms[key] = false
 			}
 		}
-		for key := range r.merged {
+		respelled := slices.Collect(maps.Keys(r.merged))
+		for _, column := range s.Columns {
+			if ref, ok := peeled(column.Expr).(*ast.ColumnRef); ok && withoutParentheses(column.Expr) != ref {
+				respelled = append(respelled, nameKey(ref.Column))
+			}
+		}
+		for _, key := range respelled {
 			if _, found := r.arms[key]; !found {
 				r.arms[key] = true
 			}
@@ -175,20 +182,13 @@ func (r *respeller) ordering(x ast.Expr, arm bool) spelled {
 	if turnsPosition(x, value.sql) {
 		return r.fail()
 	}
-	column := r.value(uncollated(x), false, false).sql
-	for inner := withoutCollate(x); inner != x; inner = withoutCollate(x) {
-		if _, ok := x.(*ast.Unary); ok {
-			break
-		}
-		x = inner
-	}
-	ref, name := withoutParentheses(x).(*ast.ColumnRef)
+	ref, name := collationless(x).(*ast.ColumnRef)
 	name = name && !ref.Table.Present()
 	if arm && !name && !isPosition(value.sql) {
 		return r.fail()
 	}
 	if name && arm && r.arms[nameKey(ref.Column)] {
-		// The arm has the name of a table before its column, so SQLite looks for the bare name in the next arm.
+		// The arm has another spelling of the column, so SQLite finds the name in another arm.
 		return r.fail()
 	}
 	if name && (arm || r.aliases[nameKey(ref.Column)] != nil) {
@@ -199,8 +199,12 @@ func (r *respeller) ordering(x ast.Expr, arm bool) spelled {
 		}
 		return value
 	}
-	if alias := r.aliases[asciiLower(strings.Trim(column, `"`))]; alias != nil && r.value(alias, false, false).sql != column {
-		return r.fail()
+	if ref, ok := peeled(x).(*ast.ColumnRef); ok {
+		// The rewrite can leave the name alone, without what made it that of the column.
+		column := r.value(ref, false, false).sql
+		if alias := r.aliases[nameKey(ref.Column)]; alias != nil && column == r.name(ref.Column) && r.value(alias, false, false).sql != column {
+			return r.fail()
+		}
 	}
 	return value
 }
@@ -665,6 +669,35 @@ func (p *paged) term(t *ast.OrderingTerm) (string, spelled, bool) {
 	return "", r.value(x, false, false), true
 }
 
+// nestedAggregate reports whether a subquery in the select list of core has an aggregate of a column, which is one of
+// core itself if the column is.
+func nestedAggregate(core *ast.SimpleSelect) bool {
+	found := false
+	for _, c := range core.Columns {
+		ast.Walk(c, func(n ast.Node) bool {
+			if inner, ok := n.(*ast.SimpleSelect); ok {
+				ast.Walk(inner, func(n ast.Node) bool {
+					f, ok := n.(*ast.FuncCall)
+					found = found || ok && f.Over == nil && aggregates(f) && len(columnRefs(f)) > 0
+					return !found
+				})
+			}
+			return !found
+		})
+	}
+	return found
+}
+
+// aggregates reports whether SQLite has an aggregate of the name and the number of arguments of f.
+func aggregates(f *ast.FuncCall) bool {
+	switch name := nameKey(f.Name); name {
+	case "json_group_array", "json_group_object", "jsonb_group_array", "jsonb_group_object", "median", "percentile", "percentile_cont", "percentile_disc":
+		return true
+	default:
+		return isAggregateName(name, len(f.Args))
+	}
+}
+
 // gathers reports whether the select core gives one row for all that it reads, by any aggregate of SQLite.
 func gathers(core *ast.SimpleSelect) bool {
 	if core.GroupBy != nil {
@@ -673,14 +706,8 @@ func gathers(core *ast.SimpleSelect) bool {
 	found := false
 	for _, c := range core.Columns {
 		ast.Walk(c, func(n ast.Node) bool {
-			if f, ok := n.(*ast.FuncCall); ok && f.Over == nil {
-				switch name := nameKey(f.Name); name {
-				default:
-					found = found || isAggregateName(name, len(f.Args))
-				case "json_group_array", "json_group_object", "jsonb_group_array", "jsonb_group_object", "median", "percentile", "percentile_cont", "percentile_disc":
-					found = true
-				}
-			}
+			f, ok := n.(*ast.FuncCall)
+			found = found || ok && f.Over == nil && aggregates(f)
 			_, inner := n.(*ast.SimpleSelect)
 			return !found && !inner
 		})

@@ -74,11 +74,11 @@ func (r *respeller) repeated(e ast.Expr) {
 // within gives what spell gives with the select list that it reads as one whose names nothing reads if inner, and
 // else as one whose names something reads.
 func (r *respeller) within(inner bool, spell func() spelled) spelled {
-	before, target, merged, around := r.inner, r.target, r.merged, r.around
+	before, nested, target, merged, around := r.inner, r.nested, r.target, r.merged, r.around
 	r.enter()
-	r.inner = inner
+	r.inner, r.nested = inner, true
 	out := spell()
-	r.inner, r.target, r.merged, r.around = before, target, merged, around
+	r.inner, r.nested, r.target, r.merged, r.around = before, nested, target, merged, around
 	return out
 }
 
@@ -271,8 +271,11 @@ func (r *respeller) caseOf(c *ast.Case) spelled {
 // before it and with the result then, which is the text of the expression x, or nil for a constant.
 func (r *respeller) whens(e ast.Expr, want bool, then spelled, x ast.Expr) spelled {
 	alternatives := r.alternatives(r.condition(e, want))
-	if x != nil && len(alternatives) > 1 {
-		r.repeated(x)
+	if len(alternatives) > 1 {
+		r.repeated(e)
+		if x != nil {
+			r.repeated(x)
+		}
 	}
 	var out spelled
 	for _, a := range alternatives {
@@ -482,7 +485,13 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 		}
 		return leaf(true, r.copied(e, nil))
 	}
-	if givesText(e) {
+	text := givesText(e)
+	if ref, ok := withoutParentheses(e).(*ast.ColumnRef); ok && !ref.Table.Present() {
+		if alias := r.aliases[nameKey(ref.Column)]; alias != nil {
+			text = givesText(alias)
+		}
+	}
+	if text {
 		// SQLite reads a number from the start of a text that stands as a condition, and compares none with one.
 		r.fail()
 	}
@@ -505,7 +514,8 @@ func givesText(e ast.Expr) bool {
 	case *ast.Collate:
 		return givesText(e.X)
 	case *ast.Cast:
-		return castTo(e.Type) == FuncCastText
+		to := affinityOf(e.Type)
+		return to == "TEXT" || to == "BLOB"
 	case *ast.Binary:
 		return e.Op.Kind == token.Concat
 	case *ast.Case:
@@ -533,8 +543,9 @@ func (r *respeller) in(not bool) string {
 // nullTest of x for NULL, or for a value if not null: that of an expression by its type, since IS NULL takes
 // none in a condition.
 func (r *respeller) nullTest(x ast.Expr, null bool) spelled {
+	x = collationless(x)
 	value := r.value(x, false, false)
-	switch x := withoutParentheses(x).(type) {
+	switch x := x.(type) {
 	case *ast.ColumnRef, *ast.Variable, *ast.Subquery, *ast.Literal:
 	case *ast.FuncCall:
 		if isAggregateName(nameKey(x.Name), len(x.Args)) {
@@ -632,7 +643,34 @@ func (r *respeller) collated(e ast.Expr, collation string) spelled {
 	return r.fail()
 }
 
-// uncollated is e without every COLLATE around it.
+// collationless is e without the COLLATEs and the parentheses around it, with which SQLite reads a name as it reads
+// the name alone.
+func collationless(e ast.Expr) ast.Expr {
+	for {
+		switch x := e.(type) {
+		case *ast.Paren:
+			e = x.X
+		case *ast.Collate:
+			e = x.X
+		default:
+			return e
+		}
+	}
+}
+
+// peeled is e without what the rules leave out around a value: COLLATE, parentheses, and a plus.
+func peeled(e ast.Expr) ast.Expr {
+	for {
+		e = collationless(e)
+		u, ok := e.(*ast.Unary)
+		if !ok || u.Op.Kind != token.Plus {
+			return e
+		}
+		e = u.X
+	}
+}
+
+// uncollated is e without every COLLATE around it, and without a plus around one.
 func uncollated(e ast.Expr) ast.Expr {
 	for inner := withoutCollate(e); inner != e; inner = withoutCollate(e) {
 		e = inner
@@ -733,7 +771,7 @@ func (r *respeller) is(e *ast.Is, want bool) formula {
 	if isNull(y) {
 		return leaf(true, r.nullTest(x, same))
 	}
-	if ref, ok := withoutParentheses(uncollated(y)).(*ast.ColumnRef); ok && isTrueOrFalse(ref) {
+	if ref, ok := collationless(y).(*ast.ColumnRef); ok && isTrueOrFalse(ref) {
 		return r.truthTest(x, isWord(ref.Column, "true"), same)
 	}
 	if constant(x) {
@@ -763,8 +801,9 @@ func (r *respeller) is(e *ast.Is, want bool) formula {
 		r.joined(token.And, leaf(true, r.nullTest(x, false)), leaf(true, r.nullTest(y, true))))
 }
 
-// constant reports whether e is a literal with a value.
+// constant reports whether e is a literal with a value, with a sign or a collation or without.
 func constant(e ast.Expr) bool {
+	e = collationless(e)
 	if u, ok := e.(*ast.Unary); ok && (u.Op.Kind == token.Minus || u.Op.Kind == token.Plus) {
 		e = u.X
 	}
@@ -797,7 +836,7 @@ func (r *respeller) exists(e *ast.Exists, want bool) formula {
 		return leaf(true, r.within(true, func() spelled { return r.copied(e, nil) }))
 	}
 	core, ok := e.Select.First.(*ast.SimpleSelect)
-	if !ok || len(e.Select.Compounds) > 0 || e.Select.With != nil || core.GroupBy != nil || core.Having != nil || limitsToNone(core.Limit) || gathers(core) || core.From == nil {
+	if !ok || len(e.Select.Compounds) > 0 || e.Select.With != nil || core.GroupBy != nil || core.Having != nil || limitsToNone(core.Limit) || gathers(core) || nestedAggregate(core) || core.From == nil {
 		r.fail()
 		return formula{}
 	}

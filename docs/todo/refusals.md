@@ -75,12 +75,12 @@ The 657 refused runtime statements of [the study](../research/gaps-2026-12-25.md
 | The first message has | Of the 496 | Of the 161 |
 | --- | ---: | ---: |
 | a statement, which runs as it stands | 361 | 17 |
-| a statement, which is refused for another form | 21 | 29 |
-| advice in words alone | 114 | 115 |
+| a statement, which is refused for another form | 20 | 29 |
+| advice in words alone | 115 | 115 |
 | no advice | 0 | 0 |
 
 - **Of the 361, 97 end in an error of SQLite's,** such as `NOT NULL constraint failed`, because the program passes NULL for each argument. The study counted those as running.
-- **The 114 are forms that the text cannot decide:** about 100 are a `limit` without an `order by`, or under one that can tie, and the rest are `json_each` in an `in` (11), `strftime` compared with an integer (9), and a value in `order by` (4). The study's rewriter runs them all by doing what the words say.
+- **The 115 are forms that the text cannot decide:** 87 are a `limit` without an `order by`, or under one that can tie, 10 are `json_each` in an `in`, 9 a `strftime` for an integer column, and 9 single cases, such as an `offset` without an `order by`. The study's rewriter runs them all by doing what the words say.
 - **The 144 of the 161 that do not run** say what to do in several statements or in the application. The largest groups are JSON and functions that s4ql does not have (32), `insert ... select` (15), a `with` before a write (14), and scalar subqueries (12).
 - **Every other refusal of the study has advice too:** pragmas, migrations, seeds, introspection, transactions, tables, indexes, views, and triggers.
 
