@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -686,6 +687,7 @@ type bugs struct {
 	uniqueBugs
 	foreignKeyBugs
 	crossedBugs
+	orderedBugs
 }
 
 // uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing
@@ -815,6 +817,142 @@ func (r *crossedRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 			}
 		}
 	}
+}
+
+// orderedBugs are the planted bugs of what a statement gives in the wrong order or before an error, and of the
+// values of a REAL and a BLOB column in a statement of several tables.
+type orderedBugs struct {
+	// returningFilterSwaps swaps the first two rows of RETURNING of an update or a delete with an OR or a LIKE.
+	returningFilterSwaps bool
+	// returningNestedSwaps does so for an update or a delete with a subquery in its WHERE.
+	returningNestedSwaps bool
+	// returningInsertSwaps does so for an insert, also an upsert.
+	returningInsertSwaps bool
+	// returningForward gives the rows of RETURNING forward also where the statement says backward.
+	returningForward bool
+	// failureAhead loses the row before the one that fails, in a select without groups.
+	failureAhead bool
+	// groupFailureEnds ends the groups at the one that fails, without the error.
+	groupFailureEnds bool
+	// groupFailureAlone gives the error of a group without the groups before it.
+	groupFailureAlone bool
+	// joinWholeReal gives a whole REAL of a join as an INTEGER.
+	joinWholeReal bool
+	// subqueryBlobEmpty gives a BLOB of one byte as an empty one, in a select with a subquery.
+	subqueryBlobEmpty bool
+	// refusalMore has more advice in the refusal of a join than the one that gives the same rows.
+	refusalMore bool
+}
+
+// swaps reports whether the rows of RETURNING of the plan p come with the first two swapped.
+func (b orderedBugs) swaps(p Plan) bool {
+	var where func(n Node) []Condition
+	where = func(n Node) []Condition {
+		if f, ok := n.(*Filter); ok {
+			return f.Conditions
+		}
+		return nil
+	}
+	change := func(source Node, subqueries []*Query) bool {
+		return b.returningNestedSwaps && subqueries != nil ||
+			b.returningFilterSwaps && slices.ContainsFunc(where(source), func(c Condition) bool { return c.Sides != nil || isLike(c.Operator) })
+	}
+	switch p := p.(type) {
+	case *Insert:
+		return b.returningInsertSwaps
+	case *Update:
+		return change(p.Source, p.Subqueries)
+	case *Delete:
+		return change(p.Source, p.Subqueries)
+	}
+	return false
+}
+
+// orderedRows is a query with the planted bugs of its rows.
+type orderedRows struct {
+	source
+	bugs                  orderedBugs
+	groups, joins, nested bool
+}
+
+// query gives what [buildQuery] gives for q, src or err, with the planted bugs of the rows and of the refusals.
+func (b orderedBugs) query(src source, err error, q *Query) (source, error) {
+	if refused, ok := errors.AsType[*stmt.NotSupportedError](err); ok && b.refusalMore && q.Joins > 0 {
+		return nil, &stmt.NotSupportedError{What: refused.What + ", or leave the condition out", Offset: refused.Offset}
+	}
+	if err != nil || b == (orderedBugs{}) {
+		return src, err
+	}
+	groups := false
+	for n := q.Root; n != nil && !groups; {
+		switch of := n.(type) {
+		case *Project:
+			n = of.Source
+		case *Limit:
+			n = of.Source
+		case *Order:
+			n = of.Source
+		case *Aggregate:
+			groups, n = of.GroupBy != nil, nil
+		default:
+			n = nil
+		}
+	}
+	return &orderedRows{source: src, bugs: b, groups: groups, joins: q.Joins > 0, nested: q.Subqueries != nil}, nil
+}
+
+func (r *orderedRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var held [][]*s4qlpb.Value
+		// most is how many rows are held back until the next one is there, or all of them.
+		most := 0
+		switch {
+		case r.bugs.groupFailureAlone && r.groups:
+			most = math.MaxInt
+		case r.bugs.failureAhead && !r.groups:
+			most = 1
+		}
+		for row, err := range r.source.rows(ctx) {
+			if _, failed := errors.AsType[*expr.Error](err); failed && r.groups && r.bugs.groupFailureEnds {
+				return
+			}
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			row = r.changed(row)
+			if most > 0 {
+				held = append(held, row)
+				if len(held) <= most {
+					continue
+				}
+				row, held = held[0], held[1:]
+			}
+			if !yield(row, nil) {
+				return
+			}
+		}
+		for _, row := range held {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// changed gives a copy of the row with the planted bugs of its values.
+func (r *orderedRows) changed(row []*s4qlpb.Value) []*s4qlpb.Value {
+	out := make([]*s4qlpb.Value, len(row))
+	for i, v := range row {
+		out[i] = cloneValue(v)
+		switch f := v.GetReal(); {
+		case r.bugs.joinWholeReal && r.joins && v.HasReal() && f == math.Trunc(f) && math.Abs(f) < 1<<53:
+			out[i] = s4qlpb.Value_builder{Integer: new(int64(f))}.Build()
+		case r.bugs.subqueryBlobEmpty && r.nested && len(v.GetBlob()) == 1:
+			out[i] = s4qlpb.Value_builder{Blob: []byte{}}.Build()
+		}
+	}
+	return out
 }
 
 // foreignKeyBugs are the planted bugs of foreign keys, which change nothing for tables without one.

@@ -1467,9 +1467,13 @@ func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
 	return ""
 }
 
-// unmodelledBoth is [pair.unmodelled] for the answers of both instances that [pair.checkValues] has.
+// unmodelledBoth is [pair.unmodelled] for the answers of both instances that [pair.checkValues] has. The selects of
+// [stmttest.Ordered] have columns of REAL and BLOB and the forms that the model holds, so one that comes here fails.
 func (p *pair) unmodelledBoth(c stmttest.Call, total bool) string {
 	p.t.Helper()
+	if p.orders {
+		return fmt.Sprintf("%q with %#v: the model of joins holds every select of [stmttest.Ordered], and not this one", c.Src, c.Args)
+	}
 	if failure := p.unmodelled(c, p.last, total); failure != "" {
 		return failure
 	}

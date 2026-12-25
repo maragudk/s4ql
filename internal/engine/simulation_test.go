@@ -608,7 +608,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var ev severalEvent
 	var event map[string]string
 	logged := map[string]string{}
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.Ordered {
 		event = logged
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -3469,6 +3469,15 @@ func (r *run) verify(ctx context.Context) {
 	empty := newOracle(r.t)
 	defer empty.close()
 	for _, a := range r.order {
+		if r.q.Profile() == stmttest.Ordered && !a.partial && (a.state == succeeded || a.typeRefused || a.answer.eval != nil) {
+			got := a.answer
+			if !a.query {
+				got.rows, got.backward = nil, nil
+			}
+			if failure := orderedReached(a.call, got, r.event); failure != "" {
+				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
+			}
+		}
 		if !a.call.At.IsZero() && (a.state == succeeded || a.answer.eval != nil) {
 			timeReached(a.call, a.answer, func(kind string) { r.event("time: " + kind) })
 		}
@@ -4722,7 +4731,7 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 // DISTINCT, a count(distinct x) of its own or a SELECT DISTINCT beside those, a select over a body or a join
 // of that of common table expressions, a select with a window function of its own or a SELECT DISTINCT beside
 // those, a join or a select with a condition between values of that of the time, or a select of a table of
-// those of keys of several columns, of uniqueness, and of correlated subqueries, which
+// those of keys of several columns, of uniqueness, of correlated subqueries, and, without groups, of the order, which
 // [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
@@ -4749,15 +4758,20 @@ func (r *run) modelled(s stmt.Statement) bool {
 	case stmttest.Union:
 		// Its advice leads to a SELECT DISTINCT with IN and to an OR.
 		return ok && (sel.Body != nil || sel.Distinct || stmttest.FormOf(sel) != "")
+	case stmttest.Ordered:
+		return ok && sel.HasTable() && sel.GroupBy == nil
 	}
 	return false
 }
 
 // filterChange reports whether s is an update or a delete with an OR, a LIKE, or IN of a subquery, of the profiles of
-// those, or one with a subquery of that of correlated ones, which [run.filterWrite] judges.
+// those, or one with a subquery of that of correlated ones, or either of that of the order, which [run.filterWrite] judges.
 func (r *run) filterChange(s stmt.Statement) bool {
 	if r.q.Profile() == stmttest.CorrelatedSubqueries {
 		return isChange(s) && s != nil && len(subqueriesIn(s)) > 0
+	}
+	if r.q.Profile() == stmttest.Ordered {
+		return isChange(s) && s != nil && (len(subqueriesIn(s)) > 0 || stmttest.FormOf(s) != "")
 	}
 	return isChange(s) && filtersOf(r.q.Profile()) != "" && stmttest.FormOf(s) != ""
 }
@@ -5129,6 +5143,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"join", "joins", "in: "}
 	case stmttest.CorrelatedSubqueries:
 		return modelNames{"select", "selects", "correlated: "}
+	case stmttest.Ordered:
+		return modelNames{"select", "selects", "ordered: "}
 	case stmttest.ReturningExprs:
 		return modelNames{"join", "joins", "returning: "}
 	case stmttest.ValuesExprs:
@@ -6161,11 +6177,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Crossed, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Crossed, 40}, {stmttest.Ordered, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Crossed, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Crossed, 40}, {stmttest.Ordered, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 
@@ -6945,6 +6961,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// the generator of the profile changes.
 	const invented = ", which no operator of the text has for a row that SQLite reaches; "
 	const lost = ", and a value of the text has the error "
+	// writesOrder is the order of the rows of RETURNING.
+	const writesOrder = ", and SQLite, in the order of its writes,"
 	bugs := []struct {
 		name string
 		w    *workload
@@ -7996,6 +8014,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost}},
 		{"refusalShifted", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
 		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds"}},
+		// The bugs of the order of rows, of the rows before an error, and of the columns of REAL and BLOB.
+		{"returningFilterSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
+		{"returningNestedSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
+		{"returningInsertSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
+		{"returningForward", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
+		{"failureAhead", defaultWorkload, "default", stmttest.Ordered, []string{" with other rows before its error: "}},
+		{"groupFailureEnds", defaultWorkload, "default", stmttest.Ordered, []string{"by the rules of order the first failure is "}},
+		{"groupFailureAlone", defaultWorkload, "default", stmttest.Ordered, []string{" got [], and the rules, in their order, ["}},
+		{"joinWholeReal", defaultWorkload, "default", stmttest.Ordered, []string{" with other rows: "}},
+		{"subqueryBlobEmpty", defaultWorkload, "default", stmttest.Ordered, []string{" with other rows: "}},
+		{"refusalMore", defaultWorkload, "default", stmttest.Ordered, []string{", or leave the condition out (at offset "}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
 	// affect: its form in the statement, or a table that the profile writes with one.
@@ -8096,6 +8125,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"likeSwapped":             " like ",
 		"likeNumber":              " like ",
 		"likePrefix":              " like ",
+		"returningNestedSwaps":    "(select ",
+		"returningInsertSwaps":    "insert ",
+		"joinWholeReal":           " join ",
+		"subqueryBlobEmpty":       "(select ",
+		"refusalMore":             " join ",
 	}
 	// witness matches the statement of the violations that count as a bug's own, where the text of
 	// the violation says nothing of the statement that the bug breaks.

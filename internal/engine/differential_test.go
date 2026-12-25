@@ -1652,6 +1652,8 @@ type pair struct {
 	windows bool
 	// crosses is set for a sequence of [stmttest.Crossed], whose statements [pair.crossed] counts.
 	crosses bool
+	// orders is set for a sequence of [stmttest.Ordered], whose statements [orderedReached] judges and counts.
+	orders bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1811,7 +1813,56 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.foreigns = profile == stmttest.ForeignKeys
 	p.keys = profile == stmttest.Keys || p.uniques || p.foreigns
 	p.unions = profile == stmttest.Union
-	p.crosses = profile == stmttest.Crossed
+	p.crosses, p.orders = profile == stmttest.Crossed, profile == stmttest.Ordered
+}
+
+// orderedReached gives count what the answer a to the call c of [stmttest.Ordered] reached: its form with the outcome,
+// how many rows it has, also before an error, and the direction in which the engine gives those of RETURNING. A
+// refusal must be one that the call was drawn for, with its advice. It gives what is wrong, or "".
+func orderedReached(c stmttest.Call, a answer, count func(kind string)) string {
+	s, _ := stmt.Check(c.Src)
+	form := stmttest.OrderedForm(s)
+	if form == "" {
+		return ""
+	}
+	if a.err == "not supported" && c.Unserved(a.message) {
+		count("ordered: " + form + ": refused without its index")
+		return ""
+	}
+	if a.err == "not supported" && c.Refusal == "" {
+		return fmt.Sprintf("%q with %#v: the engine refuses it: %v", c.Src, c.Args, a.message)
+	}
+	if failure := judgeAdvice(c, a, func(kind string) { count("ordered: " + kind) }); failure != "" || a.err == "not supported" {
+		return failure
+	}
+	rows := func(n int) string {
+		switch n {
+		case 0:
+			return "no row"
+		case 1:
+			return "one row"
+		}
+		return "several rows"
+	}
+	switch {
+	case a.eval != nil:
+		count("ordered: " + form + ": " + a.eval.Kind.Error() + " after " + rows(len(a.before)))
+		return ""
+	case a.err != "":
+		count("ordered: " + form + ": " + a.err)
+		return ""
+	}
+	count("ordered: " + form + ": " + rows(len(a.rows)))
+	if _, ok := s.(*stmt.Select); ok && slices.ContainsFunc(a.rows, func(row string) bool { return strings.Contains(row, "real ") }) {
+		count("ordered: " + form + ": rows with a real")
+	}
+	if a.backward != nil && len(a.rows) > 1 {
+		count("ordered: " + form + ": several rows " + map[bool]string{false: "forward", true: "backward"}[*a.backward])
+	}
+	if c.Follows != "" {
+		count("ordered: advice followed: " + c.Follows)
+	}
+	return ""
 }
 
 // crossed counts the outcome of the last call, of the statement s of [stmttest.Crossed], by its form.
@@ -1870,6 +1921,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "unique: "
 	case p.foreigns:
 		return "foreign keys: "
+	case p.orders:
+		return "ordered: "
 	case p.keys:
 		return "keys: "
 	}
@@ -1910,6 +1963,9 @@ func (p *pair) step(c stmttest.Call) string {
 	if p.crosses && failure == "" {
 		s, _ := stmt.Check(c.Src)
 		p.crossed(s)
+	}
+	if p.orders && failure == "" {
+		failure = orderedReached(c, p.last, p.count)
 	}
 	return failure
 }
@@ -5509,7 +5565,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
 		n *= 2
-	case stmttest.CTE, stmttest.Union, stmttest.Crossed:
+	case stmttest.CTE, stmttest.Union, stmttest.Crossed, stmttest.Ordered:
 		// Include each form of a body, and of an arm, under each form of select, and each error in each form.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:

@@ -49,6 +49,15 @@ type returning struct {
 	gone    bool
 	drawn   map[int]*s4qlpb.Value
 	late    error
+	// swaps is set by the planted bugs that swap the first two rows, of which held is the first until the second is
+	// there and second is set from then on, and forward by the one that gives the rows forward.
+	swaps, second, forward bool
+	held                   []*s4qlpb.Value
+}
+
+// plant sets what the bugs b do to the rows of the RETURNING of the plan p.
+func (r *returning) plant(b orderedBugs, p Plan) {
+	r.swaps, r.forward = b.swaps(p), b.returningForward
 }
 
 // defaultReturningMemory is the number of bytes that the rows of a RETURNING take in Go before they
@@ -329,6 +338,23 @@ func (r *returning) add(ctx context.Context, row []*s4qlpb.Value) error {
 	if r.dropped {
 		return nil
 	}
+	if r.swaps && !r.second {
+		if r.held == nil {
+			r.held = out
+			return nil
+		}
+		// The planted bug: the second row before the first.
+		r.second = true
+		if err := r.keep(ctx, out); err != nil {
+			return err
+		}
+		out = r.held
+	}
+	return r.keep(ctx, out)
+}
+
+// keep the row out of the result columns until the statement has ended.
+func (r *returning) keep(ctx context.Context, out []*s4qlpb.Value) error {
 	if r.report == nil || r.report.e.newReturning == nil {
 		r.rows = append(r.rows, out)
 		return nil
@@ -363,10 +389,15 @@ func (r *returning) seal(ctx context.Context, backward bool) error {
 	if r != nil && r.late != nil {
 		return r.late
 	}
+	if r != nil && r.held != nil && !r.second {
+		if err := r.keep(ctx, r.held); err != nil {
+			return err
+		}
+	}
 	if r == nil || r.spool == nil {
 		return nil
 	}
-	return r.spool.SealReturning(ctx, backward)
+	return r.spool.SealReturning(ctx, backward && !r.forward)
 }
 
 // columns of the rows, as a select of the same result columns gives them: for a column of the table
@@ -435,7 +466,7 @@ type returned struct {
 func newReturned(r *returning, how reading) *returned {
 	out := &returned{spool: r.spool, data: r.rows, cols: r.columns(), backward: how.backward, dropLast: how.bugs.dropLast}
 	r.spool = nil
-	if out.backward {
+	if out.backward && !r.forward {
 		slices.Reverse(out.data)
 	}
 	return out

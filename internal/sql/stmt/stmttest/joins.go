@@ -398,7 +398,7 @@ func (d *joinDraw) output() {
 	}
 }
 
-// adviceIndex is the one advice whose join needs a call before it, which can fail.
+// adviceIndex is the one advice whose join needs a call before it, which can fail. [Call.Lookup] says so of any other.
 const adviceIndex = "create an index"
 
 // JudgeAdvice checks that s4ql refuses the statement of the call c with its advice, if its Refusal is not
@@ -407,6 +407,8 @@ const adviceIndex = "create an index"
 // "".
 func (c Call) JudgeAdvice(refused string, count func(kind string)) string {
 	switch {
+	case c.Unserved(refused):
+		return ""
 	case c.Follows != "" && c.Follows != adviceIndex && refused != "":
 		return fmt.Sprintf("the engine refuses the statement that follows its advice %q with %q", c.Follows, refused)
 	case c.Refusal == "":
@@ -419,17 +421,23 @@ func (c Call) JudgeAdvice(refused string, count func(kind string)) string {
 	return ""
 }
 
-// refusedAt matches the end of the message of every refusal.
+// Unserved reports whether refused is the message of a refusal of the join of the call c for want of its index
+// [Call.Lookup]. [JoinModel] says whether the index is missing.
+func (c Call) Unserved(refused string) bool {
+	return c.Lookup != "" && strings.Contains(refused, " join without a lookup on ") && strings.Contains(refused, "; create an index on "+c.Lookup)
+}
+
+// refusedAt matches the end of the message of a refusal, but for one that has no place in the text.
 var refusedAt = regexp.MustCompile(` \(at offset \d+\)$`)
 
-// advised reports whether the message refused ends with the advice and its offset. The advice to create an index
-// for a join can go on with that to write the tables in another order.
+// advised reports whether the message refused holds the advice and is right as a whole: it ends with the advice and
+// its offset, if it has one, or it is one of the messages of [refusalForms] or [adviceText]. The advice to create an index for a join
+// can go on with that to write the tables in another order.
 func advised(refused, advice string) bool {
-	at := refusedAt.FindStringIndex(refused)
-	if at == nil {
-		return false
+	if whole := strings.TrimPrefix(refused, "s4ql: not supported: "); strings.Contains(refused, advice) && (refusalPattern().MatchString(whole) || advisedPattern().MatchString(whole)) {
+		return true
 	}
-	text := refused[:at[0]]
+	text := refusedAt.ReplaceAllString(refused, "")
 	for _, more := range []string{"", " or write the tables in the other order", " or write the first two tables in the other order"} {
 		if strings.HasSuffix(text, advice+more) {
 			return true

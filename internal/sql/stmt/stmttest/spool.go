@@ -151,14 +151,14 @@ func (r *GroupResult) spoolResults(p GroupPlan, src string, q *stmt.Select, cols
 		}
 	}
 	rw := NewRowWalk(1_000_000_000)
-	code, _ := rw.AggregateValues(es, nil)
+	code, params := rw.AggregateValues(es, nil)
 	if code == "null" {
 		return nil
 	}
 	// The code follows the select list, so that a term that is a position keeps its result column.
 	from := strings.LastIndex(strings.ToLower(src[q.Span.Start:q.Table.Offset]), "from")
 	coded := func(sql string) ([]string, error) {
-		return query(sql[:from]+", coalesce("+code+", 0) "+sql[from:], nil)
+		return query(sql[:from]+", coalesce("+code+", 0) "+sql[from:], params)
 	}
 	rows, err := coded(sql)
 	if err != nil {

@@ -1,6 +1,7 @@
 package stmttest
 
 import (
+	_ "embed"
 	"regexp"
 	"strings"
 	"sync"
@@ -44,11 +45,37 @@ var refusalForms = []string{
 	`DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1, or LIMIT 0 where it has that`,
 	`column outside a subquery in its ORDER BY; leave it out, as it orders nothing`,
 	`column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero`,
-	`correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it, DISTINCT, ORDER BY, and LIMIT as a subquery in FROM`,
-	`correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT, ORDER BY, and LIMIT as a subquery in FROM`,
-	`correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM`,
+	`correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it, DISTINCT, ORDER BY, and LIMIT as a subquery in FROM, with those in the SELECT around it, as in SELECT x\.g, x\.n, \(SELECT \.\.\. = x\.g\) FROM \(SELECT g, count\(\*\) AS n \.\.\. GROUP BY g\) AS x`,
+	`correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT, ORDER BY, and LIMIT as a subquery in FROM, with an alias for the subquery, and those clauses in the SELECT around it, as in SELECT DISTINCT \* FROM \(SELECT \.\.\., \(SELECT \.\.\.\) AS v FROM \.\.\.\) AS x`,
+	`correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT \* FROM \(SELECT \.\.\. GROUP BY \.\.\.\) AS x WHERE x\.v IN \(SELECT \.\.\.\)`,
 	`correlated subquery in SET that reads the table of the update, where SQLite sees the rows that the update has changed so far, which no rewrite gives; to compute from the rows as they were before it, select the primary keys and the values first, and write SET c = CASE k WHEN \? THEN \? ... END WHERE k IN \(\?, ...\)`,
 }
+
+// adviceText holds the whole messages of the refusals that a [Sequence] draws with a part of their advice in
+// [Call.Advice], one a line, as [refusalForms] has them but in the text itself: only a <part> stands for others.
+//
+//go:embed advice.txt
+var adviceText string
+
+// adviceForms are the patterns of [adviceText].
+var adviceForms = sync.OnceValue(func() []string {
+	parts := strings.NewReplacer(
+		"<name>", `("([^"]|"")*"|\S+)`, "<type>", "[A-Z]+", "<number>", `\d+`, "<statement>", `\n.+`,
+		"<operands>", "[^;]+", "<clause>", "(UNION|DISTINCT|ORDER BY)", "<other>", "(, and give each other type a result column of its own, with NULL in the SELECTs without it)?",
+		"<sorted>", "(, and in ORDER BY write the column of the [a-z]+( before that of the [a-z]+)+, each in the same direction)?",
+		"<arguments>", `(, with the arguments in the order \d+(, \d+)*)?`, "<limit>", "(; LIMIT needs the primary key of each table in ORDER BY)?",
+	)
+	var forms []string
+	for line := range strings.Lines(adviceText) {
+		forms = append(forms, parts.Replace(regexp.QuoteMeta(strings.TrimSuffix(line, "\n"))))
+	}
+	return forms
+})
+
+// advisedPattern matches the messages of [adviceText], with the offset if there is one.
+var advisedPattern = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?s)^(` + strings.Join(adviceForms(), "|") + `)( \(at offset \d+\))?$`)
+})
 
 // refusalPattern matches the messages of [refusalForms], with the offset.
 var refusalPattern = sync.OnceValue(func() *regexp.Regexp {

@@ -449,8 +449,13 @@ func TestCall_JudgeAdvice(t *testing.T) {
 		fails   bool
 		count   int
 	}{
-		{"should count a refusal with its advice", refusal, "s4ql: not supported: a join; do this", false, 1},
-		{"should report a refusal with other advice", refusal, "s4ql: not supported: a join; do that", true, 0},
+		{"should count a refusal with its advice", refusal, "s4ql: not supported: a join; do this (at offset 7)", false, 1},
+		{"should report a refusal with other advice", refusal, "s4ql: not supported: a join; do that (at offset 7)", true, 0},
+		{"should report a refusal with more than its advice", refusal, "s4ql: not supported: a join; do this, or do that (at offset 7)", true, 0},
+		{"should take a refusal of a join whose index is missing, whatever its refusal and its advice", stmttest.Call{Refusal: "why", Advice: "; do this", Follows: "order by both keys", Lookup: "b(g)"}, "s4ql: not supported: left join without a lookup on b; create an index on b(g) (at offset 7)", false, 0},
+		{"should report a refusal of a join for another index than its own", stmttest.Call{Follows: "order by both keys", Lookup: "b(g)"}, "s4ql: not supported: join without a lookup on b; create an index on b(h) (at offset 7)", true, 0},
+		{"should count a refusal with a part of its advice drawn", stmttest.Call{Refusal: "why", Advice: "MATCH; leave it out"}, "s4ql: not supported: MATCH; leave it out, since it changes nothing (at offset 7)", false, 1},
+		{"should report a refusal with a part of its advice drawn and another end", stmttest.Call{Refusal: "why", Advice: "MATCH; leave it out"}, "s4ql: not supported: MATCH; leave it out, since it changes much (at offset 7)", true, 0},
 		{"should report a refusal that does not come", refusal, "", true, 0},
 		{"should take any outcome of a join without a refusal", stmttest.Call{}, "s4ql: not supported: a join", false, 0},
 		{"should report a refusal of a join that follows an advice", stmttest.Call{Follows: "order by both keys"}, "s4ql: not supported: a join", true, 0},
@@ -464,4 +469,24 @@ func TestCall_JudgeAdvice(t *testing.T) {
 			is.Equal(t, test.count, n)
 		})
 	}
+
+	t.Run("should take the message of every refusal that the pass gives for a drawn statement", func(t *testing.T) {
+		n := 0
+		for _, p := range stmttest.Profiles {
+			for k := range uint64(20) {
+				q, err := stmttest.NewSequence(p.Seed(k))
+				is.NotError(t, err)
+				for range 60 + q.OpeningLen() {
+					c := q.Next()
+					if c.Refusal == "" {
+						continue
+					}
+					if _, err := stmt.Check(c.Src); err != nil {
+						is.Equal(t, "", c.JudgeAdvice(err.Error(), func(string) { n++ }), c.Src)
+					}
+				}
+			}
+		}
+		is.True(t, n > 500, fmt.Sprint(n))
+	})
 }

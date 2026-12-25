@@ -2392,7 +2392,8 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	} else {
 		src, err = b.node(ctx, q.Root)
 	}
-	return how.bugs.crossedBugs.query(src, err, args, limit)
+	src, err = how.bugs.crossedBugs.query(src, err, args, limit)
+	return how.bugs.orderedBugs.query(src, err, q)
 }
 
 // build of the operators of a query, in the transaction of r, as [buildQuery] says.

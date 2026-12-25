@@ -577,7 +577,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.CTE, stmttest.Union:
 			// Include each form of a body, and each error over one.
 			times = 8
-		case stmttest.Crossed:
+		case stmttest.Crossed, stmttest.Ordered:
 			// Include each error in each form.
 			times = 6
 		case stmttest.ValuesExprs:
