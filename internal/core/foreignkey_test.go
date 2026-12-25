@@ -359,18 +359,56 @@ func TestTx_Children(t *testing.T) {
 		}
 	})
 
-	t.Run("should find each child by its key once the keys are read, and not by a part of the foreign key", func(t *testing.T) {
+	t.Run("should find each child without a look at the others, also where another index has a part of the foreign key", func(t *testing.T) {
+		const byKey = "SEARCH t USING PRIMARY KEY (k=? AND id=?)"
+		for _, test := range []struct {
+			name    string
+			indexes [][]any
+			plan    string
+		}{
+			// Many rows can have the same value in the first column of the primary key, and in those of i.
+			{"no index of the foreign key", [][]any{{2, 3}}, byKey},
+			{"an index of the foreign key", [][]any{{2, 0}}, "SEARCH t USING INDEX i (l=? AND k=?)"},
+			{"an index of the foreign key and another that has all columns", [][]any{{0, 3, 2}, {0, 2}}, "SEARCH t USING INDEX j (k=? AND l=?)"},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				w := newWorld(t)
+				d := w.serve(t, "a", core.Options{})
+				transact(t, d, createWith(tableOf("p", 2, "k", "l")),
+					createWith(withKeys(tableOf("c", 2, "k", "id", "l", "v"), keyTo(cascade, []uint32{0, 2}, "p", "k", "l"))))
+				for i, columns := range test.indexes {
+					transact(t, d, createIndex([]string{"i", "j"}[i], "c", columns...))
+				}
+				write(t, d, func(tx *core.Tx) {
+					all, err := tx.References(t.Context(), "p")
+					is.NotError(t, err)
+					var plan []string
+					is.NotError(t, tx.ChildPlan(all[0], test.plan == byKey, &plan))
+					is.EqualSlice(t, []string{test.plan}, plan)
+				})
+			})
+		}
+	})
+
+	t.Run("should find the one child by a unique column of the foreign key, as by an index of all of it", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
-		// Both the primary key and the index begin with a column of the key, which many other rows can share.
-		transact(t, d, createWith(tableOf("p", 2, "k", "l")),
-			createWith(withKeys(tableOf("c", 2, "k", "id", "l", "v"), keyTo(cascade, []uint32{0, 2}, "p", "k", "l"))), createIndex("i", "c", 2, 3))
+		transact(t, d, createWith(tableOf("p", 2, "k", "l")), upsert("p", 1, 1),
+			createWith(withKeys(withUnique(tableOf("c", 1, "id", "k", "l"), 0, []uint32{2}), keyTo(cascade, []uint32{1, 2}, "p", "k", "l"))), upsert("c", 7, 1, 1))
 		write(t, d, func(tx *core.Tx) {
 			all, err := tx.References(t.Context(), "p")
 			is.NotError(t, err)
-			var plan []string
-			is.NotError(t, tx.ChildPlan(all[0], &plan))
-			is.EqualSlice(t, []string{"SEARCH t USING PRIMARY KEY (k=? AND id=?)"}, plan)
+			var got []string
+			for next, err := range tx.Children(t.Context(), all[0], row(1, 1)) {
+				if err != nil {
+					// The index gives the child again, since it is left as it was.
+					is.Error(t, core.ErrInvalid, err)
+					got = append(got, "again")
+					continue
+				}
+				got = append(got, text(next))
+			}
+			is.EqualSlice(t, []string{"7,1,1", "again"}, got)
 		})
 	})
 
@@ -397,6 +435,9 @@ func TestTx_Children(t *testing.T) {
 			}
 			is.Equal(t, 1, len(got))
 			is.Error(t, context.Canceled, got[0])
+
+			// The context ends before the keys of the children are read.
+			is.Error(t, context.Canceled, tx.Keys(t.Context(), "c", func(k *core.KeySet) error { return k.AddChildren(ctx, r.Columns, row(1)) }))
 
 			// The context ends between two children.
 			upsert("c", 5000, 1, nil, nil)(t, tx)

@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 
+	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
@@ -18,14 +19,19 @@ func (o *Options) Plant(name string) {
 	set(&o.bugs)
 }
 
-// ChildPlan appends SQLite's plan of the read of a child of the reference r by its primary key, as
-// [Tx.Children] reads one, to plan.
-func (tx *Tx) ChildPlan(r Reference, plan *[]string) error {
+// AddChildren is [KeySet.addChildren].
+func (k *KeySet) AddChildren(ctx context.Context, positions []int, of []*s4qlpb.Value) error {
+	return k.addChildren(ctx, positions, of)
+}
+
+// ChildPlan appends SQLite's plan of the read of a child of the reference r, as [Tx.Children] reads one, to
+// plan: by its primary key if at, and otherwise by the values.
+func (tx *Tx) ChildPlan(r Reference, at bool, plan *[]string) error {
 	t, err := tx.table(context.Background(), "plan", r.Child)
 	if err != nil {
 		return err
 	}
-	return tx.c.query("explain query plan "+t.childSQL(r.Columns, true), func(s *sqlite.Stmt) error {
+	return tx.c.query("explain query plan "+t.childSQL(r.Columns, at), func(s *sqlite.Stmt) error {
 		*plan = append(*plan, s.ColumnText(3))
 		return nil
 	})

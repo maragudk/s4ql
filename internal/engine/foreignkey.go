@@ -229,14 +229,14 @@ func (a *actions) act(ctx context.Context, r core.Reference, values []*s4qlpb.Va
 	}
 	first := true
 	for row, err := range a.w.children(ctx, r, values) {
-		if err := cmp.Or(err, ctx.Err()); err != nil {
-			return err
-		}
 		if (a.bugs.foreignFirstChild || a.bugs.foreignNullsNext && r.OnDelete == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL) && !first {
-			// The planted bugs.
+			// The planted bugs. An error can say that the first child was left as it was.
 			return nil
 		}
 		first = false
+		if err := cmp.Or(err, ctx.Err()); err != nil {
+			return err
+		}
 		// With the planted bug foreignNullDeletes, the row is deleted below.
 		if r.OnDelete == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL && !a.bugs.foreignNullDeletes {
 			row = slices.Clone(row)
@@ -269,7 +269,8 @@ func (a *actions) act(ctx context.Context, r core.Reference, values []*s4qlpb.Va
 			return err
 		}
 	}
-	return nil
+	// The context can have ended since the last child.
+	return ctx.Err()
 }
 
 // foreignKeys of the table t, which does not have them yet: the keys as the storage holds them. It fails with

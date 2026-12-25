@@ -958,7 +958,7 @@ func (readOnly) delete(context.Context, string, []*s4qlpb.Value) (bool, error)  
 func (readOnly) keys(context.Context, string, []core.KeyColumn, func(keySet) error) error { return nil }
 func (readOnly) references(context.Context, string) ([]core.Reference, error)             { return nil, nil }
 func (readOnly) children(context.Context, core.Reference, []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
-	return nil
+	return func(func([]*s4qlpb.Value, error) bool) {}
 }
 func (readOnly) foreignKeysBroken(context.Context) (bool, error) { return false, nil }
 

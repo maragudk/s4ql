@@ -906,9 +906,6 @@ type KeySet struct {
 	// add, first, and next are the statements of [KeySet.Add] and [KeySet.All], each on the
 	// temporary table of the set. For a set with by, first is unused and next reads the sorted table.
 	add, first, next string
-	// temp is the temporary table of the set, and children the statement of [KeySet.addChildren] on it,
-	// once that has run.
-	temp, children string
 	// sorted is the temporary table of a set with by, in which the first read of [KeySet.All]
 	// numbers its keys in their order with the statement sort, and in which next reads them.
 	sorted, sort string
@@ -978,7 +975,7 @@ func (tx *Tx) keys(ctx context.Context, name string, by []KeyColumn, f func(*Key
 	}
 	tx.leave(ctx)
 
-	k := &KeySet{tx: tx, t: t, by: by, temp: temp}
+	k := &KeySet{tx: tx, t: t, by: by}
 	if by == nil {
 		columns := keyColumns("", len(t.key))
 		from := fmt.Sprint(" from temp.", quote(temp))
@@ -1045,7 +1042,7 @@ func (tx *Tx) dropKeys(ctx context.Context, temp string, k *KeySet) error {
 		return tx.d.stoppedError()
 	}
 	defer tx.leave(ctx)
-	for _, sql := range []string{k.add, k.first, k.next, k.sort, k.children} {
+	for _, sql := range []string{k.add, k.first, k.next, k.sort} {
 		if s, ok := tx.c.stmts[sql]; ok {
 			delete(tx.c.stmts, sql)
 			if err := s.Finalize(); err != nil {
