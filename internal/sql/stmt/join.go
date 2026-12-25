@@ -93,7 +93,7 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 				r.rejectNested(items)
 			}
 		case *ast.TableFunction:
-			r.schemaFunction(source)
+			r.schemaFunction(core.From, i)
 		}
 		r.unexpected()
 	}

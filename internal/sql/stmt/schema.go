@@ -16,6 +16,9 @@ const schemaTable = "sqlite_master"
 // noTemporary is what the refusal of a read of the schema of the temporary tables says.
 const noTemporary = "no table is temporary, and every table and index is in sqlite_master, so read that alone"
 
+// indexesLeftOut is what the indexes of a table in [schemaTable] do not say, and those of PRAGMA index_list do.
+const indexesLeftOut = ", which leaves out the index of a primary key; whether an index is unique cannot be read"
+
 // schemaPragma says what to write in place of the PRAGMA name about the table or the index of the argument,
 // which is as SQL writes it, and "" without one; or is "" for a PRAGMA that does not read the schema. SQLite
 // finds the object of a PRAGMA in any case of its letters, so what to write folds them. The schema is the one that
@@ -27,20 +30,20 @@ func schemaPragma(name, schema, argument string) string {
 		}
 		return "lower(" + column + ") = lower(" + argument + ")"
 	}
-	const noKey = ", which leaves out the index of a primary key"
 	var what string
 	switch name {
 	case "table_list":
-		what = "write SELECT name FROM sqlite_master WHERE type = 'table', which leaves out the tables of SQLite itself"
+		what = "write SELECT name FROM sqlite_master WHERE type = 'table'"
 		if argument != "" {
-			what = "write SELECT name FROM sqlite_master WHERE type = 'table' AND " + is("name")
+			what += " AND " + is("name")
 		}
+		what += ", which leaves out the tables of SQLite itself"
 	case "table_info", "table_xinfo":
 		what = "the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND " + is("name")
 	case "index_list":
-		what = "write SELECT name FROM sqlite_master WHERE type = 'index' AND " + is("tbl_name") + noKey + "; whether an index is unique cannot be read"
+		what = "write SELECT name FROM sqlite_master WHERE type = 'index' AND " + is("tbl_name") + indexesLeftOut
 	case "index_info", "index_xinfo":
-		what = "the columns of an index cannot be read; for whether the index exists, write SELECT count(*) FROM sqlite_master WHERE type = 'index' AND " + is("name") + noKey
+		what = "the columns of an index cannot be read; for whether the index exists, write SELECT count(*) FROM sqlite_master WHERE type = 'index' AND " + is("name") + ", which leaves out the index of a primary key"
 	case "foreign_key_list":
 		what = "the foreign keys of a table cannot be read"
 	default:
@@ -102,15 +105,21 @@ func (r *recognizer) readName(q ast.QualifiedName) Name {
 	return r.tableName(q)
 }
 
-// schemaFunction refuses the table-valued function f of a PRAGMA that reads the schema with what to write
-// instead, and returns for any other.
-func (r *recognizer) schemaFunction(f *ast.TableFunction) {
-	name := asciiLower(dequote(f.Name.Name))
-	pragma, ok := strings.CutPrefix(name, "pragma_")
+// schemaFunction refuses the table-valued function of a PRAGMA that reads the schema, the item i of a FROM,
+// with what to write instead, and returns for any other.
+func (r *recognizer) schemaFunction(from *ast.From, i int) {
+	item := from.Items[i]
+	f, ok := item.Source.(*ast.TableFunction)
 	if !ok || r.at() != f.Bounds().Start {
 		return
 	}
-	schema := schemaOf(f.Name)
+	name := asciiLower(dequote(f.Name.Name))
+	pragma, ok := strings.CutPrefix(name, "pragma_")
+	if !ok {
+		return
+	}
+	// SQLite finds the function under every schema, and reads the one of its second argument.
+	var schema, argument string
 	if len(f.Args) > 1 {
 		x, ok := f.Args[1].(*ast.Literal)
 		if !ok || x.Value.Kind != token.String {
@@ -118,7 +127,6 @@ func (r *recognizer) schemaFunction(f *ast.TableFunction) {
 		}
 		schema = asciiLower(unquote(x.Value))
 	}
-	var argument string
 	if len(f.Args) > 0 {
 		argument = "?"
 		switch x := f.Args[0].(type) {
@@ -127,19 +135,33 @@ func (r *recognizer) schemaFunction(f *ast.TableFunction) {
 				argument = asText(unquote(x.Value))
 			}
 		case *ast.ColumnRef:
-			if !x.Table.Present() || x.Schema.Present() {
-				break
+			// The indexes of the table of each row before it are a join.
+			alias := "i"
+			if item.Alias.Present() {
+				alias = item.Alias.Text
 			}
-			// The function reads the schema once for each row beside it, as a join does.
-			argument = x.Table.Text + "." + x.Column.Text
-			if pragma == "index_list" && (schema == "" || schema == "main") {
-				r.reject(name + "; join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(" + argument + ") in its place, which leaves out the index of a primary key; whether an index is unique cannot be read")
+			taken := slices.ContainsFunc(from.Items, func(other *ast.FromItem) bool {
+				return other != item && fromName(other) == asciiLower(alias)
+			})
+			if pragma == "index_list" && schema != "temp" && i > 0 && !taken && x.Table.Present() && !x.Schema.Present() {
+				r.reject(fmt.Sprintf("%v; join sqlite_master %v ON %[2]v.type = 'index' AND lower(%[2]v.tbl_name) = lower(%v.%v) in its place%v", name, alias, x.Table.Text, x.Column.Text, indexesLeftOut))
 			}
 		}
 	}
 	if what := schemaPragma(pragma, schema, argument); what != "" {
 		r.reject(name + "; " + what)
 	}
+}
+
+// fromName is the name before the columns of the item of a FROM, folded, or "" without one.
+func fromName(item *ast.FromItem) string {
+	if item.Alias.Present() {
+		return nameKey(item.Alias)
+	}
+	if source, ok := item.Source.(*ast.TableSource); ok {
+		return nameKey(source.Name.Name)
+	}
+	return ""
 }
 
 // unhidden says to rename the common table expression that hides [schemaTable] from a FROM of the select
@@ -158,22 +180,30 @@ func (r *recognizer) pragma(p *ast.Pragma) {
 	}
 	name := asciiLower(dequote(p.Name.Name))
 	var argument string
-	if p.Value != nil && !p.Value.Sign.Present() {
-		argument = asText(unquote(p.Value.Value))
+	if p.Value != nil {
+		argument = "?"
+		if !p.Value.Sign.Present() {
+			argument = asText(unquote(p.Value.Value))
+		}
 	}
 	if what := schemaPragma(name, schemaOf(p.Name), argument); what != "" {
 		r.reject("PRAGMA " + name + "; " + what)
 	}
 }
 
-// schemaNames are the names that the FROM of a select gives its tables, as far as they tell which columns
-// are of a [schemaTable].
+// SQLite's sqlite_master has two columns and a name that this one lacks. So a name of these can be of another table
+// here where it is ambiguous there, or of a table that SQLite finds later. The pass refuses each of them that a select
+// can take for one of sqlite_master, also where it is not.
+
+// schemaNames are the names that the FROM of a select gives to each [schemaTable] in it.
 type schemaNames struct {
-	// names of its schemaTables, folded, and texts of them as the statement writes them.
+	// names folded, and texts of them as the statement writes them.
 	names, texts []string
-	// plain reports whether one of them has no alias, so that SQLite takes sqlite_schema before a column
-	// for its name too, and aliased, whether another table has that name.
-	plain, aliased bool
+	// shadowed are those of the names that a subquery gives to a table of its own. SQLite takes a column that this
+	// table lacks for one of the table around it.
+	shadowed []string
+	// plain reports whether one has no alias, so that SQLite takes sqlite_schema before a column for its name too.
+	plain bool
 }
 
 // schemaNames of the FROM of the select core.
@@ -183,7 +213,6 @@ func (r *recognizer) schemaNames(core *ast.SimpleSelect) schemaNames {
 		return in
 	}
 	for _, item := range core.From.Items {
-		in.aliased = in.aliased || item.Alias.Present() && nameKey(item.Alias) == "sqlite_schema"
 		source, ok := item.Source.(*ast.TableSource)
 		if !ok || asciiLower(dequote(source.Name.Name)) != schemaTable {
 			continue
@@ -191,59 +220,75 @@ func (r *recognizer) schemaNames(core *ast.SimpleSelect) schemaNames {
 		if c, _ := r.scope.find(source.Name); c != nil || source.Name.Schema.Present() {
 			continue
 		}
+		in.names = append(in.names, fromName(item))
 		if item.Alias.Present() {
-			in.names, in.texts = append(in.names, nameKey(item.Alias)), append(in.texts, item.Alias.Text)
+			in.texts = append(in.texts, item.Alias.Text)
 		} else {
-			in.names, in.texts, in.plain = append(in.names, schemaTable), append(in.texts, schemaTable), true
+			in.texts, in.plain = append(in.texts, schemaTable), true
 		}
 	}
 	return in
 }
 
-// within a subquery of the select core, in without the names that its FROM gives to tables of its own.
+// within a subquery of the select core.
 func (in schemaNames) within(core *ast.SimpleSelect) schemaNames {
 	if core.From == nil {
 		return in
 	}
-	in.names = slices.Clone(in.names)
+	in.shadowed = slices.Clone(in.shadowed)
 	for _, item := range core.From.Items {
-		name := item.Alias
-		if source, ok := item.Source.(*ast.TableSource); ok && !name.Present() {
-			name = source.Name.Name
-		}
-		if !name.Present() {
-			continue
-		}
-		in.names = slices.DeleteFunc(in.names, func(n string) bool { return n == nameKey(name) })
-		in.plain = in.plain && nameKey(name) != "sqlite_schema"
+		in.shadowed = append(in.shadowed, fromName(item))
 	}
 	return in
 }
 
-// otherName says what to write for a column with sqlite_schema before it, where in is plain.
-func (in schemaNames) otherName() string {
-	if in.aliased {
-		return "alias sqlite_schema beside sqlite_master, which has that name too; write another alias"
+// refused gives what to say of the column n where [schemaNames] are those of the tables around it, or "" where
+// it names nothing that sqlite_master has in SQLite alone.
+func (in schemaNames) refused(n *ast.ColumnRef) string {
+	if in.plain && n.Table.Present() && nameKey(n.Table) == "sqlite_schema" {
+		return otherName
 	}
-	return "sqlite_schema before a column of sqlite_master; write sqlite_master"
+	if n.Table.Present() && !slices.Contains(in.names, nameKey(n.Table)) {
+		return ""
+	}
+	var message string
+	switch column := nameKey(n.Column); column {
+	case "sql":
+		message = "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read"
+	case "rootpage":
+		message = "column rootpage of sqlite_master; pages are not numbered, and type, name, and tbl_name are what can be read"
+	case "rowid", "oid", "_rowid_":
+		message = column + " of sqlite_master; its rows have no number, and name is their key"
+	default:
+		return ""
+	}
+	if !n.Table.Present() {
+		message += "; if it is a column of another table, write the name of that table before it"
+	} else if slices.Contains(in.shadowed, nameKey(n.Table)) {
+		message += "; if it is a column of a table in the subquery, give that table another alias"
+	}
+	return message
 }
 
-// checkSchemaOrder refuses a column in the ORDER BY of the compound sel with sqlite_schema before it, where
-// SQLite takes that for the name of the [schemaTable] of a select of it.
+// otherName is what the refusal of sqlite_schema before a column says.
+const otherName = "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column"
+
+// checkSchemaOrder refuses a column in the ORDER BY of the compound sel that SQLite can take for one that a
+// [schemaTable] of a select of it has there alone.
 func (r *recognizer) checkSchemaOrder(sel *ast.Select, orderBy *ast.OrderBy) {
 	var in schemaNames
 	for i := range len(sel.Compounds) + 1 {
 		if core, ok := coreAt(sel, i).(*ast.SimpleSelect); ok {
 			of := r.schemaNames(core)
-			in.plain, in.aliased = in.plain || of.plain, in.aliased || of.aliased
+			in.names, in.plain = append(in.names, of.names...), in.plain || of.plain
 		}
 	}
-	if !in.plain {
+	if len(in.names) == 0 {
 		return
 	}
 	ast.Walk(orderBy, func(n ast.Node) bool {
-		if n, ok := n.(*ast.ColumnRef); ok && n.Table.Present() && nameKey(n.Table) == "sqlite_schema" {
-			r.rejectAt(in.otherName(), n.Table.Offset)
+		if n, ok := n.(*ast.ColumnRef); ok && in.refused(n) != "" {
+			r.rejectAt("name of a column in the ORDER BY of a compound that reads sqlite_master; write the position that it has in the list, as in ORDER BY 2", n.Bounds().Start)
 		}
 		return true
 	})
@@ -266,7 +311,14 @@ func (r *recognizer) checkSchemaColumns(core *ast.SimpleSelect, exists bool) {
 	}
 	if !exists || len(core.Columns) > 1 || len(core.From.Items) > 1 || core.OrderBy != nil || core.GroupBy != nil {
 		for _, rc := range core.Columns {
-			if !rc.Star.Present() || rc.Table.Present() && !slices.Contains(in.names, nameKey(rc.Table)) {
+			if !rc.Star.Present() {
+				continue
+			}
+			if in.plain && rc.Table.Present() && nameKey(rc.Table) == "sqlite_schema" {
+				refuse(rc.Bounds().Start, otherName)
+				continue
+			}
+			if rc.Table.Present() && !slices.Contains(in.names, nameKey(rc.Table)) {
 				continue
 			}
 			columns := "type, name, tbl_name"
@@ -283,8 +335,8 @@ func (r *recognizer) checkSchemaColumns(core *ast.SimpleSelect, exists bool) {
 				}
 			}
 			message := "* of sqlite_master; write " + columns + " in its place, since its columns sql and rootpage are not kept"
-			if countsColumns(core) {
-				message += ", and count the positions in ORDER BY and GROUP BY anew"
+			if core.OrderBy != nil || core.GroupBy != nil || r.arm {
+				message += ", and count each position in ORDER BY and GROUP BY anew"
 			}
 			refuse(rc.Bounds().Start, message)
 		}
@@ -293,16 +345,6 @@ func (r *recognizer) checkSchemaColumns(core *ast.SimpleSelect, exists bool) {
 	if at >= 0 {
 		r.rejectAt(what, at)
 	}
-}
-
-// countsColumns reports whether the ORDER BY or the GROUP BY of the select core has a position in its list.
-func countsColumns(core *ast.SimpleSelect) bool {
-	position := func(x ast.Expr) bool {
-		l, ok := x.(*ast.Literal)
-		return ok && l.Value.Kind == token.Integer
-	}
-	return core.OrderBy != nil && slices.ContainsFunc(core.OrderBy.Terms, func(t *ast.OrderingTerm) bool { return position(t.X) }) ||
-		core.GroupBy != nil && slices.ContainsFunc(core.GroupBy.Exprs, position)
 }
 
 // schemaColumns gives refuse what the select core, and each subquery in its expressions, names of the tables
@@ -334,28 +376,9 @@ func (r *recognizer) schemaColumns(core *ast.SimpleSelect, in schemaNames, refus
 			if n.Schema.Present() || aliases[n] {
 				return true
 			}
-			if in.plain && n.Table.Present() && nameKey(n.Table) == "sqlite_schema" {
-				refuse(n.Table.Offset, in.otherName())
-				return true
+			if message := in.refused(n); message != "" {
+				refuse(n.Bounds().Start, message)
 			}
-			if n.Table.Present() && !slices.Contains(in.names, nameKey(n.Table)) {
-				return true
-			}
-			var message string
-			switch column := nameKey(n.Column); column {
-			case "sql":
-				message = "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read"
-			case "rootpage":
-				message = "column rootpage of sqlite_master; pages are not numbered, and type, name, and tbl_name are what can be read"
-			case "rowid", "oid", "_rowid_":
-				message = column + " of sqlite_master; its rows have no number, and name is their key"
-			default:
-				return true
-			}
-			if !n.Table.Present() {
-				message += "; if it is a column of another table, write the name of that table before it"
-			}
-			refuse(n.Bounds().Start, message)
 		}
 		return true
 	})

@@ -63,7 +63,7 @@ func TestCountSchema(t *testing.T) {
 		{"select exists (select 1 from sqlite_master)", 1, "EXISTS alone"},
 		{"select a.name from sqlite_master a left join sqlite_master b on b.name = a.name", 1, "left join with itself"},
 		{"select name as sql from sqlite_master order by sql", 1, "ORDER BY of an alias that is the name of a column that is not kept"},
-		{"select name from sqlite_master m where exists (select 1 from names m where m.sql = 1)", 1, "EXISTS of a table with the alias of the table"},
+		{"select name from sqlite_master m where exists (select 1 from names m where m.name = 't')", 1, "EXISTS of a table with the alias of the table"},
 		{"with sqlite_master as (select 1 as a) select a from sqlite_master", 1, "CTE of the name of the table"},
 		{"delete from t where a in (select name from sqlite_master)", 0, "delete"},
 	} {
@@ -105,7 +105,7 @@ func TestSequence_schema(t *testing.T) {
 			is.True(t, n >= 10, form)
 		}
 		is.Equal(t, 21, len(forms))
-		is.Equal(t, 13, len(refused))
-		is.Equal(t, 10, len(followed))
+		is.Equal(t, 15, len(refused))
+		is.Equal(t, 12, len(followed))
 	})
 }

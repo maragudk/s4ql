@@ -18,12 +18,12 @@ func schemaRefusal(what string) string {
 	const value = `(?:'(?:[^']|\'\')*'|\?)`
 	for _, r := range []struct{ form, readme string }{
 		{`(?s)(lower\((?:tbl_)?name\) = lower)\((?:` + value + `|[^'?].*)\)`, "$1(?)"},
-		{`(?s)(lower\(i\.tbl_name\) = lower)\(.*\) in its place`, "$1(m.name) in its place"},
+		{`(?s)join sqlite_master .* ON .*\.type = 'index' AND .* in its place`, "join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(m.name) in its place"},
 		{`(?s)^(\* of sqlite_master; write) .* (in its place, since its columns)`, "$1 type, name, tbl_name $2"},
 		{`^(?:pragma_|PRAGMA )(table|index|foreign_key)_x?(list|info);`, "PRAGMA ${1}_$2;"},
 		{`^(?:oid|_rowid_) of sqlite_master;`, "rowid of sqlite_master;"},
-		{`(of sqlite_master;.*); if it is a column of another table, write the name of that table before it$`, "$1"},
-		{`(rootpage are not kept), and count the positions in ORDER BY and GROUP BY anew$`, "$1"},
+		{`(of sqlite_master;.*); if it is a column of (?:another table, write the name of that table before it|a table in the subquery, give that table another alias)$`, "$1"},
+		{`(rootpage are not kept), and count each position in ORDER BY and GROUP BY anew$`, "$1"},
 		{`(write sqlite_master .*), and give the common table expression of that name another$`, "$1"},
 		{`(sqlite_master, which is the same table), and give the common table expression of that name another$`, "$1"},
 	} {
@@ -61,7 +61,7 @@ func TestCheck_schema(t *testing.T) {
 		number = " of sqlite_master; its rows have no number, and name is their key"
 		other  = "; if it is a column of another table, write the name of that table before it"
 		kept   = " in its place, since its columns sql and rootpage are not kept"
-		anew   = ", and count the positions in ORDER BY and GROUP BY anew"
+		anew   = ", and count each position in ORDER BY and GROUP BY anew"
 		tables = "write SELECT name FROM sqlite_master WHERE type = 'table'"
 		exists = "the columns of a table cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower("
 		noKey  = ", which leaves out the index of a primary key"
@@ -95,19 +95,23 @@ func TestCheck_schema(t *testing.T) {
 		{"select m.oid from sqlite_master m", "oid" + number},
 		{"select name from sqlite_master where _rowid_ = 1", "_rowid_" + number + other},
 		{"select k from t where exists (select 1 from sqlite_master m where m.sql = t.s)", "column sql of sqlite_master" + text},
-		{"select sqlite_schema.name from sqlite_master", "sqlite_schema before a column of sqlite_master; write sqlite_master"},
+		{"select sqlite_schema.name from sqlite_master", "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column"},
 
 		// A name that is of another table, or of a result column.
 		{"select name as sql from sqlite_master order by sql", ""},
 		{"select name as sql from sqlite_master group by sql", "column sql of sqlite_master" + text + other},
 		{"select name as sql, row_number() over (order by sql) from sqlite_master", "column sql of sqlite_master" + text + other},
-		{"select name from sqlite_master m where exists (select 1 from t m where m.sql = 1)", ""},
-		{"select name from sqlite_master where exists (select 1 from t sqlite_schema where sqlite_schema.k = 1)", ""},
+		{"select name from sqlite_master m where exists (select 1 from t m where m.sql = 1)", "column sql of sqlite_master" + text + "; if it is a column of a table in the subquery, give that table another alias"},
+		{"select name from sqlite_master where exists (select 1 from t sqlite_schema where sqlite_schema.k = 1)", "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column"},
+		{"select name from sqlite_master m where exists (select 1 from t m where m.k = 1)", ""},
+		{"select sqlite_schema.* from sqlite_master join t sqlite_schema on t.k = 1", "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column"},
+		{"select name as sql from sqlite_master union select name from t order by sql", "name of a column in the ORDER BY of a compound that reads sqlite_master; write the position that it has in the list, as in ORDER BY 2"},
+		{"select name from sqlite_master m union select name from t order by m.name", ""},
 		{"select name from sqlite_master m where exists (select 1 from t where m.sql = 1)", "column sql of sqlite_master" + text},
-		{"select k from t sqlite_schema where exists (select 1 from sqlite_master where name = sqlite_schema.k)", "sqlite_schema before a column of sqlite_master; write sqlite_master"},
-		{"select sqlite_schema.name from sqlite_master join sqlite_master sqlite_schema on sqlite_master.name = 't'", "alias sqlite_schema beside sqlite_master, which has that name too; write another alias"},
-		{"select name from sqlite_master union select name from sqlite_master m order by sqlite_schema.name", "sqlite_schema before a column of sqlite_master; write sqlite_master"},
-		{"select name from sqlite_master union select name from t sqlite_schema order by sqlite_schema.name", "alias sqlite_schema beside sqlite_master, which has that name too; write another alias"},
+		{"select k from t sqlite_schema where exists (select 1 from sqlite_master where name = sqlite_schema.k)", "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column"},
+		{"select sqlite_schema.name from sqlite_master join sqlite_master sqlite_schema on sqlite_master.name = 't'", "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column"},
+		{"select name from sqlite_master union select name from sqlite_master m order by sqlite_schema.name", "name of a column in the ORDER BY of a compound that reads sqlite_master; write the position that it has in the list, as in ORDER BY 2"},
+		{"select name from sqlite_master union select name from t sqlite_schema order by sqlite_schema.name", "name of a column in the ORDER BY of a compound that reads sqlite_master; write the position that it has in the list, as in ORDER BY 2"},
 		{"select name from sqlite_master m union select name from t sqlite_schema order by sqlite_schema.name", ""},
 
 		// A * that EXISTS counts, and the positions that it moves.
@@ -134,7 +138,7 @@ func TestCheck_schema(t *testing.T) {
 
 		// The PRAGMAs that read the schema, as statements and as tables.
 		{"pragma table_list", "PRAGMA table_list; " + tables + ", which leaves out the tables of SQLite itself"},
-		{"pragma main.table_list('t')", "PRAGMA table_list; " + tables + " AND lower(name) = lower('t')"},
+		{"pragma main.table_list('t')", "PRAGMA table_list; " + tables + " AND lower(name) = lower('t'), which leaves out the tables of SQLite itself"},
 		{"select name from pragma_table_list", "pragma_table_list; " + tables + ", which leaves out the tables of SQLite itself"},
 		{"pragma table_info(t)", "PRAGMA table_info; " + exists + "'t')"},
 		{`PRAGMA table_xinfo = "it's"`, "PRAGMA table_xinfo; " + exists + "'it''s')"},
@@ -154,8 +158,8 @@ func TestCheck_schema(t *testing.T) {
 		{"select name from pragma_table_info('t', 'main')", "pragma_table_info; " + exists + "'t')"},
 		{"select name from pragma_table_info('t', ?)", "table-valued function"},
 		{"select name from pragma_table_info(lower('T'))", "pragma_table_info; " + exists + "?)"},
-		{"select 1 from sqlite_master m join pragma_table_info(m.name) p", "pragma_table_info; " + exists + "m.name)"},
-		{`select 1 from sqlite_master "M" join pragma_index_list("M".name) p`, "pragma_index_list; join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(\"M\".name) in its place" + noKey + "; whether an index is unique cannot be read"},
+		{"select 1 from sqlite_master m join pragma_table_info(m.name) p", "pragma_table_info; " + exists + "?)"},
+		{`select 1 from sqlite_master "M" join pragma_index_list("M".name) p`, "pragma_index_list; join sqlite_master p ON p.type = 'index' AND lower(p.tbl_name) = lower(\"M\".name) in its place" + noKey + "; whether an index is unique cannot be read"},
 		{"select 1 from sqlite_master join pragma_index_list(name) p", "pragma_index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(?)" + noKey + "; whether an index is unique cannot be read"},
 		{"pragma user_version", "PRAGMA"},
 		{"explain pragma table_list", "EXPLAIN"},

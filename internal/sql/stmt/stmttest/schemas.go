@@ -341,10 +341,6 @@ func (d schemaDraw) read() string {
 			return "select type, name from " + from + " order by " + d.pick("tbl_name", "type", "type desc")
 		}
 		return "select type, name from " + from + " order by " + d.pick("type, name", "type desc, name", "tbl_name, type desc, name desc") + d.pick("", " limit 3")
-	case 19:
-		return "select name as sql, type as rootpage from " + from + d.pick("", " where type = 'index'") + " order by sql" + d.pick("", " desc", ", rootpage")
-	case 20:
-		return "select name from " + from + " m where " + d.pick("", "not ") + "exists (select 1 from names m where m.sql = " + d.param(int64(1+d.r.IntN(7))) + " and m.kind " + d.pick("=", "<>") + " 'table')"
 	case 5:
 		return "select exists (select " + d.pick("1", "*", "name") + " from " + from + " where " + d.where("") + ")"
 	case 6:
@@ -373,6 +369,10 @@ func (d schemaDraw) read() string {
 		return "select name from " + from + " where " + d.where("") + " union " + d.pick("", "all ") + "select name from names" + d.pick("", " order by name")
 	case 18:
 		return "with sqlite_master as (select name, sql from names) select sqlite_master.sql, name from sqlite_master" + d.maybe(" where name = ", d.value)
+	case 19:
+		return "select name as sql, type as rootpage from " + from + d.pick("", " where type = 'index'") + " order by sql" + d.pick("", " desc", ", rootpage")
+	case 20:
+		return "select name from " + from + " m where " + d.pick("", "not ") + "exists (select 1 from names m where m.name = " + d.value() + " and m.tbl_name " + d.pick("=", "<>") + " m.name)"
 	}
 	return "select 1 from " + from + " where type = 'table' and name = " + d.value()
 }
@@ -404,7 +404,7 @@ func (d schemaDraw) refused() Call {
 		tables = "SELECT name FROM sqlite_master WHERE type = 'table'"
 		noKey  = ", which leaves out the index of a primary key"
 	)
-	switch d.r.IntN(12) {
+	switch d.r.IntN(14) {
 	case 0:
 		return refuse("select * from sqlite_master"+where, "the columns that are kept", "write type, name, tbl_name in its place", "select type, name, tbl_name from sqlite_master"+where)
 	case 1:
@@ -438,6 +438,10 @@ func (d schemaDraw) refused() Call {
 		}
 		write := "SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(" + text(t) + ")"
 		return refuse(d.pick("pragma index_list("+t.name+")", "select name from pragma_index_list("+text(t)+")"), "the indexes of a table", "; write "+write, write)
+	case 12:
+		return refuse("select name from sqlite_master m where exists (select 1 from names m where m.sql > 1)", "another alias in a subquery", "give that table another alias", "select name from sqlite_master m where exists (select 1 from names n where n.sql > 1)")
+	case 13:
+		return refuse("select name, 1 as sql from sqlite_master union select name, sql from names order by sql, name", "the position in a compound", "write the position that it has in the list", "select name, 1 as sql from sqlite_master union select name, sql from names order by 2, 1")
 	}
 	write := "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND lower(name) = lower(" + text(i) + ")"
 	return refuse(d.pick("pragma index_info("+i.name+")", "select name from pragma_index_xinfo("+text(i)+")"), "whether an index exists", "; the columns of an index cannot be read; for whether the index exists, write "+write, write)
