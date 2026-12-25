@@ -115,7 +115,7 @@ func (r *recognizer) references(f *ast.References, key *ForeignKey) {
 				case "restrict":
 					r.reject("ON UPDATE RESTRICT; leave it out, which also refuses to change a value that others reference, but looks for them at the end of the statement, so that an UPDATE may change a value together with all that reference it, or give the value to another row")
 				case "cascade":
-					r.reject("ON UPDATE CASCADE; leave it out, and to change a value that rows reference, with an UPDATE that does not read the referencing columns, in one transaction read the keys of those rows, set their columns to NULL, UPDATE the value, and set the columns to the new one, where a row that references itself may have a new key by then, and if other rows reference those columns, do the same for them first; where they are NOT NULL and no row references another column of the row, insert a copy of the row with the new value, and with other values in any other unique column, set the columns to the new value, delete the old row, and give the new one its other unique values")
+					r.reject("ON UPDATE CASCADE; leave it out, and to change a value that rows reference, with an UPDATE that neither sets nor reads the referencing columns itself, in one transaction read the keys of those rows, set their columns to NULL, UPDATE the value, and set the columns to the new one, where a row that references itself may have a new key by then, and if other rows reference those columns, do the same for them first; where they are NOT NULL and no row references another column of the row, insert a copy of the row with the new value, and with other values in any other unique column, set the columns to the new value, delete the old row, and give the new one its other unique values")
 				case "set null":
 					r.reject("ON UPDATE SET NULL; leave it out, and before an UPDATE that gives the value a new one, and neither sets nor reads the referencing columns itself, in the same transaction, set the columns of the rows that reference the value to NULL")
 				case "set default":
@@ -209,7 +209,7 @@ func (r *recognizer) foreignKeyActions(s *CreateTable) {
 			if slices.ContainsFunc(k.Columns, func(n Name) bool {
 				return slices.ContainsFunc(other.Columns, func(o Name) bool { return o.Fold() == n.Fold() })
 			}) {
-				r.rejectAt("ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column; leave one action out, and do its work with a statement of its own before the DELETE, in the same transaction", k.Offset)
+				r.rejectAt("ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column; leave one action out, and do its work with a statement of its own before a DELETE that does not read the columns, in the same transaction", k.Offset)
 			}
 		}
 	}
