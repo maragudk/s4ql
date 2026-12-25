@@ -2722,7 +2722,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `bodyTurned` | 116 of 1,000, 88 of them by its own violation, "a select over a streamed body with its rows in another order: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyUncharged` | 277 of 1,000, 277 of them by its own violation, "spools of a body and around it exceeded" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyStarts` | 699 of 1,000, 151 of them by its own violation, "a select over a streamed body with another error: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
-| `adviceComputes` | 166 of 1,000, 12 of them by its own violation, "says to write" | none, a bug of the refusal of a body beside another table | 0 |
+| `adviceComputes` | 178 of 1,000, 13 of them by its own violation, "says to write" | none, a bug of the refusal of a body beside another table | 0 |
 | `bodyTiesTaken` | 568 of 1,000, 217 of them by its own violation, "the engine refuses the statement" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `unionKeeps` | 791 of 1,000, 760 of them by its own violation, "a compound select with rows too many: the engine gives" | none, a bug of `union` and `union all` | 0 |
 | `unionWithinArms` | 770 of 1,000, 648 of them by its own violation, "a compound select with rows too many: the engine gives" | none, a bug of `union` and `union all` | 0 |

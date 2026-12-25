@@ -301,7 +301,7 @@ The open points at the end of the section in `/docs/todo/cte.md`.
 
 `rewriteBodies` in `/internal/sql/stmt/rewrite.go` replaces the choice of `bodyInJoin`. It writes the whole statement, with the order of its arguments, or gives the other message. `stmttest.DrawBesides` draws joins on both sides of the list, and `followRewrite` and `followApart` in `/internal/engine/besides_test.go` do what the message says, on SQLite and on the engine. The planted bug `adviceComputes` puts a body that computes a value on the list. In `returning`, `min` and `max` of several values are now refused for a `real` as `case` and `coalesce` are. I measured every function that s4ql has: only `case`, `coalesce`, `ifnull`, `nullif`, `iif`, `if`, `min`, and `max` hand on the integer. `/internal/engine/hunt_test.go` is the file of the branch `hunt` with its findings 1 to 3 fixed.
 
-I merged `main` at 30490f9e, and at 6eaa15c7 at the end.
+I merged `main` at 30490f9e, at 6eaa15c7, and at 51e2c50d, which has `union`. A body with a `union` runs alone now, so beside another table it gets the message without a rewrite, and `DrawBesides` draws it.
 
 ### Why
 
