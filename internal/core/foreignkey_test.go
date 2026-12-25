@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/ctxtest"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite"
@@ -218,6 +220,58 @@ func TestTx_DropTable_referenced(t *testing.T) {
 		is.Equal(t, "c(k*0): ", read(t, d))
 		is.NotError(t, d.Close(t.Context()))
 		is.Equal(t, "c(k*0): ", read(t, w.serve(t, "b", core.Options{})))
+	})
+}
+
+func TestTx_DropTable_ended(t *testing.T) {
+	// Each row references the row before, by a key of one column and by one of two. No index finds either.
+	rows := []step{
+		createWith(withKeys(withUnique(nullableTable(tableOf("s", 1, "k", "u", "up", "a", "b"), 2, 3, 4), 0, []uint32{1, 0}),
+			keyTo(cascade, []uint32{2}, "s", "k"), keyTo(noAction, []uint32{3, 4}, "s", "u", "k"))),
+		upsert("s", 0, 0, nil, nil, nil),
+	}
+	for k := 1; k < 1000; k++ {
+		rows = append(rows, upsert("s", k, 7*k, k-1, 7*(k-1), k-1))
+	}
+
+	t.Run("should stop between two steps with the error of a context that ends, and leave the transaction as it was", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, rows...)
+		before := read(t, d)
+		whole := ctxtest.EndAtErr(t.Context(), math.MaxInt)
+		write(t, d, func(tx *core.Tx) {
+			is.NotError(t, tx.DropTable(whole, "s"))
+			is.NotError(t, tx.CreateTable(t.Context(), tableOf("s", 1, "k")))
+			is.NotError(t, tx.DropTable(t.Context(), "s"))
+			is.NotError(t, tx.CreateTable(t.Context(), tableOf("gone", 1, "k")))
+		})
+		is.Equal(t, "gone(k*0): ", read(t, d))
+		is.NotError(t, d.Close(t.Context()))
+		is.Equal(t, "gone(k*0): ", read(t, w.serve(t, "b", core.Options{})))
+
+		w = newWorld(t)
+		d = w.serve(t, "a", core.Options{})
+		transact(t, d, rows...)
+		within := 0
+		for n := 1; n <= whole.Calls(); n++ {
+			write(t, d, func(tx *core.Tx) {
+				ctx := ctxtest.EndAtErr(t.Context(), n)
+				is.Error(t, context.Canceled, tx.DropTable(ctx, "s"))
+				if strings.HasSuffix(ctx.EndedBy(), ".emptyBeforeDrop") {
+					within++
+				}
+				// The transaction goes on, with every row, no key broken, and no index that the drop made.
+				broken(false)(t, tx)
+				upsert("s", 999, 7*999, nil, nil, nil)(t, tx)
+				upsert("s", 999, 7*999, 998, 7*998, 998)(t, tx)
+			})
+		}
+		// The rows take ten steps, and the last look finds none.
+		is.True(t, within >= 11, fmt.Sprint(within))
+		is.Equal(t, before, read(t, d))
+		is.NotError(t, d.Close(t.Context()))
+		is.Equal(t, before, read(t, w.serve(t, "b", core.Options{})))
 	})
 }
 

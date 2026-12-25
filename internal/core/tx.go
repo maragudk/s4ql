@@ -593,7 +593,8 @@ func (tx *Tx) CreateTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 
 // DropTable with the given name, with all its rows, all its indexes, and its foreign keys. It fails with an
 // error that wraps [ErrNoTable] if there is none, and [ErrReferenced] if a foreign key of another table
-// references it.
+// references it. The rows of a table that references itself go in steps, and between two of them the drop
+// stops with the error of ctx once ctx has ended, and leaves the transaction as it was.
 func (tx *Tx) DropTable(ctx context.Context, name string) error {
 	const operation = "drop table"
 	if err := tx.check(ctx, operation); err != nil {
@@ -611,6 +612,11 @@ func (tx *Tx) DropTable(ctx context.Context, name string) error {
 	for _, r := range references {
 		if r.child.name != t.name {
 			return fmt.Errorf("%w: the table %q, by the table %q", ErrReferenced, t.name, r.child.name)
+		}
+	}
+	if len(references) > 0 {
+		if err := tx.emptyBeforeDrop(ctx, operation, t, references); err != nil {
+			return err
 		}
 	}
 	if err := tx.forgetIndexes(t); err != nil {

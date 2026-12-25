@@ -467,6 +467,50 @@ func (tx *Tx) child(ctx context.Context, r Reference, of, at []*s4qlpb.Value) (*
 	return t, row, nil
 }
 
+// emptyBeforeDrop deletes the rows of the table t, which the foreign keys references, all of its own,
+// reference, before [Tx.DropTable] drops it. SQLite would delete them itself in the drop, to count the broken
+// keys, and for each row look for its children: in the whole table where no index finds them, and in one step,
+// which no context ends. So each such key gets an index first, and the rows go a few at a time. It stops with
+// the error of ctx once ctx has ended, and then the transaction is as it was.
+func (tx *Tx) emptyBeforeDrop(ctx context.Context, operation string, t *table, references []reference) error {
+	const savepoint = "s4ql_empty_table"
+	if err := tx.c.c.Exec("savepoint " + savepoint); err != nil {
+		return tx.fail(ctx, operation, err)
+	}
+	for i, r := range references {
+		if t.leadsWith(r.key.columns) != "" {
+			continue
+		}
+		// The index goes with the table, or with the savepoint.
+		if err := tx.c.changeSchema(fmt.Sprint("create index main.s4ql_children_", i, " on ", quote(t.name), " (", t.columnList(r.key.columns), ")")); err != nil {
+			return tx.fail(ctx, operation, err)
+		}
+	}
+	key := t.columnList(t.key)
+	some := fmt.Sprint("delete from main.", quote(t.name), " where (", key, ") in (select ", key, " from main.", quote(t.name), " limit 100) returning 1")
+	for {
+		if err := ctx.Err(); err != nil {
+			// The schema of the cache changes back, so nothing that was looked up or prepared stays.
+			tx.c.forget()
+			if err := tx.c.c.Exec("rollback to " + savepoint); err != nil {
+				return tx.fail(ctx, operation, err)
+			}
+			if err := tx.c.c.Exec("release " + savepoint); err != nil {
+				return tx.fail(ctx, operation, err)
+			}
+			return err
+		}
+		n, err := tx.c.count(some)
+		if err != nil {
+			return tx.fail(ctx, operation, err)
+		}
+		if n == 0 {
+			break
+		}
+	}
+	return tx.fail(ctx, operation, tx.c.c.Exec("release "+savepoint))
+}
+
 // addChildren adds the primary keys of the rows of the table that have the values of, none of them NULL, in
 // the columns at positions. It stops with the error of ctx once ctx has ended: the read of the table is a
 // statement of its own, since SQLite would roll the transaction back with a write that it stops.

@@ -139,6 +139,7 @@ Decided by the lead: the three actions of this step; a parent that is missing, o
 - **An action holds one row for each level,** at most 1,000. The changed rows count against the size of the commit as those of any `delete`, and the time against the context of the statement, which ends an action between two rows. Nothing goes to a spool.
 - **Two keys that would make the order of the actions matter are refused.** The study asks for the same action on both, which is not enough: the rows that stay also depend on the order where both set a column in common to `null`, and where a key references a column that another sets to `null`.
 - **The rewrite of `on update cascade`** sets the referencing columns to `null` or moves them to a copy of the row. Where other rows reference those columns in turn, the first statement fails, and the same has to be done for them first.
+- **`drop table` of a table that references itself** deletes its rows 100 at a time first, by an index on each such key that has none, which goes with the table. SQLite would read the whole table for each row, in one step that no context ends. A context that ends between two steps ends the statement, and the table is as it was. Replay drops the table at once, since nothing is counted there.
 - **The advice of the refused `alter table` forms and of `drop table`** says what to do with the tables that reference the one that is rebuilt.
 - **The error has the keys beside it:** `Error.Message` is SQLite's text, and the advice names the keys that the statement can break and what to do. SQLite names none, and s4ql does not know which one broke.
 - **Telemetry:** `statement.delete.cascaded` and `statement.delete.nulled`, the rows that the actions changed, for a `delete` from a table that a key with an action references. The duration, the size of the commit, and the count of changes do not explain each other without them.
@@ -162,6 +163,5 @@ With `p (id int primary key, u int unique)`:
 
 - **Two tables that reference each other cannot be dropped,** and no rewrite is known, since s4ql cannot drop a column or a key. `alter table ... drop column`, or a `drop table` of several tables in one statement, would solve it.
 - **`on update cascade`,** which the lead has put to Markus. Its rewrite takes four statements where the parent has another unique column.
-- **`drop table` of a table that references itself, without an index on the key,** reads the table once for each row, as in SQLite: 7.8 seconds for 16,000 rows. A context does not end it.
 - `statement.rows_read` counts the rows that an action reads. Those that SQLite reads to count a broken key, which is the whole child without an index on the key, show only in the duration.
 - Mutation testing of the new code, in the workflow in CI.
