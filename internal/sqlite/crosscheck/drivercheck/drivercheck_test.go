@@ -819,6 +819,9 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	if s, _ := stmt.Check(src); p.y != nil && p.uniques && s != nil {
 		p.reachUnique(s, got, o)
 	}
+	if s, _ := stmt.Check(src); p.y != nil && p.foreigns && s != nil {
+		p.reachForeign(s, got, o)
+	}
 	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || filterChange(s) || p.lateral(s, o) {
 		return
 	}
@@ -1770,6 +1773,8 @@ type pair struct {
 	keys, uniques bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
 	correlated bool
+	// foreigns is set for a sequence of [stmttest.ForeignKeys].
+	foreigns bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -1850,7 +1855,7 @@ func newDirectedPair(tb testing.TB, w *world, pinned bool, directions *uint64, y
 	// The name is no URI, whose path would end at a '#' of the name of the test. Both databases are
 	// opened through the VFS of the clock.
 	vfs := "vfs=" + p.clock.vfs.Name()
-	p.sqlite, err = sql.Open("sqlite3", filepath.Join(tb.TempDir(), "oracle.db")+"?_txlock=immediate&"+vfs)
+	p.sqlite, err = sql.Open("sqlite3", filepath.Join(tb.TempDir(), "oracle.db")+"?_txlock=immediate&_foreign_keys=1&"+vfs)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { is.NotError(tb, p.sqlite.Close()) })
 	p.empty, err = sql.Open("sqlite3", ":memory:?"+vfs)
@@ -2637,6 +2642,11 @@ func (p *pair) finish() string {
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
+	if s, err := stmt.Check(src); err == nil && s != nil {
+		if failure, decided := p.keyRefused(src, s, got, o); decided {
+			return failure
+		}
+	}
 	// A select list, a select without FROM, and EXISTS are judged by the rules, also for another
 	// number of arguments than parameters.
 	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o)) {
@@ -2865,7 +2875,8 @@ func (p *pair) poolAffected(s stmt.Statement, o outcome) outcome {
 	case *stmt.Insert, *stmt.Update, *stmt.Delete:
 		return o
 	}
-	if p.pinned {
+	if p.pinned && !p.foreigns {
+		// SQLite counts the rows of a table that references itself when it drops it, and s4ql does not.
 		return o
 	}
 	o.affected = ""
@@ -5055,6 +5066,25 @@ const (
 var sequences = map[string][]step{
 	// A DEFAULT that is an expression: an insert that leaves its column out computes it, in an order
 	// of its own, which [pair.checkDefault] judges.
+	// The keys hold when each statement ends, and the count of changes and the rows of RETURNING are of the
+	// statement's own rows, without those that the actions of a delete change.
+	"foreign keys": {
+		{callExec, "create table p (k int primary key, u int unique) strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "create table c (k int primary key, p int references p (k) on delete cascade, u int references p (u) on delete set null) strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into c values (1, 1, null)", "exec: exec failed with 19/787: FOREIGN KEY constraint failed"},
+		{callExec, "insert into p values (1, 10), (2, 20), (3, 30)", "exec: 3 affected, last insert id 0"},
+		{callExec, "insert into c values (1, 1, 10), (2, 1, 20), (3, 2, 20), (4, null, 10)", "exec: 4 affected, last insert id 0"},
+		{callExec, "update c set u = 11", "exec: exec failed with 19/787: FOREIGN KEY constraint failed"},
+		{callPrepareExec, "update p set u = 11 where k = 1", "prepare, exec: exec failed with 19/787: FOREIGN KEY constraint failed"},
+		{callQuery, "delete from p where k = 1 returning k", `query: columns "k" of types "INT", rows ["int64:1"]`},
+		{callExec, "delete from p where k = 2", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select * from c", `query: columns "k,p,u" of types "INT,INT,INT", rows ["int64:4" "<nil>:<nil>" "<nil>:<nil>"]`},
+		{callBegin, "", ""},
+		{callExec, "delete from p", "exec: 1 affected, last insert id 0"},
+		{callRollback, "", ""},
+		{callExec, "alter table c add column v int references p (k)", "exec: 1 affected, last insert id 0"},
+		{callExec, "insert into c values (5, 3, null, 4)", "exec: exec failed with 19/787: FOREIGN KEY constraint failed"},
+	},
 	"a default that is an expression": {
 		{callExec, "create table d3 (k int primary key, s text default ('a' || lower('B')), n int not null, c text) strict, without rowid", "exec: 0 affected, last insert id 0"},
 		{callExec, "insert into d3 (k, n) values (1, 1)", "exec: 1 affected, last insert id 0"},
@@ -8128,6 +8158,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.uniques = q.Profile() == stmttest.Unique
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
+	p.foreigns = q.Profile() == stmttest.ForeignKeys
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8432,7 +8463,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
-	case stmttest.Keys, stmttest.Unique:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
 		// Include each advice that is followed.
 		return 150
 	case stmttest.CTE, stmttest.Union:
@@ -9034,6 +9065,8 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 		return ""
 	case argumentRefusal(args) != "":
 		return argumentRefusal(args)
+	case p.keyRefusal(s, o) != "":
+		return p.keyRefusal(s, o)
 	case addOf(s) != nil:
 		return p.addRefusal(addOf(s), o)
 	case upsertOf(s) != nil:

@@ -111,6 +111,13 @@ type bugs struct {
 	// uniqueForgotten makes a commit object hold a unique index as one that is not unique, and a table
 	// without its constraints of uniqueness.
 	uniqueForgotten bool
+	// keysForgotten makes a commit object hold a table without its foreign keys.
+	keysForgotten bool
+	// keysInReplay leaves SQLite's enforcement of foreign keys on while replay applies a commit object.
+	keysInReplay bool
+	// cacheActs makes the cache declare each foreign key with its action, so that SQLite changes rows of
+	// the children by itself.
+	cacheActs bool
 	// blobCut makes a commit object cut each blob of a row that it upserts at the blob's first zero
 	// byte, while the cache keeps the whole blob.
 	blobCut bool
@@ -301,6 +308,12 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.swapRefused = true
 	case "uniqueForgotten":
 		o.bugs.uniqueForgotten = true
+	case "keysForgotten":
+		o.bugs.keysForgotten = true
+	case "keysInReplay":
+		o.bugs.keysInReplay = true
+	case "cacheActs":
+		o.bugs.cacheActs = true
 	default:
 		return false
 	}

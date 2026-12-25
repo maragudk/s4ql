@@ -154,6 +154,9 @@ type CreateTable struct {
 	// Unique holds the constraints UNIQUE of the columns and of the table, in the order of the text, or
 	// nil if the table has none.
 	Unique []Unique
+	// ForeignKeys holds the constraints REFERENCES of the columns and FOREIGN KEY of the table, in the order
+	// of the text, or nil if the table has none.
+	ForeignKeys []ForeignKey
 	// SQL is the text that SQLite keeps for the table in sqlite_schema: "CREATE TABLE ", and the
 	// text from the name of the table up to the semicolon of the statement, or to the end of the
 	// text if it has none, with its spaces and comments. It never holds IF NOT EXISTS, which comes
@@ -446,10 +449,15 @@ func (s *CreateTable) column(n Name) int {
 // earlier column has, as [Name.Fold] compares them, with `duplicate column name: v1`, with the name
 // of the later column. A column that it has added and whose default is not constant, as
 // [Default.NotConstant] says, it refuses with `default value of column [v1] is not constant`, before
-// it reads the next column. Each prints the value of the name, and has the offset -1, as SQLite gives
-// for all three. After the columns it refuses the first column of [CreateTable.PrimaryKey] and of the
-// constraints UNIQUE, in the order of the text, that the table does not have, with `no such column: v1`,
-// at the name. When a table of the name exists, SQLite
+// it reads the next column, and so it does a REFERENCES of the column with more than one parent column, with
+// `foreign key on v1 should reference only one column of table p`. Each prints the value of the name, and has
+// the offset -1, as SQLite gives, but for the last, which prints the parent as it is written and has its
+// offset. After the columns it refuses the first of these in the order
+// of the text: a column of [CreateTable.PrimaryKey] and of the constraints UNIQUE that the table does not
+// have, with `no such column: v1`, at the name; a FOREIGN KEY with another number of parent columns than of
+// child columns, with `number of columns in foreign key does not match the number of columns in the
+// referenced table`; and one with a child column that the table does not have, with `unknown column "v1" in
+// foreign key definition`, both with the offset -1. When a table of the name exists, SQLite
 // gives `table t1 already exists` instead, with the name as written.
 func (s *CreateTable) ColumnsError() *sqlerr.Error {
 	seen := map[string]bool{}
@@ -460,13 +468,23 @@ func (s *CreateTable) ColumnsError() *sqlerr.Error {
 			message = "too many columns on " + s.Table.Value
 		case seen[c.Name.Fold()]:
 			message = "duplicate column name: " + c.Name.Value
-		case c.Default.NotConstant:
-			message = "default value of column [" + c.Name.Value + "] is not constant"
 		}
 		if message != "" {
-			return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
+			return addError(message)
+		}
+		if e := c.textError(s.keysOf(c), s); e != nil {
+			return e
 		}
 		seen[c.Name.Fold()] = true
+	}
+	// The first foreign key of the table with an error, which comes before a name that follows it.
+	var keyError *sqlerr.Error
+	keyOffset := 0
+	for _, k := range s.ForeignKeys {
+		if e := k.columnsError(s); e != nil {
+			keyError, keyOffset = e, k.Offset
+			break
+		}
 	}
 	// The primary key comes after the constraints that say so. Those of a key of one INTEGER column
 	// say so too where they follow it in the text, but then the table has the column of the key.
@@ -486,13 +504,27 @@ func (s *CreateTable) ColumnsError() *sqlerr.Error {
 		if s.column(n) >= 0 {
 			continue
 		}
+		if keyError != nil && keyOffset < n.Offset {
+			break
+		}
 		message := "no such column: " + n.Value
 		if strings.HasPrefix(n.Raw, `"`) {
 			message = `no such column: "` + n.Value + `" - should this be a string literal in single-quotes?`
 		}
 		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: n.Offset}
 	}
-	return nil
+	return keyError
+}
+
+// keysOf the column c of the table: the foreign keys that it says itself, as [ForeignKey.OfColumn] reports.
+func (s *CreateTable) keysOf(c Column) []ForeignKey {
+	var keys []ForeignKey
+	for _, k := range s.ForeignKeys {
+		if k.OfColumn && k.Columns[0].Offset == c.Name.Offset {
+			keys = append(keys, k)
+		}
+	}
+	return keys
 }
 
 // Type of a column, as a STRICT table of SQLite declares it.
@@ -1847,6 +1879,9 @@ type AddColumn struct {
 	// Column to add. It may be one that SQLite refuses, with the error of [AddColumn.ColumnError]
 	// or of [AddColumn.RowsError].
 	Column Column
+	// ForeignKeys holds the constraints REFERENCES of the column, in the order of the text, or nil if it has
+	// none.
+	ForeignKeys []ForeignKey
 	// SQL is the text of the column, from its name to the end of the statement without the spaces and
 	// semicolons there, which SQLite writes into the text that it keeps for the table.
 	SQL string
@@ -1856,7 +1891,8 @@ type AddColumn struct {
 // the given names: the error that SQLite gives for its column when it prepares the statement, once it
 // has found the table, or nil. SQLite refuses, in this order, a column after the 2000th, a column whose
 // name another has, as [Name.Fold] compares names, a default that is not constant, as
-// [Default.NotConstant] says, and PRIMARY KEY. Each has the offset -1.
+// [Default.NotConstant] says, or a REFERENCES with more than one parent column, whichever is first in the
+// text, and PRIMARY KEY. Each has the offset -1, but for that of the REFERENCES, which has that of the parent.
 func (s *AddColumn) ColumnError(table string, columns []string) *sqlerr.Error {
 	name := s.Column.Name.Value
 	switch {
@@ -1865,21 +1901,49 @@ func (s *AddColumn) ColumnError(table string, columns []string) *sqlerr.Error {
 		return addError("too many columns on sqlite_altertab_" + table)
 	case slices.ContainsFunc(columns, func(c string) bool { return Name{Value: c}.Fold() == s.Column.Name.Fold() }):
 		return addError("duplicate column name: " + name)
-	case s.Column.Default.NotConstant:
-		return addError("default value of column [" + name + "] is not constant")
-	case s.Column.PrimaryKey:
+	}
+	if e := s.textError(); e != nil {
+		return e
+	}
+	if s.Column.PrimaryKey {
 		return addError("Cannot add a PRIMARY KEY column")
 	}
 	return nil
 }
 
+// textError is [Column.textError] of the column of the statement.
+func (s *AddColumn) textError() *sqlerr.Error {
+	return s.Column.textError(s.ForeignKeys, &CreateTable{Columns: []Column{s.Column}})
+}
+
+// textError is the error that SQLite gives for a constraint of the column c, the last of the table s so far,
+// while it reads it, or nil: that of a default that is not constant, or of one of its foreign keys, keys,
+// whichever comes first in the text.
+func (c Column) textError(keys []ForeignKey, s *CreateTable) *sqlerr.Error {
+	for _, k := range keys {
+		if c.Default.NotConstant && c.Default.Span.Start < k.Offset {
+			break
+		}
+		if e := k.columnsError(s); e != nil {
+			return e
+		}
+	}
+	if c.Default.NotConstant {
+		return addError("default value of column [" + c.Name.Value + "] is not constant")
+	}
+	return nil
+}
+
 // RowsError of the statement: the error that SQLite gives for its column when it runs the statement
-// on a table that has a row, or nil. A column that is NOT NULL needs a default other than NULL there,
+// on a table that has a row, or nil. A column with a REFERENCES has no default other than NULL there, one
+// that is NOT NULL needs a default other than NULL there,
 // and the default is a literal, since SQLite does not compute one for the rows that are there. Each has
 // the offset -1. There is none for a default of [Default.CastOfLiteral].
 func (s *AddColumn) RowsError() *sqlerr.Error {
 	c := s.Column
 	switch {
+	case len(s.ForeignKeys) > 0 && c.Default.Present() && c.Default.Value != Null{}:
+		return addError("Cannot add a REFERENCES column with non-NULL default value")
 	case c.NotNull && (!c.Default.Present() || c.Default.Value == Null{}):
 		return addError("Cannot add a NOT NULL column with default value NULL")
 	case c.Default.Expression.Present() && !c.Default.CastOfLiteral():
