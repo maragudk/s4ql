@@ -192,8 +192,8 @@ func (r *respeller) column(e *ast.ColumnRef) spelled {
 	name := r.name(e.Column)
 	switch key := nameKey(e.Column); {
 	case e.Table.Present() && !e.Schema.Present() && r.target != "" && nameKey(e.Table) == r.target:
-		if slices.Contains([]string{"current_date", "current_time", "current_timestamp", "true", "false"}, asciiLower(e.Column.Text)) {
-			// Alone and without double quotes, it is a value.
+		if slices.Contains([]string{"true", "false", "cast", "raise"}, asciiLower(e.Column.Text)) {
+			// Alone and without double quotes, it is a value, or begins one.
 			name = quoteName(e.Column.Text)
 		}
 	case e.Table.Present():
@@ -673,11 +673,18 @@ func (r *respeller) collated(e ast.Expr, collation string) spelled {
 	return r.fail()
 }
 
-// givesNumber reports whether e is a blob, a number, or an operator that gives one.
+// givesNumber reports whether e gives a number, a blob, or NULL, which no collation changes.
 func givesNumber(e ast.Expr) bool {
+	if isLogic(e) {
+		return true
+	}
 	switch e := withoutParentheses(e).(type) {
 	case *ast.Literal:
 		return e.Value.Kind != token.String && e.Value.Kind != token.Null
+	case *ast.Case:
+		return !slices.ContainsFunc(e.Whens, func(w *ast.When) bool { return !givesNumber(w.Result) }) && (e.ElseX == nil || givesNumber(e.ElseX))
+	case *ast.FuncCall:
+		return slices.Contains([]string{"count", "sum", "avg", "total", "length", "octet_length", "instr", "unicode", "unixepoch", "julianday", "abs", "round"}, nameKey(e.Name))
 	case *ast.Cast:
 		return affinityOf(e.Type) != "TEXT"
 	case *ast.Unary:
@@ -692,6 +699,9 @@ func givesNumber(e ast.Expr) bool {
 // compares, sorts, and groups the value by that collation too.
 func (r *respeller) unnested(values ...ast.Expr) {
 	for _, e := range values {
+		if givesNumber(e) {
+			continue
+		}
 		ast.Walk(uncollated(e), func(n ast.Node) bool {
 			if _, ok := n.(*ast.Collate); ok {
 				r.fail()

@@ -109,12 +109,15 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 		}
 		c.from = spelled{sql: r.word("from") + " (" + r.word("select") + " 1 " + r.word("as") + " x) " + r.word("as") + " one"}
 	}
-	read := readColumns(s)
+	read, tested := readColumns(s)
 	for i, column := range s.Columns {
 		// The select, the compound one, or the one around it compares the value by its collation.
 		if s.Distinct.Kind == token.Distinct || arm || r.nested || read[i] {
-			if column.Expr != nil && !isLogic(column.Expr) {
+			if column.Expr != nil {
 				r.unnested(column.Expr)
+			}
+			if tested[i] && uncollated(column.Expr) != column.Expr {
+				r.fail()
 			}
 		}
 	}
@@ -165,20 +168,27 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 }
 
 // readColumns gives the places of the result columns of s that another clause of s can read, by the alias or by the
-// position.
-func readColumns(s *ast.SimpleSelect) map[int]bool {
-	read := map[int]bool{}
-	var refs []*ast.ColumnRef
+// position, and those that a condition can.
+func readColumns(s *ast.SimpleSelect) (read, tested map[int]bool) {
+	read, tested = map[int]bool{}, map[int]bool{}
+	star := slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() })
+	var refs, conditions []*ast.ColumnRef
 	at := func(x ast.Expr) {
 		refs = append(refs, columnRefs(x)...)
 		if l, ok := peeled(x).(*ast.Literal); ok {
 			if n, err := strconv.Atoi(literalText(l.Value)); err == nil {
-				read[n-1] = true
+				for i := range s.Columns {
+					// A star stands for more columns than one.
+					read[i] = read[i] || star || i == n-1
+				}
 			}
 		}
 	}
+	if s.From != nil {
+		conditions = append(conditions, columnRefs(s.From)...)
+	}
 	if s.Where != nil {
-		refs = append(refs, columnRefs(s.Where)...)
+		conditions = append(conditions, columnRefs(s.Where)...)
 	}
 	if s.GroupBy != nil {
 		for _, x := range s.GroupBy.Exprs {
@@ -186,21 +196,21 @@ func readColumns(s *ast.SimpleSelect) map[int]bool {
 		}
 	}
 	if s.Having != nil {
-		refs = append(refs, columnRefs(s.Having)...)
+		conditions = append(conditions, columnRefs(s.Having)...)
 	}
 	if s.OrderBy != nil {
 		for _, t := range s.OrderBy.Terms {
 			at(t.X)
 		}
 	}
-	for _, ref := range refs {
-		for i, c := range s.Columns {
-			if c.Alias.Present() && !ref.Table.Present() && nameKey(c.Alias) == nameKey(ref.Column) {
-				read[i] = true
-			}
+	for i, c := range s.Columns {
+		named := func(ref *ast.ColumnRef) bool {
+			return c.Alias.Present() && !ref.Table.Present() && nameKey(c.Alias) == nameKey(ref.Column)
 		}
+		tested[i] = slices.ContainsFunc(conditions, named)
+		read[i] = read[i] || tested[i] || slices.ContainsFunc(refs, named)
 	}
-	return read
+	return read, tested
 }
 
 // nameOf gives the key of the alias of the result column c, or, without one, that of its text, or "" for a column
@@ -701,7 +711,7 @@ func (p *paged) name() {
 		text := p.r.node(c)
 		_, column := p.r.namedAsColumn(c)
 		if p.keys[i] == p.names[i] && strings.HasPrefix(p.names[i], "value") || !column && !c.Alias.Present() {
-			text = join(p.r.value(c.Expr, false, false), " ", p.r.word("as"), " ", p.names[i])
+			text = join(p.whole(c.Expr), " ", p.r.word("as"), " ", p.names[i])
 		}
 		list = join(list, text)
 	}
@@ -765,9 +775,13 @@ func (p *paged) term(t *ast.OrderingTerm) (string, spelled, bool) {
 	if c != "" {
 		return "", r.collated(x, c), true
 	}
-	if e, ok := x.(*ast.Exists); ok {
-		// It runs as a whole result column, and not in a CASE.
-		return "", r.exists(e, true).text, true
+	return "", p.whole(x), true
+}
+
+// whole is the value of x as a result column of its own, in which an EXISTS runs, as it does not in a CASE.
+func (p *paged) whole(x ast.Expr) spelled {
+	if e, ok := withoutParentheses(x).(*ast.Exists); ok {
+		return p.r.exists(e, true).text
 	}
-	return "", r.value(x, false, false), true
+	return p.r.value(x, false, false)
 }

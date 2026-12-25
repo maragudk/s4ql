@@ -61,7 +61,7 @@ Built on 2026-12-25, as agreed with Markus on 2026-12-22. No refused form runs t
 - **One list, `stmt.Refusals`, has an entry for every form that is refused,** by the statement pass, the engine, and the driver: the clause, the advice in words, an example, and what to write for the example. An entry whose form has no rewrite as one statement says "no rewrite as one statement is known to give these rows", and what to do in its place. Tests read the source for every text that builds a refusal and fail for one without an entry or advice, and for an entry that nothing gives.
 - **The message ends with the whole statement to write** where the text alone gives it (`respell`). It writes all the forms that it has rules for at once, so that a statement with several refused forms takes one step and not several.
 - **No statement rather than a doubtful one.** A text over 20,000 bytes, an operand that calls `randomblob` and would be computed twice, a name that could stand for something else after the change, conditions nested so deeply that writing them out would grow without end, a text or a blob as a condition, a collation inside a value that is compared, sorted, or grouped, and an insert of several rows with `or replace` get advice in words.
-- **What must hold stands before the statement,** where only the tables or the arguments can say it: a column named `true`, a row that breaks `not null`, the rows and defaults of a replaced row, and an argument that stands alone as a condition. The order of the arguments is there where it changes.
+- **What must hold stands before the statement,** where only the tables or the arguments can say it: a column named `true`, a row that breaks `not null`, the rows and defaults of a replaced row and the rows that reference it, and an argument that stands alone as a condition. The order of the arguments is there where it changes.
 - **`<primary key>` is a mark that is no SQL.** `insert or replace` needs the key of the table, which the pass does not know, so the statement cannot run before somebody puts the key in.
 - **"It is refused in turn for"** another form is in the message where the pass knows that the statement does not run either. What the engine refuses, such as a `limit` that can tie or a type, comes when the statement runs.
 - **The advice for a `limit` names the primary key alone.** It said "a unique key, such as its primary key", and the columns of a unique constraint do not count ([limit-order.md](limit-order.md)).
@@ -87,16 +87,19 @@ The 657 refused runtime statements of [the study](../research/gaps-2026-12-25.md
 
 ### Known differences from SQLite
 
-The first five are what the message says before the statement, so a reader who checks it gets SQLite's rows:
+The first six are what the message says before the statement, so a reader who checks it gets SQLite's rows:
 
 - **`insert or ignore into t values (1, null)`, where the column is `not null`:** SQLite leaves the row out. The statement with `on conflict do nothing` gives `NOT NULL constraint failed`.
 - **`insert or replace into t (k, u) values (1, 'a')`, where another row has `u = 'a'` under a unique constraint:** SQLite deletes that row too. The upsert gives `UNIQUE constraint failed`.
+- **`insert or replace into t (k) values (1)`, where a row of another table references that of `k = 1` with `on delete cascade` or `on delete set null`:** SQLite deletes the row of the other table, or sets its column to `null`. The upsert leaves it as it is.
 - **`insert or replace into t (k, n) values (1, null)`, where `n` is `not null default 0`:** SQLite stores 0. The upsert fails.
 - **`select k from t where ?` with the text `'1'`:** SQLite takes the text for a number. s4ql refuses the text beside the number of `? <> 0`.
 - **`select k from t where a = true`, where the table has a column `true`:** SQLite reads the column. The statement has 1.
 - **`insert or replace` into a table whose columns are all in the primary key:** the statement ends with `do nothing`, which counts and returns no row where SQLite counts and returns the replaced one. The message says so.
 - **`select +c` and `select c collate binary`:** SQLite gives no declared type for the column, and gives one for the `c` of the statement. The values are the same.
 - **`select Title from t order by k limit 2 offset 1`, where the column is `title`:** SQLite names the column of the result `title`, and that of the statement, which reads it from a subquery, `Title`.
+- **`k collate nocase < n`, where both columns are numbers:** SQLite compares numbers, whatever the collation. The statement compares `lower(k)` with `lower(n)`, which s4ql refuses for a number.
+- **A comparison with a collation in it, made a text and compared again,** as in `select x from (select s collate rtrim = 'a' as x from t) as q where cast(x as text) = '1 '`: SQLite carries the collation from the inner comparison to the outer one, and the statement does not.
 - **`select iif(s, 1, 0) from t`, where `s` is a text:** SQLite reads a number from the start of the text. The statement has `s <> 0`, which s4ql refuses for its types.
 - **`select (select max(a.k) from b) from a`, an aggregate of the outer query in a subquery, with an `offset`:** the statement moves it into a subquery, where SQLite refuses it. s4ql refuses an aggregate of columns outside its subquery alone.
 
