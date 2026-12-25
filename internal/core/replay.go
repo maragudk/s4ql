@@ -470,9 +470,10 @@ func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows, out *displaced) (int, error
 	if unique && !full {
 		return 0, brokenf("it changes some columns of rows of the table %q, which has unique values", t.name)
 	}
-	// look asks for the row where only a primary key without a zero is listed, so that nothing changes,
+	// signed is for a row with a zero in its primary key: 0.0 and -0.0 are one key, and the row takes the
+	// sign that is listed. Any other row keeps its key, and is only looked for where nothing else is listed,
 	// since a row whose added columns make it longer than the limit reads and cannot be written again.
-	var sql, look string
+	var sql, signed string
 	if full {
 		sql = fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(positions), ") values (", placeholders(len(positions)), ")")
 	} else {
@@ -483,15 +484,15 @@ func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows, out *displaced) (int, error
 				return 0, brokenf("it changes some columns of rows of the table %q without the primary-key column %q", t.name, c.name)
 			case t.inKey[position]:
 				conditions = append(conditions, fmt.Sprint(quote(c.name), " = ?", parameter[position]))
-				// 0.0 and -0.0 are one key, and the row takes the sign that is listed.
-				sets = append(sets, fmt.Sprint(quote(c.name), " = ?", parameter[position]))
 			case parameter[position] != 0:
 				sets = append(sets, fmt.Sprint(quote(c.name), " = ?", parameter[position]))
 			}
 		}
-		sql = fmt.Sprint("update main.", quote(t.name), " set ", strings.Join(sets, ", "), " where ", strings.Join(conditions, " and "), " returning 1")
-		if len(positions) == len(conditions) {
-			look = fmt.Sprint("select 1 from main.", quote(t.name), " where ", strings.Join(conditions, " and "))
+		where := " where " + strings.Join(conditions, " and ")
+		update := fmt.Sprint("update main.", quote(t.name), " set ")
+		signed = fmt.Sprint(update, strings.Join(append(slices.Clone(conditions), sets...), ", "), where, " returning 1")
+		if sql = fmt.Sprint(update, strings.Join(sets, ", "), where, " returning 1"); len(sets) == 0 {
+			sql = fmt.Sprint("select 1 from main.", quote(t.name), where)
 		}
 	}
 
@@ -512,8 +513,11 @@ func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows, out *displaced) (int, error
 			continue
 		}
 		statement := sql
-		if look != "" && !slices.ContainsFunc(row.GetValues(), func(v *s4qlpb.Value) bool { return v.HasReal() && v.GetReal() == 0 }) {
-			statement = look
+		if !full && slices.ContainsFunc(positions, func(position int) bool {
+			v := row.GetValues()[parameter[position]-1]
+			return t.inKey[position] && v.HasReal() && v.GetReal() == 0
+		}) {
+			statement = signed
 		}
 		n, err := c.count(statement, values(row.GetValues())...)
 		if err != nil {

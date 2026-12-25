@@ -741,9 +741,6 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 	}
 }
 
-// recounting is the kind of a DROP TABLE that sets SQLite's count of changes, and not that of s4ql.
-const recounting = "foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows"
-
 // runKeyed is [oracle.run] of a write of the profile of foreign keys. It fails if SQLite takes a write that
 // leaves a row without its parent, which `pragma foreign_key_check` finds.
 func (o *oracle) runKeyed(t testing.TB, src string, args ...any) answer {
@@ -1052,7 +1049,7 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		p.y.excused("a statement that s4ql refuses for a foreign key, checked against its rule")
 		return ""
 	case k.recounted:
-		p.y.excused(recounting)
+		p.y.excused("foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows")
 	}
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)

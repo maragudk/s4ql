@@ -2258,7 +2258,7 @@ func TestDefaults(t *testing.T) {
 		db = w.serve(t, "b")
 		is.Equal(t, want, rowsText(t, db, "select * from d"))
 		exec(t, db, "insert into d (k) values (6)")
-		is.Equal(t, "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 6 0 0 it's [10] <nil>", rowsText(t, db, "select * from d where k = 6"))
+		is.Equal(t, "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 6 0 -0 it's [10] <nil>", rowsText(t, db, "select * from d where k = 6"))
 	})
 
 	t.Run("should refuse at once what s4ql does not support of a DEFAULT", func(t *testing.T) {

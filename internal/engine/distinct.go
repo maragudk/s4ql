@@ -553,7 +553,7 @@ func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditi
 		delete(left, c.Position)
 		delete(unique, c.Position)
 	}
-	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) == 0 && !(d.limited && d.signed(t))
+	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) == 0 && (!d.limited || !d.signed(t))
 }
 
 // signed reports whether equal rows can differ in a column of the table t, which they do in the sign of a
