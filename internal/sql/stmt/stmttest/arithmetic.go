@@ -187,7 +187,7 @@ func CorrelatedRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(
 			}
 		}
 		if q.Distinct && len(q.Columns) == 1 && outside(q.Columns[0]) {
-			refuse("DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1", q.DistinctAt)
+			refuse("DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1, or LIMIT 0 where it has that", q.DistinctAt)
 		}
 	}
 	return refusals
@@ -248,7 +248,7 @@ func OuterAggregateRefusals(s stmt.Statement, columns []TableColumn, columnsOf f
 			walk(h)
 		}
 		if alone {
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there (at offset %v)", first))
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application (at offset %v)", first))
 		}
 	}
 	return refusals

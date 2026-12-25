@@ -63,7 +63,17 @@ delete from users where k not in (select orders.user from orders where orders.da
 | `select k from t order by (select count(*) from u where u.t = t.k), k` | Select the subquery with an alias, and order by the alias |
 | `select not exists (select 1 from u where u.t = t.k) from t` | Select `exists (...)`, and test the value in the application |
 
-An aggregate of the statement's columns alone, as in `(select max(t.a) from u)`, is one of the rows of the statement in SQLite. It is refused, with the advice to select it there. In a subquery that has another in it, the refusal of the two levels comes first, and its advice does not hold for such an aggregate. A subquery in `returning`, in `values`, and in `do update` is refused. The [README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has the messages of the pass.
+An aggregate of the statement's columns alone, as in `(select max(t.a) from u)`, is one of the rows of the statement in SQLite. No rewrite as one statement is known, and the refusal says so: select the aggregate in a statement of its own, and compute the rest in the application. It says the same for one in a subquery that has another in it, where each column names its table. Where an aggregate there has columns without a table, the advice for the two levels asks for the tables first, since the pass knows no columns.
+
+Three places take no subquery at all, and each refusal names statements that give SQLite's rows:
+
+- **`do update`.** Write one `insert` for each row. Before each, run the subquery with the values of the row and of the row that it meets as arguments, and pass its value.
+- **`values`.** Run the subquery first, and pass its value.
+- **`returning`.** Run the subquery after the statement, with the returned columns as arguments. SQLite computes it after the change of each row, so where the subquery reads the changed table, change one row with each statement.
+
+A refusal whose rewrite puts the statement into a subquery in `from` says which clauses stay outside: a `limit` or a window function inside would give other rows. In the `on` of a left join no such rewrite holds, since a `where` around the join drops the rows without a match. The refusal there says that no rewrite as one statement is known, and to join the rows in the application. `exists` in a `case` or a function of an `update` or a `delete` asks for the keys and the value first.
+
+Advice that says to run a subquery first adds what to do for one that names a column of the statement: run it for each row, with the values of the row as arguments. The [README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has the messages of the pass.
 
 ### Known differences of correlated subqueries from SQLite
 

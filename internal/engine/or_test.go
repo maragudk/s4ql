@@ -735,7 +735,7 @@ func TestEngine_orRewrites(t *testing.T) {
 		{"select k, not (a = 10 or n = 2) from t", "NOT operator; select each condition as a result column of its own", "select k, a = 10, n = 2 from t"},
 		{"select k, not exists (select * from u) from t", "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1", "select k, exists (select * from u) from t"},
 		{"select k from t where (a = 10 or n = 2) = 1", "OR as an operand; write it as a condition of its own, or its opposite where the comparison needs it false", "select k from t where a = 10 or n = 2"},
-		{"select n from t group by n having not exists (select * from e)", "NOT EXISTS in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE NOT EXISTS (...)",
+		{"select n from t group by n having not exists (select * from e)", "NOT EXISTS in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE NOT EXISTS (...)",
 			"select * from (select n from t group by n) as x where not exists (select * from e)"},
 		{"select k, a = 10 or n = 2 from t", "OR as a value; select each condition as a result column of its own", "select k, a = 10, n = 2 from t"},
 	} {

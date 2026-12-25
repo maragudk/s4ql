@@ -1030,7 +1030,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 		{refused: "update p set n = case when count(*) over () = 1 then 1 end", what: alone, at: "count",
 			rewrite: "select k, count(*) over () from p", misused: "1/1: misuse of window function count()"},
 		{refused: "select k from p where n = (select k from c order by row_number() over (order by v desc, k) limit 1) order by k",
-			what: "window function in a subquery; read the value in a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, where a SELECT around a subquery in FROM reads the window function, and bind it", at: "row",
+			what: "window function in a subquery; read the value in a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, where a SELECT around a subquery in FROM reads the window function, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", at: "row",
 			rewrite: "select k from (select k, row_number() over (order by v desc, k) as rn from c) order by rn, k limit 1", apply: func(rows []string) []string {
 				return follow("select k from p where n = ? order by k", int64(number(rows[0]))).rows
 			}},
@@ -1088,22 +1088,22 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select distinct rn from (select row_number() over (partition by g order by k) as rn from p) order by rn limit 2"},
 		{refused: "select 7, count(*) over ()", what: "window function without FROM; write 1 in place of it", at: "count", rewrite: "select 7, 1"},
 		{refused: "select k from p where k = (select row_number() over (order by k desc) from c order by k limit 1)",
-			what: "window function in a subquery; read the value in a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and bind it", at: "row",
+			what: "window function in a subquery; read the value in a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", at: "row",
 			rewrite: "select row_number() over (order by k desc) from c order by k limit 1", apply: func(rows []string) []string {
 				return follow("select k from p where k = ?", int64(number(rows[0]))).rows
 			}},
-		{refused: "select k from p where exists (select count(*) over () from c) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it, write IN without the LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)", at: "count",
+		{refused: "select k from p where exists (select count(*) over () from c) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and leave out any LIMIT", at: "count",
 			rewrite: "select k from p where exists (select 1 from c) order by k"},
-		{refused: "select k from p where exists (select count(*) over () from c where c.p = p.k) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it, write IN without the LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)", at: "count",
-			rewrite: "select k from p where k in (select p from c) order by k"},
-		{refused: "select k from p where not exists (select count(*) over () from c where k > 99) order by k", what: "NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0", at: "not",
-			rewrite: "select k from p where (select count(*) from c where k > 99) = 0 order by k"},
+		{refused: "select k from p where exists (select count(*) over () from c where c.p = p.k) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and leave out any LIMIT", at: "count",
+			rewrite: "select k from p where exists (select 1 from c where c.p = p.k) order by k"},
+		{refused: "select k from p where not exists (select count(*) over () from c where k > 99) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and leave out any LIMIT", at: "count",
+			rewrite: "select k from p where not exists (select 1 from c where k > 99) order by k"},
 		{refused: "select k from p where not exists (select g, count(*) over () from p group by g having count(*) > 1 limit 0) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives, at: "not",
 			rewrite: "select g, count(*) over () from p group by g having count(*) > 1", apply: func(rows []string) []string {
 				return follow("select k from p where ? = 0 order by k", int64(min(len(rows), 0))).rows
 			}},
-		{refused: "select k from p where not exists (select count(*) over () from c where k > 99 limit 1) order by k", what: "NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0", at: "not",
-			rewrite: "select k from p where (select count(*) from c where k > 99) = 0 order by k"},
+		{refused: "select k from p where not exists (select count(*) over () from c where k > 99 limit 1) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and leave out any LIMIT", at: "count",
+			rewrite: "select k from p where not exists (select 1 from c where k > 99) order by k"},
 		{refused: "select k from p where not exists (select max(k) from c where k > 99) order by k", what: "NOT operator; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row", at: "not",
 			rewrite: "select k from p where 1 = 0 order by k"},
 		{refused: "select k from p where not exists (select max(k) from c having max(k) > 99) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives, at: "not",
@@ -1153,11 +1153,11 @@ func TestEngine_windowAdvice(t *testing.T) {
 			}},
 		{refused: "select k from p where not exists (select g, count(*) over () from p group by g having count(*) > 9) order by k", what: "NOT operator; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL", at: "not",
 			rewrite: "select k from p where (select count(*) from p group by g having count(*) > 9 order by g limit 1) is null order by k"},
-		{refused: "select k from p where k in (select row_number() over (order by k desc) from c) order by k", what: "window function in a subquery of IN; first run the subquery as a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write its values in the list", at: "row",
+		{refused: "select k from p where k in (select row_number() over (order by k desc) from c) order by k", what: "window function in a subquery of IN; first run the subquery as a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", at: "row",
 			rewrite: "select row_number() over (order by k desc) as rn from c order by rn", apply: func(rows []string) []string {
 				return follow("select k from p where k in (" + strings.Join(rows, ", ") + ") order by k").rows
 			}},
-		{refused: "select k from p where k in (select k from (select k, row_number() over (partition by g order by k) as rn from p) where rn = 1) order by k", what: "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and write its values in the list", at: "(select k, row",
+		{refused: "select k from p where k in (select k from (select k, row_number() over (partition by g order by k) as rn from p) where rn = 1) order by k", what: "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", at: "(select k, row",
 			rewrite: "select k from (select k, row_number() over (partition by g order by k) as rn from p) where rn = 1", apply: func(rows []string) []string {
 				return follow("select k from p where k in (" + strings.Join(rows, ", ") + ") order by k").rows
 			}},

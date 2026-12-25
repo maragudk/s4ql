@@ -40,10 +40,10 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 			return
 		}
 		if r.inBody {
-			r.reject(inner + "write its values in the list")
+			r.reject(inner + "write its values in the list" + forEachRow)
 		}
 		if r.inner.Present() {
-			r.reject(inner + "give its value as an argument")
+			r.reject(inner + "give its value as an argument" + forEachRow)
 		}
 		if len(items) > 1 {
 			r.reject(bodyInJoin(sel, in.readsWindow(sel), i > 0 && leftJoin(item.Join), core.GroupBy != nil || core.Distinct.Kind == token.Distinct || aggregatesIn(core)))
@@ -155,7 +155,10 @@ func (r *recognizer) join(core *ast.SimpleSelect, i int) (Join, int) {
 	case *ast.JoinOn:
 		r.accept(c)
 		r.take(c.On)
+		around := r.inLeftOn
+		r.inLeftOn = around || left
 		j.On, depth = r.conditions(c.X)
+		r.inLeftOn = around
 		r.checkWhereDepth(j.On, depth)
 	default:
 		r.reject("join without ON")
@@ -199,8 +202,10 @@ func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect, existsCondition bool) 
 	} else if existsCondition && core.GroupBy == nil && core.Having == nil && (core.Limit == nil || !core.Limit.Sep.Present()) &&
 		!slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return calls(c.Expr) }) && namesOutside(core, nil) {
 		what += by + " that names a table outside it; write 1 IN (SELECT 1 FROM ...) in place of EXISTS, and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS, with the rest of the subquery, each alias of its list that is no column of its tables written out, each column with its table before it, and without any ORDER BY and LIMIT above zero"
+	} else if namesOutside(core, nil) && r.inLeftOn {
+		what = noneInLeftOn
 	} else if namesOutside(core, nil) {
-		what += by + " that names a table outside it; read the keys of the outer rows first by a SELECT of the same transaction that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
+		what += by + " that names a table outside it; read the rows of the statement around it first, in the same transaction, without any LIMIT, DISTINCT, GROUP BY, or aggregate, run the subquery for each of them with the columns of the row as arguments, and decide and compute with its value in the application"
 	} else {
 		what += "; run the subquery first as a SELECT of its own in the same transaction, and write a parameter for the value of its only row, NULL without a row, or ? = 1 for EXISTS"
 	}

@@ -5308,7 +5308,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
 			{"select total(n) from items", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select distinct n from items order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(k) (at offset 38)"},
-			{"delete from items returning (select k from items)", "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 28)"},
+			{"delete from items returning (select k from items)", "subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row (at offset 28)"},
 		} {
 			_, err := db.QueryContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)
@@ -5539,7 +5539,7 @@ func TestSelectList(t *testing.T) {
 		}{
 			{"select not exists (select * from items)", nil, "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1 (at offset 7)"},
 			{"select n = 1 and s = 'a' from items", nil, "AND as a value (at offset 7)"},
-			{"select k in (select k from items) from items", nil, "IN of a subquery as a value; run the subquery as a statement of its own first, and write its values in the list (at offset 7)"},
+			{"select k in (select k from items) from items", nil, "IN of a subquery as a value; run the subquery as a statement of its own first, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset 7)"},
 			{"select n = 'a' from items", nil, "an integer compared with text (at offset 7)"},
 			{"select ? = n from items", []any{"a"}, "text compared with an integer (at offset 7)"},
 			{"select exists (select * from items where n = s)", nil, "the column items.s of type TEXT compared with the column items.n of type INT"},

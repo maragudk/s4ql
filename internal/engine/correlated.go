@@ -100,7 +100,7 @@ func (in *inner) aliases() map[string]bool {
 // outerAggregate refuses an aggregate of columns outside a subquery alone, where names are those that only the
 // statement around it has.
 func outerAggregate(names []outsideName) *stmt.NotSupportedError {
-	return &stmt.NotSupportedError{What: "aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there", Offset: names[0].name.Offset}
+	return &stmt.NotSupportedError{What: "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application", Offset: names[0].name.Offset}
 }
 
 // outerAggregates reports whether a subquery has an aggregate that [outerAggregate] refuses. SQLite takes it for
@@ -204,7 +204,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	}
 	namesOf(in.query, func(n stmt.Name, at clause) {
 		if at != inList && own[n.Fold()] && listed[n.Fold()] {
-			l.refuse("column outside a subquery that has the name of an alias in it; write its table before it", n.Offset)
+			l.refuse("column outside a subquery that has the name of an alias in it, which it stands for; write the expression of the alias in its place, with the table before each column outside the subquery", n.Offset)
 		}
 	})
 	if in.order != nil {
@@ -230,7 +230,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	if in.set == nil && !in.exists && in.agg == nil && len(in.project.Columns) == 1 {
 		if name := in.project.Columns[0]; in.position < 0 {
 			if in.project.Distinct {
-				l.refuse("DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1", in.project.DistinctAt)
+				l.refuse("DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1, or LIMIT 0 where it has that", in.project.DistinctAt)
 			}
 			if l.refused == nil {
 				l.result = outer[name.Fold()]
@@ -316,14 +316,14 @@ func (b build) refuseLaterals(refuse func(what string, offset int)) {
 		switch {
 		case it.subquery.lateral == nil:
 		case b.agg != nil:
-			refuse("correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it as a subquery in FROM, as in SELECT x.g, x.n, (SELECT ... = x.g) FROM (SELECT g, count(*) AS n ... GROUP BY g) AS x", it.offset)
+			refuse("correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it, DISTINCT, ORDER BY, and LIMIT as a subquery in FROM, with those in the SELECT around it, as in SELECT x.g, x.n, (SELECT ... = x.g) FROM (SELECT g, count(*) AS n ... GROUP BY g) AS x", it.offset)
 		default:
-			refuse("correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT as a subquery in FROM, with an alias for the subquery, as in SELECT DISTINCT * FROM (SELECT ..., (SELECT ...) AS v FROM ...) AS x", it.offset)
+			refuse("correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT, ORDER BY, and LIMIT as a subquery in FROM, with an alias for the subquery, and those clauses in the SELECT around it, as in SELECT DISTINCT * FROM (SELECT ..., (SELECT ...) AS v FROM ...) AS x", it.offset)
 		}
 	}
 	b.list.sets(func(e stmt.Expression, _ bool) {
 		if b.subs.list[e.Subquery-1].lateral != nil {
-			refuse("correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE x.v IN (SELECT ...)", e.Span.Start)
+			refuse("correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE x.v IN (SELECT ...)", e.Span.Start)
 		}
 	})
 }
@@ -596,7 +596,7 @@ func (s *subqueries) ownRows(set []Assignment, t *s4qlpb.CreateTable) error {
 		}
 		for n := s.list[sub.Number-1].table; n != nil; n = n.Inner {
 			if fold(n.Table.Value) == fold(t.GetTable()) {
-				return &stmt.NotSupportedError{What: "correlated subquery in SET that reads the table of the update; select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...)", Offset: sub.Offset}
+				return &stmt.NotSupportedError{What: "correlated subquery in SET that reads the table of the update, where SQLite sees the rows that the update has changed so far, which no rewrite gives; to compute from the rows as they were before it, select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...)", Offset: sub.Offset}
 			}
 		}
 	}

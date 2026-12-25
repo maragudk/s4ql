@@ -86,7 +86,7 @@ func (m *JoinModel) lateral(i int, tables []JoinTable) *joinLateral {
 		}
 	}
 	if q.Distinct && len(q.Columns) == 1 && !q.Set {
-		refused(q.Columns[0], "DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1")
+		refused(q.Columns[0], "DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1, or LIMIT 0 where it has that")
 	}
 	for _, o := range q.OrderBy {
 		if o.Result == 0 && o.Position == 0 {
@@ -153,14 +153,14 @@ func (m *JoinModel) planLaterals() error {
 		}
 		switch {
 		case m.aggregated():
-			m.refusals = append(m.refusals, "correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it as a subquery in FROM")
+			m.refusals = append(m.refusals, "correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it, DISTINCT, ORDER BY, and LIMIT as a subquery in FROM")
 		case m.q.Distinct:
-			m.refusals = append(m.refusals, "correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT as a subquery in FROM")
+			m.refusals = append(m.refusals, "correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT, ORDER BY, and LIMIT as a subquery in FROM")
 		}
 	}
 	for _, t := range terms {
 		if t.having && m.laterals[t.subquery-1] != nil {
-			m.refusals = append(m.refusals, "correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM")
+			m.refusals = append(m.refusals, "correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM")
 		}
 	}
 	if m.refusals != nil {

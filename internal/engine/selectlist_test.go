@@ -1621,7 +1621,7 @@ func TestPair_selectList(t *testing.T) {
 						if filter == correlated {
 							want = "misuse of aggregate: " + fn + "()"
 						} else if at := strings.Index(src, fn+"(x) from u"); at >= 0 {
-							want = fmt.Sprintf("s4ql: not supported: aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there (at offset %d)", at+len(fn)+1)
+							want = fmt.Sprintf("s4ql: not supported: aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application (at offset %d)", at+len(fn)+1)
 						}
 						is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: strings.HasPrefix(head, "select"), Supported: true}), src)
 						is.Equal(t, want, p.last.message, src)
@@ -2111,7 +2111,7 @@ func TestPair_selectList(t *testing.T) {
 
 		// prepareRefusals gives the refusal of an aggregate of outer columns alone, not SQLite's
 		// aggregate misuse, and keeps independent column errors before the refusal.
-		const alone = "s4ql: not supported: aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there (at offset %d)"
+		const alone = "s4ql: not supported: aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application (at offset %d)"
 		corrSrc := "select count(*) from t where r < (select max(r) as m from e where min(m) is not null)"
 		corrStmt, err := stmt.Check(corrSrc)
 		is.NotError(t, err)

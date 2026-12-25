@@ -1851,7 +1851,7 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 		d := newDuo(t, 0, setup...)
 		// SQLite takes the aggregate for one of the statement around the subquery, and an aggregate in the WHERE
 		// of the subquery with it.
-		const aggregate = "aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there"
+		const aggregate = "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application"
 		for _, tc := range []struct {
 			src, what, at string
 		}{
@@ -2589,8 +2589,8 @@ func TestEngine_groupByRefusals(t *testing.T) {
 		{"select g as c from t where c=1 group by g having min(c) is null", "alias in WHERE", "c=1"},
 		{"select g as c from t group by g having min(c) is null", "alias in HAVING", "c)"},
 		{"select 1 as n from t group by n", "value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "n"},
-		{"select k from t where k=(select 1 as n from u group by n) and g=0", "value in GROUP BY; read the value in a statement of its own, and bind it", "n)"},
-		{"delete from t where k=(select count(k)+sum(j) from u group by j) returning bad", "aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there", "k)+"},
+		{"select k from t where k=(select 1 as n from u group by n) and g=0", "value in GROUP BY; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "n)"},
+		{"delete from t where k=(select count(k)+sum(j) from u group by j) returning bad", "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application", "k)+"},
 		{"select k from t where k=(select count(*) from u group by g order by g)", "column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", "g order"},
 	} {
 		got := d.i.query(tc.src)

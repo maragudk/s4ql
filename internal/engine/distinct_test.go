@@ -289,9 +289,9 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select distinct a from p order by s limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a", "s limit", "select a from p group by a order by min(s), a limit 9", nil},
 		{"select k from p where a = (select distinct a from p where k < 3 order by s)", "ORDER BY s outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "s)", "select k from p where a = (select distinct a from p where k < 3)", nil},
 		{"select distinct a + 1, p.a + 1 from p order by k", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, and drop the duplicates in the application", "k", "select distinct a + 1, p.a + 1, p.k from p order by p.k", withoutLast},
-		{"select k from p where a = (select distinct p from c order by v, s limit 1) order by k", "ORDER BY v outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it", "v, s", "", nil},
-		{"select k from p where a = (select distinct a from p group by a, s order by count(*) desc, a, s limit 1) order by k", "DISTINCT with GROUP BY that the select list does not repeat; read the value in a statement of its own, and bind it", "distinct", "", nil},
-		{"select k from p where a = (select distinct a from p order by s, r limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it", "s, r", "", nil},
+		{"select k from p where a = (select distinct p from c order by v, s limit 1) order by k", "ORDER BY v outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "v, s", "", nil},
+		{"select k from p where a = (select distinct a from p group by a, s order by count(*) desc, a, s limit 1) order by k", "DISTINCT with GROUP BY that the select list does not repeat; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "distinct", "", nil},
+		{"select k from p where a = (select distinct a from p order by s, r limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "s, r", "", nil},
 		{"select k from p where a = (select distinct a from p order by s desc limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min(s) desc, a", "s desc", "select k from p where a = (select a from p group by a order by min(s) desc, a limit 1) order by k", nil},
 		{"select distinct c.*, p.a + 1 as x from p join c on c.p = p.k limit 9", "LIMIT on SELECT DISTINCT without ORDER BY; write result column 4 before the *, and add ORDER BY c.k, x", "9", "select distinct p.a + 1 as x, c.* from p join c on c.p = p.k order by c.k, x limit 9", lastFirst},
 		{"select max(all a) from p", "ALL in a call; leave out ALL", "all", "select max(a) from p", nil},
@@ -342,7 +342,7 @@ func TestEngine_distinctAdvice_value(t *testing.T) {
 	} {
 		t.Run("should read the value in a statement of its own: "+tc.refused, func(t *testing.T) {
 			src := "select k from p where a = (" + tc.refused + ") order by k"
-			is.True(t, strings.Contains(d.i.query(src).message, "; read the value in a statement of its own, and bind it"), src)
+			is.True(t, strings.Contains(d.i.query(src).message, "; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"), src)
 			is.True(t, strings.Contains(d.i.query(tc.refused).message, tc.second), tc.refused)
 			row, _, _ := strings.Cut(d.i.query(tc.rewrite).rows[0], ",")
 			value, err := strconv.ParseInt(row, 10, 64)

@@ -416,7 +416,7 @@ func TestNameRefusals(t *testing.T) {
 			{"select 5 as n, sum(k) from a group by 1", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1", "select 5 as n, sum(k) from a having count(*) > 0", ""},
 			{"select 5 as n from a group by n", "value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "n",
 				"select 5 as n, count(*) from a having count(*) > 0", "select 5 as n, count(*) from a group by n"},
-			{"select k from a where g = (select 2 as n from b group by n) order by k", "value in GROUP BY; read the value in a statement of its own, and bind it", "n)",
+			{"select k from a where g = (select 2 as n from b group by n) order by k", "value in GROUP BY; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "n)",
 				"select k from a where g = 2 order by k", ""},
 			{"select a.k, k from a order by a.k, k", fmt.Sprintf(twice, "ORDER"), "k", "select a.k, k from a order by a.k", ""},
 			{"select *, g as n from a order by 2, n, k", fmt.Sprintf(twice, "ORDER"), "n, k", "select *, g as n from a order by 2, k", ""},

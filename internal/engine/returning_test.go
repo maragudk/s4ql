@@ -630,7 +630,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 	})
 
 	t.Run("should refuse a subquery, * of a table, and a type that an operator does not take, with a message whose advice gives SQLite's rows for the refused statement", func(t *testing.T) {
-		const after = "run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ?"
+		const after = "return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row"
 		for _, c := range []struct {
 			src, message string
 			// The statements that the message says to run instead, whose values together, each row's
@@ -1441,7 +1441,7 @@ func TestCheck_returning(t *testing.T) {
 		}
 		err := engine.Check("delete from t returning (select v from t)", 0)
 		is.Error(t, stmt.ErrNotSupported, err)
-		is.Equal(t, "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 24)", err.Error())
+		is.Equal(t, "s4ql: not supported: subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row (at offset 24)", err.Error())
 	})
 }
 

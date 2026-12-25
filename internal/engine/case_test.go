@@ -297,7 +297,7 @@ func TestEngine_caseAdvice(t *testing.T) {
 			message: "condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END (at offset 15)",
 			follows: "select k, case case when g > 0 then 1 when g <= 0 then 0 end when 0 then 'n' when 1 then 'y' end from t order by k"},
 		{src: "select k, coalesce(g, (select max(n) from u)) from t order by k",
-			message: "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x (at offset 22)",
+			message: "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x (at offset 22)",
 			follows: "select k, coalesce(g, v) from (select k, g, (select max(n) from u) as v from t) as x order by k"},
 		{src: "select k from t where coalesce(r, 0) = 0.0 order by k",
 			message: "a real literal compared with an expression of type integer or real" + oneType,

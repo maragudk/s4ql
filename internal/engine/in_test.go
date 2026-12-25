@@ -980,6 +980,8 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 	}
 	const first = "run the subquery as a statement of its own first, and "
 	const inner = "run the inner SELECT as a statement of its own first, and "
+	const outside = ", or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments"
+	const named = "; before that, write each column in an aggregate with its table, since an aggregate of columns outside its subquery alone has no such rewrite"
 	for _, c := range []struct {
 		refused, want string
 		rewrite       func(t *testing.T, d *duo) []string
@@ -1002,19 +1004,19 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 				}
 				return []string{"select k from t where " + strings.Join(and, " and ")}
 			}},
-		{"select k from t where k in (select k from u where a in (select a from t))", "IN of a subquery in a subquery; " + inner + "write its values in the list",
+		{"select k from t where k in (select k from u where a in (select a from t))", "IN of a subquery in a subquery; " + inner + "write its values in the list" + outside,
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where k in (select k from u where a in " + list(t, d, "select a from t") + ")"}
 			}},
-		{"select k from t where k = (select max(k) from u where k in (select k from t))", "IN of a subquery in a subquery; " + inner + "write its values in the list",
+		{"select k from t where k = (select max(k) from u where k in (select k from t))", "IN of a subquery in a subquery; " + inner + "write its values in the list" + outside + named,
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where k = (select max(k) from u where k in " + list(t, d, "select k from t") + ")"}
 			}},
-		{"select k from t where k in (select k from u where a = (select min(a) from t))", "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments",
+		{"select k from t where k in (select k from u where a = (select min(a) from t))", "subquery in a subquery, where s4ql runs one level; " + inner + "write what it gives as arguments" + outside + named,
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where k in (select k from u where a = " + strings.Trim(list(t, d, "select min(a) from t"), "()") + ")"}
 			}},
-		{"insert into t (k, n) values (1, 9) on conflict (k) do update set n = 9 where k in (select k from u)", "IN of a subquery in DO UPDATE; " + first + "write its values in the list",
+		{"insert into t (k, n) values (1, 9) on conflict (k) do update set n = 9 where k in (select k from u)", "IN of a subquery in DO UPDATE; write one INSERT for each row, and before each, in the same transaction, run the subquery as a statement of its own, with the values of its row for the columns of excluded and those of the row that it meets, read by its key, for the columns of the table, as arguments, and write its values in the list",
 			func(t *testing.T, d *duo) []string {
 				return []string{"insert into t (k, n) values (1, 9) on conflict (k) do update set n = 9 where k in " + list(t, d, "select k from u")}
 			}},
@@ -1036,7 +1038,7 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where iif(a not in (" + strings.Join(d.i.query("select a from u where a is not null").rows, ", ") + "), 1, 0) = 1"}
 			}},
-		{"select k, a in (select a from u where a is not null) from t", "IN of a subquery as a value; " + first + "write its values in the list",
+		{"select k, a in (select a from u where a is not null) from t", "IN of a subquery as a value; " + first + "write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k, a in " + list(t, d, "select a from u where a is not null") + " from t"}
 			}},
@@ -1053,7 +1055,7 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			func(*testing.T, *duo) []string {
 				return []string{"select k from t where k not in (select a from u where a is not null) and k not in (select k from u)"}
 			}},
-		{"select k from t where k in (select k from u except select a from u where a is not null)", "compound SELECT in a subquery of IN; run each SELECT as a statement of its own first, combine their rows in the application, and write the values in the list",
+		{"select k from t where k in (select k from u except select a from u where a is not null)", "compound SELECT in a subquery of IN; run each SELECT as a statement of its own first, combine their rows in the application, and write the values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
 			func(t *testing.T, d *duo) []string {
 				all, but := d.i.query("select k from u").rows, d.i.query("select a from u where a is not null").rows
 				all = slices.DeleteFunc(all, func(v string) bool { return slices.Contains(but, v) })
@@ -1083,23 +1085,23 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			func(*testing.T, *duo) []string {
 				return []string{"select k from t where a in (select a from u group by a, k having count(*) > 0)"}
 			}},
-		{"select k from t where a in (select distinct a from u order by k limit 1)", "ORDER BY k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list",
+		{"select k from t where a in (select distinct a from u order by k limit 1)", "ORDER BY k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, k from u order by k").rows[0], ",")[0] + ")"}
 			}},
-		{"select k from t where a in (select distinct a from u where a is not null order by t desc, a limit 1)", "ORDER BY t outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list",
+		{"select k from t where a in (select distinct a from u where a is not null order by t desc, a limit 1)", "ORDER BY t outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, t, k from u where a is not null order by t desc, a, k").rows[0], ",")[0] + ")"}
 			}},
-		{"select k from t where a in (select distinct a from u order by k + 1 limit 1)", "ORDER BY outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list",
+		{"select k from t where a in (select distinct a from u order by k + 1 limit 1)", "ORDER BY outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, k + 1 as x from u order by x, k").rows[0], ",")[0] + ")"}
 			}},
-		{"select k from t where a in (select distinct a from u order by k, s limit 1)", "ORDER BY k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list",
+		{"select k from t where a in (select distinct a from u order by k, s limit 1)", "ORDER BY k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, k, s from u order by k").rows[0], ",")[0] + ")"}
 			}},
-		{"select k from t where a in (select distinct a from u order by k + 1, s limit 1)", "ORDER BY outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list",
+		{"select k from t where a in (select distinct a from u order by k + 1, s limit 1)", "ORDER BY outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, k, s from u order by k").rows[0], ",")[0] + ")"}
 			}},

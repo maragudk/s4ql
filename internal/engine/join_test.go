@@ -2264,7 +2264,7 @@ func TestJoinChainAdvice(t *testing.T) {
 			{"delete from a where 0<(select count(*) from b join c on c.g=b.h where b.g=a.g)", joined, "delete from a where k in (?)"},
 		} {
 			_, err := stmt.Check(tc.refused)
-			is.True(t, err != nil && strings.Contains(err.Error(), " that names a table outside it; read the keys of the outer rows first by a SELECT of the same transaction that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"), fmt.Sprint(tc.refused, err))
+			is.True(t, err != nil && strings.Contains(err.Error(), " that names a table outside it; read the rows of the statement around it first, in the same transaction, without any LIMIT, DISTINCT, GROUP BY, or aggregate, run the subquery for each of them with the columns of the row as arguments, and decide and compute with its value in the application"), fmt.Sprint(tc.refused, err))
 			first := d.i.query(tc.keys)
 			is.Equal(t, "", first.err, tc.keys)
 			is.True(t, len(first.rows) > 0, tc.keys)

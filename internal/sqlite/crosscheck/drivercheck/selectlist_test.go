@@ -1568,7 +1568,7 @@ func TestPair_selectList(t *testing.T) {
 						if filter == correlated {
 							want = "1/1: misuse of aggregate: " + fn + "()"
 						} else if at := strings.Index(src, fn+"(x) from u"); at >= 0 {
-							want = fmt.Sprintf("s4ql: not supported: aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there (at offset %d)", at+len(fn)+1)
+							want = fmt.Sprintf("s4ql: not supported: aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application (at offset %d)", at+len(fn)+1)
 						}
 						c := callExec
 						if strings.HasPrefix(head, "select") {

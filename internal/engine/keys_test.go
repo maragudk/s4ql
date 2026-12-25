@@ -781,9 +781,9 @@ func TestEngine_inSubqueryOverBody(t *testing.T) {
 		is.EqualSlice(t, []string{"1", "2"}, d.i.query(with+read+" order by 1").rows)
 		is.EqualSlice(t, []string{"1", "2"}, d.i.query(from+" order by 1").rows)
 		for _, c := range []struct{ what, at, src, rewrite string }{
-			{"CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and write its values in the list", "z where",
+			{"CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "z where",
 				with + "select b, a from m where a in (" + read + ") order by 1, 2", "select b, a from m where a in (1, 2) order by 1, 2"},
-			{"subquery in FROM of a subquery; run the outer subquery in a statement of its own, and write its values in the list", "(select a as g",
+			{"subquery in FROM of a subquery; run the outer subquery in a statement of its own, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "(select a as g",
 				"select b, a from m where a not in (" + from + ") order by 1, 2", "select b, a from m where a not in (1, 2) order by 1, 2"},
 		} {
 			d.refused(c.what, c.at, c.src)
@@ -794,7 +794,7 @@ func TestEngine_inSubqueryOverBody(t *testing.T) {
 
 	t.Run("should refuse a term of GROUP BY and ORDER BY in the subquery of IN with what to write", func(t *testing.T) {
 		d := keyTables(t)
-		d.refused("value in GROUP BY; read the values in a statement of its own, and write them in the list", "z)", "select k from s where k in (select 1 as z from l group by z)", "select k from s where k in (1)")
-		d.refused("expression in ORDER BY; read the values in a statement of its own, and write them in the list", "x + 1", "select k from s where k in (select a from l order by x + 1, a, b, c limit 2)", "select k from s where k in (3, 2)")
+		d.refused("value in GROUP BY; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "z)", "select k from s where k in (select 1 as z from l group by z)", "select k from s where k in (1)")
+		d.refused("expression in ORDER BY; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "x + 1", "select k from s where k in (select a from l order by x + 1, a, b, c limit 2)", "select k from s where k in (3, 2)")
 	})
 }

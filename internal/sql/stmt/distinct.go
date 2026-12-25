@@ -206,7 +206,7 @@ func distinctInCall(t ast.Token, name string) string {
 // readAlone says what to write in place of the subquery that is read.
 func (r *recognizer) readAlone() string {
 	if r.inBody {
-		return "read the values in a statement of its own, and write them in the list"
+		return "read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 	}
-	return "read the value in a statement of its own, and bind it"
+	return "read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
 }
