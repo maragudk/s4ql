@@ -572,6 +572,37 @@ func TestPair_checkJoinModel_longKey(t *testing.T) {
 			is.Equal(t, "", p.last.err)
 		}
 	})
+
+	t.Run("should take the rows of a sorted join with IN of a subquery, whose record SQLite refuses for its length, as SQLite gives them without the limit", func(t *testing.T) {
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), nil)
+		p.of(stmttest.InSubquery)
+		for _, src := range []string{"create table t (k int primary key, g int, s text) strict, without rowid", "create index t_g on t (g, k)", "insert into t values (1, 1, 'y')", "insert into t values (2, 1, '" + strings.Repeat("x", 640) + "')"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
+		}
+		src := "select * from t as x left join t as y on y.g = 1 where x.k in (select k from t) order by x.k, y.k"
+		is.Equal(t, tooBig, p.o.run(t, src).err)
+		is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}))
+		is.Equal(t, 4, len(p.last.rows))
+	})
+}
+
+func TestReachOrder(t *testing.T) {
+	t.Run("should take the name of an alias after a * for the column of the * that has it", func(t *testing.T) {
+		p := newPair(t, newInstance(t, engine.Options{}), nil)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table t (k int primary key, g int) strict, without rowid"}))
+		for _, src := range []string{"select *, -g as k from t order by g, k", "select g + 1 as k, * from t order by g, k", "select *, -g as k from t order by k"} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			table, columns := p.o.columns(t, "t")
+			chosen := 0
+			reachOrder(t, p.o, s.(*stmt.Select), stmttest.Call{Src: src, Query: true}, p.i.query(src), "ok", table, columns, func(kind string) {
+				if strings.HasPrefix(kind, "chosen") {
+					chosen++
+				}
+			})
+			is.True(t, chosen > 0, src)
+		}
+	})
 }
 
 // ordersStar reports whether s is a select of one table with a * and an ORDER BY, of which only the table
