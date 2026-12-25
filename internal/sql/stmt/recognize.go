@@ -2108,7 +2108,7 @@ func (r *recognizer) havingRefusal(e ast.Expr) string {
 		case !x.Table.Present() && slices.ContainsFunc(r.core.Columns, func(c *ast.ResultColumn) bool {
 			return c.Alias.Present() && asciiLower(dequote(c.Alias)) == asciiLower(dequote(x.Column))
 		}):
-			return name + "; write a column of that name with its table before it, or, where there is none, the expression that the alias names, and " + compare
+			return name + "; write a column of that name with its table before it, which GROUP BY has to have, or, where there is none, the expression that the alias names, and " + compare + ", but nothing after a condition"
 		case isTrueOrFalse(x):
 			return name + `; write 1 = 1 for TRUE and 1 = 0 for FALSE, or "true" <> 0 for a column of that name`
 		}
@@ -2304,44 +2304,54 @@ const nestedSubquery = "subquery in a subquery, where s4ql runs one level; run t
 // aggregateOutside is what is refused for an aggregate of columns outside its subquery alone.
 const aggregateOutside = "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application"
 
+// aggregateOutsideExists is [aggregateOutside] for an aggregate of an EXISTS.
+const aggregateOutsideExists = "aggregate of columns outside a subquery alone in EXISTS; in a condition of WHERE or ON, write 1 in place of the aggregate, since SQLite does not compute it there; in a select list, SQLite computes it over the rows of the statement around the subquery, and no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application"
+
 // aggregatesOutside reports whether a subquery in n has an aggregate whose columns all name a table that the
 // select of the aggregate does not read, which is then one of a select around it, and whether one has an
 // aggregate of columns without a table, of which the pass cannot tell. reads are the tables of the select that
 // holds n, or nil outside every subquery. A select n is one of a subquery itself.
 func aggregatesOutside(n ast.Node, reads []string) (alone, unnamed bool) {
-	depth := 0
-	if _, ok := n.(*ast.Select); ok {
-		depth = 1
+	// part of n that is still to walk. A subquery is a part of its own, and no walk is in another, since a chain of
+	// IN can be longer than SQLite's limit before the check of the depth.
+	type part struct {
+		n        ast.Node
+		reads    []string
+		subquery bool
 	}
-	var walk func(n ast.Node, reads []string)
-	walk = func(n ast.Node, reads []string) {
-		ast.Walk(n, func(m ast.Node) bool {
+	_, is := n.(*ast.Select)
+	parts := []part{{n, reads, is}}
+	subqueries := map[*ast.Select]bool{}
+	for len(parts) > 0 {
+		p := parts[len(parts)-1]
+		parts = parts[:len(parts)-1]
+		ast.Walk(p.n, func(m ast.Node) bool {
 			switch m := m.(type) {
-			case *ast.Subquery, *ast.Exists, *ast.InSelect:
-				if m == n {
-					return true
+			case *ast.Subquery:
+				subqueries[m.Select] = true
+			case *ast.Exists:
+				subqueries[m.Select] = true
+			case *ast.InSelect:
+				subqueries[m.Select] = true
+			case *ast.Select:
+				if m != p.n {
+					parts = append(parts, part{m, p.reads, p.subquery || subqueries[m]})
+					return false
 				}
-				depth++
-				walk(m, reads)
-				depth--
-				return false
 			case *ast.SimpleSelect:
-				if m == n {
-					return true
+				if m != p.n {
+					parts = append(parts, part{m, tableNames(m), p.subquery})
+					return false
 				}
-				walk(m, tableNames(m))
-				return false
 			case *ast.FuncCall:
-				if depth == 0 || m.Over != nil || !isAggregateName(asciiLower(dequote(m.Name)), len(m.Args)) {
-					return true
+				if p.subquery && m.Over == nil && isAggregateName(asciiLower(dequote(m.Name)), len(m.Args)) {
+					a, u := columnsOutside(m, p.reads)
+					alone, unnamed = alone || a, unnamed || u
 				}
-				a, u := columnsOutside(m, reads)
-				alone, unnamed = alone || a, unnamed || u
 			}
 			return true
 		})
 	}
-	walk(n, reads)
 	return alone, unnamed
 }
 
@@ -3005,8 +3015,10 @@ func (r *recognizer) notExistsRefusal(e *ast.Exists) string {
 	switch {
 	case !one && core.GroupBy == nil && len(e.Select.Compounds) == 0 && (core.Limit == nil || core.Limit.Y == nil):
 		return ""
+	case (one || core.GroupBy != nil) && callsUnknown(e.Select):
+		return ""
 	case countsOutside(e.Select):
-		return aggregateOutside
+		return aggregateOutsideExists
 	case len(e.Select.Compounds) > 0, limitsToNone(core.Limit), one && core.Having != nil:
 		return name + decideFirst + "write ? = 0" + ifItGives + unlessOutside(e.Select)
 	case one:
@@ -3020,14 +3032,14 @@ func (r *recognizer) notExistsRefusal(e *ast.Exists) string {
 // instead says what to write in place of the list of the select core of an EXISTS, or of the EXISTS, where the list
 // has an aggregate or the * of a table: SQLite does not compute the list, but an aggregate in it decides how many rows
 // there are. It is "" for nil, and where no list of 1 is known to give the same: for a HAVING without an aggregate or a
-// GROUP BY, which SQLite refuses, for a call that can be an aggregate that s4ql does not know, and for an alias that
-// another clause can name.
+// GROUP BY, which SQLite refuses, for an aggregate of [callsUnknown], and for a list that
+// [namesOwnAlias] finds another clause to need.
 func (r *recognizer) instead(core *ast.SimpleSelect) string {
-	if core == nil || !oneRow(core) && (core.GroupBy == nil && (core.Having != nil || callsOutsideWhere(core)) || namesOwnAlias(core)) {
+	if core == nil || callsUnknown(r.existsOf) || !oneRow(core) && (core.GroupBy == nil && core.Having != nil || namesOwnAlias(core)) {
 		return ""
 	}
 	if countsOutside(r.existsOf) {
-		r.reject(aggregateOutside)
+		r.reject(aggregateOutsideExists)
 	}
 	const selectOne = "; write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list"
 	switch {
@@ -3041,30 +3053,50 @@ func (r *recognizer) instead(core *ast.SimpleSelect) string {
 	return selectOne + unlessOutside(r.existsOf)
 }
 
-// callsOutsideWhere reports whether the select list or the ORDER BY of core calls a function.
-func callsOutsideWhere(core *ast.SimpleSelect) bool {
-	calls := false
-	look := func(n ast.Node) bool {
-		_, ok := n.(*ast.FuncCall)
-		calls = calls || ok
-		return !calls
+// callsUnknown reports whether the select s of an EXISTS has an aggregate for which the pass cannot tell whether it is
+// one of the statement around it, or that it leaves one row: one that s4ql does not have, one with a subquery in it, or
+// one in ORDER BY alone.
+func callsUnknown(s *ast.Select) bool {
+	found := false
+	if core, ok := s.First.(*ast.SimpleSelect); ok && core.OrderBy != nil {
+		found = core.GroupBy == nil && !oneRow(core) && callsAggregate(core.OrderBy)
 	}
-	for _, c := range core.Columns {
-		ast.Walk(c, look)
-	}
-	if core.OrderBy != nil {
-		ast.Walk(core.OrderBy, look)
-	}
-	return calls
+	ast.Walk(s, func(n ast.Node) bool {
+		if c, ok := n.(*ast.FuncCall); ok && c.Over == nil {
+			switch name := asciiLower(dequote(c.Name)); name {
+			case "json_group_array", "json_group_object", "jsonb_group_array", "jsonb_group_object", "median", "percentile", "percentile_cont", "percentile_disc":
+				found = true
+			default:
+				found = found || isAggregateName(name, len(c.Args)) && hasSubquery(c)
+			}
+		}
+		return !found
+	})
+	return found
 }
 
-// namesOwnAlias reports whether core has a column without a table that has the name of an alias of its select list.
+// namesOwnAlias reports whether a clause of core that decides its rows needs its select list: it has a column without a
+// table that has the name of an alias of the list, which without the list can be a column of the statement around the
+// subquery, or a term of GROUP BY is a position.
 func namesOwnAlias(core *ast.SimpleSelect) bool {
-	return slices.ContainsFunc(columnRefs(core), func(ref *ast.ColumnRef) bool {
-		return !ref.Table.Present() && slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool {
-			return c.Alias.Present() && nameKey(c.Alias) == nameKey(ref.Column)
+	aliases := map[string]bool{}
+	for _, c := range core.Columns {
+		if c.Alias.Present() {
+			aliases[nameKey(c.Alias)] = true
+		}
+	}
+	names := func(n ast.Node) bool {
+		return len(aliases) > 0 && slices.ContainsFunc(columnRefs(n), func(ref *ast.ColumnRef) bool {
+			return !ref.Table.Present() && aliases[nameKey(ref.Column)]
 		})
-	})
+	}
+	if core.GroupBy != nil && (names(core.GroupBy) || slices.ContainsFunc(core.GroupBy.Exprs, func(e ast.Expr) bool {
+		_, position := withoutParentheses(e).(*ast.Literal)
+		return position
+	})) {
+		return true
+	}
+	return core.From != nil && names(core.From) || core.Where != nil && names(core.Where) || core.Having != nil && names(core.Having)
 }
 
 // notRefusal names NOT of the condition or the value x, and what to write in its place: a condition

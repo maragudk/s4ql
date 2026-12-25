@@ -40,7 +40,8 @@ type Host interface {
 	// clock without a stop, or when ctx is done, or when the returned function is called, whichever is
 	// first. The timer runs from the call on. After the timeout, the cause of the context is
 	// [context.DeadlineExceeded], and its error is that or [context.Canceled]. It bounds
-	// the time between two parts of an answer, and not that of the whole answer.
+	// each wait for a part of an answer, and neither the whole answer nor the time from a stop to the next
+	// start.
 	WithIdleTimeout(ctx context.Context, d time.Duration) (context.Context, Timer, context.CancelFunc)
 
 	// Yield marks a point named site where other goroutines may run before this one continues.

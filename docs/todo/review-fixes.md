@@ -39,14 +39,17 @@ Several reviews by reading, of the driver, the core, the writes, the aggregates,
 - `nulls first` and `nulls last` in a window: a `case` before a comparison or an `in`, `(the text || the pattern) is null` before a `like`, with the escape character too, and leaving it out where it changes nothing. The advice was `is null` of the term, which no condition takes.
 - `order by g is null, g` beside `group by g`: add the expression to the end of `group by` too. The message says so only where every column of the expression is a term of `group by`, and without `distinct` and parameters.
 - `having count(*)`: write `<> 0` or `<> 0.0`. A text, a blob, `null`, a parameter, and a subquery get no advice.
-- `exists (select count(*) from u)`: write `1 = 1`. With `group by`, `having`, or a `limit` of zero it is another form, and the message says which. An aggregate of nothing but columns of the statement around the subquery, as in `select id, exists (select max(t.id) from p) from t`, has none: SQLite computes it over the rows of the statement, which then has one row.
-- `exists (select u.* from u)`: write `select 1`. The message says so only without a call beside the star, which can be an aggregate that s4ql does not know, such as `json_group_array`, and without an alias that another clause names. The same holds for the advice of a `not exists` and of a window function in the list of `exists`.
+- `exists (select count(*) from u)`: write `1 = 1`. With `group by`, `having`, or a `limit` of zero it is another form, and the message says which. An aggregate of nothing but columns of the statement around the subquery, as in `select id, exists (select max(t.id) from p) from t`, has none: SQLite computes it over the rows of the statement, which then has one row. In a `where` SQLite does not compute it, and the message says to write 1 in its place.
+- `exists (select u.* from u)`: write `select 1`. The message says so only without a call beside the star, which can be an aggregate that s4ql does not know, such as `json_group_array`, and without an alias that `where`, `group by`, or `having` names. The same holds for the advice of a `not exists` and of a window function in the list of `exists`.
 - A correlated subquery beside `group by` that reads a column outside it is refused as `column outside GROUP BY in a correlated subquery`, or without `group by` as `column beside an aggregate in a correlated subquery`. The advice was a subquery in `from`, which does not have that column.
 
 ### Known differences
 
 - `select k from (select k, null as c from t) as x where c = 'a'` is refused, and SQLite gives no row. A column that is only `null` has the type of an integer everywhere but in a correlated subquery, so the message names a type that the column does not have. `x.c in (select ...)` of texts, `c || 'a'`, and `lower(c)` are refused in the same way. `cast(null as text)` runs.
 - `select k * 2, (select count(*) from c where c.p = t.k) from t group by k * 2` names a rewrite that gives an error, since `k` stands in a term of `group by` and is none itself. Where the subquery reads `t.k * 2`, the rewrite runs.
+- `order by b like '%' nulls last` in a window names a `cast` of `b` to text, which gives an error for a blob that is not UTF-8 or has a NUL.
+- `exists (select count(*) from p limit 0)`, and one with `offset`, names to run the subquery alone first. It is refused there too, with a message of its own for the `limit` and the `offset`.
+- `exists (select max((select ...)) from p)` and one with an aggregate that s4ql does not have, such as `json_group_array`, name no rewrite, since the aggregate can be one of the statement around the subquery.
 
 ### Open
 

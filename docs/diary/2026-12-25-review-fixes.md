@@ -160,6 +160,8 @@ The second round, over ad284f3a, had two reviewers on Opus, because codex stoppe
 
 The third round, over 6e611692, had one reviewer on Opus. It found that the walk of one select missed an aggregate in a later arm of a compound and in a nested subquery, so it is of the whole select of the `exists` now, and that the messages about a window function did not say when their rewrite does not hold.
 
+The fourth round, over the difference from 20435e8e to 16a34e9e, had codex again, on its second try, and one reviewer on Opus. codex found the worst of it: `aggregatesOutside`, which I wrote for the first round, called itself for each `in (select 1)` of a chain, so `not exists` before a long chain still overflowed the stack. It is a loop now, and with the old one the test ends with "goroutine stack exceeds 8388608-byte limit". Both found that `json_group_array` beside `group by` still got a rewrite with other rows. codex also found an aggregate over a subquery that reads outer columns, a position in `group by`, and an alias of a condition in `having`. Opus found that in a `where` SQLite does not compute the aggregate of outer columns, so writing 1 for it is right there.
+
 ### Why
 
 An advice that runs and gives other rows is the worst kind, so where the pass cannot tell, the message now names no rewrite.
