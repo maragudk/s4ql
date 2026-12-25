@@ -63,7 +63,7 @@ No check follows this advice with a body that computes a value, or with an aggre
 
 ## What was searched
 
-About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery), about 166,000 over [added columns](#added-columns), and about 285,000 over [unique columns and the text functions](#unique-columns-and-the-text-functions). Of the statements through the public package in the sections before that last one, a large part, about 40% by an estimate from the last run, met a table that did not exist, and failed alike on both sides. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
+About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery), about 166,000 over [added columns](#added-columns), about 285,000 over [unique columns and the text functions](#unique-columns-and-the-text-functions), and about 95,000 over [compounds](#compounds). Of the statements through the public package in the sections before that of the unique columns, a large part, about 40% by an estimate from the last run, met a table that did not exist, and failed alike on both sides. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
@@ -183,6 +183,26 @@ At `cc9727ff`, which brought `unique` constraints, more text functions, and `cas
 No CAST that ran gave other rows than SQLite gives for the refused form. Those that did not run met another refusal or `char` of 0, which is recorded.
 
 Two refusals of common forms do not say what to write. `on conflict (k) do update set n = t.n + excluded.n` is refused as `column with the name of a table`, and `n + excluded.n` runs. `where length(s)` and `where length(s) is null` are refused as `function call`.
+
+### Compounds
+
+At `51e2c50d`, which brought `union all` and `union`, about 95,000 statements ran, and no numbered finding came of them. The answers that differed show [the other sign of a zero](../todo/union.md#known-differences-from-sqlite), or another order of rows that tie.
+
+| Theme | Statements |
+| --- | --- |
+| By hand: types across arms, names, aliases, tables, and positions in the `order by`, errors of names in their order, the order of the arms, errors of a later arm, arguments across arms, `limit 0`, empty arms, unique and added columns, transactions, bodies and their column names and types, 499 to 501 arms, chains of bodies that double, 20,000 rows, and small spools | about 550 |
+| Generated: arms with groups, joins, `distinct`, `in` of a subquery, and functions, over compounds in bodies, also between writes and added columns | about 75,000 |
+| The advice of the refusals, followed: a column for each type, `intersect` and `except` in chains of three, one `in` for each `select`, and every column in the `order by` under a `limit`, with the order compared | 6,876 |
+| Through the public package beside mattn's driver: answers compared, beside about 16,700 refusals | about 12,300 |
+
+One rewrite of `intersect` did not run: its first two arms are NULL alone, which a body reads as an integer, [as recorded](../todo/union.md#limits-found-not-of-this-step).
+
+One difference at the length limit is not recorded. `select k, s, s from t union all select k, s, s from t order by 1` gives `string or blob too big` in s4ql where `s` is longer than half the limit, and rows in SQLite, which reads each arm in the order of `k` and needs no sort. At the default limit it takes a text of 500 MB.
+
+Two messages could say more:
+
+- `values` with several rows in a body says to write a `select` with the values of one row. Several with `union all` between them run there now.
+- A refused `union` of rows over the length limit speaks of `SELECT DISTINCT`.
 
 ## Blind spots of the generated checks
 
