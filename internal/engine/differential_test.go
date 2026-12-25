@@ -1774,19 +1774,21 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // statement that can change the schema, sqlite_master must hold what it does in SQLite, as [pair.sameSchema] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
+	compared := func(failure string) string {
+		if failure == "" && !p.walking && stmttest.ChangesSchema(c.Src) {
+			return p.sameSchema(c.Src)
+		}
+		return failure
+	}
 	if p.foreigns && (c.Query || c.Statements == 0) {
 		s, _ := stmt.Check(c.Src)
 		if _, ok := s.(*stmt.Select); !ok {
-			failure := p.checkKeyed(c)
-			if failure == "" && !p.walking && stmttest.ChangesSchema(c.Src) {
-				failure = p.sameSchema(c.Src)
-			}
-			return failure
+			return compared(p.checkKeyed(c))
 		}
 	}
 	if p.fuzzed {
 		if failure, held := p.fuzzKeyed(c); held {
-			return failure
+			return compared(failure)
 		}
 	}
 	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
@@ -1797,10 +1799,7 @@ func (p *pair) step(c stmttest.Call) string {
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
 	}
-	if failure == "" && !p.walking && stmttest.ChangesSchema(c.Src) {
-		failure = p.sameSchema(c.Src)
-	}
-	return failure
+	return compared(failure)
 }
 
 // besides does what the answer got, of the engine to a body beside another table in the call c, says to do, on

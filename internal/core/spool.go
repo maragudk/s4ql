@@ -13,11 +13,11 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
-// spool is a local file that a transaction writes and then reads, so that what it holds is never
-// in memory at once: the commit object, whose key in the store is its checksum and so is known
-// only when it is complete, and the annotations, which a commit object holds after all its
-// changes. The file has no name once it is open, so it is gone when it is closed, and when the
-// process ends.
+// spool is a local file that a transaction writes and then reads, so that what it holds is never in
+// memory at once: the commit object, whose key in the store is its checksum and so is known only
+// when it is complete, and the annotations, which a commit object holds after all its changes. A
+// [walkSpool] is one too, for a catch-up. The file has no name once it is open, so it is gone when
+// it is closed, and when the process ends.
 type spool struct {
 	f spoolFile
 	w *bufio.Writer
@@ -31,7 +31,7 @@ type spoolFile interface {
 	io.Closer
 }
 
-// newSpool file of the given kind, "commit" or "annotations", next to the cache.
+// newSpool file of the given kind, "commit", "annotations", or "walk", next to the cache.
 func (d *DB) newSpool(kind string) (*spool, error) {
 	f, err := os.CreateTemp(d.spoolDir(), d.spoolPattern())
 	if err != nil {

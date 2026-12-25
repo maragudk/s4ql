@@ -138,7 +138,9 @@ The first CI run failed in one of 42 checks, `asan-engine (5)`: `6 of 100 seeds 
 
 Foreign keys came to `main` meanwhile (#406), and the pull request had conflicts in twenty files, so CI did not run on it. I merged `main`. The count files were not recounted after that: a script put the rows of `schema` beside those of `foreignkeys`, and added what `schema` had added to the sums of `default`, `hammer`, and `turns`. A run of each of the two profiles in `TestDifferential` gave exactly the rows in the file. The comparison of `sqlite_master` did not reach the changes of the profile `foreignkeys`, which `pair.checkKeyed` runs, so I put it there too. It first failed in 21 sequences, because the second instance runs a text of several statements only after the first has run them one by one.
 
-After the fixes of the fourth round only the Opus reviewer could look again: codex ended with `ERROR: You’ve hit your usage limit.` Opus found that the advice to keep the condition of an ON did not say to put it in brackets, so one with an `or` gave other rows, and that a condition on `origin` cannot be kept. The message now says both.
+The cold open (#414) then moved the schedule of the simulation. Its recount failed with `no run reaches "schema: duplicate apart from its first row", which is required, three times`, and I left that kind out. The run's log has the sums of each environment, and a run of the profile's own shard has its cells, so a script wrote `TestSimulation.tsv` from the two. The sums without the cells of `schema` are those of `main` in every row.
+
+After the fixes of the fourth round codex first ended with `ERROR: You’ve hit your usage limit.` and ran again later. It found that `FuzzSQL` did not compare `sqlite_master` after a statement on foreign keys. Opus found that the advice to keep the condition of an ON did not say to put it in brackets, so one with an `or` gave other rows, and that a condition on `origin` cannot be kept. The message now says both.
 
 ### What I learned
 
