@@ -491,7 +491,7 @@ func (s *subqueries) itsNames(ctx context.Context, b build, in *inner) error {
 	t := in.s.table
 	of := columnPositions(t)
 	if names, _ := s.outside(in, of); names != nil {
-		if err := s.unordered(in, of, names); err != nil {
+		if err := s.unordered(in, names); err != nil {
 			return err
 		}
 	}

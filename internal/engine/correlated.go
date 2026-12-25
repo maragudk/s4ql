@@ -108,12 +108,12 @@ func outerAggregate(names []outsideName) *stmt.NotSupportedError {
 // one of the statement, whose misuse it gives in an order of its own.
 func (s *subqueries) outerAggregates() bool {
 	return slices.ContainsFunc(s.all(), func(in *inner) bool {
-		return in.lateral != nil && in.agg != nil && s.aggregates(in)
+		return in.lateral != nil && in.agg != nil && s.hasOuterAggregate(in)
 	})
 }
 
-// aggregates reports whether the subquery in, whose table is found, has an aggregate that [outerAggregate] refuses.
-func (s *subqueries) aggregates(in *inner) bool {
+// hasOuterAggregate reports whether the subquery in, whose table is found, has an aggregate that [outerAggregate] refuses.
+func (s *subqueries) hasOuterAggregate(in *inner) bool {
 	of := columnPositions(in.s.table)
 	names, _ := s.outside(in, of)
 	return in.outerAggregate(s.known(in, of, names))
@@ -137,17 +137,17 @@ func (s *subqueries) known(in *inner, of map[string]int, names []outsideName) ma
 // of the statement, has errors of its own for an alias of an aggregate or of a window function, and tells an alias
 // of the statement from one of the subquery with the same name. The refusal comes before any other error of the
 // subquery, and any later one of the statement.
-func (s *subqueries) unordered(in *inner, of map[string]int, names []outsideName) error {
+func (s *subqueries) unordered(in *inner, names []outsideName) error {
 	for _, n := range names {
 		switch alias := s.aliases[n.name.Fold()]; {
 		case n.position >= 0:
 		case alias.window, in.set != nil && alias.agg:
-			return &stmt.NotSupportedError{What: "alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and write its value as an argument in the subquery", Offset: n.name.Offset}
+			return &stmt.NotSupportedError{What: "alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and run the subquery with its value, or with that of each group, as an argument", Offset: n.name.Offset}
 		case in.set != nil && in.aliases()[n.name.Fold()]:
 			return aliasOutside(n.name.Offset)
 		}
 	}
-	if in.agg != nil && names != nil && (in.set != nil || in.agg.GroupBy == nil && len(in.agg.Having) > 0) && s.aggregates(in) {
+	if in.agg != nil && names != nil && (in.set != nil || in.agg.GroupBy == nil && len(in.agg.Having) > 0) && s.hasOuterAggregate(in) {
 		return outerAggregate(names)
 	}
 	return nil
@@ -166,7 +166,7 @@ func (s *subqueries) listedAggregate() error {
 			continue
 		}
 		names := in.outerInFilter()
-		if names == nil && s.aggregates(in) {
+		if names == nil && s.hasOuterAggregate(in) {
 			names, _ = s.outside(in, columnPositions(in.s.table))
 		}
 		if names != nil {
@@ -230,7 +230,7 @@ func (l *lateral) refuse(what string, offset int) {
 // stand for any row.
 func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[string]int, names []outsideName) error {
 	if in.set != nil {
-		if err := s.unordered(in, of, names); err != nil {
+		if err := s.unordered(in, names); err != nil {
 			return err
 		}
 	}
@@ -282,7 +282,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 				l.refuse("column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", e.Column.Offset)
 			}
 		}
-		if s.aggregates(in) {
+		if s.hasOuterAggregate(in) {
 			refused := outerAggregate(names)
 			l.refuse(refused.What, refused.Offset)
 		}
@@ -333,6 +333,10 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	}
 	l.query = queryOf(selected)
 	l.query.Set, l.query.Select = in.query.Set, selected
+	if a, _ := l.query.aggregate(); a != nil && in.set != nil {
+		// Nothing else has looked at what the aliases in its GROUP BY decide.
+		a.Refused = in.agg.Refused
+	}
 	l.query.nameParameters(func(number int) string {
 		if at := number - len(b.args) - 1; at >= 0 && at < len(l.columns) {
 			return l.nameOf(s.outer, at)

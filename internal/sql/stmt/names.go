@@ -394,9 +394,11 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 			case advice == "":
 			case !check.limited:
 				what += "; leave out ORDER BY, which decides nothing in a subquery without LIMIT"
+			case r.allOutside(key):
+				what += "; write the GROUP BY terms in place of the term, which has one value for all groups"
 			case slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn, ExprLike}, key.Kind):
 				// The calls below take no comparison.
-				what += "; " + advice
+				what += "; " + advice + "; if not, " + r.readAlone()
 			default:
 				what += "; " + advice + "; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms"
 			}

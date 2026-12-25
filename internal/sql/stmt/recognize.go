@@ -1914,6 +1914,11 @@ func (r *recognizer) outside(n Name) bool {
 	return n.Qualifier != "" && r.inSubquery() && r.core != nil && !slices.Contains(r.tables, asciiLower(n.Qualifier))
 }
 
+// allOutside reports whether every column in e is [recognizer.outside].
+func (r *recognizer) allOutside(e Expression) bool {
+	return (e.Kind != ExprColumn || r.outside(e.Column)) && !slices.ContainsFunc(e.Operands, func(o Expression) bool { return !r.allOutside(o) })
+}
+
 // matchGroup gives the number, from 1, of the first of keys that is e for SQLite, which compares what
 // the names stand for, or 0.
 func (r *recognizer) matchGroup(keys []Expression, e Expression) int {

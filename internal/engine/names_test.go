@@ -848,7 +848,7 @@ func TestNames_ambiguousInside(t *testing.T) {
 			"select count(*) as z from v having count(*) in (select z from u)",
 			"select count(*) over () as z from v where k in (select z from t)",
 		} {
-			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and write its value as an argument in the subquery"), src)
+			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and run the subquery with its value, or with that of each group, as an argument"), src)
 			d.run(strings.NewReplacer("max(z)", "max(?)", "select z", "select ?").Replace(src), 3).ok()
 		}
 		// The aggregate in a statement of its own, as the message says.
@@ -979,15 +979,11 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 			"select (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1) from t":              {"; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms", "select (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1) from t"},
 			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1)": {"; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms", "select k from t where k in (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1)"},
 			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k)":         {"GROUP BY column; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "select k from t where k in (select max(k) from u group by 2 * t.k - k)"},
-			"select k from t where k in (select max(k) from u group by v.k = k order by k = k limit 1)":         {"as in t.c (at offset", ""},
+			"select k from v where k in (select max(k) from u group by v.k = k order by k = k limit 1)":         {"as in t.c; if not, read the values in a statement of its own, ", "select k = k from t group by k = k order by k = k limit 1"},
+			"select k from t where k in (select count(*) from u group by k order by t.k limit 1)":               {"; write the GROUP BY terms in place of the term, which has one value for all groups", "select k from t where k in (select count(*) from u group by k order by k limit 1)"},
 		} {
-			if tc.rewrite == "" {
-				src = strings.Replace(src, "from t where", "from v where", 1)
-			}
 			is.True(t, strings.Contains(d.run(src).got.message, tc.message), src)
-			if tc.rewrite != "" {
-				d.run(tc.rewrite).ok()
-			}
+			d.run(tc.rewrite).ok()
 		}
 	})
 
@@ -996,6 +992,11 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 		const src = "select (select (v * 0.0) * 2 from t group by v * 0.0 having max(o.b + k) > 0 and min(k) > 0 and max(b + k) > 0) from o"
 		is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: min or max of a column written with its table and of one without, in a subquery with GROUP BY; write each column with its table before it, as in t.c"))
 		d.run(strings.Replace(src, "max(b + k)", "max(o.b + k)", 1)).ok()
+		// The names of the GROUP BY decide the refusal on the columns of the tables.
+		d = nestedNames(t)
+		const aliased = "select k from v where k in (select k + 1 as a from t group by a, k + 1 having max(v.b + k) > 0 and max(b + k) > 0)"
+		is.Equal(t, "not supported", d.run(aliased).got.err)
+		d.run(strings.Replace(aliased, "max(b + k)", "max(v.b + k)", 1)).ok()
 	})
 
 	t.Run("should say to write the table in both terms where one column outside the subquery is written in two ways", func(t *testing.T) {
