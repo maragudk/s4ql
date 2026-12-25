@@ -238,7 +238,7 @@ None.
 
 ### What I did
 
-Eight rounds, on 3acfb39e, 00d11fb0, 57e1f7f9, 7b73b4b2, ccf8f3ce, 2021c3e4, eccddbf7, and the commit after it. The first found the internal error of a subquery with `randomblob` in an update that reads its rows again, the aggregate of outer columns in IN, and columns of the statement beside an aggregate. Every later round found faults of advice only: no statement that ran gave other rows than SQLite.
+Eight rounds, on 3acfb39e, 00d11fb0, 57e1f7f9, 7b73b4b2, ccf8f3ce, 2021c3e4, eccddbf7, and 6c17c312. The first found the internal error of a subquery with `randomblob` in an update that reads its rows again, the aggregate of outer columns in IN, and columns of the statement beside an aggregate. Every later round found faults of advice only: no statement that ran gave other rows than SQLite.
 
 `TestSimulation` of the other profiles then panicked, since a few subqueries of their generators, which the engine refused before, now run as correlated ones. `run.strayed` in `/internal/engine/simulation_test.go` judges those, and counts them.
 
@@ -270,7 +270,7 @@ The messages of `rejectJoinIn` and `nestedSubquery` in `/internal/sql/stmt`, and
 
 ### Future work
 
-`in` of a subquery inside a subquery is still told to run alone, also where it names a column of the subquery around it. It then fails with `no such column`.
+The eighth round, on 6c17c312, was about the text of the advice for a subquery in a subquery: what to leave out when the rows of the statement are read, and where a `with` stays. The advice now says so, also inside `in`. It does not hold for an aggregate of the statement's columns alone two levels deep, which /docs/todo/subqueries.md names. No ninth round ran, because only texts of the recognizer and tests changed after it.
 
 ## Step 6: The final runs
 
