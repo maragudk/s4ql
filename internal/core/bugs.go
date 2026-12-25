@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -383,12 +384,14 @@ func (d *DB) walkFile() string {
 	return d.path + "-walk"
 }
 
-// keepWalk writes the names of the walk to a file next to the cache: the planted bug walkKept.
-func (d *DB) keepWalk(missing []walked) {
-	if !d.bugs.walkKept {
+// keepWalk writes the names of the walk to a file next to the cache, unless it is one that was kept:
+// the planted bug walkKept.
+func (d *DB) keepWalk(missing []walked, stale bool) {
+	if !d.bugs.walkKept || stale {
 		return
 	}
-	var names []byte
+	// The ID of the instance comes first, by which it knows its own walk.
+	names := []byte(d.id + "\n")
 	for _, w := range slices.Backward(missing) {
 		names = append(names, w.name[:]...)
 	}
@@ -405,8 +408,12 @@ func (d *DB) keptWalk(from format.Name) ([]walked, bool) {
 	if !d.bugs.walkKept || !first {
 		return nil, false
 	}
-	names, err := os.ReadFile(d.walkFile())
+	kept, err := os.ReadFile(d.walkFile())
 	if err != nil {
+		return nil, false
+	}
+	id, names, _ := bytes.Cut(kept, []byte("\n"))
+	if string(id) == d.id {
 		return nil, false
 	}
 	var missing []walked

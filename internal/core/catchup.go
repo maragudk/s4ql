@@ -107,7 +107,7 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 		name = parent
 	}
 	walk = clock.phase(attrDurationWalk)
-	d.keepWalk(missing)
+	d.keepWalk(missing, stale)
 
 	var wrapRollback func(rollback func() error)
 	if wrap := d.options.hooks.replayRollback; wrap != nil {

@@ -1743,7 +1743,7 @@ var plantedBugs = []plantedBug{
 		control: new(plant(walking(func(w *workload) {
 			w.faults.BrokenRead, w.faults.CutOff, w.faults.Outage = 0, 0, 0
 		}), "brokenKept")),
-		symptoms: []string{"the cache of", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
+		symptoms: []string{"the cache of", "which the log does not hold", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
 	},
 	{
 		// A catch-up fails for a lost lease, a stop, or a close of its instance, one of which every
@@ -1760,7 +1760,7 @@ var plantedBugs = []plantedBug{
 			w.damaged = 200
 		}), "walkUnchecked"),
 		control:  new(plant(walking(func(w *workload) {}), "walkUnchecked")),
-		symptoms: []string{"the cache of", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
+		symptoms: []string{"upsert: invalid: a row of", "the cache of", "which the log does not hold", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
 	},
 	{
 		// An instance that takes the kept walk tries its catch-up again forever, and is seen when it
@@ -1773,7 +1773,7 @@ var plantedBugs = []plantedBug{
 		control: new(plant(walking(func(w *workload) {
 			w.instances, w.closes, w.ops = 2, 0, 60
 		}), "walkKept")),
-		symptoms: []string{"the instance stopped", "no instance serves", stale},
+		symptoms: []string{"commit: not committed: the log is at", "the instance stopped", "no instance serves", stale},
 	},
 	{
 		bug:      "prefixBounds",
