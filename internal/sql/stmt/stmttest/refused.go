@@ -2,11 +2,12 @@ package stmttest
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"maragu.dev/s4ql/internal/sql/ast"
+	"maragu.dev/s4ql/internal/sql/parser"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/token"
 )
@@ -62,7 +63,28 @@ func FollowStatement(message, src string, args []any) (string, []any, bool) {
 // that is false: 0 and exists (select 1 from missing).
 func NamesMissingTable(src, failed string) bool {
 	_, name, ok := strings.Cut(failed, ": no such table: ")
-	return ok && regexp.MustCompile("(?i)(\\b(from|join|in)|,)(\\s+|\\s*[\"\x60\\[])"+regexp.QuoteMeta(name)+"\\b").MatchString(src)
+	if !ok {
+		return false
+	}
+	tree, _, err := parser.Parse(src)
+	if err != nil || tree == nil {
+		return false
+	}
+	found := false
+	ast.Walk(tree, func(n ast.Node) bool {
+		var table ast.QualifiedName
+		switch n := n.(type) {
+		case *ast.TableSource:
+			table = n.Name
+		case *ast.TargetTable:
+			table = n.Name
+		case *ast.InTable:
+			table = n.Name
+		}
+		found = found || strings.EqualFold(strings.Trim(table.Name.Text, "\"\x60[]'"), name)
+		return true
+	})
+	return found
 }
 
 // numberOf the parameter of the name in src, or 0: SQLite gives a ? and a new name the number after the highest one

@@ -180,7 +180,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select row_number() over (order by k nulls last) from t", "NULLS FIRST or NULLS LAST in a window; put a term before this one, IS NULL of it for NULLS LAST and IS NOT NULL for NULLS FIRST", 37},
 		{"select row_number() over (order by b collate nocase, k) from t", "COLLATE", 35},
 		{"select row_number() over (order by (select k from u), k) from t", "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x", 35},
-		{"select row_number() over (order by exists (select k from u), k) from t", "EXISTS in a sort key", 35},
+		{"select row_number() over (order by exists (select k from u), k) from t", "EXISTS in a sort key; give it an alias as a result column of a subquery in FROM, and name the alias in its place", 35},
 
 		{"select row_number() over (order by k) + 1 from t", operand, 7},
 		{"select 1 + count(*) over () from t", operand, 11},

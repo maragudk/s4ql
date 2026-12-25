@@ -67,6 +67,9 @@ func TestNamesMissingTable(t *testing.T) {
 		{"should tell the missing table that the refused statement names", "select not (0 and exists (select 1 from [People])) from t", "1/1: no such table: people", true},
 		{"should not tell a missing table that only the other statement names", "select k from t", "1/1: no such table: people", false},
 		{"should not tell a missing table whose name only a column has", "select people from jobs", "1/1: no such table: people", false},
+		{"should not tell a missing table whose name only a later column has", "select k, people from jobs", "1/1: no such table: people", false},
+		{"should not tell a missing table whose name only a sort key has", "select k from jobs order by k, people", "1/1: no such table: people", false},
+		{"should tell the missing table after a comma", "select 1 from jobs as a,people", "1/1: no such table: people", true},
 		{"should not tell another error", "select k from people", "1/1: no such column: people", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {

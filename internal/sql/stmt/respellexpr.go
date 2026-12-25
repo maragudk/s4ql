@@ -192,6 +192,10 @@ func (r *respeller) column(e *ast.ColumnRef) spelled {
 	name := r.name(e.Column)
 	switch key := nameKey(e.Column); {
 	case e.Table.Present() && !e.Schema.Present() && r.target != "" && nameKey(e.Table) == r.target:
+		if slices.Contains([]string{"current_date", "current_time", "current_timestamp", "true", "false"}, asciiLower(e.Column.Text)) {
+			// Alone and without double quotes, it is a value.
+			name = quoteName(e.Column.Text)
+		}
 	case e.Table.Present():
 		if !e.Schema.Present() && nameKey(e.Table) == r.dropped && r.dropped != "" {
 			return r.fail()
@@ -475,6 +479,7 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 	case *ast.InList:
 		return r.inList(e, want)
 	case *ast.InSelect:
+		r.unnested(e.X)
 		return leaf(true, r.value(e.X, false, false), " ", r.in(e.Not.Present() == want), " ", r.within(true, func() spelled {
 			return join("(", r.node(e.Select), ")")
 		}))
@@ -482,6 +487,7 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 		if e.LParen.Present() {
 			break
 		}
+		r.unnested(e.X)
 		return leaf(true, r.value(e.X, false, false), " ", r.in(e.Not.Present() == want), " (", r.word("select"), " * ", r.word("from"), " ", r.table(e.Name), ")")
 	case *ast.Exists:
 		return r.exists(e, want)
@@ -652,7 +658,7 @@ func (r *respeller) collated(e ast.Expr, collation string) spelled {
 	if x == e {
 		r.unnested(e)
 	}
-	if l, ok := withoutParentheses(x).(*ast.Literal); ok && l.Value.Kind != token.String && l.Value.Kind != token.Null && collation != "" && collation != "binary" {
+	if givesNumber(x) && collation != "" && collation != "binary" {
 		// A function of text would change the value, which no collation compares.
 		return r.fail()
 	}
@@ -665,6 +671,21 @@ func (r *respeller) collated(e ast.Expr, collation string) spelled {
 		return join("rtrim(", r.value(x, false, false), ")")
 	}
 	return r.fail()
+}
+
+// givesNumber reports whether e is a blob, a number, or an operator that gives one.
+func givesNumber(e ast.Expr) bool {
+	switch e := withoutParentheses(e).(type) {
+	case *ast.Literal:
+		return e.Value.Kind != token.String && e.Value.Kind != token.Null
+	case *ast.Cast:
+		return affinityOf(e.Type) != "TEXT"
+	case *ast.Unary:
+		return e.Op.Kind != token.Plus || givesNumber(e.X)
+	case *ast.Binary:
+		return e.Op.Kind != token.Concat
+	}
+	return false
 }
 
 // unnested fails where one of the values has a COLLATE in it that does not stand around the whole of it: SQLite

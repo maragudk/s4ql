@@ -2181,7 +2181,7 @@ It adds nothing to `name in brackets`, `name in backticks`, `single-quoted name`
 | `value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING` | The same without an aggregate in the list. |
 | `value in GROUP BY; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments` | The same in a subquery used as a value. |
 | `value in GROUP BY; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments` | The same in a subquery of IN. |
-| `EXISTS in a sort key` | An EXISTS subquery in GROUP BY or in the ORDER BY of an aggregate query. |
+| `EXISTS in a sort key; give it an alias as a result column of a subquery in FROM, and name the alias in its place` | An EXISTS subquery in GROUP BY or in the ORDER BY of an aggregate query. |
 | `column outside GROUP BY` | A column in the select list, HAVING, or a sort expression lies outside every aggregate and every matching grouping expression. |
 | `column outside GROUP BY; write a column that is outside the subquery with its table before it, as in t.c` | The same for a column without its table in a subquery. |
 | `column outside GROUP BY; where no column of its tables has the name, write the expression that the alias names in its place` | The same for an alias of a subquery in its HAVING, as in `(select max(u.k) as m from u having m > 7)`. |

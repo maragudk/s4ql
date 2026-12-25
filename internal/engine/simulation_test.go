@@ -7913,15 +7913,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionLimitPerArm", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionOrderFirst", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order"), compoundRows...)},
 		{"unionUncharged", hammerWorkload, "hammer", stmttest.Union, []string{"spools of an arm and around it exceeded "}},
-		{"adviceBetweenOpen", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
-		{"adviceNotKeepsAnd", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
-		{"adviceIsWithoutNull", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
-		{"adviceArgumentsAsBefore", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
-		{"adviceOffsetShort", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
-		{"adviceConditionElse", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
-		{"adviceCollateOnce", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
-		{"adviceRightInner", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
-		{"adviceNullsUsual", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
 		// The bugs of the expressions of VALUES, on the profile whose inserts have them. Each is found by
 		// the insert itself first, and then by what a later statement or the replay of the log makes of its
 		// rows. The first two shift a time, as [shiftOf] says: a value of the shift can also be a key or
@@ -8049,6 +8040,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"foreignActionsCounted", defaultWorkload, "default", stmttest.ForeignKeys, []string{toldOther}},
 		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
 		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
+		{"adviceBetweenOpen", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceNotKeepsAnd", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceIsWithoutNull", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceArgumentsAsBefore", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceOffsetShort", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceConditionElse", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceCollateOnce", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceRightInner", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
+		{"adviceNullsUsual", defaultWorkload, "default", stmttest.Refusals, wrongRewrite},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
 	// affect: its form in the statement, or a table that the profile writes with one.

@@ -106,7 +106,7 @@ return tx.Commit()
 
 Every table is `STRICT, WITHOUT ROWID` and has a primary key of one or more columns. The types are `INT`, `INTEGER`, `REAL`, `TEXT`, and `BLOB`. A column can be `NOT NULL` and `UNIQUE`, and can have a `DEFAULT`: a literal, `CURRENT_TIMESTAMP`, or an expression in parentheses. Nothing numbers the rows, not even for `INTEGER PRIMARY KEY`, so give the key in each `INSERT` or by a `DEFAULT`.
 
-A foreign key is `REFERENCES p (id)` on a column, or `FOREIGN KEY (a, b) REFERENCES p (x, y)` after the columns, with `ON DELETE CASCADE`, `ON DELETE SET NULL`, or neither. It is always enforced, at the end of each statement. The table it references must exist, with the referenced columns as its primary key or `UNIQUE`.
+A foreign key is `REFERENCES p (id)` on a column, or `FOREIGN KEY (a, b) REFERENCES p (x, y)` after the columns, with `ON DELETE CASCADE`, `ON DELETE SET NULL`, or neither. It is always enforced, at the end of each statement. It references the table itself or one that exists, by the columns of its primary key, of a `UNIQUE`, or of a unique index.
 
 An index, unique or not, is on columns, each `ASC` or `DESC`. A column added to a table with rows takes only a literal as its default, and needs one other than `NULL` if it is `NOT NULL`. SQL cannot read the schema; use `IF NOT EXISTS` and `IF EXISTS`.
 
@@ -511,7 +511,9 @@ select id from posts where parent = ? or parent is null and ? is null;
   `select id from users where (id in ('u1', 'u2')) = 1` → `select id from users where case when id in ('u1', 'u2') then 1 when id not in ('u1', 'u2') then 0 end = 1`
 - **EXISTS as an operand**: leave the comparison out, as in EXISTS (...) for EXISTS (...) = 1, or run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
   `select id, exists (select id from posts) + 1 as n from users` → `select exists (select id from posts) as v` and `select id, 2 as n from users`
-- **EXISTS in …**: run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
+- **EXISTS in a sort key**: depends on the statement; here, give it an alias as a result column of a subquery in FROM, and name the alias in its place.
+  `select count(*) as n from users group by exists (select id from posts where user_id = users.id)` → `select count(*) as n from (select exists (select id from posts where user_id = users.id) as e from users) as x group by e`
+- **EXISTS in …**: in SET, select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction.
   `update users set active = exists (select id from posts where views > 5) where id = 'u1'` → `select exists (select id from posts where views > 5) as v` and `update users set active = 1 where id = 'u1'`
 - **LIKE in …**: write CASE WHEN a LIKE b THEN 1 WHEN a NOT LIKE b THEN 0 END in its place.
   `update users set active = name like 'a%'`
@@ -568,7 +570,7 @@ update users set age = (select count(*) from posts where posts.user_id = users.i
 
 <!-- refused: Subqueries -->
 
-- **alias in a subquery**: leave the alias out; nothing reads the name.
+- **alias in a subquery**: leave the alias out, and where the subquery reads it, write its expression in its place.
   `select id from users where exists (select id as n from posts)` → `select id from users where exists (select id from posts)`
 - **\* and another result column**: select the one column that is compared; SQLite gives an error too.
   `select id from posts where user_id = (select *, id from users)`
@@ -582,12 +584,12 @@ update users set age = (select count(*) from posts where posts.user_id = users.i
   `select id from users where id in (select 'u1')`
 - **subquery in an IN list**: depends on the statement; here, in a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a \<> (SELECT ...) AND a NOT IN (...).
   `select id from users where id in ((select user_id from posts where id = 1), 'u2')` → `select id from users where id = (select user_id from posts where id = 1) or id in ('u2')`
-- **column with the name of a table**: leave the name of the schema out.
+- **column with the name of a table**: leave the name of the schema out, and in an index or a key that of the table too.
   `select main.posts.id from posts` → `select posts.id from posts`
 - **correlated subquery in …**: the message says what to write.
   `select distinct name, (select count(*) from posts where user_id = users.id) as n from users` → `select distinct * from (select name, (select count(*) from posts where user_id = users.id) as n from users) as x`
 - **aggregate of columns outside a subquery alone, …**: the message says what to write.
-  `select (select max(users.id) from posts) as v from users` → `select max(id) from users`
+  `select (select max(users.id) from posts) as v from users` → `select max(id) as v from users` and `select exists (select id from posts) as posted`
 - **subquery in …**: depends on the statement; here, run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments.
   `select id from users where id = (select user_id from posts where id = (select post_id from tags where id = 3))` → `select post_id from tags where id = 3` and `select id from users where id = (select user_id from posts where id = 3)`
 - **subquery of more than one column**: select the one column that is compared; SQLite gives an error too.

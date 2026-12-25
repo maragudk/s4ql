@@ -606,7 +606,7 @@ func (r *respeller) insert(c *ast.Insert) spelled {
 			// A row can conflict with one before it by another key.
 			return r.copied(c, nil)
 		}
-		r.given("if no row with another primary key has a unique value of the new one and no NOT NULL column with a default is given NULL, " +
+		r.given("if no row with another primary key has a unique value of the new one, no NOT NULL column with a default is given NULL, and no row references the row ON DELETE CASCADE or ON DELETE SET NULL, " +
 			"with the columns of the primary key in place of <primary key>, SET without those and with each column of the table that is not in the list too, " +
 			"and DO NOTHING, which counts and returns no row, if SET has none")
 		r.placeholder = true

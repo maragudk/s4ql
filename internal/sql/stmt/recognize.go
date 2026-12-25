@@ -1868,7 +1868,7 @@ func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
 		exists = withoutParentheses(u.X)
 	}
 	if isExists(exists) {
-		r.reject("EXISTS in a sort key")
+		r.reject("EXISTS in a sort key; give it an alias as a result column of a subquery in FROM, and name the alias in its place")
 	}
 	if _, ok := x.(*ast.Paren); ok {
 		if _, ok := withoutParentheses(x).(*ast.ColumnRef); ok {

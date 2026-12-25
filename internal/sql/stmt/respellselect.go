@@ -109,9 +109,11 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 		}
 		c.from = spelled{sql: r.word("from") + " (" + r.word("select") + " 1 " + r.word("as") + " x) " + r.word("as") + " one"}
 	}
-	if s.Distinct.Kind == token.Distinct {
-		for _, column := range s.Columns {
-			if column.Expr != nil {
+	read := readColumns(s)
+	for i, column := range s.Columns {
+		// The select, the compound one, or the one around it compares the value by its collation.
+		if s.Distinct.Kind == token.Distinct || arm || r.nested || read[i] {
+			if column.Expr != nil && !isLogic(column.Expr) {
 				r.unnested(column.Expr)
 			}
 		}
@@ -160,6 +162,45 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 		c.limit = r.node(s.Limit)
 	}
 	return c, false
+}
+
+// readColumns gives the places of the result columns of s that another clause of s can read, by the alias or by the
+// position.
+func readColumns(s *ast.SimpleSelect) map[int]bool {
+	read := map[int]bool{}
+	var refs []*ast.ColumnRef
+	at := func(x ast.Expr) {
+		refs = append(refs, columnRefs(x)...)
+		if l, ok := peeled(x).(*ast.Literal); ok {
+			if n, err := strconv.Atoi(literalText(l.Value)); err == nil {
+				read[n-1] = true
+			}
+		}
+	}
+	if s.Where != nil {
+		refs = append(refs, columnRefs(s.Where)...)
+	}
+	if s.GroupBy != nil {
+		for _, x := range s.GroupBy.Exprs {
+			at(x)
+		}
+	}
+	if s.Having != nil {
+		refs = append(refs, columnRefs(s.Having)...)
+	}
+	if s.OrderBy != nil {
+		for _, t := range s.OrderBy.Terms {
+			at(t.X)
+		}
+	}
+	for _, ref := range refs {
+		for i, c := range s.Columns {
+			if c.Alias.Present() && !ref.Table.Present() && nameKey(c.Alias) == nameKey(ref.Column) {
+				read[i] = true
+			}
+		}
+	}
+	return read
 }
 
 // nameOf gives the key of the alias of the result column c, or, without one, that of its text, or "" for a column
@@ -584,7 +625,7 @@ func (p *paged) text(offset bool) (spelled, bool) {
 		return join("row_number() ", r.word("over"), " (", r.word("order by"), " ", order, ") ", r.word("as"), " ", place)
 	}
 	var body spelled
-	if s.GroupBy == nil {
+	if s.GroupBy == nil && !slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return holdsSelect(c.Expr) }) && !holdsSelect(s.OrderBy) {
 		inner.list = join(inner.list, ", ", window(over))
 		body = inner.text(r, s)
 	} else {
@@ -599,6 +640,17 @@ func (p *paged) text(offset bool) (spelled, bool) {
 		out = join(out, " ", r.word("limit"), " ", limit)
 	}
 	return out, true
+}
+
+// holdsSelect reports whether e holds a subquery.
+func holdsSelect(e ast.Node) bool {
+	found := false
+	ast.Walk(e, func(n ast.Node) bool {
+		_, ok := n.(*ast.Select)
+		found = found || ok
+		return !found
+	})
+	return found
 }
 
 // offset of l, the rows that it skips.
@@ -712,6 +764,10 @@ func (p *paged) term(t *ast.OrderingTerm) (string, spelled, bool) {
 	}
 	if c != "" {
 		return "", r.collated(x, c), true
+	}
+	if e, ok := x.(*ast.Exists); ok {
+		// It runs as a whole result column, and not in a CASE.
+		return "", r.exists(e, true).text, true
 	}
 	return "", r.value(x, false, false), true
 }
