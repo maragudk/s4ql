@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -83,6 +84,27 @@ func TestStoredDefault(t *testing.T) {
 			{op(stmt.ExprMatch, value(stmt.Integer(1)), value(stmt.Integer(2)), value(stmt.Text("a")), null, value(stmt.Text("b")), value(stmt.Text("c"))), `case integer:1 when integer:2 then text:"a" when null then text:"b" else text:"c" end`},
 			{op(stmt.ExprCase, stmt.Expression{Kind: stmt.ExprIn, Operator: stmt.OpIn, Operands: []stmt.Expression{value(stmt.Integer(1)), value(stmt.Integer(2)), null}}, value(stmt.Integer(1)), stmt.Expression{Kind: stmt.ExprIn, Operator: stmt.OpNotIn, Operands: []stmt.Expression{null, value(stmt.Integer(2))}}, value(stmt.Integer(3))), "case when integer:1 IN (integer:2, null) then integer:1 when null NOT IN (integer:2) then integer:3 end"},
 			{op(stmt.ExprCase, stmt.Expression{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNull, Operands: []stmt.Expression{op(stmt.ExprNegate, value(stmt.Integer(1)))}}, value(stmt.Integer(1)), stmt.Expression{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNotNull, Operands: []stmt.Expression{op(stmt.ExprNegate, value(stmt.Integer(2)))}}, value(stmt.Integer(3))), "case when -(integer:1) IS NULL then integer:1 when -(integer:2) IS NOT NULL then integer:3 end"},
+			{call(stmt.FuncLength, value(stmt.Blob{1})), `length(blob:"\x01")`},
+			{call(stmt.FuncUpper, value(stmt.Text("a"))), `upper(text:"a")`},
+			{calls(stmt.FuncSubstr, value(stmt.Text("a")), value(stmt.Integer(1))), `substr(text:"a", integer:1)`},
+			{calls(stmt.FuncSubstring, value(stmt.Text("a")), value(stmt.Integer(1)), value(stmt.Integer(-2))), `substring(text:"a", integer:1, integer:-2)`},
+			{calls(stmt.FuncReplace, value(stmt.Text("a")), value(stmt.Text("b")), value(stmt.Text("c"))), `replace(text:"a", text:"b", text:"c")`},
+			{call(stmt.FuncTrim, value(stmt.Text("a"))), `trim(text:"a")`},
+			{calls(stmt.FuncLtrim, value(stmt.Text("a")), value(stmt.Text("b"))), `ltrim(text:"a", text:"b")`},
+			{calls(stmt.FuncRtrim, value(stmt.Text("a")), value(stmt.Text("b"))), `rtrim(text:"a", text:"b")`},
+			{calls(stmt.FuncInstr, value(stmt.Text("a")), value(stmt.Text("b"))), `instr(text:"a", text:"b")`},
+			{call(stmt.FuncAbs, value(stmt.Real(-1.5))), "abs(real:-1.5)"},
+			{calls(stmt.FuncRound, value(stmt.Real(1.5)), value(stmt.Integer(1))), "round(real:1.5, integer:1)"},
+			{call(stmt.FuncUnicode, value(stmt.Text("a"))), `unicode(text:"a")`},
+			{calls(stmt.FuncChar, value(stmt.Integer(65)), value(stmt.Integer(66)), value(stmt.Integer(67))), "char(integer:65, integer:66, integer:67)"},
+			{call(stmt.FuncTypeof, null), "typeof(null)"},
+			{call(stmt.FuncOctetLength, value(stmt.Text("a"))), `octet_length(text:"a")`},
+			{call(stmt.FuncCastInteger, value(stmt.Text("1"))), `cast(text:"1" as INTEGER)`},
+			{call(stmt.FuncCastReal, null), "cast(null as REAL)"},
+			{call(stmt.FuncCastText, value(stmt.Integer(1))), "cast(integer:1 as TEXT)"},
+			{call(stmt.FuncCastBlob, value(stmt.Text("a"))), `cast(text:"a" as BLOB)`},
+			{calls(stmt.FuncMin, value(stmt.Integer(1)), null, value(stmt.Integer(2))), "min(integer:1, null, integer:2)"},
+			{calls(stmt.FuncMax, value(stmt.Real(1)), value(stmt.Real(2))), "max(real:1, real:2)"},
 			{op(stmt.ExprConcat, value(stmt.Text("m_")), call(stmt.FuncLower, call(stmt.FuncHex, call(stmt.FuncRandomblob, value(stmt.Integer(16)))))), `(text:"m_" || lower(hex(randomblob(integer:16))))`},
 			{op(stmt.ExprSubtract, op(stmt.ExprSubtract, value(stmt.Integer(9)), value(stmt.Integer(10))), value(stmt.Integer(1))), "((integer:9 - integer:10) - integer:1)"},
 			{op(stmt.ExprSubtract, value(stmt.Integer(9)), op(stmt.ExprSubtract, value(stmt.Integer(10)), value(stmt.Integer(1)))), "(integer:9 - (integer:10 - integer:1))"},
@@ -119,8 +141,28 @@ func TestStoredDefault(t *testing.T) {
 				argument = "'a', 'b'"
 			case stmt.FuncIif, stmt.FuncIf:
 				argument = "1 = 1, 'a'"
+			case stmt.FuncLength, stmt.FuncUnicode, stmt.FuncOctetLength, stmt.FuncCastInteger:
+				typ = "int"
+			case stmt.FuncInstr:
+				typ, argument = "int", "'a', 'b'"
+			case stmt.FuncSubstr, stmt.FuncSubstring:
+				argument = "'a', 1"
+			case stmt.FuncReplace:
+				argument = "'a', 'b', 'c'"
+			case stmt.FuncAbs:
+				typ, argument = "int", "1"
+			case stmt.FuncRound:
+				typ, argument = "real", "1.5"
+			case stmt.FuncChar:
+				argument = "65"
+			case stmt.FuncCastReal:
+				typ = "real"
+			case stmt.FuncCastBlob:
+				typ = "blob"
+			case stmt.FuncMin, stmt.FuncMax:
+				argument = "'a', 'b'"
 			}
-			_, err := stmt.Check("create table t (k int primary key, v " + typ + " default (" + f.String() + "(" + argument + "))) strict, without rowid")
+			_, err := stmt.Check("create table t (k int primary key, v " + typ + " default (" + f.Call(argument) + ")) strict, without rowid")
 			is.NotError(t, err, f.String())
 		}
 		// Every function of the pass, which numbers them from 1 and names each, is stored exactly where
@@ -420,6 +462,73 @@ func TestDefault_meanings(t *testing.T) {
 		{name: "iif(1 = 2, 'a', 1 = 1, 'b', 'c')", tree: call(13, no, text("a"), yes, text("b"), text("c")), want: `text "b"`},
 		{name: "if(1 = 2, 'a', 'b')", tree: call(14, no, text("a"), text("b")), want: `text "b"`},
 		{name: "if(1 = 1, 'a')", tree: call(14, yes, text("a")), want: `text "a"`},
+		// FUNCTION_LENGTH = 15: the characters of a text, and the bytes of a blob.
+		{name: "length('é😀')", tree: call(15, text("é😀")), want: "integer 2"},
+		{name: "length(x'c3a9')", tree: call(15, blob(0xc3, 0xa9)), want: "integer 2"},
+		// FUNCTION_UPPER = 16: of the letters of ASCII.
+		{name: "upper('aZé')", tree: call(16, text("aZé")), want: `text "AZé"`},
+		// FUNCTION_SUBSTR = 17 and FUNCTION_SUBSTRING = 18: from 1, or from the end, and a negative length
+		// gives what comes before.
+		{name: "substr('éabc', 2)", tree: call(17, text("éabc"), integer(2)), want: `text "abc"`},
+		{name: "substr('éabc', -3, 2)", tree: call(17, text("éabc"), integer(-3), integer(2)), want: `text "ab"`},
+		{name: "substr('éabc', 0, 2)", tree: call(17, text("éabc"), integer(0), integer(2)), want: `text "é"`},
+		{name: "substring(x'010203', 3, -2)", tree: call(18, blob(1, 2, 3), integer(3), integer(-2)), want: "blob 0102"},
+		{name: "substring(x'', 1)", tree: call(18, blob(), integer(1)), want: "null"},
+		// FUNCTION_REPLACE = 19.
+		{name: "replace('aaa', 'aa', 'b')", tree: call(19, text("aaa"), text("aa"), text("b")), want: `text "ba"`},
+		{name: "replace('aaa', '', 'b')", tree: call(19, text("aaa"), text(""), text("b")), want: `text "aaa"`},
+		// FUNCTION_TRIM = 20, FUNCTION_LTRIM = 21, and FUNCTION_RTRIM = 22: spaces, or the characters of a set.
+		{name: "trim(' \ta ')", tree: call(20, text(" \ta ")), want: `text "\ta"`},
+		{name: "trim('éaxé', 'éa')", tree: call(20, text("éaxé"), text("éa")), want: `text "x"`},
+		{name: "ltrim('xax', 'x')", tree: call(21, text("xax"), text("x")), want: `text "ax"`},
+		{name: "rtrim('xax', 'x')", tree: call(22, text("xax"), text("x")), want: `text "xa"`},
+		// FUNCTION_INSTR = 23: in characters of a text and in bytes of a blob, and 0 for none.
+		{name: "instr('éab', 'b')", tree: call(23, text("éab"), text("b")), want: "integer 3"},
+		{name: "instr(x'c3a962', x'62')", tree: call(23, blob(0xc3, 0xa9, 0x62), blob(0x62)), want: "integer 3"},
+		{name: "instr('a', 'A')", tree: call(23, text("a"), text("A")), want: "integer 0"},
+		{name: "instr('a', '')", tree: call(23, text("a"), text("")), want: "integer 1"},
+		// FUNCTION_ABS = 24.
+		{name: "abs(-2)", tree: call(24, integer(-2)), want: "integer 2"},
+		{name: "abs(-2.5)", tree: call(24, real(-2.5)), want: "real 2.5"},
+		{name: "abs(-9223372036854775808)", tree: call(24, integer(math.MinInt64)), fail: expr.ErrAbsolute},
+		// FUNCTION_ROUND = 25: a real, away from zero at a half, by SQLite's own digits.
+		{name: "round(-2.5)", tree: call(25, real(-2.5)), want: "real -3"},
+		{name: "round(-1.25, 1)", tree: call(25, real(-1.25), integer(1)), want: "real -1.3"},
+		{name: "round(1.005, 2)", tree: call(25, real(1.005), integer(2)), want: "real 1"},
+		{name: "round(7)", tree: call(25, integer(7)), want: "real 7"},
+		// FUNCTION_UNICODE = 26.
+		{name: "unicode('éa')", tree: call(26, text("éa")), want: "integer 233"},
+		{name: "unicode('')", tree: call(26, text("")), want: "null"},
+		// FUNCTION_CHAR = 27.
+		{name: "char(233, 97)", tree: call(27, integer(233), integer(97)), want: `text "éa"`},
+		{name: "char(-1)", tree: call(27, integer(-1)), want: "text \"\uFFFD\""},
+		{name: "char(0)", tree: call(27, integer(0)), fail: expr.ErrInvalidText},
+		// FUNCTION_TYPEOF = 28.
+		{name: "typeof(NULL)", tree: call(28, none), want: `text "null"`},
+		{name: "typeof(1.0)", tree: call(28, real(1)), want: `text "real"`},
+		// FUNCTION_OCTET_LENGTH = 29.
+		{name: "octet_length('é😀')", tree: call(29, text("é😀")), want: "integer 6"},
+		// FUNCTION_CAST_INTEGER = 30: the prefix that is a decimal integer, and a real without its fraction.
+		{name: "cast(' -12.9x' as integer)", tree: call(30, text(" -12.9x")), want: "integer -12"},
+		{name: "cast('0x1F' as integer)", tree: call(30, text("0x1F")), want: "integer 0"},
+		{name: "cast(-2.9 as integer)", tree: call(30, real(-2.9)), want: "integer -2"},
+		{name: "cast(1e300 as integer)", tree: call(30, real(1e300)), want: "integer 9223372036854775807"},
+		// FUNCTION_CAST_REAL = 31.
+		{name: "cast('-1.5e1x' as real)", tree: call(31, text("-1.5e1x")), want: "real -15"},
+		{name: "cast('1e400' as real)", tree: call(31, text("1e400")), fail: expr.ErrNotFinite},
+		// FUNCTION_CAST_TEXT = 32: a real with 17 digits at most, and the bytes of a blob.
+		{name: "cast(0.1 as text)", tree: call(32, real(0.1)), want: `text "0.1"`},
+		{name: "cast(1e15 as text)", tree: call(32, real(1e15)), want: `text "1000000000000000.0"`},
+		{name: "cast(1e18 as text)", tree: call(32, real(1e18)), want: `text "1.0e+18"`},
+		{name: "cast(x'ff' as text)", tree: call(32, blob(0xff)), fail: expr.ErrInvalidText},
+		// FUNCTION_CAST_BLOB = 33.
+		{name: "cast(12 as blob)", tree: call(33, integer(12)), want: "blob 3132"},
+		{name: "cast(NULL as blob)", tree: call(33, none), want: "null"},
+		// FUNCTION_MIN = 34 and FUNCTION_MAX = 35: every argument is computed, and NULL gives NULL.
+		{name: "min(2, 1, 3)", tree: call(34, integer(2), integer(1), integer(3)), want: "integer 1"},
+		{name: "min(1, NULL)", tree: call(34, integer(1), none), want: "null"},
+		{name: "min(NULL, 1 / 0)", tree: call(34, none, fails), fail: expr.ErrDivisionByZero},
+		{name: "max('a', 'B')", tree: call(35, text("a"), text("B")), want: `text "a"`},
 		// OPERATOR_EQUAL = 7 to OPERATOR_GREATER_OR_EQUAL = 12, each true, and false or NULL.
 		{name: "the six comparisons of 1 and 2", tree: truths(7, 8, 9, 10, 11, 12)(integer(1), integer(2)), want: `text "011100"`},
 		{name: "the six comparisons of 2 and 2", tree: truths(7, 8, 9, 10, 11, 12)(integer(2), integer(2)), want: `text "100101"`},
@@ -507,8 +616,8 @@ func ComputeDefault(e *s4qlpb.Expression, limit int, env expr.Env) (*s4qlpb.Valu
 // TestDefault_typings holds the three places that know the types of a stored function to each other:
 // the signatures of the commit format, which a reader checks a tree by; [stmt.TypeOf] and the
 // refusals of the statement pass, which take a default when its table is created; and the check of
-// the evaluator, which computes it. For each function of [storedFunctions], with a literal of each
-// type as its argument, as the default of a column of each type, the format takes the tree exactly
+// the evaluator, which computes it. For each function of [storedFunctions], with one, two, and three
+// literals of each type as its arguments, as the default of a column of each type, the format takes the tree exactly
 // where the pass takes the text and the evaluator checks the expression to the type of the column,
 // so that no change of one alone lets a default through that another refuses, or refuses one that
 // the others take.
@@ -532,26 +641,37 @@ func TestDefault_typings(t *testing.T) {
 		{"text", s4qlpb.Type_TYPE_TEXT, expr.TypeText},
 		{"blob", s4qlpb.Type_TYPE_BLOB, expr.TypeBlob},
 	}
+	// The lists of one, two, and three arguments.
+	lists := [][]int{{0}, {1}, {2}, {3}}
+	for from := 0; len(lists[from]) < 3; from++ {
+		for a := range arguments {
+			lists = append(lists, append(slices.Clone(lists[from]), a))
+		}
+	}
+	is.Equal(t, 4+16+64, len(lists))
 	taken := 0
-	for f, function := range storedFunctions {
+	for f := range storedFunctions {
 		if (stmt.Expression{Kind: stmt.ExprCall, Function: f}).Chooses() {
 			continue
 		}
-		for _, a := range arguments {
-			x := stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: a.value}}}
-			literal, err := eval(term(stmt.Term{Value: a.value}), nil)
+		for _, list := range lists {
+			var texts []string
+			x := stmt.Expression{Kind: stmt.ExprCall, Function: f}
+			for _, i := range list {
+				texts = append(texts, arguments[i].text)
+				x.Operands = append(x.Operands, stmt.Expression{Kind: stmt.ExprValue, Value: arguments[i].value})
+			}
+			tree, err := storedDefault(x)
 			is.NotError(t, err)
-			tree := s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: new(function), Arguments: []*s4qlpb.Expression{
-				s4qlpb.Expression_builder{Literal: literal}.Build()}}.Build()}.Build()
 			for _, c := range types {
-				name := fmt.Sprintf("%v(%v) as the default of a column of type %v", f, a.text, c.name)
+				name := fmt.Sprintf("%v as the default of a column of type %v", f.Call(strings.Join(texts, ", ")), c.name)
 				ct := s4qlpb.CreateTable_builder{Table: new("t"), Columns: []*s4qlpb.Column{
 					s4qlpb.Column_builder{Name: new("k"), Type: new(s4qlpb.Type_TYPE_INT)}.Build(),
 					s4qlpb.Column_builder{Name: new("v"), Type: new(c.typ), Nullable: new(true), Default: tree}.Build(),
 				}, PrimaryKey: []uint32{0}}.Build()
 				inFormat := format.CheckCreateTable(ct) == nil
 
-				s, err := stmt.Check("create table t (k int primary key, v " + c.name + " default (" + f.String() + "(" + a.text + "))) strict, without rowid")
+				s, err := stmt.Check("create table t (k int primary key, v " + c.name + " default (" + f.Call(strings.Join(texts, ", ")) + ")) strict, without rowid")
 				inPass := err == nil && s.(*stmt.CreateTable).Columns[1].Default.Expression.Present()
 				if inPass {
 					is.Equal(t, fmt.Sprintf("%#v", x), fmt.Sprintf("%#v", withoutSpans(s.(*stmt.CreateTable).Columns[1].Default.Expression)), name)
@@ -572,8 +692,11 @@ func TestDefault_typings(t *testing.T) {
 			}
 		}
 	}
-	// lower and strftime of text, hex of text and of a blob, and randomblob of an integer.
-	is.Equal(t, 5, taken)
+	// lower and strftime of text, hex of text and of a blob, and randomblob of an integer; length and
+	// octet_length of both; upper and unicode; substr and substring of both with one integer and with two;
+	// replace; the three trims with a set and without; instr of both; abs of both numbers and round of them
+	// with an integer and without; char of one to three integers; and typeof and the four casts of each type.
+	is.Equal(t, 5+4+2+8+1+6+2+2+4+3+5*4, taken)
 
 	// A function that chooses gives the type of its arguments, where that is one.
 	call := func(f stmt.Function, operands []stmt.Expression) stmt.Expression {
@@ -603,7 +726,7 @@ func TestDefault_typings(t *testing.T) {
 						s4qlpb.Column_builder{Name: new("v"), Type: new(c.typ), Nullable: new(true), Default: tree}.Build(),
 					}, PrimaryKey: []uint32{0}}.Build()
 					inFormat := format.CheckCreateTable(ct) == nil
-					_, err := stmt.Check("create table t (k int primary key, v " + c.name + " default (" + f.String() + "(" + strings.Join(texts, ", ") + "))) strict, without rowid")
+					_, err := stmt.Check("create table t (k int primary key, v " + c.name + " default (" + f.Call(strings.Join(texts, ", ")) + ")) strict, without rowid")
 					is.Equal(t, inFormat, err == nil, fmt.Sprint(name, ": the format and the pass: ", err))
 					program, err := expr.Check(x, func(stmt.Name) (expr.Column, error) { return expr.Column{}, errors.New("a column") })
 					inEvaluator := false
@@ -619,8 +742,8 @@ func TestDefault_typings(t *testing.T) {
 			}
 		}
 	}
-	// Each of the five functions with two arguments of each of the four types.
-	is.Equal(t, 5*4, taken)
+	// Each of the seven functions with two arguments of each of the four types.
+	is.Equal(t, 7*4, taken)
 }
 
 // withoutSpans is the expression e with the spans of its nodes cleared.

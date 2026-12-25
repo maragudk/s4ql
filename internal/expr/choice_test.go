@@ -223,6 +223,9 @@ func (k *classes) of(e stmt.Expression) (set map[string]bool, null bool) {
 			set["blob"] = true
 			return set, false
 		}
+		if e.Function.Computes() {
+			return k.ofFunction(e)
+		}
 		set["text"] = true
 		for _, o := range e.Operands {
 			_, n := k.of(o)
@@ -238,6 +241,9 @@ func (k *classes) of(e stmt.Expression) (set map[string]bool, null bool) {
 				set[c] = true
 			}
 			null = null && n
+		}
+		if e.Function == stmt.FuncMin || e.Function == stmt.FuncMax {
+			null = slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { _, n := k.of(o); return n })
 		}
 		if set["integer"] || set["real"] {
 			delete(set, "arithmetic")
@@ -276,6 +282,9 @@ func (k *classes) refused(e stmt.Expression, place string) bool {
 			"in a call of strftime":       {"text"},
 			"as the length of randomblob": {"integer"},
 		}[place]
+		if rest, ok := strings.CutPrefix(place, "where a function takes "); ok {
+			takes = strings.Split(rest, ",")
+		}
 		set, _ := k.of(e)
 		for c := range set {
 			if place != "" && !slices.Contains(takes, c) {
@@ -303,6 +312,12 @@ func (k *classes) refused(e stmt.Expression, place string) bool {
 		switch {
 		case e.Function == stmt.FuncNullif && compared(e.Operands...):
 			return true
+		case e.Function == stmt.FuncMin || e.Function == stmt.FuncMax:
+			for i := range e.Operands {
+				if compared(e.Operands[i:]...) {
+					return true
+				}
+			}
 		case e.Kind == stmt.ExprMatch:
 			all := e.Operands[:1:1]
 			for i := 1; i+1 < len(e.Operands); i += 2 {
@@ -320,12 +335,29 @@ func (k *classes) refused(e stmt.Expression, place string) bool {
 	case e.Kind == stmt.ExprConcat:
 		of[0], of[1] = "in a concatenation", "in a concatenation"
 	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob:
-		if set, _ := k.of(e.Operands[0]); set["real"] {
+		if set, null := k.of(e.Operands[0]); set["real"] && !null {
 			return true
 		}
 		of[0] = "as the length of randomblob"
 		if !e.Operands[0].Chooses() && len(e.Operands[0].Operands) > 0 {
 			of[0] = "in arithmetic"
+		}
+	case e.Function.Computes():
+		for i, o := range e.Operands {
+			of[i] = "where a function takes " + map[stmt.Argument]string{stmt.ArgText: "text", stmt.ArgTextOrBlob: "text,blob", stmt.ArgInteger: "integer",
+				stmt.ArgNumber: "integer,real", stmt.ArgAny: "integer,real,text,blob"}[e.Function.Argument(i)]
+			if set, null := k.of(o); e.Function.Argument(i) == stmt.ArgInteger && set["real"] && !null {
+				return true
+			}
+			if e.Function.Argument(i) == stmt.ArgInteger && !o.Chooses() && len(o.Operands) > 0 {
+				of[i] = "in arithmetic"
+			}
+		}
+		if (e.Function == stmt.FuncSubstr || e.Function == stmt.FuncSubstring) && (place == "in a concatenation" || place == "in a call of lower" || place == "where a function takes text") {
+			of[0] = "where a function takes text"
+		}
+		if e.Function == stmt.FuncInstr && compared(e.Operands...) {
+			return true
 		}
 	case e.Kind == stmt.ExprCall:
 		of[0] = "in a call of " + e.Function.String()
@@ -378,7 +410,13 @@ func (r *reference) choice(e stmt.Expression) (expr.Value, *refError) {
 			quiet.tally = func(string) {}
 			quiet.computed, quiet.models = map[stmt.Span]expr.Value{}, map[stmt.Span]strftimeModel{}
 			_, err := quiet.value(o)
-			r.untaken = r.untaken || quiet.untaken || err != nil && err.kind == expr.ErrTooLong
+			var tooLong func(o stmt.Expression) bool
+			tooLong = func(o stmt.Expression) bool {
+				// Another error may hide that of a part that SQLite computes.
+				_, err := quiet.value(o)
+				return err != nil && (err.kind == expr.ErrTooLong || slices.ContainsFunc(o.Operands, tooLong))
+			}
+			r.untaken = r.untaken || quiet.untaken || tooLong(o)
 			if err != nil {
 				r.tally(name + ": an operand that is not computed would fail")
 			}
@@ -398,6 +436,8 @@ func (r *reference) choice(e stmt.Expression) (expr.Value, *refError) {
 	}
 	when := func(i int) string { return map[bool]string{true: "the first WHEN", false: "a later WHEN"}[i <= 1] }
 	switch {
+	case e.Function == stmt.FuncMin || e.Function == stmt.FuncMax:
+		return r.extreme(e)
 	case e.Function == stmt.FuncNullif:
 		x, err := r.value(e.Operands[0])
 		if err != nil {
@@ -555,6 +595,9 @@ type choiceWriter struct {
 	args []*s4qlpb.Value
 	// limit of the case, or 0.
 	limit int
+	// functions reports whether w writes calls of the functions that [stmt.Function.Computes], CAST, min,
+	// and max, and values that are edges for them, as [choiceWriter.function] and [choiceWriter.edge] do.
+	functions bool
 }
 
 // The types of the values that a [choiceWriter] writes, as the columns of [schema] come in pairs.
@@ -578,7 +621,9 @@ func (w *choiceWriter) next() exprCase {
 		w.row[i] = w.value(t)
 	}
 	t := w.r.IntN(4)
-	if w.r.IntN(4) == 0 {
+	if w.functions && w.r.IntN(5) > 0 {
+		w.function(t, 2)
+	} else if w.r.IntN(4) == 0 {
 		w.operator(t, 3)
 	} else {
 		w.choice(t, 3)
@@ -618,6 +663,9 @@ func (w *choiceWriter) value(t int) *s4qlpb.Value {
 
 // some value of the type t that is not NULL.
 func (w *choiceWriter) some(t int) *s4qlpb.Value {
+	if w.functions && w.r.IntN(4) > 0 {
+		return w.edge(t)
+	}
 	switch t {
 	case writeInteger:
 		return integer([]int64{0, 1, 2, -1, 3, math.MaxInt64}[w.r.IntN(6)])
@@ -652,6 +700,8 @@ func (w *choiceWriter) expression(t, depth int, p choicePlace) {
 	switch n := w.r.IntN(10); {
 	case depth == 0 || n < 5:
 		w.leaf(t, p)
+	case w.functions && w.r.IntN(2) == 0:
+		w.function(t, depth-1)
 	case n < 7:
 		w.operator(t, depth-1)
 	default:

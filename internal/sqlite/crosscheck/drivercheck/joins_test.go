@@ -72,7 +72,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached("values: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true, false, false) + kind) }
-	case p.keys, p.advice == stmttest.Conditional.AdviceKind():
+	case p.keys, stmttest.FormsOf(p.advice) != nil:
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case p.returnings:
 		reached = p.returningReached

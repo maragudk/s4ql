@@ -60,6 +60,8 @@ type recognizer struct {
 	// inDefault reports whether the recognizer reads the expression of a DEFAULT, which calls only the
 	// functions of [defaultFunctions].
 	inDefault bool
+	// inAdd reports whether the recognizer reads the column of an ALTER TABLE ADD COLUMN.
+	inAdd bool
 	// aggregates is the number of aggregates recognized in the statement so far, counted as they
 	// stand in the text.
 	aggregates int
@@ -180,6 +182,12 @@ func (r *recognizer) reject(what string) {
 	panic(stop{&NotSupportedError{What: what, Offset: r.at()}})
 }
 
+// rejectAt rejects the statement as not supported, with what, at the offset of a token that is taken
+// already.
+func (r *recognizer) rejectAt(what string, offset int) {
+	panic(stop{&NotSupportedError{What: what, Offset: offset}})
+}
+
 // unexpected next token: the statement is not supported, for what that token is part of.
 func (r *recognizer) unexpected() {
 	if r.next == len(r.tokens) {
@@ -211,6 +219,8 @@ func (r *recognizer) statement() Statement {
 		s = r.drop(c)
 	case *ast.CreateIndex:
 		s = r.createIndex(c)
+	case *ast.AlterTable:
+		s = r.alterTable(c)
 	}
 	if r.tree.Semi.Present() {
 		r.take(r.tree.Semi)
@@ -239,7 +249,7 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 			// The commas between the columns come first, before those of the table constraints.
 			r.take(c.Commas[i-1])
 		}
-		column := r.column(d, key)
+		column := r.column(d, key, s)
 		key = key || column.PrimaryKey
 		s.Columns = append(s.Columns, column)
 	}
@@ -254,7 +264,9 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 				r.take(commas[0])
 				commas = commas[1:]
 			}
+			start := r.at()
 			s.PrimaryKey = r.tablePrimaryKey(pk, key)
+			r.notUnique(s, s.PrimaryKey, start)
 			key = true
 			for _, n := range s.PrimaryKey {
 				if i := s.column(n); i >= 0 {
@@ -263,12 +275,23 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 			}
 			continue
 		}
+		if u, ok := k.(*ast.TableUnique); ok {
+			if comma {
+				r.take(commas[0])
+				commas = commas[1:]
+			}
+			r.tableUnique(u, key, s)
+			continue
+		}
 		if !comma && r.at() != k.Bounds().Start {
 			break
 		}
 		if _, ok := k.(*ast.ConstraintName); ok && i+1 < len(c.Constraints) {
-			if _, ok := c.Constraints[i+1].(*ast.TablePrimaryKey); ok {
+			switch c.Constraints[i+1].(type) {
+			case *ast.TablePrimaryKey:
 				r.reject("CONSTRAINT name of a PRIMARY KEY; leave it out, since a name changes nothing")
+			case *ast.TableUnique:
+				r.reject("CONSTRAINT name of a UNIQUE; leave it out, since a name changes nothing")
 			}
 		}
 		r.reject("table constraint")
@@ -277,6 +300,12 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 		r.reject("table without PRIMARY KEY")
 	}
 	r.take(c.RParen)
+	// A key of several columns can have one alone that the table has.
+	if key := s.Key(); len(key) == 1 && len(s.PrimaryKey) < 2 && s.Columns[key[0]].Type == TypeInteger {
+		for i := range s.Unique {
+			s.Unique[i].BeforePrimaryKey = true
+		}
+	}
 	r.tableOptions(c)
 	// SQLite keeps the text up to its last token when the table has no options; with them, which
 	// it always has here, up to the token that ends the statement: the semicolon, or the end of the
@@ -303,7 +332,7 @@ func (r *recognizer) tablePrimaryKey(k *ast.TablePrimaryKey, key bool) []Name {
 	r.take(k.Primary)
 	r.take(k.Key)
 	r.take(k.LParen)
-	names := r.keyColumns(k.Columns, k.Commas)
+	names := r.keyColumns(k.Columns, k.Commas, "PRIMARY KEY")
 	r.take(k.RParen)
 	if k.Conflict != nil && r.isNext(k.Conflict.On) {
 		switch asciiLower(k.Conflict.Resolution.Text) {
@@ -321,12 +350,80 @@ func (r *recognizer) tablePrimaryKey(k *ast.TablePrimaryKey, key bool) []Name {
 	return names
 }
 
-// keyColumns of a table constraint PRIMARY KEY: one or more bare names, or names in double quotes, of
+// tableUnique: UNIQUE (columns) as a constraint of the table s, which it adds to [CreateTable.Unique].
+// key reports whether an earlier column or constraint is the primary key of the table.
+func (r *recognizer) tableUnique(k *ast.TableUnique, key bool, s *CreateTable) {
+	r.accept(k)
+	start := r.at()
+	r.take(k.Unique)
+	r.take(k.LParen)
+	names := r.keyColumns(k.Columns, k.Commas, "UNIQUE")
+	r.take(k.RParen)
+	r.uniqueConflict(k.Conflict)
+	r.unique(s, names, key, start)
+}
+
+// uniqueConflict rejects the ON CONFLICT c of a constraint UNIQUE, if it has one.
+func (r *recognizer) uniqueConflict(c *ast.OnConflict) {
+	if c == nil || !r.isNext(c.On) {
+		return
+	}
+	switch asciiLower(c.Resolution.Text) {
+	case "abort":
+		r.reject("ON CONFLICT ABORT in a UNIQUE; leave it out, since it changes nothing")
+	case "ignore":
+		r.reject("ON CONFLICT IGNORE in a UNIQUE; leave it out, and write ON CONFLICT DO NOTHING in the INSERT, with the columns of the UNIQUE as its target")
+	case "replace":
+		r.reject("ON CONFLICT REPLACE in a UNIQUE; leave it out, and before the INSERT, for one row at a time and in the same transaction, delete the row with another key that has the values, unless it has other unique values of the new row too")
+	case "fail":
+		r.reject("ON CONFLICT FAIL in a UNIQUE; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
+	}
+	r.reject("ON CONFLICT ROLLBACK in a UNIQUE; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the constraint")
+}
+
+// unique adds a constraint UNIQUE of the columns with the given names, whose text starts at start, to the
+// table s, of which key reports whether an earlier column or constraint is its primary key. It rejects
+// one of the same columns in the same order as the key or as an earlier constraint, for which SQLite
+// makes no index, since that constraint does the same.
+func (r *recognizer) unique(s *CreateTable, names []Name, key bool, start int) {
+	if key {
+		primary := s.PrimaryKey
+		if primary == nil {
+			for _, c := range s.Columns {
+				if c.PrimaryKey {
+					primary = []Name{c.Name}
+				}
+			}
+		}
+		if sameNames(primary, names) {
+			r.rejectAt("UNIQUE on the columns of the PRIMARY KEY; leave it out, since the key is unique", start)
+		}
+	}
+	if slices.ContainsFunc(s.Unique, func(u Unique) bool { return sameNames(u.Columns, names) }) {
+		r.rejectAt("second UNIQUE on the same columns; leave it out, since it changes nothing", start)
+	}
+	s.Unique = append(s.Unique, Unique{Columns: names, BeforePrimaryKey: !key})
+}
+
+// notUnique rejects a PRIMARY KEY of the columns with the given names, whose text starts at start, if the
+// table s has a constraint UNIQUE of the same columns in the same order.
+func (r *recognizer) notUnique(s *CreateTable, names []Name, start int) {
+	if slices.ContainsFunc(s.Unique, func(u Unique) bool { return sameNames(u.Columns, names) }) {
+		r.rejectAt("PRIMARY KEY on the columns of a UNIQUE; leave the UNIQUE out, since the key is unique", start)
+	}
+}
+
+// sameNames reports whether a and b hold the same names in the same order, as [Name.Fold] compares names.
+func sameNames(a, b []Name) bool {
+	return slices.EqualFunc(a, b, func(a, b Name) bool { return a.Fold() == b.Fold() })
+}
+
+// keyColumns of a table constraint PRIMARY KEY or UNIQUE, whose name what is: one or more bare names, or names in double quotes, of
 // which no two are of one column, and at most 250. SQLite takes more, but it limits the depth of an
 // expression to 1,000, and a condition on the whole key has a term for each column. SQLite also takes a
 // string in single quotes as a name, parentheses and a collation around a name, and a column that the
 // list has already, which it leaves out; the pass supports none of them.
-func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token) []Name {
+func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token, what string) []Name {
 	var names []Name
 	seen := map[string]bool{}
 	for i, o := range terms {
@@ -334,7 +431,7 @@ func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token) [
 			r.take(commas[i-1])
 		}
 		if i == 250 {
-			r.reject("more than 250 columns in a PRIMARY KEY")
+			r.reject("more than 250 columns in a " + what)
 		}
 		r.accept(o)
 		x, ok := o.X.(*ast.ColumnRef)
@@ -343,36 +440,39 @@ func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token) [
 			case *ast.Collate:
 				switch asciiLower(strings.Trim(x.Name.Text, "\"'`[]")) {
 				case "binary":
-					r.reject("COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing")
+					r.reject("COLLATE BINARY in a " + what + "; leave it out, since it changes nothing")
 				case "nocase":
-					r.reject("COLLATE NOCASE in a PRIMARY KEY; leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it")
+					r.reject("COLLATE NOCASE in a " + what + "; leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it")
 				}
-				r.reject("COLLATE in a PRIMARY KEY")
+				r.reject("COLLATE in a " + what)
 			case *ast.Paren:
-				r.reject("parentheses around a column of a PRIMARY KEY; write the name without them")
+				r.reject("parentheses around a column of a " + what + "; write the name without them")
 			}
-			r.reject("single-quoted name in a PRIMARY KEY; write it bare or in double quotes")
+			r.reject("single-quoted name in a " + what + "; write it bare or in double quotes")
 		}
 		if !ok {
 			// SQLite gives `expressions prohibited in PRIMARY KEY and UNIQUE constraints`.
-			r.reject("expression in a PRIMARY KEY")
+			r.reject("expression in a " + what)
 		}
 		switch {
 		case x.Table.Present():
 			// SQLite gives `the "." operator prohibited in index expressions`.
 			r.reject("column with the name of a table")
 		case isTrueOrFalse(x):
-			r.reject("TRUE or FALSE in a PRIMARY KEY; write a column of that name in double quotes")
+			r.reject("TRUE or FALSE in a " + what + "; write a column of that name in double quotes")
 		case r.isNext(x.Column) && quotingName(x.Column) == "" && seen[asciiLower(dequote(x.Column))]:
-			r.reject("column named twice in a PRIMARY KEY; name it once")
+			r.reject("column named twice in a " + what + "; name it once")
 		}
 		r.accept(x)
 		n := r.name(x.Column)
 		if r.isNext(o.Order) {
 			if o.Order.Kind == token.Desc {
-				r.reject("DESC in a PRIMARY KEY; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions")
+				if what == "UNIQUE" {
+					r.reject("DESC in a UNIQUE; leave it out, since the same values are unique, and write CREATE UNIQUE INDEX for an index in that order")
+				}
+				r.reject("DESC in a " + what + "; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions")
 			}
-			r.reject("ASC in a PRIMARY KEY; leave it out, since it changes nothing")
+			r.reject("ASC in a " + what + "; leave it out, since it changes nothing")
 		}
 		names, seen[n.Fold()] = append(names, n), true
 	}
@@ -401,11 +501,16 @@ var columnTypes = map[string]Type{"int": TypeInt, "integer": TypeInteger, "real"
 // otherType is the name of a reject for a column type that is not one of [columnTypes].
 const otherType = "column type other than INT, INTEGER, REAL, TEXT, or BLOB"
 
+// uniqueAdded is the name of a reject for a UNIQUE on the column of an ALTER TABLE ADD COLUMN, for which
+// SQLite gives `Cannot add a UNIQUE column`. Without a default the rows of the table hold NULL there, and
+// NULLs are never equal, so the index can be made on any table.
+const uniqueAdded = "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it"
+
 // column: name type and its constraints, where the type is one bare word of [columnTypes], in any
-// case, and the constraints are PRIMARY KEY, NOT NULL, and DEFAULT, each at most once, in any order,
-// or none. key reports whether an earlier column of the table is its primary key, so that this one must
-// not be.
-func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
+// case, and the constraints are PRIMARY KEY, UNIQUE, NOT NULL, and DEFAULT, each at most once, in any
+// order, or none. key reports whether an earlier column of the table is its primary key, so that this
+// one must not be. A UNIQUE goes to [CreateTable.Unique] of the table s.
+func (r *recognizer) column(d *ast.ColumnDef, key bool, s *CreateTable) Column {
 	r.accept(d)
 	c := Column{Name: r.name(d.Name)}
 	if d.Type == nil {
@@ -421,11 +526,36 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
 		r.reject(otherType)
 	}
 	c.Type = typ
-	for _, k := range d.Constraints {
+	for i, k := range d.Constraints {
 		switch k := k.(type) {
+		case *ast.ConstraintName:
+			if i+1 < len(d.Constraints) && r.isNext(k.Constraint) {
+				if _, ok := d.Constraints[i+1].(*ast.UniqueConstraint); ok {
+					if r.inAdd {
+						r.reject(uniqueAdded)
+					}
+					r.reject("CONSTRAINT name of a UNIQUE; leave it out, since a name changes nothing")
+				}
+			}
+			r.unexpected()
+		case *ast.UniqueConstraint:
+			start := r.at()
+			if r.inAdd && r.isNext(k.Unique) {
+				r.reject(uniqueAdded)
+			}
+			if c.PrimaryKey && r.isNext(k.Unique) {
+				r.reject("UNIQUE on the columns of the PRIMARY KEY; leave it out, since the key is unique")
+			}
+			r.accept(k)
+			r.take(k.Unique)
+			r.uniqueConflict(k.Conflict)
+			r.unique(s, []Name{c.Name}, key, start)
 		case *ast.PrimaryKeyConstraint:
 			if (key || c.PrimaryKey) && r.isNext(k.Primary) {
 				r.reject(secondPrimaryKey)
+			}
+			if r.isNext(k.Primary) {
+				r.notUnique(s, []Name{c.Name}, r.at())
 			}
 			r.accept(k)
 			r.take(k.Primary)
@@ -502,6 +632,10 @@ var defaultFunctions = map[Function]bool{
 	FuncLower: true, FuncHex: true, FuncStrftime: true, FuncRandomblob: true,
 	FuncDate: true, FuncTime: true, FuncDatetime: true, FuncUnixepoch: true, FuncJulianday: true,
 	FuncCoalesce: true, FuncIfnull: true, FuncNullif: true, FuncIif: true, FuncIf: true,
+	FuncLength: true, FuncUpper: true, FuncSubstr: true, FuncSubstring: true, FuncReplace: true,
+	FuncTrim: true, FuncLtrim: true, FuncRtrim: true, FuncInstr: true, FuncAbs: true, FuncRound: true,
+	FuncUnicode: true, FuncChar: true, FuncTypeof: true, FuncOctetLength: true,
+	FuncCastInteger: true, FuncCastReal: true, FuncCastText: true, FuncCastBlob: true, FuncMin: true, FuncMax: true,
 }
 
 // InDefault reports whether the expression of a DEFAULT may call the function f, as
@@ -593,8 +727,9 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 // does not take, by what the text shows of them, so that a DEFAULT is refused when its table is created:
 // a call of randomblob whose length is arithmetic of a real, or a CASE or a function that may give one,
 // as "real as the length of randomblob", at the length, where SQLite takes the integer part of the real;
-// and a comparison, IN, a CASE with an operand, or nullif of values of several types, at its start,
-// where SQLite compares them.
+// such a real as an integer argument of a function that [Function.Computes], and a text and a blob in
+// one call of instr, which SQLite converts; and a comparison, IN, a CASE with an operand, nullif, min,
+// or max of values of several types, at its start, where SQLite compares them.
 func defaultTypes(e Expression) {
 	for _, o := range e.Operands {
 		defaultTypes(o)
@@ -603,7 +738,16 @@ func defaultTypes(e Expression) {
 	switch {
 	case e.Function == FuncRandomblob && e.Operands[0].types()&hasReal != 0:
 		panic(stop{&NotSupportedError{What: "real as the length of randomblob", Offset: e.Operands[0].Span.Start}})
-	case e.Kind == ExprCompare, e.Kind == ExprIn, e.Function == FuncNullif:
+	case e.Function.Computes():
+		for i, o := range e.Operands {
+			if e.Function.Argument(i) == ArgInteger && o.types()&hasReal != 0 {
+				panic(stop{&NotSupportedError{What: argumentRefusal(e.Function, ArgInteger, "real"), Offset: o.Span.Start}})
+			}
+		}
+		if e.Function == FuncInstr && (e.Operands[0].types()|e.Operands[1].types())&(hasText|hasBlob) == hasText|hasBlob {
+			panic(stop{&NotSupportedError{What: "text and a blob in a call of instr; write CAST(... AS TEXT) for the blob", Offset: e.Span.Start}})
+		}
+	case e.Kind == ExprCompare, e.Kind == ExprIn, e.Function == FuncNullif, e.Function == FuncMin, e.Function == FuncMax:
 		for _, o := range e.Operands {
 			compared |= o.types()
 		}
@@ -703,7 +847,7 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 	r.accept(c)
 	// The row that an ON CONFLICT clause proposes has the default of each column that the statement
 	// leaves out, so setting every column from excluded gives the row that REPLACE gives.
-	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
+	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	if r.isNext(c.Insert) && c.Insert.Kind == token.Replace {
 		if c.Upserts != nil {
 			r.reject("REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT decides for a key that the table has, while REPLACE also gives a NOT NULL column its default in place of NULL")
@@ -721,7 +865,7 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 		case word == "IGNORE" && c.Upserts != nil:
 			r.reject("INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out, since ON CONFLICT decides for a key that the table has, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
 		case word == "IGNORE":
-			r.reject("INSERT OR IGNORE; write ON CONFLICT (key) DO NOTHING, which skips a row for its key only, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
+			r.reject("INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
 		case word == "ROLLBACK":
 			r.reject("INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails")
 		case c.Upserts != nil:
@@ -852,31 +996,32 @@ func (r *recognizer) insteadInValues(what string, offset int) string {
 }
 
 // conflict: the ON CONFLICT clauses us of an insert into table, of which one is supported: ON
-// CONFLICT, its target, a list of one or more columns in parentheses, and DO NOTHING, or DO UPDATE
-// SET and one or more assignments, as of an update, with an optional WHERE, as of an update without
-// subqueries. In DO UPDATE, excluded.c names the column c of the row that the insert proposes.
+// CONFLICT, its target, a list of one or more columns in parentheses, and DO NOTHING, which may stand
+// without a target, or DO UPDATE SET and one or more assignments, as of an update, with an optional
+// WHERE, as of an update without subqueries. In DO UPDATE, excluded.c names the column c of the row that the insert proposes.
 func (r *recognizer) conflict(table Name, us []*ast.Upsert) Conflict {
 	u := us[0]
 	r.accept(u)
 	start := r.take(u.On).Offset
 	r.take(u.Conflict)
-	if !u.LParen.Present() {
-		// SQLite takes a clause without a target for every constraint of uniqueness of the table, and
-		// only as the last clause. A target names the columns that the engine can check.
-		r.reject("ON CONFLICT without a target")
-	}
-	r.take(u.LParen)
 	c := Conflict{}
 	seen := map[string]bool{}
-	for i, o := range u.Target {
-		if i > 0 {
-			r.take(u.TargetCommas[i-1])
+	if u.LParen.Present() {
+		r.take(u.LParen)
+		for i, o := range u.Target {
+			if i > 0 {
+				r.take(u.TargetCommas[i-1])
+			}
+			n := r.targetColumn(o, seen)
+			seen[n.Fold()] = true
+			c.Target = append(c.Target, n)
 		}
-		n := r.targetColumn(o, seen)
-		seen[n.Fold()] = true
-		c.Target = append(c.Target, n)
+		r.take(u.RParen)
+	} else if !u.Nothing.Present() {
+		// SQLite takes such a clause for every constraint of uniqueness of the table, so which row it
+		// changes depends on the order in which SQLite made their indexes.
+		r.reject("DO UPDATE without a conflict target; name the columns of one key or constraint of uniqueness, as in ON CONFLICT (email) DO UPDATE")
 	}
-	r.take(u.RParen)
 	if u.TargetWhere != nil && r.isNext(u.TargetWhere.Where) {
 		// SQLite matches the target to a partial index of the WHERE, or to an index that is not
 		// partial, such as the primary key.
@@ -901,7 +1046,7 @@ func (r *recognizer) conflict(table Name, us []*ast.Upsert) Conflict {
 	c.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	if len(us) > 1 && r.isNext(us[1].On) {
 		// SQLite takes the first clause whose target the row of the insert meets.
-		r.reject("second ON CONFLICT clause")
+		r.reject("second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every other unique set of the table, and otherwise, for one row at a time and in one transaction, look for the row with the values of each clause, in their order, where one without a target stands for the key and every other unique set, the last declared first, but a key of one INTEGER column before the others of its table, and at the first that there is, run its change as an UPDATE, or nothing for DO NOTHING, and if there is none, the INSERT without a clause")
 	}
 	return c
 }
@@ -1971,6 +2116,10 @@ func (r *recognizer) sameSortLiterals(a, b Expression) bool {
 		}
 		return spelling(a) == spelling(b)
 	}
+	if a.Function.Cast() != 0 && r.tokens[last(a)-1].Text != r.tokens[last(b)-1].Text {
+		// SQLite compares the type of a CAST with the case of its letters.
+		return false
+	}
 	if a.Function == FuncStrftime {
 		// The typed expression omits the optional time argument. SQLite
 		// compares it as a string, including the case of its letters.
@@ -2357,7 +2506,7 @@ func withoutParentheses(e ast.Expr) ast.Expr {
 // value, which takes no parentheses where it stands alone.
 func isCondition(e ast.Expr) bool {
 	switch x := withoutParentheses(e).(type) {
-	case *ast.Literal, *ast.Variable, *ast.ColumnRef, *ast.Subquery, *ast.FuncCall, *ast.Case:
+	case *ast.Literal, *ast.Variable, *ast.ColumnRef, *ast.Subquery, *ast.FuncCall, *ast.Case, *ast.Cast:
 		return false
 	case *ast.Unary:
 		return x.Op.Kind == token.Not
@@ -2405,7 +2554,7 @@ func notRefusal(x ast.Expr) string {
 		case x.Op.Kind == token.Not:
 			return name + "; compare the value with 0, as in v <> 0"
 		}
-	case *ast.ColumnRef, *ast.Variable, *ast.Literal, *ast.Subquery, *ast.FuncCall, *ast.Case:
+	case *ast.ColumnRef, *ast.Variable, *ast.Literal, *ast.Subquery, *ast.FuncCall, *ast.Case, *ast.Cast:
 	default:
 		return name
 	}
@@ -2872,7 +3021,7 @@ func plainValue(e ast.Expr) bool {
 			return true
 		}
 		switch e.X.(type) {
-		case *ast.Variable, *ast.ColumnRef, *ast.Paren, *ast.FuncCall, *ast.Case:
+		case *ast.Variable, *ast.ColumnRef, *ast.Paren, *ast.FuncCall, *ast.Case, *ast.Cast:
 			return false
 		}
 		return true
@@ -2916,13 +3065,59 @@ const (
 	// inLength is the argument of randomblob, its length, which takes arithmetic and no text, blob,
 	// NULL, real, or integer below 1.
 	inLength
+	// inFunction is less than the place of every argument of a function that [Function.Computes], as
+	// [argumentPlace] gives it, which has an [Argument] added to it, and the function above its lowest
+	// byte.
+	inFunction
+	// inCompared is added to the place of an argument for a value of a call there that
+	// [Function.Compares].
+	inCompared place = 1 << 16
 )
+
+// argumentPlace of the argument at i, from 0, of the function f, which [Function.Computes].
+func argumentPlace(f Function, i int) place {
+	return inFunction + place(f.Argument(i)) | place(f)<<8
+}
+
+// argument that p is the place of, or 0 for a place that [argumentPlace] does not give.
+func (p place) argument() Argument {
+	if p < 1<<8 {
+		return 0
+	}
+	return Argument(p&0xff - inFunction)
+}
+
+// compared gives p for the values that a call of f at p compares and gives one of.
+func (p place) compared(f Function) place {
+	if p.argument() != 0 && f.Compares() {
+		return p | inCompared
+	}
+	return p
+}
+
+// integer reports whether p takes integers and no reals.
+func (p place) integer() bool {
+	return p == inLength || p.argument() == ArgInteger
+}
+
+// takesBlob reports whether p takes a blob, as a place of any value and of a text or a blob do.
+func (p place) takesBlob() bool {
+	return p == anywhere || p == inHex || p.argument() == ArgTextOrBlob || p.argument() == ArgAny
+}
 
 // refusal of a literal, an operator of arithmetic, a negation, or a call, by what the text shows of
 // its type, what, as an operand at the place p: "number", "real", "NULL", "blob", or "text". It gives
 // the name of the refusal, or "" where p takes it. The length of randomblob takes a number but a
 // real, and arithmetic takes no blob.
 func (p place) refusal(what string) string {
+	if a := p.argument(); a != 0 {
+		refusal := argumentRefusal(Function(p&^inCompared>>8), a, what)
+		if refusal != "" && p&inCompared != 0 {
+			// A CAST of one value changes what it compares as.
+			refusal += " around the outermost min, max, or nullif in the argument"
+		}
+		return refusal
+	}
 	switch {
 	case p == inConcat:
 		return what + " in a concatenation"
@@ -2936,6 +3131,44 @@ func (p place) refusal(what string) string {
 		return "blob in arithmetic"
 	}
 	return ""
+}
+
+// argumentRefusal of a value of the type what, as [place.refusal] has it, as the argument a of f: ""
+// where a takes it, or the name of the refusal with what gives SQLite's answer, which converts the
+// argument as CAST does.
+func argumentRefusal(f Function, a Argument, what string) string {
+	typ := ""
+	switch a {
+	case ArgText, ArgTextOrBlob:
+		if what == "text" || what == "blob" && a == ArgTextOrBlob {
+			return ""
+		}
+		typ = "TEXT"
+	case ArgInteger:
+		if what == "number" {
+			return ""
+		}
+		typ = "INTEGER"
+	case ArgNumber:
+		if what == "number" || what == "real" {
+			return ""
+		}
+		typ = "REAL"
+	case ArgAny:
+		return ""
+	}
+	switch {
+	case what == "NULL" && f == FuncChar:
+		return "NULL as an argument; SQLite reads it as the character NUL, which no text of s4ql has"
+	case what == "NULL" && f == FuncAbs:
+		// The result has the type of the argument, also that of a NULL.
+		return "NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer"
+	case what == "NULL" && a == ArgTextOrBlob && (f == FuncInstr || f == FuncSubstr || f == FuncSubstring):
+		return "NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob"
+	case what == "NULL":
+		return "NULL as an argument; write CAST(NULL AS " + typ + ")"
+	}
+	return what + " as an argument; write CAST(... AS " + typ + ")"
 }
 
 // expression e, which starts at the next token, at the place p, and its height as SQLite counts it:
@@ -3007,7 +3240,7 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		case x.Op.Kind == token.Concat && p == inArithmetic:
 			// SQLite reads the text that || gives as a number.
 			r.reject("text in arithmetic")
-		case x.Op.Kind == token.Concat && p == inLength:
+		case x.Op.Kind == token.Concat && (p == inLength || p.argument() != 0 && p.refusal("text") != ""):
 			r.reject(p.refusal("text"))
 		case x.Op.Kind == token.Concat:
 			kind, operands = ExprConcat, inConcat
@@ -3046,6 +3279,8 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		return r.call(x, deep, p)
 	case *ast.Case:
 		return r.caseOf(x, deep, p)
+	case *ast.Cast:
+		return r.cast(x, deep, p)
 	case *ast.ColumnRef:
 		switch {
 		case r.isExcluded(x):
@@ -3094,14 +3329,14 @@ func (r *recognizer) operandLiteral(l *ast.Literal, p place) {
 	switch l.Value.Kind {
 	case token.Float:
 		what = "number"
-		if p == inLength {
-			// SQLite takes the integer part of a real as the length.
+		if p.integer() {
+			// SQLite takes the integer part of a real.
 			what = "real"
 		}
 	case token.Integer, token.QNumber:
 		what = "number"
 	case token.String:
-		if p == inLength {
+		if p == inLength || p.argument() != 0 {
 			// SQLite reads text as a number for the length, and as 0 where it is none.
 			what = "text"
 		}
@@ -3129,7 +3364,7 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 				if what := p.refusal("number"); what != "" {
 					r.reject(what)
 				}
-				if p == inLength && l.Value.Kind == token.Float {
+				if p.integer() && l.Value.Kind == token.Float {
 					r.reject(p.refusal("real"))
 				}
 			}
@@ -3180,20 +3415,36 @@ func (r *recognizer) currentKeyword(l *ast.Literal, p place) Expression {
 // callRefusal of a call of the function f at the place p, by the type of what f gives, or "" where p
 // takes it.
 func (p place) callRefusal(f Function) string {
+	if f.Computes() {
+		switch f.Result() {
+		case TypeInteger:
+			return p.refusal("number")
+		case TypeReal:
+			if p.integer() {
+				return p.refusal("real")
+			}
+			return p.refusal("number")
+		case TypeBlob:
+			return p.refusal("blob")
+		}
+		if f == FuncAbs {
+			return p.refusal("number")
+		}
+	}
 	switch {
 	case f == FuncRandomblob:
 		// SQLite reads a blob as a number in arithmetic and for the length, and as text for || and
 		// lower.
 		return p.refusal("blob")
-	case f == FuncUnixepoch, f == FuncJulianday && p != inLength:
+	case f == FuncUnixepoch, f == FuncJulianday && !p.integer():
 		return p.refusal("number")
 	case f == FuncJulianday:
-		// SQLite takes the integer part of a real as the length.
+		// SQLite takes the integer part of a real where it takes an integer.
 		return p.refusal("real")
 	case p == inArithmetic:
 		// SQLite reads the text that the function gives as a number.
 		return "text in arithmetic"
-	case p == inLength:
+	case p == inLength, p.argument() != 0:
 		return p.refusal("text")
 	}
 	return ""
@@ -3269,8 +3520,7 @@ func hasColumn(e ast.Expr) bool {
 	return found
 }
 
-// inApplication is what to do instead of the call c of a function of date and time that s4ql does not
-// compute.
+// inApplication is what to do instead of the call c of a function that s4ql does not compute.
 func (r *recognizer) inApplication(c *ast.FuncCall) string {
 	switch {
 	case r.inDefault:
@@ -3356,13 +3606,19 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	var f Function
 	var argument place
 	name := asciiLower(dequote(c.Name))
-	if r.inValues && isAggregateName(name, len(c.Args)) {
-		// Of several rows with a value that is not constant, SQLite makes a select of each, which gives
-		// an aggregate over no table a value.
-		r.reject("aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ?")
-	}
-	if !r.inDefault && isAggregateName(name, len(c.Args)) {
+	if isAggregateName(name, len(c.Args)) {
+		if r.inDefault {
+			r.reject("aggregate in a DEFAULT")
+		}
+		if r.inValues {
+			// Of several rows with a value that is not constant, SQLite makes a select of each, which gives
+			// an aggregate over no table a value.
+			r.reject("aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ?")
+		}
 		return r.aggregate(c, deep, p)
+	}
+	if f, ok := computing[name]; ok {
+		return r.computed(c, f, deep, p)
 	}
 	switch name {
 	case "lower":
@@ -3389,6 +3645,10 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		return r.choice(c, FuncIif, deep, p)
 	case "if":
 		return r.choice(c, FuncIf, deep, p)
+	case "min":
+		return r.choice(c, FuncMin, deep, p)
+	case "max":
+		return r.choice(c, FuncMax, deep, p)
 	case "date", "time", "datetime", "julianday", "unixepoch":
 		f = timeFunctions[name]
 	case "timediff":
@@ -3402,7 +3662,7 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		if what := functionOfLike(name); what != "" {
 			r.reject(what)
 		}
-		r.reject("function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time")
+		r.reject("function that s4ql does not have; " + r.inApplication(c))
 	}
 	if r.inDefault && !defaultFunctions[f] {
 		r.reject("function that a DEFAULT does not take")
@@ -3466,8 +3726,169 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	return Expression{Kind: ExprCall, Function: f, Operands: []Expression{x}, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
 }
 
+// computing are the functions that [Function.Computes], by their names, but for the casts.
+var computing = func() map[string]Function {
+	names := map[string]Function{}
+	for f := range signatures {
+		if f.Cast() == 0 {
+			names[f.String()] = f
+		}
+	}
+	return names
+}()
+
+// computed is a call c of the function f, which [Function.Computes], at the place p, with as many
+// arguments as [Function.Arguments] says and at most SQLite's 1,000, in parentheses that count to
+// [maxParentheses]. Each stands at the place of its [Argument], as [recognizer.argument] reads it. A
+// substr of a blob where p takes none is refused at the substr, since the part of its CAST to text is
+// another one. The call is one deeper than its deepest argument. SQLite gives `wrong number of
+// arguments to function length()` for another number once it has found the tables.
+func (r *recognizer) computed(c *ast.FuncCall, f Function, deep string, p place) (Expression, int) {
+	if r.inDefault && !defaultFunctions[f] {
+		r.reject("function that a DEFAULT does not take")
+	}
+	if what := p.callRefusal(f); what != "" {
+		r.reject(what)
+	}
+	r.accept(c)
+	r.take(c.Name)
+	if r.parentheses == maxParentheses {
+		r.reject("parentheses deeper than 100")
+	}
+	r.take(c.LParen)
+	r.parentheses++
+	if c.Distinct.Present() && r.isNext(c.Distinct) {
+		r.reject(distinctInCall(c.Distinct, ""))
+	}
+	if c.Star.Present() {
+		r.unexpected()
+	}
+	least, most := f.Arguments()
+	if most == 0 {
+		most = 1000
+	}
+	if f == FuncChar && len(c.Args) == 0 {
+		r.reject("char without an argument; write ''")
+	}
+	if len(c.Args) < least || len(c.Args) > most {
+		r.reject("wrong number of arguments")
+	}
+	e := Expression{Kind: ExprCall, Function: f}
+	height := 0
+	for i, a := range c.Args {
+		if i > 0 {
+			r.take(c.Commas[i-1])
+		}
+		x, h := r.argument(a, deep, argumentPlace(f, i))
+		e.Operands = append(e.Operands, x)
+		height = max(height, h)
+	}
+	if (f == FuncSubstr || f == FuncSubstring) && !p.takesBlob() && e.Operands[0].types()&hasBlob != 0 {
+		panic(stop{&NotSupportedError{What: p.refusal("blob"), Offset: c.Name.Offset}})
+	}
+	r.parentheses--
+	r.take(c.RParen)
+	if height+1 > maxDepth {
+		r.reject(deep)
+	}
+	e.Span = Span{Start: c.Name.Offset, End: c.RParen.End()}
+	return e, height + 1
+}
+
+// argument a of a function that [Function.Computes], or of a CAST, at the place p, and its height: what
+// a CASE takes as a value, as [recognizer.chosen] reads it, but NULL only where p takes it, and no
+// parentheses around it.
+func (r *recognizer) argument(a ast.Expr, deep string, p place) (Expression, int) {
+	if _, ok := a.(*ast.Paren); ok {
+		r.reject("parentheses")
+	}
+	if l, ok := a.(*ast.Literal); ok && l.Value.Kind == token.Null && p.refusal("NULL") != "" {
+		r.reject(p.refusal("NULL"))
+	}
+	r.choosing++
+	defer func() { r.choosing-- }()
+	return r.chosen(a, deep, p)
+}
+
+// cast is CAST(x AS type) at the place p, as [recognizer.computed] reads a call of a function of one
+// argument, with the type by a bare name in any case of its ASCII letters: INTEGER, INT, REAL, TEXT, or
+// BLOB. SQLite takes any type there, also none, and converts to the affinity that its text gives, so
+// another type is not supported, at the type, with the one to write.
+func (r *recognizer) cast(c *ast.Cast, deep string, p place) (Expression, int) {
+	f := castTo(c.Type)
+	if r.inDefault && f != 0 && !defaultFunctions[f] {
+		r.reject("function that a DEFAULT does not take")
+	}
+	if f != 0 && p.callRefusal(f) != "" {
+		r.reject(p.callRefusal(f))
+	}
+	r.accept(c)
+	r.take(c.Cast)
+	if r.parentheses == maxParentheses {
+		r.reject("parentheses deeper than 100")
+	}
+	r.take(c.LParen)
+	r.parentheses++
+	x, height := r.argument(c.X, deep, argumentPlace(FuncCastText, 0))
+	r.take(c.As)
+	if f == 0 {
+		r.reject("type of CAST other than INTEGER, REAL, TEXT, and BLOB; write " + affinityOf(c.Type))
+	}
+	r.accept(c.Type)
+	r.take(c.Type.Names[0])
+	r.parentheses--
+	r.take(c.RParen)
+	if height+1 > maxDepth {
+		r.reject(deep)
+	}
+	return Expression{Kind: ExprCall, Function: f, Operands: []Expression{x}, Span: Span{Start: c.Cast.Offset, End: c.RParen.End()}}, height + 1
+}
+
+// castTo gives the function of a CAST to the type t, or 0 for a type that a CAST does not take.
+func castTo(t *ast.TypeName) Function {
+	if t == nil || len(t.Names) != 1 || t.LParen.Present() {
+		return 0
+	}
+	switch asciiLower(t.Names[0].Text) {
+	case "integer", "int":
+		return FuncCastInteger
+	case "real":
+		return FuncCastReal
+	case "text":
+		return FuncCastText
+	case "blob":
+		return FuncCastBlob
+	}
+	return 0
+}
+
+// affinityOf the type t of a CAST that [castTo] does not take, by what its names have in them, as SQLite
+// finds it: the type that converts as t does, or for one that is a number of either kind both.
+func affinityOf(t *ast.TypeName) string {
+	var names strings.Builder
+	if t != nil {
+		for _, n := range t.Names {
+			names.WriteString(asciiLower(n.Text) + " ")
+		}
+	}
+	has := func(parts ...string) bool {
+		return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(names.String(), p) })
+	}
+	switch {
+	case has("int"):
+		return "INTEGER"
+	case has("char", "clob", "text"):
+		return "TEXT"
+	case has("blob"):
+		return "BLOB"
+	case has("real", "floa", "doub"):
+		return "REAL"
+	}
+	return "INTEGER for digits alone that fit 64 bits, or REAL"
+}
+
 // choice is a call c of the function f, which gives one of its arguments, at the place p: coalesce, iif,
-// and if, of two arguments or more, and ifnull and nullif of two, in parentheses that count to
+// if, min, and max, of two arguments or more, and ifnull and nullif of two, in parentheses that count to
 // [maxParentheses]. Each argument that the call may give stands at p, as [recognizer.chosen] reads it,
 // each condition of iif is one of a WHERE, as [recognizer.when] reads it, and the second argument of
 // nullif is an operand of a comparison. The call is one deeper than its deepest argument. SQLite gives
@@ -3514,7 +3935,7 @@ func (r *recognizer) choice(c *ast.FuncCall, f Function, deep string, p place) (
 		case (f == FuncIif || f == FuncIf) && i%2 == 0 && i < len(c.Args)-1:
 			x, h = r.when(a, deep)
 		default:
-			x, h = r.chosen(a, deep, p)
+			x, h = r.chosen(a, deep, p.compared(f))
 		}
 		e.Operands = append(e.Operands, x)
 		height = max(height, h)
@@ -3906,10 +4327,10 @@ func aggregatePlaceRefusal(p place, arg Expression) string {
 		}
 		return ""
 	}
-	if class == "text" && p != inLength {
+	if class == "text" && p != inLength && p.argument() == 0 {
 		return ""
 	}
-	if class == "real" && p != inLength {
+	if class == "real" && !p.integer() {
 		class = "number"
 	}
 	return p.refusal(class)
@@ -3940,6 +4361,22 @@ func staticClass(e Expression) string {
 	case ExprCall:
 		if e.Chooses() {
 			return ""
+		}
+		if e.Function.Computes() {
+			switch e.Function.Result() {
+			case TypeInteger:
+				return "number"
+			case TypeReal:
+				return "real"
+			case TypeText:
+				return "text"
+			case TypeBlob:
+				return "blob"
+			}
+			if e.Function == FuncAbs && staticClass(e.Operands[0]) != "real" {
+				return "number"
+			}
+			return staticClass(e.Operands[0])
 		}
 		switch e.Function {
 		case FuncRandomblob:
@@ -3984,7 +4421,7 @@ func (r *recognizer) parenthesized(p *ast.Paren, deep string, at place) (Express
 		r.reject("parentheses deeper than 100")
 	}
 	switch x := p.X.(type) {
-	case *ast.Literal, *ast.Variable, *ast.ColumnRef, *ast.Subquery, *ast.Paren, *ast.FuncCall, *ast.Case:
+	case *ast.Literal, *ast.Variable, *ast.ColumnRef, *ast.Subquery, *ast.Paren, *ast.FuncCall, *ast.Case, *ast.Cast:
 		r.reject("parentheses")
 	case *ast.Unary:
 		if _, ok := x.X.(*ast.Literal); ok && x.Op.Kind == token.Minus {
@@ -4532,23 +4969,107 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 	case token.Index:
 		r.take(c.Object)
 		ifExists := r.ifExists(c.IfExists)
+		// SQLite finds an index that it made itself by its name, sqlite_autoindex_ and more, and gives
+		// an error for it, so the name of a DROP INDEX may start with sqlite_.
+		if r.isNext(c.Name.Name) && strings.HasPrefix(asciiLower(dequote(c.Name.Name)), "sqlite_") {
+			return &DropIndex{IfExists: ifExists, Index: r.name(c.Name.Name)}
+		}
 		return &DropIndex{IfExists: ifExists, Index: r.indexName(c.Name)}
 	}
 	r.reject("DROP " + strings.ToUpper(c.Object.Text))
 	return nil
 }
 
-// createIndex: CREATE INDEX, an optional IF NOT EXISTS, index ON table and, in parentheses, one or
+// alterTable: ALTER TABLE name ADD, an optional COLUMN, and a column, as CREATE TABLE declares one.
+// Every other action is not supported, by its own name and with what to write in its place, at the
+// first token of the statement.
+//
+// PRIMARY KEY and a default that is not constant are part of the form, since SQLite gives them an
+// error of its own once it has found the table: see [AddColumn.ColumnError].
+func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
+	// The rows are read in full before the table is dropped, since the drop deletes them.
+	const rebuild = "; in one transaction, read all rows, drop the table, create it "
+	switch a := c.Action.(type) {
+	case *ast.RenameTable:
+		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one")
+	case *ast.RenameColumn:
+		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again")
+	case *ast.DropColumn:
+		r.reject("ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again")
+	case *ast.AlterColumnNotNull:
+		if a.Set.Present() {
+			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again")
+		}
+		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again")
+	case *ast.AddCheck:
+		r.reject("ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write")
+	case *ast.DropConstraint:
+		r.reject("ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name")
+	}
+	r.accept(c)
+	r.take(c.Alter)
+	r.take(c.Table)
+	s := &AddColumn{Table: r.tableName(c.Name)}
+	a := c.Action.(*ast.AddColumn)
+	r.accept(a)
+	r.take(a.Add)
+	if a.Column.Present() {
+		r.take(a.Column)
+	}
+	r.inAdd = true
+	// The table is none that a UNIQUE could go to, which is refused.
+	s.Column = r.column(a.Def, false, &CreateTable{})
+	r.inAdd = false
+	end := len(r.src)
+	if r.tree.Semi.Present() {
+		end = r.tree.Semi.Offset
+	}
+	from := s.Column.Name.Offset
+	s.SQL = strings.TrimRight(r.src[from:end], "; \t\n\v\f\r")
+	if offset, ok := openComment(r.src, from, from+len(s.SQL)); ok {
+		panic(stop{&NotSupportedError{What: "comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon", Offset: offset}})
+	}
+	return s
+}
+
+// openComment reports whether the text of an added column, [AddColumn.SQL], which src holds from one
+// offset to another, ends in a comment that is open without what follows it, and gives the offset of
+// the comment. SQLite writes the text into the statement that it keeps for the table, with the rest of
+// that statement after it on the same line, which such a comment swallows: SQLite then gives
+// `error in table t after add column: incomplete input`, and adds nothing.
+func openComment(src string, from, end int) (int, bool) {
+	last, comment := from, false
+	for pos := from; pos < end; {
+		kind, n := token.Next(src[pos:])
+		if n == 0 {
+			break
+		}
+		last, comment = pos, kind == token.Comment
+		pos += n
+	}
+	if !comment {
+		return 0, false
+	}
+	text := src[last:end]
+	closed := strings.HasPrefix(text, "/*") && len(text) >= len("/**/") && strings.HasSuffix(text, "*/")
+	return last, !closed
+}
+
+// createIndex: CREATE INDEX or CREATE UNIQUE INDEX, an optional IF NOT EXISTS, index ON table and, in parentheses, one or
 // more columns of the index, separated by commas.
 func (r *recognizer) createIndex(c *ast.CreateIndex) *CreateIndex {
 	r.accept(c)
 	r.take(c.Create)
+	unique := c.Unique.Present()
+	if unique {
+		r.take(c.Unique)
+	}
 	r.take(c.Index)
 	ifNotExists := r.ifExists(c.IfNotExists)
 	if ifNotExists {
 		r.notIf(c.Name)
 	}
-	s := &CreateIndex{IfNotExists: ifNotExists, Index: r.indexName(c.Name)}
+	s := &CreateIndex{Unique: unique, IfNotExists: ifNotExists, Index: r.indexName(c.Name)}
 	r.take(c.On)
 	// The grammar takes one name after ON, without a schema.
 	s.Table = r.tableName(ast.QualifiedName{Name: c.Table})
@@ -4563,12 +5084,15 @@ func (r *recognizer) createIndex(c *ast.CreateIndex) *CreateIndex {
 			// the columns.
 			r.reject("index beyond SQLite's limit")
 		}
-		column := r.indexColumn(o, seen)
+		column := r.indexColumn(o, seen, unique)
 		seen[column.Name.Fold()] = true
 		s.Columns = append(s.Columns, column)
 	}
 	r.take(c.RParen)
 	if c.Where != nil && r.isNext(c.Where.Where) {
+		if unique {
+			r.reject("partial UNIQUE INDEX; add a column that has the value where the WHERE holds and NULL elsewhere, and make the unique index on it, since NULLs are never equal")
+		}
 		r.reject("partial index")
 	}
 	// SQLite keeps the text up to the semicolon, or to the end of the text, and without a semicolon
@@ -4584,6 +5108,9 @@ func (r *recognizer) createIndex(c *ast.CreateIndex) *CreateIndex {
 		}
 	}
 	s.SQL = "CREATE INDEX " + r.src[s.Index.Offset:end]
+	if unique {
+		s.SQL = "CREATE UNIQUE INDEX " + r.src[s.Index.Offset:end]
+	}
 	return s
 }
 
@@ -4612,8 +5139,13 @@ func trailingUnclosedComment(src string, from, end int) (int, bool) {
 // column, or one in double quotes, that seen does not have, and ASC, DESC, or neither. SQLite reads
 // a string in single quotes there as a name too, and parentheses around a name as the name; the pass
 // supports neither. Anything else is an expression, or a name with a COLLATE or with the name of its
-// table, which SQLite refuses.
-func (r *recognizer) indexColumn(o *ast.OrderingTerm, seen map[string]bool) IndexColumn {
+// table, which SQLite refuses. unique reports whether the index is unique.
+func (r *recognizer) indexColumn(o *ast.OrderingTerm, seen map[string]bool, unique bool) IndexColumn {
+	expression, collate := "index on an expression", "COLLATE"
+	if unique {
+		expression = "UNIQUE INDEX on an expression; store the value of the expression in a column of its own, and make the unique index on that"
+		collate = "COLLATE in a UNIQUE INDEX; leave it out, and for one that ignores case store lower(?) in a column of its own, and make the unique index on that"
+	}
 	r.accept(o)
 	switch x := o.X.(type) {
 	case *ast.ColumnRef:
@@ -4633,13 +5165,13 @@ func (r *recognizer) indexColumn(o *ast.OrderingTerm, seen map[string]bool) Inde
 		if x.Value.Kind == token.String {
 			r.reject("single-quoted name")
 		}
-		r.reject("index on an expression")
+		r.reject(expression)
 	case *ast.Collate:
-		r.reject("COLLATE")
+		r.reject(collate)
 	case *ast.Paren:
 		r.reject("parentheses")
 	default:
-		r.reject("index on an expression")
+		r.reject(expression)
 	}
 	c := IndexColumn{Name: r.name(o.X.(*ast.ColumnRef).Column)}
 	if o.Order.Present() {
@@ -4679,8 +5211,7 @@ func (r *recognizer) notIf(q ast.QualifiedName) {
 func (r *recognizer) indexName(q ast.QualifiedName) Name {
 	if r.isNext(q.Name) && reservedPrefix(dequote(q.Name)) {
 		// SQLite gives `object name reserved for internal use` for sqlite_ in CREATE INDEX, once it has
-		// found the table, and `index associated with UNIQUE or PRIMARY KEY constraint cannot be
-		// dropped` for the index of a primary key in DROP INDEX.
+		// found the table.
 		r.reject("reserved index name")
 	}
 	return r.name(q.Name)

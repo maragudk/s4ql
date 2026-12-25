@@ -32,7 +32,8 @@ import (
 //     computes it.
 
 // isText reports whether the expression e is of text: a concatenation or a call at its root, but of
-// unixepoch or julianday, whose operands are text too, as the pass gives them.
+// unixepoch or julianday, whose operands are text too, as the pass gives them. It is not for a call of
+// a function that [stmt.Function.Computes], which has a type of its own.
 func isText(e stmt.Expression) bool {
 	return e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall && e.Function != stmt.FuncUnixepoch && e.Function != stmt.FuncJulianday
 }
@@ -126,6 +127,10 @@ func (n *resolver) resolve(e stmt.Expression) error {
 		n.allowAgg = saved
 		return nil
 	case stmt.ExprCall, stmt.ExprIsNull:
+		if e.Function.Cast() != 0 {
+			// SQLite's node of a CAST is no call.
+			break
+		}
 		for _, o := range e.Operands {
 			if err := n.resolve(o); err != nil {
 				if err == n.aggRefusal {
@@ -189,9 +194,9 @@ func (n *resolver) all(e stmt.Expression) error {
 // the offset of an error of a comparison whose left side is e. A negative literal starts at its sign,
 // and SQLite gives the offset of the number after it, which is one more where the sign and the number
 // have no space between them, as they mostly have. A call or an aggregate is a node with an offset of
-// its own, its name, where SQLite stops.
+// its own, its name, where SQLite stops, and a CAST has none.
 func leftmostOffset(e stmt.Expression) int {
-	for len(e.Operands) > 0 && e.Kind != stmt.ExprCall && e.Kind != stmt.ExprAggregate {
+	for len(e.Operands) > 0 && (e.Kind != stmt.ExprCall || e.Function.Cast() != 0) && e.Kind != stmt.ExprAggregate {
 		if e.Kind == stmt.ExprCase {
 			// SQLite's node of a CASE has no offset, and nothing on its left without an operand.
 			return -1
@@ -277,8 +282,9 @@ func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Val
 // which matches [expr.ErrInternal], as an internal error of the engine; a text longer than the length
 // limit, [expr.ErrTooLong], as SQLite's own `string or blob too big`, which SQLite gives when it
 // steps the statement, as [stepError] says; one of LIKE, [expr.ErrLikePattern] or [expr.ErrLikeEscape],
-// as SQLite's own, which it gives then too; and every other error, a refusal or an
-// evaluation error, as it is.
+// as SQLite's own, which it gives then too; abs of the smallest integer, [expr.ErrAbsolute], as SQLite's
+// own `integer overflow`, given at the same step; and every other error, a refusal or an evaluation
+// error, as it is.
 func fromExpr(err error) error {
 	switch {
 	case errors.Is(err, expr.ErrInternal):
@@ -289,8 +295,15 @@ func fromExpr(err error) error {
 		return &stepError{err: likeError("LIKE or GLOB pattern too complex")}
 	case errors.Is(err, expr.ErrLikeEscape):
 		return &stepError{err: likeError("ESCAPE expression must be a single character")}
+	case errors.Is(err, expr.ErrAbsolute):
+		return &stepError{err: integerOverflow()}
 	}
 	return err
+}
+
+// integerOverflow is SQLite's own error for a sum of integers and for abs of the smallest integer.
+func integerOverflow() *sqlerr.Error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "integer overflow", Offset: -1}
 }
 
 // class of a value for the rule of exact types: the kind of the values that a side of a comparison
@@ -370,9 +383,10 @@ func columnClass(typ s4qlpb.Type) class {
 // whose every value is NULL, because an argument of it is NULL, the class of what it is: classText
 // for text, which never meets a number, and classNumber for arithmetic, which never meets text or a
 // blob. A column alone has the class of its column. A CASE or a function that gives one of several
-// values has the class of all of them, as [expr.Bound.Values] says.
+// values has the class of all of them, and a function that [stmt.Function.Computes] that of its result,
+// as [expr.Bound.Values] says.
 func expressionClass(e stmt.Expression, b *expr.Bound) class {
-	if e.Chooses() {
+	if e.Chooses() || e.Function.Computes() {
 		return valuesClass(b.Values())
 	}
 	return boundClass(e, b.Type())
@@ -380,7 +394,7 @@ func expressionClass(e stmt.Expression, b *expr.Bound) class {
 
 // slotClass of the aggregate e, whose results have the slot s.
 func slotClass(e stmt.Expression, s expr.Slot) class {
-	if len(e.Operands) == 1 && e.Operands[0].Chooses() {
+	if len(e.Operands) == 1 && (e.Operands[0].Chooses() || e.Operands[0].Function.Computes()) {
 		return valuesClass(s.Values())
 	}
 	return boundClass(e, s.Type)

@@ -443,8 +443,8 @@ func TestEngine_countStar(t *testing.T) {
 			{"select count(*) from t limit 1", "LIMIT with an aggregate"},
 			{"select max(a) from t limit 1", "LIMIT with an aggregate"},
 			{"insert into e values (1, count(*))", "aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ?"},
-			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time"},
-			{"create table w (k int primary key, v int default (min(1))) strict, without rowid", "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time"},
+			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "aggregate in a DEFAULT"},
+			{"create table w (k int primary key, v int default (min(1))) strict, without rowid", "aggregate in a DEFAULT"},
 			{"select count(*) as n from e where n > 0", "alias in WHERE"},
 			{"select min(a) as m from e where m > 0", "alias in WHERE"},
 		}

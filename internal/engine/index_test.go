@@ -104,7 +104,8 @@ func (p *indexPair) end(readOnly, commit bool) {
 
 // indexes of SQLite's database: a line for each table that has one, in the order of the names as
 // bytes, with its indexes in the order in which they were created, each as its name and its columns,
-// with "desc" after a column in descending order.
+// with "desc" after a column in descending order, and with "unique" before them for one that is unique,
+// also that of a constraint.
 func (o *oracle) indexes(t testing.TB) string {
 	t.Helper()
 	var b strings.Builder
@@ -125,13 +126,23 @@ func (o *oracle) indexes(t testing.TB) string {
 				}
 				cs = append(cs, column)
 			}
-			indexes = append(indexes, name+" ("+strings.Join(cs, ", ")+")")
+			unique := o.run(t, `select "unique" from pragma_index_list(?) where name = ?`, unquoted(t, table), unquoted(t, name))
+			is.Equal(t, 1, len(unique.rows))
+			indexes = append(indexes, name+uniqueText(unique.rows[0] == "1")+" ("+strings.Join(cs, ", ")+")")
 		}
 		if len(indexes) > 0 {
 			fmt.Fprintf(&b, "%v: %v\n", table, strings.Join(indexes, " "))
 		}
 	}
 	return b.String()
+}
+
+// uniqueText of an index in the text of a state.
+func uniqueText(unique bool) string {
+	if unique {
+		return " unique"
+	}
+	return ""
 }
 
 // unquoted is the text of a value that an answer holds in quotes.
@@ -179,7 +190,7 @@ func indexesText(ctx context.Context, r *core.ReadTx, tables []*s4qlpb.CreateTab
 				}
 				cs = append(cs, column)
 			}
-			indexes = append(indexes, quote(ci.GetIndex())+" ("+strings.Join(cs, ", ")+")")
+			indexes = append(indexes, quote(ci.GetIndex())+uniqueText(ci.GetUnique())+" ("+strings.Join(cs, ", ")+")")
 		}
 		if len(indexes) > 0 {
 			fmt.Fprintf(&b, "%v: %v\n", quote(ct.GetTable()), strings.Join(indexes, " "))

@@ -64,17 +64,20 @@ func (b build) atStart(in *inner) error {
 		conditions = in.filter.Conditions
 	}
 	for _, c := range leaves(conditions) {
-		values := []Expr{c.Tested, c.Value}
-		if len(c.List) <= 2 || slices.ContainsFunc(c.List, func(e Expr) bool {
-			a, ok := e.(*Arithmetic)
-			return ok && a.Expression.PerRow()
-		}) {
+		if callsAlone(c) {
+			continue
+		}
+		values := []Expr{c.Value}
+		if testedAtStart(c) {
+			values = append(values, c.Tested)
+		}
+		if len(c.List) <= 2 || slices.ContainsFunc(c.List, perRow) {
 			// SQLite computes a longer list of constants when the subquery runs.
 			values = append(values, c.List...)
 		}
 		for _, e := range values {
 			a, ok := e.(*Arithmetic)
-			if !ok || a.Expression.Kind != stmt.ExprConcat || !plainText(a.Expression) {
+			if !ok || !hasConcat(a.Expression) || !plain(a.Expression) {
 				continue
 			}
 			bound, err := bindExpression(in.s.table, a.Expression, b.args, b.limit, b.env)

@@ -48,7 +48,7 @@ const eventStatement = "statement"
 // and underscores inside words.
 const (
 	// attrKind is the kind of the statement: create_table, drop_table, create_index, drop_index,
-	// insert, update, delete, or select.
+	// add_column, insert, update, delete, or select.
 	attrKind = "statement.kind"
 	// attrTable is the name of the table that the statement names, as its value. A drop index and a
 	// select without FROM name none, and have the empty name.
@@ -62,6 +62,9 @@ const (
 	// attrIndex is the name of the index of an access by an index, as the index was created, and the
 	// name of the index that a create index or a drop index names, as its value.
 	attrIndex = "statement.index"
+	// attrIndexUnique is whether the index of a create index is unique. One that failed for the rows of its table
+	// has the extended code of a broken constraint, [attrExtendedCode] 2067.
+	attrIndexUnique = "statement.index.unique"
 	// attrDirection is the direction that the engine drew for a query, forward or backward, as
 	// [Engine.reading] draws it, so that a run whose rows depend on it can be told from its event: the
 	// direction of the scan of a query without ORDER BY, of the rows that tie of a query whose rows are
@@ -203,6 +206,10 @@ const (
 	// [attrInsertRows] rows that met a row of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
 	// insert with ON CONFLICT has it.
 	attrInsertUpdated = "statement.insert.updated"
+	// attrInsertConflict is the conflict target of an insert with ON CONFLICT: the names of its columns, as their
+	// values, joined by commas, or empty for a DO NOTHING without one, which takes any key or constraint. It tells an
+	// upsert that takes a conflict on a unique column from one on the key.
+	attrInsertConflict = "statement.insert.conflict"
 	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking,
 	// writing, or computing the RETURNING of when it failed, which no error of a constraint names. An insert that failed before its
 	// first row, as for a name, for the type of a value, or for what it computes or measures before
@@ -328,6 +335,10 @@ type report struct {
 	given   int
 	upserts bool
 	insert  insertCounts
+	// target holds the columns of the conflict target of an insert, as [attrInsertConflict] gives them, and
+	// unique is whether a create index makes a unique one.
+	target string
+	unique bool
 	// index is the name of the index that a create index or a drop index names, or of the access.
 	index string
 	// access is how the statement reads the rows of its table, once that is chosen, and reader is the
@@ -373,10 +384,16 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table, r.clause = "drop_table", s.Table.Value, s.IfExists
 	case *stmt.CreateIndex:
 		r.kind, r.table, r.index, r.clause = "create_index", s.Table.Value, s.Index.Value, s.IfNotExists
+		r.unique = s.Unique
 	case *stmt.DropIndex:
 		r.kind, r.index, r.clause = "drop_index", s.Index.Value, s.IfExists
+	case *stmt.AddColumn:
+		r.kind, r.table = "add_column", s.Table.Value
 	case *stmt.Insert:
 		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
+		for i, name := range s.Conflict.Target {
+			r.target += []string{"", ","}[min(i, 1)] + name.Value
+		}
 	case *stmt.Update:
 		r.kind, r.table, r.subqueries = "update", s.Table.Value, len(s.Subqueries)
 		r.count(s.Where, nil, s.Subqueries)
@@ -812,6 +829,9 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.index != "" {
 		attrs = append(attrs, slog.String(attrIndex, r.index))
 	}
+	if r.kind == "create_index" {
+		attrs = append(attrs, slog.Bool(attrIndexUnique, r.unique))
+	}
 	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil || r.drawn) {
 		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
@@ -845,7 +865,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 			// As [attrRows], which counts no row of an insert that failed.
 			updated = 0
 		}
-		attrs = append(attrs, slog.Int64(attrInsertUpdated, updated))
+		attrs = append(attrs, slog.Int64(attrInsertUpdated, updated), slog.String(attrInsertConflict, r.target))
 	}
 	if r.insert.failed > 0 {
 		attrs = append(attrs, slog.Int(attrInsertFailedRow, r.insert.failed))

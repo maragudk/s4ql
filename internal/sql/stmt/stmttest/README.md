@@ -15,7 +15,7 @@ A sequence is a function of its seed alone. `NewSequence(seed)` takes nothing el
 
 The seed names the profile of the sequence. A `Profile` gives a weight to each kind of statement, and odds to each area of the generator. An area whose odds are 0 is off.
 
-- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slots 34 to 39 are reserved.
+- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slots 35, 38, and 39 are reserved.
 - **`ProfileOf(seed)` gives the profile at the slot `seed % Slots`.** `Slots` is 32. A slot that no profile has gives `Mixed`.
 - **`Profile.Seed(k)` gives seed number `k` of a profile, from 0.** It is `k*Slots` plus the slot of the profile. A slot from 32 to 63 has no such seed. Its seeds are the same numbers from 2^62 on, less 32: `k*Slots + slot - Slots + 1<<62`. So the seeds of the slots below 32 stay what they are, and none of their counts moves.
 
@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, and `union` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, and `union` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, and `keys` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, and `union` write an OR, only `like` and `union` write a LIKE, only `cte` and `union` generate a CTE or a subquery in FROM, only `union` generates a compound that runs, only `valuesexprs` writes an expression in VALUES that runs, and only `insubquery` writes IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, and `union` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, and `union` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, `keys`, and `unique` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, and `union` write an OR, only `like` and `union` write a LIKE, only `cte` and `union` generate a CTE or a subquery in FROM, only `union` generates a compound that runs, only `valuesexprs` writes an expression in VALUES that runs, and only `insubquery` writes IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -59,12 +59,16 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 27 | `countdistinct` | [`count(distinct x)`](#countdistinct-x) of two tables of its own, over one of them and over their joins, whose columns hold few values, side by side and apart, with NULL and with zeros of both signs. Alone, beside other aggregates and others of its kind, in groups, in HAVING and ORDER BY, and in a scalar subquery of a select and of a write. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `countdistinct` |
 | 28 | `cte` | [A CTE or a subquery in FROM](#a-cte-or-a-subquery-in-from), one to three of them in each other, of two tables of its own and now and then of their joins. A body is plain or has a LIMIT, an aggregate, GROUP BY, or DISTINCT, and so has the select around it. Also the forms that s4ql refuses with advice, most of them followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `cte` |
 | 29 | `valuesexprs` | [Expressions in VALUES](#expressions-in-values), of one row and of several, on two tables of its own with indexes and with defaults that are expressions: arithmetic, text, the current time, and `randomblob`, with parameters, NULL, and errors in every place, with RETURNING and both actions of ON CONFLICT, in and out of transactions. Also names that SQLite does not find, and the forms that s4ql refuses with advice, most of them followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `valuesexprs` |
+| 31 | `like` | [LIKE](#like) and NOT LIKE, with ESCAPE and without, in WHERE, ON, HAVING, GROUP BY, the select list, and subqueries, on two tables of its own: selects of one table, groups, joins, updates, and deletes. The operands are columns of every type, literals, arguments, and computed texts. The texts differ in the case of ASCII and of other letters and hold wildcards, and an escape fails before and after a condition that guards it. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `likes` |
 | 32 | `insubquery` | [IN of a subquery](#in-of-a-subquery), IN and NOT IN, in WHERE, ON, and HAVING, alone and inside an OR, on the tables of `joins`: selects of one table, groups, joins, updates, and deletes. Its subqueries give no value, NULL alone, NULL beside values, and values that repeat, and some fail. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `sets` |
 | 33 | `keys` | [Primary keys of several columns](#keys-of-several-columns), of two and three columns in another order than those of the table, on two tables of its own beside one with a key of one column. Inserts, upserts, updates of the key, and deletes by it, and queries and joins by the whole key, a part of it, and a range after such a part. Also nine refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `keys` |
-| 31 | `like` | [LIKE](#like) and NOT LIKE, with ESCAPE and without, in WHERE, ON, HAVING, GROUP BY, the select list, and subqueries, on two tables of its own: selects of one table, groups, joins, updates, and deletes. The operands are columns of every type, literals, arguments, and computed texts. The texts differ in the case of ASCII and of other letters and hold wildcards, and an escape fails before and after a condition that guards it. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `likes` |
+| 34 | `textfns` | [The functions and CAST](#the-functions-and-cast): `length`, `octet_length`, `upper`, `substr`, `substring`, `replace`, `trim`, `ltrim`, `rtrim`, `instr`, `abs`, `round`, `unicode`, `char`, `typeof`, `cast` to four types, and `min` and `max` of several arguments, in every place that takes an expression, on a table with columns of every type and on a join of two others. Also seventeen refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `textfns` |
+| 36 | `addcolumn` | [ALTER TABLE ADD COLUMN](#added-columns) on two tables of its own, with rows, without, and emptied by the transaction, with every form of a default and with NOT NULL, beside inserts, upserts, updates, deletes, indexes, and queries of the columns that were added. Also the other forms of ALTER TABLE, which s4ql refuses with advice. | `selects`, `changes`, `arguments`, `addcolumns` |
+| 37 | `unique` | [Constraints of uniqueness and unique indexes](#uniqueness), one to three on each of two tables beside the primary key, which has one column or two. Inserts, upserts, and updates whose rows meet others on one of them, exchanges of unique values, unique indexes created over rows that break them, and queries by the unique columns. Also seven refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `uniques` |
+
 | 40 | `union` | [UNION ALL and UNION](#compounds) between two to four selects of two tables of its own, with NULL and with rows that repeat within an arm and across arms. An arm is plain or has DISTINCT, GROUP BY, or an aggregate, and reads a table, a join, a body, or nothing. The compound is the statement, a CTE, or a subquery in FROM under a select of any form, with and without ORDER BY and LIMIT. Also errors of an arm behind the rows of another, the errors that SQLite gives for the columns and the ORDER BY, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `union` |
 
-No profile has the slots 34 to 39, which are kept for branches to come.
+No profile has the slots 35, 38, and 39, which are kept for branches to come.
 
 ### The fields of a profile
 
@@ -124,6 +128,9 @@ No profile has the slots 34 to 39, which are kept for branches to come.
 | `KeyColumns` | With `true`, every call of the sequence comes from `keySequence`, and the sequence draws from the area `keys` alone. The area is off without it, and it is off in `mixed`. |
 | `Sets` | With `true`, every call of the sequence comes from `setSequence`, as [IN of a subquery](#in-of-a-subquery) says, and the sequence draws from the area `sets` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 | `Likes` | With `true`, every call of the sequence comes from `likeSequence`, as [LIKE](#like) says, and the sequence draws from the area `likes` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
+| `TextFns` | With `true`, every call of the sequence comes from `textFnsSequence`, and the sequence draws from the area `textfns` alone. The area is off without it, and it is off in `mixed`. |
+| `AddColumns` | With `true`, every call of the sequence comes from `addSequence`, and the sequence draws from the area `addcolumns` alone. The area is off without it, and it is off in `mixed`. |
+| `Uniques` | With `true`, every call of the sequence comes from `uniqueSequence`, and the sequence draws from the area `uniques` alone. The area is off without it, and it is off in `mixed`. |
 
 `Aim` and `Faults` are what make a focused profile work. Without them, many statements of a sequence meet a table that is not there, or fail for a fault. Focus alone then does not make a rare kind of outcome more frequent. To aim, the sequence keeps a model of its own statements: the tables that are live (`live`), the indexes that it keeps (`indexed`), and the values that it gave each column (`stored`). The model follows the statements as the sequence wrote them, whether SQLite takes them or not.
 
@@ -580,7 +587,7 @@ The same four tests use it. `HasLike`, `HasFilter`, and `FilterWord` are the hel
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, and `Union` set their own, 28, 29, 30, 31, 32, 33, and 40, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
+A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, `TextFns`, `AddColumns`, `Unique`, and `Union` set their own, 28, 29, 30, 31, 32, 33, 34, 36, 37, and 40, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 
@@ -595,6 +602,32 @@ A sequence of `keys` does not go through the `Generator` either. `keySequence` i
 
 `JoinModel` judges each query, also one of a single table, but one with DISTINCT or `count(distinct x)`, which have models of their own. The checks compare the writes with SQLite as they do for every profile.
 
+### Added columns
+
+A sequence of `addcolumn` does not go through the `Generator` either. `addSequence` in `addcolumns.go` writes each call as text, for the tables `c` and `E`, and follows which columns each table has as if every statement succeeded.
+
+- **Of 40 calls, ten add a column,** two are a form that s4ql refuses, twelve change rows by an insert or an update, three delete some, one empties the table and then adds a column that only an empty table takes, two create the table again, one drops it, two create an index on an added column or drop it, and seven read.
+- **A column** has a default that is a literal one time in two, and else none, NULL, or an expression, each with NOT NULL and without. One in sixteen has a name that the table has, and a few are a key or have a default that is not constant.
+- **The names are eight, and their first letter says the class,** so a column that is dropped with its table comes back with another default, and the two tables have columns of one name.
+
+SQLite reads the older rows by the same rule on both sides of a comparison: the rows of the oracle and those of the cache are padded by the same code. Two things check it from outside.
+
+- **The model.** `RuleOfAdd` in `addcolumnmodel.go` gives what a statement does from what the database holds, in Go: the first error in SQLite's order, the refusal of an emptied table, and the value that each older row has. `TestRuleOfAdd` holds it to SQLite for each column on each table.
+- **The twin.** The oracle holds a second database. Where the first adds a column, the twin makes the table with the column from the start and fills it again from its own rows, with the value of the model. It then runs every statement of the sequence, and must give the same.
+
+### Uniqueness
+
+A sequence of `unique` does not go through the `Generator` either. `uniqueSequence` in `unique.go` writes each call as text. `users` and `seats` have one to three sets of unique columns each beside the primary key, some of which share a column: constraints on a column, constraints after the columns, before the primary key or after it, and unique indexes. The column `k` of the key is `int` or `integer`, since SQLite makes the index of a key of one `integer` column last. Each sequence shuffles the columns.
+
+- **The values are few,** six for a unique column, with NULL one time in five where the column takes it, so many writes meet a row that has their values. About one insert in five has two rows that meet each other.
+- **`uniqueDraw.conflict` draws every clause of an upsert:** DO NOTHING without a target, and DO NOTHING and DO UPDATE on the key and on each set, whose SET now and then gives the row another key or other unique values.
+- **`uniqueDraw.chain` writes an update that depends on its order:** it gives each of two rows the values of the next. It fails in one order of the two rows and runs in the other, and the index `users_n`, if the table has it, gives them in another order than the key does.
+- **`uniqueDraw.swap` exchanges values** through ones that no row has, or gives the values of a deleted row to a new one, in one call of several statements. In a transaction, the commit then holds rows that take each other's values.
+- **`uniqueDraw.index` drops a unique index and creates it again,** which fails where two rows have its values by then. It also drops the index of a constraint, which SQLite refuses.
+- **`uniqueDraw.refused` draws a form that s4ql refuses** and queues what the message says to write.
+
+`JoinModel` judges each query, as for `keys`. SQLite judges the writes. An update that sets a unique column (`SetsUnique`) changes its rows in the order that the rules of s4ql give, and the checks make SQLite change them in that order.
+
 ### CASE and its functions
 
 A sequence of `conditional` does not go through the `Generator` either. `conditionalSequence` in `conditional.go` writes each call as text. `goods` has columns of three types whose values are often 0 and NULL, `parts` and `owners` are the tables of a join and have no REAL, and the setup comes again now and then.
@@ -607,6 +640,18 @@ A sequence of `conditional` does not go through the `Generator` either. `conditi
 - **`Sequence.NextOfColumns`** leaves out a statement of `conditional` of one table that compares two values without a column. The simulation and the driver's check draw by it, since the rules for one table do not read such a condition.
 
 To add a form, draw it in `choice`, give its `Always` and `Choices` in `internal/sql/stmt`, and its conditions in `ComputedWhere`. Only the digest of `conditional` changes.
+
+### The functions and CAST
+
+A sequence of `textfns` does not go through the `Generator` either. `textFnsSequence` in `textfns.go` writes each call as text. `texts` has a text of characters of one to four bytes, a blob that holds text, a blob of any bytes, two integers, and a real. `words` and `marks` are the tables of a join, and have no REAL and no BLOB, since `JoinModel` has none. The setup comes again now and then.
+
+- **`textFnsDraw.function` draws a call of a type,** with calls up to three deep as its arguments, so the generator never draws a type that a function refuses, but for one parameter in fifteen, whose argument has any type. The refusals come from `textFnsDraw.refused`.
+- **A call fails only in a statement that is drawn to be fallible,** one in three: a cast to text of bytes that are no text, `char` of 0 or of half a surrogate pair, a cast to real of `'1e999'`. In another statement every row counts.
+- **`textFnsDraw.edge`** draws texts within three bytes of `LengthLimit`, and `abs` of the smallest integer.
+- **The oracle.** SQLite runs each function as s4ql does, so the rules of the other profiles judge the statements. `functions.go` holds what is new: the types that the rule of exact types gives each place, the condition in SQL that is true where a call gives a value that s4ql refuses (`functionQuirk`), and the one where its text is too long (`functionTooLong`). SQLite fails for `abs` of the smallest integer itself, so `ExpressionText` keeps that integer from it, and `Failure.Own` gives the message that both must give.
+- **`JoinModel` holds the functions of `cannotFail`,** and hands every other statement to the comparison of the rows with SQLite's.
+
+To add a function, draw it in `function`, and give its types in `resultTypes` and `computedRefusals`, its quirk in `functionQuirk`, and its length in `functionTooLong`. `CountFunctions` counts it by its name. Only the digest of `textfns` changes.
 
 ## Streams
 
@@ -647,6 +692,9 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `keys` | Every call of a profile of [keys of several columns](#keys-of-several-columns): the tables, their rows and indexes, and each query, write, and refusal. |
 | `sets` | Every call of the profile of [IN of a subquery](#in-of-a-subquery), its two tables and the writes to them included. |
 | `likes` | Every call of the profile of [LIKE](#like), its two tables and the writes to them included. |
+| `textfns` | Every call of a profile of [the functions and CAST](#the-functions-and-cast): the rows and the indexes of its tables, and each query, write, and refusal. |
+| `addcolumns` | Every call of a profile of [added columns](#added-columns): the tables, their rows and indexes, and each ALTER TABLE, query, write, and refusal. |
+| `uniques` | Every call of a profile of [uniqueness](#uniqueness): the tables, their rows and unique indexes, and each query, write, and refusal. |
 | `several` | Whether a call is a text of several statements, how many, which, and what stands before, between, and after them. |
 | `others` | The texts of `Others`. |
 | `text` | How a statement is written: its gaps, the case of its keywords, the spelling of its literals and operators, and its semicolons. |
@@ -823,6 +871,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 - **DISTINCT** is counted by [its model](#the-model-of-distinct) in the same way, in `DistinctModel.kinds` and `Call.JudgeAdvice`, under `distinct: ` in the tally.
 - **count(distinct x)** is counted by [its model](#the-model-of-countdistinct-x) in the same way, in `CountDistinctModel.kinds` and `Call.JudgeAdvice`, under `countdistinct: ` in the tally.
 - **A key of several columns** is counted by [the model of the joins](#the-model-of-joins) and by the tests that run the writes, under `keys: ` in the tally: how each access reads the key, and what each write did to it.
+- **An added column** is counted by `AddRule.Kinds`, under `addcolumn: ` in the tally: its default and NOT NULL, whether the table had rows, and its outcome. The checks count the refusals and the advice that is followed beside it.
 - **The current time** is counted in every check from `TimeKinds`, `InstantKind`, and `Call.JudgeAdvice`, under `time: ` in the tally: in `timeReached` of the engine's tests and in `pair.reachTime` of the driver check, which counts no instants.
 - **Inserts of several rows** are counted by `pair.judgeWalk` in the tests of the engine, and by `pair.reachRows` in the driver check, under `rows: ` in the tally.
 - **OR** is counted by the same model, in `JoinModel.orKinds` and, for a write, in `OrWrite.Kinds`, under `or: ` in the tally.
@@ -844,8 +893,8 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `keys` has slot 33. `insubquery` has slot 32, the first of the later seeds, and `union` has slot 40. Slots 34 to 39 are reserved. No seed of another profile changes.
-   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `cte`, `valuesexprs`, `returningexprs`, `insubquery`, `like`, `keys`, and `union` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
+   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `insubquery` has slot 32, the first of the later seeds, and `union` has slot 40. `keys` has slot 33, `textfns` slot 34, `addcolumn` slot 36, and `unique` slot 37. Slots 35, 38, and 39 are reserved. No seed of another profile changes.
+   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `cte`, `valuesexprs`, `returningexprs`, `insubquery`, `like`, `keys`, `textfns`, `addcolumn`, `unique`, and `union` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.
@@ -878,9 +927,10 @@ The steps cover the generator and its counts. The checks that slice 13 added to 
 | Where | What it runs | The generated tests |
 | --- | --- | --- |
 | `make test` | `go test -short ./...` | A slow run, without counts. |
-| CI, job `sql` | `make test-sql`, which runs `./internal/sql/...` and `./internal/engine/...` without `-short`, `-race`, and `-asan`, and without `TestSimulation_plantedBugs`, which `test-engine` runs | The full run. It checks the counts of the `.tsv` files. |
+| CI, jobs `sql` and `sql-engine` | What `make test-sql` runs: `sql` runs `./internal/sql/...`, and `sql-engine` `./internal/engine` in shards by test, without `-short`, `-race`, and `-asan`, and without `TestSimulation_plantedBugs`, which `test-engine` runs | The full run. It checks the counts of the `.tsv` files. |
 | CI, jobs `test` and `test-engine` | `go test -race`. `test-engine` runs the engine, and `test` runs every package but the core and the engine. | A slow run, without counts. |
 | CI, jobs `asan` and `asan-engine` | `make asan-test`, which runs `go test -asan -short`. `asan-engine` runs the engine in shards. | A slow run, without counts. |
+| CI, job `asan-drivercheck` | `make asan-test` for `internal/sqlite/crosscheck/drivercheck`, in shards by profile (`S4QL_TEST_SHARD`) | The driver check, in full. Each shard checks the least numbers of its own profiles. |
 | CI, job `crosscheck` | `go test -race ./...` in `internal/sqlite/crosscheck` | The driver check, in full. It checks the counts of its `.tsv` file, also under the race detector. `make test` runs this module too, without `-race` and without `-short`. |
 | Nightly, job `generated-engine` | `TestDifferential` with `-sequences 400`, and `TestSimulation` with `S4QL_ENGINE_SIM_SEEDS=100` | Ten times the sequences of each profile, and 100 seeds of each cell, in shards by profile (`S4QL_TEST_SHARD`). Each step checks the least numbers of the profiles of its shard alone (`Reached.LeastFor`), because the sequences and the seeds of the full run of CI are among its own. Each step runs also when the one before it fails. |
 | Nightly, job `simulation-engine` | `TestSimulation_plantedBugs` with `S4QL_ENGINE_SIM_SEEDS` | Each planted bug on many seeds of its profile. |

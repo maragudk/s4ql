@@ -40,8 +40,8 @@ var positionTexts = stmttest.PositionTexts
 // columns, those of slice 6, with a column that takes NULL and a NULL one time in five, those of
 // slice 7, with a WHERE of up to four conditions in one select in two, those of slice 8, an update
 // or a delete in one statement in three, with a WHERE as a select has one, those of slice 9, a
-// create index or a drop index in one statement in four, with up to three columns, those of slice
-// 10, IF NOT EXISTS or IF EXISTS in one create or drop in three, those of slice 11, a DEFAULT on
+// create index or a drop index in one statement in four, with up to three columns, an add column in
+// one statement in twelve, those of slice 10, IF NOT EXISTS or IF EXISTS in one create or drop in three, those of slice 11, a DEFAULT on
 // one column in three of a create table, those of slice 12, the value on the left of one
 // comparison in three, those of slice 13, an ORDER BY on one select in three and a LIMIT on one in
 // three, those of slice 14, a RETURNING on one insert, update, or delete in three, and those of
@@ -54,6 +54,7 @@ func newGenerator(t testing.TB, seed uint64) *stmttest.Generator {
 	g.Conditions = 4
 	g.Changes = 3
 	g.Indexes = 4
+	g.Adds = 12
 	g.Exists = 3
 	g.Defaults = 3
 	g.ValueFirst = 3
@@ -149,7 +150,7 @@ func TestGenerate_mutants(t *testing.T) {
 		}
 	}
 	t.Logf("%v mutants: %v", n**mutantsEach, c)
-	excused(t, c, 34, 165)
+	excused(t, c, 41, 158)
 	var names []string
 	for k := range kinds {
 		names = append(names, k)
@@ -355,6 +356,16 @@ func difference(a, b stmt.Statement) string {
 		}
 		names(an, bn, "column")
 		names(a.PrimaryKey, b.PrimaryKey, "column of PRIMARY KEY")
+		if len(a.Unique) != len(b.Unique) {
+			diffs = append(diffs, "number of UNIQUE")
+			break
+		}
+		for i := range a.Unique {
+			names(a.Unique[i].Columns, b.Unique[i].Columns, "column of UNIQUE")
+			if a.Unique[i].BeforePrimaryKey != b.Unique[i].BeforePrimaryKey {
+				diffs = append(diffs, "side of UNIQUE")
+			}
+		}
 	case *stmt.Insert:
 		b := b.(*stmt.Insert)
 		if a.Table.Value != b.Table.Value {
@@ -437,6 +448,9 @@ func difference(a, b stmt.Statement) string {
 		if a.IfNotExists != b.IfNotExists {
 			diffs = append(diffs, "if not exists")
 		}
+		if a.Unique != b.Unique {
+			diffs = append(diffs, "unique")
+		}
 		if a.Index.Value != b.Index.Value {
 			diffs = append(diffs, "index name")
 		}
@@ -465,6 +479,21 @@ func difference(a, b stmt.Statement) string {
 		}
 		if a.Index.Value != b.Index.Value {
 			diffs = append(diffs, "index name")
+		}
+	case *stmt.AddColumn:
+		b := b.(*stmt.AddColumn)
+		if a.Table.Value != b.Table.Value {
+			diffs = append(diffs, "table name")
+		}
+		names([]stmt.Name{a.Column.Name}, []stmt.Name{b.Column.Name}, "column")
+		if a.Column.Type != b.Column.Type {
+			diffs = append(diffs, "type")
+		}
+		if a.Column.PrimaryKey != b.Column.PrimaryKey || a.Column.NotNull != b.Column.NotNull {
+			diffs = append(diffs, "constraint")
+		}
+		if columnText(a.Column) != columnText(b.Column) {
+			diffs = append(diffs, "column")
 		}
 	}
 	if diffs == nil {
@@ -554,6 +583,36 @@ func TestDifference(t *testing.T) {
 			name: "DropIndex.IfExists",
 			a:    "drop index i",
 			b:    "drop index if exists i",
+		},
+		{
+			name: "AddColumn.Table",
+			a:    "alter table t add v int",
+			b:    "alter table u add v int",
+		},
+		{
+			name: "AddColumn.Column name",
+			a:    "alter table t add v int",
+			b:    "alter table t add w int",
+		},
+		{
+			name: "AddColumn.Column type",
+			a:    "alter table t add v int",
+			b:    "alter table t add v integer",
+		},
+		{
+			name: "AddColumn.Column not null",
+			a:    "alter table t add v int",
+			b:    "alter table t add v int not null",
+		},
+		{
+			name: "AddColumn.Column primary key",
+			a:    "alter table t add v int",
+			b:    "alter table t add v int primary key",
+		},
+		{
+			name: "AddColumn.Column default",
+			a:    "alter table t add v int default 1",
+			b:    "alter table t add v int default (1 + 0)",
 		},
 		{
 			name: "Insert.Conflict presence",
@@ -803,7 +862,7 @@ var nearMisses = map[string][]string{
 		"create table %[1]v (%[2]v %[4]v primary key, w int default 1 default 2) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, w int default (1 = 1)) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, w int default current_timestamp) strict, without rowid",
-		"create table %[1]v (%[2]v %[4]v primary key, w int default 1 unique) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key, w int default 1 unique unique) strict, without rowid",
 		"create table if not exists %[1]v (%[2]v %[4]v primary key default +1) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key collate binary) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key references u (x)) strict, without rowid",
@@ -827,7 +886,7 @@ var nearMisses = map[string][]string{
 		"create table %[1]v (%[2]v %[4]v primary key, w int primary key) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, w int not null primary key) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v not null, w int not null) strict, without rowid",
-		"create table %[1]v (%[2]v %[4]v primary key, w int not null unique) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key, w int not null constraint c unique) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, w int not null check (w > 0)) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, w int not null collate binary) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, w int not null references u) strict, without rowid",
@@ -836,7 +895,7 @@ var nearMisses = map[string][]string{
 		"create table %[1]v (%[2]v %[4]v primary key, w not null) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, w varchar not null) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, w int not null, primary key (w)) strict, without rowid",
-		"create table %[1]v (%[2]v %[4]v primary key, w int not null, unique (w)) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key, w int not null, unique (w desc)) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key,) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, , w int not null) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, unique (%[2]v)) strict, without rowid",
@@ -871,7 +930,7 @@ var nearMisses = map[string][]string{
 		"insert into %[1]v (%[2]v) values (%[3]v), (%[3]v) union values (%[3]v)",
 		"insert into %[1]v values (%[3]v), (%[3]v) union values (%[3]v)",
 		"insert into %[1]v values (%[3]v, - null)",
-		"insert into %[1]v values (%[3]v, max(1, 1))",
+		"insert into %[1]v values (%[3]v, quote(1))",
 		"insert into %[1]v values (%[3]v, 1 %% 1)",
 		"insert into %[1]v values (%[3]v, ?1)",
 		"insert into %[1]v values (?, :a)",
@@ -892,7 +951,7 @@ var nearMisses = map[string][]string{
 		"insert into %[1]v (%[2]v) values (%[3]v & 0)",
 		"insert into %[1]v (%[2]v) values (- (%[3]v))",
 		"insert into %[1]v (%[2]v) values (%[3]v collate binary)",
-		"insert into %[1]v (%[2]v) values (cast(%[3]v as int))",
+		"insert into %[1]v (%[2]v) values (cast(%[3]v as bigint))",
 		"insert into %[1]v (%[2]v) values (?1)",
 		"insert into %[1]v (%[2]v) values (:a)",
 		"insert into %[1]v (%[2]v) values (+?)",
@@ -903,7 +962,7 @@ var nearMisses = map[string][]string{
 		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v x",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning main.%[1]v.%[2]v",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning %[1]v.*",
-		"insert into %[1]v (%[2]v) values (%[3]v) returning *, abs(%[2]v)",
+		"insert into %[1]v (%[2]v) values (%[3]v) returning *, sign(%[2]v)",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v, %[1]v.*",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning (%[3]v)",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning ?1",
@@ -911,14 +970,14 @@ var nearMisses = map[string][]string{
 		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v,",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v returning %[2]v",
 		"insert into %[1]v (%[2]v) values (%[3]v), (%[3]v) union values (%[3]v) returning *",
-		"insert into %[1]v (%[2]v) values (%[3]v) on conflict do nothing returning *",
+		"insert into %[1]v (%[2]v) values (%[3]v) on conflict do nothing on conflict do nothing returning *",
 		"insert into %[1]v default values returning *",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning *; select 1",
-		"insert into %[1]v (%[2]v) values (%[3]v) on conflict do nothing",
+		"insert into %[1]v (%[2]v) values (%[3]v) on conflict do update set %[2]v = 1",
 		"insert into %[1]v (%[2]v) values (%[3]v) on conflict (%[2]v) do update set %[2]v = 1",
 		"insert into %[1]v default values",
 		"insert into %[1]v (%[2]v) values (%[3]v); select 1",
-		"insert into %[1]v (%[2]v) values (%[3]v || upper('a'))",
+		"insert into %[1]v (%[2]v) values (%[3]v || quote('a'))",
 		"insert into %[1]v (%[2]v) values (%[3]v 'x')",
 		"insert into %[1]v (%[2]v) values (%[3]v[x])",
 		"insert into %[1]v (%[2]v) values (%[3]v')",
@@ -945,11 +1004,11 @@ var nearMisses = map[string][]string{
 		"insert into %[1]v (%[2]v) values (%[3]v isnull)",
 		"insert into %[1]v (%[2]v) values (%[3]v notnull)",
 		"insert into %[1]v (%[2]v) values (%[3]v not null)",
-		"insert into %[1]v (%[2]v) values (cast(null as int))",
+		"insert into %[1]v (%[2]v) values (cast(null as numeric))",
 		"insert into %[1]v (%[2]v) values (true)",
 		"insert into %[1]v (%[2]v) values (- false)",
 		`insert into %[1]v (%[2]v) values ([a])`,
-		"insert into %[1]v (%[2]v) values (cast('a' as text))",
+		"insert into %[1]v (%[2]v) values (cast('a' as varchar))",
 		"insert into %[1]v (%[2]v) values ((select %[2]v from %[1]v))",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning (select %[2]v from %[1]v)",
 	},
@@ -1021,7 +1080,7 @@ var nearMisses = map[string][]string{
 		"select * from %[1]v where (%[2]v = 1) = 1",
 		"select * from %[1]v where %[2]v = (1)",
 		"select * from %[1]v where %[2]v & 1 = 2",
-		"select * from %[1]v where upper(%[2]v) = 'a'",
+		"select * from %[1]v where quote(%[2]v) = 'a'",
 		"select * from %[1]v where %[2]v in (select %[2]v from %[1]v union select %[2]v from %[1]v)",
 		"select * from %[1]v where %[2]v between 1 and 2",
 		"select * from %[1]v where %[2]v like (select %[2]v from %[1]v)",
@@ -1159,7 +1218,7 @@ var nearMisses = map[string][]string{
 		"update %[1]v set %[2]v = %[3]v from u",
 		"update %[1]v set %[2]v = %[3]v from u where u.w = 1",
 		"update %[1]v set %[2]v = %[3]v returning %[2]v x",
-		"update %[1]v set %[2]v = %[3]v returning abs(%[2]v)",
+		"update %[1]v set %[2]v = %[3]v returning sign(%[2]v)",
 		"update %[1]v set %[2]v = %[3]v returning (%[2]v)",
 		"update %[1]v set %[2]v = %[3]v where %[2]v = 1 returning %[2]v, exists (select %[2]v from %[1]v)",
 		"update %[1]v set %[2]v = %[3]v where %[2]v = 1 returning %[2]v = 1 or %[2]v = 2",
@@ -1184,10 +1243,9 @@ var nearMisses = map[string][]string{
 		"update %[1]v set %[2]v = - -?",
 		"update %[1]v set %[2]v = true",
 		"update %[1]v set %[2]v = %[3]v collate binary",
-		"update %[1]v set %[2]v = cast(%[3]v as int)",
 		"update %[1]v set %[2]v = %[3]v || null",
 		"update %[1]v set %[2]v = %[3]v is null",
-		"update %[1]v set %[2]v = max(%[3]v, 1)",
+		"update %[1]v set %[2]v = quote(%[3]v)",
 		"update %[1]v set %[2]v = (select 1)",
 		"update %[1]v set %[2]v = (select %[2]v from %[1]v)",
 		"update %[1]v set %[2]v = %[3]v where %[2]v = (select %[2]v from %[1]v where %[2]v = (select 1))",
@@ -1234,7 +1292,7 @@ var nearMisses = map[string][]string{
 		"delete from %[1]v returning %[1]v.*",
 		"delete from %[1]v returning %[2]v collate nocase",
 		"delete from %[1]v where %[2]v = %[3]v returning (%[2]v)",
-		"delete from %[1]v where %[2]v = %[3]v returning cast(%[3]v as text)",
+		"delete from %[1]v where %[2]v = %[3]v returning cast(%[3]v as char)",
 		"delete from %[1]v returning * where %[2]v = %[3]v",
 		"delete from %[1]v returning",
 		"delete from %[1]v limit 1",
@@ -1295,13 +1353,13 @@ var nearMisses = map[string][]string{
 	"*stmt.CreateIndex": {
 		"explain create index %[3]v on %[1]v (%[2]v)",
 		"explain query plan create index %[3]v on %[1]v (%[2]v)",
-		"create unique index %[3]v on %[1]v (%[2]v)",
+		"create unique index %[3]v on %[1]v (%[2]v) where %[2]v > 0",
 		"create if not exists index %[3]v on %[1]v (%[2]v)",
 		"create index if exists %[3]v on %[1]v (%[2]v)",
 		"create index if not %[3]v on %[1]v (%[2]v)",
 		"create index if not exists if not exists %[3]v on %[1]v (%[2]v)",
 		"create index if not exists main.%[3]v on %[1]v (%[2]v)",
-		"create unique index if not exists %[3]v on %[1]v (%[2]v)",
+		"create unique index if not exists %[3]v on %[1]v (%[2]v + 1)",
 		"create index if not exists %[3]v on %[1]v (%[2]v) where %[2]v > 0",
 		"create index %[3]v on if not exists %[1]v (%[2]v)",
 		"create index if not exists if on %[1]v (%[2]v)",
@@ -1357,6 +1415,63 @@ var nearMisses = map[string][]string{
 		"analyze %[3]v",
 		"drop index %[3]v; select 1",
 	},
+	"*stmt.AddColumn": {
+		"explain alter table %[1]v add %[2]v int",
+		"explain query plan alter table %[1]v add %[2]v int",
+		"alter table main.%[1]v add %[2]v int",
+		"alter table temp.%[1]v add column %[2]v int",
+		"alter table if exists %[1]v add %[2]v int",
+		"alter table %[1]v add column if not exists %[2]v int",
+		"alter table %[1]v add column %[2]v",
+		"alter table %[1]v add column %[2]v any",
+		"alter table %[1]v add column %[2]v varchar(10)",
+		"alter table %[1]v add column '%[2]v' int",
+		"alter table %[1]v add column [%[2]v] int",
+		"alter table %[1]v add column %[2]v int unique",
+		"alter table %[1]v add column %[2]v int not null unique default 1",
+		"alter table %[1]v add column %[2]v int check (%[2]v > 0)",
+		"alter table %[1]v add column %[2]v int references %[1]v",
+		"alter table %[1]v add column %[2]v int as (1)",
+		"alter table %[1]v add column %[2]v int generated always as (1) stored",
+		"alter table %[1]v add column %[2]v text collate nocase",
+		"alter table %[1]v add column %[2]v int null",
+		"alter table %[1]v add column %[2]v int constraint c not null",
+		"alter table %[1]v add column %[2]v int not null on conflict ignore",
+		"alter table %[1]v add column %[2]v int primary key autoincrement",
+		"alter table %[1]v add column %[2]v int primary key desc",
+		"alter table %[1]v add column %[2]v int default 'x'",
+		"alter table %[1]v add column %[2]v int default +1",
+		"alter table %[1]v add column %[2]v int default (- -1)",
+		"alter table %[1]v add column %[2]v int default",
+		"alter table %[1]v add column %[2]v int, w int",
+		"alter table %[1]v add column %[2]v int, add column w int",
+		"alter table %[1]v add (%[2]v int)",
+		"alter table %[1]v add column",
+		"alter table %[1]v add",
+		"alter table %[1]v",
+		"alter table %[1]v add column %[2]v int -- x",
+		"alter table %[1]v add column %[2]v int /* x",
+		"alter table %[1]v add column %[2]v int /*;",
+		"alter table %[1]v add column %[2]v int -- x\n;",
+		"alter table %[1]v add column %[2]v int /* x */ --\n ; ",
+		"alter table %[1]v rename to u",
+		"alter table %[1]v rename to %[1]v",
+		"alter table %[1]v rename column %[2]v to w",
+		"alter table %[1]v rename %[2]v to w",
+		"alter table %[1]v drop column %[2]v",
+		"alter table %[1]v drop %[2]v",
+		"alter table %[1]v drop constraint c",
+		"alter table %[1]v alter column %[2]v set not null",
+		"alter table %[1]v alter %[2]v drop not null",
+		"alter table %[1]v alter column %[2]v set default 1",
+		"alter table %[1]v alter column %[2]v type text",
+		"alter table %[1]v add constraint c check (%[2]v > 0)",
+		"alter table %[1]v add check (%[2]v > 0)",
+		"alter table %[1]v add primary key (%[2]v)",
+		"alter table %[1]v add constraint c unique (%[2]v)",
+		"alter table %[1]v add foreign key (%[2]v) references %[1]v",
+		"alter table %[1]v add column %[2]v int; select 1",
+	},
 }
 
 // TestGenerate_nearMisses checks that no near miss of a statement of the generator of slice 1 is
@@ -1405,6 +1520,8 @@ func TestGenerate_nearMisses(t *testing.T) {
 			table, column, value = s.Table.Raw, s.Columns[0].Name.Raw, s.Index.Raw
 		case *stmt.DropIndex:
 			table, value = "t", s.Index.Raw
+		case *stmt.AddColumn:
+			table, column = s.Table.Raw, s.Column.Name.Raw
 		}
 		for _, form := range nearMisses[fmt.Sprintf("%T", s)] {
 			src := fmt.Sprintf(form, table, column, value, typ)
@@ -1416,5 +1533,5 @@ func TestGenerate_nearMisses(t *testing.T) {
 		}
 	}
 	t.Logf("%v near misses: %v", c[syntaxError]+c[notSupported]+c[syntaxNotSaid]+c[notSupportedNotSaid], c)
-	excused(t, c, 0, 2291)
+	excused(t, c, 0, 1970)
 }

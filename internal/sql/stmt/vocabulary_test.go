@@ -27,6 +27,8 @@ var allowed = map[string]bool{
 	"PrimaryKeyConstraint": true, "PrimaryKeyConstraint.Primary": true, "PrimaryKeyConstraint.Key": true,
 	"CreateTable.Constraints": true, "TablePrimaryKey": true, "TablePrimaryKey.Primary": true, "TablePrimaryKey.Key": true,
 	"TablePrimaryKey.LParen": true, "TablePrimaryKey.Columns": true, "TablePrimaryKey.Commas": true, "TablePrimaryKey.RParen": true,
+	"UniqueConstraint": true, "UniqueConstraint.Unique": true,
+	"TableUnique": true, "TableUnique.Unique": true, "TableUnique.LParen": true, "TableUnique.Columns": true, "TableUnique.Commas": true, "TableUnique.RParen": true,
 	"NullConstraint": true, "NullConstraint.Not": true, "NullConstraint.Null": true,
 	"DefaultConstraint": true, "DefaultConstraint.Default": true, "DefaultConstraint.Sign": true, "DefaultConstraint.X": true,
 	"DefaultConstraint.LParen": true, "DefaultConstraint.RParen": true,
@@ -67,11 +69,14 @@ var allowed = map[string]bool{
 	"Drop": true, "Drop.Drop": true, "Drop.Object": true, "Drop.Name.Name": true, "Drop.IfExists.If": true,
 	"Drop.IfExists.Exists": true,
 
-	"CreateIndex": true, "CreateIndex.Create": true, "CreateIndex.Index": true, "CreateIndex.Name.Name": true,
+	"CreateIndex": true, "CreateIndex.Create": true, "CreateIndex.Unique": true, "CreateIndex.Index": true, "CreateIndex.Name.Name": true,
 	"CreateIndex.IfNotExists.If": true, "CreateIndex.IfNotExists.Not": true, "CreateIndex.IfNotExists.Exists": true,
 	"CreateIndex.On": true, "CreateIndex.Table": true, "CreateIndex.LParen": true, "CreateIndex.Columns": true,
 	"CreateIndex.Commas": true, "CreateIndex.RParen": true,
 	"OrderingTerm": true, "OrderingTerm.X": true, "OrderingTerm.Order": true,
+
+	"AlterTable": true, "AlterTable.Alter": true, "AlterTable.Table": true, "AlterTable.Name.Name": true,
+	"AlterTable.Action": true, "AddColumn": true, "AddColumn.Add": true, "AddColumn.Column": true, "AddColumn.Def": true,
 
 	"SimpleSelect.OrderBy": true, "OrderBy": true, "OrderBy.Order": true, "OrderBy.By": true, "OrderBy.Terms": true,
 	"OrderBy.Commas": true, "SimpleSelect.Limit": true, "Limit": true, "Limit.Limit": true, "Limit.X": true,
@@ -99,6 +104,7 @@ var allowed = map[string]bool{
 	"FuncCall": true, "FuncCall.Name": true, "FuncCall.LParen": true, "FuncCall.Distinct": true, "FuncCall.Star": true, "FuncCall.Args": true, "FuncCall.Commas": true, "FuncCall.RParen": true,
 
 	"Case": true, "Case.Case": true, "Case.Operand": true, "Case.Whens": true, "Case.Else": true, "Case.ElseX": true, "Case.End": true,
+	"Cast": true, "Cast.Cast": true, "Cast.LParen": true, "Cast.X": true, "Cast.As": true, "Cast.Type": true, "Cast.RParen": true,
 	"When": true, "When.When": true, "When.Condition": true, "When.Then": true, "When.Result": true,
 
 	"Insert.Upserts": true, "Upsert": true, "Upsert.On": true, "Upsert.Conflict": true, "Upsert.LParen": true,

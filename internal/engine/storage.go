@@ -43,13 +43,19 @@ type writer interface {
 	createIndex(ctx context.Context, ci *s4qlpb.CreateIndex) error
 	// dropIndex with the name, which exists.
 	dropIndex(ctx context.Context, name string) error
+	// addColumn c to the table with the name, which exists and has no column of the name of c, after
+	// its last column. It fails with withRows if the table has a row and c is a column that only a
+	// table without rows takes, and with "not supported" if the transaction deleted the rows.
+	addColumn(ctx context.Context, name string, c *s4qlpb.Column, withRows error) error
 	// upsert the row into the table with the name: insert it, or replace the row with its key. It
-	// fails with SQLite's `string or blob too big` for a row whose record is too long.
+	// fails with SQLite's `string or blob too big` for a row whose record is too long, and with SQLite's
+	// `UNIQUE constraint failed` for one that has the unique values of another row.
 	upsert(ctx context.Context, name string, row []*s4qlpb.Value) error
-	// insertNew the row into the table with the name if the table has no row with its key, and report
-	// whether it did. It fails with SQLite's `string or blob too big` for a row whose record is too
-	// long also when the key exists, as SQLite does.
-	insertNew(ctx context.Context, name string, row []*s4qlpb.Value) (bool, error)
+	// insertNew the row into the table with the name, and report whether it did, which it does not where
+	// another row has the values that on says. It fails with SQLite's `string or blob too big` for a row
+	// whose record is too long also when the key exists, as SQLite does, and with SQLite's `UNIQUE
+	// constraint failed` for one that has the unique values of another row where on does not say them.
+	insertNew(ctx context.Context, name string, row []*s4qlpb.Value, on core.Conflict) (bool, error)
 	// delete the row with the primary key from the table with the name, and report whether there was
 	// one.
 	delete(ctx context.Context, name string, key []*s4qlpb.Value) (bool, error)
@@ -189,7 +195,8 @@ func (c coreReader) close(ctx context.Context) error {
 }
 
 // fromCore is err of a call of the core, with a refusal of the core as an internal error,
-// [core.ErrTooBig] as SQLite's `string or blob too big`, and every other error as it is. The engine
+// [core.ErrTooBig] as SQLite's `string or blob too big`, a [*core.UniqueError] as [uniqueFailed] gives
+// it, and every other error as it is. The engine
 // checks for each refusal before it calls the core, and gives SQLite's error for it, so one that the
 // core still gives is a fault of the engine or of the pass after the parser; so is a call on a
 // transaction that has ended, and a read on a reader that is closed. The core gives ErrTooBig also
@@ -199,7 +206,10 @@ func fromCore(err error) error {
 	if errors.Is(err, core.ErrTooBig) {
 		return tooBig()
 	}
-	for _, r := range []error{core.ErrTableExists, core.ErrNoTable, core.ErrIndexExists, core.ErrNoIndex, core.ErrReservedName, core.ErrInvalid, core.ErrTxDone, core.ErrReaderClosed} {
+	if e, ok := errors.AsType[*core.UniqueError](err); ok {
+		return uniqueFailed(e)
+	}
+	for _, r := range []error{core.ErrTableExists, core.ErrNoTable, core.ErrColumnExists, core.ErrTableHasRows, core.ErrIndexExists, core.ErrNoIndex, core.ErrReservedName, core.ErrInvalid, core.ErrTxDone, core.ErrReaderClosed} {
 		if errors.Is(err, r) {
 			return internalError("the storage core refused a call that the engine had checked: %v", err)
 		}
@@ -322,6 +332,19 @@ func (c coreTx) dropIndex(ctx context.Context, name string) error {
 	return fromCore(c.tx.DropIndex(ctx, name))
 }
 
+func (c coreTx) addColumn(ctx context.Context, name string, column *s4qlpb.Column, withRows error) error {
+	err := c.tx.AddColumn(ctx, s4qlpb.AddColumn_builder{Table: new(name), Column: column}.Build())
+	switch {
+	case errors.Is(err, core.ErrTableHasRows) && withRows != nil:
+		return withRows
+	case errors.Is(err, core.ErrTableEmptied):
+		return columnOfEmptied(name, column.GetName())
+	case errors.Is(err, core.ErrTooLongForCache):
+		return columnTooLong(name, column.GetName())
+	}
+	return fromCore(err)
+}
+
 func (c coreTx) createTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 	err := c.tx.CreateTable(ctx, ct)
 	if errors.Is(err, core.ErrTooLongForCache) {
@@ -338,8 +361,8 @@ func (c coreTx) upsert(ctx context.Context, name string, row []*s4qlpb.Value) er
 	return fromCore(c.tx.Upsert(ctx, name, row))
 }
 
-func (c coreTx) insertNew(ctx context.Context, name string, row []*s4qlpb.Value) (bool, error) {
-	inserted, err := c.tx.Insert(ctx, name, row)
+func (c coreTx) insertNew(ctx context.Context, name string, row []*s4qlpb.Value, on core.Conflict) (bool, error) {
+	inserted, err := c.tx.Insert(ctx, name, row, on)
 	return inserted, fromCore(err)
 }
 

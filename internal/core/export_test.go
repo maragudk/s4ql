@@ -41,6 +41,11 @@ var plantable = map[string]func(b *bugs){
 	"forgetDelete":          func(b *bugs) { b.forgetDelete = true },
 	"blobCut":               func(b *bugs) { b.blobCut = true },
 	"nullZero":              func(b *bugs) { b.nullZero = true },
+	"addedAfterRows":        func(b *bugs) { b.addedAfterRows = true },
+	"addedReversed":         func(b *bugs) { b.addedReversed = true },
+	"addedNull":             func(b *bugs) { b.addedNull = true },
+	"addedRecomputed":       func(b *bugs) { b.addedRecomputed = true },
+	"emptiedTakes":          func(b *bugs) { b.emptiedTakes = true },
 	"skipUnreadable":        func(b *bugs) { b.skipUnreadable = true },
 	"resendTake":            func(b *bugs) { b.resendTake = true },
 	"renewWaitsForWriter":   func(b *bugs) { b.renewWaitsForWriter = true },
@@ -60,6 +65,9 @@ var plantable = map[string]func(b *bugs){
 	"commitLeaseOverStop":   func(b *bugs) { b.commitLeaseOverStop = true },
 	"scanLeaseOverStop":     func(b *bugs) { b.scanLeaseOverStop = true },
 	"closeHidesStop":        func(b *bugs) { b.closeHidesStop = true },
+	"deletesLast":           func(b *bugs) { b.deletesLast = true },
+	"swapRefused":           func(b *bugs) { b.swapRefused = true },
+	"uniqueForgotten":       func(b *bugs) { b.uniqueForgotten = true },
 }
 
 // Planted reports whether o has a planted bug.

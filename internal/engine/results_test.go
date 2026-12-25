@@ -526,7 +526,7 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("ORDER BY without FROM", "order", "select 1 as n order by n")
 		w.refused("LIMIT without FROM", "limit", "select 1 limit 1")
 		w.refused("aggregate without FROM", ";", "select count(*);")
-		w.refused("function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time", "abs", "select 1, abs(-1) where 1")
+		w.refused("function that s4ql does not have; compute the value in the application and pass it as a ?", "quote", "select 1, quote(-1) where 1")
 		w.refused("alias without AS", "n", "select 1 n")
 		w.same(true, "select distinct 1, 1")
 		w.refused("parentheses", "(1 = 1)", "select (1 = 1) + 1")

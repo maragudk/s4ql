@@ -100,12 +100,39 @@ type bugs struct {
 	keyTwice bool
 	// forgetDelete makes a commit object leave out the rows that the transaction deleted.
 	forgetDelete bool
+	// deletesLast makes a commit object hold the rows that the transaction deleted from a table after
+	// those that it upserted.
+	deletesLast bool
+	// swapRefused makes replay refuse an upserted row that has the unique values of another row, also
+	// where a later row of the commit object changes that one.
+	swapRefused bool
+	// uniqueForgotten makes a commit object hold a unique index as one that is not unique, and a table
+	// without its constraints of uniqueness.
+	uniqueForgotten bool
 	// blobCut makes a commit object cut each blob of a row that it upserts at the blob's first zero
 	// byte, while the cache keeps the whole blob.
 	blobCut bool
 	// nullZero makes a commit object write each NULL of a row that it upserts as the zero value of
 	// its column's type, while the cache keeps the NULL.
 	nullZero bool
+	// addedAfterRows makes a commit object list the columns that the transaction added to a table after
+	// the rows that it changed in the table.
+	addedAfterRows bool
+	// addedReversed makes a commit object list the columns that the transaction added to a table from
+	// the last to the first.
+	addedReversed bool
+	// addedNull makes the rows that a table holds when a column with a default is added to it hold NULL
+	// there, if the column takes it.
+	addedNull bool
+	// addedRecomputed makes replay give those rows another value than the default that the commit
+	// object holds, as one does that computes the default again.
+	addedRecomputed bool
+	// emptiedTakes makes [Tx.AddColumn] take a column that only a table without rows takes on a table
+	// whose rows the transaction deleted.
+	emptiedTakes bool
+	// staleSwap makes a commit whose swap is refused, since another instance has replaced the manifest,
+	// replace the one that is there.
+	staleSwap bool
 	// skipUnreadable makes a catch-up skip a commit object whose bytes do not match its name.
 	skipUnreadable bool
 	// resendTake makes an instance send a take of the lease that got no answer again with the same
@@ -217,7 +244,7 @@ func recomputed(r *format.CommitReader, recompute func(annotations []string, row
 	}
 }
 
-// PlantHandover sets a lease, cache position, or replay fault for tests with the package key.
+// PlantHandover sets a lease, cache position, commit object, or replay fault for tests with the package key.
 func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 	switch name {
 	case "leaseKept":
@@ -226,6 +253,34 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.positionKept = true
 	case "replayFirstColumn":
 		o.bugs.replayFirstColumn = true
+	case "staleSwap":
+		o.bugs.staleSwap = true
+	case "deletesLast":
+		o.bugs.deletesLast = true
+	case "swapRefused":
+		o.bugs.swapRefused = true
+	case "uniqueForgotten":
+		o.bugs.uniqueForgotten = true
+	default:
+		return false
+	}
+	return true
+}
+
+// PlantColumn sets a fault of [Tx.AddColumn], of its commit, or of its replay, for tests with the
+// package key.
+func PlantColumn(o *Options, name string, _ testonly.Key) bool {
+	switch name {
+	case "addedAfterRows":
+		o.bugs.addedAfterRows = true
+	case "addedReversed":
+		o.bugs.addedReversed = true
+	case "addedNull":
+		o.bugs.addedNull = true
+	case "addedRecomputed":
+		o.bugs.addedRecomputed = true
+	case "emptiedTakes":
+		o.bugs.emptiedTakes = true
 	default:
 		return false
 	}

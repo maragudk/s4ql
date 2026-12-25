@@ -24,7 +24,7 @@
 - **A statement has 1,000 `select`s at most,** where a common table expression counts once for each `select` that reads it. Without the limit, each expression that reads the one before it in two arms would double the arms that run.
 - **SQLite's errors of the parse come from the pass:** `ORDER BY clause should come after UNION not before`, the same for `LIMIT`, and `too many terms in compound SELECT` from the 501st arm.
 - **The event says what each arm read,** in `statement.arms` and the attributes under it. It has no direction for an arm. The model of the checks accepts the rows in each direction that an arm can take, so it needs none.
-- **The profile `union` has slot 40 of `stmttest.Slots`,** and its shard is 35 of 35. Slots 34 to 39 are reserved.
+- **The profile `union` has slot 40 of `stmttest.Slots`,** and its shard is 38 of 38. Slots 35, 38, and 39 are reserved.
 - **The profile `cte` has another statement for its refusal of a compound:** a compound as the value of a scalar subquery, since one in a body now runs. This text alone moved the digest of `cte`.
 
 ### Known differences from SQLite

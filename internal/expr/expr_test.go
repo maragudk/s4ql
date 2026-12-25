@@ -1705,6 +1705,46 @@ func TestBound_Eval_faults(t *testing.T) {
 	})
 }
 
+func TestBound_Long(t *testing.T) {
+	long := text(strings.Repeat("a", 60))
+	for _, test := range []struct {
+		src  string
+		args []*s4qlpb.Value
+		want error
+	}{
+		{src: "? || 'b'", args: []*s4qlpb.Value{long}},
+		{src: "? || ?", args: []*s4qlpb.Value{long, long}, want: expr.ErrTooLong},
+		{src: "? || null || ?", args: []*s4qlpb.Value{long, long}},
+		{src: "length(? || ?)", args: []*s4qlpb.Value{long, long}, want: expr.ErrTooLong},
+		// Past an evaluation error of s4ql's own, which is none of a text that is too long.
+		{src: "1 / ? + cast('1' || ? as integer)", args: []*s4qlpb.Value{integer(0), long}},
+		{src: "1 / ? + cast(? || ? as integer)", args: []*s4qlpb.Value{integer(0), long, long}, want: expr.ErrTooLong},
+		// Such an error in a text whose length is not known then.
+		{src: "cast(x'ff' as text) || ?", args: []*s4qlpb.Value{long}},
+		{src: "cast(x'ff' as text) || cast(cast(? as integer) as text) || ?", args: []*s4qlpb.Value{long, long}},
+		{src: "cast(x'ff' as text) || null || ? || ?", args: []*s4qlpb.Value{long, long}},
+		{src: "null || cast(x'ff' as text) || (? || ?)", args: []*s4qlpb.Value{long, long}, want: expr.ErrTooLong},
+		{src: "1 / ? + cast(cast(? || ? as text) as real)", args: []*s4qlpb.Value{integer(0), long, long}, want: expr.ErrTooLong},
+		{src: "cast(x'ff' as text) || ? || ?", args: []*s4qlpb.Value{long, long}, want: expr.ErrInvalidText},
+		{src: "cast(? as text) || ?", args: []*s4qlpb.Value{blob([]byte(strings.Repeat("\xff", 60))), long}, want: expr.ErrInvalidText},
+	} {
+		t.Run("should find whether a concatenation is too long in "+test.src, func(t *testing.T) {
+			e, _, err := parseValue(strings.ReplaceAll(test.src, "null", "cast(null as text)"))
+			is.NotError(t, err)
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err)
+			b, err := x.Bind(test.args, 100, expr.Env{})
+			is.NotError(t, err)
+			err = b.Long()
+			if test.want == nil {
+				is.NotError(t, err)
+				return
+			}
+			is.Error(t, test.want, err)
+		})
+	}
+}
+
 func TestBound_Eval_allocations(t *testing.T) {
 	t.Run("should allocate nothing for a row", func(t *testing.T) {
 		e, _, err := parse("(a + ? * 3) / (b - 1) + -c * 2.5 - d / 7")

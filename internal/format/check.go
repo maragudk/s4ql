@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -28,6 +29,12 @@ func CheckCreateTable(ct *s4qlpb.CreateTable) error {
 // written as a create-index change of a commit object within [MaxRecordSize].
 func CheckCreateIndex(ci *s4qlpb.CreateIndex) error {
 	return checkValidChange(s4qlpb.Change_builder{CreateIndex: ci}.Build(), MaxRecordSize)
+}
+
+// CheckAddColumn returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if ac cannot be
+// written as an add-column change of a commit object within [MaxRecordSize].
+func CheckAddColumn(ac *s4qlpb.AddColumn) error {
+	return checkValidChange(s4qlpb.Change_builder{AddColumn: ac}.Build(), MaxRecordSize)
 }
 
 // CheckAnnotation returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if a cannot be
@@ -284,14 +291,21 @@ func checkChange(c *s4qlpb.Change) error {
 		}
 		return nil
 
+	case s4qlpb.Change_AddColumn_case:
+		if err := checkAddColumn(c.GetAddColumn()); err != nil {
+			return in(err, "add_column")
+		}
+		return nil
+
 	default:
 		// checkKnown found no field it does not know, so the change holds nothing.
 		return refuse(ErrMalformed, "has no kind")
 	}
 }
 
-// checkCreateTable has a name, at least one column, columns with names and types, and a primary key
-// of distinct positions in its columns, none of which takes NULL.
+// checkCreateTable has a name, at least one column, columns with names and types, a primary key of
+// distinct positions in its columns, none of which takes NULL, and constraints of uniqueness as
+// [checkUnique] says.
 func checkCreateTable(ct *s4qlpb.CreateTable) error {
 	if err := checkIdentifier(ct.GetTable()); err != nil {
 		return in(err, "table")
@@ -304,21 +318,16 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 	// SQLite compares the names of columns without regard to the case of ASCII letters.
 	names := make(map[string]int, len(columns))
 	for i, column := range columns {
-		if err := checkIdentifier(column.GetName()); err != nil {
-			return inElement(in(err, "name"), "columns", i)
+		if err := checkColumnName(column); err != nil {
+			return inElement(err, "columns", i)
 		}
 		folded := asciiLower(column.GetName())
 		if j, ok := names[folded]; ok {
 			return inElement(refuse(ErrMalformed, "has the name %q, as column %v does", column.GetName(), j), "columns", i)
 		}
 		names[folded] = i
-		if column.GetType() == s4qlpb.Type_TYPE_UNSPECIFIED {
-			return inElement(refuse(ErrMalformed, "has no type"), "columns", i)
-		}
-		if column.HasDefault() {
-			if err := checkDefault(column.GetType(), column.GetDefault()); err != nil {
-				return inElement(in(err, "default"), "columns", i)
-			}
+		if err := checkColumnType(column); err != nil {
+			return inElement(err, "columns", i)
 		}
 	}
 
@@ -338,6 +347,88 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 		if columns[position].GetNullable() {
 			return inElement(refuse(ErrMalformed, "is column %v, which takes NULL", position), "primary_key", i)
 		}
+	}
+	return checkUnique(ct)
+}
+
+// checkUnique constraints of the create table ct, whose columns and primary key are checked: each has
+// distinct positions in the columns, at least one, and none has the positions of the primary key or of
+// a constraint before it in the same order; and as many as the table has, or fewer, come before the
+// primary key, but all of them where the key is one column of the type INTEGER.
+func checkUnique(ct *s4qlpb.CreateTable) error {
+	sets := [][]uint32{ct.GetPrimaryKey()}
+	for i, u := range ct.GetUnique() {
+		columns := u.GetColumns()
+		if len(columns) == 0 {
+			return inElement(refuse(ErrMalformed, "has no columns"), "unique", i)
+		}
+		seen := make(map[uint32]bool, len(columns))
+		for j, position := range columns {
+			switch {
+			case position >= uint32(len(ct.GetColumns())):
+				return inElement(inElement(refuse(ErrMalformed, "is column %v of %v", position, len(ct.GetColumns())), "columns", j), "unique", i)
+			case seen[position]:
+				return inElement(inElement(refuse(ErrMalformed, "lists column %v twice", position), "columns", j), "unique", i)
+			}
+			seen[position] = true
+		}
+		for j, set := range sets {
+			switch {
+			case !slices.Equal(set, columns):
+			case j == 0:
+				return inElement(refuse(ErrMalformed, "has the columns of the primary key"), "unique", i)
+			default:
+				return inElement(refuse(ErrMalformed, "has the columns of constraint %v", j-1), "unique", i)
+			}
+		}
+		sets = append(sets, columns)
+	}
+	before, n := ct.GetUniqueBeforePrimaryKey(), uint32(len(ct.GetUnique()))
+	if before > n {
+		return in(refuse(ErrMalformed, "is %v of %v", before, n), "unique_before_primary_key")
+	}
+	key := ct.GetPrimaryKey()
+	if len(key) == 1 && ct.GetColumns()[key[0]].GetType() == s4qlpb.Type_TYPE_INTEGER && before != n {
+		return in(refuse(ErrMalformed, "is %v of %v for a primary key of one INTEGER column", before, n), "unique_before_primary_key")
+	}
+	return nil
+}
+
+// checkColumnName of a column, which has a name.
+func checkColumnName(c *s4qlpb.Column) error {
+	if err := checkIdentifier(c.GetName()); err != nil {
+		return in(err, "name")
+	}
+	return nil
+}
+
+// checkColumnType of a column: it has a type, and a default only of that type.
+func checkColumnType(c *s4qlpb.Column) error {
+	if c.GetType() == s4qlpb.Type_TYPE_UNSPECIFIED {
+		return refuse(ErrMalformed, "has no type")
+	}
+	if c.HasDefault() {
+		if err := checkDefault(c.GetType(), c.GetDefault()); err != nil {
+			return in(err, "default")
+		}
+	}
+	return nil
+}
+
+// checkAddColumn has the name of a table, and a column with a name, a type, and a default only of
+// that type. What needs the table, such as whether the name is free, is not checked here.
+func checkAddColumn(ac *s4qlpb.AddColumn) error {
+	if err := checkIdentifier(ac.GetTable()); err != nil {
+		return in(err, "table")
+	}
+	if !ac.HasColumn() {
+		return refuse(ErrMalformed, "has no column")
+	}
+	if err := checkColumnName(ac.GetColumn()); err != nil {
+		return in(err, "column")
+	}
+	if err := checkColumnType(ac.GetColumn()); err != nil {
+		return in(err, "column")
 	}
 	return nil
 }
@@ -369,6 +460,7 @@ const (
 	typeCondition
 
 	typeNumber = typeInteger | typeReal
+	typeAny    = typeNumber | typeText | typeBlob
 )
 
 // one reports whether t is one type or none.
@@ -436,7 +528,23 @@ type signature struct {
 	arguments []valueType
 	result    valueType
 	choice    *choice
+	// optional is how many of the last arguments a call may leave out, and more reports whether it may
+	// have any number of arguments after the last, each as that one is.
+	optional int
+	more     bool
+	// null reports whether an argument may be the literal NULL, first whether the result has the type
+	// of the first argument, and alike whether all arguments have one type, or none.
+	null, first, alike bool
 }
+
+// textPart is the signature of substr and substring, and trimmed that of trim, ltrim, and rtrim.
+var (
+	textPart = signature{arguments: []valueType{typeText | typeBlob, typeInteger, typeInteger}, optional: 1, first: true}
+	trimmed  = signature{arguments: []valueType{typeText, typeText}, optional: 1, result: typeText}
+)
+
+// extremeChoice is the shape of min and max.
+var extremeChoice = &choice{least: 2, role: func(int, int) role { return chosenCompared }}
 
 // choice is the shape of the operands of an operator or a function that gives the value of one of
 // them: the least and, if not 0, the most that it takes, and what each of them is.
@@ -492,6 +600,28 @@ var functions = map[s4qlpb.Function]signature{
 	}}},
 	s4qlpb.Function_FUNCTION_IIF: {choice: caseChoice},
 	s4qlpb.Function_FUNCTION_IF:  {choice: caseChoice},
+
+	s4qlpb.Function_FUNCTION_LENGTH:       {arguments: []valueType{typeText | typeBlob}, result: typeInteger},
+	s4qlpb.Function_FUNCTION_UPPER:        {arguments: []valueType{typeText}, result: typeText},
+	s4qlpb.Function_FUNCTION_SUBSTR:       textPart,
+	s4qlpb.Function_FUNCTION_SUBSTRING:    textPart,
+	s4qlpb.Function_FUNCTION_REPLACE:      {arguments: []valueType{typeText, typeText, typeText}, result: typeText},
+	s4qlpb.Function_FUNCTION_TRIM:         trimmed,
+	s4qlpb.Function_FUNCTION_LTRIM:        trimmed,
+	s4qlpb.Function_FUNCTION_RTRIM:        trimmed,
+	s4qlpb.Function_FUNCTION_INSTR:        {arguments: []valueType{typeText | typeBlob, typeText | typeBlob}, alike: true, result: typeInteger},
+	s4qlpb.Function_FUNCTION_ABS:          {arguments: []valueType{typeNumber}, first: true},
+	s4qlpb.Function_FUNCTION_ROUND:        {arguments: []valueType{typeNumber, typeInteger}, optional: 1, result: typeReal},
+	s4qlpb.Function_FUNCTION_UNICODE:      {arguments: []valueType{typeText}, result: typeInteger},
+	s4qlpb.Function_FUNCTION_CHAR:         {arguments: []valueType{typeInteger}, more: true, result: typeText},
+	s4qlpb.Function_FUNCTION_TYPEOF:       {arguments: []valueType{typeAny}, null: true, result: typeText},
+	s4qlpb.Function_FUNCTION_OCTET_LENGTH: {arguments: []valueType{typeText | typeBlob}, result: typeInteger},
+	s4qlpb.Function_FUNCTION_CAST_INTEGER: {arguments: []valueType{typeAny}, null: true, result: typeInteger},
+	s4qlpb.Function_FUNCTION_CAST_REAL:    {arguments: []valueType{typeAny}, null: true, result: typeReal},
+	s4qlpb.Function_FUNCTION_CAST_TEXT:    {arguments: []valueType{typeAny}, null: true, result: typeText},
+	s4qlpb.Function_FUNCTION_CAST_BLOB:    {arguments: []valueType{typeAny}, null: true, result: typeBlob},
+	s4qlpb.Function_FUNCTION_MIN:          {choice: extremeChoice},
+	s4qlpb.Function_FUNCTION_MAX:          {choice: extremeChoice},
 }
 
 // checkDefault of a column of the type typ, which is one of two things. A literal alone is a value
@@ -529,7 +659,8 @@ func checkDefault(typ s4qlpb.Type, e *s4qlpb.Expression) error {
 // to which it adds its own: it is a literal, an operation, or a call, at most [MaxExpressionDepth]
 // deep, and its tree has at most [MaxExpressionNodes] nodes; a literal is an integer, a real, text,
 // or a blob, valid as [checkValue] checks it, and not NULL, but as an operand of a comparison, of a
-// test for NULL, or of IN, or as one of [checkChoice] that is chosen or compared; and an operator and a
+// test for NULL, or of IN, as an argument of typeof or of a cast, or as one of [checkChoice] that is
+// chosen or compared; and an operator and a
 // function have as many operands as they take, each of a type that they take. It gives the type of the values of e.
 // [checkKnown] runs on the tree first, so an operator or a function that this version does not know
 // is refused there, as from a newer version.
@@ -548,7 +679,7 @@ func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, er
 			return 0, in(err, "literal")
 		}
 		if v.WhichKind() == s4qlpb.Value_Null_case {
-			return 0, in(refuse(ErrMalformed, "is NULL, which only a comparison, a test for NULL, and a choice take"), "literal")
+			return 0, in(refuse(ErrMalformed, "is NULL, which only a comparison, a test for NULL, a choice, typeof, and a cast take"), "literal")
 		}
 		return typeOfValue(v), nil
 
@@ -649,19 +780,39 @@ func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, er
 			}
 			return t, nil
 		}
-		if len(arguments) != len(sig.arguments) {
-			return 0, in(refuse(ErrMalformed, "has %v arguments, and %v takes %v", len(arguments), function, len(sig.arguments)), "call")
+		least, most := len(sig.arguments)-sig.optional, len(sig.arguments)
+		if n := len(arguments); n < least || n > most && !sig.more {
+			takes := fmt.Sprint(most)
+			switch {
+			case sig.more:
+				takes = fmt.Sprintf("%v or more", least)
+			case least != most:
+				takes = fmt.Sprintf("%v or %v", least, most)
+			}
+			return 0, in(refuse(ErrMalformed, "has %v arguments, and %v takes %v", n, function, takes), "call")
 		}
+		var result, all valueType
 		for i, argument := range arguments {
-			t, err := checkExpression(argument, depth+1, nodes)
+			t, err := checkOperand(argument, sig.null, depth+1, nodes)
 			if err != nil {
 				return 0, in(inElement(err, "arguments", i), "call")
 			}
-			if t&^sig.arguments[i] != 0 {
+			all |= t
+			if t&^sig.arguments[min(i, most-1)] != 0 || sig.alike && !all.one() {
 				return 0, in(inElement(refuse(ErrMalformed, "is of type %v, which %v does not take", t, function), "arguments", i), "call")
 			}
+			if i == 0 {
+				result = t
+			}
 		}
-		return sig.result, nil
+		switch {
+		case !sig.first:
+			return sig.result, nil
+		case result == 0 && sig.arguments[0] == typeNumber:
+			// As arithmetic of nothing but NULL.
+			return typeInteger, nil
+		}
+		return result, nil
 
 	default:
 		// checkKnown found no field it does not know, so the expression holds nothing.

@@ -213,6 +213,10 @@ func (r *returning) eachEarly(e stmt.Expression, bind func(stmt.Expression) erro
 	}
 	for _, o := range operands {
 		inside := []stmt.Expression{o}
+		for table && o.Function.Cast() != 0 {
+			// SQLite computes what is in a CAST where it computes the CAST.
+			o = o.Operands[0]
+		}
 		switch {
 		case table && o.Kind == stmt.ExprCall:
 			continue

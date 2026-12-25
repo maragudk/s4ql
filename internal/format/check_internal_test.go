@@ -3,9 +3,14 @@ package format
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/dynamicpb"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -128,4 +133,36 @@ func TestCheckExpression(t *testing.T) {
 		is.Error(t, ErrNewerVersion, err)
 		is.True(t, strings.HasSuffix(err.Error(), "which this version of s4ql does not check"), err.Error())
 	})
+}
+
+// TestCheckKnown_beforeAddColumn shows what an s4ql from before the change that adds a column makes of
+// one: it decodes the change by the schema of its time, the present one without that member, and
+// refuses it as needing a newer version, as it refuses every kind that it does not know.
+func TestCheckKnown_beforeAddColumn(t *testing.T) {
+	fd := protodesc.ToFileDescriptorProto(s4qlpb.File_s4ql_v1_commit_proto)
+	for _, m := range fd.GetMessageType() {
+		if m.GetName() == "Change" {
+			m.Field = slices.DeleteFunc(m.GetField(), func(f *descriptorpb.FieldDescriptorProto) bool { return f.GetName() == "add_column" })
+		}
+	}
+	before, err := protodesc.NewFile(fd, protoregistry.GlobalFiles)
+	is.NotError(t, err)
+
+	for _, change := range []*s4qlpb.Change{
+		s4qlpb.Change_builder{AddColumn: s4qlpb.AddColumn_builder{Table: new("t"), Column: s4qlpb.Column_builder{Name: new("c"), Type: new(s4qlpb.Type_TYPE_INT), Nullable: new(true)}.Build()}.Build()}.Build(),
+		s4qlpb.Change_builder{DropTable: s4qlpb.DropTable_builder{Table: new("t")}.Build()}.Build(),
+	} {
+		is.NotError(t, checkChange(change))
+		b, err := marshalOptions.Marshal(change)
+		is.NotError(t, err)
+		old := dynamicpb.NewMessage(before.Messages().ByName("Change"))
+		is.NotError(t, unmarshalOptions.Unmarshal(b, old))
+		err = checkKnown(old)
+		if change.HasDropTable() {
+			is.NotError(t, err)
+			continue
+		}
+		is.Error(t, ErrNewerVersion, err)
+		is.Equal(t, "needs a newer version of s4ql: holds field 7, which this version of s4ql does not know", err.Error())
+	}
 }

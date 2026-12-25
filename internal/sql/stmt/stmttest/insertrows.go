@@ -155,7 +155,8 @@ func WalkInsert(rows []InsertRow, key []string, run func(src string, args []any)
 	return w, must("release s4ql_rows")
 }
 
-// InsertConflictQuery is [UpsertConflictQuery] of the row r, also for an insert without ON CONFLICT.
+// InsertConflictQuery is [UpsertConflictQuery] of the row r, also for an insert without ON CONFLICT, whose
+// target is then the key.
 func InsertConflictQuery(r InsertRow, key []string) (string, []any) {
 	n := 0
 	for _, v := range r.S.Values {
@@ -164,7 +165,7 @@ func InsertConflictQuery(r InsertRow, key []string) (string, []any) {
 		}
 	}
 	end := r.S.Values[len(r.S.Values)-1].Span.End
-	return r.Src[:end] + ") on conflict (" + quotedList(key) + ") do nothing", r.Args[:n]
+	return r.Src[:end] + ") " + conflictClause(r.S.Conflict, key), r.Args[:n]
 }
 
 // InsertShape names the shape of an insert of several rows for a count of what a test reaches: its
@@ -187,7 +188,7 @@ func InsertShape(s *stmt.Insert) string {
 // SQLite takes: the name of the form, a part of the advice of its message, and its text with the name
 // of a table and that of a column.
 var InsertRefused = []struct{ Form, Advice, Src string }{
-	{"INSERT OR IGNORE", "write ON CONFLICT (key) DO NOTHING", "insert or ignore into %[1]v (%[2]v) values (1), (2)"},
+	{"INSERT OR IGNORE", "write ON CONFLICT DO NOTHING", "insert or ignore into %[1]v (%[2]v) values (1), (2)"},
 	{"INSERT OR REPLACE", "write ON CONFLICT (key) DO UPDATE SET", "insert or replace into %[1]v (%[2]v) values (1), (2)"},
 	{"INSERT OR ABORT", "leave OR ABORT out", "insert or abort into %[1]v (%[2]v) values (1), (2)"},
 	{"INSERT OR FAIL", "insert each row in a statement of its own", "insert or fail into %[1]v (%[2]v) values (1), (2)"},
