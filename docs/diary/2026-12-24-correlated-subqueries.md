@@ -271,3 +271,47 @@ The messages of `rejectJoinIn` and `nestedSubquery` in `/internal/sql/stmt`, and
 ### Future work
 
 `in` of a subquery inside a subquery is still told to run alone, also where it names a column of the subquery around it. It then fails with `no such column`.
+
+## Step 6: The final runs
+
+**Author:** correlated subqueries builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same brief as step 1.
+**Interpretation:** Every run that the brief names, on the final code, with the counts written down.
+**Inferred intent:** Numbers that the lead can check.
+
+### What I did
+
+The recounts of the four generated checks, the twelve planted bugs at 1,000 seeds each, `TestDifferential` at 400 sequences and `TestSimulation` at 100 seeds for the shard of the profile, the search, the race shards, and `FuzzSQL`.
+
+### Why
+
+The panel only reads.
+
+### What worked
+
+The search ran 10,000 statements on 500 databases, and no answer differed.
+
+### What didn't work
+
+`go test -short` failed twice. `TestIn` in `/conn_test.go` still expected the refusal of a correlated IN. `TestSimulation_plantedBugs/lateralFirstTaken` gave `the bug is found by "select of one table in the drawn order with another error: the engine gives" too rarely`, with 3 of 100 seeds: at 1,000 seeds the default workload found it in 49. In the hammer workload 78 of 1,000 find it, 59 by its own violation. `lateralOutward` failed at 1,000 seeds with `finds the bug by another violation`: the bug can take a name from a table that is joined later, which the engine then refuses. That is now one of its symptoms.
+
+`TestSimulation` at 100 seeds of every profile fails for seed 12801490 of the workload `turns` with `the engine says no direction of its rows`. It fails in the same way on main at f231dc9f.
+
+### What I learned
+
+A bug that few seeds find needs its count at the size of the short run too.
+
+### What was tricky
+
+Which rows of other profiles in the count files may move. A script kept each row of main but for exact counts and for kinds that came or went.
+
+### What warrants review
+
+The rows of other profiles that moved in `/internal/engine/testdata/reached`. They are kinds of refusals that no longer come, and counts of statements that now run.
+
+### Future work
+
+Seed 12801490 of `turns` is a gap in the oracle of `returning` with `randomblob`, and open on main.
