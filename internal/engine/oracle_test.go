@@ -141,8 +141,8 @@ func TestPair_sqliteAnswer(t *testing.T) {
 	}{
 		{name: "a refusal by the types of a join", src: "select t.k from t join u on u.k = t.k where t.s = 1"},
 		{name: "a refusal by the types of a REAL column", src: "select r.k from (select k, r from r) as r where r.r = 'a'"},
-		{name: "a division by zero of a result column of a join", src: "select 1 / (t.k - 1) from t join u on u.k = t.k where t.s || u.k <> 'z'"},
-		{name: "a division by zero of a condition of a join", src: "select t.k from t join u on u.k = t.k where 1 / (t.k - 1) > 0 and t.s || u.k <> 'z'"},
+		{name: "a division by zero of a result column of a join", src: "select 1 / (t.k - 1) from t join u on u.k = t.k where t.s || t.s <> 'z'"},
+		{name: "a division by zero of a condition of a join", src: "select t.k from t join u on u.k = t.k where 1 / (t.k - 1) > 0 and t.s || t.s <> 'z'"},
 		{name: "an integer overflow of a REAL table", src: "select r.k, r.r, 9223372036854775807 + r.k from r"},
 		{name: "a division by zero of an expression without a column", src: "select k, r from r where 1 / ? = k", args: []any{int64(0)}},
 		{name: "a division by zero before a condition on a later column of an index", src: "select k, r from i where h / g > 0 and h = 2"},
@@ -150,13 +150,20 @@ func TestPair_sqliteAnswer(t *testing.T) {
 		{name: "a division by zero before a condition behind an equality of two columns", src: "select k, r from i where ? = ? and h / g > 0 and g = k and h = 2", args: []any{int64(1), int64(1)}},
 		{name: "a division by zero in a body before a condition behind an equality of two columns", src: "select x.k, x.r from (select k, g, h, r from i) as x where x.h / x.g > 0 and x.g = x.k and x.h = 2"},
 		{name: "a division by zero before a condition behind an equality of another select", src: "select k, r from i where h / g > 0 and h = 2 and k in (select k from i as y where y.g = 1)"},
-		{name: "a document that is JSON5 of a join", src: "select d.k, d.j -> '$.a', d.r from d join t on t.k = d.k where t.s || d.k <> 'z'"},
-		{name: "a document that is JSON5 of a condition of an ON", src: "select t.k from t join d on d.k = t.k and d.j -> '$.a' <> '2' where t.s || d.r <> 'z'"},
-		{name: "a boolean in a CAST to TEXT", src: "select d.k, cast(d.j ->> '$.a' as text), d.r from d join t on t.k = d.k where t.s || d.k <> 'z' and d.k = 2"},
+		{name: "a document that is JSON5 of a join", src: "select d.k, d.j -> '$.a', d.r from d join t on t.k = d.k where t.s || t.s <> 'z'"},
+		{name: "a document that is JSON5 of a condition of an ON", src: "select t.k from t join d on d.k = t.k and d.j -> '$.a' <> '2' where t.s || t.s <> 'z'"},
+		{name: "a boolean in a CAST to TEXT", src: "select d.k, cast(d.j ->> '$.a' as text), d.r from d join t on t.k = d.k where t.s || t.s <> 'z' and d.k = 2"},
 		{name: "a division by zero in an ON", src: "select t.k from t join u on u.k = t.k and 1 / (t.k - 1) > 0 where t.s || t.s <> 'z' and t.k < (select sum(k) from u)"},
 		{name: "a division by zero without a column under a LIMIT of 0", src: "select k, r from r where ? = ? and 1 / ? = k order by k limit 0", args: []any{int64(1), int64(1), int64(0)}},
 		{name: "a division by zero of a body without a column under a LIMIT of 0", src: "select x.k, x.r from (select k, r from r) as x where 1 / ? = x.k order by x.k limit 0", args: []any{int64(0)}},
 		{name: "a text that is too long under a LIMIT of 0", src: "select x.k from (select k, r from r) as x where 'a' = lower(? || ?) order by x.k limit 0", args: big},
+		{name: "a document that is JSON5 of a condition that a row passes before the ON", src: "select t.k from t join d on d.k = t.k and d.r + t.k > 5.0 where d.j -> '$.a' <> '2'"},
+		{name: "a document that is JSON5 in an IN under a LIMIT", src: "select x.k, x.r from (select k, j, r from d) as x where x.j -> '$.a' in ('1', '2') order by x.k limit 1"},
+		{name: "a document that is JSON5 in a function that chooses", src: "select d.k, d.r, coalesce(d.j -> '$.a', 'x') from d join t on t.k = d.k where t.s || t.s <> 'z' order by d.k, t.k limit 1"},
+		{name: "a division by zero of a row that sorts before those of a LIMIT", src: "select k, r from i where h / g > 0 order by k limit 1"},
+		{name: "a division by zero before an IN on a column of an index", src: "select k, r from i where ? = ? and h / g > 0 and g in (0, 1) and h = 2", args: []any{int64(1), int64(1)}},
+		{name: "a division by zero before a condition that a subquery compares with a column of an index", src: "select t.k, t.r from i as t where t.h / t.g > 0 and t.h = 2 and exists (select 1 from i as q where q.g = t.g)"},
+		{name: "a division by zero without a column of a join", src: "select t.k, d.r from t join d on d.k = t.k where 1 / ? = 1", args: []any{int64(0)}},
 		{name: "the order by the position of a column whose alias is another column", src: "select k as h, h as k, r from (select k, h, r from j) order by 1", other: func(a answer) answer {
 			a.rows[1], a.rows[2] = a.rows[2], a.rows[1]
 			return a
@@ -179,7 +186,12 @@ func TestPair_sqliteAnswer(t *testing.T) {
 				p.i.overlay, p.other.overlay = overlay(p), overlay(p)
 				return p.step(c)
 			}
-			is.Equal(t, "", step(func(*pair) func(string, answer) answer { return nil }))
+			is.Equal(t, "", step(func(*pair) func(string, answer) answer {
+				return func(_ string, a answer) answer {
+					is.Equal(t, strings.Contains(test.name, "refusal"), a.err == "not supported", a.message)
+					return a
+				}
+			}))
 			is.True(t, step(func(p *pair) func(string, answer) answer {
 				theirs := p.o.unlimited(t, test.src, oracleArgs(test.args)...)
 				if test.other != nil {
@@ -193,13 +205,54 @@ func TestPair_sqliteAnswer(t *testing.T) {
 
 // What the judge must take: the engine's own answers to statements whose error a stricter judge would demand.
 func TestPair_ownAnswer(t *testing.T) {
-	for _, test := range []struct{ name, src string }{
-		{"rows under a LIMIT that stops before a row that fails", "select k, r from i where h / g > 0 order by k desc limit 1"},
-		{"the error of a document in the WHERE of a join, of a row that the ON drops", "select t.k from t join d on d.k = t.k and d.r + t.k > 5.0 where d.j -> '$.a' <> '2'"},
-		{"a delete whose subquery reads by an index", "delete from r where k in (select k from i where g = 0 and 1 / (k - 1) > 0 and h = 5)"},
+	for _, test := range []struct {
+		name, src string
+		args      []any
+	}{
+		{"rows under a LIMIT that stops before a row that fails", "select k, r from i where h / g > 0 order by k desc limit 1", nil},
+		{"the error of a document in the WHERE of a join, of a row that the ON drops", "select t.k from t join d on d.k = t.k and d.r + t.k > 5.0 where d.j -> '$.a' <> '2'", nil},
+		{"a delete whose subquery reads by an index", "delete from r where k in (select k from i where g = 0 and 1 / (k - 1) > 0 and h = 5)", nil},
+		{"no row for a LIMIT of 0, whose result column without a column fails", "select x.k, x.r, 1 / ? from (select k, r from r) as x order by x.k limit 0", []any{int64(0)}},
+		{"no row for a LIMIT of 0, whose result column of a document fails", "select x.k, x.r, cast(? as text) -> '$.a' from (select k, r from r) as x order by x.k limit 0", []any{"{"}},
+		{"the error of an operator in a document that is no JSON", "select t.k from t join u on u.k = t.k where t.s || t.s <> 'z' and ('{' || cast(9223372036854775807 + t.k as text)) -> '$.a' = '1' order by t.k", nil},
 	} {
 		t.Run("should take "+test.name, func(t *testing.T) {
-			is.Equal(t, "", newInventedPair(t).step(stmttest.Call{Src: test.src, Query: strings.HasPrefix(test.src, "select")}))
+			is.Equal(t, "", newInventedPair(t).step(stmttest.Call{Src: test.src, Args: test.args, Query: strings.HasPrefix(test.src, "select")}))
+		})
+	}
+}
+
+// An error that names something else than SQLite finds, or rows before an error that hold the one that fails.
+func TestPair_changedError(t *testing.T) {
+	for _, test := range []struct {
+		name, src string
+		args      []any
+		change    func(a *answer)
+	}{
+		{"the type of a value in a document", "select d.k, d.r, cast(d.j ->> '$.a' as text) from d join t on t.k = d.k where t.s || t.s <> 'z' and d.k = 2", nil,
+			func(a *answer) { a.message = strings.Replace(a.message, "a boolean", "an object", 1) }},
+		{"the path of a value in a document", "select d.k, d.r, cast(d.j ->> '$.a' as text) from d join t on t.k = d.k where t.s || t.s <> 'z' and d.k = 2", nil,
+			func(a *answer) { a.message = strings.Replace(a.message, "$.a", "$.b", 1) }},
+		{"the row that fails in an IN before the error of a document", "select d.k, d.r from d join t on t.k = d.k where t.s || t.s <> 'z' and d.j -> '$.a' in ('1', 'true') order by d.k", nil,
+			func(a *answer) { a.before = []string{"1,real 1"} }},
+		{"the row that fails in a LIKE before the error of a document", "select d.k, d.r from d join t on t.k = d.k where t.s || t.s <> 'z' and d.j -> '$.a' like '1' order by d.k", nil,
+			func(a *answer) { a.before = []string{"1,real 1"} }},
+		{"the row that fails in an IN after an equal element before the error", "select k, r from i where ? = ? and k in (k, 6 / g) order by k", []any{int64(1), int64(1)},
+			func(a *answer) { a.before = []string{"1,real 1.5"} }},
+	} {
+		t.Run("should refuse "+test.name, func(t *testing.T) {
+			c := stmttest.Call{Src: test.src, Args: test.args, Query: true}
+			is.Equal(t, "", newInventedPair(t).step(c))
+			p := newInventedPair(t)
+			for _, i := range []*instance{p.i, p.other} {
+				i.overlay = func(_ string, a answer) answer {
+					before := fmt.Sprint(a, a.message, a.before)
+					test.change(&a)
+					is.True(t, before != fmt.Sprint(a, a.message, a.before), "the change changes nothing of "+before)
+					return a
+				}
+			}
+			is.True(t, p.step(c) != "", "the pair takes it")
 		})
 	}
 }
@@ -339,15 +392,15 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 				return fail("the engine gives the rows %q in order, and SQLite %q: %v", got.rows, want.rows, failure)
 			}
 		}
+		for i, op := range r.Operators {
+			if op.First {
+				if raised := o.trial(t, r.Alone(i), args, false); raised.err != "" {
+					return fail("the engine gives %v, and an expression without a column has the error %q", got, cmp.Or(r.Raised(raised.err), raised.err))
+				}
+			}
+		}
 		if isSelect && sel.Limited() {
 			if computesNone(s, args) {
-				for i, op := range r.Operators {
-					if alone := r.Alone(i); alone != "" && op.First {
-						if raised := o.trial(t, alone, args, false); raised.err != "" {
-							return fail("the engine gives %v, and an expression without a column has the error %q", got, cmp.Or(r.Raised(raised.err), raised.err))
-						}
-					}
-				}
 				if always := failsAlways(t, o, s, args, false); always != "" {
 					return fail("the engine gives %v, without the error %q of a LIKE for every row", got, always)
 				}
@@ -429,7 +482,8 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []string, unsigned bool) string {
 	t.Helper()
 	fails := func(src string) bool { return o.trial(t, src, args, false).err != "" }
-	form := stmttest.RaisedForm{Hard: []int{}, Quiet: fails}
+	guards := o.guards(t)
+	form := stmttest.RaisedForm{Hard: []int{}, Quiet: fails, Once: guards.Once, Keys: guards.Keys, Failing: true}
 	text, keys := r.Keyed(form)
 	if text == "" {
 		text = r.Text(form)
@@ -508,12 +562,12 @@ func (o *oracle) guards(t testing.TB) stmttest.RaisedForm {
 	}
 }
 
-// dueAlone reports whether an expression without a column has the error of message.
+// dueAlone reports whether an expression without a column that is no part of a result column has the error of message.
 func (o *oracle) dueAlone(t testing.TB, r *stmttest.Raised, args []any, message string) bool {
 	t.Helper()
 	r = r.Only(message)
-	for i := range r.Operators {
-		if alone := r.Alone(i); alone != "" {
+	for i, op := range r.Operators {
+		if alone := r.Alone(i); alone != "" && !op.Result {
 			if a := o.trial(t, alone, args, false); r.Raises(a.err) {
 				return true
 			}

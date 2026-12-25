@@ -243,6 +243,14 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		if due := p.due(s, args, readEvery(s, args, c.Query, got)); due != "" {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, due)
 		}
+		if sel, ok := s.(*stmt.Select); ok && sel.Limited() && sel.OrderBy != nil && len(got.rows) > 0 {
+			// A row that fails, and whose place in the order is before that of a row that the engine gave, fails first.
+			r, err := stmttest.Raise(c.Src, o.limit)
+			is.NotError(t, err, c.Src)
+			if stray := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel)); stray != "" {
+				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, stray)
+			}
+		}
 	default:
 		if _, _, why := p.writeOrder(c, s, args, got, false); why != "" {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)

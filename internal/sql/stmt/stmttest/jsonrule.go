@@ -87,6 +87,26 @@ func documentCode(doc string) string {
 	return text + " end"
 }
 
+// foundText is a text of SQL for what a CAST by the function f finds in the document doc at the path, where it takes
+// none of it, as s4ql names it: "a string at $.a".
+func foundText(f stmt.Function, doc, path string) string {
+	integer := "an integer"
+	if f == stmt.FuncCastInteger {
+		integer += " beyond 64 bits"
+	}
+	return fmt.Sprintf("case json_type((%[1]v), (%[2]v)) when 'object' then 'an object' when 'array' then 'an array' when 'text' then 'a string' when 'integer' then '%[3]v' when 'real' then 'a real' else 'a boolean' end || ' at ' || (%[2]v)", doc, path, integer)
+}
+
+// castEnd is what stands behind [foundText] in the message of an error of a CAST by the function f at the offset.
+func castEnd(f stmt.Function, offset int) string {
+	takes := map[stmt.Function]string{
+		stmt.FuncCastInteger: "INTEGER, which takes a number of 64 bits without a fraction or an exponent, or a boolean",
+		stmt.FuncCastReal:    "REAL, which takes a number",
+		stmt.FuncCastText:    "TEXT, which takes a string",
+	}[f]
+	return fmt.Sprintf(" in a CAST to %v (at offset %v)", takes, offset)
+}
+
 // StandIn changes s for a model that holds no operator of JSON and no real, and says what s4ql refuses by the names
 // and the keys: another expression of the same type and of the same columns stands for each -> and ->> and for each
 // CAST of one, and an integer for each literal that is a real.
