@@ -70,6 +70,12 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	if !ok {
 		return beside + separately
 	}
+	names := variables(tokens)
+	digits := len(names) > 0 && !slices.ContainsFunc(names, func(name string) bool { return !isNumber(name[1:]) })
+	if digits && sameParameters(names, arguments) != "" {
+		// SQLite numbers $1 by its place in the text, and ?1 by its number.
+		sql = asNumbers(sql)
+	}
 	// What else is not supported in the statement is not supported in the rewrite either.
 	if s, err := Check(sql); err != nil || s == nil {
 		return beside + separately
@@ -79,11 +85,11 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	for i, n := range arguments {
 		inOrder = inOrder && n == i+1
 	}
-	switch names := variables(tokens); {
+	switch {
 	case len(names) > 0 && names[0] != "?":
 		// A name has its number from its first place in the text.
-		if order := sameParameters(names, arguments); order != "" {
-			what += order
+		if !digits {
+			what += sameParameters(names, arguments)
 		}
 	case !inOrder:
 		what += ", with the arguments in the order " + strings.Trim(strings.ReplaceAll(fmt.Sprint(arguments), " ", ", "), "[]")
@@ -93,6 +99,19 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 		what += "; LIMIT needs the primary key of each table in ORDER BY"
 	}
 	return what + ":\n" + sql + "\n"
+}
+
+// asNumbers gives the text sql with ?1 in place of $1, and so on.
+func asNumbers(sql string) string {
+	var b strings.Builder
+	for _, t := range token.Tokens(sql) {
+		text := sql[t.Offset : t.Offset+t.Len]
+		if t.Kind == token.Variable {
+			text = "?" + text[1:]
+		}
+		b.WriteString(text)
+	}
+	return b.String()
 }
 
 // sameParameters says how to pass the arguments of a statement to its rewrite, which has the parameters of

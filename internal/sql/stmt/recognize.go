@@ -138,7 +138,12 @@ type stop struct {
 
 // recognize the statement of tree, which the parser read from src, or say why it is not supported.
 func recognize(src string, tree *ast.Statement) (s Statement, err *NotSupportedError) {
-	r := &recognizer{src: src, tree: tree, tokens: parser.Tokens(src, tree), accepted: map[ast.Node]bool{}}
+	return recognizeMixed(src, tree, unmixed)
+}
+
+// recognizeMixed is [recognize] with the planted bug of [PlantMix] that mixed says, or none.
+func recognizeMixed(src string, tree *ast.Statement, mixed mixing) (s Statement, err *NotSupportedError) {
+	r := &recognizer{src: src, tree: tree, tokens: parser.Tokens(src, tree), accepted: map[ast.Node]bool{}, numbering: numbering{mixed: mixed}}
 	defer func() {
 		if v := recover(); v != nil {
 			st, ok := v.(stop)
@@ -156,7 +161,9 @@ func recognize(src string, tree *ast.Statement) (s Statement, err *NotSupportedE
 		r.unexpected()
 	}
 	s.setSpan(Span{Start: r.tokens[0].Offset, End: r.tokens[len(r.tokens)-1].End()})
-	s.setParameterNames(r.numbering.names)
+	if r.numbering.names != nil {
+		s.setParameterNames(r.numbering.names, r.parameters)
+	}
 	return s, nil
 }
 
@@ -2503,7 +2510,7 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 }
 
 // limit: LIMIT and the number of rows: a decimal integer
-// literal without a sign that fits in 64 bits, or a plain ?. SQLite takes any expression there,
+// literal without a sign that fits in 64 bits, or a parameter. SQLite takes any expression there,
 // which it converts to an integer when the select runs: a real or a text that holds an integer is
 // that integer, and any other value is `datatype mismatch`; a negative number is no limit. By the
 // exact types of s4ql, only an integer that is a limit is supported. LIMIT with OFFSET, also as

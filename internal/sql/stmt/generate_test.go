@@ -85,7 +85,8 @@ func TestGenerate(t *testing.T) {
 	for i := range subqueryReads {
 		beforeSubqueries[i] = subqueryReads[i].Load()
 	}
-	kinds := map[string]int{}
+	kinds, written := map[string]int{}, map[string]int{}
+	typing := rand.New(rand.NewPCG(*seed, 0x7970ed))
 	for range n {
 		src, want := g.Statement()
 		s, err := stmt.Check(src)
@@ -94,6 +95,22 @@ func TestGenerate(t *testing.T) {
 		}
 		verify(t, src)
 		kinds[fmt.Sprintf("%T", s)]++
+		// The same statement with numbers or names, which can stand in several places.
+		y, ok := stmttest.Retype(typing, src, s.Parameters(), func(i, j int) bool { return typing.IntN(2) == 0 }, false)
+		if !ok {
+			continue
+		}
+		typed, err := stmt.Check(y.Src)
+		if err != nil {
+			t.Fatalf("%q: gives %v, and with the parameters as in %q it is supported", y.Src, err, src)
+		}
+		checkParameters(t, y.Src, typed)
+		is.EqualSlice(t, y.Parameters[0], typed.ParameterNames(), y.Src)
+		written[y.Kind]++
+	}
+	t.Logf("statements by the kind of their parameters: %v", written)
+	for _, kind := range stmttest.TypedKinds {
+		is.True(t, written[kind] >= n/100, "too few statements have parameters written as "+kind)
 	}
 	for p, pool := range namePools(t) {
 		t.Logf("%v names in position %q", len(pool), positionTexts[p])

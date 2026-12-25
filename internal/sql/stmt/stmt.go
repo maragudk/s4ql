@@ -131,7 +131,7 @@ type Statement interface {
 	ParameterNames() []string
 
 	setSpan(Span)
-	setParameterNames([]string)
+	setParameterNames(names []numberedName, number int)
 }
 
 // CreateTable of one table, with one or more columns, of which one or more are its primary key. The
@@ -688,7 +688,7 @@ func (r Returning) parameters() int {
 // or the value of an expression if Expression is present.
 //
 // A Term without an Expression is a plain value, as it was before expressions: a literal, with at
-// most one - before a number, a plain ?, or a subquery. Only the value of an [Assignment], the value
+// most one - before a number, a parameter, or a subquery. Only the value of an [Assignment], the value
 // of a comparison of a [Condition], and the value of a [ResultColumn] can be an expression.
 type Term struct {
 	// Value of the literal, and nil for a parameter or a subquery. The literal NULL has the value
@@ -1922,7 +1922,7 @@ func (s *AddColumn) Bounds() Span { return s.Span }
 // counts them. A statement with one always fails, with an error of [AddColumn.ColumnError].
 func (s *AddColumn) Parameters() int {
 	if s.names != nil {
-		return len(s.names)
+		return s.number
 	}
 	return s.Column.Default.Parameters
 }
@@ -1957,7 +1957,7 @@ func (s *DropIndex) Bounds() Span { return s.Span }
 // does nothing, and the statement still takes its arguments.
 func (s *CreateTable) Parameters() int {
 	if s.names != nil {
-		return len(s.names)
+		return s.number
 	}
 	n := 0
 	for _, c := range s.Columns {
@@ -2082,7 +2082,7 @@ func NamesError(rows []RowShape, names func(row int) error) error {
 // assignments and the conditions of its ON CONFLICT, which come after them in the text.
 func (s *Insert) Parameters() int {
 	if s.names != nil {
-		return len(s.names)
+		return s.number
 	}
 	n := 0
 	for _, row := range s.Rows() {
@@ -2103,7 +2103,7 @@ func (s *Insert) Parameters() int {
 // nothing reads.
 func (s *Select) Parameters() int {
 	if s.names != nil {
-		return len(s.names)
+		return s.number
 	}
 	return s.parameters(map[*Body]bool{})
 }
@@ -2148,7 +2148,7 @@ func (s *Select) parameters(counted map[*Body]bool) int {
 // come first, as SQLite numbers them in the order of the text.
 func (s *Update) Parameters() int {
 	if s.names != nil {
-		return len(s.names)
+		return s.number
 	}
 	n := 0
 	for _, a := range s.Set {
@@ -2161,7 +2161,7 @@ func (s *Update) Parameters() int {
 // those of its subqueries.
 func (s *Delete) Parameters() int {
 	if s.names != nil {
-		return len(s.names)
+		return s.number
 	}
 	return conditionParameters(s.Where, s.Subqueries) + s.Returning.parameters()
 }

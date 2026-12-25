@@ -139,7 +139,7 @@ func checkParameters(t testing.TB, src string, s stmt.Statement) (string, stmt.S
 	of, err := stmt.Check(p)
 	if err != nil {
 		var refused *stmt.NotSupportedError
-		if lower := strings.ToLower(src); !errors.As(err, &refused) || !strings.Contains(lower, "group") && !strings.Contains(lower, "distinct") && !strings.Contains(lower, "order") && len(texts) <= 32766 {
+		if !errors.As(err, &refused) || !strings.Contains(refused.What, "GROUP BY") && !strings.Contains(refused.What, "ORDER BY") && !strings.Contains(refused.What, "DISTINCT") && len(texts) <= 32766 {
 			t.Fatalf("%q: is supported, and with a ? for each parameter %v", src, err)
 		}
 		return p, nil
@@ -202,9 +202,9 @@ func TestCheck_parameters(t *testing.T) {
 	t.Run("should refuse a mix of kinds, a name or a number that s4ql does not read, and name what to write", func(t *testing.T) {
 		const kinds = "; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name"
 		const outside = "parameter with a number outside 1 to 32766; number the parameters from ?1"
-		const other = "parameter with another name than ASCII letters, digits, and _; write one such as :name"
+		const other = "parameter with another name than ASCII letters, digits, and _; write one such as :name, which no other parameter has"
 		position := func(text string, number int) string {
-			return fmt.Sprintf("parameter %v, which is number %v for SQLite, since it numbers names in the order of the text; write ?1 for the first argument, ?2 for the second, and so on, in place of every %c1", text, number, text[0])
+			return fmt.Sprintf("parameter %v, which is number %v for SQLite, since it numbers names in the order of the text; write ?1 for the first argument, ?2 for the second, and so on, in place of every parameter", text, number)
 		}
 		for _, tc := range []struct {
 			parameters []string
@@ -222,7 +222,7 @@ func TestCheck_parameters(t *testing.T) {
 			{[]string{"?1", "?32767"}, outside, []string{"?1", "?2"}},
 			{[]string{"?99999999999999999999"}, outside, []string{"?1"}},
 			{[]string{"?1", "?01"}, "parameter with a number that starts with 0; write ?1", []string{"?1", "?1"}},
-			{[]string{"#a"}, "parameter that starts with #; write : in its place", []string{":a"}},
+			{[]string{"#a"}, "parameter that starts with #; write : in its place, before a name that no other parameter has", []string{":a"}},
 			{[]string{"$a::b"}, other, []string{"$a_b"}},
 			{[]string{"$a(b)"}, other, []string{"$a_b"}},
 			{[]string{":a$b"}, other, []string{":a_b"}},
@@ -269,9 +269,10 @@ func TestCheck_parameters(t *testing.T) {
 			{"insert into t values (?, 7 % 4)", ""},
 			{"insert into t values (7 % 4)", ""},
 			{"insert into t values (?4, 7 % 4)", note + "a number that it does not have, such as ?5"},
+			{"insert into t values (?32766, ?1, 7 % 4)", note + "a number that it does not have, such as ?2"},
 			{"insert into t values (7 % 4, :a)", note + "a name that it does not have, such as :value"},
 			{"insert into t values (7 % 4, @value, @value2)", note + "a name that it does not have, such as @value3"},
-			{"insert into t values ($1, 7 % 4)", note + "?1, ?2, and so on, also in place of every $1"},
+			{"insert into t values ($1, 7 % 4)", note + "?1, ?2, and so on, also in place of every parameter of the statement"},
 			{"select a from t where b glob :a", ""},
 			{"select a from t where b between :a and :b", ""},
 		} {
@@ -297,6 +298,8 @@ func TestBody_besideNames(t *testing.T) {
 		{[]any{"?1", "?2", "?3"}, ""},
 		{[]any{":a", ":b", ":c"}, ", with the arguments by name, or by position in the order :b, :a, :c"},
 		{[]any{":a", ":a", ":c"}, ""},
+		// SQLite numbers these by their place, so the statement to write has them as numbers.
+		{[]any{"$1", "$2", "$3"}, ""},
 	} {
 		src := fmt.Sprintf(around, tc.parameters...)
 		_, err := stmt.Check(src)
@@ -313,4 +316,34 @@ func TestBody_besideNames(t *testing.T) {
 			checkParameters(t, sql, s)
 		}
 	}
+}
+
+func TestPlantMix(t *testing.T) {
+	names := func(src string, prefixes bool) string {
+		_, err := stmt.Check(src)
+		s, err := stmt.PlantMix(src, err, prefixes)
+		if err != nil {
+			return err.Error()
+		}
+		return fmt.Sprintf("%q", s.ParameterNames())
+	}
+
+	t.Run("should take parameters of any kinds with the numbers that SQLite gives them", func(t *testing.T) {
+		for _, src := range []string{"select ?1, ?", "select :a, ?1, ?", "select @a, :a, ?5, $b, ?"} {
+			_, want, err := sqliteParameters(t, parametersIn(src))
+			is.NotError(t, err)
+			is.Equal(t, fmt.Sprintf("%q", want), names(src, false), src)
+		}
+	})
+
+	t.Run("should take only names of several prefixes, and one name for one parameter, where asked to", func(t *testing.T) {
+		is.Equal(t, `[":a" ":b"]`, names("select :a, @b, $a", true))
+		_, err := stmt.Check("select :a, ?1")
+		is.Equal(t, err.Error(), names("select :a, ?1", true))
+	})
+
+	t.Run("should give back the error of any other text", func(t *testing.T) {
+		is.Equal(t, `near "selec": syntax error`, names("selec", false))
+		is.Equal(t, "s4ql: not supported: VACUUM (at offset 0)", names("vacuum", false))
+	})
 }

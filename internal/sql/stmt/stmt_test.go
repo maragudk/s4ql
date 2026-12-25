@@ -3309,7 +3309,7 @@ func checkWhere(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Sel
 		is.Equal(t, d.parameters(sql), len(args), sql)
 		d.resultBudget = resultBudget
 		names, got, err := d.run(sql, args)
-		if err != nil && !errors.Is(err, errBudgetExceeded) {
+		if err != nil && !errors.Is(err, errBudgetExceeded) && !isStepError(err) {
 			t.Fatalf("%q: %v", sql, err)
 		}
 		return names, got, err

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/ast"
+	"maragu.dev/s4ql/internal/sql/parser"
 	"maragu.dev/s4ql/internal/sql/token"
 )
 
@@ -18,29 +19,85 @@ const twoKinds = "parameters of two kinds"
 // more than the largest. A statement has parameters of one kind, so that a ? and a name never take a number
 // that ?3 means, and the other way around.
 type numbering struct {
-	// names of the parameters by their number less one, each as the text writes it, "" for a number below the
-	// largest that no parameter has, or nil for a statement of plain ones.
-	names []string
+	// names of the parameters that are not plain, in the order of the text.
+	names []numberedName
 	// numberOf a parameter that is not plain, by its text.
 	numberOf map[string]int
 	// first parameter of the statement, whose kind is that of the statement, or "" before it.
 	first string
 	// taken numbers, one for each parameter in the order of the text.
 	taken []int
+	// mixed is the planted bug of [PlantMix], or [unmixed].
+	mixed mixing
 }
 
-// parameterNames of a statement, for [Statement.ParameterNames].
+// mixing says which mix of kinds of parameters the planted bugs of [PlantMix] take.
+type mixing int
+
+const (
+	unmixed mixing = iota
+	// mixedKinds are parameters of any kinds.
+	mixedKinds
+	// mixedPrefixes are names that start with different characters, and are one parameter if they are the same
+	// after it.
+	mixedPrefixes
+)
+
+// PlantMix is a planted bug: it gives the statement of the text src, which [Check] refuses with err for its
+// parameters of two kinds, with the numbers that SQLite gives them, or, if prefixes, only one with names that
+// start with different characters, and with :a and @a as one parameter. For any other text it gives err.
+func PlantMix(src string, err error, prefixes bool) (Statement, error) {
+	refused, ok := err.(*NotSupportedError)
+	if !ok || !strings.HasPrefix(refused.What, twoKinds) {
+		return nil, err
+	}
+	tree, _, perr := parser.ParseAt(src, 0, len(src))
+	if perr != nil || tree == nil {
+		return nil, err
+	}
+	mixed := mixedKinds
+	if prefixes {
+		mixed = mixedPrefixes
+	}
+	s, ns := recognizeMixed(src, tree, mixed)
+	if ns != nil {
+		return nil, ns
+	}
+	return s, nil
+}
+
+// numberedName is the text of a parameter and its number.
+type numberedName struct {
+	number int
+	text   string
+}
+
+// parameterNames of a statement, for [Statement.ParameterNames]: those that are not plain, and the largest
+// number. A text of many statements such as `select ?32766` so holds no list of every number for each.
 type parameterNames struct {
-	names []string
+	names  []numberedName
+	number int
 }
 
 // ParameterNames of the statement by their number less one, as sqlite3_bind_parameter_name gives them: each
 // with its first character, such as `?3` or `:a`, and "" for a number below the largest that no parameter
 // has, such as the 2 of `?1` and `?3`. It is nil for a statement whose parameters are all a plain ?, or that
 // has none.
-func (p parameterNames) ParameterNames() []string { return p.names }
+func (p parameterNames) ParameterNames() []string {
+	if p.names == nil {
+		return nil
+	}
+	names := make([]string, p.number)
+	for _, n := range slices.Backward(p.names) {
+		// SQLite keeps the first name of a number, which has a second one only with [mixedKinds].
+		names[n.number-1] = n.text
+	}
+	return names
+}
 
-func (p *parameterNames) setParameterNames(names []string) { p.names = names }
+func (p *parameterNames) setParameterNames(names []numberedName, number int) {
+	p.names, p.number = names, number
+}
 
 // parameterKind of the text of a parameter: ? for a plain one, ?1 for a numbered one, and for a named one its
 // first character before a name.
@@ -60,6 +117,9 @@ func parameterKind(text string) string {
 func (r *recognizer) number(text string) int {
 	r.refuseParameter(text)
 	n := &r.numbering
+	if n.mixed == mixedPrefixes && len(text) > 1 && text[0] != '?' {
+		text = ":" + text[1:]
+	}
 	if n.first == "" {
 		n.first = text
 	}
@@ -74,9 +134,8 @@ func (r *recognizer) number(text string) int {
 		r.reject("parameter beyond SQLite's limit")
 	}
 	if digits := text[1:]; text != "?" && isNumber(digits) && digits != fmt.Sprint(number) {
-		// The argument of a name of digits has no name of its own in Go, and comes by its position, which is
-		// not the one that the name says.
-		r.reject(fmt.Sprintf("parameter %v, which is number %v for SQLite, since it numbers names in the order of the text; write ?1 for the first argument, ?2 for the second, and so on, in place of every %c1", text, number, text[0]))
+		// The name says one place among the arguments, and SQLite gives it another.
+		r.reject(fmt.Sprintf("parameter %v, which is number %v for SQLite, since it numbers names in the order of the text; write ?1 for the first argument, ?2 for the second, and so on, in place of every parameter", text, number))
 	}
 	r.parameters = max(r.parameters, number)
 	if text == "?" {
@@ -86,8 +145,7 @@ func (r *recognizer) number(text string) int {
 		n.numberOf = map[string]int{}
 	}
 	n.numberOf[text] = number
-	n.names = append(n.names, make([]string, r.parameters-len(n.names))...)
-	n.names[number-1] = text
+	n.names = append(n.names, numberedName{number: number, text: text})
 	return number
 }
 
@@ -109,13 +167,18 @@ func (r *recognizer) refuseParameter(text string) {
 			r.reject("parameter with a number that starts with 0; write ?" + strings.TrimLeft(name, "0"))
 		}
 	case text[0] == '#':
-		r.reject("parameter that starts with #; write : in its place")
+		r.reject("parameter that starts with #; write : in its place, before a name that no other parameter has")
 	case strings.ContainsFunc(name, func(c rune) bool { return !isNameCharacter(c) }):
-		r.reject("parameter with another name than ASCII letters, digits, and _; write one such as :name")
+		r.reject("parameter with another name than ASCII letters, digits, and _; write one such as :name, which no other parameter has")
 	}
-	if first := r.numbering.first; first != "" && parameterKind(first) != parameterKind(text) {
+	if first := r.numbering.first; first != "" && parameterKind(first) != parameterKind(text) && !r.numbering.takes(first, text) {
 		r.reject(fmt.Sprintf(twoKinds+", %v and %v; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name", first, text))
 	}
+}
+
+// takes reports whether the planted bug of the numbering takes the parameters a and b in one statement.
+func (n *numbering) takes(a, b string) bool {
+	return n.mixed == mixedKinds || n.mixed == mixedPrefixes && a[0] != '?' && b[0] != '?'
 }
 
 func isNameCharacter(c rune) bool {
@@ -146,16 +209,20 @@ func inKind(refused *NotSupportedError, names []string) *NotSupportedError {
 	instead := ""
 	switch {
 	case first[0] == '?':
-		highest := 0
+		free := 0
 		for _, name := range names {
 			if len(name) > 1 {
 				number, _ := strconv.Atoi(name[1:])
-				highest = max(highest, number)
+				free = max(free, number+1)
 			}
 		}
-		instead = fmt.Sprintf("a number that it does not have, such as ?%v", highest+1)
+		if free > maxParameters {
+			for free = 1; slices.Contains(names, fmt.Sprint("?", free)); free++ {
+			}
+		}
+		instead = fmt.Sprintf("a number that it does not have, such as ?%v", free)
 	case slices.ContainsFunc(names, func(name string) bool { return name != "" && isNumber(name[1:]) }):
-		instead = fmt.Sprintf("?1, ?2, and so on, also in place of every %c1", first[0])
+		instead = "?1, ?2, and so on, also in place of every parameter of the statement"
 	default:
 		name := first[:1] + "value"
 		for i := 2; slices.Contains(names, name); i++ {
