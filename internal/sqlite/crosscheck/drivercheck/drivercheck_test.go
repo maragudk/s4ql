@@ -819,6 +819,9 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	if s, _ := stmt.Check(src); p.y != nil && p.foreigns && s != nil {
 		p.reachForeign(s, got, o)
 	}
+	if s, _ := stmt.Check(src); p.y != nil && p.renames && s != nil {
+		p.reachRename(src, s, got)
+	}
 	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || filterChange(s) || p.lateral(s, o) {
 		return
 	}
@@ -1575,7 +1578,7 @@ func messageKind(err string) string {
 	for _, kind := range []string{
 		"already exists", "no such table", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name",
 		"too many columns on", "UNIQUE constraint failed", "NOT NULL constraint failed", "syntax error", "incomplete input", "unrecognized token", "no rows",
-		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
+		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named", "there is already another table or index with this name",
 		"no such index", "constraint cannot be dropped", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
 		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:", "misuse of aliased aggregate",
 		"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause", "default value of column", "Cannot add a PRIMARY KEY column",
@@ -1593,7 +1596,7 @@ func messageKind(err string) string {
 // prepares a statement, where s4ql gives them when the statement runs.
 var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
-	"there is already a table named", "there is already an index named", "no such index", "constraint cannot be dropped", "row value misused", "sub-select returns",
+	"there is already a table named", "there is already an index named", "there is already another table or index with this name", "no such index", "constraint cannot be dropped", "row value misused", "sub-select returns",
 	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set", "misuse of aggregate function",
 	"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause", "default value of column", "Cannot add a PRIMARY KEY column",
 }
@@ -1770,8 +1773,9 @@ type pair struct {
 	keys, uniques bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
 	correlated bool
-	// foreigns is set for a sequence of [stmttest.ForeignKeys].
-	foreigns bool
+	// foreigns is set for a sequence of [stmttest.ForeignKeys] or [stmttest.AlterRename], and renames for one of
+	// the second.
+	foreigns, renames bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -8115,7 +8119,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.uniques = q.Profile() == stmttest.Unique
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
-	p.foreigns = q.Profile() == stmttest.ForeignKeys
+	p.foreigns, p.renames = q.Profile().DrawsForeignKeys(), q.Profile() == stmttest.AlterRename
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8420,7 +8424,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.AlterRename:
 		// Include each advice that is followed.
 		return 150
 	case stmttest.CTE, stmttest.Union:

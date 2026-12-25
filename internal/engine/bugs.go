@@ -9,6 +9,7 @@ import (
 	"iter"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -672,6 +673,7 @@ type bugs struct {
 	rowBugs
 	nameBugs
 	columnBugs
+	renameBugs
 	keyBugs
 	bodyBugs
 	compoundBugs
@@ -1609,6 +1611,110 @@ type columnBugs struct {
 	addedDefaultLost bool
 }
 
+// renameBugs are the planted bugs of ALTER TABLE RENAME, each of what an instance takes for the schema after a
+// rename of its own. The names that it renamed are in renamed, which is nil without one of the bugs.
+type renameBugs struct {
+	// renamedReadable finds a table by a name that it had before a rename too, where no other table has it.
+	renamedReadable bool
+	// renamedIndexLost does not see an index of a column that was renamed.
+	renamedIndexLost bool
+	// renamedUniqueLost does not see a unique set of a column that was renamed.
+	renamedUniqueLost bool
+	// renamedDefaultLost does not see the default of a column that was renamed.
+	renamedDefaultLost bool
+	renamed            *renamedNames
+}
+
+// renamedNames are the new names of the tables by the folds of the old ones, and the folds of the new names of
+// the columns.
+type renamedNames struct {
+	mu      sync.Mutex
+	tables  map[string]string
+	columns map[string]bool
+}
+
+// staleReader reads the schema with a planted bug of [renameBugs].
+type staleReader struct {
+	reader
+	b renameBugs
+}
+
+func (s staleReader) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	return s.b.table(ctx, s.reader, name)
+}
+
+func (s staleReader) indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+	return s.b.indexes(ctx, s.reader, name)
+}
+
+// staleWriter is [staleReader] for a writer, whose renames it keeps.
+type staleWriter struct {
+	writer
+	b renameBugs
+}
+
+func (s staleWriter) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	return s.b.table(ctx, s.writer, name)
+}
+
+func (s staleWriter) indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+	return s.b.indexes(ctx, s.writer, name)
+}
+
+func (s staleWriter) renameColumn(ctx context.Context, name string, position int, to string) error {
+	s.b.renamed.mu.Lock()
+	s.b.renamed.columns[stmt.Name{Value: to}.Fold()] = true
+	s.b.renamed.mu.Unlock()
+	return s.writer.renameColumn(ctx, name, position, to)
+}
+
+func (s staleWriter) renameTable(ctx context.Context, name, to string) error {
+	s.b.renamed.mu.Lock()
+	s.b.renamed.tables[stmt.Name{Value: name}.Fold()] = to
+	s.b.renamed.mu.Unlock()
+	return s.writer.renameTable(ctx, name, to)
+}
+
+func (b renameBugs) table(ctx context.Context, r reader, name string) (*s4qlpb.CreateTable, error) {
+	t, err := r.table(ctx, name)
+	b.renamed.mu.Lock()
+	to := b.renamed.tables[stmt.Name{Value: name}.Fold()]
+	b.renamed.mu.Unlock()
+	if err == nil && t == nil && to != "" && b.renamedReadable {
+		return r.table(ctx, to)
+	}
+	if t == nil || !b.renamedDefaultLost {
+		return t, err
+	}
+	b.renamed.mu.Lock()
+	defer b.renamed.mu.Unlock()
+	t = proto.CloneOf(t)
+	for _, c := range t.GetColumns() {
+		if b.renamed.columns[stmt.Name{Value: c.GetName()}.Fold()] {
+			c.ClearDefault()
+		}
+	}
+	return t, err
+}
+
+func (b renameBugs) indexes(ctx context.Context, r reader, name string) ([]*s4qlpb.CreateIndex, error) {
+	all, err := r.indexes(ctx, name)
+	if err != nil || !b.renamedIndexLost && !b.renamedUniqueLost {
+		return all, err
+	}
+	t, err := r.table(ctx, name)
+	if err != nil || t == nil {
+		return all, err
+	}
+	b.renamed.mu.Lock()
+	defer b.renamed.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(all), func(ix *s4qlpb.CreateIndex) bool {
+		return ix.GetUnique() == b.renamedUniqueLost && slices.ContainsFunc(ix.GetColumns(), func(c *s4qlpb.IndexColumn) bool {
+			return b.renamed.columns[stmt.Name{Value: t.GetColumns()[c.GetColumn()].GetName()}.Fold()]
+		})
+	}), nil
+}
+
 // rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.
 type rowBugs struct {
 	// rowsDefaultOnce computes a default that is an expression once for the statement and gives every
@@ -2119,6 +2225,9 @@ type keptColumns string
 // reader of a query on r: r, or with the planted bugs openBound and addedEarly r as [openBounds] and
 // [earlyColumns] read it, or with those of [partKeys] as that does.
 func (b bugs) reader(r reader) reader {
+	if b.renamed != nil {
+		return staleReader{r, b.renameBugs}
+	}
 	if b.addedEarly {
 		return earlyColumns{r}
 	}

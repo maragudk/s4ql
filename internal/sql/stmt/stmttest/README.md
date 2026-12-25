@@ -69,6 +69,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 39 | `correlated` | [Correlated subqueries](#correlated-subqueries), scalar, of EXISTS, and of IN, in WHERE, ON, the select list, and SET, alone and inside an OR, on the tables of `joins`: selects of one table, of a join, and of a body in FROM, updates, and deletes. Its subqueries find no row, one, and several, meet NULL on either side, and some fail. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `correlated` |
 | 40 | `union` | [UNION ALL and UNION](#compounds) between two to four selects of two tables of its own, with NULL and with rows that repeat within an arm and across arms. An arm is plain or has DISTINCT, GROUP BY, or an aggregate, and reads a table, a join, a body, or nothing. The compound is the statement, a CTE, or a subquery in FROM under a select of any form, with and without ORDER BY and LIMIT. Also errors of an arm behind the rows of another, the errors that SQLite gives for the columns and the ORDER BY, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `union` |
 | 41 | `foreignkeys` | [Foreign keys](#foreign-keys) of three tables that reference each other, themselves, and now and then in a circle, by one column and by several, to the primary key and to other unique columns, with each action of ON DELETE. Inserts, upserts, updates, and deletes that break a key and that do not, chains of rows, and joins of a child and its parent. Also the parents that s4ql refuses, and ten refusals with advice, each followed by the statement that the advice leads to. | `foreignkeys` |
+| 56 | `alterrename` | [ALTER TABLE RENAME COLUMN and RENAME TO](#renames) on three tables of its own, whose columns have every role that a name can have, with the names of other tables, columns, and indexes, of keywords, and of another case. Exchanges of two names, a new table under the name of a renamed one, other changes of the schema, and writes and reads by the new and by the old names. | `alterrename` |
 
 No profile has the slot 38, which is kept for a branch to come.
 
@@ -124,6 +125,7 @@ No profile has the slot 38, which is kept for a branch to come.
 | `CTE` | With `true`, every call of the sequence comes from `cteSequence`, as [A CTE or a subquery in FROM](#a-cte-or-a-subquery-in-from) says, and the sequence draws from the area `cte` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Union` | With `true`, every call of the sequence comes from `unionSequence`, as [Compounds](#compounds) says, and the sequence draws from the area `union` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `ForeignKeys` | With `true`, every call of the sequence comes from `foreignSequence`, as [Foreign keys](#foreign-keys) says, and the sequence draws from the area `foreignkeys` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
+| `Renames` | With `true`, every call of the sequence comes from `renameSequence`, as [Renames](#renames) says, and the sequence draws from the area `alterrename` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Rows` | One insert in `Rows` has several rows, as [Inserts of several rows](#inserts-of-several-rows) says, and one call in `16*Rows` is a text of `InsertRefused`, which the statement pass refuses. The area `rows` is off with 0, as it is in every profile but `inserts`, `mixed` among them. |
 | `Ors` | With `true`, every call of the sequence comes from `orSequence`, as [OR](#or) says, and the sequence draws from the area `ors` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 | `ReturningExprs` | With `true`, every call of the sequence comes from `returningSequence`, as [Expressions in RETURNING](#expressions-in-returning) says, and the sequence draws from the area `returningexprs` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
@@ -710,7 +712,7 @@ The same four tests use it. `HasLike`, `HasFilter`, and `FilterWord` are the hel
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, `TextFns`, `Windows`, `AddColumns`, `Unique`, `CorrelatedSubqueries`, `Union`, and `ForeignKeys` set their own, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40, and 41, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
+A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, `TextFns`, `Windows`, `AddColumns`, `Unique`, `CorrelatedSubqueries`, `Union`, `ForeignKeys`, and `AlterRename` set their own, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40, 41, and 56, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 
@@ -763,6 +765,19 @@ A sequence of `foreignkeys` does not go through the `Generator` either. `foreign
 - **`foreignDraw.refused` draws a form that s4ql refuses** and queues what the message says to write.
 
 `KeyRefusal` is the rule for the statements on the schema. It reads the tables through `ForeignSchema`, which each check implements on SQLite. SQLite judges the writes, but for one fault. It miscounts the broken keys of some updates of a table that references itself, and so refuses a statement that breaks no key or accepts one that does. `CountedRight` writes such an update so that SQLite counts right.
+
+### Renames
+
+A sequence of `alterrename` does not go through the `Generator` either. `renameSequence` in `renames.go` writes each call as text, for the parent `p`, its child `c`, and `E`, which references itself. It follows the names as if every statement succeeded and no transaction was rolled back, and one call in ten creates the parent and a table again under their first names, so that a wrong guess does not last.
+
+- **The columns have every role that a name can have:** in the key, in a `unique` constraint and a unique index, in an index, with a default, in a foreign key, and in the columns that one references.
+- **`renameDraw.other` draws the new name:** another case, a name of its own, a quoted one with a space, a keyword or a letter that is not ASCII in quotes, or the first name of another column, table, or index, which often still has it. A name that is not the first goes back to it more often than not.
+- **`renameSequence.exchange` gives two columns or two tables each other's names,** by three renames, mostly in one text, and `renameSequence.reused` creates another table under the name of a renamed one. In a transaction, any other order of these gives other names.
+- **`renameDraw.use` follows a rename with what the role of the column does:** an insert that leaves it out, a conflict on it, or a condition that its index serves.
+- **One statement in twelve names a table by the name before,** and one in sixteen a column.
+- **Every name is of one class in every table,** integers or texts, so that a value fits where a name is not of the column that the sequence follows.
+
+`RuleOfRename` in `renamemodel.go` is the model: the first error in SQLite's order, and the names after the statement. The checks compare the engine and SQLite with it, and then the names and the rows that SQLite holds. `JoinModel` judges each query, as for `keys`, and SQLite the writes, as for `foreignkeys`.
 
 ### CASE and its functions
 
@@ -832,6 +847,7 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `correlated` | Every call of the profile of [correlated subqueries](#correlated-subqueries), its two tables and the writes to them included. |
 | `textfns` | Every call of a profile of [the functions and CAST](#the-functions-and-cast): the rows and the indexes of its tables, and each query, write, and refusal. |
 | `addcolumns` | Every call of a profile of [added columns](#added-columns): the tables, their rows and indexes, and each ALTER TABLE, query, write, and refusal. |
+| `alterrename` | Every call of the profile of [renames](#renames): the tables, their rows and indexes, and each rename, other change of the schema, query, and write. |
 | `uniques` | Every call of a profile of [uniqueness](#uniqueness): the tables, their rows and unique indexes, and each query, write, and refusal. |
 | `several` | Whether a call is a text of several statements, how many, which, and what stands before, between, and after them. |
 | `others` | The texts of `Others`. |
@@ -1012,6 +1028,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 - **count(distinct x)** is counted by [its model](#the-model-of-countdistinct-x) in the same way, in `CountDistinctModel.kinds` and `Call.JudgeAdvice`, under `countdistinct: ` in the tally.
 - **A key of several columns** is counted by [the model of the joins](#the-model-of-joins) and by the tests that run the writes, under `keys: ` in the tally: how each access reads the key, and what each write did to it.
 - **An added column** is counted by `AddRule.Kinds`, under `addcolumn: ` in the tally: its default and NOT NULL, whether the table had rows, and its outcome. The checks count the refusals and the advice that is followed beside it.
+- **A rename** is counted by `RenameRule.Kind` in the tests of the engine and by `pair.reachRename` in the driver check, under `renames: ` in the tally: the roles of the column or of the table, and the outcome. The checks count beside it each kind of statement that names what a rename named, with its outcome, by `NamesRenamed`.
 - **Window functions** are counted by [their model](#the-model-of-window-functions) in the same way, in `WindowModel.kinds` and `Call.JudgeAdvice`, under `windows: ` in the tally.
 - **The current time** is counted in every check from `TimeKinds`, `InstantKind`, and `Call.JudgeAdvice`, under `time: ` in the tally: in `timeReached` of the engine's tests and in `pair.reachTime` of the driver check, which counts no instants.
 - **Inserts of several rows** are counted by `pair.judgeWalk` in the tests of the engine, and by `pair.reachRows` in the driver check, under `rows: ` in the tally.

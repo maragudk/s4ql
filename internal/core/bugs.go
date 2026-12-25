@@ -300,8 +300,8 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 	return true
 }
 
-// PlantColumn sets a fault of [Tx.AddColumn], of its commit, or of its replay, for tests with the
-// package key.
+// PlantColumn sets a fault of [Tx.AddColumn], [Tx.RenameColumn], or [Tx.RenameTable], of its commit, or of its
+// replay, for tests with the package key.
 func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 	switch name {
 	case "addedAfterRows":
@@ -314,6 +314,20 @@ func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.addedRecomputed = true
 	case "emptiedTakes":
 		o.bugs.emptiedTakes = true
+	case "schemaPerTable":
+		o.bugs.schemaPerTable = true
+	case "renameForgotten":
+		o.bugs.renameForgotten = true
+	case "renamesReversed":
+		o.bugs.renamesReversed = true
+	case "renamedEntryKept":
+		o.bugs.renamedEntryKept = true
+	case "renameLegacy":
+		o.bugs.renameLegacy = true
+	case "parentKept":
+		o.bugs.parentKept = true
+	case "renamedTwice":
+		o.bugs.renamedTwice = true
 	default:
 		return false
 	}

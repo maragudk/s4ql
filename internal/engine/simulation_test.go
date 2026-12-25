@@ -646,7 +646,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	}
 	if text, ok := ctx.Value(severalKey{}).(*severalText); ok && rec.Message == engine.EventStatement {
 		h.r.mu.Lock()
-		h.r.logged(text, ev, position, access, index, nothing)
+		h.r.logged(text, ev, position, access, index, nothing, event)
 		h.r.mu.Unlock()
 	}
 	return nil
@@ -1012,7 +1012,7 @@ func (r *run) several(ctx context.Context, n *node, c *engine.Conn, gen int, cal
 // logged the event ev of a statement of the text, which the engine logged in its call of ExecAll,
 // and record what it says in the attempt in its place, as [run.several] says; the values of its
 // subqueries are there already, from the observer of [run.open]. The caller holds r.mu.
-func (r *run) logged(text *severalText, ev severalEvent, position, access, index string, nothing bool) {
+func (r *run) logged(text *severalText, ev severalEvent, position, access, index string, nothing bool, event map[string]string) {
 	text.events = append(text.events, ev)
 	k := len(text.events) - 1
 	if k >= len(text.attempts) {
@@ -1020,6 +1020,10 @@ func (r *run) logged(text *severalText, ev severalEvent, position, access, index
 	}
 	a := text.attempts[k]
 	a.position, a.access, a.index, a.nothing = position, access, index, nothing
+	if _, _, _, ok := renames(stmtOf(a.src)); ok {
+		// [run.rename] judges it.
+		a.event = event
+	}
 	a.stop = r.tick()
 	if text.failedAt >= 0 || ev.outcome != "ok" {
 		if text.failedAt < 0 {
@@ -4313,6 +4317,9 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			// A drop index names no table, and is of a table that is there.
 			if s, _ := stmt.Check(a.src); s != nil {
 				if _, ok := s.(*stmt.DropIndex); ok {
+					return true
+				}
+				if s, ok := s.(*stmt.RenameTable); ok && (before[s.New.Fold()] || after[s.New.Fold()]) {
 					return true
 				}
 			}
@@ -7938,6 +7945,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"addedDefaultLost", defaultWorkload, "default", stmttest.AddColumns, append([]string{"Cannot add a column with non-constant default (", "the table has rows, which the column has no value for", "which only a table without rows takes, on the table ", "and the rules not supported (", differs}, olderRow...)},
 		// The commit of a writer that another instance has taken over from lands on the log of the other.
 		{"staleSwap", turnsWorkload, "turns", stmttest.AddColumns, []string{"commit across takeover: swap refused true, commit <nil>", " is not in the log"}},
+		// The bugs of ALTER TABLE RENAME.
+		{"schemaPerTable", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
+		{"renameForgotten", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
+		{"renamesReversed", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
+		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
+		{"renameLegacy", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
+		{"parentKept", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
+		{"renamedTwice", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
+		{"renamedReadable", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
+		{"renamedIndexLost", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
+		{"renamedUniqueLost", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
+		{"renamedDefaultLost", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
 		// The bugs of constraints of uniqueness and unique indexes. The first five let two rows have the same
 		// values, or lose one of them.
 		{"uniquePlain", defaultWorkload, "default", stmttest.Unique, append([]string{accepted, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},

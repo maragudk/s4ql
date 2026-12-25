@@ -1976,8 +1976,6 @@ func TestAddColumn(t *testing.T) {
 			sqliteError(t, 1, 1, want, err)
 		}
 		for src, want := range map[string]string{
-			"alter table x rename to y":      "ALTER TABLE RENAME TO; in one transaction, ",
-			"alter table x rename s to z":    "ALTER TABLE RENAME COLUMN; in one transaction, ",
 			"alter table x drop column s":    "ALTER TABLE DROP COLUMN; in one transaction, ",
 			"alter table x add n int unique": "UNIQUE on an added column; ",
 		} {
@@ -1985,6 +1983,74 @@ func TestAddColumn(t *testing.T) {
 			is.True(t, strings.HasPrefix(notSupported(t, err), want), fmt.Sprint(src, ": ", err))
 		}
 		is.Equal(t, "k INT, s TEXT: 1 a", rowsText(t, db, "select * from x"))
+	})
+}
+
+func TestRename(t *testing.T) {
+	t.Run("should run statements that were prepared before a rename by the names that the tables have when they run", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, "create table x (k int primary key, s text) strict, without rowid", "insert into x values (1, 'a')")
+		prepare := func(src string) *sql.Stmt {
+			t.Helper()
+			p, err := db.PrepareContext(t.Context(), src)
+			is.NotError(t, err)
+			t.Cleanup(func() { is.NotError(t, p.Close()) })
+			return p
+		}
+		read := func(p *sql.Stmt) string {
+			t.Helper()
+			rows, err := p.QueryContext(t.Context())
+			is.NotError(t, err)
+			return textOf(t, rows)
+		}
+		fails := func(message string, p *sql.Stmt, args ...any) {
+			t.Helper()
+			_, err := p.ExecContext(t.Context(), args...)
+			sqliteError(t, 1, 1, message, err)
+		}
+		all, named, insert := prepare("select * from x"), prepare("select s from x"), prepare("insert into x (k, s) values (?, ?)")
+		// Neither the table nor the column is there yet.
+		later, column := prepare("select * from y"), prepare("alter table x rename s to n")
+		table, back := prepare("alter table x rename to y"), prepare("alter table y rename to x")
+
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		_, err = tx.StmtContext(t.Context(), column).ExecContext(t.Context())
+		is.NotError(t, err)
+		_, err = tx.StmtContext(t.Context(), table).ExecContext(t.Context())
+		is.NotError(t, err)
+		rows, err := tx.StmtContext(t.Context(), later).QueryContext(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "k INT, n TEXT: 1 a", textOf(t, rows))
+		is.Equal(t, "k INT, s TEXT: 1 a", read(all))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "s TEXT: a", read(named))
+
+		_, err = column.ExecContext(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "k INT, n TEXT: 1 a", read(all))
+		fails("table x has no column named s", insert, 2, "b")
+		fails(`no such column: "s"`, column)
+
+		_, err = table.ExecContext(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "k INT, n TEXT: 1 a", read(later))
+		fails("no such table: x", insert, 2, "b")
+		fails("no such table: x", table)
+
+		// The old name is of another table now, which the statements then mean.
+		exec(t, db, "create table x (k int primary key, s text) strict, without rowid")
+		_, err = insert.ExecContext(t.Context(), 2, "b")
+		is.NotError(t, err)
+		is.Equal(t, "k INT, s TEXT: 2 b", read(all))
+		fails("there is already another table or index with this name: x", back)
+
+		// Another instance replays the renames.
+		is.NotError(t, db.Close())
+		db = w.serve(t, "b")
+		is.Equal(t, "k INT, n TEXT: 1 a", rowsText(t, db, "select * from y"))
+		is.Equal(t, "k INT, s TEXT: 2 b", rowsText(t, db, "select * from x"))
 	})
 }
 

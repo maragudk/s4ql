@@ -1,6 +1,6 @@
 # The schema
 
-**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, `alter table ... add column`, and foreign keys are built. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). Formats still break freely (see [AGENTS.md](../../AGENTS.md)).
+**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, `alter table ... add column`, `rename column`, and `rename to`, and foreign keys are built. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). Formats still break freely (see [AGENTS.md](../../AGENTS.md)).
 
 ## `unique` constraints
 
@@ -74,7 +74,7 @@ Built on 2026-12-24 in #390. 15 of 24. What runs is in [the roadmap](../roadmap.
 
 ## `alter table ... add column`
 
-Built on 2026-12-24. 18 of 24. What runs is in [the roadmap](../roadmap.md#schema). Every other `alter table` form stays refused, with a message that names the rewrite.
+Built on 2026-12-24. 18 of 24. What runs is in [the roadmap](../roadmap.md#schema). The forms other than this and [the renames](#alter-table--rename) stay refused, with a message that names the rewrite.
 
 The design study is [add-column-2026-12-23.md](../research/add-column-2026-12-23.md).
 
@@ -98,7 +98,7 @@ Decided by the lead: a transaction that empties a table and then adds a `not nul
 - **SQLite's order of errors is kept:** the table, too many columns, the name, a default that is not constant, `primary key`, a read-only transaction, and then the two errors of a table with rows. The last two come when the statement runs, and the others when it is planned.
 - **`unique` is refused with a rewrite that runs:** the column without `unique`, without `not null`, and without a default, which would give each older row the same value, and then `create unique index` on it. The older rows hold `null` there, and two of them are no violation. SQLite refuses `unique` here too.
 - **A comment that ends the column is refused,** as in `alter table t add c int -- why`. SQLite copies the text up to the end of the statement into the table, so the comment swallows the rest of the text, and SQLite gives `error in table t after add column: incomplete input`. After a semicolon the comment runs.
-- **The rewrites of the other forms read the rows and insert them again,** since s4ql has no `insert into ... select`. `rename to` needs no change of the rows. `TestEngine_alterRewrites` runs each and compares the table with the one that SQLite's own form gives.
+- **The rewrites of the other forms read the rows and insert them again,** since s4ql has no `insert into ... select`. `TestEngine_alterRewrites` runs each and compares the table with the one that SQLite's own form gives.
 - **Telemetry:** the event of the statement has `add_column` as its kind, and its table, and no attribute came with it. The statement changes no row, and its time and its error say what an operator needs.
 - **The checks have a model and a twin.** SQLite pads the older rows on both sides of a comparison, so a wrong default would agree with itself. `stmttest.RuleOfAdd` says in Go what a statement gives and what the older rows hold. The oracle also holds a second database, whose tables are created with every column from the start and filled again, and each statement must give the same on both.
 
@@ -120,6 +120,36 @@ SQLite checks a strict table with `pragma quick_check` after it adds a column, a
 ### Open for add column
 
 - Mutation testing of the new code, in the workflow in CI.
+
+## `alter table ... rename`
+
+Built on 2026-12-25: `rename column` and `rename to`. What runs is in [the roadmap](../roadmap.md#schema), and the study of other engines in [alter-rename-drop-2026-12-25.md](../research/alter-rename-drop-2026-12-25.md).
+
+### Decisions of the builder of the renames
+
+- **The commit records the rename:** `RenameTable` with the two names, and `RenameColumn` with the table, the position of the column, and the new name, members 8 and 9 of the change of a commit object. No row is in the commit for them. The version of the format stayed, and an s4ql from before refuses the log at the first commit object with one, with the error for a newer version. The version of the cache stayed too.
+- **The changes of the schema are in the order in which the transaction made them, over all tables.** `t` to `u` and then a new `t`, or an exchange of two names through a third, has another meaning in every other order. Until now a commit grouped them by table. The rows come after all of them, each table once under its last name, and the created indexes last. An index that existed before and was dropped comes first. A reader refuses a commit object with a rename after a row.
+- **A table that the transaction created and dropped again leaves nothing in the commit,** unless a table that stays, or that was there before, has or had a foreign key to it. Then its create and its drop are in the commit, since the replay of the other table's change needs it.
+- **SQLite rewrites the cache,** in the transaction and at replay, and the core checks that the statements are those that it writes itself for the new names. The record of the foreign keys, which holds names, follows in the core.
+- **`rename to` the same name in another case is SQLite's error** `there is already another table or index with this name`. Two renames through a third name do it.
+- **A column that gets the name that it has, in the same case, changes nothing,** and such a statement alone makes no commit object. In another case it is a rename.
+- **A new name goes through the rules of `create table`,** so a name that cannot be created cannot come from a rename. For a column that needs nothing of its own.
+- **A rename that makes a statement of the cache longer than a lowered length limit is refused** as not supported, and undone.
+- **The planning of a statement reads no old name:** a prepared statement looks its names up when it runs, so it needs no invalidation. An old name that another table has by then means that table.
+- **Telemetry:** the event of the statement has the kind `rename_column` or `rename_table`, the table by its old name, and `statement.renamed_to` with the new one, which joins the events before the rename with those after it.
+- **The checks have a model.** `stmttest.RuleOfRename` says in Go what each rename gives, and SQLite is asked for the names and the rows after it. The profile `alterrename` draws the renames of columns with every role beside other changes of the schema, writes, and reads by the new and by the old names.
+
+### Known differences from SQLite of the renames
+
+- `alter table t rename to sqlite_x` is refused as `reserved table name`, where SQLite gives `object name reserved for internal use: sqlite_x`, and so is `alter table t rename to s4ql_x`, which SQLite takes.
+- `alter table t rename to 'u'` and `alter table t rename a to [b]` are refused, as in every statement, and SQLite takes them.
+- `alter table t rename a to <a long name>` under a lowered length limit is refused where the statement of the table, of an index, or of a table that references it could then be longer than the limit. SQLite takes it, or gives `string or blob too big`.
+- `alter table nosuch rename a to b x` gives `near "x": syntax error`, where SQLite gives `no such table: nosuch`: the [gap of a syntax error](sql-front-end.md) that every statement has.
+
+### Open for the renames
+
+- Mutation testing of the new code, in the workflow in CI.
+- The simulation of the core draws no rename. `TestTx_Commit_schemas_random` of the core and the simulation of the engine do.
 
 ## Foreign keys
 

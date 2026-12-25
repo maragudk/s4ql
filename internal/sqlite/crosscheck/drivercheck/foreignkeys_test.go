@@ -18,7 +18,10 @@ const excusedKey = "a statement refused for a foreign key, checked against s4ql'
 // advisedKeys matches the text of s4ql's error for a broken foreign key.
 var advisedKeys = func() *regexp.Regexp {
 	const (
-		key     = `\w+ \(\w+(, \w+)*\) REFERENCES \w+ \(\w+(, \w+)*\)`
+		// A rename gives a name of any characters.
+		name    = `[\pL\w "]+`
+		names   = name + `(, ` + name + `)*`
+		key     = name + ` \(` + names + `\) REFERENCES ` + name + ` \(` + names + `\)`
 		child   = `a row with the values must be in the table that is referenced when the statement ends: ` + key + `(, ` + key + `)*`
 		parent  = `before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: ` + key + `(, ` + key + `)*`
 		message = `FOREIGN KEY constraint failed; `

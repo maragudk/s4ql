@@ -4116,6 +4116,10 @@ func null() *s4qlpb.Value {
 // [buildDropIndex], [buildAddColumn], [buildRenameColumn], and [buildRenameTable].
 func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, env expr.Env, how reading) (sink, error) {
 	_, updates := p.(*Update)
+	if b.renamed != nil {
+		// The planted bugs of a rename.
+		w = staleWriter{w, b.renameBugs}
+	}
 	w = b.plantKeys(b.plantUnique(w, updates))
 	switch p := p.(type) {
 	case *Update:

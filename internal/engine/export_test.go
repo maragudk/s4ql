@@ -14,6 +14,10 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
+func newRenamedNames() *renamedNames {
+	return &renamedNames{tables: map[string]string{}, columns: map[string]bool{}}
+}
+
 // Plant the bug with the given name in o, which is a field of [bugs]. It panics for a name that is
 // none.
 func (o *Options) Plant(name string) {
@@ -562,6 +566,10 @@ var plantable = map[string]func(b *bugs){
 	"addedUnseen":           func(b *bugs) { b.addedUnseen = true },
 	"addedNullable":         func(b *bugs) { b.addedNullable = true },
 	"addedDefaultLost":      func(b *bugs) { b.addedDefaultLost = true },
+	"renamedReadable":       func(b *bugs) { b.renamedReadable, b.renamed = true, newRenamedNames() },
+	"renamedIndexLost":      func(b *bugs) { b.renamedIndexLost, b.renamed = true, newRenamedNames() },
+	"renamedUniqueLost":     func(b *bugs) { b.renamedUniqueLost, b.renamed = true, newRenamedNames() },
+	"renamedDefaultLost":    func(b *bugs) { b.renamedDefaultLost, b.renamed = true, newRenamedNames() },
 	"tableKept":             func(b *bugs) { b.tableKept = true },
 	"indexesKept":           func(b *bugs) { b.indexesKept = true },
 	"columnsKept":           func(b *bugs) { b.columnsKept = true },
