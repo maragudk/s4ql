@@ -1776,7 +1776,7 @@ func TestEngine_forward(t *testing.T) {
 			"select k, row_number() over (order by k, i) as n from (select k, i from (select k, i from t union select k, i from t) union all select 9, 9)":             {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
 			"select k, row_number() over (order by k, i) as n from (select k, i, count(*) over () as c from (select k, i from t union all select 9, 9) as x)":          {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
 			"select k, row_number() over (order by k, i) as n from (select k, i from t union all select 9, 9)":                                                         {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
-			"select k, row_number() over (order by k) as n from (select 1 as k union all select 2)":                                                                    {"1,1 2,2", "2,2 1,1"},
+			"select k, row_number() over (order by k) as n from (select count(*) - 5 as k from t union all select count(*) - 4 from t)":                                {"1,1 2,2", "2,2 1,1"},
 			"select k, row_number() over (order by k, i) as n from (select count(*) + 3 as k, 9 as i from t union all select k, i from t where k < 9)":                 {"9,7 1,1 2,2 3,3 4,4 5,5 6,6", "6,6 5,5 4,4 3,3 2,2 1,1 9,7"},
 			"select k, row_number() over (order by k, i) as n from (select count(*) + 3 as k, 9 as i from t union all select k, i from (select distinct k, i from t))": {"9,7 1,1 2,2 3,3 4,4 5,5 6,6", "6,6 5,5 4,4 3,3 2,2 1,1 9,7"},
 		} {

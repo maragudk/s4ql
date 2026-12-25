@@ -1340,28 +1340,32 @@ func TestEngine_groupOfBody(t *testing.T) {
 		}
 	}
 
-	// SQLite merges these bodies where s4ql streams them, sorts an arm of a compound, or reads the terms from two rows.
-	for _, src := range []string{
-		"select z, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z",
-		"select z, max(a) from (select a, z from (select a, r * 0.0 as z, 'x' as one from t) where one = 'x') group by z",
-		"with q (a, z, one) as (select a, r * 0.0, 1 from t) select z, max(a) from q group by z",
-		"select z * b, count(*) over (), max(a) from (select a, b, r * 0.0 as z from t) group by z * b, z",
-		"select z * b, count(*) over (), max(a) from (select a, k - k + 1 as z, b from (select k, a, r * 0.0 as b from t order by k limit 10)) group by z * b, z, b",
-		"select r * 0.0 as z, max(a) from t group by r * 0.0 union select 5.0, 1",
-		"select z, max(a) from (select a, r * 0.0 as z from t) group by z union select 5.0, 1",
-		"select z from (select r * 0.0 as z, max(a) as m from t group by r * 0.0 union all select 5.0, 1 order by z, m limit 5)",
-		"select z, z2, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z, z2",
+	// SQLite merges these bodies where s4ql streams them, sorts an arm of a compound, reads the terms from two rows, or
+	// takes two calls for other ones. The second of each pair has what the message says to write.
+	for _, test := range [][2]string{
+		{"select z, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z", "select z + 0.0, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z + 0.0"},
+		{"select z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z * 1.0", "select z * 1.0 + 0.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z * 1.0 + 0.0"},
+		{"select z, z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z", "select z + 0.0, (z + 0.0) * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z + 0.0"},
+		{`select "z:1", max(k) from (select r as z, r * 0.0 as z, r as "z:1", k, 1 as one from t) group by "z:1"`, `select "z:1" + 0.0, max(k) from (select r as z, r * 0.0 as z, r as "z:1", k, 1 as one from t) group by "z:1" + 0.0`},
+		{"select z, max(a) from (select a, z from (select a, r * 0.0 as z, 'x' as one from t) where one = 'x') group by z", "select z + 0.0, max(a) from (select a, z from (select a, r * 0.0 as z, 'x' as one from t) where one = 'x') group by z + 0.0"},
+		{"with q (a, z, one) as (select a, r * 0.0, 1 from t) select z, max(a) from q group by z", "with q (a, z, one) as (select a, r * 0.0, 1 from t) select z + 0.0, max(a) from q group by z + 0.0"},
+		{"select z, max(a) from (select a, z, 1 as one from (select distinct a, k, r * 0.0 as z from t)) where one = 1 group by z", "select z + 0.0, max(a) from (select a, z, 1 as one from (select distinct a, k, r * 0.0 as z from t)) where one = 1 group by z + 0.0"},
+		{"select z * b, count(*) over (), max(a) from (select a, b, r * 0.0 as z from t) group by z * b, z", "select z * b + 0.0, count(*) over (), max(a) from (select a, b, r * 0.0 as z from t) group by z * b + 0.0, z"},
+		{"select z * r, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r, z", "select z * r + 0.0, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r + 0.0, z"},
+		{"select r * 0.0 as z, max(a) from t group by r * 0.0 union select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by r * 0.0 + 0.0 union select 5.0, 1"},
+		{"select z, max(a) from (select a, r * 0.0 as z from t) group by z union select 5.0, 1", "select z + 0.0, max(a) from (select a, r * 0.0 as z from t) group by z + 0.0 union select 5.0, 1"},
+		{"select z from (select r * 0.0 as z, max(a) as m from t group by r * 0.0 union all select 5.0, 1 order by z, m limit 5)", "select z from (select r * 0.0 + 0.0 as z, max(a) as m from t group by r * 0.0 + 0.0 union all select 5.0, 1 order by z, m limit 5)"},
+		{"select z, z2, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z, z2", "select z + 0.0, z2 + 0.0, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z + 0.0, z2 + 0.0"},
 	} {
+		src, advised := test[0], test[1]
 		t.Run("should give the zeros of SQLite, or an error that says what to write where a group has both, for "+src, func(t *testing.T) {
 			d := newDuo(t, 0, setup...)
 			is.Equal(t, "", d.o.run(t, src).err)
 			got := d.i.queryValues(src, nil)
 			is.Equal(t, "not supported", got.err)
 			is.True(t, strings.Contains(got.message, "a group with both 0.0 and -0.0 beside MIN or MAX"), got.message)
-			advised := strings.ReplaceAll(src, "r * 0.0", "r * 0.0 + 0.0")
 			is.Equal(t, d.o.run(t, advised).String(), d.i.queryValues(advised, nil).String())
-			for _, change := range []string{"update t set r = abs(k) * 1.0 where k > 0", "update t set r = -1.0 * k where k > 0"} {
-				change = strings.Replace(change, "abs(k)", "k", 1)
+			for _, change := range []string{"update t set r = k * 1.0 where k > 0", "update t set r = -1.0 * k where k > 0"} {
 				is.Equal(t, "", d.o.run(t, change).err)
 				is.Equal(t, "", d.i.exec(change).err)
 				is.Equal(t, d.o.run(t, src).String(), d.i.queryValues(src, nil).String())
@@ -1369,11 +1373,11 @@ func TestEngine_groupOfBody(t *testing.T) {
 		})
 	}
 
-	t.Run("should give a column of a body in a body that SQLite does not merge as the row of the max has it", func(t *testing.T) {
+	t.Run("should give a column of a body that SQLite does not merge as the row of the max has it, in an arm too", func(t *testing.T) {
 		d := newDuo(t, 0, setup...)
 		for _, src := range []string{
-			"select z, max(a) from (select a, z, 1 as one from (select distinct a, k, r * 0.0 as z from t)) where one = 1 group by z",
-			"select z, max(a) from (select *, 1 as one from (select k, a, r * 0.0 as z from t order by k limit 100)) group by z",
+			"select z, max(k) from (select k, r * 0.0 as z from t order by k limit 10) group by z union all select 2.0, 3",
+			"select z, max(a) from (select distinct a, k, r * 0.0 as z from t) group by z union select 2.0, 3 order by 1",
 			"select g, max(k) from (select g, k, 1 as one from t) group by g",
 		} {
 			is.Equal(t, d.o.run(t, src).String(), d.i.queryValues(src, nil).String())
@@ -1401,8 +1405,8 @@ func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Se
 	for _, arm := range stmttest.Arms(s) {
 		for arm.Body != nil {
 			body := arm.Body.Select
-			// [pathAnswers] has the answer for a body of one table.
-			exact := windowOfTable(body) && !arm.Compound && !body.Compound
+			// [pathAnswers] has the answer for a body of one table, and a LIMIT has an order of its own.
+			exact := (windowOfTable(body) || body.Limited()) && !arm.Compound && !body.Compound
 			if arm = body; numbered(arm) && !exact {
 				return "a sum over a body that SQLite orders by its window"
 			}
@@ -1414,7 +1418,7 @@ func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Se
 // windowOfTable reports whether the body has a window function over the rows of one table, and no clause that orders
 // them or leaves some out after it.
 func windowOfTable(body *stmt.Select) bool {
-	return stmttest.HasWindow(body) && !body.Limited() && body.OrderBy == nil && body.GroupBy == nil && body.Table.Raw != "" && body.Joins == nil
+	return stmttest.HasWindow(body) && !body.Limited() && body.OrderBy == nil && body.GroupBy == nil && body.Table.Raw != "" && body.Body == nil && body.Joins == nil
 }
 
 // numbered reports whether the select s has a row_number, whose ORDER BY can order its rows.
@@ -1451,6 +1455,8 @@ func TestOrdersOtherwise(t *testing.T) {
 		{"should refuse another count beside a real over a window", "select count(*), sum(n), sum(r) from (select a.k, b.r, row_number() over (order by b.r, a.k) as n from t as a join t as b on b.k = a.k)", "2,6,real 0.25", ""},
 		{"should refuse another sum of integers over a window", "select count(*), sum(n) from (select k, row_number() over (order by k) as n from t)", "3,7", ""},
 		{"should take the sum of a body with a window function in the order of its table", "select sum(r) from (select r, row_number() over (order by r) as n from t)", "real 0.5", "a sum that SQLite gives on another path"},
+		{"should refuse another real of a body with a LIMIT", "select sum(n), max(r) from (select k, r, row_number() over (order by k) as n from t order by k limit 3)", "6,real 0.25", ""},
+		{"should take a real over a window of a named body", "with q as (select k, r from t) select sum(r) from (select r, row_number() over (order by k desc) as n from q)", "real 0.25", window},
 		{"should refuse a real that no order of the table gives", "select sum(r) from (select r, row_number() over (order by r) as n from t)", "real 0.25", ""},
 		{"should refuse another real over a window that orders nothing", "select sum(r) from (select r, count(*) over () as n from t)", "real 0.25", ""},
 		{"should refuse another real without a window", "select sum(r) from (select distinct k, r from t)", "real 0.25", ""},

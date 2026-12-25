@@ -297,11 +297,11 @@ type Aggregate struct {
 	GroupResults []int
 	// GroupReads are what the terms of GroupBy read of a body, as [stmt.Select.GroupReads] says.
 	GroupReads []stmt.GroupRead
-	// GroupComputed says for each term of GroupBy whether it is a column that the body computes and that
-	// SQLite may compute in this query instead, as [computes] says.
-	GroupComputed []bool
-	Extremum      int // one-based aggregate selecting the representative row
-	Having        []stmt.Expression
+	Extremum   int // one-based aggregate selecting the representative row
+	// ExtremumUnsure is whether SQLite can select the row by another min or max, or show the first row of a
+	// group, since it merges a body or takes two calls for one where this query does not.
+	ExtremumUnsure bool
+	Having         []stmt.Expression
 	// InvalidHaving records HAVING on a non-aggregate query for name resolution.
 	InvalidHaving bool
 	// Refused is what is not supported in the grouping terms, of which one is an alias, or nil. It comes
@@ -662,11 +662,7 @@ func rootOf(s *stmt.Select) Node {
 		if i := slices.IndexFunc(s.Results, isWindow); i >= 0 {
 			terms = append(terms, AggregateTerm{Aggregate: stmt.AggCountStar, Span: s.Results[i].Value.Span, Windowed: true})
 		}
-		var computed []bool
-		for _, e := range s.GroupBy {
-			computed = append(computed, s.Body != nil && e.Kind == stmt.ExprColumn && computes(s.Body, e.Column.Value))
-		}
-		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupComputed: computed, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, GroupReads: s.GroupReads, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
+		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, ExtremumUnsure: s.GroupExtremumUnsure || s.Body != nil && mergeable(s.Body), GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, GroupReads: s.GroupReads, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}

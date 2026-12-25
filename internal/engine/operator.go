@@ -305,9 +305,8 @@ type aggregate struct {
 	terms    []aggInput
 	group    []int
 	extremum int // one-based min/max selecting the representative row, or zero
-	// signed are the offsets of the terms of a group that fails where the first row and the representative
-	// one differ in the sign of a zero, or nil.
-	signed []int
+	// signed are the terms of which a group with zeros of both signs fails.
+	signed []signedTerm
 	having havingConditions
 	where  *filter
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
@@ -317,6 +316,10 @@ type aggregate struct {
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 }
+
+// signedTerm is a grouping term, by its place in GROUP BY, whose zero SQLite can show as another row of the group
+// has it than the engine does, and its offset.
+type signedTerm struct{ term, offset int }
 
 // aggregate detects boundaries before evaluating WHERE so that a LIMIT
 // can stop at the next key without computing anything from the next group.
@@ -424,6 +427,8 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		var blobBufs [][]byte
 		var seenRows int64
 		var key, representative []*s4qlpb.Value
+		// mixed is the term of which the group has zeros of both signs, or nil.
+		var mixed *signedTerm
 		skip := a.bugs.groupDropFirst && len(a.group) > 0
 		finish := func() bool {
 			if err := ctx.Err(); err != nil {
@@ -496,11 +501,9 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				out = append(out, firstOut...)
 			}
 
-			for i, offset := range a.signed {
-				if v, w := key[i].GetReal(), representative[i].GetReal(); v == 0 && w == 0 && math.Signbit(v) != math.Signbit(w) {
-					yield(nil, &stmt.NotSupportedError{What: "a group with both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the value where a subquery or a common table expression computes it, and each is 0.0", Offset: offset})
-					return false
-				}
+			if mixed != nil {
+				yield(nil, &stmt.NotSupportedError{What: "a group with both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the term in GROUP BY, and wherever the SELECT repeats it, and each is 0.0", Offset: mixed.offset})
+				return false
 			}
 			out = append(out, key...)
 			out = append(out, representative...)
@@ -554,7 +557,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					clear(reversed)
 					firstOut = nil
 					seenRows = 0
-					key = nil
+					key, mixed = nil, nil
 				}
 			}
 			if a.where != nil {
@@ -580,6 +583,11 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			if key == nil {
 				for _, pos := range a.group {
 					key = append(key, cloneValue(keyRow[pos]))
+				}
+			}
+			for i, s := range a.signed {
+				if v, w := key[s.term].GetReal(), keyRow[a.group[s.term]].GetReal(); mixed == nil && math.Signbit(v) != math.Signbit(w) {
+					mixed = &a.signed[i]
 				}
 			}
 			// Only the key values can be observed outside aggregates.

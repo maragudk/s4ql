@@ -121,7 +121,7 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 			out.OrderBy = append(out.OrderBy, c)
 		}
 	}
-	out.GroupExtremum = m.extremum(s, &out)
+	m.extremum(s, &out)
 	out.Subqueries = m.subqueries
 	return &out, hidden
 }
@@ -423,17 +423,19 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 	return &out
 }
 
-// extremum is the [Select.GroupExtremum] of the merged select out of s: that of s, unless two of its
+// extremum sets the [Select.GroupExtremum] of the merged select out of s: that of s, unless two of its
 // calls of min and max became one.
-func (m *merge) extremum(s, out *Select) Expression {
+func (m *merge) extremum(s, out *Select) {
 	if !s.GroupExtremum.Present() {
-		return Expression{}
+		return
 	}
+	out.GroupExtremum = m.expression(s.GroupExtremum, false)
 	before, _ := s.extrema()
 	if after, last := out.extrema(); after < before {
-		return last
+		out.GroupExtremum = last
+		// SQLite compares the literals of two calls as they are written, so that 1.0 is not 1.00.
+		out.GroupExtremumUnsure = true
 	}
-	return m.expression(s.GroupExtremum, false)
 }
 
 // extrema counts the distinct calls of min and max of the select, and gives the last of them that is

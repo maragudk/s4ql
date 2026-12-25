@@ -260,36 +260,10 @@ func (b *Body) merges(s *stmt.Select) bool {
 	return !slices.ContainsFunc(slices.Concat(s.GroupBy, s.Having), in)
 }
 
-// computes reports whether the column of the body can be an expression of a select that SQLite merges into the one
-// around it, whether [Body.merges] does or not. It is so too if the text alone does not tell.
-func computes(b *stmt.Body, column string) bool {
+// mergeable reports whether SQLite may merge the body b into the select around it, where [Body.merges] does not.
+func mergeable(b *stmt.Body) bool {
 	s := b.Select
-	if len(b.Arms) > 0 || !s.HasTable() || s.HasAggregate() || s.GroupBy != nil || s.Having != nil || s.Distinct || s.Limited() || s.HasWindow() {
-		return false
-	}
-	var found []stmt.ResultColumn
-	for i, r := range listOf(s) {
-		if r.Star && b.Columns != nil {
-			return true
-		}
-		name := r.Alias.Value
-		switch {
-		case r.Star:
-			r.Column = stmt.Name{Raw: column, Value: column}
-			name = column
-		case i < len(b.Columns):
-			name = b.Columns[i].Value
-		case r.Alias == (stmt.Name{}):
-			name = r.Text + r.Column.Value
-		}
-		if fold(name) == fold(column) {
-			found = append(found, r)
-		}
-	}
-	if len(found) != 1 || found[0].Column == (stmt.Name{}) {
-		return true
-	}
-	return s.Body != nil && computes(s.Body, found[0].Column.Value)
+	return len(b.Arms) == 0 && s.HasTable() && !s.HasAggregate() && s.GroupBy == nil && s.Having == nil && !s.Distinct && !s.Limited() && !s.HasWindow()
 }
 
 // oneOf reports whether the column n of a body can be one of the names. Every name with a colon can,

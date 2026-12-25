@@ -283,9 +283,9 @@ type resultList struct {
 	inputs *groupInputs
 	// extremum is that of the aggregate, one-based, where a grouping term that is a column shows its row, or zero.
 	extremum int
-	// signed are the offsets of the grouping terms if SQLite can show the zero of another row than that of the
-	// last min or max, by how it merges the bodies and computes the terms, or nil.
-	signed []int
+	// signed are the grouping terms of which SQLite can show the zero of another row than that of the last min or
+	// max, by how it merges the bodies and computes the terms.
+	signed []signedTerm
 	record *groupResultRecord
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
@@ -854,12 +854,9 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		// A term that is a column has the value of the row that the last min or max selects, as SQLite reads it.
 		// Of equal values only the two zeros differ, which a real of a body can hold, and one of a table cannot.
 		shown := 0
-		for pos, i := range terms {
+		for pos := range terms {
 			if agg.Extremum != 0 && b.level != nil && b.level.from != nil && t.GetColumns()[pos].GetType() == s4qlpb.Type_TYPE_REAL && !r.bugs.groupColumnFirst {
 				r.extremum, shown = agg.Extremum, len(agg.GroupBy)
-				if agg.GroupComputed[i] {
-					r.signed = agg.GroupOffsets
-				}
 			}
 		}
 		// A column has a name with its table and one without, and the statement can write either in each place.
@@ -887,10 +884,12 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		if err := r.inputs.bind(b, t, agg, of, r); err != nil {
 			return err
 		}
-		// SQLite can sort the rows of an arm, and then computes its terms again. It also shows both of two equal
-		// terms as the first row has them.
-		if r.inputs.extremum != 0 && (b.level != nil && b.level.arm || slices.ContainsFunc(agg.GroupReads, func(g stmt.GroupRead) bool { return g&stmt.GroupReadsTwice != 0 })) {
-			r.signed = agg.GroupOffsets
+	}
+	// SQLite can sort the rows of an arm, and then computes a term again that is no column. It also shows both of two
+	// equal terms as the first row has them.
+	for i, e := range agg.GroupBy {
+		if agg.Extremum != 0 && (agg.ExtremumUnsure || e.Kind != stmt.ExprColumn && b.level != nil && b.level.arm || agg.GroupReads != nil && agg.GroupReads[i]&stmt.GroupReadsTwice != 0) {
+			r.signed = append(r.signed, signedTerm{term: i, offset: agg.GroupOffsets[i]})
 		}
 	}
 	terms := make([]aggInput, len(agg.Aggregates))
@@ -925,7 +924,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			switch reads {
 			case stmt.GroupReadsTerms | stmt.GroupReadsOthers:
 				// The value is of two rows, which are equal but for the signs of the zeros in the terms.
-				r.signed = agg.GroupOffsets
+				r.signed = append(r.signed, signedTerm{term: e.Group - 1, offset: agg.GroupOffsets[e.Group-1]})
 				pos += len(r.group)
 			case stmt.GroupReadsTerms:
 			default:

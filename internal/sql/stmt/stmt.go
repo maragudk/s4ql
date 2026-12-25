@@ -1478,6 +1478,8 @@ type Select struct {
 	// GroupExtremum selects the representative input for expressions
 	// computed again on a group. It is zero without a min or max.
 	GroupExtremum Expression
+	// GroupExtremumUnsure is whether SQLite can select the input by another call than that.
+	GroupExtremumUnsure bool
 	// Having holds conditions joined by AND, evaluated on each finished group.
 	Having []Expression
 	// OrderBy holds the terms of the ORDER BY clause, in the order of the text, one or more, or nil
