@@ -329,7 +329,9 @@ type Options struct {
 
 	// CatchUpSpoolLimit bounds the bytes of the log that an instance keeps in a file in CacheDir
 	// while it brings its cache up to date, when it opens and when it takes the lease from another
-	// instance. It downloads what does not fit twice. Zero selects the default of 256 MiB.
+	// instance. What does not fit is downloaded a second time. The file shares the disk with the
+	// cache: an instance that stops because the disk is full while it catches up may get by with a
+	// smaller limit, and a limit of 1 keeps nothing. Zero selects the default of 256 MiB.
 	CatchUpSpoolLimit int64
 
 	// CloseTimeout is how long [database/sql.DB.Close] waits for the instance to close and to

@@ -25,10 +25,10 @@ import (
 // malformed, or whose bytes do not match its name after a second download, with the error of the
 // reader; a commit object that is not in the store or does not fit the cache, with [ErrLogBroken];
 // and a failure of the cache or of the file of the spool, with [ErrLocal], but for a full disk, on
-// which the spool holds nothing. It never skips a commit object and never rebuilds
-// the cache. A download that fails for another reason, such as one of the store, is tried again
-// where it failed, so that a long log is caught up also when not every download of it succeeds in a
-// row. It fails only when the instance stops, loses the lease, or ctx is done, or with an error
+// which the spool holds nothing. It never skips a commit object and never rebuilds the cache. A
+// download that fails for another reason, such as one of the store, is tried again where it failed,
+// so that a long log is caught up also when not every download of it succeeds in a row. It fails
+// only when the instance stops, loses the lease, or ctx is done, or with an error
 // that wraps [errCacheMoved] when another instance on the same cache commits to it meanwhile, such
 // as a holder that lost its lease while it committed a transaction whose manifest swap was applied:
 // the next catch-up, which can start soon, starts from the position that the cache then records,

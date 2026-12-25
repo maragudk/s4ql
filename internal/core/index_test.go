@@ -789,8 +789,8 @@ func TestReplay_indexes(t *testing.T) {
 			l.publish()
 			s := newScriptStore(w.client())
 			// The walk back through the log reads the commit object once, whole, and the spool does
-			// not hold it. Every download to
-			// apply it breaks off in the middle of its rows, after the table and its first index.
+			// not hold it. Every download to apply it breaks off in the middle of its rows, after the
+			// table and its first index.
 			s.on("get", "commits/", pass, 1)
 			s.on("get", "commits/", breakOff, -1)
 			d := w.openOn(t, "a", s, core.Options{CatchUpSpoolLimit: 1})

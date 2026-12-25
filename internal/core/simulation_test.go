@@ -498,7 +498,8 @@ func (n *node) faults() int {
 
 // diskFaultKinds that [run.disk] arms, by their names: a read, a write, a write that finds the disk
 // full, or a sync of the file of the cache or its write-ahead log, a read or a write of a spool
-// file, and a read or a write of the spool file of a catch-up. No name is part of another, so that each is a marker of its own in the trace.
+// file, and a read or a write of the spool file of a catch-up. No name is part of another, so that
+// each is a marker of its own in the trace.
 var diskFaultKinds = []string{"read", "write", "full-disk write", "sync", "spool read", "spool write", "walk read", "walk write"}
 
 // arm a fault of the given kind on the disk of n, with the first matching operations, as many as
@@ -524,7 +525,7 @@ func (n *node) arm(kind string) {
 	case "spool read":
 		n.spools.failReads("commit", 1)
 	case "spool write":
-		n.spools.failWrite(intn(n.host, 3))
+		n.spools.failWriteOfTx(intn(n.host, 3))
 	case "walk read":
 		n.spools.failReadAfter("walk", intn(n.host, 5))
 	case "walk write":

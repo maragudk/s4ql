@@ -85,6 +85,12 @@ func (f *spoolFaults) failWriteOf(kind string, after int) {
 	f.writes, f.writeKind = after, kind
 }
 
+// failWriteOfTx is failWrite for the spool files of transactions, of the kinds commit and
+// annotations.
+func (f *spoolFaults) failWriteOfTx(after int) {
+	f.failWriteOf("tx", after)
+}
+
 // left is the number of spool files of the kind that are open.
 func (f *spoolFaults) left(kind string) int {
 	f.mu.Lock()
@@ -128,7 +134,16 @@ func (f *spoolFaults) failRead(kind string) bool {
 func (f *spoolFaults) failWriteNow(kind string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.writes < 0 || (f.writeKind != "" && f.writeKind != kind) {
+	switch f.writeKind {
+	case "", kind:
+	case "tx":
+		if kind == "walk" {
+			return false
+		}
+	default:
+		return false
+	}
+	if f.writes < 0 {
 		return false
 	}
 	if f.writes > 0 {

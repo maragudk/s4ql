@@ -198,6 +198,7 @@ var (
 		"buggify points that fired":                   19,
 		"callers that gave up":                        95,
 		"calls with no answer":                        31,
+		"catch-ups whose spool found the disk full":   1,
 		"columns added":                               15,
 		"columns added after changed rows":            4,
 		"columns added with older rows":               4,
@@ -1555,15 +1556,14 @@ var plantedBugs = []plantedBug{
 	},
 	{
 		// Replay reads and writes the cache while it applies the changes of a commit object, which a
-		// catch-up does after an open and while the instance serves. With SQLite's page cache of 2 MB
-		// a read fails there almost only in a catch-up after a reopen, whose page cache is cold: 4 of
-		// the first 194 seeds found the bug then, and 4 of the first 41 with a small page cache on
-		// half of the nodes. The instances compete here and are often opened again, so that catch-ups
-		// have many commit objects to apply: the workload disk found the bug in 3 of 200 seeds. A small page cache spills pages to the write-ahead log inside a replay,
-		// and its syncs fail there too: a control that failed syncs found the bug in 10 of 1,000
-		// seeds. The control fails only spool files, which no change of a replay touches. Where the download
-		// of the commit object breaks off too, the bug takes the failure for one of the
-		// download and reads the commit object again, so the instance goes on.
+		// catch-up does after an open and while the instance serves. The instances compete, and are
+		// often closed and opened again, so that a catch-up has many commit objects to apply. With
+		// SQLite's page cache of 2 MB a read fails there almost only after a reopen, whose page cache
+		// is cold, so half of the nodes have a small one. It spills pages to the write-ahead log inside
+		// a replay, and its syncs fail there too, so the control fails only spool files, which no
+		// change of a replay touches. Where the download of the commit object breaks off too, the bug
+		// takes the failure for one of the download and reads the commit object again, so the instance
+		// goes on.
 		bug:        "localAsBroken",
 		name:       "a local failure in replay that is reported as a broken log",
 		workload:   plant(replaying("read", "write", "full-disk write"), "localAsBroken"),
