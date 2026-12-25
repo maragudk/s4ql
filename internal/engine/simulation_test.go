@@ -6207,6 +6207,8 @@ func shiftOf(v string) string {
 		got, want = after(a, "the insert gives the rows ["), b
 	} else if a, b, ok := strings.Cut(v, ", and the rules, in their order, "); ok {
 		got, want = after(a, "and the engine gives the rows "), b
+	} else if a, b, ok := strings.Cut(v, " before its failure, and the rules "); ok {
+		got, want = after(a, "and the engine gives the rows "), b
 	} else if a, b, ok := strings.Cut(v, ", and in SQLite columns "); ok {
 		got, want = after(a[strings.LastIndex(a, " gives columns ")+1:], "rows ["), after(b, "rows [")
 	} else if a, b, ok := strings.Cut(v, "\nand SQLite\n"); ok {
@@ -6330,6 +6332,9 @@ func TestShiftOf(t *testing.T) {
 	}
 	is.Equal(t, "insert: another time", shiftOf(`commit 4: insert computing a default: it upserts the row 9,"1900-03-04 00:00:59" of the table events, and SQLite holds columns "k INT, at TEXT", rows ["9,\"1900-03-06 01:59:59\""] for its key after the statements of the commit`))
 	is.Equal(t, "insert: a moment later", shiftOf(`the write 7, "insert into v (k, at) values (1, datetime()) returning *", at commit 2: the insert gives the rows [1,"2026-12-04 00:00:00"], and by the rules [1,"2026-12-03 23:59:59"]`))
+	const failing = `gives evaluation error ("s4ql: integer overflow in - (at offset 50)"), and the engine gives the rows [5,%v,real %v] before its failure, and the rules [5,"09:22:59",null,-42352,real -8.390949073946103]`
+	is.Equal(t, "select: a date with a time", shiftOf(`the statement 82, "select k from events", `+fmt.Sprintf(failing, `"-0005-03-11 09:22:59",null,-42352`, "-8.390949073946103")))
+	is.Equal(t, "select: another time", shiftOf(`the statement 82, "select k from events", `+fmt.Sprintf(failing, `"21:38:59",null,-112`, "-7.902060185093433")))
 	is.Equal(t, "", shiftOf("the replay of the log holds"))
 }
 
@@ -7104,12 +7109,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In one seed the same reader misses falling, created by
 		// transaction 10, and scans by k alone instead of pinning h.
 		// In 27411 it misses rising, created by transaction 4.
+		// In 6963 it misses keyed, created by transaction 22.
 		// In 7027 it misses the table of a GROUP BY without a function.
 		// In 19 it misses the table read by the scalar subquery.
 		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow",
 			"grouped query reported no access", "by the rules of order subquery 2 fails first, s4ql: division by zero in /",
 			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index parts, delivered",
 			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index rising, delivered",
+			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index keyed, delivered",
 			"got access a scan to an upper bound, sorted, want {Covering:false Access:a scan of the index falling with 1 pinned",
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in sum (`,
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in avg (`}},
@@ -7236,13 +7243,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The read spool also retains the earlier of two fully tied candidates.
 		// Ranked groups have a total order, so TestReadSpoolCandidates checks that case.
 		// All rows of a RETURNING tie, so the bug reverses them too, once they are
-		// in a database, as in that seed.
-		{"spoolReverseTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed inputs within computed groups", ", matches rows reversed"}},
+		// in a database, as in seed 30643.
+		{"spoolReverseTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed inputs within computed groups", ", matches rows reversed", ": the engine gives the rows\n"}},
 		// One seed also exposes a lost DESC in the spool of the scalar alone. In seed 10771 it also loses that
 		// of an alias sort in a database.
 		{"spoolFirstDirection", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ascending spool suffix", "scalar ascending spool suffix", "and the rules, in their order, ["}},
-		// In seed 51 it also keeps the wrong rows of an alias sort in a database.
-		{"spoolEvictBest", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows evicted best candidate", ", matches best winner evicted"}},
+		// In seeds 51 and 10771 it also keeps the wrong rows of an alias sort in a database.
+		{"spoolEvictBest", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows evicted best candidate", ", matches best winner evicted", "and the rules, in their order, ["}},
 		// A stale default changes a row in the log. A stale lease admits a
 		// spare read, and a stale cache position stops the new holder.
 		// A peer can also recreate a generated table with a new default.
@@ -7262,7 +7269,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"spoolKeepCharge", hammerWorkload, "hammer", stmttest.Aggregates, []string{"retained winner fits but was refused"}},
 		{"spoolSeparateSorter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"sorter and spool exceeded"}},
 		{"spoolDoubleRelease", hammerWorkload, "hammer", stmttest.Aggregates, []string{"late wide winner exceeded"}},
-		{"spoolFirstTerm", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ranked by the first term alone"}},
+		// In seed 10771 it also keeps the wrong rows of an alias sort in a database.
+		{"spoolFirstTerm", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ranked by the first term alone", "and the rules, in their order, ["}},
 		// Their probes group nothing.
 		{"sortUncharged", hammerWorkload, "hammer", stmttest.Aggregates, []string{"alias sort in Go exceeded"}},
 		{"returningUncharged", hammerWorkload, "hammer", stmttest.Aggregates, []string{"returning in Go exceeded"}},
@@ -7728,7 +7736,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"uniqueSelfCollides": update, "uniqueKeyOrder": update,
 		"uniqueAnyIsKey": regexp.MustCompile(` on conflict do nothing`), "uniqueBuildBlind": regexp.MustCompile(`unique index `),
 	}
-	laterDescending := regexp.MustCompile(` order by [^"]*, [^"]* desc\b`)
+	// aliasSort are the ends of the selects without GROUP BY whose rows a bug of the spool can change: by
+	// the DESC of a term after the first, by a second term, or by the row that a LIMIT gives up.
+	aliasSort := map[string]*regexp.Regexp{
+		"spoolFirstDirection": regexp.MustCompile(` order by [^"]*, [^"]* desc\b[^"]*"`),
+		"spoolFirstTerm":      regexp.MustCompile(` order by [^"]*, [^"]* limit \S+"`),
+		"spoolEvictBest":      regexp.MustCompile(` order by [^"]* limit \S+"`),
+	}
 	number := regexp.MustCompile(`row_number\(\) over \(([^()]|\([^()]*\))*\)`)
 	oneWindow := func(v string) bool {
 		all := number.FindAllString(v, -1)
@@ -7805,9 +7819,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					strings.Contains(v, " with a lower count: ") {
 					return strings.Contains(v, "(select count(distinct ")
 				}
-				if bug == "spoolFirstDirection" && !strings.Contains(v, "ascending spool suffix") {
-					// An alias sort groups nothing, and loses the DESC of a term after the first.
-					return !strings.Contains(v, " group by ") && laterDescending.MatchString(v)
+				if alias, ok := aliasSort[bug]; ok && !strings.HasPrefix(v, "budget probe ") {
+					// The sort by an alias uses the same spool, and groups nothing. The rows of groups must be
+					// those of the bug, which the last find does not say.
+					if !strings.Contains(v, " group by ") {
+						return alias.MatchString(v)
+					}
+					if !slices.ContainsFunc(b.finds[:len(b.finds)-1], func(f string) bool { return strings.Contains(v, f) }) {
+						return false
+					}
+				}
+				if bug == "spoolReverseTies" && strings.Contains(v, ": the engine gives the rows\n") {
+					return strings.Contains(v, " returning ")
 				}
 				// The probes of an alias sort and of RETURNING group nothing.
 				if (bug == "spoolReverseTies" || bug == "spoolEvictBest") && strings.HasPrefix(v, "budget probe ") {
