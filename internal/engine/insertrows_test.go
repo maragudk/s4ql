@@ -290,6 +290,14 @@ func TestInsertAdvice(t *testing.T) {
 	const replace = "write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	const notNull = "19/1299: NOT NULL constraint failed: t.n"
 	const unique = "19/1555: UNIQUE constraint failed: t.k"
+	const other = "19/2067: UNIQUE constraint failed: u.n"
+	const key = "19/787: FOREIGN KEY constraint failed"
+	const besides = " if no row has unique values that another row has in other columns than those of ON CONFLICT, nor NULL in a NOT NULL column, since "
+	const replaces = " then deletes the other row, or gives the column its default"
+	const ignoreNothing = "INSERT OR IGNORE with ON CONFLICT; write ON CONFLICT DO NOTHING without columns and without OR IGNORE, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column"
+	const ignoreUpdate = "INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out" + besides + "OR IGNORE then skips the row"
+	const fail = "INSERT OR FAIL; if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, and stop at the first error, and then commit for a NOT NULL or a UNIQUE constraint, which keeps the rows before it, and roll back for any other error, such as that of a FOREIGN KEY, for which INSERT OR FAIL keeps no row either"
+	const failUpdate = "INSERT OR FAIL with ON CONFLICT DO UPDATE; leave OR FAIL out, which gives the same rows but where a row breaks a NOT NULL or a UNIQUE constraint that ON CONFLICT does not decide for, since OR FAIL then keeps the rows before it"
 	message := func(a answer) string {
 		text, _, _ := strings.Cut(a.message, " (at offset ")
 		return text
@@ -298,7 +306,8 @@ func TestInsertAdvice(t *testing.T) {
 		name string
 		// src is the refused text, message what refuses it, and fails its error in SQLite.
 		src, message, fails string
-		// instead are the statements of the advice, and last the error of the last of them.
+		// instead are the statements of the advice, begin, commit, and rollback among them, and last the
+		// error of the last statement and of one after "-".
 		instead []string
 		last    string
 		// differs reports whether the rows that the two leave differ.
@@ -316,25 +325,51 @@ func TestInsertAdvice(t *testing.T) {
 			[]string{"insert into d2 values (1), (2) on conflict (k) do nothing"}, "", false},
 		{"default values of defaults that are expressions", "insert into d3 default values", "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out", "",
 			[]string{"insert into d3 (k) values ('a' || 'b')"}, "", false},
-		{"replace with ON CONFLICT", "replace into t values (1, 11, 'b'), (3, 30, 'c') on conflict (k) do nothing", "REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT decides for a key that the table has, while REPLACE also gives a NOT NULL column its default in place of NULL", "",
+		{"replace with ON CONFLICT", "replace into t values (1, 11, 'b'), (3, 30, 'c') on conflict (k) do nothing", "REPLACE with ON CONFLICT; write INSERT" + besides + "REPLACE" + replaces, "",
 			[]string{"insert into t values (1, 11, 'b'), (3, 30, 'c') on conflict (k) do nothing"}, "", false},
-		{"or replace with ON CONFLICT", "insert or replace into t values (1, 11, 'b') on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out, since ON CONFLICT decides for a key that the table has, while OR REPLACE also gives a NOT NULL column its default in place of NULL", "",
-			[]string{"insert into t values (1, 11, 'b') on conflict (k) do nothing"}, "", false},
-		{"or ignore with ON CONFLICT", "insert or ignore into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n", "INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out, since ON CONFLICT decides for a key that the table has, while OR IGNORE also skips a row that has NULL in a NOT NULL column", "",
+		{"or replace with ON CONFLICT", "insert or replace into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out" + besides + "OR REPLACE" + replaces, "",
 			[]string{"insert into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n"}, "", false},
-		{"or replace with ON CONFLICT of a NULL in a NOT NULL column", "insert or replace into t values (3, null, 'b') on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out, since ON CONFLICT decides for a key that the table has, while OR REPLACE also gives a NOT NULL column its default in place of NULL", "",
+		{"or replace with ON CONFLICT without columns, on a table with another unique column", "insert or replace into u values (2, 7), (3, 3) on conflict do nothing",
+			"INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out if no row has NULL in a NOT NULL column, since OR REPLACE then gives the column its default", "",
+			[]string{"insert into u values (2, 7), (3, 3) on conflict do nothing"}, "", false},
+		{"or ignore with ON CONFLICT", "insert or ignore into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n", ignoreUpdate, "",
+			[]string{"insert into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n"}, "", false},
+		{"or ignore with ON CONFLICT DO NOTHING, on a table with another unique column", "insert or ignore into u values (2, 7), (3, 3) on conflict (k) do nothing", ignoreNothing, "",
+			[]string{"insert into u values (2, 7), (3, 3) on conflict do nothing"}, "", false},
+		// The cases for which the messages give no rewrite, found by the review of 2026-12-25 for DO NOTHING.
+		{"replace with ON CONFLICT of a value of another unique column", "replace into u values (2, 7) on conflict (k) do nothing", "REPLACE with ON CONFLICT; write INSERT" + besides + "REPLACE" + replaces, "",
+			[]string{"insert into u values (2, 7) on conflict (k) do nothing"}, other, true},
+		{"or replace with ON CONFLICT of a value of another unique column", "insert or replace into u values (2, 7) on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out" + besides + "OR REPLACE" + replaces, "",
+			[]string{"insert into u values (2, 7) on conflict (k) do nothing"}, other, true},
+		{"or ignore with ON CONFLICT DO UPDATE of a value of another unique column", "insert or ignore into u values (3, 3), (2, 7) on conflict (k) do update set n = 9", ignoreUpdate, "",
+			[]string{"insert into u values (3, 3), (2, 7) on conflict (k) do update set n = 9"}, other, true},
+		{"or replace with ON CONFLICT of a NULL in a NOT NULL column", "insert or replace into t values (3, null, 'b') on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out" + besides + "OR REPLACE" + replaces, "",
 			[]string{"insert into t values (3, null, 'b') on conflict (k) do nothing"}, notNull, true},
-		{"or ignore with ON CONFLICT of a NULL in a NOT NULL column", "insert or ignore into t values (3, null, 'b'), (4, 40, 'c') on conflict (k) do nothing", "INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out, since ON CONFLICT decides for a key that the table has, while OR IGNORE also skips a row that has NULL in a NOT NULL column", "",
-			[]string{"insert into t values (3, null, 'b'), (4, 40, 'c') on conflict (k) do nothing"}, notNull, true},
+		{"or ignore with ON CONFLICT of a NULL in a NOT NULL column", "insert or ignore into t values (3, null, 'b'), (4, 40, 'c') on conflict (k) do nothing", ignoreNothing, "",
+			[]string{"insert into t values (3, null, 'b'), (4, 40, 'c') on conflict do nothing"}, notNull, true},
 		{"replace without every column set", "replace into t (k, n) values (1, 11)", "REPLACE; " + replace, "",
 			[]string{"insert into t (k, n) values (1, 11) on conflict (k) do update set n = excluded.n"}, "", true},
 		{"replace of a NULL in a NOT NULL column, which takes its default in SQLite", "replace into t values (1, null, 'b')", "REPLACE; " + replace, "",
 			[]string{"insert into t values (1, null, 'b') on conflict (k) do update set n = excluded.n, s = excluded.s"}, notNull, true},
 		{"or abort", "insert or abort into t values (3, 30, 'c'), (1, 11, 'b')", "INSERT OR ABORT; leave OR ABORT out, which is what INSERT does", unique,
 			[]string{"insert into t values (3, 30, 'c'), (1, 11, 'b')"}, unique, false},
-		{"or fail", "insert or fail into t values (3, 30, 'c'), (1, 11, 'b'), (4, 40, 'd')",
-			"INSERT OR FAIL; insert each row in a statement of its own and stop at the first error, which keeps the rows before it", unique,
-			[]string{"insert into t values (3, 30, 'c')", "insert into t values (1, 11, 'b')"}, unique, false},
+		{"or fail", "insert or fail into t values (3, 30, 'c'), (1, 11, 'b'), (4, 40, 'd')", fail, unique,
+			[]string{"begin", "insert into t values (3, 30, 'c')", "-insert into t values (1, 11, 'b')", "commit"}, unique, false},
+		{"or fail of a NULL in a NOT NULL column", "insert or fail into t values (3, 30, 'c'), (4, null, 'b')", fail, notNull,
+			[]string{"begin", "insert into t values (3, 30, 'c')", "-insert into t values (4, null, 'b')", "commit"}, notNull, false},
+		// Found by the review of 2026-12-25: SQLite keeps no row for a broken foreign key.
+		{"or fail of a broken foreign key", "insert or fail into c values (1, 1), (2, 2)", fail, key,
+			[]string{"begin", "insert into c values (1, 1)", "-insert into c values (2, 2)", "rollback"}, key, false},
+		{"or fail of a value of another type", "insert or fail into t values (3, 30, 'c'), (4, 'x', 'd')", fail, "19/3091: cannot store TEXT value in INT column t.n",
+			[]string{"begin", "insert into t values (3, 30, 'c')", "-insert into t values (4, 'x', 'd')", "rollback"}, "not supported", false},
+		{"or fail with ON CONFLICT DO NOTHING", "insert or fail into u values (3, 3), (1, 4), (2, 7) on conflict (k) do nothing", fail, other,
+			[]string{"begin", "insert into u values (3, 3) on conflict (k) do nothing", "insert into u values (1, 4) on conflict (k) do nothing", "-insert into u values (2, 7) on conflict (k) do nothing", "commit"}, other, false},
+		{"or fail with ON CONFLICT DO UPDATE", "insert or fail into u values (3, 3), (1, 4) on conflict (k) do update set n = excluded.n", failUpdate, "",
+			[]string{"insert into u values (3, 3), (1, 4) on conflict (k) do update set n = excluded.n"}, "", false},
+		{"or fail with ON CONFLICT DO UPDATE that breaks a constraint", "insert or fail into u values (3, 3), (1, 4) on conflict (k) do update set n = 3", failUpdate, other,
+			[]string{"insert into u values (3, 3), (1, 4) on conflict (k) do update set n = 3"}, other, false},
+		{"or fail with ON CONFLICT DO UPDATE and a value of another unique column", "insert or fail into u values (3, 3), (2, 7) on conflict (k) do update set n = 9", failUpdate, other,
+			[]string{"insert into u values (3, 3), (2, 7) on conflict (k) do update set n = 9"}, other, true},
 		{"or rollback", "insert or rollback into t values (3, 30, 'c'), (1, 11, 'b')",
 			"INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails", unique,
 			[]string{"insert into t values (3, 30, 'c'), (1, 11, 'b')"}, unique, false},
@@ -352,6 +387,9 @@ func TestInsertAdvice(t *testing.T) {
 				"create table d3 (k text primary key default ('a' || 'b'), v text default ('v' || 'w')) strict, without rowid",
 				"insert into t values (1, 10, 'a'), (2, 20, null)",
 				"insert into d2 values (1)",
+				"create table u (k int primary key, n int unique) strict, without rowid",
+				"insert into u values (1, 7)",
+				"create table c (k int primary key, a int references d2 (k)) strict, without rowid",
 			} {
 				is.Equal(t, "", i.exec(src).err, src)
 				is.Equal(t, "", o.run(t, src).err, src)
@@ -362,8 +400,20 @@ func TestInsertAdvice(t *testing.T) {
 			is.Equal(t, before, i.state())
 			is.Equal(t, c.fails, o.run(t, c.src).err)
 			for n, src := range c.instead {
+				src, fails := strings.CutPrefix(src, "-")
+				switch src {
+				case "begin":
+					is.NotError(t, i.c.Begin(t.Context()))
+					continue
+				case "commit":
+					is.NotError(t, i.c.Commit(t.Context()))
+					continue
+				case "rollback":
+					is.NotError(t, i.c.Rollback(t.Context()))
+					continue
+				}
 				want := ""
-				if n == len(c.instead)-1 {
+				if fails || n == len(c.instead)-1 {
 					want = c.last
 				}
 				is.Equal(t, want, i.exec(src).err, src)

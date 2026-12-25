@@ -666,7 +666,14 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 9 where id = 1"}},
 		{"on update set default", child("on update set default"), "ON UPDATE SET DEFAULT; ", []string{parent, rows},
 			[]string{children, "update p set id = 9 where id = 1"},
-			[]string{child(""), children, "update c set a = 3 where a = 1", "update p set id = 9 where id = 1"}},
+			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 9 where id = 1", "update c set a = 3 where k in (1, 2)"}},
+		// Found by the review of 2026-12-25: only the update gives the parent the value of the default.
+		{"on update set default whose default the update gives to the parent", child("on update set default"), "ON UPDATE SET DEFAULT; ", []string{parent, "insert into p values (1, 10), (2, 20)"},
+			[]string{children, "update p set id = 3 where id = 1"},
+			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 3 where id = 1", "update c set a = 3 where k in (1, 2)"}},
+		{"on update set default of a column that is not null", "create table c (k int primary key, a int not null default 3 references p (id) on update set default" + tail, "ON UPDATE SET DEFAULT; ", []string{parent, rows},
+			[]string{"insert into c values (1, 1), (2, 2)", "update p set id = 9 where id = 1"},
+			[]string{"create table c (k int primary key, a int not null default 3 references p (id)" + tail, "insert into c values (1, 1), (2, 2)", "update c set a = 3 where a = 1", "update p set id = 9 where id = 1"}},
 		{"deferrable initially deferred", child("deferrable initially deferred"), "DEFERRABLE INITIALLY DEFERRED; ", []string{parent},
 			[]string{"begin", children, rows, "delete from p where id = 2", "delete from c where a = 2", "commit"},
 			[]string{child(""), rows, children, "delete from c where a = 2", "delete from p where id = 2"}},
@@ -742,6 +749,32 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 				}
 			}
 			is.EqualSlice(t, texts[0], texts[1])
+		})
+	}
+}
+
+// TestEngine_updateRestrict shows what the refusal of ON UPDATE RESTRICT says of the key without it: that it
+// lets an update change a value together with all that reference it, or give the value to another row, for
+// which SQLite fails under RESTRICT, and that it fails for every other update that RESTRICT refuses.
+func TestEngine_updateRestrict(t *testing.T) {
+	const table = "create table t (k int primary key, v int unique, up int references t (v)%v) strict, without rowid"
+	i := newInstance(t, engine.Options{})
+	is.Equal(t, "s4ql: not supported: ON UPDATE RESTRICT; leave it out, which also refuses to change a value that others reference, but looks for them at the end of the statement, so that an UPDATE may change a value together with all that reference it, or give the value to another row (at offset 73)",
+		i.exec(fmt.Sprintf(table, " on update restrict")).message)
+	for _, c := range []struct{ name, rows, update, want string }{
+		{"a value and the row that references it", "(1, 1, null), (2, 2, 1)", "update t set v = v + 10, up = up + 10", ""},
+		{"a value that another row takes", "(1, 2, null), (2, 1, null), (3, 5, 2)", "update t set v = v + 1 where k < 3", ""},
+		{"a value that is gone", "(1, 1, null), (2, 2, 1)", "update t set v = 9 where k = 1", keyFailed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newDuo(t, 0, fmt.Sprintf(table, ""), "insert into t values "+c.rows)
+			d.run(c.update).is(c.want)
+			d.same()
+			o := newOracle(t)
+			for _, src := range []string{fmt.Sprintf(table, " on update restrict"), "insert into t values " + c.rows} {
+				is.Equal(t, "", o.run(t, src).err, src)
+			}
+			is.Equal(t, "19/1811: FOREIGN KEY constraint failed", o.run(t, c.update).err)
 		})
 	}
 }
