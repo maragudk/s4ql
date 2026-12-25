@@ -228,8 +228,8 @@ type nestedLoop struct {
 	// star is set on the last loop of a select list with a * without a table, whose columns follow the
 	// order of the tables.
 	star bool
-	// chain holds every loop, which the first one has where the statement joins a body, and empty is whether a condition between
-	// values leaves the join no row, whatever the rows are.
+	// chain holds every loop, which the first one has, and empty is whether a condition between values leaves the join no row,
+	// whatever the rows are.
 	chain []*nestedLoop
 	empty bool
 	// bugs planted in the loops, for the tests of this package.

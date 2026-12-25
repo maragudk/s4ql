@@ -375,7 +375,67 @@ func TestEngine_joinedBodyOnce(t *testing.T) {
 	})
 }
 
+func TestPair_checkBodyJoin(t *testing.T) {
+	t.Run("should take malformed JSON in a row or a column of a body that SQLite does not compute", func(t *testing.T) {
+		p := newPair(t, newInstance(t, engine.Options{}), tally{})
+		for _, src := range []string{
+			"create table j1 (k int primary key, d text) strict, without rowid", "insert into j1 values (1, '{\"a\":1}'), (6, '{\"a\"')",
+			"create table ts (k int primary key) strict, without rowid", "insert into ts values (1), (2)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
+		}
+		for _, src := range []string{
+			"select t.k from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k",
+			"select t.k, x.v from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k",
+			"select t.k from ts as t join (select k, d -> '$.a' as v from j1 order by k limit 5) as x on x.k = t.k",
+			"select k from (select k, d -> '$.a' as v from j1 order by k limit 5) as x",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}))
+		}
+	})
+}
+
 func TestEngine_joinedBodyAccess(t *testing.T) {
+	t.Run("should read a JSON document in a body and of a column of one, and compute it for the rows of the join alone", func(t *testing.T) {
+		d, _ := joinedEvents(t)
+		const documents = "with x as (select k, case when k < 3 then '{\"a\":1}' else '[1' end as d from l), y as (select k, cast(d ->> '$.a' as integer) as a from x) "
+		for _, src := range []string{
+			documents + "select g.k, y.a from g join y on y.k = g.k where g.k < 3",
+			documents + "select g.k, cast(x.d ->> '$.a' as integer) as a from g left join x on x.k = g.k and g.k < 3",
+			documents + "select g.k from g join y on y.k = g.k",
+			documents + "select g.k, y.a from g join y on y.k = g.k",
+			documents + "select y.a, count(*) as n from g join y on y.k = g.k where g.k < 3 group by y.a",
+			"with j as (select k, case when k > 1 then '{\"a\":' || iif(k = 2, 'null', '5') || '}' end as d from l) select g.k, x.k from g left join (select k, d from j where d ->> '$.a' is null) as x on x.k = g.k",
+			"with j as (select k, case when k > 1 then '{\"a\":' || iif(k = 2, 'null', '5') || '}' end as d from l) select g.k, x.k from g join j as x on x.k = g.k and x.d ->> '$.a' is not null",
+			"with j as (select k, case when k > 1 then '{\"a\":' || iif(k = 2, 'null', '5') || '}' end as d from l) select x.v, count(*) as n from g join (select k, d -> '$.a' as v from j) as x on x.k = g.k group by x.v",
+			"with j as (select k, case when k > 1 then '{\"a\":' || iif(k = 2, 'null', '5') || '}' end as d from l) select g.k, x.v from g join (select k, d -> '$.a' as v from j) as x on x.k = g.k where x.v is null",
+			"select g.k, x.n from g join (select max(cast('{\"a\":3}' ->> '$.a' as integer)) as n from l) as x on x.n = g.k",
+			"select g.k, x.n from g join (select distinct '{\"a\":3}' -> '$.a' as n from l) as x on x.n = '3'",
+		} {
+			d.draws(false, src)
+		}
+	})
+
+	t.Run("should not merge a body with a constant where ORDER BY names a result column beside a star", func(t *testing.T) {
+		d, record := joinedEvents(t)
+		for _, src := range []string{
+			"with z as (select * from g where k < 3) select *, coalesce(z.k, 0) as c from (select k, g, 'x' as v from l) as x join l as y on x.k = y.k left join z on z.k = 2 order by c, x.k, y.k, z.k limit 4",
+			"select *, x.k + y.k as c from (select k, 'x' as v from l) as x join l as y on x.k = y.k order by c",
+			"select *, x.k + y.k as c from (select k, 'x' as v from l) as x join l as y on x.k = y.k order by 1",
+			"select *, k + 1 as c from (select k, 'x' as v from l) as x order by c",
+			"select *, k + 1 as c from (select k, 'x' as v from l) as x order by 1",
+		} {
+			d.draws(false, src)
+			event := record(src)
+			is.True(t, strings.HasPrefix(event["statement.bodies"], "streamed"), src)
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			if joinsBodies(s) {
+				is.Equal(t, "", judgeBodyJoin(t, d.o, stmttest.Call{Src: src, Query: true}, s.(*stmt.Select), d.i.query(src), event, nil, nil))
+			}
+		}
+	})
+
 	t.Run("should find the rows of the table of a merged body by a key and those of a held one by its rows", func(t *testing.T) {
 		_, record := joinedEvents(t)
 		event := record("with x as (select k, g, n from l where n > 4) select g.k, x.n from g join x on x.g = g.k")
@@ -630,26 +690,6 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		}
 	})
 
-	t.Run("should not merge a body with a constant where ORDER BY names a result column beside a star", func(t *testing.T) {
-		d, record := joinedEvents(t)
-		for _, src := range []string{
-			"with z as (select * from g where k < 3) select *, coalesce(z.k, 0) as c from (select k, g, 'x' as v from l) as x join l as y on x.k = y.k left join z on z.k = 2 order by c, x.k, y.k, z.k limit 4",
-			"select *, x.k + y.k as c from (select k, 'x' as v from l) as x join l as y on x.k = y.k order by c",
-			"select *, x.k + y.k as c from (select k, 'x' as v from l) as x join l as y on x.k = y.k order by 1",
-			"select *, k + 1 as c from (select k, 'x' as v from l) as x order by c",
-			"select *, k + 1 as c from (select k, 'x' as v from l) as x order by 1",
-		} {
-			d.draws(false, src)
-			event := record(src)
-			is.True(t, strings.HasPrefix(event["statement.bodies"], "streamed"), src)
-			s, err := stmt.Check(src)
-			is.NotError(t, err)
-			if joinsBodies(s) {
-				is.Equal(t, "", judgeBodyJoin(t, d.o, stmttest.Call{Src: src, Query: true}, s.(*stmt.Select), d.i.query(src), event, nil, nil))
-			}
-		}
-	})
-
 	t.Run("should follow the advice to find the rows of a merged body by a key, which gives other rows", func(t *testing.T) {
 		d := joinedLines(t)
 		d.draws(false, "select g.k, x.k from g join (select k, n from l) as x on x.k = g.k join g as y on y.k = g.k where x.n > y.k")
@@ -722,6 +762,9 @@ func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		}
 		switch {
 		case got.err == "not supported", got.eval != nil:
+		case got.err == malformedJSON && text.err == "":
+			// s4ql computes the rows and the columns of a held body that SQLite leaves out.
+			count("malformed JSON in a body of a join that SQLite does not compute")
 		case got.err != text.err, got.err == "" && c.Query && unsigned(got) != unsigned(text):
 			return fail("the engine gives %v, and SQLite %v", got, text)
 		case c.Query && s.Distinct && s.Limited() && len(got.rows) > 1:

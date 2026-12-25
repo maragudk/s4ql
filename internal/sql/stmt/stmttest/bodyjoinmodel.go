@@ -419,6 +419,8 @@ func besideStar(s *stmt.Select) bool {
 //   - on the right of a left join the body shows columns alone, and has no subquery,
 //   - the text tells which names are those of the values that it computes, and
 //   - another place of the statement does not read the body too, or the body computes nothing.
+//
+// The rule of [besideStar] is not among them, since s has no *.
 func (b *BodyJoinModel) holds(s *stmt.Select, i int) bool {
 	it := b.items[i]
 	for k, o := range b.items {

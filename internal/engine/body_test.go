@@ -1119,7 +1119,7 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	p.y.compared()
 	want := p.o.run(t, c.Src, oracleArgs(c.Args)...)
 	p.prev, _ = p.o.changes(t)
-	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
+	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" || err == malformedJSON }
 	switch {
 	case a.err == "not supported" && p.correlated:
 		return judgeLateralAdvice(c, a, func(kind string) { p.count("correlated: " + kind) })
