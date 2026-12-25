@@ -6,6 +6,8 @@ import (
 	"io"
 	"slices"
 
+	"google.golang.org/protobuf/proto"
+
 	"maragu.dev/s4ql/internal/core/internal/testonly"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -278,6 +280,47 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 		return false
 	}
 	return true
+}
+
+// forgetSchema is the change of a table without what the planted bugs uniqueForgotten and keysForgotten
+// leave out of the commit object.
+func (b bugs) forgetSchema(change *s4qlpb.Change) *s4qlpb.Change {
+	if !change.HasCreateTable() || !b.uniqueForgotten && !b.keysForgotten {
+		return change
+	}
+	change = proto.CloneOf(change)
+	if b.uniqueForgotten {
+		change.GetCreateTable().SetUnique(nil)
+		change.GetCreateTable().ClearUniqueBeforePrimaryKey()
+	}
+	if b.keysForgotten {
+		change.GetCreateTable().SetForeignKeys(nil)
+	}
+	return change
+}
+
+// addedReversed is changes with the columns that were added to each table from the last to the first, for
+// the planted bug of the name.
+func addedReversed(changes []schemaChange) []schemaChange {
+	reversed := slices.Clone(changes)
+	var tables []string
+	for _, c := range changes {
+		if c.change.HasAddColumn() && !slices.Contains(tables, c.table) {
+			tables = append(tables, c.table)
+		}
+	}
+	for _, table := range tables {
+		var at []int
+		for i, c := range changes {
+			if c.table == table && c.change.HasAddColumn() {
+				at = append(at, i)
+			}
+		}
+		for i, position := range at {
+			reversed[position] = changes[at[len(at)-1-i]]
+		}
+	}
+	return reversed
 }
 
 // PlantColumn sets a fault of [Tx.AddColumn], of its commit, or of its replay, for tests with the

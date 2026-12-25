@@ -118,6 +118,12 @@ func NewCommitWriter(w io.Writer, parent Name, commitTime time.Time, random Rand
 	return cw, nil
 }
 
+// Change of a table or an index as the next change, and no change of rows, which UpsertRow and DeleteRow
+// batch.
+func (w *CommitWriter) Change(c *s4qlpb.Change) error {
+	return w.change(c)
+}
+
 // CreateTable as the next change.
 func (w *CommitWriter) CreateTable(ct *s4qlpb.CreateTable) error {
 	return w.change(s4qlpb.Change_builder{CreateTable: ct}.Build())

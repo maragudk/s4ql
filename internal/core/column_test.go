@@ -137,15 +137,15 @@ func TestTx_AddColumn(t *testing.T) {
 			state:  t0 + "\nt1(k*0,v,w=7,x?) +i1(1): 2,20,7,null | 3,30,7,null | 4,40,8,9\n" + t2,
 		},
 		{
-			name:   "should put a column that is added to a table that the transaction created into its create",
+			name:   "should list a column that is added to a table that the transaction created after its create",
 			steps:  []step{create("t3", 2, "a", "b"), upsert("t3", 1, 2), addColumn("t3", intColumn("w", 7)), upsert("t3", 0, 0, 1)},
-			commit: []string{"create t3(a*0,b*1,w=7)", "upsert t3 [0 1 2] 0,0,1", "upsert t3 [0 1 2] 1,2,7"},
+			commit: []string{"create t3(a*0,b*1)", "add t3 w=7", "upsert t3 [0 1 2] 0,0,1", "upsert t3 [0 1 2] 1,2,7"},
 			state:  t0 + "\n" + t1 + "\n" + t2 + "\nt3(a*0,b*1,w=7): 0,0,1 | 1,2,7",
 		},
 		{
 			name:   "should add a column that needs a table without rows to one that the transaction created and emptied",
 			steps:  []step{create("t3", 1, "k"), upsert("t3", 1), remove("t3", true, 1), addColumn("t3", bareColumn("w"))},
-			commit: []string{"create t3(k*0,w)"},
+			commit: []string{"create t3(k*0)", "add t3 w"},
 			state:  t0 + "\n" + t1 + "\n" + t2 + "\nt3(k*0,w): ",
 		},
 		{
@@ -155,9 +155,9 @@ func TestTx_AddColumn(t *testing.T) {
 			state:  t0 + "\n" + t2,
 		},
 		{
-			name:   "should list a drop and a create with the column for a table that was dropped, created again, and given one, and nothing of the column that it had",
+			name:   "should list a drop, a create, and the column for a table that was dropped, created again, and given one, and nothing of the column that it had",
 			steps:  []step{addColumn("t1", nullColumn("w")), dropTable("t1"), create("t1", 1, "k"), upsert("t1", 1), addColumn("t1", intColumn("W", 3))},
-			commit: []string{"drop t1", "create t1(k*0,W=3)", "upsert t1 [0 1] 1,3"},
+			commit: []string{"drop t1", "create t1(k*0)", "add t1 W=3", "upsert t1 [0 1] 1,3"},
 			state:  t0 + "\nt1(k*0,W=3): 1,3\n" + t2,
 		},
 		{
@@ -203,7 +203,7 @@ func TestTx_AddColumn(t *testing.T) {
 			steps: []step{
 				remove("t2", true, 1, 1), dropTable("t2"), create("t2", 1, "k"), addColumn("t2", bareColumn("w")),
 			},
-			commit: []string{"drop t2", "create t2(k*0,w)"},
+			commit: []string{"drop t2", "create t2(k*0)", "add t2 w"},
 			state:  t0 + "\n" + t1 + "\nt2(k*0,w): ",
 		},
 		{

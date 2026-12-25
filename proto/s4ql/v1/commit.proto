@@ -554,9 +554,9 @@ message DropTable {
 // NULL, are only for a table that holds no row at this point; a commit object
 // that adds one to a table with rows does not fit its log.
 //
-// Within a commit object, a table's AddColumn changes come before the rows
-// that it upserts into the table and deletes from it, so that each of those
-// batches is of the table with every column.
+// Within a commit object, the changes of tables, CreateTable, DropTable, and
+// AddColumn, come before all rows, in the order in which the transaction made
+// them, so that each batch of rows is of its table as the commit leaves it.
 message AddColumn {
   // The name of the table.
   string table = 1;

@@ -2465,9 +2465,9 @@ func (b0 DropTable_builder) Build() *DropTable {
 // NULL, are only for a table that holds no row at this point; a commit object
 // that adds one to a table with rows does not fit its log.
 //
-// Within a commit object, a table's AddColumn changes come before the rows
-// that it upserts into the table and deletes from it, so that each of those
-// batches is of the table with every column.
+// Within a commit object, the changes of tables, CreateTable, DropTable, and
+// AddColumn, come before all rows, in the order in which the transaction made
+// them, so that each batch of rows is of its table as the commit leaves it.
 type AddColumn struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Table       *string                `protobuf:"bytes,1,opt,name=table"`

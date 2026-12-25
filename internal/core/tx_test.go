@@ -279,9 +279,9 @@ func TestTx_Commit(t *testing.T) {
 			state:  "T1(K*0): 4\nt2(a*0,b*1,c): 1,1,100",
 		},
 		{
-			name:   "should list the tables in the order in which the transaction first changed them",
+			name:   "should list the changes of tables before all rows, and the rows by table in the order in which the transaction first changed them",
 			steps:  []step{upsert("t2", 2, 2, 200), create("t0", 1, "k"), upsert("t1", 3, 30), upsert("t2", 0, 0, 0)},
-			commit: []string{"upsert t2 [0 1 2] 0,0,0", "upsert t2 [0 1 2] 2,2,200", "create t0(k*0)", "upsert t1 [0 1] 3,30"},
+			commit: []string{"create t0(k*0)", "upsert t2 [0 1 2] 0,0,0", "upsert t2 [0 1 2] 2,2,200", "upsert t1 [0 1] 3,30"},
 			state:  "t0(k*0): \nt1(k*0,v): 1,10 | 2,20 | 3,30\nt2(a*0,b*1,c): 0,0,0 | 1,1,100 | 2,2,200",
 		},
 		{
@@ -1956,7 +1956,7 @@ func TestTx_Savepoint(t *testing.T) {
 		is.NotError(t, tx.Commit(t.Context()))
 		want := "t1(k*0,v): 1,10 | 2,20 | 3,30\nt2(k*0): 5\nt3(k*0): "
 		is.Equal(t, want, read(t, d))
-		is.EqualSlice(t, []string{"upsert t1 [0 1] 3,30", "create t3(k*0)", "upsert t2 [0] 5", "note insert 3"}, w.commits(t)[1])
+		is.EqualSlice(t, []string{"create t3(k*0)", "upsert t1 [0 1] 3,30", "upsert t2 [0] 5", "note insert 3"}, w.commits(t)[1])
 
 		// A replay of the log into an empty cache gives the same state.
 		is.NotError(t, d.Close(t.Context()))
@@ -1980,7 +1980,7 @@ func TestTx_Savepoint(t *testing.T) {
 		is.NotError(t, tx.Release(t.Context()))
 		is.NotError(t, tx.Commit(t.Context()))
 		is.Equal(t, "t1(k*0): 2\nt2(k*0): ", read(t, d))
-		is.EqualSlice(t, []string{"delete t1 1", "upsert t1 [0] 2", "create t2(k*0)", "note insert 2"}, w.commits(t)[1])
+		is.EqualSlice(t, []string{"create t2(k*0)", "delete t1 1", "upsert t1 [0] 2", "note insert 2"}, w.commits(t)[1])
 	})
 
 	t.Run("should keep the record of a row that was changed before the savepoint, and make the record anew for a table changed only after it", func(t *testing.T) {

@@ -232,16 +232,11 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 	if refused != nil {
 		return refused
 	}
-	if e.created != nil {
-		e.created = added.createTable()
-		return nil
-	}
-	// A savepoint keeps the slice as it is now, so the next column goes into another array.
 	ac := s4qlpb.AddColumn_builder{Table: new(added.name), Column: added.columns[len(added.columns)-1].data()}
 	for _, k := range added.keysOf(len(added.columns) - 1) {
 		ac.ForeignKeys = append(ac.ForeignKeys, k.data(true))
 	}
-	e.added = append(slices.Clip(e.added), ac.Build())
+	tx.changedSchema(added.name, s4qlpb.Change_builder{AddColumn: ac.Build()}.Build())
 	return nil
 }
 
@@ -259,7 +254,7 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 func (tx *Tx) widen(e *txTable, t *table) error {
 	where := ""
 	switch {
-	case e.created != nil:
+	case e.created:
 	case e.touched != "":
 		where = fmt.Sprint("(", t.columnList(t.key), ") in (select ", keyColumns("", len(t.key)), " from temp.", quote(e.touched), ") and ")
 	default:
