@@ -588,7 +588,7 @@ func (d *DB) cacheError(ctx context.Context, operation string, err error) error 
 	switch {
 	case err == nil:
 		return nil
-	case d.bugs.classify(err) == kindLocal || errors.Is(err, ErrCacheVersion) || errors.Is(err, errTxEnded) || errors.Is(err, errRollbackOpen):
+	case d.bugs.classify(err) == kindLocal || errors.Is(err, ErrCacheVersion) || errors.Is(err, errTxEnded) || errors.Is(err, errRollbackOpen) || errors.Is(err, errEnforcement):
 		return d.stop(ctx, fmt.Errorf("%w: %v: %w", ErrLocal, operation, err))
 	case errors.Is(err, sqlite.ErrTempLimit):
 		return fmt.Errorf("%w (%d bytes)", ErrSpoolLimit, d.options.SpoolLimit)

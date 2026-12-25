@@ -1,0 +1,129 @@
+package drivercheck_test
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+)
+
+// excusedKey is a statement on the schema that s4ql refuses for a foreign key, where SQLite accepts it and
+// fails later: it is checked against [stmttest.KeyRefusal] by [pair.keyRefused], and not run in SQLite.
+const excusedKey = "a statement refused for a foreign key, checked against s4ql's rule"
+
+// advisedKeys matches the text of s4ql's error for a broken foreign key.
+var advisedKeys = func() *regexp.Regexp {
+	const (
+		key     = `\w+ \(\w+(, \w+)*\) REFERENCES \w+ \(\w+(, \w+)*\)`
+		child   = `a row with the values must be in the table that is referenced when the statement ends: ` + key + `(, ` + key + `)*`
+		parent  = `before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: ` + key + `(, ` + key + `)*`
+		message = `FOREIGN KEY constraint failed; `
+	)
+	return regexp.MustCompile(`^` + message + `(` + child + `|` + parent + `|` + child + `; and ` + parent + `)$`)
+}()
+
+// keyed is SQLite's database on o as [stmttest.ForeignSchema] reads it.
+type keyed struct {
+	p *pair
+	o runner
+}
+
+func (k keyed) Columns(name string) (string, []stmttest.TableColumn) { return k.p.columnsIn(k.o, name) }
+
+func (k keyed) UniqueSets(table string, columns []stmttest.TableColumn) []stmttest.UniqueSet {
+	return k.p.uniqueSets(table, columns, k.o)
+}
+
+func (k keyed) IndexTable(name string) (table string) {
+	tb := k.p.tb
+	tb.Helper()
+	is.NotError(tb, k.o.QueryRowContext(tb.Context(), "select coalesce(max(tbl_name), '') from sqlite_schema where type = 'index' and name = ? collate nocase", name).Scan(&table))
+	return table
+}
+
+func (k keyed) Keys() (keys []stmttest.TableKey) {
+	tb := k.p.tb
+	tb.Helper()
+	rows, err := k.o.QueryContext(tb.Context(), stmttest.KeysQuery)
+	is.NotError(tb, err)
+	defer func() { is.NotError(tb, rows.Close()) }()
+	for rows.Next() {
+		var child, parent, onDelete string
+		var id, column, references int
+		is.NotError(tb, rows.Scan(&child, &parent, &id, &column, &references, &onDelete))
+		keys = stmttest.AddKeyColumn(keys, child, parent, id, column, references, onDelete)
+	}
+	is.NotError(tb, rows.Err())
+	return keys
+}
+
+// keyRefusal is a part of the message with which s4ql refuses s for a foreign key on the tables of o, or "" for
+// a statement that it takes, as every statement in a profile of tables without foreign keys.
+func (p *pair) keyRefusal(s stmt.Statement, o runner) string {
+	p.tb.Helper()
+	if !p.foreigns || p.tx != nil && p.tx.readOnly && !addsKey(s) {
+		return ""
+	}
+	return stmttest.KeyRefusal(s, keyed{p, o})
+}
+
+// addsKey reports whether s declares a foreign key, whose refusal comes before SQLite's error of a read-only
+// transaction.
+func addsKey(s stmt.Statement) bool {
+	switch s.(type) {
+	case *stmt.CreateTable, *stmt.AddColumn:
+		return true
+	}
+	return false
+}
+
+// keyRefused checks the outcome got of s, where s4ql refuses it for a foreign key or its rule does. It gives
+// what is wrong, and whether it decided.
+func (p *pair) keyRefused(src string, s stmt.Statement, got outcome, o runner) (failure string, decided bool) {
+	p.tb.Helper()
+	rule := p.keyRefusal(s, o)
+	if rule == "" {
+		return "", false
+	}
+	for _, r := range got.runs() {
+		if !r.notSupported() || !strings.Contains(r.err, rule) {
+			return fmt.Sprintf("%q: s4ql gives %v, and refuses it with %q by its rule", src, got, rule), true
+		}
+	}
+	p.y.excused(excusedKey)
+	if p.y != nil {
+		p.y.reached("foreign keys: refused: " + rule)
+	}
+	return "", true
+}
+
+// reachForeign counts what the write s, whose outcome is got, does with the foreign keys on o, as
+// [stmttest.ForeignKeyWrite] names it.
+func (p *pair) reachForeign(s stmt.Statement, got outcome, o runner) {
+	p.tb.Helper()
+	name, _ := tableWhere(s)
+	if insert, ok := s.(*stmt.Insert); ok {
+		name = insert.Table
+	}
+	if name.Raw == "" {
+		return
+	}
+	table, columns := p.columnsIn(o, name.Value)
+	if columns == nil {
+		return
+	}
+	what := stmttest.ForeignKeyWrite(s, table, columns, keyed{p, o}.Keys())
+	switch {
+	case what == "":
+	case got.failed == "":
+		p.y.reached("foreign keys: " + what)
+	case strings.HasPrefix(got.err, "19/787: "):
+		p.y.reached("foreign keys: " + what + " that fails: FOREIGN KEY constraint failed")
+	default:
+		p.y.reached("foreign keys: " + what + " that fails")
+	}
+}

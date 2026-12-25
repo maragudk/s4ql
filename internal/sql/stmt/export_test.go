@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 )
 
 // ASTTypes of package ast, read from its source: the name of every exported struct type, and the
@@ -60,3 +62,6 @@ func NodeTypes(t testing.TB) []string {
 	slices.Sort(names)
 	return names
 }
+
+// TextError is the error of the statement that SQLite gives while it reads the column, or nil.
+func (s *AddColumn) TextError() *sqlerr.Error { return s.textError() }
