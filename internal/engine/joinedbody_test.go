@@ -298,6 +298,8 @@ func TestEngine_joinedBodyErrors(t *testing.T) {
 		for _, src := range []string{
 			x + "select y.m from x join x as y on x.g = y.g where 1 = 0",
 			x + "select y.m from x join x as y on x.g = y.g order by x.g, y.g limit 0",
+			x + "select y.g, count(*) from x join x as y on x.g = y.g group by y.g having 1 = 0",
+			x + "select count(*) from x join x as y on x.g = y.g having 1 = 0",
 			"with x as (select sum(" + big + ") as m from l) select g.k, x.m from g left join x on x.m = g.k and 2 < 1",
 			x + "select x.m from x where 2 < 1 union all select y.m from g join x as y on y.g = g.k where 1 = 0",
 		} {
@@ -762,9 +764,6 @@ func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		}
 		switch {
 		case got.err == "not supported", got.eval != nil:
-		case got.err == malformedJSON && text.err == "":
-			// s4ql computes the rows and the columns of a held body that SQLite leaves out.
-			count("malformed JSON in a body of a join that SQLite does not compute")
 		case got.err != text.err, got.err == "" && c.Query && unsigned(got) != unsigned(text):
 			return fail("the engine gives %v, and SQLite %v", got, text)
 		case c.Query && s.Distinct && s.Limited() && len(got.rows) > 1:

@@ -403,6 +403,9 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			yield(nil, err)
 			return
 		} else if !ok {
+			if err := a.src.scanned().begin(ctx); err != nil {
+				yield(nil, err)
+			}
 			return
 		}
 		if err := a.seen.open(); err != nil {
