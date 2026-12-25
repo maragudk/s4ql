@@ -7726,7 +7726,7 @@ cte	4	1	reached: cte: condition that drops rows of a streamed body with no claus
 cte	23	7	reached: cte: condition that drops rows of a streamed body with no table
 cte	11	3	reached: cte: error of a streamed body that is not run
 cte	33	11	reached: cte: error of a streamed body: s4ql: division by zero
-cte	11	3	reached: cte: error of a streamed body: s4ql: integer overflow
+cte	12	4	reached: cte: error of a streamed body: s4ql: integer overflow
 cte	6	2	reached: cte: error over a merged body: s4ql: division by zero
 cte	19	6	reached: cte: error over a streamed body: s4ql: division by zero
 cte	374	124	reached: cte: first row over a body
@@ -7751,7 +7751,7 @@ cte	14	4	reached: cte: rows that tie in the order of a streamed body
 cte	884	294	reached: cte: selects in a chain: 2
 cte	566	188	reached: cte: selects in a chain: 3
 cte	171	57	reached: cte: selects in a chain: 4
-cte	225	75	reached: cte: streamed body in a drawn direction
+cte	47	15	reached: cte: streamed body in a drawn direction
 cte	188	62	reached: cte: streamed body that is not run
 cte	135	45	reached: cte: streamed body with DISTINCT
 cte	122	40	reached: cte: streamed body with DISTINCT and LIMIT
@@ -9788,7 +9788,7 @@ windows	132	44	reached: windows: rows without an ORDER BY
 windows	415	138	reached: windows: selects in a chain: 2
 windows	30	10	reached: windows: selects in a chain: 3
 windows	167	55	reached: windows: several windows
-windows	352	117	reached: windows: streamed body in a drawn direction
+windows	186	62	reached: windows: streamed body in a drawn direction
 windows	15	5	reached: windows: streamed body that is not run
 windows	74	24	reached: windows: streamed body with GROUP BY
 windows	29	9	reached: windows: streamed body with ORDER BY and LIMIT
@@ -10818,7 +10818,7 @@ union	273	91	call prepare, exec several times
 union	36	12	call prepare, exec several times with arguments
 union	72	24	call prepare, exec with arguments
 union	800	266	call prepare, query
-union	182	60	call prepare, query with arguments
+union	183	61	call prepare, query with arguments
 union	1388	462	call query
 union	775	258	call query row
 union	170	56	call query row with arguments
@@ -10830,7 +10830,7 @@ union	339	113	createtable ok
 union	63	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 union	28	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 union	5	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-union	183	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+union	184	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 union	150	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 union	77	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 union	117	39	insert no such table
@@ -10878,7 +10878,7 @@ union	216	72	reached: insert without a list attempt to write a readonly database
 union	1461	487	reached: insert without a list ok
 union	502	167	reached: listed: SQLite's error when it prepares the text
 union	318	106	reached: listed: in a read-only transaction
-union	621	207	reached: listed: in a write transaction
+union	620	206	reached: listed: in a write transaction
 union	3722	1240	reached: literal integer
 union	537	179	reached: literal null
 union	1065	355	reached: literal text
@@ -10903,15 +10903,15 @@ union	1051	350	reached: several statements: insert that ran
 union	106	35	reached: several statements: ok
 union	121	40	reached: several statements: statements that depend on each other first
 union	146	48	reached: table read back after an update or a delete
-union	282	94	reached: union: LIMIT that cuts a compound
+union	285	95	reached: union: LIMIT that cuts a compound
 union	67	22	reached: union: ORDER BY of a name of a later arm
 union	100	33	reached: union: ORDER BY of a name with its table
 union	63	21	reached: union: UNION ALL and UNION as a body
-union	70	23	reached: union: UNION ALL and UNION as a statement
-union	713	237	reached: union: UNION ALL as a body
-union	706	235	reached: union: UNION ALL as a statement
+union	68	22	reached: union: UNION ALL and UNION as a statement
+union	714	238	reached: union: UNION ALL as a body
+union	707	235	reached: union: UNION ALL as a statement
 union	440	146	reached: union: UNION as a body
-union	415	138	reached: union: UNION as a statement
+union	414	138	reached: union: UNION as a statement
 union	30	10	reached: union: advice followed: group for EXCEPT
 union	27	9	reached: union: advice followed: group for INTERSECT
 union	20	6	reached: union: advice followed: move the order out of the compound
@@ -10923,31 +10923,31 @@ union	19	6	reached: union: advice followed: write one type for UNION
 union	13	4	reached: union: advice followed: write one type in a body
 union	7	2	reached: union: advice followed: write one type in an arm of a body
 union	509	169	reached: union: arm with DISTINCT
-union	738	246	reached: union: arm with GROUP BY
-union	773	257	reached: union: arm with a body
+union	739	246	reached: union: arm with GROUP BY
+union	766	255	reached: union: arm with a body
 union	429	143	reached: union: arm with a join
 union	237	79	reached: union: arm with a join of three tables
-union	346	115	reached: union: arm with an aggregate
-union	2813	937	reached: union: arm with no clause
-union	380	126	reached: union: arm with no table
-union	280	93	reached: union: common table expression that several arms read
+union	345	115	reached: union: arm with an aggregate
+union	2814	938	reached: union: arm with no clause
+union	382	127	reached: union: arm with no table
+union	277	92	reached: union: common table expression that several arms read
 union	230	76	reached: union: compound in an arm of another
-union	1519	506	reached: union: compound of 2 arms
-union	626	208	reached: union: compound of 3 arms
+union	1520	506	reached: union: compound of 2 arms
+union	624	208	reached: union: compound of 3 arms
 union	262	87	reached: union: compound of 4 arms
 union	139	46	reached: union: compound that is not run
-union	807	269	reached: union: compound whose rows can come in several orders
-union	323	107	reached: union: compound with ORDER BY
-union	579	193	reached: union: compound with ORDER BY and LIMIT
-union	1505	501	reached: union: compound with no ORDER BY
-union	669	223	reached: union: condition over a compound
-union	75	25	reached: union: duplicates that a UNION drops: across arms
-union	31	10	reached: union: duplicates that a UNION drops: across arms, with NULL
-union	538	179	reached: union: duplicates that a UNION drops: none
-union	115	38	reached: union: duplicates that a UNION drops: within an arm
+union	763	254	reached: union: compound whose rows can come in several orders
+union	322	107	reached: union: compound with ORDER BY
+union	581	193	reached: union: compound with ORDER BY and LIMIT
+union	1503	501	reached: union: compound with no ORDER BY
+union	670	223	reached: union: condition over a compound
+union	74	24	reached: union: duplicates that a UNION drops: across arms
+union	24	8	reached: union: duplicates that a UNION drops: across arms, with NULL
+union	528	176	reached: union: duplicates that a UNION drops: none
+union	126	42	reached: union: duplicates that a UNION drops: within an arm
 union	59	19	reached: union: duplicates that a UNION drops: within an arm and across arms
-union	47	15	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
-union	56	18	reached: union: duplicates that a UNION drops: within an arm, with NULL
+union	48	16	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
+union	59	19	reached: union: duplicates that a UNION drops: within an arm, with NULL
 union	153	51	reached: union: error in a compound: s4ql: division by zero
 union	36	12	reached: union: error of the last arm of a UNION
 union	563	187	reached: union: first row over a compound
@@ -10969,11 +10969,13 @@ union	44	14	reached: union: refused: write one type for UNION
 union	32	10	reached: union: refused: write one type in a body
 union	18	6	reached: union: refused: write one type in an arm of a body
 union	85	28	reached: union: rows before the error of a compound
-union	119	39	reached: union: select over a compound with DISTINCT
-union	291	97	reached: union: select over a compound with GROUP BY
-union	103	34	reached: union: select over a compound with ORDER BY and LIMIT
-union	168	56	reached: union: select over a compound with an aggregate
+union	118	39	reached: union: select over a compound with DISTINCT
+union	293	97	reached: union: select over a compound with GROUP BY
+union	102	34	reached: union: select over a compound with ORDER BY and LIMIT
+union	169	56	reached: union: select over a compound with an aggregate
 union	535	178	reached: union: select over a compound with no clause
+union	3	1	reached: union: zeros of both signs that a UNION merges: across arms
+union	7	2	reached: union: zeros of both signs that a UNION merges: within an arm
 union	33	11	reached: update WHERE that reads a get of one key ok, rows changed
 union	11	3	reached: update with WHERE attempt to write a readonly database
 union	41	13	reached: update with WHERE ok, no row found
@@ -10995,10 +10997,10 @@ union	27	9	read-only transaction: insert no such table
 union	28	9	read-only transaction: insert with a parameter attempt to write a readonly database
 union	15	5	read-only transaction: reached: several statements: failed
 union	93	31	read-only transaction: rows left open
-union	118	39	read-only transaction: select ok with rows
+union	117	39	read-only transaction: select ok with rows
 union	79	26	select no rows
 union	278	92	select no such table
-union	1878	626	select ok
+union	1876	625	select ok
 union	1224	408	select ok with rows
 union	312	104	write transaction begin ok
 union	18	6	write transaction commit ok after a create table
@@ -11018,7 +11020,7 @@ union	16	5	write transaction: call prepare outside, exec in the transaction with
 union	18	6	write transaction: call prepare outside, query in the transaction with arguments
 union	11	3	write transaction: call prepare, exec several times with arguments
 union	17	5	write transaction: call prepare, exec with arguments
-union	15	5	write transaction: call prepare, query with arguments
+union	16	5	write transaction: call prepare, query with arguments
 union	33	11	write transaction: call query beside the transaction
 union	29	9	write transaction: call query row with arguments
 union	21	7	write transaction: call query with arguments
@@ -11031,3 +11033,215 @@ union	28	9	write transaction: reached: several statements: ok
 union	222	74	write transaction: rows left open
 union	89	29	write transaction: select ok with rows after a write of the transaction
 union	83	27	write transaction: select while rows are open
+forward	460	153	begin ok
+forward	26	8	beside a write transaction: select ok with rows
+forward	345	115	call begin
+forward	18	6	call begin in a transaction
+forward	12	4	call begin read-only in a transaction
+forward	1649	549	call exec
+forward	691	230	call prepare, exec
+forward	330	110	call prepare, exec several times
+forward	702	234	call prepare, query
+forward	1412	470	call query
+forward	713	237	call query row
+forward	23	7	createindex attempt to write a readonly database
+forward	33	11	createindex no such table
+forward	357	119	createindex ok
+forward	357	119	createtable ok
+forward	84	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+forward	26	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+forward	7	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+forward	192	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+forward	24	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+forward	51	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+forward	180	60	insert no such table
+forward	1744	581	insert ok
+forward	52	17	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+forward	649	216	reached: NULL literal into a column that takes NULL ok
+forward	13	4	reached: SET with literal null ok, rows changed
+forward	16	5	reached: create index if not exists attempt to write a readonly database
+forward	289	96	reached: create index if not exists did its work
+forward	27	9	reached: create index if not exists no such table
+forward	272	90	reached: create table if not exists did its work
+forward	57	19	reached: delete WHERE that reads a get of one key ok, rows changed
+forward	16	5	reached: delete with WHERE attempt to write a readonly database
+forward	78	26	reached: delete with WHERE ok, no row found
+forward	57	19	reached: delete with WHERE ok, rows changed
+forward	144	48	reached: forward: LIMIT that cuts a compound
+forward	79	26	reached: forward: UNION ALL and UNION as a body
+forward	259	86	reached: forward: UNION ALL as a body
+forward	148	49	reached: forward: UNION ALL as a statement
+forward	279	93	reached: forward: UNION as a body
+forward	127	42	reached: forward: UNION as a statement
+forward	27	9	reached: forward: a merged body under DISTINCT
+forward	125	41	reached: forward: a merged body under GROUP BY
+forward	19	6	reached: forward: a merged body under GROUP BY and LIMIT
+forward	126	42	reached: forward: a merged body under ORDER BY and LIMIT
+forward	277	92	reached: forward: a merged body under an aggregate
+forward	73	24	reached: forward: a streamed body under DISTINCT
+forward	142	47	reached: forward: a streamed body under GROUP BY
+forward	35	11	reached: forward: a streamed body under GROUP BY and LIMIT
+forward	57	19	reached: forward: a streamed body under ORDER BY and LIMIT
+forward	467	155	reached: forward: a streamed body under an aggregate
+forward	8	2	reached: forward: answer that another order changes: DISTINCT over a UNION
+forward	3	1	reached: forward: answer that another order changes: DISTINCT over a UNION ALL
+forward	4	1	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
+forward	3	1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
+forward	3	1	reached: forward: answer that another order changes: GROUP BY over a UNION
+forward	6	2	reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
+forward	3	1	reached: forward: answer that another order changes: GROUP BY over a body with GROUP BY
+forward	17	5	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
+forward	18	6	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
+forward	11	3	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
+forward	53	17	reached: forward: answer that another order changes: a window function over a UNION ALL
+forward	12	4	reached: forward: answer that another order changes: an aggregate over a UNION
+forward	4	1	reached: forward: answer that another order changes: an aggregate over a UNION ALL
+forward	10	3	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
+forward	7	2	reached: forward: answer that another order changes: an aggregate over a body with GROUP BY
+forward	27	9	reached: forward: answer that another order changes: no clause over a UNION
+forward	43	14	reached: forward: answer that another order changes: no clause over a UNION ALL
+forward	139	46	reached: forward: arm with DISTINCT
+forward	162	54	reached: forward: arm with GROUP BY
+forward	103	34	reached: forward: arm with a body
+forward	97	32	reached: forward: arm with a join
+forward	36	12	reached: forward: arm with a join of three tables
+forward	1392	464	reached: forward: arm with no clause
+forward	16	5	reached: forward: beside an error: 1/1: integer overflow
+forward	4	1	reached: forward: beside an error: s4ql: real result that is not finite
+forward	5	1	reached: forward: bodies of both kinds under DISTINCT
+forward	18	6	reached: forward: bodies of both kinds under GROUP BY
+forward	3	1	reached: forward: bodies of both kinds under GROUP BY and LIMIT
+forward	73	24	reached: forward: bodies of both kinds under an aggregate
+forward	210	70	reached: forward: body merged
+forward	926	308	reached: forward: body streamed
+forward	747	249	reached: forward: compound of 2 arms
+forward	145	48	reached: forward: compound of 3 arms
+forward	121	40	reached: forward: compound whose rows can come in several orders
+forward	58	19	reached: forward: compound with ORDER BY
+forward	148	49	reached: forward: compound with ORDER BY and LIMIT
+forward	686	228	reached: forward: compound with no ORDER BY
+forward	9	3	reached: forward: condition on the number of a row in its partition
+forward	231	77	reached: forward: condition over a compound
+forward	3	1	reached: forward: condition over a merged body: primary key
+forward	56	18	reached: forward: duplicates that a UNION drops: across arms
+forward	124	41	reached: forward: duplicates that a UNION drops: across arms, with NULL
+forward	171	57	reached: forward: duplicates that a UNION drops: none
+forward	14	4	reached: forward: duplicates that a UNION drops: within an arm
+forward	114	38	reached: forward: duplicates that a UNION drops: within an arm and across arms
+forward	4	1	reached: forward: duplicates that a UNION drops: within an arm, with NULL
+forward	32	10	reached: forward: error in a compound: 1/1: integer overflow
+forward	26	8	reached: forward: error in a compound: s4ql: division by zero
+forward	35	11	reached: forward: error in a compound: s4ql: real result that is not finite
+forward	3	1	reached: forward: error of a streamed body: s4ql: real result that is not finite
+forward	6	2	reached: forward: error of the last arm of a UNION
+forward	4	1	reached: forward: error over a merged body: 1/1: integer overflow
+forward	6	2	reached: forward: error over a merged body: s4ql: real result that is not finite
+forward	35	11	reached: forward: error over a streamed body: 1/1: integer overflow
+forward	19	6	reached: forward: error over a streamed body: s4ql: division by zero
+forward	27	9	reached: forward: error over a streamed body: s4ql: real result that is not finite
+forward	19	6	reached: forward: error without a body: 1/1: integer overflow
+forward	43	14	reached: forward: error without a body: s4ql: division by zero
+forward	19	6	reached: forward: error without a body: s4ql: real result that is not finite
+forward	64	21	reached: forward: first row of a join
+forward	366	122	reached: forward: first row over a body
+forward	190	63	reached: forward: first row over a compound
+forward	103	34	reached: forward: join of three tables or more in a merged body
+forward	35	11	reached: forward: join of three tables or more in a streamed body
+forward	7	2	reached: forward: join of three tables or more in bodies of both kinds
+forward	19	6	reached: forward: refused by the rules: join without a lookup in a body
+forward	71	23	reached: forward: row that a correlated subquery leaves out
+forward	4	1	reached: forward: rows before an error
+forward	8	2	reached: forward: rows before the error of a compound
+forward	96	32	reached: forward: scalar subquery in WHERE
+forward	162	54	reached: forward: scalar subquery in the select list
+forward	278	92	reached: forward: select of one table
+forward	63	21	reached: forward: select over a compound with DISTINCT
+forward	84	28	reached: forward: select over a compound with GROUP BY
+forward	69	23	reached: forward: select over a compound with ORDER BY and LIMIT
+forward	236	78	reached: forward: select over a compound with an aggregate
+forward	165	55	reached: forward: select over a compound with no clause
+forward	498	166	reached: forward: selects in a chain: 1
+forward	788	262	reached: forward: selects in a chain: 2
+forward	135	45	reached: forward: selects in a chain: 3
+forward	26	8	reached: forward: selects in a chain: 4
+forward	531	177	reached: forward: streamed body with DISTINCT
+forward	206	68	reached: forward: streamed body with GROUP BY
+forward	91	30	reached: forward: streamed body with ORDER BY and LIMIT
+forward	98	32	reached: forward: streamed body with a window function
+forward	72	24	reached: forward: subquery for a NULL of the statement
+forward	145	48	reached: forward: subquery of the table of the statement
+forward	213	71	reached: forward: subquery that differs from row to row
+forward	96	32	reached: forward: subquery that gives a NULL
+forward	258	86	reached: forward: subquery with an aggregate
+forward	53	17	reached: forward: zeros of both signs that a UNION merges: across arms
+forward	66	22	reached: forward: zeros of both signs that a UNION merges: within an arm
+forward	152	50	reached: insert into INT attempt to write a readonly database
+forward	1744	581	reached: insert into INT ok
+forward	152	50	reached: insert without a list attempt to write a readonly database
+forward	1744	581	reached: insert without a list ok
+forward	315	105	reached: listed: SQLite's error when it prepares the text
+forward	247	82	reached: listed: in a read-only transaction
+forward	568	189	reached: listed: in a write transaction
+forward	6155	2051	reached: literal integer
+forward	645	215	reached: literal null
+forward	1515	505	reached: literal real
+forward	19	6	reached: several statements through prepare, exec not supported
+forward	8	2	reached: several statements through prepare, exec several times not supported
+forward	20	6	reached: several statements: 5 statements failed
+forward	147	49	reached: several statements: 5 statements ok
+forward	386	128	reached: several statements: createindex that ran
+forward	329	109	reached: several statements: createtable that ran
+forward	20	6	reached: several statements: failed
+forward	19	6	reached: several statements: failed after a statement ran: attempt to write a readonly database
+forward	1551	517	reached: several statements: insert that ran
+forward	147	49	reached: several statements: ok
+forward	167	55	reached: several statements: statements that depend on each other first
+forward	254	84	reached: table read back after an update or a delete
+forward	55	18	reached: update WHERE that reads a get of one key ok, rows changed
+forward	12	4	reached: update with WHERE attempt to write a readonly database
+forward	64	21	reached: update with WHERE ok, no row found
+forward	55	18	reached: update with WHERE ok, rows changed
+forward	114	38	reached: upsert do nothing on a conflict ok
+forward	1269	423	reached: upsert do nothing without a conflict ok
+forward	124	41	reached: upsert in a read-only transaction attempt to write a readonly database
+forward	361	120	reached: upsert prepared and run again ok
+forward	144	48	read-only transaction begin ok
+forward	39	13	read-only transaction commit ok on a pinned connection
+forward	56	18	read-only transaction commit ok through the pool
+forward	19	6	read-only transaction rollback ok on a pinned connection
+forward	30	10	read-only transaction rollback ok through the pool
+forward	28	9	read-only transaction: call prepare outside, exec in the transaction
+forward	31	10	read-only transaction: call prepare outside, query in the transaction
+forward	152	50	read-only transaction: insert attempt to write a readonly database
+forward	14	4	read-only transaction: insert no such table
+forward	3	1	read-only transaction: insert while rows are open
+forward	20	6	read-only transaction: reached: several statements: failed
+forward	97	32	read-only transaction: rows left open
+forward	166	55	read-only transaction: select ok with rows
+forward	34	11	select no rows
+forward	315	105	select no such table
+forward	2639	879	select ok
+forward	1995	665	select ok with rows
+forward	316	105	write transaction begin ok
+forward	18	6	write transaction commit ok after a create table
+forward	57	19	write transaction commit ok after a failed call
+forward	75	25	write transaction commit ok after an insert
+forward	114	38	write transaction commit ok on a pinned connection
+forward	101	33	write transaction commit ok through the pool
+forward	38	12	write transaction commit ok while rows are open
+forward	10	3	write transaction rollback ok after a create table
+forward	30	10	write transaction rollback ok after a failed call
+forward	26	8	write transaction rollback ok after an insert
+forward	56	18	write transaction rollback ok on a pinned connection
+forward	45	15	write transaction rollback ok through the pool
+forward	32	10	write transaction rollback ok while rows are open
+forward	43	14	write transaction: call query beside the transaction
+forward	335	111	write transaction: call query, rows left open
+forward	10	3	write transaction: createtable ok
+forward	80	26	write transaction: insert no such table
+forward	326	108	write transaction: insert ok
+forward	6	2	write transaction: insert while rows are open
+forward	23	7	write transaction: reached: several statements: ok
+forward	205	68	write transaction: rows left open
+forward	115	38	write transaction: select ok with rows after a write of the transaction
+forward	114	38	write transaction: select while rows are open
