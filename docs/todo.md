@@ -20,6 +20,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [performance.md](todo/performance.md): performance measurement.
 - [wal-index.md](todo/wal-index.md): the memory-mapped wal-index.
 - [storage-formats.md](todo/storage-formats.md): the manifest and the commit object.
+- [sqlite-pin.md](todo/sqlite-pin.md): the version of SQLite that is pinned, what changed with the last move, and the checklist for the next one.
 - [s3-client.md](todo/s3-client.md): the S3 client and S3's checksums.
 - [vendoring.md](todo/vendoring.md): a module that vendors s4ql.
 - [slice-02.md](todo/slice-02.md): slice 2 of the roadmap, parameters.

@@ -1900,7 +1900,9 @@ func (b0 Column_builder) Build() *Column {
 // the operands that it takes, the value that it gives for them, and where it
 // gives an error. A change of any of these is a new value of the
 // enumeration, with a new number, and the old value keeps its meaning for
-// every expression that is stored with it.
+// every expression that is stored with it. While the format is not yet
+// final, a move to a newer SQLite that gives another answer redefines the
+// value in place.
 //
 // An Expression holds no field outside `kind`, now or later. A reader
 // refuses an expression with no known kind, as it does a change: if the
