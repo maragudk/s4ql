@@ -96,7 +96,7 @@ return tx.Commit()
 - **a text that holds no statement**: leave the call out.
 - **PRAGMA value**: leave it out; s4ql has no settings in SQL, and the options of Open are its settings.
 - **a statement that reads on a connection whose rows of an earlier query are open**: close the rows first, or read them all before the next statement.
-- **a statement while the rows of a query of a transaction on its connection are open**, **a transaction that begins on a connection whose rows of an earlier query are open**: the message says what to write.
+- **a statement while the rows of a query of a transaction on its connection are open**, **a transaction that begins on a connection whose rows of an earlier query are open**, **LastInsertId, since no table has a rowid**: the message says what to write.
 - **the isolation level …**: leave the level out of the options of BeginTx; every transaction is serializable.
 - **a commit while the rows of a query of the transaction are read, so the transaction is rolled back and not committed**: close the rows before Commit.
 

@@ -1324,7 +1324,6 @@
 9	values: do nothing of several rows: refused
 6	values: do nothing with RETURNING of one row: NOT NULL constraint failed
 2	values: do nothing with RETURNING of one row: evaluation error
-2	values: do nothing with RETURNING of one row: evaluation error of a default
 225	values: do nothing with RETURNING of one row: ok
 3	values: do nothing with RETURNING of one row: refused
 9	values: do nothing with RETURNING of several rows: NOT NULL constraint failed
@@ -1428,7 +1427,6 @@
 8	keys: inner join: several matches of one row by 1 of 2 columns of the key
 4	keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
 6	keys: inner join: several matches of one row by 1 of 3 columns of the key
-2	keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
 2	keys: inner join: several matches of one row by an index
 3	keys: join of 3 tables in delivered order
 3	keys: join of 3 tables in delivered order backward
@@ -1895,7 +1893,6 @@
 6	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
 6	addcolumn: column with DEFAULT NULL and NOT NULL, on no table: no such table
 5	addcolumn: column with DEFAULT NULL, on a table with rows: added
-1	addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
 2	addcolumn: column with DEFAULT NULL, on a table with rows: duplicate column name
 12	addcolumn: column with DEFAULT NULL, on a table without rows: added
 3	addcolumn: column with DEFAULT NULL, on a table without rows: attempt to write a readonly database
@@ -1914,7 +1911,6 @@
 5	addcolumn: column with a default of blob and NOT NULL, on no table: no such table
 6	addcolumn: column with a default of blob, on a table with rows: added
 2	addcolumn: column with a default of blob, on a table with rows: attempt to write a readonly database
-1	addcolumn: column with a default of blob, on a table with rows: duplicate column name
 1	addcolumn: column with a default of blob, on a table without rows: Cannot add a PRIMARY KEY column
 9	addcolumn: column with a default of blob, on a table without rows: added
 2	addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
@@ -1927,7 +1923,6 @@
 10	addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
 37	addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
 20	addcolumn: column with a default of integer and NOT NULL, on no table: no such table
-1	addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
 19	addcolumn: column with a default of integer, on a table with rows: added
 5	addcolumn: column with a default of integer, on a table with rows: attempt to write a readonly database
 8	addcolumn: column with a default of integer, on a table with rows: duplicate column name
@@ -2293,7 +2288,6 @@
 7	windows: advice followed: leave the count out of ORDER BY
 4	windows: advice followed: list the key of a body for a window over it
 1	windows: advice followed: number the groups around them
-1	windows: advice followed: number the groups, and compute with the number, around them
 4	windows: advice followed: order by the alias of the number
 4	windows: advice followed: put NULL last with a term
 3	windows: advice followed: run a subquery of IN with a number first
@@ -2316,7 +2310,6 @@
 8	windows: count(*) over () over groups of an inner join
 5	windows: error of a streamed body: s4ql: division by zero
 11	windows: error of a streamed body: s4ql: integer overflow
-1	windows: error over a merged body: s4ql: integer overflow
 78	windows: one window function twice
 97	windows: partition of NULL with several rows
 199	windows: partitions of several rows
@@ -2371,7 +2364,6 @@
 228	windows: window by an expression
 65	windows: window function beside a *
 138	windows: window function over no row
-1	windows: window function that fails: 1/1: integer overflow
 31	windows: window function that fails: s4ql: division by zero
 11	windows: window function that fails: s4ql: integer overflow
 179	windows: window function with LIMIT
@@ -2510,7 +2502,6 @@
 2	foreign keys: inner join that looks up by a key of one column
 7	foreign keys: inner join that looks up by an index
 4	foreign keys: inner join that looks up by every column of the key
-2	foreign keys: inner join without a row
 11	foreign keys: inner join: a NULL that supplies the lookup
 7	foreign keys: inner join: lookup by an index
 8	foreign keys: inner join: lookup by the primary key
@@ -2599,72 +2590,84 @@
 2	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
 20	foreign keys: upsert of no column of a key that changes rows
 3	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
+# Left out on 2026-12-25, when a catch-up came to download each commit object once, which moves
+# the draws of the seeds with the engine unchanged. Each was reached three or four
+# times by one environment before, and is still reached, but by none three times:
+#   foreign keys: inner join without a row
+#   values: do nothing with RETURNING of one row: evaluation error of a default
+#   keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+#   addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
+#   addcolumn: column with a default of blob, on a table with rows: duplicate column name
+#   addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
+#   windows: advice followed: number the groups, and compute with the number, around them
+#   windows: error over a merged body: s4ql: integer overflow
+#   windows: window function that fails: 1/1: integer overflow
 # The refusals and what their messages say to write, of the profile refusals: a third of what it reaches.
-461	refusals: compared with SQLite
-414	refusals: followed: BETWEEN
-148	refusals: followed: CASE of a refused condition
+471	refusals: compared with SQLite
+420	refusals: followed: BETWEEN
+145	refusals: followed: CASE of a refused condition
 230	refusals: followed: COLLATE
-35	refusals: followed: COLLATE in ORDER BY
+36	refusals: followed: COLLATE in ORDER BY
 162	refusals: followed: FILTER
-87	refusals: followed: INDEXED BY
-74	refusals: followed: INSERT OR IGNORE
+85	refusals: followed: INDEXED BY
+75	refusals: followed: INSERT OR IGNORE
 35	refusals: followed: INSERT OR REPLACE
-225	refusals: followed: IS a value
-117	refusals: followed: ISNULL
+227	refusals: followed: IS a value
+118	refusals: followed: ISNULL
 39	refusals: followed: LIMIT of one row
-193	refusals: followed: NOT
+191	refusals: followed: NOT
 80	refusals: followed: NULLS FIRST or NULLS LAST
-211	refusals: followed: OFFSET
-31	refusals: followed: REPLACE
-105	refusals: followed: RIGHT JOIN
-21	refusals: followed: SET of a list
-131	refusals: followed: TRUE or FALSE
+209	refusals: followed: OFFSET
+32	refusals: followed: REPLACE
+104	refusals: followed: RIGHT JOIN
+23	refusals: followed: SET of a list
+134	refusals: followed: TRUE or FALSE
 94	refusals: followed: USING
-415	refusals: followed: a condition as a value
-123	refusals: followed: a row
-113	refusals: followed: a value as a condition
+421	refusals: followed: a condition as a value
+121	refusals: followed: a row
+112	refusals: followed: a value as a condition
 19	refusals: followed: alias in a write
-308	refusals: followed: alias without AS
-90	refusals: followed: comma join
+312	refusals: followed: alias without AS
+91	refusals: followed: comma join
 125	refusals: followed: empty IN
-127	refusals: followed: expression in ORDER BY
-87	refusals: followed: function like
-80	refusals: followed: hex literal
-164	refusals: followed: iif of a refused condition
-89	refusals: followed: join without ON
-179	refusals: followed: named parameter
-174	refusals: followed: numbered parameter
+124	refusals: followed: expression in ORDER BY
+85	refusals: followed: function like
+79	refusals: followed: hex literal
+162	refusals: followed: iif of a refused condition
+91	refusals: followed: join without ON
+177	refusals: followed: named parameter
+176	refusals: followed: numbered parameter
 118	refusals: followed: parentheses
-60	refusals: followed: qualified name in a write
-273	refusals: followed: quoted name
-15	refusals: followed: subquery with the name of its table
-257	refusals: followed: unary plus
-25	refusals: no statement: a condition as a value
+62	refusals: followed: qualified name in a write
+275	refusals: followed: quoted name
+16	refusals: followed: subquery with the name of its table
+258	refusals: followed: unary plus
+26	refusals: no statement: a condition as a value
 13	refusals: no statement: quoted name
 23	refusals: no statement: unary plus
 5	refusals: refused by the schema: whose rows can tie in the ORDER BY
-40	refusals: refused by the schema: without a lookup on
-31	refusals: refused in turn: BETWEEN
+34	refusals: refused by the schema: without a lookup on
+32	refusals: refused in turn: BETWEEN
 37	refusals: refused in turn: CASE of a refused condition
-20	refusals: refused in turn: COLLATE
-26	refusals: refused in turn: FILTER
+22	refusals: refused in turn: COLLATE
+28	refusals: refused in turn: FILTER
 23	refusals: refused in turn: IS a value
-27	refusals: refused in turn: NOT
+29	refusals: refused in turn: NOT
 5	refusals: refused in turn: NULLS FIRST or NULLS LAST
-14	refusals: refused in turn: OFFSET
-42	refusals: refused in turn: a condition as a value
-14	refusals: refused in turn: alias without AS
-9	refusals: refused in turn: comma join
-43	refusals: refused in turn: function like
-20	refusals: refused in turn: iif of a refused condition
-15	refusals: refused in turn: numbered parameter
-20	refusals: refused in turn: quoted name
-17	refusals: refused in turn: unary plus
-1400	refusals: refused: with a statement
+15	refusals: refused in turn: OFFSET
+44	refusals: refused in turn: a condition as a value
+16	refusals: refused in turn: alias without AS
+10	refusals: refused in turn: comma join
+44	refusals: refused in turn: function like
+21	refusals: refused in turn: iif of a refused condition
+16	refusals: refused in turn: numbered parameter
+21	refusals: refused in turn: quoted name
+18	refusals: refused in turn: unary plus
+1412	refusals: refused: with a statement
 112	refusals: refused: with a statement that is refused in turn
-49	refusals: refused: without a statement
+50	refusals: refused: without a statement
 32	refusals: write in a read-only transaction, compared with SQLite
-72	refusals: write in a write transaction, compared with SQLite
+70	refusals: write in a write transaction, compared with SQLite
 46	refusals: write of its own that changes nothing, compared with SQLite
-278	refusals: write of the log before a transaction, compared with SQLite
-44	refusals: write of the log, compared with SQLite
+284	refusals: write of the log before a transaction, compared with SQLite
+45	refusals: write of the log, compared with SQLite

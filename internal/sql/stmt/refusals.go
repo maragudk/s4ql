@@ -87,6 +87,7 @@ var Refusals = []Refusal{
 	{Name: "a statement that reads on a connection whose rows of an earlier query are open", Clause: ClauseStatements, Advice: "close the rows first, or read them all before the next statement"},
 	{Name: "a statement while the rows of a query of a transaction on its connection are open", Clause: ClauseStatements},
 	{Name: "a transaction that begins on a connection whose rows of an earlier query are open", Clause: ClauseStatements},
+	{Name: "LastInsertId, since no table has a rowid", Clause: ClauseStatements},
 	{Name: "the isolation level …", Clause: ClauseStatements, Advice: "leave the level out of the options of BeginTx; every transaction is serializable"},
 	{Name: "a commit while the rows of a query of the transaction are read, so the transaction is rolled back and not committed", Clause: ClauseStatements, Advice: "close the rows before Commit"},
 
