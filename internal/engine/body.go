@@ -683,16 +683,19 @@ func plainBody(s *stmt.Select) bool {
 // shows them by its keys, those of the aggregate agg, of the row of the last call of min or max that is no
 // earlier one, and shows a computed key of the first row in its last place. Where SQLite writes a body into the
 // query, it compares the calls and the keys by the texts of the values of the body, of which two can be one, and
-// takes no two copies of a subquery for one. s4ql compares them by the names of the columns. A window function
-// changes where SQLite computes the keys.
+// takes no two copies of a subquery for one. s4ql compares them by the names of the columns. For a window
+// function, SQLite groups in a query of its own, which gives the columns and the aggregates but no other value.
+// A key that is a computed column of the body is found there as a column, and its value written into it only
+// then, which changes its row. Any other key is computed around that query, as over a table.
 func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *groupInputs) error {
 	if l == nil || l.query.Body == nil || l.compound() || agg.Extremum == 0 {
 		return nil
 	}
 	of := columnPositions(t)
 	w := newWritten()
-	// signed is the first key that can show two zeros, and computed the first of them that is no column of a table.
-	signed, computed := -1, -1
+	// signed is the first key that can show two zeros, computed the first of them that is no column of a table, and
+	// moved the first whose row a window function changes.
+	signed, computed, moved := -1, -1, -1
 	var refused bool
 	var texts []string
 	left := 10_000
@@ -721,7 +724,9 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *group
 			if computed < 0 {
 				computed = i
 			}
-			refused = refused || l.query.Select.HasWindow() && w.computedIn(l, e)
+			if moved < 0 && l.query.Select.HasWindow() && w.computedIn(l, e) {
+				moved = i
+			}
 		}
 	}
 	if signed < 0 {
@@ -729,6 +734,10 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, inputs *group
 	}
 	refusal := &stmt.NotSupportedError{Offset: agg.GroupOffsets[signed],
 		What: "real key of GROUP BY beside MIN or MAX over a CTE or a subquery in FROM, of which SQLite can show the zero of another row; write + 0.0 after the key in every place, which makes -0.0 a 0.0"}
+	if moved >= 0 {
+		refusal.Offset = agg.GroupOffsets[moved]
+		return refusal
+	}
 	if computed >= 0 && refused {
 		refusal.Offset = agg.GroupOffsets[computed]
 		return refusal
@@ -894,7 +903,7 @@ func (w *written) text(l *level, e stmt.Expression) string {
 		b.WriteString(")")
 	}
 	write(l, e)
-	if left < 0 {
+	if left < 0 || b.Len() > 1<<16 {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(b.String()))

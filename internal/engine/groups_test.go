@@ -970,6 +970,12 @@ func TestEngine_groupZeros(t *testing.T) {
 	got = d.i.query(windowed)
 	is.Equal(t, "", got.err, got.message)
 	is.EqualSlice(t, d.o.run(t, windowed).rows, got.rows)
+	// The refusal names the key that has to change.
+	for _, keys := range []string{"r, a", "r * 1.0, a"} {
+		src := "with x as (select r, r * 1.0 as a, w from t) select " + keys + ", min(w), count(*) over () from x group by " + keys
+		got := d.i.query(src)
+		is.True(t, strings.HasSuffix(got.message, fmt.Sprintf("(at offset %v)", len(src)-1)), src, got.message)
+	}
 	// The text of a value is bounded too.
 	wide := "select r, k, '" + strings.Repeat("a", 10_000) + "' || s as a from t"
 	for range 7 {
@@ -982,6 +988,8 @@ func TestEngine_groupZeros(t *testing.T) {
 	for range 60 {
 		long = "select r, k, a + a as a from (" + long + ")"
 	}
+	got = d.i.query("select a, min(k) from (" + strings.Replace(long, "k as a", "r as a", 1) + ") where k < 0 group by a")
+	is.True(t, strings.Contains(got.message, "real key of GROUP BY beside MIN or MAX over a CTE"), got.message)
 	got = d.i.query("select r, min(a), max(k) from (" + long + ") where k < 0 group by r")
 	is.Equal(t, "", got.err, got.message)
 	got = d.i.query("select r, min(a), max(k), min(a + 0) from (" + long + ") where k < 0 group by r")
