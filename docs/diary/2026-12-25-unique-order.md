@@ -412,3 +412,5 @@ The symptoms `ties` in `/internal/engine/simulation_test.go`, and the counts of 
 ### Future work
 
 A nightly run of the three bugs, which the next one on `main` gives.
+
+The recount failed once: `no run reaches "uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY", which is required, three times: the runs reach it hammer 2, hammer/uniqueorder 2 times`. The schedule of the cold open had moved it from three to two, so the kind is left out with a note, and the second run (636 s) wrote the file. By script, no row of another profile moved against `main`, and each total of `default` and `hammer` is that of `main` plus the row of `uniqueorder`, but for 17 that differ by one or two, where `uniqueorder` reaches a kind fewer than three times and so has no row. JSON (#408) landed on `main` during the recount, and conflicts.
