@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"math"
 
 	"google.golang.org/protobuf/encoding/protowire"
 
@@ -53,8 +54,8 @@ func WriteSnapshot(w io.Writer, s *s4qlpb.Snapshot) (Name, error) {
 // It refuses, as a [CommitReader] does:
 //
 //   - a header that is missing, not first, or given twice; one with a version other than 0, or with a
-//     commit that is not 32 bytes or is [EmptyLog]; and one that counts no commit objects, or fewer
-//     bytes than commit objects
+//     commit that is not 32 bytes or is [EmptyLog]; and one that counts no commit objects, fewer
+//     bytes than commit objects, or more than 63 bits hold
 //   - a field or an enum value that it does not know
 //   - a table and an index that a [CommitReader] refuses in a create table and a create index, an index
 //     on another table or on a column that its table does not have, tables that are not in the order of
@@ -146,7 +147,7 @@ func checkSnapshotHeader(h *s4qlpb.SnapshotHeader) error {
 		return in(refuse(ErrMalformed, "is %v bytes, not 32", len(h.GetCommit())), "commit")
 	case commit == EmptyLog:
 		return in(refuse(ErrMalformed, "is the empty log"), "commit")
-	case h.GetCommits() == 0 || h.GetLogBytes() < h.GetCommits():
+	case h.GetCommits() == 0 || h.GetLogBytes() < h.GetCommits() || h.GetLogBytes() > math.MaxInt64:
 		return refuse(ErrMalformed, "counts %v commit objects of %v bytes", h.GetCommits(), h.GetLogBytes())
 	}
 	return nil

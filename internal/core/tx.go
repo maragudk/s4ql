@@ -1809,7 +1809,7 @@ func (tx *Tx) Commit(ctx context.Context) (err error) {
 	// All that the cache still has to do after the swap is to commit.
 	cacheErr := tx.dropTemps()
 	if cacheErr == nil {
-		cacheErr = tx.c.setPosition(out.name)
+		cacheErr = tx.c.setPosition(out.name, out.spool.size)
 	}
 	if cacheErr != nil {
 		cacheErr = d.cacheError(ctx, "commit", cacheErr)

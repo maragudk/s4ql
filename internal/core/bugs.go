@@ -55,6 +55,10 @@ type bugs struct {
 	valueSetKept bool
 	// valueSetForgotten drops the values of a [ValueSet] that are in Go when it moves to its database.
 	valueSetForgotten bool
+	// snapshot are the bugs of writing and loading a snapshot.
+	snapshot snapshotBugs
+	// commitsMiscounted makes replay move the position of the cache and not count the commit object.
+	commitsMiscounted bool
 	// renewOutsideLock makes the renewal read the manifest's version under the manifest lock and
 	// swap after releasing it, so that a renewal and a commit can be in flight from one version.
 	renewOutsideLock bool

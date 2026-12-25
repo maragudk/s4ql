@@ -31,7 +31,8 @@ type spoolFile interface {
 	io.Closer
 }
 
-// newSpool file of the given kind, "commit", "annotations", or "walk", next to the cache.
+// newSpool file of the given kind, "commit", "annotations", "walk", or "snapshot", next
+// to the cache.
 func (d *DB) newSpool(kind string) (*spool, error) {
 	f, err := os.CreateTemp(d.spoolDir(), d.spoolPattern())
 	if err != nil {

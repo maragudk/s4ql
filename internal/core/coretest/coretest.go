@@ -3,8 +3,12 @@
 package coretest
 
 import (
+	"context"
+	"io"
+
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/core/internal/testonly"
+	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
@@ -33,4 +37,21 @@ func PlantReadSpool(o *core.Options, name string) bool {
 // PlantRecompute makes replay change the rows of each change with recompute before it applies them.
 func PlantRecompute(o *core.Options, recompute func(annotations []string, rows *s4qlpb.UpsertRows)) {
 	core.PlantRecompute(o, recompute, testonly.Key{})
+}
+
+// PlantSnapshot sets a named fault of a snapshot and reports whether it recognized the name. move gives, for
+// a fault of a position, the commit that is recorded for the right one.
+func PlantSnapshot(o *core.Options, name string, move func(format.Name) format.Name) bool {
+	return core.PlantSnapshot(o, name, move, testonly.Key{})
+}
+
+// WriteSnapshot of the state that the read transaction sees, in parts of partSize bytes, and give the name of
+// its head, which put gets last.
+func WriteSnapshot(ctx context.Context, r *core.ReadTx, partSize int, put func(name format.Name, size int64, body io.Reader) error) (format.Name, error) {
+	return core.WriteSnapshot(ctx, r, partSize, put, testonly.Key{})
+}
+
+// LoadSnapshot with the given name into the empty cache at path, which no instance uses.
+func LoadSnapshot(ctx context.Context, path string, options core.Options, name format.Name, get func(ctx context.Context, name format.Name) (io.ReadCloser, error)) error {
+	return core.LoadSnapshot(ctx, path, options, name, get, testonly.Key{})
 }

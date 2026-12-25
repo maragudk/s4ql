@@ -131,8 +131,8 @@ func SyncOff(o Options, _ testonly.Key) Options {
 // local is how an instance reaches its spool files. The zero value is the files of the operating
 // system. A value is a field of [Options] that is not exported.
 type local struct {
-	// spool wraps each spool file of the given kind, "commit", "annotations", or "walk", when it is
-	// created, if it is not nil. It is a pointer, so that [Options] stays comparable.
+	// spool wraps each spool file of the given kind, "commit", "annotations", "walk", or
+	// "snapshot", when it is created, if it is not nil. It is a pointer, so that [Options] stays comparable.
 	spool *func(kind string, f *os.File) spoolFile
 }
 
