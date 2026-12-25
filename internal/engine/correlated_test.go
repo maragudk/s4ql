@@ -199,6 +199,21 @@ func TestEngine_correlated(t *testing.T) {
 		}
 	})
 
+	t.Run("should give the subqueries of the select list the row's values beside a window function", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		for _, src := range []string{
+			"select k, (select count(*) from u where u.a = t.a), count(*) over () from t order by k",
+			"select k, exists (select 1 from u where u.t = t.n), count(*) over () from t order by k",
+			"select k, (select max(u.k) from u where u.t = t.n), row_number() over (order by k desc) from t order by k",
+			"select k, (select max(u.k) from u where u.t = t.n) as m, row_number() over (partition by s order by k) from t order by m desc, k limit 3",
+			"select x.k, x.c from (select k, (select count(*) from u where u.a = t.a) as c, row_number() over (partition by n order by k) as r from t) as x where x.r = 1 order by x.k",
+			"select x.k, y.k, (select count(*) from u where u.a = x.a and u.t = y.t), count(*) over () from t x join u y on y.k = x.k order by x.k",
+			"select k, count(*) over () from t where exists (select 1 from u where u.a = t.a) order by k",
+		} {
+			d.draws(true, src)
+		}
+	})
+
 	t.Run("should keep the order of the statement, which the subqueries do not change", func(t *testing.T) {
 		d := newDuo(t, 0, append(slices.Clone(inSubquerySetUp), "create index u_t on u (t)")...)
 		for _, src := range []string{
