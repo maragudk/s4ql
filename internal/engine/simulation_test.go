@@ -3896,7 +3896,7 @@ func (r *run) verify(ctx context.Context) {
 		// An update, a delete, or an upsert that changed no row changes nothing, and is in the log only if
 		// the transaction that ran it changed something else. A rename of a column to the name that it has
 		// changes nothing either, which the state that it saw has shown above.
-		if inLog[id] == 0 && !nothing[id] && !r.attempts[id].unchanged && !(r.attempts[id].tx == nil && renamesToSame(r.attempts[id].src)) {
+		if inLog[id] == 0 && !nothing[id] && !r.attempts[id].unchanged && (r.attempts[id].tx != nil || !renamesToSame(r.attempts[id].src)) {
 			r.violate(ctx, "the committed statement %v, %q, is not in the log", id, r.attempts[id].src)
 		}
 	}
