@@ -914,7 +914,9 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.kind == "create_index" {
 		attrs = append(attrs, slog.Bool(attrIndexUnique, r.unique))
 	}
-	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil && r.windows == nil || r.drawn) {
+	// ordered reports whether the draw of a select decides something about its rows.
+	ordered := (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil && r.windows == nil || r.drawn)
+	if (r.access != "" && !r.selects || r.given > 1) && r.direction != "" && (ordered || r.selects) {
 		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {
@@ -951,7 +953,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.selects {
 		attrs = append(attrs, slog.String(attrInsertSelect, r.from))
 	}
-	if r.scanned != "" {
+	if r.access != "" && r.scanned != "" && ordered {
 		attrs = append(attrs, slog.String(attrInsertDirection, r.scanned))
 	}
 	if r.upserts {

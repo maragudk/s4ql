@@ -55,7 +55,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 	if p.ParseError != nil {
 		return nil, p.ParseError
 	}
-	t, key, positions, err := insertTarget(ctx, w, p, b, how)
+	t, key, positions, _, err := insertTarget(ctx, w, p, b, how)
 	if err != nil {
 		return nil, err
 	}

@@ -3,12 +3,14 @@ package engine_test
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
@@ -232,6 +234,165 @@ func TestEngine_insertSelect(t *testing.T) {
 		}
 	})
 
+	t.Run("should fail with the error of a default that is a call of constants before the select, also where it gives no row", func(t *testing.T) {
+		d := newDuo(t, 0,
+			"create table s (k int primary key) strict, without rowid",
+			"create table t (k int primary key, n int default (abs(-9223372036854775807 - 1))) strict, without rowid")
+		for _, src := range []string{"insert into t (k) select k from s", "insert into t (k) select k + 9223372036854775807 from s where 1 = 2", "insert into t (k) select 1"} {
+			d.run(src).is("1/1: integer overflow")
+		}
+		d.run("insert into t (k, n) select 1, 2").ok()
+		d.same()
+	})
+
+	t.Run("should give string or blob too big for a row whose record is longer than the length limit, and write nothing", func(t *testing.T) {
+		d := newDuo(t, 1000,
+			"create table s (k int primary key, x text) strict, without rowid",
+			"create table t (k int primary key, x text, y text) strict, without rowid")
+		d.run("insert into s values (1, 'a'), (2, ?)", strings.Repeat("x", 600)).ok()
+		for _, src := range []string{
+			"insert into t select k, x, x from s order by k",
+			"insert into t (k, x) select k, x || x from s order by k",
+			"insert into t select k, x, x from s order by k on conflict (k) do nothing",
+		} {
+			d.run(src).is("18/18: string or blob too big")
+			d.same()
+		}
+		d.run("insert into t (k, y, x) select k, x, 'b' from s").ok()
+		d.same()
+	})
+
+	t.Run("should hold the rows of the select in the budget of the statement, fail with ErrSpoolLimit above it, and write nothing then", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		i.spoolLimit = 4096
+		i.restart(false, engine.Options{})
+		for _, src := range []string{"create table s (k int primary key, x text) strict, without rowid", "create table t (k int primary key, x text) strict, without rowid"} {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		for k := range 64 {
+			is.Equal(t, "", i.exec(fmt.Sprintf("insert into s values (%v, '%v')", k, strings.Repeat("x", 200))).err)
+		}
+		for _, buffer := range []int64{0, 1 << 20} {
+			i.e.SetReturningMemory(buffer)
+			for _, src := range []string{"insert into t select * from s", "insert into s select k + 100, x from s where true on conflict (k) do nothing"} {
+				_, err := i.c.Exec(t.Context(), src)
+				is.Error(t, core.ErrSpoolLimit, err, src)
+				is.EqualSlice(t, []string{"0"}, i.query("select count(*) from t").rows)
+				is.EqualSlice(t, []string{"64"}, i.query("select count(*) from s").rows)
+			}
+			is.Equal(t, "", i.exec("insert into t select * from s where k < 8").err)
+			is.Equal(t, int64(8), i.changes)
+			is.Equal(t, "", i.exec("delete from t").err)
+		}
+	})
+
+	t.Run("should read what its transaction wrote, take back its own rows alone where it fails, and be refused in a read-only transaction as in SQLite", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		for _, commit := range []bool{false, true} {
+			d.begin()
+			d.run("insert into s (k, a) values (9, 90)").ok()
+			d.run("insert into t (k, u) select k, a from s where k = 9").ok()
+			is.True(t, d.run("insert into t (k, u) select k + 1, a from s where a is not null order by k desc").got.err != "")
+			d.run("insert into t (k) select k from s where k < 3").ok()
+			d.end(commit)
+			d.same()
+		}
+		is.NotError(t, d.i.c.BeginReadOnly(t.Context()))
+		for _, src := range []string{"insert into t (k) select k + 50 from s", "insert into t (k) select k from s where 1 = 2", "insert into t (k) select abs(-9223372036854775807 - k) from s where k = 1"} {
+			is.Equal(t, "8/8: attempt to write a readonly database", d.i.execValues(src, nil).err, src)
+		}
+		is.NotError(t, d.i.c.Rollback(t.Context()))
+	})
+
+	t.Run("should give no rows of RETURNING through Exec, and insert the same", func(t *testing.T) {
+		d := selectDuo(t, 0)
+		d.run("insert into t (k) select k from s where k < 3 returning k").ok()
+		d.run("insert into t (k) select k from s where k > 2 order by k returning k").ok()
+		d.same()
+	})
+
+	t.Run("should log the rows and no part of the select, and give the same table from the log alone", func(t *testing.T) {
+		d := newDuo(t, 0,
+			"create table s (k int primary key, n int) strict, without rowid",
+			"create table t (id int primary key, n int default (3 + 4), z text default 'z') strict, without rowid",
+			"insert into s values (1, 1), (2, null), (3, 3)", "insert into t values (2, 0, 'old')")
+		const src = "insert into t (id, z) select k, 'n' || cast(k as text) from s order by k on conflict (id) do update set n = n + excluded.id"
+		d.run(src).ok()
+		commits := readLog(d.i.store)
+		last := commits[len(commits)-1]
+		is.EqualSlice(t, []string{src}, logAnnotations(t, d.i.store)[len(commits)-1])
+		is.Equal(t, 1, len(last.changes))
+		var rows []string
+		for _, row := range last.changes[0].GetUpsertRows().GetRows() {
+			var values []string
+			for _, v := range row.GetValues() {
+				values = append(values, valueText(t, v))
+			}
+			rows = append(rows, strings.Join(values, ","))
+		}
+		slices.Sort(rows)
+		is.EqualSlice(t, []string{`1,7,"n1"`, `2,2,"old"`, `3,7,"n3"`}, rows)
+		want := d.same()
+		for _, empty := range []bool{false, true} {
+			d.i.restart(empty, engine.Options{})
+			is.Equal(t, want, d.i.state())
+		}
+	})
+
+	t.Run("should log the number of the rows of the select, the first table that it names, and the direction in which it was read", func(t *testing.T) {
+		h := &events{}
+		i := newInstance(t, engine.Options{Logger: slog.New(h)})
+		for _, src := range []string{
+			"create table s (k int primary key, n int) strict, without rowid", "create table t (k int primary key, n int) strict, without rowid",
+			"insert into s values (1, 1), (2, 2), (3, null)",
+		} {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		for _, c := range []struct{ src, rows, changed, from, failed string }{
+			{"insert into t select * from s", "3", "3", "s", ""},
+			{"insert into t select * from s where true on conflict do nothing", "3", "0", "s", ""},
+			{"insert into t select k + 2, n from s order by k", "3", "0", "s", "1"},
+			{"insert into t select k + 10, n from (select k, n from s order by k limit 2)", "2", "2", "s", ""},
+			{"insert into t select 20, 1", "1", "1", "", ""},
+			{"insert into t select k, n from t where k = 1000", "0", "0", "t", ""},
+			{"insert into t select s.k + 30, s.n from s join t on t.k = s.k", "3", "3", "s", ""},
+		} {
+			_, _ = i.c.Exec(t.Context(), c.src)
+			e, _ := h.last(t)
+			is.Equal(t, "insert", e["statement.kind"], c.src)
+			is.Equal(t, "t", e["statement.table"], c.src)
+			is.Equal(t, c.rows, e["statement.insert.rows"], c.src)
+			is.Equal(t, c.changed, e["statement.rows"], c.src)
+			is.Equal(t, c.from, e["statement.insert.select"], c.src)
+			is.Equal(t, c.failed, e["statement.insert.failed_row"], c.src)
+			is.Equal(t, "", e["statement.direction"], c.src)
+			// The insert names the direction of its select wherever the select alone names one.
+			_, query, _ := strings.Cut(c.src, "insert into t ")
+			query, _, _ = strings.Cut(query, " where true on conflict")
+			is.Equal(t, "", i.query(query).err, query)
+			alone, _ := h.last(t)
+			is.Equal(t, alone["statement.direction"] != "", e["statement.insert.direction"] != "", c.src)
+		}
+	})
+
+	t.Run("should log the direction of RETURNING beside that of the select", func(t *testing.T) {
+		h := &events{}
+		i := newInstance(t, engine.Options{Logger: slog.New(h)})
+		is.Equal(t, "", i.exec("create table s (k int primary key) strict, without rowid").err)
+		is.Equal(t, "", i.exec("insert into s values (1), (2), (3)").err)
+		drawn := map[string]bool{}
+		for n := range 40 {
+			got := i.query(fmt.Sprintf("insert into s select k + %v from s where k < 10 order by k returning k", 10*(n+1)))
+			is.Equal(t, 3, len(got.rows))
+			e, _ := h.last(t)
+			want := map[bool]string{true: "backward", false: "forward"}[got.rows[0] > got.rows[2]]
+			is.Equal(t, want, e["statement.direction"])
+			is.Equal(t, "", e["statement.insert.direction"], "the key delivers the order of the select")
+			drawn[want] = true
+		}
+		is.Equal(t, 2, len(drawn))
+	})
+
 	t.Run("should compute a default anew for each row, and a literal one", func(t *testing.T) {
 		d := newDuo(t, 0,
 			"create table s (k int primary key) strict, without rowid",
@@ -263,7 +424,8 @@ func selectedPlan(t testing.TB, o *oracle, src string, s *stmt.Insert, args []an
 	for innermost.Body != nil {
 		innermost = innermost.Body.Select
 	}
-	if forced != nil && forced.Index != "" && (!innermost.HasTable() || !slices.ContainsFunc(o.joinTable(t, innermost.Table).Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index })) {
+	// [stmttest.PlanCompound] asks each arm for the index itself.
+	if forced != nil && forced.Index != "" && !stmttest.Compounds(s.Select) && (!innermost.HasTable() || !slices.ContainsFunc(o.joinTable(t, innermost.Table).Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index })) {
 		forced = nil
 	}
 	table := func(n stmt.Name) stmttest.JoinTable {

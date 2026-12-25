@@ -760,7 +760,7 @@
 11	reached: rows: refused: INSERT OR IGNORE
 9	reached: rows: refused: INSERT OR REPLACE
 10	reached: rows: refused: INSERT OR ROLLBACK
-10	reached: rows: refused: INSERT with SELECT
+10	reached: rows: refused: VALUES in a compound SELECT
 9	reached: rows: refused: REPLACE
 10	reached: rows: refused: VALUES
 7	reached: rows: refused: WITH

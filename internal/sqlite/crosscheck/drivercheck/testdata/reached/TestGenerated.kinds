@@ -1257,7 +1257,7 @@
 3	reached: rows: refused: INSERT OR IGNORE
 5	reached: rows: refused: INSERT OR REPLACE
 4	reached: rows: refused: INSERT OR ROLLBACK
-4	reached: rows: refused: INSERT with SELECT
+4	reached: rows: refused: VALUES in a compound SELECT
 3	reached: rows: refused: REPLACE
 5	reached: rows: refused: VALUES
 7	reached: rows: refused: WITH

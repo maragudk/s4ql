@@ -4107,15 +4107,15 @@ func null() *s4qlpb.Value {
 }
 
 // insertTarget is the table of the insert p, which w reads, the positions of the columns of its key, and those of
-// the columns of the list of p, in the order of the list, or nil without one: SQLite's errors of the names of an
-// insert that come before those of its rows.
-func insertTarget(ctx context.Context, w writer, p *Insert, b bugs, how reading) (*s4qlpb.CreateTable, []int, []int, error) {
+// the columns of the list of p, in the order of the list, or nil without one, and whether the list has each column: SQLite's errors of
+// the names of an insert that come before those of its rows.
+func insertTarget(ctx context.Context, w writer, p *Insert, b bugs, how reading) (*s4qlpb.CreateTable, []int, []int, []bool, error) {
 	t, err := w.table(ctx, p.Table.Value)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	if t == nil {
-		return nil, nil, nil, noSuchTable(p.Table.Value)
+		return nil, nil, nil, nil, noSuchTable(p.Table.Value)
 	}
 	if how.bugs.tableKept {
 		// The planted bug binds inserts against the first definition.
@@ -4133,7 +4133,7 @@ func insertTarget(ctx context.Context, w writer, p *Insert, b bugs, how reading)
 		for _, c := range p.Columns {
 			position, ok := of[c.Fold()]
 			if !ok {
-				return nil, nil, nil, noSuchColumn(p.Table.Value, c.Value)
+				return nil, nil, nil, nil, noSuchColumn(p.Table.Value, c.Value)
 			}
 			positions = append(positions, position)
 		}
@@ -4141,12 +4141,12 @@ func insertTarget(ctx context.Context, w writer, p *Insert, b bugs, how reading)
 	width := len(t.GetColumns())
 	key := primaryKey(t)
 	if len(key) == 0 || slices.Max(key) >= width {
-		return nil, nil, nil, internalError("an insert into a table of %v columns with the key %v", width, key)
+		return nil, nil, nil, nil, internalError("an insert into a table of %v columns with the key %v", width, key)
 	}
 	named := make([]bool, width)
 	for _, position := range positions {
 		if named[position] {
-			return nil, nil, nil, internalError("an insert that names the column %v twice", t.GetColumns()[position].GetName())
+			return nil, nil, nil, nil, internalError("an insert that names the column %v twice", t.GetColumns()[position].GetName())
 		}
 		named[position] = true
 	}
@@ -4156,7 +4156,7 @@ func insertTarget(ctx context.Context, w writer, p *Insert, b bugs, how reading)
 			positions[i] = i
 		}
 	}
-	return t, key, positions, nil
+	return t, key, positions, named, nil
 }
 
 // buildSink: the sink of the plan p, in the transaction of w, with args for the parameters of p, and
@@ -4297,7 +4297,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if err := rowsError(v); err != nil {
 			return nil, err
 		}
-		t, key, positions, err := insertTarget(ctx, w, p, b, how)
+		t, key, positions, named, err := insertTarget(ctx, w, p, b, how)
 		if err != nil {
 			return nil, err
 		}
@@ -4349,7 +4349,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			for position, c := range t.GetColumns() {
 				for _, row := range src.data {
 					switch {
-					case slices.Contains(positions, position):
+					case named[position]:
 					case b.zeroLeftOut && c.GetNullable() && !c.HasDefault():
 						// The planted bug: a column that takes NULL, has no default, and that the list leaves
 						// out gets the zero value of its type.

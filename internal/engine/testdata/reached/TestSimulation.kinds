@@ -921,7 +921,7 @@
 10	rows: refused: INSERT OR IGNORE
 11	rows: refused: INSERT OR REPLACE
 9	rows: refused: INSERT OR ROLLBACK
-13	rows: refused: INSERT with SELECT
+13	rows: refused: VALUES in a compound SELECT
 12	rows: refused: REPLACE
 14	rows: refused: VALUES
 13	rows: refused: WITH

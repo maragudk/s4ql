@@ -525,8 +525,8 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.AddColumns:
 			// Include each refusal of a column for a table that the transaction emptied.
 			times = 6
-		case stmttest.CTE, stmttest.Union:
-			// Include each form of a body, and each error over one.
+		case stmttest.CTE, stmttest.Union, stmttest.InsertSelect:
+			// Include each form of a body or of the select of an insert, and each error over one.
 			times = 8
 		case stmttest.ValuesExprs:
 			// Include each error, and each advice that is followed.
