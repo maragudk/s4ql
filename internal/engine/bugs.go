@@ -48,7 +48,7 @@ type bugs struct {
 	// succeeded.
 	keepFailed bool
 	// keepTooBig makes a statement that fails with `string or blob too big` in a write transaction keep the
-	// rows that it changed before the one that failed, as SQLite does without a statement journal.
+	// rows that it changed before the one that failed.
 	keepTooBig bool
 	// readNewest makes each statement of a read-only transaction read the newest state that is
 	// committed, and not the state of the beginning of the transaction.
@@ -780,8 +780,10 @@ type crossedRows struct {
 
 // query gives what [buildQuery] gives, src or err, with the planted bugs of the rows and of the refusals.
 func (b crossedBugs) query(src source, err error, args []*s4qlpb.Value, limit int) (source, error) {
-	if refused, ok := errors.AsType[*stmt.NotSupportedError](err); ok && b.refusalShifted {
-		return nil, &stmt.NotSupportedError{What: refused.What, Offset: refused.Offset + 1}
+	if b.refusalShifted {
+		if refused, ok := errors.AsType[*stmt.NotSupportedError](err); ok {
+			return nil, &stmt.NotSupportedError{What: refused.What, Offset: refused.Offset + 1}
+		}
 	}
 	if err != nil || !b.longDropsLast && !b.divisionOverflows && !b.failureEnds {
 		return src, err

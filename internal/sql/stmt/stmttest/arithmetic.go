@@ -699,6 +699,8 @@ func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (stri
 		return class, nil
 	case stmt.ExprNegate:
 		return expressionClass(e.Operands[0], columns, args)
+	case stmt.ExprSubquery, stmt.ExprWindow:
+		return "", nil
 	}
 	left, refusals := expressionClass(e.Operands[0], columns, args)
 	right, more := expressionClass(e.Operands[1], columns, args)

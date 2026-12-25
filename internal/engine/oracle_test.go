@@ -149,6 +149,13 @@ func TestPair_sqliteAnswer(t *testing.T) {
 		{name: "a division by zero of a result column of a join", src: "select 1 / (t.k - 1) from t join u on u.k = t.k where t.s || u.k <> 'z'"},
 		{name: "a division by zero of a condition of a join", src: "select t.k from t join u on u.k = t.k where 1 / (t.k - 1) > 0 and t.s || u.k <> 'z'"},
 		{name: "an integer overflow of a REAL table", src: "select r.k, r.r, 9223372036854775807 + r.k from r"},
+		{name: "a division by zero of an expression without a column", src: "select k, r from r where 1 / ? = k", args: []any{int64(0)}},
+		{name: "a division by zero before a condition on a later column of an index", src: "select k, r from i where h / g > 0 and h = 2"},
+		{name: "a division by zero under a LIMIT that cuts no row", src: "select k, r from i where h / g > 0 order by k limit 5"},
+		{name: "a row before a refusal", src: "select k, r from r where r = 'a'", other: func(answer) answer {
+			return answer{err: "not supported", message: "s4ql: not supported: a string literal compared with the column r.r of type REAL", before: []string{"1,real 1.5"}}
+		}},
+		{name: "the order by the position of a column", src: "select x.k, x.r from (select k, r from r) as x order by 2", other: turned},
 		{name: "the order of a body", src: "select x.k, x.r from (select k, r from r) as x order by x.r desc, x.k", other: turned},
 		{name: "the order of a REAL column", src: "select k from r where r + 1.0 > 0.0 order by r", other: turned},
 		{name: "a row before the error of a LIMIT of 0", src: "select x.k from (select k, r from r) as x where 'a' = lower(? || ?) order by x.k limit 0", args: big,
@@ -160,7 +167,10 @@ func TestPair_sqliteAnswer(t *testing.T) {
 			c := stmttest.Call{Src: test.src, Args: test.args, Query: true}
 			step := func(overlay func(p *pair) func(string, answer) answer) string {
 				p := newInventedPair(t)
-				for _, src := range []string{"create table r (k int primary key, r real) strict, without rowid", "insert into r values (1, 1.5), (2, 2.5)"} {
+				for _, src := range []string{
+					"create table r (k int primary key, r real) strict, without rowid", "insert into r values (1, 1.5), (2, 2.5)",
+					"create table i (k int primary key, g int, h int, r real) strict, without rowid", "create index i_g_h on i (g, h)", "insert into i values (1, 0, 1, 1.5), (2, 1, 2, 2.5)",
+				} {
 					is.Equal(t, "", p.step(stmttest.Call{Src: src}))
 				}
 				p.i.overlay, p.other.overlay = overlay(p), overlay(p)
@@ -235,7 +245,10 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	}
 	args := oracleArgs(c.Args)
 	if got.err == "not supported" {
-		if rules := ruledRefusals(t, o, s, args); !slices.Contains(rules, got.message) {
+		if len(got.before) > 0 {
+			return fail("the engine refuses it after the rows %q", got.before)
+		}
+		if rules := slices.Concat(ruledRefusals(t, o, s, args, false), ruledRefusals(t, o, s, args, true)); !slices.Contains(rules, got.message) {
 			model := modelRefuses(t, o, c, s, got)
 			if model != "" {
 				return fail("the engine refuses it with %q, and the rules with %q, and %v", got.message, rules, model)
@@ -246,8 +259,8 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	}
 	changes, _ := o.changes(t)
 	defer o.setChanges(t, changes)
-	if o.prepare(t, c.Src) == nil && !strings.HasPrefix(got.err, "8/") {
-		if rules := ruledRefusals(t, o, s, args); len(rules) > 0 {
+	if o.prepare(t, c.Src) == nil {
+		if rules := ruledRefusals(t, o, s, args, strings.HasPrefix(got.err, "8/")); len(rules) > 0 {
 			return fail("the engine gives %v, and the rules refuse it with %q", got, rules)
 		}
 	}
@@ -262,7 +275,9 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	if o.limit > 0 {
 		theirs = o.trial(t, c.Src, args, true)
 	}
-	o.disagrees(t, c.Src, args, got, theirs)
+	if unknown := o.disagrees(t, c.Src, args, got, theirs, want); unknown != "" {
+		return unknown
+	}
 	if got.err == "" {
 		if ofValue(want.err) {
 			if c.Query {
@@ -293,7 +308,13 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			return fail("%v", failure)
 		}
 		if isSelect && sel.Limited() {
-			return ""
+			// A LIMIT that cuts no row has s4ql read them all.
+			all := form
+			all.Hard, all.Sorted = []int{}, true
+			if rows := o.trial(t, r.Text(all), args, false); rows.err != "" || len(rows.rows) > len(got.rows) || computesNone(s, args) {
+				return ""
+			}
+			form.Sorted = true
 		}
 		// The order in which a join reads its rows is not that of the text.
 		texts := r.Demands(form)
@@ -404,21 +425,31 @@ func (o *oracle) trial(t testing.TB, src string, args []any, limited bool) answe
 // alone, and a condition on a column of a key or an index.
 func (o *oracle) guards(t testing.TB, s stmt.Statement, args []any) stmttest.RaisedForm {
 	t.Helper()
-	served := map[string]bool{}
-	for _, name := range tablesOf(s) {
-		table, columns := o.columns(t, name)
-		for _, c := range columns {
-			if c.PrimaryKey {
-				served[strings.ToLower(c.Name)] = true
+	// Equalities pin the columns of a key or an index from its first on, and the one behind them serves a range. The
+	// others serve nothing.
+	served, pinned := map[string]bool{}, map[string]bool{}
+	pinnedBy(s, pinned)
+	serve := func(columns []stmttest.TableColumn, key []int) {
+		for _, i := range key {
+			n := strings.ToLower(columns[i].Name)
+			served[n] = true
+			if !pinned[n] {
+				return
 			}
 		}
+	}
+	for _, name := range tablesOf(s) {
+		table, columns := o.columns(t, name)
+		serve(columns, stmttest.KeyOf(columns))
 		_, indexes := o.tableIndexes(t, table, columns)
 		for _, ix := range indexes {
+			var key []int
 			for _, c := range ix.Columns {
 				if c.Position >= 0 && c.Position < len(columns) {
-					served[strings.ToLower(columns[c.Position].Name)] = true
+					key = append(key, c.Position)
 				}
 			}
+			serve(columns, key)
 		}
 	}
 	return stmttest.RaisedForm{
@@ -426,6 +457,29 @@ func (o *oracle) guards(t testing.TB, s stmt.Statement, args []any) stmttest.Rai
 		Likes:  true,
 		Once:   func(src string) bool { return o.prepare(t, src) == nil },
 		Served: func(column string) bool { return served[strings.ToLower(column)] },
+	}
+}
+
+// pinnedBy sets the names of the columns that a condition of s, or of a select in it, compares for equality.
+func pinnedBy(s stmt.Statement, pinned map[string]bool) {
+	if sel, ok := s.(*stmt.Select); ok {
+		for _, q := range sel.Subqueries {
+			pinnedBy(&q, pinned)
+		}
+		if sel.Body != nil {
+			pinnedBy(sel.Body.Select, pinned)
+			for _, a := range sel.Body.Arms {
+				pinnedBy(a.Select, pinned)
+			}
+		}
+	}
+	for _, c := range onAndWhere(s) {
+		switch c.Operator {
+		case stmt.OpEqual, stmt.OpIn, stmt.OpIsNull:
+			for _, n := range []stmt.Name{c.Column, c.Value.Expression.Column} {
+				pinned[strings.ToLower(n.Value)] = true
+			}
+		}
 	}
 }
 
@@ -513,22 +567,23 @@ func (o *oracle) dueOf(t testing.TB, src string, args []any, message string) boo
 func textAnswer(t testing.TB, o *oracle, src string, args []any, got answer) answer {
 	t.Helper()
 	text := o.run(t, src, args...)
-	o.disagrees(t, src, args, got, text)
+	unlimited := text
 	if got.err == "" && text.err == tooBig {
-		return o.unlimited(t, src, args...)
+		unlimited = o.unlimited(t, src, args...)
 	}
-	return text
+	o.unknown = o.disagrees(t, src, args, got, text, unlimited)
+	return unlimited
 }
 
 // disagrees counts the answer got of the engine to a statement that a model or the text judges, where want of SQLite is
-// another one that a known difference allows, by what the engine gives there. It keeps an answer that is none of the
-// differences of its excuse in o.unknown.
-func (o *oracle) disagrees(t testing.TB, src string, args []any, got, want answer) {
+// another one that a known difference allows, by what the engine gives there, and unlimited what SQLite gives without
+// the length limit. It says which answer is none of the differences of its excuse, or gives "".
+func (o *oracle) disagrees(t testing.TB, src string, args []any, got, want, unlimited answer) string {
 	t.Helper()
 	kind := excusedRows
 	switch {
 	case got.err == want.err:
-		return
+		return ""
 	case got.err == "not supported":
 		kind = excusedRefusal
 	case got.err != "":
@@ -537,29 +592,30 @@ func (o *oracle) disagrees(t testing.TB, src string, args []any, got, want answe
 	o.y.excused(kind)
 	differences, err := stmttest.DifferencesOf(kind)
 	is.NotError(t, err)
-	// The rows are compared with those without the limit by the judge of the statement.
-	seen := stmttest.Observed{Src: src, Args: args, Limit: o.limit, Unlimited: stmttest.Given{Err: "not run"},
-		Ours:   stmttest.Given{Err: got.err, Message: got.message, Rows: got.rows},
-		Theirs: stmttest.Given{Err: want.err, Message: want.message, Rows: want.rows}}
+	seen := stmttest.Observed{Src: src, Args: args, Limit: o.limit,
+		Unlimited: stmttest.Given{Err: unlimited.err, Message: unlimited.message, Rows: unlimited.rows},
+		Ours:      stmttest.Given{Err: got.err, Message: got.message, Rows: got.rows},
+		Theirs:    stmttest.Given{Err: want.err, Message: want.message, Rows: want.rows}}
 	if !slices.ContainsFunc(differences, func(d stmttest.Difference) bool { return d.Holds != nil && d.Holds(seen) }) {
-		o.unknown = fmt.Sprintf("%q with %#v: the engine gives %v (%v) and SQLite %v, which is no known difference of %q", src, args, got, got.message, want, kind)
+		return fmt.Sprintf("%q with %#v: the engine gives %v (%v) and SQLite %v, which is no known difference of %q", src, args, got, got.message, want, kind)
 	}
+	return ""
 }
 
 // ruledRefusals are the messages with which the rules of s4ql refuse the statement s with the arguments args as
-// SQLite binds them.
-func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []string {
+// SQLite binds them, in a read-only transaction if readOnly.
+func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOnly bool) []string {
 	t.Helper()
 	s = stmttest.WithLeaves(s)
 	rules := listedRefusals(t, o, s, args)
 	if table, _ := tableWhere(s); table.Raw != "" {
-		rules = append(rules, arithmeticRefusals(t, o, s, args, false)...)
+		rules = append(rules, arithmeticRefusals(t, o, s, args, readOnly)...)
 	}
 	if insert, ok := s.(*stmt.Insert); ok {
 		name, columns := o.columns(t, insert.Table.Value)
-		rules = append(rules, stmttest.UpsertRefusals(name, columns, insert, args, false)...)
+		rules = append(rules, stmttest.UpsertRefusals(name, columns, insert, args, readOnly)...)
 	}
-	return append(rules, stmttest.MergedRefusals(s, args, false, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })...)
+	return append(rules, stmttest.MergedRefusals(s, args, readOnly, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })...)
 }
 
 // modelRefuses judges the refusal got of the statement s of c by the model of its form, and gives what is wrong
@@ -569,7 +625,7 @@ func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []stri
 // such a type stands for one of integers here.
 func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got answer) string {
 	t.Helper()
-	// The caller counts the refusal.
+	// A model counts nothing here: the statement is one of [judgeText].
 	y := o.y
 	o.asIntegers, o.y = true, nil
 	defer func() { o.asIntegers, o.y = false, y }()
@@ -766,7 +822,8 @@ func TestPair_excuses(t *testing.T) {
 		t.Run("should excuse the engine's answer, and no other, as "+test.kind, func(t *testing.T) {
 			y, right, failure := step(t, func(a answer) answer { return a })
 			is.Equal(t, "", failure)
-			is.True(t, y["excused: "+test.kind] > 0, fmt.Sprint(y))
+			// Whether SQLite measures every record depends on the allocator of the platform.
+			is.True(t, y["excused: "+test.kind] > 0 || test.kind == excusedRecordSlip || test.kind == excusedRowsSlip, fmt.Sprint(y))
 			var taken []string
 			for _, wrong := range inventedAnswers() {
 				same := func(a answer) bool {

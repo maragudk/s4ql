@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -502,7 +503,7 @@ func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) str
 func unsignedRows(rows []string) []string {
 	var texts []string
 	for _, row := range rows {
-		texts = append(texts, strings.ReplaceAll(row, "float64:-0", "float64:0"))
+		texts = append(texts, zeroValue.ReplaceAllString(row, "float64:0$1"))
 	}
 	slices.Sort(texts)
 	return texts
@@ -591,9 +592,12 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		return ""
 	}
 	_, isSelect := s.(*stmt.Select)
+	leaves := stmttest.WithLeaves(s)
+	rules := append(p.listedRefusals(src, leaves, args, o), stmttest.MergedRefusals(leaves, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })...)
+	if len(rules) > 0 && !r.notSupported() {
+		return fmt.Sprintf("the rules refuse it with one of %q", rules)
+	}
 	if r.notSupported() {
-		leaves := stmttest.WithLeaves(s)
-		rules := append(p.listedRefusals(src, leaves, args, o), stmttest.MergedRefusals(leaves, args, false, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })...)
 		if r.failed != before || !slices.Contains(rules, r.err) {
 			return fmt.Sprintf("the rules refuse it with one of %q", rules)
 		}
@@ -605,6 +609,14 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 			return fmt.Sprintf("SQLite gives %v in the read-only transaction", err)
 		}
 		return count("refused in a read-only transaction")
+	}
+	raised, err := stmttest.Raise(firstStatement(src), 0)
+	is.NotError(tb, err, src)
+	if isSelect {
+		// The rows without an error, or those before it.
+		if failure := p.strayRows(raised, c, args, r, o); failure != "" {
+			return failure
+		}
 	}
 	if (r.failed == at || r.failed == before) && r.err != "no rows" {
 		if !p.textFails(src, s, args, r.err, o) {
@@ -619,8 +631,6 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		}
 		return count(r.err)
 	}
-	raised, err := stmttest.Raise(firstStatement(src), 0)
-	is.NotError(tb, err, src)
 	soft := raised.Text(stmttest.RaisedForm{Hard: []int{}})
 	if c != callQueryRow {
 		form := stmttest.RaisedForm{Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
@@ -647,6 +657,55 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	return p.rowsOutcome(src, c, args, raw, r, o, "crossed: "+stmttest.CrossedForm(s)+": ran", want)
 }
 
+// zeroValue matches a value that is a zero with a sign, in a row whose values have commas between them.
+var zeroValue = regexp.MustCompile(`float64:-0(,|$)`)
+
+// strayRows is [stmttest.Strays] of the rows of r, those of the select of raised in the call c with the arguments args as
+// SQLite binds them, or those before its error, against those of o with NULL for what fails.
+func (p *pair) strayRows(raised *stmttest.Raised, c call, args []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	if len(r.before) == 0 && len(r.rows) == 0 {
+		return ""
+	}
+	form := stmttest.RaisedForm{Hard: []int{}, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
+	text, keys := raised.Keyed(form)
+	if text == "" {
+		text = raised.Text(form)
+	}
+	valuesOf := func(rows []string) [][]string {
+		var all [][]string
+		for _, row := range rows {
+			var values []string
+			for rest := row[1:]; rest[0] != ']'; rest = strings.TrimPrefix(rest, " ") {
+				quoted, err := strconv.QuotedPrefix(rest)
+				is.NotError(tb, err, row)
+				value, err := strconv.Unquote(quoted)
+				is.NotError(tb, err, row)
+				// The rows of a group decide the sign of its zero.
+				if value == "float64:-0" {
+					value = "float64:0"
+				}
+				values, rest = append(values, value), rest[len(quoted):]
+			}
+			all = append(all, values)
+		}
+		return all
+	}
+	want := run(tb, o, callQuery, text, [][]any{stmttest.Used(text, args)}, mattnText)
+	if want.failed != "" {
+		return fmt.Sprintf("SQLite gives %v for %q", want, text)
+	}
+	all := valuesOf(want.rows)
+	for _, values := range all {
+		values[len(values)-1] = strings.TrimPrefix(values[len(values)-1], "int64:")
+	}
+	if keys == 0 {
+		all = valuesOf(want.rows)
+	}
+	return stmttest.Strays(valuesOf(append(slices.Clone(r.before), r.rows...)), all, keys)
+}
+
 // textFails reports whether an operator, a LIKE, or a subquery of the statement s of the text src has the error message
 // on o for a row that s4ql computes it for, as [stmttest.Raised.Dues] and [stmttest.Raised.LikeDues] find it.
 func (p *pair) textFails(src string, s stmt.Statement, args []any, message string, o runner) bool {
@@ -657,6 +716,8 @@ func (p *pair) textFails(src string, s stmt.Statement, args []any, message strin
 		got := p.trial(o, text, args)
 		return got != "" && (got == message || r.Raised(got) == message)
 	}
+	// SQLite's error of a LIKE whose ESCAPE is not one character.
+	const escapeError = "1/1: ESCAPE expression must be a single character"
 	if message == escapeError {
 		for _, later := range []bool{false, true} {
 			constants, bound := stmttest.LikeConstants(s, args, later, func(n stmt.Name) []stmttest.TableColumn {
@@ -684,9 +745,6 @@ func (p *pair) textFails(src string, s stmt.Statement, args []any, message strin
 	}
 	return false
 }
-
-// escapeError is SQLite's error of a LIKE whose ESCAPE is not one character.
-const escapeError = "1/1: ESCAPE expression must be a single character"
 
 // trial runs the text on o with those of the arguments that it has a parameter for, changes nothing, and gives the error,
 // or "".

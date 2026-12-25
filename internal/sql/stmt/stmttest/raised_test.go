@@ -205,6 +205,8 @@ func TestRaised_Keyed(t *testing.T) {
 		columns         int
 	}{
 		{"should mark the rows that have an error in a result column", "select k, 6 / a from t", "1,,1;2,3,0;3,,0;", 1},
+		{"should give the result column of a position in the ORDER BY", "select k, a + 1 from t order by 2, k", "3,,,3,0;1,1,1,1,0;2,3,3,2,0;", 3},
+		{"should not mark a sum that is the smallest integer", "select sum(-9223372036854775807 - k) from t where k = 1", "-9223372036854775808,0;", 1},
 		{"should give the terms of the ORDER BY, one of them an alias", "select k, a + 1 as n from t order by s desc, n", "2,3,b,3,0;3,,a,,0;1,1,a,1,0;", 3},
 		{"should mark no row for an operator that a CASE can leave out", "select k, case when a > 0 then 6 / a end as n from t where k < 3", "1,,0;2,3,0;", 1},
 		{"should mark the error of an aggregate", "select sum(k * 1e308), count(*) from t", "Inf,3,1;", 1},
@@ -242,6 +244,24 @@ func TestRaised_Keyed(t *testing.T) {
 			is.Equal(t, "", text)
 		}
 	})
+}
+
+func TestRaised_Alone(t *testing.T) {
+	for _, test := range []struct {
+		name, src string
+		want      bool
+	}{
+		{"should give an expression without a column", "select k from t where 1 / 2 = k", true},
+		{"should give nothing for one in an OR, which waits for a row", "select k from t where k > 1 or 1 / 2 = k", false},
+		{"should give an OR without a column", "select k from t where 1 = 2 or 1 / 2 = 3", true},
+		{"should give a concatenation in an OR, which does not wait", "select k from t where k > 1 or s = 'a' || 'b'", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, err := stmttest.Raise(test.src, 1)
+			is.NotError(t, err)
+			is.Equal(t, test.want, r.Alone(0) != "", r.Alone(0))
+		})
+	}
 }
 
 func TestRaised_Demands(t *testing.T) {
@@ -305,9 +325,11 @@ func TestStrays(t *testing.T) {
 		rows [][]string
 		want bool
 	}{
-		{"should take every row in the order of the keys", [][]string{{"1"}, {"2"}, {"4"}, {"4"}}, false},
-		{"should take rows that tie in another order", [][]string{{"2"}, {"1"}, {"4"}}, false},
-		{"should take some of the rows", [][]string{{"2"}, {"4"}}, false},
+		{"should take the rows before the first that fails", [][]string{{"1"}, {"2"}}, false},
+		{"should take rows that tie in another order", [][]string{{"2"}, {"1"}}, false},
+		{"should take the first of the rows", [][]string{{"2"}}, false},
+		{"should name a row behind one that is left out", [][]string{{"2"}, {"4"}}, true},
+		{"should name a row behind one that fails", [][]string{{"1"}, {"2"}, {"4"}}, true},
 		{"should name a row behind one that sorts after it", [][]string{{"4"}, {"1"}}, true},
 		{"should name a row that comes too often", [][]string{{"4"}, {"4"}, {"4"}}, true},
 		{"should name a row that fails", [][]string{{"3"}}, true},
