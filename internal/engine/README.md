@@ -2954,6 +2954,17 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `foreignActionsCounted` | 656 of 1,000, each by its own violation, "rows in SQLite, and its caller was told" | none, a bug of foreign keys | 0 |
 | `foreignTakenFails` | 103 of 1,000, each by its own violation, "internal error: the row of a key that a delete found is gone" | none, a bug of foreign keys | 0 |
 | `keysForgotten` | 981 of 1,000, 978 of them by its own violation, "the replay of the log holds" | none, a bug of foreign keys | 0 |
+| `insertCastJoins` | 665 of 1,000, 487 of them by its own violation, "the engine does not give the error of SQLite, 1/1: no such table: " | none, a bug of the errors of an insert | 0 |
+| `insertCastInside` | 435 of 1,000, each by its own violation, "the engine does not give the error of SQLite, 1/1: all VALUES must have the same number of terms" | none, a bug of the errors of an insert | 0 |
+| `insertWidthsFirst` | 890 of 1,000, 583 of them by its own violation, "the engine does not give the error of SQLite, 1/1: no such table: " | none, a bug of the errors of an insert | 0 |
+| `insertWidthsLate` | 793 of 1,000, 749 of them by its own violation, "the engine does not give the error of SQLite, 1/1: all VALUES must have the same number of terms" | none, a bug of the errors of an insert | 0 |
+| `insertTableFirst` | 635 of 1,000, 588 of them by its own violation, "the engine does not give the error of SQLite, 1/1: all VALUES must have the same number of terms" | none, a bug of the errors of an insert | 0 |
+| `insertListLast` | 851 of 1,000, 845 of them by its own violation, "the engine does not give the error of SQLite, 1/1: table " | none, a bug of the errors of an insert | 0 |
+| `insertListLate` | 701 of 1,000, each by its own violation, "the engine does not give the error of SQLite, 1/1: table " | none, a bug of the errors of an insert | 0 |
+| `insertFirstRowFirst` | 828 of 1,000, 745 of them by its own violation, "the engine does not give the error of SQLite, 1/1: no such column: " | none, a bug of the errors of an insert | 0 |
+| `insertCountFirst` | 581 of 1,000, 386 of them by its own violation, "the engine does not give the error of SQLite, 1/1: no such column: " | none, a bug of the errors of an insert | 0 |
+| `insertTargetFirst` | 312 of 1,000, 104 of them by its own violation, "the engine does not give the error of SQLite, 1/1: table " | none, a bug of the errors of an insert | 0 |
+| `insertReturningFirst` | 261 of 1,000, 107 of them by its own violation, "the engine does not give the error of SQLite, 1/1: no such column: " | none, a bug of the errors of an insert | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |

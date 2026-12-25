@@ -267,3 +267,45 @@ The accepted violations of the eleven planted bugs in `/internal/engine/simulati
 ### Future work
 
 None.
+
+## Step 6: What the self-review found
+
+**Author:** review-fixes-2 builder
+
+### Prompt Context
+
+**Verbatim prompt:** See step 1.
+**Interpretation:** Review with two families, fix what matters, and review the fixes again.
+**Inferred intent:** The builder's own reading misses what it did not think of.
+
+### What I did
+
+Ran four rounds, each with a Claude reviewer on Opus and codex on `gpt-6.3-astra`: over the branch at 2ba6e7e2, and over the fixes at 3401f6ca, 16f32225, and 77d8b1c7. Every claim about SQLite that changed something was run against SQLite first.
+
+### Why
+
+The messages are read by agents that follow them to the letter, so a difference that a message does not name is a fault.
+
+### What worked
+
+Both families found the same faults independently in every round. The first found that `on conflict fail` lacked the condition of `or fail`, that the message for `or fail` looked at the last `on conflict` alone, that the planted bugs sat in the struct of foreign keys, and that the new test of the writer lock shows the fault only with the planted bug. Codex found that an `update` that reads the referencing columns misses its rows once the rewrite has set them to NULL, which the first search had not drawn.
+
+### What didn't work
+
+My first record of the race had the two sections the wrong way round, and claimed a change of `Tx.end` that is not there. The planted bugs passed at the default seeds, and at 1,000 seeds three failed with "finds the bug by another violation", since a wrong order can also name the same missing column at another offset.
+
+### What I learned
+
+The oracle compared the text of an error and not its offset for an insert without an expression, so a wrong order between two names with one spelling was not seen. The profile now compares offsets and requires an event of each statement, in the differential test and in the simulation. Two more overlays show that both are reported.
+
+### What was tricky
+
+When to stop. The last rounds found ever rarer statements, such as a default that mixes the time with random bytes. `/docs/todo/review-fixes-2.md` lists what the messages leave out on purpose.
+
+### What warrants review
+
+The last commit of wording, which no reviewer has read.
+
+### Future work
+
+None.
