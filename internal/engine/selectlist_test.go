@@ -358,8 +358,9 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 	if !tooBigName && !aggMisuse && !scoped && !wideErr {
 		return nil
 	}
-	if table, _ := tableWhere(s); table.Raw != "" && !tooBigName {
-		// SQLite takes the aggregate for one of the statement, which then misuses another.
+	if table, _ := tableWhere(s); table.Raw != "" && !tooBigName && !strings.HasPrefix(message, "misuse of aliased aggregate ") {
+		// SQLite takes the aggregate for one of the statement, which then misuses another. The misuse of an alias
+		// comes before the refusal.
 		_, columns := o.columns(t, table.Value)
 		if refusals := stmttest.OuterAggregateRefusals(s, columns, lookup); len(refusals) > 0 {
 			for _, r := range namedRefusals(listedRefusals(t, o, s, args)) {
@@ -2076,6 +2077,7 @@ func TestPair_selectList(t *testing.T) {
 			{"update t set a = 1 where a = (select count(*) from t) and k = (select * from t)", "1/1: sub-select returns 4 columns - expected 1"},
 			// Misuse of aliased aggregate in WHERE, and correlated aggregate subquery with inner WHERE aggregate.
 			{"select min(a) as m from t where min(m) > 0", "1/1: misuse of aliased aggregate m"},
+			{"select avg(a) as n from t where (select count(r) from e) <> a and min(n) is not null", "1/1: misuse of aliased aggregate n"},
 			{"select count(*) from t where r < (select max(r) as m from e where min(m) is not null)", "not supported"},
 			{"update t set a = 1 where r < (select max(r) from e where min(k) > 0)", "not supported"},
 			{"delete from t where r < (select max(r) from e) returning nope", "not supported"},
@@ -2120,6 +2122,10 @@ func TestPair_selectList(t *testing.T) {
 		aliasedCorrStmt, err := stmt.Check(aliasedCorrSrc)
 		is.NotError(t, err)
 		is.Equal(t, 0, len(prepareRefusals(t, p.o, aliasedCorrStmt, nil, false, "misuse of aliased aggregate m")))
+
+		outer, err := stmt.Check("select avg(a) as n from t where (select count(r) from e) <> a and min(n) is not null")
+		is.NotError(t, err)
+		is.Equal(t, 0, len(prepareRefusals(t, p.o, outer, nil, false, "misuse of aliased aggregate n")))
 
 		retCorrSrc := "update t set a = 1 where a < (select count(r) from e) returning nope"
 		retCorrStmt, err := stmt.Check(retCorrSrc)
