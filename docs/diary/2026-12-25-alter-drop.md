@@ -215,6 +215,8 @@ I left three findings. A replay fails for a row of about a gigabyte that the sam
 
 I also recorded two schemas for which the advice to make a table again does not fit, in `/docs/todo/schema.md`: a key of the table to itself through a unique index, and a circle of keys through the column. The other `alter table` refusals have the same limits.
 
+After the merge with the reads of JSON on `main` I counted the simulation again with `S4QL_RECOUNT=1`. Beside `addcolumn`, `alterdrop`, and the sums that hold them, one count of `foreignkeys` moved by one in each environment, `create tables with a default in the log`. A table that a transaction creates and then gives a column with a default is now a `create_table` and an `add_column` in the log, where it was one `create_table` before.
+
 ### Why
 
 A caller that follows a message word for word must arrive.
