@@ -1,10 +1,12 @@
 package core_test
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"maragu.dev/is"
 
@@ -68,6 +70,17 @@ func TestRowTable_Reader(t *testing.T) {
 			}
 			is.Error(t, core.ErrInvalid, s.Put(t.Context(), row(1, "a", 0)))
 		})
+		t.Run(fmt.Sprintf("should stop to look for the rows of a statement that is canceled, with %d bytes in Go", limit), func(t *testing.T) {
+			d := newWorld(t).serve(t, "a", core.Options{})
+			s, err := d.NewRowTable(nil, limit)
+			is.NotError(t, err)
+			defer func() { is.NotError(t, s.Close(t.Context())) }()
+			is.NotError(t, s.Put(t.Context(), row(1)))
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			_, err = s.Reader(ctx, []int{0})
+			is.Error(t, context.Canceled, err)
+		})
 		t.Run(fmt.Sprintf("should read in loops inside each other and end one early, with %d bytes in Go", limit), func(t *testing.T) {
 			d := newWorld(t).serve(t, "a", core.Options{})
 			s, err := d.NewRowTable(nil, limit)
@@ -124,6 +137,36 @@ func TestRowTable_Put(t *testing.T) {
 			is.Equal(t, u.Bytes, s.Bytes())
 			is.Equal(t, int64(3), u.Rows)
 			is.NotError(t, s.Close(t.Context()))
+		}
+	})
+	t.Run("should make room in the budget for the next table at the end", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{SpoolLimit: 40})
+		u := &core.SpoolUsage{}
+		for range 3 {
+			s, err := d.NewRowTable(u, math.MaxInt64)
+			is.NotError(t, err)
+			for i := range 3 {
+				is.NotError(t, s.Put(t.Context(), row(i)))
+			}
+			is.NotError(t, s.Close(t.Context()))
+		}
+	})
+	t.Run("should keep a text and a blob of its own, and not the long ones that they are a part of", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		s, err := d.NewRowTable(nil, math.MaxInt64)
+		is.NotError(t, err)
+		defer func() { is.NotError(t, s.Close(t.Context())) }()
+		text, blob := strings.Repeat("x", 1000), []byte("yy")
+		is.NotError(t, s.Put(t.Context(), row(text[:1], blob[:1], blob[:0])))
+		blob[0] = 'z'
+		r, err := s.Reader(t.Context(), nil)
+		is.NotError(t, err)
+		for got, err := range r.Rows(t.Context(), nil) {
+			is.NotError(t, err)
+			is.Equal(t, "x", got[0].GetText())
+			is.True(t, unsafe.StringData(got[0].GetText()) != unsafe.StringData(text))
+			is.Equal(t, "y", string(got[1].GetBlob()))
+			is.True(t, got[2].HasBlob())
 		}
 	})
 	t.Run("should refuse a row over the limit, and leave the instance serving", func(t *testing.T) {

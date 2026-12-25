@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -44,7 +45,8 @@ type rowLookup struct {
 	found map[string][]int
 }
 
-// NewRowTable with the rows in Go while they take at most limit bytes, with what finds them.
+// NewRowTable with the rows in Go while they take at most limit bytes. What finds rows in Go comes on top, with a key of at most
+// 64 bytes for each row and set of columns.
 func (d *DB) NewRowTable(usage *SpoolUsage, limit int64) (*RowTable, error) {
 	if err := d.Err(); err != nil {
 		return nil, err
@@ -106,7 +108,7 @@ func (t *RowTable) Bytes() int64 { return t.bytes }
 // Spilled reports whether the rows went to a temporary database.
 func (t *RowTable) Spilled() bool { return t.spilled }
 
-// Put the row after those before it. The table keeps the slice in Go. One that the budget has no room for fails with
+// Put the row after those before it. The table keeps a copy. One that the budget has no room for fails with
 // [ErrSpoolLimit], and leaves the transaction alone.
 func (t *RowTable) Put(ctx context.Context, row []*s4qlpb.Value) error {
 	if err := t.d.Err(); err != nil {
@@ -134,11 +136,25 @@ func (t *RowTable) Put(ctx context.Context, row []*s4qlpb.Value) error {
 			return err
 		}
 	} else {
-		t.rows = append(t.rows, row)
+		t.rows = append(t.rows, owned(row))
 	}
 	t.count++
 	t.usage.Rows++
 	return nil
+}
+
+// owned gives a copy of the row whose texts and blobs share no bytes with it, as a value can be a small part of a long one.
+func owned(row []*s4qlpb.Value) []*s4qlpb.Value {
+	out := slices.Clone(row)
+	for i, v := range out {
+		switch {
+		case v.HasText():
+			out[i] = s4qlpb.Value_builder{Text: new(strings.Clone(v.GetText()))}.Build()
+		case v.HasBlob():
+			out[i] = s4qlpb.Value_builder{Blob: append([]byte{}, v.GetBlob()...)}.Build()
+		}
+	}
+	return out
 }
 
 // charge n bytes to the budget.
@@ -208,9 +224,11 @@ func (t *RowTable) lookup(ctx context.Context, columns []int) (int, error) {
 	}
 	l := &rowLookup{columns: slices.Clone(columns)}
 	if !t.spilled {
-		// The rows stay in Go from here on, with a key of at most 64 bytes more for each.
 		l.found = map[string][]int{}
 		for at, row := range t.rows {
+			if ctx.Err() != nil {
+				return 0, endedError(ctx)
+			}
 			key, ok := l.keyOf(row)
 			if !ok {
 				continue
@@ -238,6 +256,10 @@ func (t *RowTable) index(ctx context.Context, l *rowLookup, number int) error {
 		return t.fail(ctx, errors.Join(err, all.Finalize()))
 	}
 	for err == nil {
+		if ctx.Err() != nil {
+			_, _ = all.Finalize(), put.Finalize()
+			return endedError(ctx)
+		}
 		var ok bool
 		if ok, err = all.Step(); err != nil || !ok {
 			break
@@ -325,7 +347,7 @@ func (t *RowTable) Reader(ctx context.Context, columns []int) (*RowReader, error
 }
 
 // Rows whose columns of the reader equal the values, as SQLite compares them, in the order of their arrival: none for
-// values with a NULL. A reader without columns takes no values, and gives every row. The caller changes no row.
+// values with a NULL. A reader without columns takes no values, and gives every row. The rows are read-only.
 func (r *RowReader) Rows(ctx context.Context, values []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		t := r.t

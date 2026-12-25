@@ -59,7 +59,7 @@ func itemName(s *stmt.Select, item int) string {
 // mergesInto reports whether the join of the select s can hold the body, which is the item of the number: it reads one
 // table, [Body.merges] lets s hold it, and
 //
-//   - each item of s has a name of its own, by which the merged select can name every column,
+//   - no two items of s have one name, by which the merged select could not name every column,
 //   - no ON names a value that the body computes, which would find no rows by a key, and the body does not
 //     compute one with randomblob, which would be another in each row of the join, and
 //   - on the right of a left join, the body only shows columns, which are NULL in a row without a match as those of the
@@ -80,7 +80,7 @@ func (b *Body) mergesInto(s *stmt.Select, item int) bool {
 	names := map[string]bool{}
 	for i := range len(s.Joins) + 1 {
 		name := itemName(s, i)
-		if name == "" || names[name] {
+		if name != "" && names[name] {
 			return false
 		}
 		names[name] = true
@@ -140,6 +140,10 @@ func (b *Body) computed(of *stmt.Body) (names map[string]bool, random, sure bool
 		case r.Alias == (stmt.Name{}):
 			name = r.Text + r.Column.Value
 		}
+		if f := fold(name); f == "true" || f == "false" {
+			// Its name is that of its number, as [bodyTable] says.
+			return nil, false, false
+		}
 		names[fold(name)] = true
 	}
 	return names, random, !star || of.Columns == nil || len(names) == 0
@@ -148,7 +152,7 @@ func (b *Body) computed(of *stmt.Body) (names map[string]bool, random, sure bool
 // computes reports whether the select s, or a body in it, computes a value in its list or in a condition, which can fail, or can
 // be another each time that it is computed.
 func computes(s *stmt.Select) bool {
-	if len(s.Subqueries) > 0 || s.Body != nil && computes(s.Body.Select) || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column == (stmt.Name{}) }) {
+	if len(s.Subqueries) > 0 || slices.ContainsFunc(s.Bodies(), func(b *stmt.Body) bool { return b != nil && computes(b.Select) }) || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column == (stmt.Name{}) }) {
 		return true
 	}
 	computed := func(t stmt.Term) bool { return t.Expression.Present() && t.Expression.Kind != stmt.ExprColumn }
@@ -198,7 +202,7 @@ func (l *level) combine() {
 	if l.items == nil {
 		return
 	}
-	l.within, l.unkeyed, l.shown, l.deep = nil, nil, nil, false
+	l.within, l.unkeyed, l.shown, l.deep, l.alike = nil, nil, nil, false, false
 	first := uint32(0)
 	for i := range l.items {
 		it := &l.items[i]
@@ -214,6 +218,7 @@ func (l *level) combine() {
 		for _, k := range slices.Concat(it.shown, t.GetPrimaryKey()) {
 			l.shown = append(l.shown, first+k)
 		}
+		l.alike = l.alike || it.alike
 		for _, n := range it.unkeyed {
 			l.unkeyed, l.deep = append(l.unkeyed, n), l.deep || it.deep
 		}
@@ -374,8 +379,18 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 		return stmt.Name{Qualifier: table, Value: name, Raw: identifier(name), Offset: n.Offset}
 	})
 	out := &level{items: slices.Clone(l.items), bugs: l.bugs, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last}
-	out.within, out.unkeyed, out.shown, out.deep = l.within, l.unkeyed, l.shown, l.deep
+	out.within, out.unkeyed, out.shown, out.deep, out.alike = l.within, l.unkeyed, l.shown, l.deep, l.alike
 	names := strings.Split(itemNames(l.table, l.items), "\x00")
+	for i, name := range names {
+		// A subquery without an alias has the name of its table in the merged select.
+		if as := (stmt.Name{Value: name, Raw: identifier(name)}); itemName(s, i) != "" {
+			continue
+		} else if i == 0 {
+			s.Alias = as
+		} else {
+			s.Joins[i-1].Alias = as
+		}
+	}
 	for _, inner := range slices.Backward(in) {
 		if !merged(inner) {
 			out.in = slices.Insert(out.in, 0, inner)
@@ -474,7 +489,7 @@ func (h *heldBody) fill(ctx context.Context) error {
 		*h.how.sets = append(*h.how.sets, h)
 	}
 	var last []*s4qlpb.Value
-	for row, err := range h.lazy.rows(ctx) {
+	for row, err := range h.rows(ctx) {
 		if err != nil {
 			return err
 		}

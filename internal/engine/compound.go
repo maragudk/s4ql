@@ -327,6 +327,8 @@ func (l *level) joinArms() error {
 		key = append(key, uint32(i))
 	}
 	l.from.SetPrimaryKey(key)
+	arms := l.query.Select.Body.Arms
+	l.alike = !arms[len(arms)-1].Union
 	return nil
 }
 

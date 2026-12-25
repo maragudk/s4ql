@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -405,7 +406,7 @@ func (c bodyColumn) computed() bool { return c.value.Kind != stmt.ExprColumn }
 
 // holds reports whether the join s can hold the merged select of the item i, by the rule of [mergesBody], and
 //
-//   - each item has a name of its own,
+//   - no two items have one name,
 //   - no ON names a value that the body computes,
 //   - on the right of a left join the body shows columns alone, and has no subquery,
 //   - the text tells which names are those of the values that it computes, and
@@ -413,7 +414,7 @@ func (c bodyColumn) computed() bool { return c.value.Kind != stmt.ExprColumn }
 func (b *BodyJoinModel) holds(s *stmt.Select, i int) bool {
 	it := b.items[i]
 	for k, o := range b.items {
-		if strings.HasPrefix(o.name, "s4ql_item") || slices.ContainsFunc(b.items[:k], func(p *joinedItem) bool { return asciiFold(p.name) == asciiFold(o.name) }) {
+		if slices.ContainsFunc(b.items[:k], func(p *joinedItem) bool { return asciiFold(p.name) == asciiFold(o.name) }) {
 			return false
 		}
 	}
@@ -542,6 +543,18 @@ func oneRow(s *stmt.Select) bool {
 		!s.Compound && (s.GroupBy == nil && s.HasAggregate() || s.Body == nil && !s.HasTable())
 }
 
+// alikeRows reports whether two rows of the body can be equal in every column: those of a UNION ALL, or of a select over one.
+func alikeRows(b *stmt.Body) bool {
+	if b == nil {
+		return false
+	}
+	if n := len(b.Arms); n > 0 {
+		return !b.Arms[n-1].Union
+	}
+	s := b.Select
+	return !s.Distinct && s.GroupBy == nil && !s.HasAggregate() && slices.ContainsFunc(s.Bodies(), alikeRows)
+}
+
 // written gives the join s over the tables that [JoinModel] reads.
 func (b *BodyJoinModel) written(s *stmt.Select) (*stmt.Select, error) {
 	g := &bodySegment{sel: &stmt.Select{Joins: slices.Clone(s.Joins)}, tables: make([]JoinTable, len(b.items)), staged: -1}
@@ -607,7 +620,7 @@ func (b *BodyJoinModel) plan(outcomes map[*joinedRows]compoundRows) (*JoinModel,
 		for _, k := range it.rows.answer.key {
 			key = append(key, k+1)
 		}
-		tables = append(tables, JoinTable{Columns: it.rows.columns, Body: &JoinBody{Source: source, Key: key, Hidden: it.rows.answer.hidden, One: oneRow(it.body.Select)}})
+		tables = append(tables, JoinTable{Columns: it.rows.columns, Body: &JoinBody{Source: source, Key: key, Hidden: it.rows.answer.hidden, Alike: alikeRows(it.body), One: oneRow(it.body.Select)}})
 	}
 	tables[0].Others = b.table
 	return PlanJoin(b.join, b.args, tables, b.forced, b.query)
@@ -839,8 +852,11 @@ func (b *BodyJoinModel) judgeEvent(got JoinOutcome, m *JoinModel, outcomes map[*
 			want["statement.bodies.held_rows"] = fmt.Sprint(rows)
 		}
 	}
-	if wrong := differs(want, got.Event); wrong != "" || got.Event["statement.rows_read"] == "" {
+	if wrong := differs(want, got.Event); wrong != "" {
 		return wrong
+	}
+	if got.Event["statement.access"] == "" && got.Event["statement.rows_read"] == "" {
+		return ""
 	}
 	read, err := strconv.ParseInt(got.Event["statement.rows_read"], 10, 64)
 	if most, sure := b.readsAtMost(); err != nil || sure && read > most {
@@ -1020,4 +1036,50 @@ func (b *BodyJoinModel) Early() bool {
 	}
 	m, err := b.plan(choices[0])
 	return err == nil && m.Failed != ""
+}
+
+// CanFail reports whether the evaluation error e, as [EvaluationOf] reads it, is one that the select s can give where SQLite
+// gives another value: s, or a body in it, has the operator of e at the offset. Where that select reads one table and no body,
+// and the operator reads its rows, SQLite must show the [Quirk] of e for a row of the table.
+func CanFail(s *stmt.Select, e *expr.Error, args []any, query JoinQuery) (bool, error) {
+	for _, site := range expressionSites(s, func(stmt.Expression) bool { return true }) {
+		for _, n := range Operators(site.root) {
+			if n.Span.Start != e.Span.Start || n.Kind != e.Op && (n.Kind != stmt.ExprNegate || e.Op != stmt.ExprSubtract) {
+				continue
+			}
+			ofGroup := func(o stmt.Expression) bool { return o.Kind == stmt.ExprAggregate }
+			if len(s.Joins) > 0 || s.Body != nil || !s.HasTable() || hasPart(n, ofGroup) {
+				return true, nil
+			}
+			from := Quote(s.Table.Value)
+			if s.Alias.Raw != "" {
+				from += " as " + Quote(s.Alias.Value)
+			}
+			quirk, bound := Quirk(n, e.Kind, args)
+			rows, err := query("select 1 from "+from+" where "+quirk+" limit 1", bound)
+			if err != nil || len(rows) > 0 {
+				return err == nil, err
+			}
+		}
+	}
+	for _, b := range s.Bodies() {
+		if b == nil {
+			continue
+		}
+		for _, in := range append([]*stmt.Select{b.Select}, armsOf(b)...) {
+			if ok, err := CanFail(in, e, args, query); ok || err != nil {
+				return ok, err
+			}
+		}
+	}
+	return false, nil
+}
+
+// armsOf the body, after its first select.
+func armsOf(b *stmt.Body) []*stmt.Select {
+	var all []*stmt.Select
+	for _, a := range b.Arms {
+		all = append(all, a.Select)
+	}
+	return all
 }

@@ -66,6 +66,12 @@ func TestEngine_joinedBody(t *testing.T) {
 			"select row_number() over (order by p.k, x.p), p.k from p join (select p, count(*) as n from c group by p) as x on x.p = p.k",
 			"with x as (select p, count(*) as n from c group by p) select n from x union all select k from p join x on x.p = p.k",
 			"select x.k from p join (select k, p from c order by k desc limit 4) as x on x.p = p.k and x.p = 1",
+			// Two equal rows of a UNION ALL give the rows of the tables after it twice.
+			"select c.k from p join (select 1 as a union all select 1) as x on x.a = p.k join c on c.p = p.k order by p.k, x.a, c.k limit 3",
+			"select c.k from p join (select a from (select 1 as a union all select 1) as y) as x on x.a = p.k join c on c.p = p.k order by p.k, x.a, c.k limit 3",
+			"select c.k from p join (select 1 as a union all select 1 union select 1) as x on x.a = p.k join c on c.p = p.k order by p.k, x.a, c.k limit 3",
+			// SQLite names the column by its number.
+			"with y as (select k, coalesce(v, '-') as \"true\" from c where k > 100), x as (select k, column2 from y) select p.k, x.column2 from p left join x on x.k = p.k",
 			"select x.k from p join (select k, p from c order by k desc limit 4) as x on x.p = p.k and x.p = p.a",
 			"select p.k, x.g from p left join (select k, coalesce(v, '-') as g from c) as x on x.k = p.k",
 			"select p.k, x.g from p left join (select k, 1 as g from c) as x on x.k = p.k",
@@ -80,6 +86,21 @@ func TestEngine_joinedBody(t *testing.T) {
 			"with x as (select k, p, row_number() over (partition by p order by k desc) as rn from c), y as (select k, p from x where rn = 1) select p.k, y.k from p left join y on y.p = p.k",
 			"with x as (select k, p, count(*) over () as n from c) select p.k, x.k, x.n from p join x on x.p = p.k where p.a = 1",
 			"with x as (select k, a, row_number() over (partition by a order by k) as rn from p) select x.k, c.v from x join c on c.p = x.k where x.rn = 1",
+		)
+	})
+
+	t.Run("should read a body that joins bodies, with the constants and the tests that they compute", func(t *testing.T) {
+		each(t,
+			"select z.k, z.n from (select p.k, x.n from p join (select p, count(*) as n from c group by p) as x on x.p = p.k) as z",
+			"select z.k, z.n + 1 from (select p.k, x.n, x.p from p left join (select p, count(*) as n from c group by p) as x on x.p = p.k join (select 1 as o) as y on 1 = 1) as z where z.k > 1 order by z.n, z.k, z.p limit 2",
+			"with y as (select p.k, x.o from p join (select p, 1 as o from c) as x on x.p = p.k) select y.k, y.o + 1 from y where y.o = 1",
+			"with y as (select p.k, x.o from p join (select p, 1 as o from c) as x on x.p = p.k) select sum(y.o), count(*) from y",
+			"with y as (select p.k, x.o from p join (select p, 1 as o from c) as x on x.p = p.k) select distinct y.o from y",
+			"with y as (select * from p join (select p, 1 as o from c) as x on x.p = p.k) select k, o + 1 from y order by o, k",
+			"with y as (select p.k, x.big from p join (select p, k > 3 as big from c) as x on x.p = p.k) select y.k from y where y.big = 1",
+			"with y as (select x.k, x.big from (select k, k > 1 as big from p) as x join c on c.p = x.k) select y.k from y where y.big = 1",
+			"with x as (select p, count(*) as n from c group by p), y as (select p.k, x.n from p join x on x.p = p.k) select y.k, x.n, y.n from y join x on x.p = y.k",
+			"with x as (select k, a + 1 as n from p), y as (select x.k, x.n from x join c on c.p = x.k) select a.k, a.n, b.n from y as a join y as b on b.k = a.k",
 		)
 	})
 
@@ -107,6 +128,8 @@ func TestEngine_joinedBody(t *testing.T) {
 			"with x as (select k, a from p), y as (select x.k, c.v from x join c on c.p = x.k) select * from y",
 			"select * from (select k as \"a b\", p from c) as x join p on p.k = x.p where x.\"a b\" > 1",
 			"select count(*) from p join (select v, count(*) as n from c group by v) on v = s",
+			"select p.k, v from p left join (select k as q, p as w, v from c where v = 'x') on w = p.k where a = 1 order by q, p.k",
+			"select q, i, one.* from (select k as q, a as w from p) join (select k as i, p as j from c where k > 1) on j = q join one on n = w where i > 1",
 			"select k from (select b as q, count(*) as n from p group by b) join one on n = q",
 			"select * from (select K, a + 1, a as \"true\" from p) as x join c on c.p = x.k",
 			"with x as (select k, p from c), y as (select k as p, count(*) as k from x group by k) select x.k, y.* from x join y on y.p = x.k",
@@ -386,7 +409,7 @@ func TestEngine_joinedBodyTransaction(t *testing.T) {
 
 func TestEngine_joinedBodyRefusals(t *testing.T) {
 	const (
-		held  = "; a CTE or a subquery in FROM of more than one row needs an equality of one of its columns with a column of the outer table or a constant"
+		held  = "; a CTE or a subquery in FROM of more than one row needs an equality of one of its columns with a column of the outer table or a constant, and where none holds for every pair, 1 as one in its list and x.one = 1 in the ON"
 		ties  = "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY; add "
 		limit = "LIMIT on a join without ORDER BY on both primary keys; include "
 	)
@@ -408,10 +431,9 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		apply   func([]string) []string
 	}{
 		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g join x on x.c > g.k", what: "join without a lookup on x" + held, at: "x on",
-			// An equality with a constant that every row of the body meets.
 			rewrite: "with x as (select g, count(*) as c, 1 as one from l group by g) select g.k, x.c from g join x on x.one = 1 and x.c > g.k", apply: whole},
 		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g left join x on x.c > g.k",
-			what: "left join without a lookup on x; a CTE or a subquery in FROM of more than one row needs an equality in ON of one of its columns with a column of the left table or a constant", at: "x on",
+			what: "left join without a lookup on x; a CTE or a subquery in FROM of more than one row needs an equality in ON of one of its columns with a column of the left table or a constant, and where none holds for every pair, 1 as one in its list and x.one = 1 in the ON", at: "x on",
 			rewrite: "with x as (select g, count(*) as c, 1 as one from l group by g) select g.k, x.c from g left join x on x.one = 1 and x.c > g.k", apply: whole},
 		{src: "select g.k, c from g join (select g, count(*) as c from l group by g) on c > k", what: "join without a lookup on x" + held + ", with x as the alias of the subquery", at: "select g, count",
 			rewrite: "select g.k, c from g join (select g, count(*) as c, 1 as one from l group by g) as x on x.one = 1 and c > k", apply: whole},
@@ -423,8 +445,24 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		{src: "with x as (select g, n from l) select g.k, x.n, row_number() over (order by x.n) from g join x on x.g = g.k",
 			what: "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; add k to the list of x, under a name of its own, and order its window by it and g.k too", at: "row_number",
 			rewrite: "with x as (select g, n, k as k2 from l) select g.k, x.n, row_number() over (order by x.n, x.k2, g.k) from g join x on x.g = g.k", apply: whole},
+		// A row without a match has a NULL that nothing else in the list decides.
+		{src: "select distinct x.m from g left join (select max(k) as m from l) as x on x.m > g.k + 2 limit 2", what: "LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY x.m", at: "limit", after: 6,
+			rewrite: "select distinct x.m from g left join (select max(k) as m from l) as x on x.m > g.k + 2 order by x.m limit 2", apply: whole},
+		{src: "select distinct a, x.n from (select k, a from g) join (select g, count(*) as n from l group by g) as x on x.g = k limit 3",
+			what: "LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY x1.a, x.n, with x1 as the alias of the subquery", at: "limit", after: 6,
+			rewrite: "select distinct a, x.n from (select k, a from g) as x1 join (select g, count(*) as n from l group by g) as x on x.g = k order by x1.a, x.n limit 3", apply: whole},
 		{src: "with x as (select max(k) as m from l) select g.k, x.m from x join g", what: "join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1", at: "join g", after: 6,
 			rewrite: "with x as (select max(k) as m from l) select g.k, x.m from g join x on 1 = 1", apply: whole},
+		// Another order of the tables of a left join would be another question.
+		{src: "with x as (select max(k) as m from l) select x.m, g.k from x left join g", what: "join without ON", at: "join g", after: 6},
+		{src: "with x as (select max(k) as m from l) select x.m, g.k from g left join x", what: "join without ON; where a CTE or a subquery in FROM on the right of a LEFT JOIN gives at most one row, such as an aggregate without GROUP BY, write ON 1 = 1", at: "join x", after: 6,
+			rewrite: "with x as (select max(k) as m from l) select x.m, g.k from g left join x on 1 = 1", apply: whole},
+		// The side of the OR that is IS NULL finds no row of a body.
+		{src: "with x as (select distinct n as a from l) select g.k, x.a from g join x on x.a is null or x.a = g.k", what: "join without a lookup on x" + held, at: "x on",
+			rewrite: "with x as (select distinct n as a, 1 as one from l) select g.k, x.a from g join x on x.one = 1 and (x.a is null or x.a = g.k)", apply: whole},
+		// The alias of the advice changes nothing in how the statement runs.
+		{src: "select g.k, b from g join (select k, n as b from l) on b = g.k", what: "join without a lookup on l; create an index on l(n) or write the tables in the other order", at: "l)",
+			rewrite: "select g.k, b from (select k, n as b from l) join g on b = g.k", apply: whole},
 		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from x right join g on g.k = x.g", what: "RIGHT join; swap the tables and write LEFT JOIN", at: "right",
 			rewrite: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g left join x on g.k = x.g", apply: whole},
 	} {
@@ -500,8 +538,15 @@ func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	switch {
 	case !modelled:
 		count("compared with SQLite's rows alone")
+		if got.eval != nil {
+			ok, err := stmttest.CanFail(s, got.eval, args, o.joinRows(t))
+			is.NotError(t, err)
+			if !ok {
+				return fail("the engine gives %v %v, which no row of its operator does", got, got.message)
+			}
+		}
 		switch {
-		case got.err == "not supported", got.eval != nil && strings.ContainsAny(c.Src, "/+*"):
+		case got.err == "not supported", got.eval != nil:
 		case got.err != text.err, got.err == "" && c.Query && unsigned(got) != unsigned(text):
 			return fail("the engine gives %v, and SQLite %v", got, text)
 		}

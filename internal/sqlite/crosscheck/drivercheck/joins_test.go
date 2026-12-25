@@ -322,7 +322,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		b, err := stmttest.PlanBodyJoin(s, args, side, nil, p.joinQuery(o))
 		if err != nil || r.affected != "" {
 			// Exec gives no rows for the model to judge.
-			return p.bodyJoinOutcome(src, c, args, raw, r, o)
+			return p.bodyJoinOutcome(src, s, c, args, raw, r, o)
 		}
 		m, early = b, b.Early()
 	} else if stmttest.Compounds(s) {
@@ -518,16 +518,22 @@ func (p *pair) unorderedOutcome(src string, c call, args, raw []any, r outcome, 
 
 // bodyJoinOutcome judges the run r of a join of a body that [stmttest.BodyJoinModel] does not hold, or that ran through
 // Exec, as [pair.unorderedOutcome] does, or by SQLite's error.
-func (p *pair) bodyJoinOutcome(src string, c call, args, raw []any, r outcome, o runner) string {
+func (p *pair) bodyJoinOutcome(src string, s *stmt.Select, c call, args, raw []any, r outcome, o runner) string {
 	p.tb.Helper()
 	const kind = joinedPrefix + "compared with SQLite's rows alone"
-	_, evaluated := stmttest.EvaluationOf(r.err)
+	if e, ok := stmttest.EvaluationOf(r.err); ok {
+		ok, err := stmttest.CanFail(s, e, args, p.joinQuery(o))
+		is.NotError(p.tb, err, src)
+		if !ok {
+			return "no row of the operator of the error gives it"
+		}
+		p.y.excused(excusedEvaluation)
+		p.y.reached(kind)
+		return ""
+	}
 	switch _, err := p.joinQuery(o)(firstStatement(src), args); {
 	case r.notSupported():
 		p.y.excused(excusedListedRefusal)
-	case evaluated && strings.ContainsAny(src, "/+*"):
-		// SQLite gives NULL for a division by zero, and a REAL for an integer overflow.
-		p.y.excused(excusedEvaluation)
 	case err == nil:
 		return p.unorderedOutcome(src, c, args, raw, r, o, kind)
 	case r.err != err.Error() && r.failed != "":

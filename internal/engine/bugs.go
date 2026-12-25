@@ -1451,7 +1451,7 @@ func (l *level) numbered() int {
 func (h *heldBody) again(ctx context.Context) error {
 	given := h.given
 	defer func() { h.given = given }()
-	for _, err := range h.lazy.rows(ctx) {
+	for _, err := range h.rows(ctx) {
 		if err != nil {
 			return err
 		}

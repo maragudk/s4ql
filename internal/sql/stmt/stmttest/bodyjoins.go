@@ -158,11 +158,6 @@ type bodyJoinColumn struct {
 	key, indexed, computed bool
 }
 
-var bodyJoinTables = map[string][]bodyJoinColumn{
-	"teams": {{name: "k", key: true, indexed: true}, {name: "g", indexed: true}, {name: "h"}, {name: "s", text: true}},
-	"lines": {{name: "k", key: true, indexed: true}, {name: "p", indexed: true}, {name: "g", indexed: true}, {name: "h"}, {name: "s", text: true}},
-}
-
 // bodyJoinItem is what a select reads.
 type bodyJoinItem struct {
 	joinTerm
@@ -199,7 +194,11 @@ func (d *bodyJoinDraw) table() bodyJoinItem {
 		of.columns = slices.Clone(of.columns)
 		return of
 	}
-	return bodyJoinItem{joinTerm: joinTerm{text: name}, name: name, columns: slices.Clone(bodyJoinTables[name])}
+	columns := map[string][]bodyJoinColumn{
+		"teams": {{name: "k", key: true, indexed: true}, {name: "g", indexed: true}, {name: "h"}, {name: "s", text: true}},
+		"lines": {{name: "k", key: true, indexed: true}, {name: "p", indexed: true}, {name: "g", indexed: true}, {name: "h"}, {name: "s", text: true}},
+	}[name]
+	return bodyJoinItem{joinTerm: joinTerm{text: name}, name: name, columns: columns}
 }
 
 // column of the item for which fits is true, or false.
@@ -280,7 +279,7 @@ func (d *bodyJoinDraw) value(c bodyJoinColumn, n string) string {
 	if c.text {
 		return d.pick("lower("+n+")", n+" || 'x'", "coalesce("+n+", 'none')")
 	}
-	return d.pick(n+" + 1", n+" * 2", "6 / "+n, "coalesce("+n+", 0)", "case when "+n+" > 1 then 1 else 2 end", n+" - 1")
+	return d.pick(n+" + 1", n+" * 2", "6 / "+n, "coalesce("+n+", 0)", "case when "+n+" > 1 then 1 else 2 end", n+" - 1", n+" > 1", "2")
 }
 
 // plain gives a select of some columns of the item, with values that it computes if computes, and what it gives.
@@ -400,7 +399,7 @@ func (d *bodyJoinDraw) body(depth int) (joinTerm, bodyJoinItem) {
 		second := joinTerm{text: "select " + b.name + " from " + other.text}
 		d.where(&second, other)
 		text = joinAll("", text, joinTerm{text: op}, second)
-		return text, bodyJoinItem{body: true, held: true, hidden: op == " union all ", columns: []bodyJoinColumn{a}}
+		return text, bodyJoinItem{body: true, held: true, columns: []bodyJoinColumn{a}}
 	case kind < 23 && total:
 		by, _ := d.column(of, func(bodyJoinColumn) bool { return true })
 		order := number.name + d.pick("", " desc") + ", " + keys()
@@ -567,15 +566,72 @@ func (d *bodyJoinDraw) keys() ([]string, bool) {
 	return terms, true
 }
 
-// statement draws a select over a join of a body.
-func (d *bodyJoinDraw) statement() Call {
-	d.drawItems()
-	from := d.from()
+// conditions draws up to two for the WHERE of the join.
+func (d *bodyJoinDraw) conditions() []joinTerm {
 	var where []joinTerm
 	for range []int{0, 0, 0, 1, 1, 2}[d.r.IntN(6)] {
 		of := d.items[d.r.IntN(len(d.items))]
 		where = append(where, d.condition(of, of.name+"."))
 	}
+	return where
+}
+
+// nest puts the join of the items into a body, which a select reads alone, or joins with another item.
+func (d *bodyJoinDraw) nest() {
+	text := d.from()
+	text.add(" where ", " and ", d.conditions()...)
+	it := bodyJoinItem{body: true, held: true, one: true}
+	var list []string
+	for _, of := range d.items {
+		it.one, it.hidden = it.one && of.one, it.hidden || of.hidden
+		for _, c := range of.columns {
+			if !c.key && d.one(2) || c.key && d.one(6) {
+				it.hidden = it.hidden || c.key
+				continue
+			}
+			term := of.name + "." + c.name
+			if d.one(6) {
+				term, c.computed = d.value(c, term), true
+				it.hidden, c.key = it.hidden || c.key, false
+			}
+			c.name, c.indexed = d.name("n"), false
+			list, it.columns = append(list, term+" as "+c.name), append(it.columns, c)
+		}
+	}
+	if list == nil {
+		list, it.columns = []string{"2 as n"}, []bodyJoinColumn{{name: "n", computed: true}}
+	}
+	text = joinAll("", joinTerm{text: "select " + strings.Join(list, ", ")}, text)
+	it.name = d.name("x")
+	if d.one(2) {
+		it.joinTerm = joinTerm{text: "(" + text.text + ") as " + it.name, args: text.args}
+	} else {
+		d.with = append(d.with, joinTerm{text: it.name + " as (" + text.text + ")", args: text.args})
+		it.joinTerm = joinTerm{text: it.name}
+	}
+	d.items = []bodyJoinItem{it}
+	if d.one(2) {
+		return
+	}
+	other := d.item(d.one(2))
+	if !strings.HasPrefix(it.text, "(") && d.one(3) {
+		other, other.name = it, d.name("y")
+		other.text, other.columns = it.name+" as "+other.name, slices.Clone(it.columns)
+	}
+	d.items = append(d.items, other)
+	if d.one(2) {
+		slices.Reverse(d.items)
+	}
+}
+
+// statement draws a select over a join of a body.
+func (d *bodyJoinDraw) statement() Call {
+	d.drawItems()
+	if d.one(8) {
+		d.nest()
+	}
+	from := d.from()
+	where := d.conditions()
 	if d.one(25) {
 		where = append(where, joinTerm{text: d.pick("1 = 0", "2 < 1", "1 = 1")})
 	}
@@ -685,9 +741,10 @@ func (s *bodyJoinSequence) refused(r Rand) Call {
 		return Call{Src: src, Query: true, Refusal: why, Advice: advice, Supported: supported}
 	}
 	grouped := "select " + g + ", count(*) as n%v from lines" + where + " group by " + g
-	left, needs := pick("", "left "), "needs an equality of one of its columns with a column of the outer table or a constant"
+	const constant = ", and where none holds for every pair, 1 as one in its list and x.one = 1 in the ON"
+	left, needs := pick("", "left "), "needs an equality of one of its columns with a column of the outer table or a constant"+constant
 	if left != "" {
-		needs = "needs an equality in ON of one of its columns with a column of the left table or a constant"
+		needs = "needs an equality in ON of one of its columns with a column of the left table or a constant" + constant
 	}
 	switch r.IntN(8) {
 	case 0:

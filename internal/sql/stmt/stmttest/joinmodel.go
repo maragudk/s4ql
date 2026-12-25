@@ -46,6 +46,8 @@ type JoinBody struct {
 	// body with no such column that is not hidden has one row at the most.
 	Key    []int
 	Hidden bool
+	// Alike is whether two of its rows can be equal in every column.
+	Alike bool
 	// One is whether it has one row at the most, whatever its Key.
 	One bool
 }
@@ -1294,6 +1296,9 @@ func (m *JoinModel) orderedKeys() ([]bool, bool) {
 					break
 				}
 				by = by[1:]
+			}
+			if t.Body.Alike && !t.Body.one() && len(by) > 0 {
+				return nil, false
 			}
 			backward = append(backward, false)
 			continue

@@ -61,6 +61,9 @@ type distinct struct {
 	union bool
 	// unkeyed is whether the rows come from a body that does not show what tells them apart.
 	unkeyed bool
+	// lone are the columns that no key decides, those of a body of one row on the right of a left join, which are NULL in a
+	// row without a match.
+	lone map[int]bool
 	// terms of the ORDER BY as written, also those that order nothing, for the length of a record.
 	terms []distinctKey
 	// sources are the columns that the expressions of the list read, or none where the ORDER BY is not the
@@ -451,6 +454,7 @@ func (d *distinct) total(l *Limit) error {
 		var primary []int
 		listed := !d.unkeyed
 		for _, position := range read {
+			listed = listed && !d.lone[position]
 			for _, key := range d.primaryOf(position) {
 				if !ordered(key) {
 					primary, listed = append(primary, key), listed && d.find(key) >= 0
@@ -479,11 +483,14 @@ func (d *distinct) total(l *Limit) error {
 	if moved != nil {
 		first = "write " + strings.Join(moved, ", ") + " before the *, and "
 	}
-	if d.from == "" && slices.ContainsFunc(missing, func(name string) bool { return strings.HasPrefix(name, "x.") }) {
+	if d.from == "" && !d.joined() && slices.ContainsFunc(missing, func(name string) bool { return strings.HasPrefix(name, "x.") }) {
 		rest += ", with x as the alias of the subquery"
 	}
 	return &stmt.NotSupportedError{What: what + first + rest, Offset: l.Offset}
 }
+
+// joined reports whether the rows are those of a join, whose columns have the names of their tables before them.
+func (d *distinct) joined() bool { return strings.ContainsRune(d.table.GetColumns()[0].GetName(), 0) }
 
 // primaryOf gives the positions of the primary key of the table that has the column at position.
 func (d *distinct) primaryOf(position int) []int {
@@ -491,10 +498,9 @@ func (d *distinct) primaryOf(position int) []int {
 		name, _, _ := strings.Cut(d.table.GetColumns()[i].GetName(), "\x00")
 		return name
 	}
-	joined := strings.ContainsRune(d.table.GetColumns()[0].GetName(), 0)
 	var key []int
 	for _, k := range primaryKey(d.table) {
-		if !joined || table(k) == table(position) {
+		if !d.joined() || table(k) == table(position) {
 			key = append(key, k)
 		}
 	}

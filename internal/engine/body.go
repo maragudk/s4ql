@@ -92,10 +92,15 @@ func planBody(of *stmt.Body) *Body {
 	return b
 }
 
+// merged gives the bodies that the select of the body holds.
+func (b *Body) merged() []*Body {
+	return slices.DeleteFunc(append(slices.Clone(b.Query.Items), b.Query.Body), func(in *Body) bool { return in == nil || !in.Merged })
+}
+
 // weigh the expressions of the body of, and find its constants and tests.
 func (b *Body) weigh(of *stmt.Body) {
-	if in := b.Query.Body; in != nil && in.Merged {
-		b.weight = in.weight
+	for _, in := range b.merged() {
+		b.weight = max(b.weight, in.weight)
 	}
 	largest := 1
 	for _, r := range of.Select.Results {
@@ -155,9 +160,10 @@ func expressionSize(e stmt.Expression) int {
 // special finds the constants and the tests of the body, whose select is in s.
 func (b *Body) special(s *stmt.Body) {
 	b.constants, b.tests = map[string]bool{}, map[string]bool{}
-	within := &Body{}
-	if in := b.Query.Body; in != nil && in.Merged {
-		within = in
+	within := &Body{constants: map[string]bool{}, tests: map[string]bool{}}
+	for _, in := range b.merged() {
+		maps.Copy(within.constants, in.constants)
+		maps.Copy(within.tests, in.tests)
 	}
 	star := false
 	for i, r := range listOf(s.Select) {
@@ -367,6 +373,8 @@ type bodyRead struct {
 	unkeyed []keyName
 	shown   []uint32
 	deep    bool
+	// alike is whether two rows of from can be equal in every column, as those of a UNION ALL.
+	alike bool
 	// within are the types of the columns of from, or nil without a body.
 	within []columnTypes
 	// one is whether the body has at most one row.
@@ -675,7 +683,7 @@ func mergeLevels(l *level, bugs bugs) *level {
 		s.Where = slices.Concat(s.Where[n:], s.Where[:n])
 	}
 	q := queryOf(s)
-	q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
+	q.Joins, q.Subqueries, q.Select, q.Items = len(s.Joins), subqueriesOf(s.Subqueries), s, inner.query.Items
 	// The merged level has the table of the level that it holds, by whose names it is written.
 	return &level{query: q, bodyRead: inner.bodyRead, items: inner.items, bugs: inner.bugs, table: inner.table, in: inner.in, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last, hidden: hidden}
 }
@@ -1046,6 +1054,8 @@ func (l *level) describe() {
 		if l.unkeyed != nil {
 			hidden, around.deep, primary = slices.Clone(l.unkeyed), true, l.shown
 		}
+		// The arms of a UNION ALL can give a row twice, and DISTINCT and the groups leave one.
+		around.alike = l.alike && !l.query.Root.(*Project).Distinct
 		for _, k := range primary {
 			show(keyNameOf(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == int(k) })
 		}

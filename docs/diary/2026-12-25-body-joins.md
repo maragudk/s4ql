@@ -43,3 +43,93 @@ Nothing yet.
 ### Future work
 
 All of the brief.
+
+## Step 2: The statement pass, the engine, and the table of held rows
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-body-joins/brief.md and carry it out.
+**Interpretation:** Build it: a body merges into the join, streams as its first item, or is computed once and held.
+**Inferred intent:** One rule that the text alone decides, with SQLite's rows, its order of errors, and one computation of each body.
+
+### What I did
+
+Commit 1942ac23. The statement pass takes a body for any item of a join, and `/internal/sql/stmt/merge.go` got `Select.MergeItem`, which writes a plain body into the join. `/internal/engine/joinedbody.go` decides how each body runs, and `/internal/core/rowtable.go` is the new table of held rows: in Go up to the limit of a sort, then in a temporary file, looked up by the columns that the join compares with `=`. The allow-list and the rewriter of #401, `/internal/sql/stmt/rewrite.go`, went away with its tests, because the engine does what its message said. The event got `materialized`, `statement.bodies.held_rows`, and `statement.bodies.spilled`.
+
+### Why
+
+SQLite streams the first item and computes the later ones before the loops. The same three ways give its order of errors without a plan that depends on statistics.
+
+### What worked
+
+Deciding from the text alone. No statement changes its way of running with an index, so a refusal and an order hold for a statement as it is written.
+
+### What didn't work
+
+Merging a common table expression that computes a value into each place that reads it computed the value once for each place, and `randomblob` would have given two values. Such a one is held now. A merged body with a computed value on the right of a left join gave `0` for `coalesce(n, 0)` in a row without a match, where SQLite gives NULL. It is held too.
+
+### What I learned
+
+SQLite computes a common table expression that two places read even under `where 1 = 0`, and one that a single place reads not at all.
+
+### What was tricky
+
+The names. SQLite resolves the names of every body before those of the join, and gives the errors in that order. Two items without an alias have no name to tell them apart, so the engine gives them one of bytes that no text can hold, and must keep it out of messages and events.
+
+### What warrants review
+
+`Body.mergesInto` and `level.mergeItems` in `/internal/engine/joinedbody.go`: every condition there was a wrong answer before it was a rule.
+
+### Future work
+
+A body that is a join is never merged, and a condition around a held body does not go into it.
+
+## Step 3: The checks
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the same as in step 1.
+**Interpretation:** A profile in slot 42 for the four generated checks, a model, planted bugs, seeds for `FuzzSQL`, and a search of my own.
+**Inferred intent:** The checks must find a fault that nobody thought of, and must be shown to do so.
+
+### What I did
+
+Commits bc9d5a09, 52db28df, and 485361f4. The profile is a new one, `bodyjoins`, so that no count of `cte` moves but for its refusals that no longer exist. `stmttest.BodyJoinModel` has SQLite run each body that is not merged alone, and joins the rows as literal rows through `JoinModel`. Thirteen bugs are planted. My own search draws joins over four tables with another generator and compares six draws of directions of each with SQLite's answer to the text.
+
+### Why
+
+SQLite never sees a body beside a table in the model, so a fault in how SQLite moves conditions cannot excuse one in s4ql, and the text as written is compared too.
+
+### What worked
+
+The planted bugs measured the profile. `joinedTurned` was found by 2 of 100 seeds and `joinedWindowLate` by 14, because an `order by` of the join hid the order of the held rows. `children`, a draw that joins the rows of a body to their parents and leaves their order to the body, brought them to 13 and 36 of 60.
+
+### What didn't work
+
+`joinedNullsMatch` at first gave other lookups and no other row, since the condition of the join was still tested on what the lookup found. The bug now lets the condition pass too. `BodyJoinModel` panicked on a statement of `FuzzSQL` with fewer arguments than parameters, so a body outside the profile is judged by `pair.checkBody`.
+
+A sweep of odd forms found two faults that no generator draws. `select * from x join x on x.g = x.g` gave `ambiguous column name: main.x.g`, where SQLite gives `*.x.g`, and `select *` over a table and a body of one name gave that error where SQLite gives rows. The second is refused now, with the advice to give each an alias. The writer of the READMEs saw that `statement.join.table` held the internal name of a subquery without an alias:
+
+```
+joinedbody_test.go:293: Expected ",", but got "\xff\xff,\xff\xff\xff"
+```
+
+### What I learned
+
+The last search of 60,000 statements left four where SQLite gives `integer overflow` and s4ql no row. Three are conditions that SQLite computes early, as in a join of tables. In the fourth, SQLite writes the join once for each arm of a `union all`, which reads the other body twice, so a `where 1 = 0` does not keep it from being computed.
+
+### What was tricky
+
+`statement.rows_read` is what tells a body that is computed for each row of the join from one that is computed once, since both give the same rows. The model bounds it by the rows of the tables of the bodies.
+
+### What warrants review
+
+What the model does not hold, in the list in `/internal/sql/stmt/stmttest/README.md`. Those statements are compared with SQLite's rows alone.
+
+### Future work
+
+Mutation testing in CI.

@@ -1821,7 +1821,8 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `FULL join` | A FULL JOIN, including FULL OUTER JOIN and LEFT RIGHT JOIN, which SQLite reads as FULL JOIN. |
 | `NATURAL join` | A NATURAL JOIN would compare every column name the tables share. |
 | `join without ON` | JOIN, INNER JOIN, CROSS JOIN, or LEFT JOIN omits ON. |
-| `join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1` | As `join without ON`, where a table of the join is a CTE or a subquery in FROM. |
+| `join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1` | As `join without ON`, for another join where a table is a CTE or a subquery in FROM. |
+| `join without ON; where a CTE or a subquery in FROM on the right of a LEFT JOIN gives at most one row, such as an aggregate without GROUP BY, write ON 1 = 1` | As `join without ON`, for a `left join` whose right table is a CTE or a subquery in FROM. |
 | `RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives` | A RIGHT JOIN follows another join. Swapped, it would be a LEFT JOIN of a join in parentheses. |
 | `join of more than 8 tables; join the first 8, and read the others in a second SELECT of the same transaction, by the keys that this one gives` | A ninth table follows. SQLite takes 64. |
 | `join in parentheses; write the tables one after another without them` | FROM has other parentheses, as in `from (a join b on b.k = a.k) join c on c.k = b.k`, or around one table. |

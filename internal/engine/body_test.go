@@ -239,6 +239,9 @@ func TestEngine_bodySeveralTypes(t *testing.T) {
 	bodies := []struct{ name, src string }{
 		{"merged", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p) as x"},
 		{"streamed", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p order by k limit 6) as x"},
+		{"merged into a join", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p) as x join (select k as j from p order by j limit 6) as y on y.j = x.k"},
+		{"streamed into a join", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p order by k limit 6) as x join (select k as j from p order by j limit 6) as y on y.j = x.k"},
+		{"held for a join", "(select k as j from p) as y join (select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p order by k limit 6) as x on x.k = y.j"},
 	}
 	for _, body := range bodies {
 		t.Run("should give the values as SQLite does over a body that is "+body.name, func(t *testing.T) {

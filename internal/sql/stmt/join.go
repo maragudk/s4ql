@@ -170,6 +170,13 @@ func (r *recognizer) join(core *ast.SimpleSelect, i int) (Join, int) {
 		r.inLeft = false
 		r.checkWhereDepth(j.On, depth)
 	default:
+		if left {
+			// Another order of the tables would be another question.
+			if r.readsBody(item) {
+				r.reject("join without ON; where a CTE or a subquery in FROM on the right of a LEFT JOIN gives at most one row, such as an aggregate without GROUP BY, write ON 1 = 1")
+			}
+			r.reject("join without ON")
+		}
 		if j.Body != nil || slices.ContainsFunc(core.From.Items[:i], func(item *ast.FromItem) bool { return r.readsBody(item) }) {
 			r.reject("join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1")
 		}

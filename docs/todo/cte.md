@@ -73,6 +73,9 @@ A common table expression or a subquery in `from`, a *body*, is a table of an in
 - **A CTE that computes a value and that several places read is held,** also where each place could merge it: its value can fail, and is computed once. A CTE of columns alone is merged into each place, and reads its table once for each, in the one state that a statement sees.
 - **A false condition computes no body, but for one that several places read,** which SQLite computes too.
 - **An equality is required of a held body,** as a key is of a table. Any column serves. A body of one row needs none, so `join (select max(ts) as m from t) as x on 1 = 1` runs.
+- **Where no equality holds for every pair, a constant does.** For `join x on x.c > g.k` the message says to put `1 as one` in the list of `x` and `x.one = 1` in the `on`. The join then reads every held row for each row before it, which the text now says.
+- **An alias changes nothing in how a join runs.** A subquery without one is merged by the same rule, so a message that adds an alias to name a column leads to the statement that it names.
+- **A `union all` can give two equal rows,** so its columns order its rows but do not tell them apart. After such a body the order of a later table is sorted, not taken from the loops.
 - **The event says `materialized` for a held body** in `statement.bodies` and, for its lookup, in `statement.join.access`. `statement.bodies.held_rows` has the rows of the held bodies and `statement.bodies.spilled` whether those of one went to a file: the two numbers that tell why such a join is slow. A CTE that several places read is there once.
 - **The profile is a new one, `bodyjoins`, in slot 42,** and not `cte`. The `cte` profile keeps its joins with bodies, whose statements are what they were, and its counts of other kinds do not move.
 

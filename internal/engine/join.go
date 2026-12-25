@@ -48,7 +48,7 @@ func (b build) scope(ctx context.Context, n *Scan, s *scan) error {
 		inner := src.(*scan)
 		s.join = &nestedLoop{before: s.join, number: s.join.count() + 1, outer: scan{r: b.r, table: outer, streams: first.streams, body: first.body, held: first.held}, inner: *inner, offset: in.Table.Offset, leftJoin: in.Left, bugs: b.how.bugs}
 		if b.level != nil && b.level.items != nil {
-			s.join.one = b.level.items[b.item].one
+			s.join.one, s.join.alike = b.level.items[b.item].one, b.level.items[b.item].alike
 			if in.Table.Raw == "" && s.join.inner.streams {
 				s.join.offset = b.level.query.Items[b.item].Offset
 			}
@@ -209,6 +209,8 @@ type nestedLoop struct {
 	leftJoin bool
 	// one is whether the inner table is a body of at most one row.
 	one bool
+	// alike is whether two rows of that body can be equal in every column.
+	alike bool
 	// match holds the conditions of ON of a left join. left holds those of the outer row alone, which only
 	// the first loop has, and right the others.
 	match filter
@@ -238,6 +240,23 @@ func (j *nestedLoop) loops() []*nestedLoop {
 	all := make([]*nestedLoop, j.count())
 	for ; j != nil; j = j.before {
 		all[j.number-1] = j
+	}
+	return all
+}
+
+// lone gives the columns of the joined row that are those of a body without a key on the right of a left join, or nil.
+func (j *nestedLoop) lone() map[int]bool {
+	var all map[int]bool
+	for _, l := range j.loops() {
+		if !l.leftJoin || !l.inner.streams || len(l.inner.table.GetPrimaryKey()) > 0 {
+			continue
+		}
+		if all == nil {
+			all = map[int]bool{}
+		}
+		for i := range l.inner.table.GetColumns() {
+			all[l.width()+i] = true
+		}
 	}
 	return all
 }
@@ -682,7 +701,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 		return refuse("an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once")
 	}
 	if j.inner.streams {
-		return refuse(fmt.Sprintf("a CTE or a subquery in FROM of more than one row needs an equality%s of one of its columns with a column of %s table or a constant", in, outerName))
+		return refuse(fmt.Sprintf("a CTE or a subquery in FROM of more than one row needs an equality%s of one of its columns with a column of %s table or a constant, and where none holds for every pair, 1 as one in its list and %s.one = 1 in the ON", in, outerName, identifier(t.GetTable())))
 	}
 	return refuse(fmt.Sprintf("pin the first column of a key or index by equality%s with a column of %s table or a constant", in, outerName))
 }
@@ -691,7 +710,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 func (j *nestedLoop) finds(side []condition, indexes []*s4qlpb.CreateIndex) bool {
 	return slices.ContainsFunc(side, func(c condition) bool {
 		by, _, ok := j.lookupBy(c)
-		return ok && (by.op == stmt.OpEqual || by.op == stmt.OpIsNull) && j.inner.leads(indexes, by.position)
+		return ok && (by.op == stmt.OpEqual || by.op == stmt.OpIsNull && !j.inner.streams) && j.inner.leads(indexes, by.position)
 	})
 }
 
@@ -1215,6 +1234,10 @@ func (j *nestedLoop) delivers(by []core.KeyColumn) bool {
 			// It has at most one row for each outer row, whose columns order nothing.
 			for len(rest) > 0 && rest[0].Position >= l.width() && rest[0].Position < l.width()+len(l.inner.table.GetColumns()) {
 				rest = rest[1:]
+			}
+			if l.alike && !l.one && len(rest) > 0 {
+				// The loops after it run once for each of two equal rows.
+				return false
 			}
 			backward = append(backward, false)
 			continue
