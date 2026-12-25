@@ -8802,7 +8802,8 @@ func (p *pair) severalRan(src string, parts []stmt.Part, args []any, got outcome
 		}
 		return false
 	})
-	if !p.pinned && !sets {
+	if (!p.pinned || p.foreigns) && !sets {
+		// The count is of another connection, or of a table that references itself: see [pair.poolAffected].
 		return ""
 	}
 	if got.affected != fmt.Sprint(changes) {
