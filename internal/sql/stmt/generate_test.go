@@ -203,6 +203,23 @@ func difference(a, b stmt.Statement) string {
 			}
 		}
 	}
+	foreignKeys := func(a, b []stmt.ForeignKey) {
+		if len(a) != len(b) {
+			diffs = append(diffs, "number of FOREIGN KEYs")
+			return
+		}
+		for i := range a {
+			names(a[i].Columns, b[i].Columns, "column of FOREIGN KEY")
+			names([]stmt.Name{a[i].Parent}, []stmt.Name{b[i].Parent}, "parent")
+			names(a[i].ParentColumns, b[i].ParentColumns, "column of the parent")
+			if a[i].OnDelete != b[i].OnDelete {
+				diffs = append(diffs, "action")
+			}
+			if a[i].OfColumn != b[i].OfColumn {
+				diffs = append(diffs, "place of FOREIGN KEY")
+			}
+		}
+	}
 	// values of as many terms, a and b.
 	values := func(a, b []stmt.Term) {
 		for i := range a {
@@ -383,6 +400,7 @@ func difference(a, b stmt.Statement) string {
 				diffs = append(diffs, "side of UNIQUE")
 			}
 		}
+		foreignKeys(a.ForeignKeys, b.ForeignKeys)
 	case *stmt.Insert:
 		b := b.(*stmt.Insert)
 		if a.Table.Value != b.Table.Value {
@@ -512,6 +530,7 @@ func difference(a, b stmt.Statement) string {
 		if columnText(a.Column) != columnText(b.Column) {
 			diffs = append(diffs, "column")
 		}
+		foreignKeys(a.ForeignKeys, b.ForeignKeys)
 	}
 	if diffs == nil {
 		return fmt.Sprintf("the same %T", a)
@@ -882,7 +901,15 @@ var nearMisses = map[string][]string{
 		"create table %[1]v (%[2]v %[4]v primary key, w int default 1 unique unique) strict, without rowid",
 		"create table if not exists %[1]v (%[2]v %[4]v primary key default +1) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key collate binary) strict, without rowid",
-		"create table %[1]v (%[2]v %[4]v primary key references u (x)) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key references u) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key references u (x) on delete restrict) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key references u (x) on delete set null) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key references u (x) on update cascade) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key references u (x) match full) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key references u (x) not deferrable) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key constraint c references u (x)) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key, constraint c foreign key (%[2]v) references u (x)) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key, foreign key (%[2]v, %[2]v) references u (x, y)) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key references u deferrable initially deferred) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key asc) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key desc) strict, without rowid",

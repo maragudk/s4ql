@@ -116,3 +116,42 @@ func TestTempBudgetChange(t *testing.T) {
 	stepToLimit()
 	is.Error(t, sqlite.ErrTempLimit, s.Finalize())
 }
+
+func TestConn_BrokenForeignKeys(t *testing.T) {
+	t.Run("should report whether a deferred foreign key is broken, as statements break and mend it and a savepoint rolls back", func(t *testing.T) {
+		c, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, c.Close()) })
+		is.True(t, !c.BrokenForeignKeys())
+		is.NotError(t, c.Exec("create table p (a integer primary key) strict"))
+		is.NotError(t, c.Exec("create table c (a integer primary key, b integer references p (a) deferrable initially deferred) strict"))
+		is.NotError(t, c.Exec("begin"))
+		for _, step := range []struct {
+			sql    string
+			broken bool
+		}{
+			{sql: "insert into c values (1, null)"},
+			{sql: "insert into c values (2, 7)", broken: true},
+			{sql: "insert into c values (3, 7)", broken: true},
+			{sql: "delete from c where a = 2", broken: true},
+			{sql: "insert into p values (7)"},
+			{sql: "savepoint s"},
+			{sql: "delete from p", broken: true},
+			{sql: "rollback to s"},
+			{sql: "update c set b = 8 where a = 3", broken: true},
+			{sql: "update c set b = 7 where a = 3"},
+		} {
+			is.NotError(t, c.Exec(step.sql), step.sql)
+			is.Equal(t, step.broken, c.BrokenForeignKeys(), step.sql)
+		}
+		is.NotError(t, c.Exec("commit"))
+	})
+
+	t.Run("should panic on a closed connection", func(t *testing.T) {
+		c, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		is.NotError(t, c.Close())
+		defer func() { is.Equal(t, "sqlite: connection is closed", recover().(string)) }()
+		c.BrokenForeignKeys()
+	})
+}

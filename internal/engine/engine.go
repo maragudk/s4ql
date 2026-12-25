@@ -705,7 +705,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		return built(p, err), nil, err
 	}
 	r.reads(tx, s)
-	defer func() { r.inserted(s) }()
+	defer func() { r.wrote(s) }()
 	if returns {
 		r.drew(order)
 		if ret := returnsOf(s); ret != nil {
@@ -733,6 +733,9 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		return checked(failed, err), nil, err
 	}
 	n, err := runSavepointed(ctx, r, tx, s)
+	if err == nil {
+		err = checkForeignKeys(ctx, tx, s, e.bugs.foreignKeyBugs)
+	}
 	if err != nil {
 		// The planted bug commitFailed commits what the statement changed.
 		ended = c.commitFailed(ctx, tx, sql)
@@ -980,17 +983,24 @@ type readOnly struct {
 	readTx
 }
 
-func (readOnly) createTable(context.Context, *s4qlpb.CreateTable) error         { return nil }
-func (readOnly) dropTable(context.Context, string) error                        { return nil }
-func (readOnly) createIndex(context.Context, *s4qlpb.CreateIndex) error         { return nil }
-func (readOnly) dropIndex(context.Context, string) error                        { return nil }
-func (readOnly) addColumn(context.Context, string, *s4qlpb.Column, error) error { return nil }
-func (readOnly) upsert(context.Context, string, []*s4qlpb.Value) error          { return nil }
+func (readOnly) createTable(context.Context, *s4qlpb.CreateTable) error { return nil }
+func (readOnly) dropTable(context.Context, string) error                { return nil }
+func (readOnly) createIndex(context.Context, *s4qlpb.CreateIndex) error { return nil }
+func (readOnly) dropIndex(context.Context, string) error                { return nil }
+func (readOnly) addColumn(context.Context, string, *s4qlpb.Column, []*s4qlpb.ForeignKey, error) error {
+	return nil
+}
+func (readOnly) upsert(context.Context, string, []*s4qlpb.Value) error { return nil }
 func (readOnly) insertNew(context.Context, string, []*s4qlpb.Value, core.Conflict) (bool, error) {
 	return false, nil
 }
 func (readOnly) delete(context.Context, string, []*s4qlpb.Value) (bool, error)            { return false, nil }
 func (readOnly) keys(context.Context, string, []core.KeyColumn, func(keySet) error) error { return nil }
+func (readOnly) references(context.Context, string) ([]core.Reference, error)             { return nil, nil }
+func (readOnly) children(context.Context, core.Reference, []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(func([]*s4qlpb.Value, error) bool) {}
+}
+func (readOnly) foreignKeysBroken(context.Context) (bool, error) { return false, nil }
 
 // query runs the plan q, with args for its parameters, in a read transaction of its own, and gives
 // its rows, which hold the transaction until they end. The transaction ends if the rows cannot be

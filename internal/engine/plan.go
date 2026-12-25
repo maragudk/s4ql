@@ -51,6 +51,8 @@ type CreateTable struct {
 	Key        []stmt.Name
 	// Unique holds the constraints of uniqueness, in the order of the text.
 	Unique []stmt.Unique
+	// ForeignKeys holds the foreign keys of the columns and of the table, in the order of the text.
+	ForeignKeys []stmt.ForeignKey
 	// SQL is the text that SQLite keeps for the table, as [stmt.CreateTable] gives it, which
 	// decides whether SQLite refuses the statement as too big. [Format] does not print it.
 	SQL string
@@ -60,13 +62,16 @@ type CreateTable struct {
 // column of the primary key never is. Default is the literal of its DEFAULT, a [*Null] for DEFAULT
 // NULL, an [*Arithmetic] for a DEFAULT that is an expression, which has no column and no parameter,
 // or nil if it says none. NotConstant reports whether its DEFAULT is one that SQLite refuses as not
-// constant, as [stmt.Default.NotConstant] says, which has no Default.
+// constant, as [stmt.Default.NotConstant] says, which has no Default, and DefaultStart is where that one
+// starts in the text.
 type ColumnDef struct {
 	Name        stmt.Name
 	Type        s4qlpb.Type
 	Nullable    bool
 	Default     Expr
 	NotConstant bool
+
+	DefaultStart int
 }
 
 // DropTable drops a table, which must exist, or, if IfExists, does nothing where no table of its
@@ -109,6 +114,8 @@ type AddColumn struct {
 	Column     ColumnDef
 	PrimaryKey bool
 	WithRows   error
+	// ForeignKeys holds the foreign keys of the column, in the order of the text.
+	ForeignKeys []stmt.ForeignKey
 	// SQL is the text of the column, as [stmt.AddColumn] gives it, which decides whether SQLite takes
 	// the statement under the length limit. [Format] does not print it.
 	SQL string
@@ -555,7 +562,7 @@ func (*Arithmetic) expr()  {}
 func NewPlan(s stmt.Statement) Plan {
 	switch s := s.(type) {
 	case *stmt.CreateTable:
-		p := &CreateTable{Table: s.Table, IfNotExists: s.IfNotExists, PrimaryKey: s.Key(), Key: s.PrimaryKey, Unique: s.Unique, SQL: s.SQL}
+		p := &CreateTable{Table: s.Table, IfNotExists: s.IfNotExists, PrimaryKey: s.Key(), Key: s.PrimaryKey, Unique: s.Unique, ForeignKeys: s.ForeignKeys, SQL: s.SQL}
 		for _, c := range s.Columns {
 			p.Columns = append(p.Columns, columnDef(c))
 		}
@@ -567,7 +574,7 @@ func NewPlan(s stmt.Statement) Plan {
 	case *stmt.DropIndex:
 		return &DropIndex{Index: s.Index, IfExists: s.IfExists}
 	case *stmt.AddColumn:
-		p := &AddColumn{Table: s.Table, Column: columnDef(s.Column), PrimaryKey: s.Column.PrimaryKey, SQL: s.SQL}
+		p := &AddColumn{Table: s.Table, Column: columnDef(s.Column), PrimaryKey: s.Column.PrimaryKey, ForeignKeys: s.ForeignKeys, SQL: s.SQL}
 		if err := s.RowsError(); err != nil {
 			p.WithRows = err
 		} else if s.Column.Default.CastOfLiteral() {
@@ -902,7 +909,7 @@ func term(t stmt.Term) Expr {
 
 // columnDef of the column c of a statement.
 func columnDef(c stmt.Column) ColumnDef {
-	column := ColumnDef{Name: c.Name, Type: columnType(c.Type), Nullable: !c.PrimaryKey && !c.NotNull, NotConstant: c.Default.NotConstant}
+	column := ColumnDef{Name: c.Name, Type: columnType(c.Type), Nullable: !c.PrimaryKey && !c.NotNull, NotConstant: c.Default.NotConstant, DefaultStart: c.Default.Span.Start}
 	if c.Default.Value != nil || c.Default.Expression.Present() {
 		column.Default = term(stmt.Term{Value: c.Default.Value, Expression: c.Default.Expression})
 	}
@@ -923,11 +930,17 @@ func formatColumn(b *strings.Builder, c ColumnDef) {
 	}
 }
 
+// formatReferences writes what the foreign key k references and its action, as [Format] prints it.
+func formatReferences(k stmt.ForeignKey) string {
+	return fmt.Sprint(" references ", k.Parent.Raw, " (", names(k.ParentColumns), ") on delete ", strings.ToLower(k.OnDelete.String()))
+}
+
 // Format the plan p as text: a line for each statement and node, with the nodes that a node reads
 // from indented under it, and every name as the statement writes it. A column of a table that takes
 // NULL has NULL after its type, and every other column is NOT NULL; a column with a default has
 // DEFAULT and its literal or its expression after that, or DEFAULT not constant. The constraints of
-// uniqueness come after the columns, before the primary key or after it as SQLite makes their indexes. An upsert has its ON CONFLICT clause after its columns, with its
+// uniqueness come after the columns, before the primary key or after it as SQLite makes their indexes, and
+// the foreign keys after those, each with its action. An upsert has its ON CONFLICT clause after its columns, with its
 // WHERE as a filter prints its conditions.
 func Format(p Plan) string {
 	var b strings.Builder
@@ -957,6 +970,9 @@ func Format(p Plan) string {
 		}
 		b.WriteString(")")
 		unique(false)
+		for _, k := range p.ForeignKeys {
+			fmt.Fprint(&b, ", foreign key (", names(k.Columns), ")", formatReferences(k))
+		}
 		b.WriteString(")\n")
 	case *DropTable:
 		fmt.Fprint(&b, "drop table ", ifClause(p.IfExists, "if exists "), p.Table.Raw, "\n")
@@ -978,6 +994,9 @@ func Format(p Plan) string {
 		fmt.Fprint(&b, "alter table ", p.Table.Raw, " add column ")
 		formatColumn(&b, p.Column)
 		b.WriteString(ifClause(p.PrimaryKey, " primary key"))
+		for _, k := range p.ForeignKeys {
+			b.WriteString(formatReferences(k))
+		}
 		b.WriteString("\n")
 	case *Insert:
 		fmt.Fprint(&b, "insert into ", p.Table.Raw)
