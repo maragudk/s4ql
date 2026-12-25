@@ -7551,7 +7551,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
 	// nameFromZero is found by its own violation in 64 of 1,000, and in one of the first 100.
-	// adviceComputes is found by its own violation in 26 of 1,000.
+	// adviceComputes is found by its own violation in 12 of 1,000.
 	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.

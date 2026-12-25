@@ -284,3 +284,60 @@ The order of the cases in `bodyInJoin`, and `TestEngine_bodyRefusals` in `/inter
 ### Future work
 
 The open points at the end of the section in `/docs/todo/cte.md`.
+
+## Step 7: A list of what the refusal may rewrite, and a check that follows the message
+
+**Author:** hunt-fixes builder, a second one
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at [the lead's scratch directory] and carry it out.
+
+**Interpretation:** The brief turns the advice of step 6 around: the refusal of a body beside another table writes a statement only for shapes on a list, each covered by a generated check, and every other body gets one message that holds for any statement. A generated check reads the message, does what it says, and fails on other rows, another error, or a second refusal. The brief also asks for the hunt's cases, the rest of the whole `real` in `returning` after #398, and a merge with `main`.
+
+**Inferred intent:** The messages of step 6 were clever, and each review found another statement for which one was wrong. A short list can be right.
+
+### What I did
+
+`rewriteBodies` in `/internal/sql/stmt/rewrite.go` replaces the choice of `bodyInJoin`. It writes the whole statement, with the order of its arguments, or gives the other message. `stmttest.DrawBesides` draws joins on both sides of the list, and `followRewrite` and `followApart` in `/internal/engine/besides_test.go` do what the message says, on SQLite and on the engine. The planted bug `adviceComputes` puts a body that computes a value on the list. In `returning`, `min` and `max` of several values are now refused for a `real` as `case` and `coalesce` are. I measured every function that s4ql has: only `case`, `coalesce`, `ifnull`, `nullif`, `iif`, `if`, `min`, and `max` hand on the integer. `/internal/engine/hunt_test.go` is the file of the branch `hunt` with its findings 1 to 3 fixed.
+
+I merged `main` at 30490f9e, and at 6eaa15c7 at the end.
+
+### Why
+
+An agent follows the message without a person. A wrong statement there costs more than a missing one.
+
+### What worked
+
+The generated search found a fault in my own list before any reviewer did: `... where y.h + 1 > 2 and y.h < 100` overflowed in a row that the body leaves out. The reviewers' searches with tables of odd column names found what mine could not draw.
+
+### What didn't work
+
+Four rounds of review were needed, each of one Claude reviewer on Opus and codex.
+
+- Round 1: a column `true` of a table is `column2` in a body, so `x.column2` gave another column (111 and 222 in codex's case). `order by k, x.k` got a statement that the engine then refused with `column named twice in ORDER BY`. The advice to read a table by `k in (?, ?)` was wrong for an `on` with `>`: my check read the whole table, so it never tried the advice.
+- Round 2: an alias `column2` beside a `*`, and `group by k + 1, x.k + 1`.
+- Round 3, from both reviewers: `select a from (select p, a from c) as x join p ...`, where `c` has no `a`, read `p.a`. And a computed value in `where` can fail for a row that a join leaves out.
+- Round 4: nothing that takes a form off the list.
+
+Each fix but one made the list shorter. I had begun with a list that was too long.
+
+The first recount failed. `cte-2268` gave `the engine computed 1 subqueries of a call whose subqueries SQLite does not run`, because the statements of the advice computed subqueries that the test counted for the call. `TestConn_differential` gave `"create index besides_items on items (h)": 8/8: attempt to write a readonly database`: a check that follows advice in the middle of a sequence must not write. It now takes the announced refusal there, and `TestEngine_besides` creates the indexes first.
+
+A stray `cat >> /dev/null` in one of my commands waited for its input and cost 15 minutes. A run of `go test` without `-timeout` ended after ten minutes in the planted bugs.
+
+### What I learned
+
+SQLite gives a body names of its own for some columns, so "the same name" is no safe reason for a rewrite. And a check that follows advice must follow all of it, also the part that only saves reading.
+
+### What was tricky
+
+A name without its table. If each body has a list, the name can be written with its table, and a wrong list then gives an error. If a table without a list stands beside it, SQLite would refuse a name that both have, and the pass cannot know. That form is off the list.
+
+### What warrants review
+
+`rewriteBodies`, `owner`, and `termsDiffer` in `/internal/sql/stmt/rewrite.go`, with the reasons in the comment of `rewriteBodies`. To validate, run `go test ./internal/engine -run '^TestEngine_besides$' -besides 40000 -v`, which logs how many statements were written and which forms got the other message.
+
+### Future work
+
+The open points in the section "What a refusal beside another table says to do" of `/docs/todo/cte.md`. `between` with constants could join the plain conditions, with a draw of its own.
