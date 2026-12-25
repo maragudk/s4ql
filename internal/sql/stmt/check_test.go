@@ -364,7 +364,7 @@ func TestCheck_corpus(t *testing.T) {
 	if slow() {
 		sqls = every(sqls, 10)
 	}
-	excused(t, verifyAll(t, sqls), 42, 184)
+	excused(t, verifyAll(t, sqls), 42, 187)
 }
 
 // TestCheck_corpusMutants checks the pass against SQLite on one-token mutants of the corpus.
@@ -377,7 +377,7 @@ func TestCheck_corpusMutants(t *testing.T) {
 	for i, sql := range entries {
 		sqls = append(sqls, parsetest.Mutants(sql, *seed+uint64(i), 1)...)
 	}
-	excused(t, verifyAll(t, sqls), 57, 169)
+	excused(t, verifyAll(t, sqls), 66, 165)
 }
 
 var grammarCount = flag.Int("grammar", 20000, "sentences of the grammar in TestCheck_grammar")
@@ -3047,7 +3047,7 @@ var checkCases = []checkCase{
 	{name: "returning a column that the list of the insert does not name", src: "insert into t (v) values (1) returning w",
 		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 40}, Table: name("t", "t", 12), Columns: []stmt.Name{name("v", "v", 15)}, Values: []stmt.Term{lit(stmt.Integer(1), 26, 27)},
 			Returning: ret(29, 40, name("w", "w", 39))}},
-	{name: "returning a negative zero, which SQLite stores in a REAL column as zero", src: "insert into t (v) values (-0.0) returning v",
+	{name: "returning a negative zero, whose sign SQLite keeps in a REAL column", src: "insert into t (v) values (-0.0) returning v",
 		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 43}, Table: name("t", "t", 12), Columns: []stmt.Name{name("v", "v", 15)}, Values: []stmt.Term{lit(stmt.Real(math.Copysign(0, -1)), 26, 30)},
 			Returning: ret(32, 43, name("v", "v", 42))}},
 	{name: "returning a column named * in double quotes", src: `insert into t (v) values (1) returning "*"`,

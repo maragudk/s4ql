@@ -158,19 +158,20 @@ func declaredType(src string, tn *ast.TypeName) (string, int) {
 		return "", 0
 	}
 	s := span(src, tn)
-	// A type that ends in ALWAYS, or GENERATED ALWAYS, loses it if it is 16 bytes or more: the
-	// parser can take these keywords for words of the type.
-	if n := len(s); n >= 16 && foldEqual(s[n-6:], "always") {
-		s = s[:n-6]
-		for s != "" && isSpace(s[len(s)-1]) {
-			s = s[:len(s)-1]
+	// A type whose last two tokens are GENERATED ALWAYS loses them: the parser can take these keywords for
+	// words of the type.
+	var ts []token.Token
+	for _, t := range token.Tokens(s) {
+		if t.Kind != token.Space && t.Kind != token.Comment {
+			ts = append(ts, t)
 		}
-		if n := len(s); n >= 9 && foldEqual(s[n-9:], "generated") {
-			s = s[:n-9]
-			for s != "" && isSpace(s[len(s)-1]) {
-				s = s[:len(s)-1]
-			}
+	}
+	if n := len(ts); n >= 2 && ts[n-2].Kind == token.Generated && ts[n-1].Kind == token.Always {
+		end := 0
+		if n > 2 {
+			end = ts[n-3].Offset + ts[n-3].Len
 		}
+		s = s[:end]
 	}
 	if len(s) >= 3 {
 		// sqlite3DequoteToken: the quotes come off if there is no quote inside them; the last byte

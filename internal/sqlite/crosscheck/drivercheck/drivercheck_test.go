@@ -1706,11 +1706,6 @@ const (
 	// the second when the statement runs, by its rule, which [pair.several] checks, and SQLite runs the
 	// statements before.
 	excusedSeveralArguments = "the wrong number of arguments of a text of several statements, checked against s4ql's rule"
-	// excusedSeveralEnd is a text of several statements whose last statement ends in a semicolon
-	// after which an empty statement or a comment follows, for which mattn's result is 0 rows affected,
-	// its fix of its issue 963, where s4ql gives SQLite's count of changes after the text, which
-	// [pair.several] requires of it.
-	excusedSeveralEnd = "mattn's result of 0 rows affected after a text of several statements that ends in an empty statement, where s4ql gives SQLite's count"
 	// excusedSeveralReturning is a text of several statements whose last statement has RETURNING, for
 	// which mattn's result is SQLite's count of changes before that statement, as
 	// [severalBeforeLast] measures it, since it steps the statement once, where s4ql gives SQLite's
@@ -5921,10 +5916,10 @@ var sequences = map[string][]step{
 	"returning on an insert, an update, and a delete, through each call": {
 		{callExec, t5, ""},
 		{callExec, "create index i5 on t5 (v2)", ""},
-		// An insert gives the row as the table stores it, with the default and NULL, and 0.0 for -0.0.
+		// An insert gives the row as the table stores it, with the default and NULL, and -0.0 with its sign.
 		{callQuery, "insert into t5 (v1, v2) values (1, 'a') returning *", `query: columns "v1,v2,v3,v4,v5" of types "INT,TEXT,REAL,BLOB,INTEGER", rows ["int64:1" "string:a" "float64:0.5" "<nil>:<nil>" "<nil>:<nil>"]`},
 		{callExec, "insert into t5 (v1, v2, v4) values (2, 'b', x'00') returning v1", "exec: 1 affected, last insert id 0"},
-		{callPrepareQuery, "insert into t5 (v1, v2, v3) values (3, 'a', -0.0) returning v3, V1, v3", `prepare, query: columns "v3,v1,v3" of types "REAL,INT,REAL", rows ["float64:0" "int64:3" "float64:0"]`},
+		{callPrepareQuery, "insert into t5 (v1, v2, v3) values (3, 'a', -0.0) returning v3, V1, v3", `prepare, query: columns "v3,v1,v3" of types "REAL,INT,REAL", rows ["float64:-0" "int64:3" "float64:-0"]`},
 		{callQueryRow, "insert into t5 (v1, v5) values (4, -9223372036854775808) returning v5", `query row: row ["int64:-9223372036854775808"]`},
 		{callPrepareExec, "insert into t5 (v1, v4) values (5, x'') returning *", "prepare, exec: 1 affected, last insert id 0"},
 		{callQueryArgument, "insert into t5 (v1, v2) values (6, 'c') returning v1", ""},
@@ -5940,7 +5935,7 @@ var sequences = map[string][]step{
 		{callQuery, "update t5 set v2 = 'z' where v2 = 'z' returning v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"]`},
 		{callExec, "update t5 set v2 = 'y' where v1 = 3 returning *", "exec: 1 affected, last insert id 0"},
 		{callQuery, "update t5 set v1 = 30 where v1 = 3 returning v1, v2", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:30" "string:y"]`},
-		{callQueryArgument, "update t5 set v3 = -0.0 where v1 = ? returning v3, v1", `query with an argument: columns "v3,v1" of types "REAL,INT", rows ["float64:0" "int64:1"]`},
+		{callQueryArgument, "update t5 set v3 = -0.0 where v1 = ? returning v3, v1", `query with an argument: columns "v3,v1" of types "REAL,INT", rows ["float64:-0" "int64:1"]`},
 		{callQuery, "update t5 set v3 = 1.5 where v1 > 100 returning *", `query: columns "v1,v2,v3,v4,v5" of types "INT,TEXT,REAL,BLOB,INTEGER", rows `},
 		{callPrepareQuery, "update t5 set v5 = 7 where v2 is null returning v1, v5", ""},
 		{callQuery, "update t5 set v1 = 1 where v1 = 2 returning v1", "query: query failed with 19/1555: UNIQUE constraint failed: t5.v1"},
@@ -8595,7 +8590,7 @@ func (p *pair) several(src string, c call, supported bool, runs [][]any) (outcom
 			if p.tx != nil && scope == p.tx.kind() {
 				is.NotError(tb, o.QueryRowContext(tb.Context(), "select total_changes()").Scan(&beforeChanges))
 			}
-			failure = p.severalMattn(ordered.src, ordered.parts, stopped, at, args, got, severalExcuse(src, parts), o)
+			failure = p.severalMattn(ordered.src, ordered.parts, stopped, at, args, got, severalExcuse(parts), o)
 			if failure == "" && p.tx != nil && scope == p.tx.kind() {
 				is.NotError(tb, o.QueryRowContext(tb.Context(), "select total_changes()").Scan(&afterChanges))
 				if afterChanges > beforeChanges {
@@ -8763,7 +8758,7 @@ func (p *pair) severalRan(src string, parts []stmt.Part, args []any, got outcome
 		return fmt.Sprintf("s4ql gives %v, and SQLite's count of changes after the text in mattn is %v", got, changes)
 	}
 	if want.affected != fmt.Sprint(changes) {
-		if excuse == excusedSeveralEnd && want.affected != "0" || excuse == excusedSeveralReturning && want.affected != before {
+		if excuse == excusedSeveralReturning && want.affected != before {
 			excuse = ""
 		}
 		if excuse == "" {
@@ -8801,17 +8796,11 @@ func severalBeforeLast(tb testing.TB, src string, parts []stmt.Part, args []any,
 }
 
 // severalExcuse of mattn's result of the text src of several statements, whose count of rows
-// affected is not SQLite's count of changes after the text: [excusedSeveralEnd] for a text whose last
-// statement ends in a semicolon after which a comment or an empty statement follows, for which mattn
-// gives 0, and [excusedSeveralReturning] for a text whose last statement has RETURNING, for which
-// mattn gives SQLite's count before that statement, as it steps the statement once; or "". The
-// caller requires mattn's number of each.
-func severalExcuse(src string, parts []stmt.Part) string {
-	last := parts[len(parts)-1].Statement
-	if end := last.Bounds().End; src[end-1] == ';' && strings.TrimSpace(src[end:]) != "" {
-		return excusedSeveralEnd
-	}
-	if returns(last) {
+// affected is not SQLite's count of changes after the text: [excusedSeveralReturning] for a text whose
+// last statement has RETURNING, for which mattn gives SQLite's count before that statement, as it steps
+// the statement once; or "". The caller requires mattn's number of it.
+func severalExcuse(parts []stmt.Part) string {
+	if returns(parts[len(parts)-1].Statement) {
 		return excusedSeveralReturning
 	}
 	return ""
@@ -9468,10 +9457,8 @@ func TestSeveral(t *testing.T) {
 			src: "insert into t1 (v1) values (?); insert into t1 (v1) values (?)", args: []any{1},
 			s4ql:  "failed with s4ql: wrong number of arguments: 1 for a text whose statements up to the one at offset 32 have 2 parameters",
 			mattn: "failed with not enough args to execute query: want 1 got 0, changes() 1"},
-		// The empty statement at the end makes mattn give a result of 0 rows affected, which its
-		// issue 963 put there in place of no result; SQLite's count of changes is 1, which s4ql gives.
-		{name: "a comment at the end", setup: []string{t1}, src: ins(1) + "; -- c", s4ql: "affected 1", mattn: "affected 0, changes() 1", oracle: ins(1)},
-		{name: "a semicolon at the end", setup: []string{t1}, src: ins(1) + ";;", s4ql: "affected 1", mattn: "affected 0, changes() 1", oracle: ins(1)},
+		{name: "a comment at the end", setup: []string{t1}, src: ins(1) + "; -- c", s4ql: "affected 1", mattn: "affected 1, changes() 1"},
+		{name: "a semicolon at the end", setup: []string{t1}, src: ins(1) + ";;", s4ql: "affected 1", mattn: "affected 1, changes() 1"},
 		{name: "a semicolon and a space at the end", setup: []string{t1}, src: ins(1) + "; \n", s4ql: "affected 1", mattn: "affected 1, changes() 1"},
 		// mattn steps a statement with RETURNING once, and its result has the count of the statement
 		// before; SQLite's count after it is that of the RETURNING, which s4ql gives.

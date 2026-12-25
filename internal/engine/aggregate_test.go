@@ -1675,6 +1675,9 @@ func TestEngine_countMinMax(t *testing.T) {
 		// forward and reverse_unordered_selects=on across len(selects)*len(wheres) = 420 queries.
 		// Only `i + j` on row 6 (MaxInt64 + 1 -> ErrOverflow) and `r * v` on row 7 (-1e308 * 2 ->
 		// ErrNotFinite) may fail with an evaluation error in s4ql.
+		// The rows 1 and 2 hold 0.0 and -0.0, which are equal, and min and max give the one that the scan
+		// reads first. That follows the index that serves it, so signs counts where SQLite's differs.
+		signs := map[string]bool{}
 		compareExact := func(o *oracle, label, src string) (evalRefused bool) {
 			t.Helper()
 			st, err := o.c.Prepare(src)
@@ -1715,6 +1718,10 @@ func TestEngine_countMinMax(t *testing.T) {
 					is.Equal(t, st.ColumnInt64(col), v.GetInteger(), fmt.Sprintf("%s %s col %d", label, src, col))
 				case sqlite.TypeFloat:
 					is.Equal(t, s4qlpb.Value_Real_case, v.WhichKind(), fmt.Sprintf("%s %s col %d", label, src, col))
+					if v.GetReal() == 0 && st.ColumnDouble(col) == 0 && math.Signbit(v.GetReal()) != math.Signbit(st.ColumnDouble(col)) {
+						signs[label+" "+src] = true
+						continue
+					}
 					is.Equal(t, math.Float64bits(st.ColumnDouble(col)), math.Float64bits(v.GetReal()),
 						fmt.Sprintf("%s %s col %d: sqlite=%#016x s4ql=%#016x", label, src, col, math.Float64bits(st.ColumnDouble(col)), math.Float64bits(v.GetReal())))
 				case sqlite.TypeText:
@@ -1747,6 +1754,10 @@ func TestEngine_countMinMax(t *testing.T) {
 		}
 		is.Equal(t, 407, compared)
 		is.Equal(t, 13, evalRefused)
+		is.Equal(t, 4, len(signs))
+		for src := range signs {
+			is.True(t, strings.HasPrefix(src, "fwd") && strings.HasSuffix(src, " where s in ('a', 'A', 'b')"), src)
+		}
 	})
 }
 

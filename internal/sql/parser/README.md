@@ -436,8 +436,8 @@ The tests are in `internal/sql/parser` and `internal/sql/ast`.
 
 Against SQLite on many texts:
 
-- `TestParse_corpus` runs the whole corpus of 139,234 statements. The parser and SQLite agree on 138,990, SQLite does not say on 244, and they disagree on none. It checks ownership on every statement that parses.
-- `TestParse_mutants` runs three one-token mutants of every corpus entry, 416,271 texts, with no disagreement. A run with `-args -mutants 40 -seed 1000` compared 5,550,280 mutants with no disagreement.
+- `TestParse_corpus` runs the whole corpus of 141,338 statements. The parser and SQLite agree on 141,091, SQLite does not say on 247, and they disagree on none. It checks ownership on every statement that parses.
+- `TestParse_mutants` runs three one-token mutants of every corpus entry, 422,577 texts, with no disagreement. A run with `-args -mutants 40 -seed 1000` compared 5,550,280 mutants with no disagreement.
 - `TestGenerate` runs random sentences of the grammar. The generator of [`internal/sql/parsetest`](../parsetest/README.md#sentences-of-the-grammar) derives them from the rules of `parse.y`, from the start symbol `input`. Half the time it prefers the least used rule of a nonterminal, and it takes the shortest rules when its budget runs out. Names come from a pool of plain names, every quote style, every fallback keyword, the join keywords, and some keywords that are not names. By default it runs 20,000 sentences and two mutants of each, 60,000 texts, with no disagreement. A run with `-args -generated 400000 -seed 77` compared 1,200,000 texts with no disagreement, of which 415,679 parse.
 - `TestParse_sqlite` compares about 230 texts written by hand for corners that the corpus touches little.
 - `TestParse_offsetAfterValues` compares 1,034 texts with a `#N` and a multi-row VALUES, for 94 forms of expression in 11 places. On a fresh connection, the offset of the `#N` error there depends on whether the rows are constant. On the oracle's connection, SQLite gives an offset for all 1,008 syntax errors, and does not say on the other 26 texts.
@@ -462,7 +462,7 @@ Pinned results:
 
 Under `-short`, the race detector, or the address sanitizer, the corpus tests use every tenth entry and the generator a tenth of its sentences. Rule coverage is then only reported, not required. `make test-sql` runs the tests without either, and CI runs those of the front end in the job `sql`, and those of the engine in `sql-engine`.
 
-A full run pins the number of texts on which SQLite does not say, which escape the comparison: 244 of the corpus, 666 of its mutants, and 5,357 of the generator's 60,000 texts, of which 31,731 parse. A change of the parser or of the oracle that changes one of these numbers fails the test. Change the pinned number only on purpose, and say why in the commit.
+A full run pins the number of texts on which SQLite does not say, which escape the comparison: 247 of the corpus, 699 of its mutants, and 5,357 of the generator's 60,000 texts, of which 31,731 parse. A change of the parser or of the oracle that changes one of these numbers fails the test. Change the pinned number only on purpose, and say why in the commit.
 
 ### Rule coverage
 

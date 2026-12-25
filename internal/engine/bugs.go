@@ -329,8 +329,8 @@ type bugs struct {
 	timeWholeSeconds bool
 	// timeWithDate makes time and current_time give the date too, as datetime does.
 	timeWithDate bool
-	// timeYearUnsigned makes date and current_date write a year before 0 as %Y of strftime does, with
-	// three digits after its sign.
+	// timeYearUnsigned makes date and current_date write a year before 0 with three digits after its
+	// sign, as a format that counts the sign as one of the four does.
 	timeYearUnsigned bool
 	// timeDefaultFrozen makes a create table store the time of its own statement in place of each call
 	// in a DEFAULT that reads the time.
@@ -2629,9 +2629,17 @@ func (b bugs) timeForms(e stmt.Expression) stmt.Expression {
 		e.Function = stmt.FuncDatetime
 	}
 	if e.Kind == stmt.ExprCall && e.Function == stmt.FuncDate && b.timeYearUnsigned {
-		e.Function = stmt.FuncStrftime
-		e.Operands = []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Text("%Y-%m-%d"), Span: e.Span}}
-		return e
+		// iif(date() < '0', '-' || substr(date(), 3), date())
+		value := func(v stmt.Value) stmt.Expression {
+			return stmt.Expression{Kind: stmt.ExprValue, Value: v, Span: e.Span}
+		}
+		node := func(kind stmt.ExpressionKind, f stmt.Function, o ...stmt.Expression) stmt.Expression {
+			return stmt.Expression{Kind: kind, Function: f, Operands: o, Span: e.Span}
+		}
+		before := node(stmt.ExprCompare, 0, e, value(stmt.Text("0")))
+		before.Operator = stmt.OpLess
+		short := node(stmt.ExprConcat, 0, value(stmt.Text("-")), node(stmt.ExprCall, stmt.FuncSubstr, e, value(stmt.Integer(3))))
+		return node(stmt.ExprCall, stmt.FuncIif, before, short, e)
 	}
 	e.Operands = slices.Clone(e.Operands)
 	for i, o := range e.Operands {

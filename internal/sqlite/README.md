@@ -67,7 +67,7 @@ The binding returns `ErrTempLimit` only when the VFS marks a refusal and SQLite 
 
 ## Failures of the disk that SQLite does not report
 
-SQLite drops the error of some reads. A rollback in the journal mode wal reads again the pages that the transaction changed, and `sqlite3RollbackAll` ignores a read that fails. `alter table ... add column` on a strict table runs `pragma quick_check`, and a page that the check cannot read becomes a row of its report that the statement does not look at. The core has to stop for each such failure, so the binding does not rely on SQLite's result alone.
+SQLite drops the error of some reads. A rollback in the journal mode wal reads again the pages that the transaction changed, and `sqlite3RollbackAll` ignores a read that fails. `alter table ... add column` of a column with a CHECK constraint runs `pragma quick_check`, and a page that the check cannot read becomes a row of its report that the statement does not look at. The core has to stop for each such failure, so the binding does not rely on SQLite's result alone.
 
 The wrapper of `tempvfs.h` wraps every file of a connection to a named database, not only the temporary ones. `s4ql_file_note` in `tempfile.h` records the first read, write, truncate, sync, look at the size, or map of the wal-index that fails with `SQLITE_IOERR` or `SQLITE_FULL`. A short read is no failure, and neither is a lock that another connection holds. The next result of `Stmt.Step`, or failed prepare, takes the record: if SQLite's own result is not such a failure, the call fails with the recorded code and "which SQLite did not report". The record belongs to the connection, so a failure on another connection to the same file does not fail its statements. `browser/vfs.js` does the same.
 
@@ -124,7 +124,7 @@ Run these steps from the repository root:
 4. Check that `SQLITE_DEFAULT_WORKER_THREADS` is zero and that only tests set `pragma threads`. Any failing step clears the connection's refusal marker. Move the marker to the statement before enabling sorter threads.
 5. Run `make test`, `make test-asan`, and `make lint`.
 
-SQLite upgrades wait for mattn: the cross-check fails unless mattn bundles exactly the vendored version, so the project moves to a new SQLite only once a mattn release bundles it. This is deliberate, because the check guards against drift between the two references. The project pins SQLite on its own terms and does not chase releases. The one exception is an urgent SQLite fix that arrives before mattn has it: for that upgrade only, the version and source checks against mattn are skipped on purpose, and restored when mattn catches up.
+SQLite upgrades wait for mattn: the cross-check fails unless mattn bundles exactly the vendored version, so the project moves to a new SQLite only once a mattn release bundles it. This is deliberate, because the check guards against drift between the two references. The pin is kept at the newest release; [docs/todo/sqlite-pin.md](../../docs/todo/sqlite-pin.md#the-next-move) has the checklist of a move beyond the steps above, and what the last one changed. The one exception is an urgent SQLite fix that arrives before mattn has it: for that upgrade only, the version and source checks against mattn are skipped on purpose, and restored when mattn catches up.
 
 For a version that is no longer on the download page, replace step 1 with:
 

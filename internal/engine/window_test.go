@@ -731,7 +731,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 		beside      = "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL in the list under an alias that is no column, ORDER BY the alias, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
 		byNumber    = "window function in the ORDER BY of SELECT DISTINCT; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with an alias for each value of the list and each value that the ORDER BY reads, and row_number() OVER (PARTITION BY the list ORDER BY t) AS first, where t is the terms of the first window that has some, those of its PARTITION BY before the others, and then the primary key, and in a SELECT around it write WHERE first = 1, and the ORDER BY with an alias for each expression, then t, and any LIMIT; with GROUP BY, read all this from the groups in a subquery in FROM, where its terms stand for the primary key"
 		grouping    = "window function in the list of EXISTS; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN"
-		decide      = "read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; "
+		decide      = "read the rows of the subquery in a statement of its own first, in the same transaction, and decide in the application whether it gives one; "
 		gives       = ", with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN"
 	)
 	d := windowDuo(t, 0)
@@ -1139,7 +1139,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 		{refused: "select distinct n from p order by row_number() over (partition by g order by n desc, k) limit 2", what: byNumber, at: "row",
 			rewrite: "select n from (select n, g, k, row_number() over (partition by g order by n desc, k) as rn, row_number() over (partition by n order by g, n desc, k) as first from p) where first = 1 order by rn, g, n desc, k limit 2"},
 		{refused: "select k from p where not exists (select distinct v from c limit 1 offset 4) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives, at: "not",
-			rewrite: "select v from c", apply: func(rows []string) []string {
+			rewrite: "select distinct v from c", apply: func(rows []string) []string {
 				return follow("select k from p where ? = 0 order by k", int64(min(max(len(rows)-4, 0), 1))).rows
 			}},
 		{refused: "select k from p where exists (select count(*) over (), max(k) from c except select 1, 6) order by k", what: "window function in the list of EXISTS; " + decide + "write ? = 1" + gives, at: "count",

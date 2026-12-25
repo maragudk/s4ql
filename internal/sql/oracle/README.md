@@ -120,15 +120,15 @@ Two syntax errors have the offset -1 on any connection: `incomplete input`, and 
 
 ## Verdicts on the corpus
 
-On the 139,234 statements of the corpus in [`internal/sql/corpus`](../corpus/README.md):
+On the 141,338 statements of the corpus in [`internal/sql/corpus`](../corpus/README.md):
 
-- `Parses`: 84,278. Of these, 25,669 prepared and 58,609 failed after the parse, 53,588 of them with `no such table`.
-- `SyntaxError`: 54,712.
-- `NotSaid`: 244. Of these, 231 stopped early, 11 stopped inside a trigger, and 2 are overwritten. None is unsettled or inside arguments.
+- `Parses`: 86,351. Of these, 26,210 prepared and 60,141 failed after the parse, 55,001 of them with `no such table`.
+- `SyntaxError`: 54,740.
+- `NotSaid`: 247. Of these, 234 stopped early, 11 stopped inside a trigger, and 2 are overwritten. None is unsettled or inside arguments.
 
-The largest groups that stopped early are `no such collation sequence` (49), `object name reserved for internal use` (24), `no such column`, as for `UNIQUE(rowid)` (18), and `duplicate column name` and `unknown join type` (14 each). The report of the harness lists every group.
+The largest groups that stopped early are `no such collation sequence` (51), `object name reserved for internal use` (24), `no such column`, as for `UNIQUE(rowid)` (18), and `duplicate column name` and `unknown join type` (14 each). The report of the harness lists every group.
 
-Setup was needed for 1,463 statements and settled 1,443 of them: 1,011 CREATE TRIGGER, 189 CREATE TABLE in a schema that is not attached, 231 ALTER TABLE, and 12 CREATE VIRTUAL TABLE. With the empty schema alone, 1,687 statements would be `NotSaid`.
+Setup was needed for 1,543 statements and settled 1,523 of them: most are CREATE TRIGGER, and the others ALTER TABLE, CREATE TABLE in a schema that is not attached, and CREATE VIRTUAL TABLE. With the empty schema alone, 1,770 statements would be `NotSaid`.
 
 ## How the oracle is checked
 

@@ -1517,7 +1517,7 @@ func TestWhere(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		fill(t, db)
-		is.Equal(t, "k INT, s TEXT, r REAL, b BLOB: 1 a 1.5 [1]; 10 a 0 [10]", rowsText(t, db, "select * from w where s = ?", "a"))
+		is.Equal(t, "k INT, s TEXT, r REAL, b BLOB: 1 a 1.5 [1]; 10 a -0 [10]", rowsText(t, db, "select * from w where s = ?", "a"))
 		is.Equal(t, "s TEXT: a; c", rowsText(t, db, "select s from w where k >= 1 and k < 10 and s is not null"))
 		is.Equal(t, "k INT: 2", rowsText(t, db, "select k from w where s is null"))
 		is.Equal(t, "k INT: 10", rowsText(t, db, "select k from w where r = 0.0 and r == -0.0 and b > x'01'"))
@@ -2118,7 +2118,7 @@ func TestDefaults(t *testing.T) {
 		_, err = tx.ExecContext(t.Context(), "insert into d (k, n) values (5, null)")
 		sqliteError(t, 19, 1299, "NOT NULL constraint failed: d.n", err)
 		is.NotError(t, tx.Commit())
-		const want = "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 1 0 0 it's [10] <nil>; 2 0 0 <nil> [10] <nil>; 3 0 0 x [10] <nil>; 4 5 0 it's [10] u"
+		const want = "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 1 0 -0 it's [10] <nil>; 2 0 -0 <nil> [10] <nil>; 3 0 -0 x [10] <nil>; 4 5 -0 it's [10] u"
 		is.Equal(t, want, rowsText(t, db, "select * from d"))
 		is.Equal(t, "insert into d (k) values (?)", annotations(t, w)[1])
 
@@ -3033,7 +3033,7 @@ func TestReturning(t *testing.T) {
 		// Another instance replays the changes of the statements with RETURNING.
 		is.NotError(t, db.Close())
 		other := w.serve(t, "b")
-		is.Equal(t, "k INT, n INTEGER, x REAL, s TEXT, b BLOB: 2 7 0 a <nil>; 3 7 0.5 x [1]", rowsText(t, other, "select * from r"))
+		is.Equal(t, "k INT, n INTEGER, x REAL, s TEXT, b BLOB: 2 7 -0 a <nil>; 3 7 0.5 x [1]", rowsText(t, other, "select * from r"))
 	})
 
 	t.Run("should give SQLite's errors of a statement with RETURNING, and no rows", func(t *testing.T) {

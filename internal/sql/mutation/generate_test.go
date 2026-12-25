@@ -279,9 +279,14 @@ func TestEquivalent(t *testing.T) {
 				}
 			}
 		}
+		var missing []string
 		for k := range eq {
-			is.True(t, keys[k], "no such mutant: "+k)
+			if !keys[k] {
+				missing = append(missing, k)
+			}
 		}
+		slices.Sort(missing)
+		is.Equal(t, "", strings.Join(missing, "\n"))
 	})
 
 	t.Run("should read a key and its reason, and refuse a key without a reason", func(t *testing.T) {

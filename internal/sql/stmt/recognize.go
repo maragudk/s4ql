@@ -2882,7 +2882,7 @@ const inUpsert = " in DO UPDATE; write one INSERT for each row, and before each,
 
 // decideFirst says how to test the subquery of an EXISTS before the statement, where no condition of one
 // statement that is supported does. What follows it is the condition to write, and then [ifItGives].
-const decideFirst = "read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; "
+const decideFirst = "read the rows of the subquery in a statement of its own first, in the same transaction, and decide in the application whether it gives one; "
 
 // ifItGives says what to bind to the parameter of the condition after [decideFirst].
 const ifItGives = ", with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN"

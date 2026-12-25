@@ -521,7 +521,7 @@ func TestParse_mutants(t *testing.T) {
 	r := parsetest.Test(t, parsetest.ParserFunc(parse), sqls)
 	t.Logf("%v texts, %v agree, SQLite does not say on %v", r.Total, r.Agreed, r.NotSaid)
 	if !slow() && atDefault("seed", "mutants") {
-		pinned(t, "mutants of the corpus on which SQLite does not say", 666, r.NotSaid)
+		pinned(t, "mutants of the corpus on which SQLite does not say", 699, r.NotSaid)
 	}
 	for _, sql := range sqls {
 		checkOwnership(t, sql)
@@ -538,7 +538,7 @@ func TestParse_corpus(t *testing.T) {
 	r := parsetest.Test(t, parsetest.ParserFunc(parse), sqls)
 	t.Logf("%v texts, %v agree, SQLite does not say on %v", r.Total, r.Agreed, r.NotSaid)
 	if !slow() {
-		pinned(t, "texts of the corpus on which SQLite does not say", 244, r.NotSaid)
+		pinned(t, "texts of the corpus on which SQLite does not say", 247, r.NotSaid)
 	}
 	for _, sql := range sqls {
 		checkOwnership(t, sql)

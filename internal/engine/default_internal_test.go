@@ -472,7 +472,7 @@ func TestDefault_meanings(t *testing.T) {
 		{name: "substr('éabc', -3, 2)", tree: call(17, text("éabc"), integer(-3), integer(2)), want: `text "ab"`},
 		{name: "substr('éabc', 0, 2)", tree: call(17, text("éabc"), integer(0), integer(2)), want: `text "é"`},
 		{name: "substring(x'010203', 3, -2)", tree: call(18, blob(1, 2, 3), integer(3), integer(-2)), want: "blob 0102"},
-		{name: "substring(x'', 1)", tree: call(18, blob(), integer(1)), want: "null"},
+		{name: "substring(x'', 1)", tree: call(18, blob(), integer(1)), want: "blob "},
 		// FUNCTION_REPLACE = 19.
 		{name: "replace('aaa', 'aa', 'b')", tree: call(19, text("aaa"), text("aa"), text("b")), want: `text "ba"`},
 		{name: "replace('aaa', '', 'b')", tree: call(19, text("aaa"), text(""), text("b")), want: `text "aaa"`},

@@ -307,13 +307,9 @@ stmt/real.go powersOf10Last constant: 347 => 348
 	For p of 348, pwr10to2 gives 1156, so e is at most 53 - 1 - 1156, below -972, and fp10Convert2 gives the infinity either way.
 stmt/real.go powersOf10Last constant: 347 => 346
 	For p of 347, pwr10to2 gives 1152, so e is at most -1100, below -972, and fp10Convert2 gives the infinity either way.
-stmt/real.go fp10Convert2 condition: p < powersOf10First => false
-	For every p below -348, e is at least 1149, so fp10Convert2 gives 0 at the check of e, before it looks up the power.
-stmt/real.go fp10Convert2 operator: p < powersOf10First => p <= powersOf10First
+stmt/real.go fp10Convert2 operator: power < powersOf10First => power <= powersOf10First
 	For p of -348, e is at least 1146, so fp10Convert2 gives 0 at the check of e either way.
-stmt/real.go fp10Convert2 remove statement: return 0 =>
-	For every p below -348, e is at least 1149, so fp10Convert2 gives 0 at the check of e, before it looks up the power.
-stmt/real.go fp10Convert2 operator: p > powersOf10Last => p >= powersOf10Last
+stmt/real.go fp10Convert2 operator: power > powersOf10Last => power >= powersOf10Last
 	For p of 347, e is at most -1100, below -972, so fp10Convert2 gives the infinity at its end.
 stmt/real.go fp10Convert2 constant: math.Inf(1) => math.Inf(2)
 	math.Inf gives the positive infinity for every sign that is not negative.
@@ -626,8 +622,6 @@ internal/core/tx.go zeroValue constant: int64(0) => int64(1)
 	The planted bug nullZero: it then writes 1 for a NULL in an INT or INTEGER column, which is as wrong as 0, and the bug is found either way.
 
 # The storage formats, internal/format: the checks of the values of slice 4.
-internal/format/check.go checkStoredValue condition: v.WhichKind() == s4qlpb.Value_Real_case => true
-	GetReal gives 0.0 for a value that is not a real, and its sign is not set, so the check of -0.0 holds only for a real either way.
 
 # The WHERE of slice 7 in the recognizer, internal/sql/stmt.
 stmt/recognize.go recognizer.conditionColumn remove statement: r.accept(ref) =>
@@ -658,7 +652,9 @@ internal/core/tx.go KeySet.Add condition: err != nil => true #3
 	tooBig and tx.fail both give nil for nil, so the add gives nil without an error either way.
 internal/core/tx.go KeySet.All remove statement: return =>
 	after gives a nil key with its error: its query has LIMIT 1, so SQLite reads nothing after the one row, and the step that ends it cannot fail where the step of the row did not, and readRow gives nil with its error. The sequence then returns at the nil key.
-internal/core/tx.go Tx.dropKeys element: k.add, =>
+internal/core/tx.go Tx.dropKeys element: k.add + valuesSQL(n), =>
+	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
+internal/core/tx.go Tx.dropKeys element: k.add + selectSQL(n), =>
 	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
 internal/core/tx.go Tx.dropKeys element: k.first, =>
 	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
@@ -947,8 +943,6 @@ internal/core/default.go parseDefault remove statement: return nil, false => #6
 	hex.DecodeString gives the bytes before the first bad digit, or before an odd last digit, whose hexadecimal differs from the text, so the round trip at the end refuses it.
 internal/core/default.go parseDefault remove statement: return nil, false => #7
 	v stays nil, for which defaultSQL writes null; a text null is read by the first case, so the round trip at the end refuses every other text.
-internal/core/default.go withoutNegativeZero condition: d.WhichKind() != s4qlpb.Value_Real_case => false
-	GetReal is 0 for a value of another kind, whose sign bit is clear, so the condition holds anyway.
 
 # ORDER BY and LIMIT of slice 13 in the recognizer, internal/sql/stmt.
 stmt/recognize.go recognizer.orderColumn remove statement: r.accept(x) =>
@@ -1167,8 +1161,6 @@ internal/engine/returning.go buildReturning negation: !slices.Contains(key, i) =
 	The planted bug starKeyFirst then gives * as the key twice, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
 internal/engine/returning.go buildReturning remove statement: ret.positions = append(ret.positions, i) =>
 	The planted bug starKeyFirst then gives * as the key alone, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
-internal/engine/returning.go stored condition: v.HasReal() => true
-	GetReal of a value that holds no real, or of nil for NULL, is +0.0, whose sign bit is clear, so math.Signbit(f) is false and the value is given as it is.
 internal/engine/tx.go Conn.writeIn remove statement: planted.oldValues, planted.deleteNone, planted.starKeyFirst = c.e.bugs.oldValues, c.e.bugs.deleteNone, c.e.bugs.starKeyFirst =>
 	The planted bugs oldValues, deleteNone, and starKeyFirst left out of a write in a transaction, which statements of their own find, as for skipUnique and convertReal.
 

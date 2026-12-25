@@ -1561,16 +1561,21 @@ func vectorsTooLarge(content string) string {
 
 var writeVectors = flag.Bool("vectors", false, "write "+vectorsFile+" again from the sections of TestDefault_vectorsOfSQLite, which only adds lines to it")
 
+// redefineVectors lets -vectors change lines too, after a move of the pinned SQLite that changes the
+// answer of an operator or a function.
+var redefineVectors = flag.Bool("vectors-redefine", false, "let -vectors change the value of a line, and log each that changes")
+
 // vectorsHeader is the header of [vectorsFile].
 const vectorsHeader = `# The meanings of the stored operators and functions of a default, as vectors: trees of the commit
-# format, each with the value or the error that it gives. A stored operator or function never
-# changes its meaning, so a line of this file never changes. A new value of the enumeration Operator
-# or Function adds lines, in a section of its own at the end.
+# format, each with the value or the error that it gives. A stored operator or function changes
+# its meaning only where a move of the pinned SQLite changes SQLite's answer, so a line of this file
+# changes only then, and docs/todo/sqlite-pin.md records the cases. A new value of the enumeration
+# Operator or Function adds lines, in a section of its own at the end.
 #
 # TestDefault_vectorsOfSQLite in internal/engine draws the sections from generators with fixed
 # seeds, checks each vector against SQLite 3.55.0, and writes the file with the flag -vectors,
-# which it refuses to do where a line before would change. The file is never edited by hand: the
-# test fails where it differs from what the sections draw. TestDefault_vectors computes each tree
+# which it refuses to do where a line before would change, unless -vectors-redefine is given too, for
+# a move of the pin. The file is never edited by hand: the test fails where it differs from what the sections draw. TestDefault_vectors computes each tree
 # and compares.
 #
 # A line holds, separated by tabs: the length limit of the computation, the type of the tree, the
@@ -2927,6 +2932,7 @@ func TestDefault_vectors(t *testing.T) {
 // engine computes for each against SQLite, as [vectorOfSQLite] says, and compares them with
 // [vectorsFile], which must be exactly what they draw. With -vectors it writes the file again, which
 // it refuses where a line that the file holds would change or go: a section is only added at the end.
+// With -vectors-redefine a line may change its value, never its tree.
 func TestDefault_vectorsOfSQLite(t *testing.T) {
 	oracles := map[int]*oracle{}
 	unlimited := newOracle(t)
@@ -2980,6 +2986,10 @@ func TestDefault_vectorsOfSQLite(t *testing.T) {
 	after := strings.Split(strings.TrimSuffix(want, "\n"), "\n")
 	after = slices.DeleteFunc(after, func(line string) bool { return strings.HasPrefix(line, "#") })
 	for i, line := range before {
+		if *redefineVectors && i < len(after) && after[i] != line && after[i][:strings.LastIndex(after[i], "\t")] == line[:strings.LastIndex(line, "\t")] {
+			t.Logf("vector %v gives %v, and gave %v", i+1, after[i][strings.LastIndex(after[i], "\t")+1:], line[strings.LastIndex(line, "\t")+1:])
+			continue
+		}
 		if i >= len(after) || after[i] != line {
 			t.Fatalf("vector %v of %v would change or go, %q: a stored meaning never changes", i+1, vectorsFile, line)
 		}
