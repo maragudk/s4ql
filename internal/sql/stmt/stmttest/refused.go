@@ -81,11 +81,7 @@ func NamesMissingTable(src, failed string) bool {
 		case *ast.InTable:
 			table = n.Name
 		}
-		text := table.Name.Text
-		if len(text) > 1 && strings.ContainsRune("\"\x60['", rune(text[0])) {
-			text = text[1 : len(text)-1]
-		}
-		found = found || strings.EqualFold(text, name)
+		found = found || strings.EqualFold(dequoteAny(table.Name.Text), name)
 		return true
 	})
 	return found

@@ -329,8 +329,8 @@ func (r *respeller) source(from, to int) string { return r.src[from:to] }
 // name of a table, a column, or an alias: a bare one or one in double quotes.
 func (r *respeller) name(t ast.Token) string {
 	if quotingName(t) == "" {
-		if slices.Contains([]string{"current_date", "current_time", "current_timestamp"}, asciiLower(t.Text)) {
-			// A name after a table or AS, which is the clock where it stands alone.
+		if slices.Contains([]string{"current_date", "current_time", "current_timestamp", "cast", "raise", "true", "false"}, asciiLower(t.Text)) {
+			// A name after a table or AS, which is a value, or begins one, where it stands alone.
 			return quoteName(t.Text)
 		}
 		return t.Text

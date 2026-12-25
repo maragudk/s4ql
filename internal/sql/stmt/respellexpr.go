@@ -192,10 +192,6 @@ func (r *respeller) column(e *ast.ColumnRef) spelled {
 	name := r.name(e.Column)
 	switch key := nameKey(e.Column); {
 	case e.Table.Present() && !e.Schema.Present() && r.target != "" && nameKey(e.Table) == r.target:
-		if slices.Contains([]string{"true", "false", "cast", "raise"}, asciiLower(e.Column.Text)) {
-			// Alone and without double quotes, it is a value, or begins one.
-			name = quoteName(e.Column.Text)
-		}
 	case e.Table.Present():
 		if !e.Schema.Present() && nameKey(e.Table) == r.dropped && r.dropped != "" {
 			return r.fail()
@@ -223,6 +219,10 @@ func (r *respeller) call(c *ast.FuncCall) spelled {
 	name := nameKey(c.Name)
 	if name == "min" || name == "max" || name == "nullif" || c.Distinct.Kind == token.Distinct {
 		r.unnested(c.Args...)
+		if len(c.Args) > 1 && slices.ContainsFunc(c.Args, func(x ast.Expr) bool { return uncollated(x) != x }) {
+			// The first collation holds for every value.
+			r.fail()
+		}
 	}
 	if c.Over != nil {
 		ast.Walk(c.Over, func(n ast.Node) bool {
@@ -673,35 +673,60 @@ func (r *respeller) collated(e ast.Expr, collation string) spelled {
 	return r.fail()
 }
 
-// givesNumber reports whether e gives a number, a blob, or NULL, which no collation changes.
+// givesNumber reports whether e gives a number, a blob, or, beside one, NULL, which no collation changes.
 func givesNumber(e ast.Expr) bool {
 	if isLogic(e) {
 		return true
 	}
 	switch e := withoutParentheses(e).(type) {
 	case *ast.Literal:
-		return e.Value.Kind != token.String && e.Value.Kind != token.Null
+		return slices.Contains([]token.Kind{token.Integer, token.Float, token.QNumber, token.Blob}, e.Value.Kind)
 	case *ast.Case:
-		return !slices.ContainsFunc(e.Whens, func(w *ast.When) bool { return !givesNumber(w.Result) }) && (e.ElseX == nil || givesNumber(e.ElseX))
+		results := []ast.Expr{e.ElseX}
+		for _, w := range e.Whens {
+			results = append(results, w.Result)
+		}
+		return giveNumbers(results)
 	case *ast.FuncCall:
+		switch nameKey(e.Name) {
+		case "coalesce", "ifnull":
+			return giveNumbers(e.Args)
+		case "iif", "if":
+			return len(e.Args) > 1 && giveNumbers(e.Args[1:])
+		}
 		return slices.Contains([]string{"count", "sum", "avg", "total", "length", "octet_length", "instr", "unicode", "unixepoch", "julianday", "abs", "round"}, nameKey(e.Name))
 	case *ast.Cast:
 		return affinityOf(e.Type) != "TEXT"
 	case *ast.Unary:
 		return e.Op.Kind != token.Plus || givesNumber(e.X)
 	case *ast.Binary:
-		return e.Op.Kind != token.Concat
+		return e.Op.Kind != token.Concat && e.Op.Kind != token.Ptr
 	}
 	return false
+}
+
+// giveNumbers reports whether each of the values that is there and is not NULL gives a number, and one does.
+func giveNumbers(values []ast.Expr) bool {
+	found := false
+	for _, e := range values {
+		if e == nil {
+			continue
+		}
+		if l, ok := withoutParentheses(e).(*ast.Literal); ok && l.Value.Kind == token.Null {
+			continue
+		}
+		if !givesNumber(e) {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 // unnested fails where one of the values has a COLLATE in it that does not stand around the whole of it: SQLite
 // compares, sorts, and groups the value by that collation too.
 func (r *respeller) unnested(values ...ast.Expr) {
 	for _, e := range values {
-		if givesNumber(e) {
-			continue
-		}
 		ast.Walk(uncollated(e), func(n ast.Node) bool {
 			if _, ok := n.(*ast.Collate); ok {
 				r.fail()
@@ -710,6 +735,12 @@ func (r *respeller) unnested(values ...ast.Expr) {
 			return !inner
 		})
 	}
+}
+
+// unsorted is [respeller.unnested] for values that are compared with those of the same expression alone, as a sort
+// and groups do: numbers have one order in every collation.
+func (r *respeller) unsorted(values ...ast.Expr) {
+	r.unnested(slices.DeleteFunc(slices.Clone(values), givesNumber)...)
 }
 
 // collationless is e without the COLLATEs and the parentheses around it, with which SQLite reads a name as it reads

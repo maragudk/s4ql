@@ -113,8 +113,12 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 	for i, column := range s.Columns {
 		// The select, the compound one, or the one around it compares the value by its collation.
 		if s.Distinct.Kind == token.Distinct || arm || r.nested || read[i] {
-			if column.Expr != nil {
+			switch {
+			case column.Expr == nil:
+			case arm, r.nested && !isLogic(column.Expr), tested[i]:
 				r.unnested(column.Expr)
+			default:
+				r.unsorted(column.Expr)
 			}
 			if tested[i] && uncollated(column.Expr) != column.Expr {
 				r.fail()
@@ -145,7 +149,7 @@ func (r *respeller) clauses(s *ast.SimpleSelect, arm bool) (clauses, bool) {
 		}
 	}
 	if s.GroupBy != nil {
-		r.unnested(s.GroupBy.Exprs...)
+		r.unsorted(s.GroupBy.Exprs...)
 		c.group = r.node(s.GroupBy)
 	}
 	if s.Having != nil {
@@ -174,7 +178,12 @@ func readColumns(s *ast.SimpleSelect) (read, tested map[int]bool) {
 	star := slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() })
 	var refs, conditions []*ast.ColumnRef
 	at := func(x ast.Expr) {
-		refs = append(refs, columnRefs(x)...)
+		if _, ok := peeled(x).(*ast.ColumnRef); ok {
+			refs = append(refs, columnRefs(x)...)
+		} else {
+			// It can hold a comparison.
+			conditions = append(conditions, columnRefs(x)...)
+		}
 		if l, ok := peeled(x).(*ast.Literal); ok {
 			if n, err := strconv.Atoi(literalText(l.Value)); err == nil {
 				for i := range s.Columns {
@@ -204,6 +213,10 @@ func readColumns(s *ast.SimpleSelect) (read, tested map[int]bool) {
 		}
 	}
 	for i, c := range s.Columns {
+		if ref, ok := peeled(c.Expr).(*ast.ColumnRef); ok && c.Alias.Present() && nameKey(ref.Column) == nameKey(c.Alias) {
+			// A condition reads the column of that name.
+			continue
+		}
 		named := func(ref *ast.ColumnRef) bool {
 			return c.Alias.Present() && !ref.Table.Present() && nameKey(c.Alias) == nameKey(ref.Column)
 		}
@@ -276,7 +289,7 @@ func (r *respeller) orderBy(o *ast.OrderBy, arm bool) spelled {
 // ordering is the value of the term x of ORDER BY. A name alone is an alias of the select list before it is a
 // column, and in any other expression the other way round.
 func (r *respeller) ordering(x ast.Expr, arm bool) spelled {
-	r.unnested(x)
+	r.unsorted(x)
 	value := r.value(x, false, false)
 	if turnsPosition(x, value.sql) {
 		return r.fail()
